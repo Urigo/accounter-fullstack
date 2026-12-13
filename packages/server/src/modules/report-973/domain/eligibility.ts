@@ -7,7 +7,7 @@ import {
   PART_B_OVER_200,
   partBCellId,
 } from './form-layout.js';
-import { APPROVAL_AUTHORITY_LABELS } from './part-a.js';
+import { APPROVAL_AUTHORITY_LABELS, type Form973ApprovalAuthority } from './part-a.js';
 import { issue, type Form973Issue } from './rules.js';
 import type { Form973Cell } from './types.js';
 
@@ -155,16 +155,26 @@ export const ELIGIBILITY_TEST_LABELS: Readonly<Record<EligibilityTestId, string>
 };
 
 /** What would settle a test that is `UNKNOWN`, for the undetermined warning. */
-const RESOLUTION_HINTS: Readonly<Record<EligibilityTestId, string>> = {
-  RD_RATIO:
-    'to resolve: give the blank revenue or R&D figures of the years of row 12, or override row 12',
-  RD_EMPLOYEES: 'to resolve: give the number of R&D employees, or override row 15',
-  VENTURE_CAPITAL: 'to resolve: answer field 4',
-  REVENUE_GROWTH: 'to resolve: give the blank revenue figures, or override rows 10 and 17',
-  HEADCOUNT_GROWTH: 'to resolve: give the blank headcounts, or override rows 13 and 16',
-  INNOVATION_AUTHORITY_APPROVAL:
-    'to resolve: once the authority approves, set field 3 to received from the Innovation Authority',
-};
+function resolutionHint(id: EligibilityTestId, measures: EligibilityMeasures): string {
+  switch (id) {
+    case 'RD_RATIO': {
+      const first = finiteOrNull(measures.firstActivityYear);
+      return first !== null && first >= measures.taxYear
+        ? 'to resolve: the enterprise has no year before the tax year to average, so override row 12 with the rate'
+        : 'to resolve: give the blank revenue or R&D figures of the years of row 12, or override row 12';
+    }
+    case 'RD_EMPLOYEES':
+      return 'to resolve: give the number of R&D employees, or override row 15';
+    case 'VENTURE_CAPITAL':
+      return 'to resolve: answer field 4';
+    case 'REVENUE_GROWTH':
+      return 'to resolve: give the blank revenue figures, or override rows 10 and 17';
+    case 'HEADCOUNT_GROWTH':
+      return 'to resolve: give the blank headcounts, or override rows 13 and 16';
+    case 'INNOVATION_AUTHORITY_APPROVAL':
+      return 'to resolve: once the authority approves, set field 3 to received from the Innovation Authority';
+  }
+}
 
 /** A number for a message: at most two decimals, thousands separated. */
 function formatNumber(value: number): string {
@@ -382,15 +392,30 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
       ),
     );
   } else if (status === 'UNDETERMINED') {
-    const unknown = (
-      ['RD_RATIO', ...ELIGIBILITY_ALTERNATIVES, 'INNOVATION_AUTHORITY_APPROVAL'] as const
-    )
-      .filter(id => tests[id].status === 'UNKNOWN')
-      .map(id => `${ELIGIBILITY_TEST_LABELS[id]}: ${tests[id].detail} (${RESOLUTION_HINTS[id]})`);
+    const order = [
+      'RD_RATIO',
+      ...ELIGIBILITY_ALTERNATIVES,
+      'INNOVATION_AUTHORITY_APPROVAL',
+    ] as const;
+    const unknownIds = order.filter(id => tests[id].status === 'UNKNOWN');
+    const unknown = unknownIds.map(
+      id => `${ELIGIBILITY_TEST_LABELS[id]}: ${tests[id].detail} (${resolutionHint(id, measures)})`,
+    );
+    const failed = order
+      .filter(id => tests[id].status === 'FAILS')
+      .map(id => `${ELIGIBILITY_TEST_LABELS[id]}: ${tests[id].detail}`);
+    const figureUnknown = unknownIds.some(id => id !== 'INNOVATION_AUTHORITY_APPROVAL');
+    const approvalPending = unknownIds.includes('INNOVATION_AUTHORITY_APPROVAL');
+    const because = [
+      ...(figureUnknown ? ['a figure is missing'] : []),
+      ...(approvalPending ? ['the Innovation Authority approval is still pending'] : []),
+    ].join(' and ');
     issues.push(
       issue(
         '973.partB.eligibilityUndetermined',
-        `Eligibility as a technological enterprise cannot be decided yet: no way to qualify holds, and a figure is missing for ${unknown.length === 1 ? 'one test' : 'some tests'}. Undetermined: ${unknown.join('; ')}.`,
+        `Eligibility as a technological enterprise cannot be decided yet: no way to qualify holds, and ${because}. Undetermined: ${unknown.join('; ')}.${
+          failed.length === 0 ? '' : ` Failed: ${failed.join('; ')}.`
+        }`,
         path,
       ),
     );
@@ -424,13 +449,23 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
 /**
  * The two Part A answers the eligibility tests use, read from the final Part A cells (after
  * overrides): field 4 is "כן", and field 3 shows an approval received from the Innovation Authority
- * (field 3 "הוגשה בקשה" is a pending approval, `innovationAuthorityApprovalPending`).
+ * (field 3 "הוגשה בקשה" to the Innovation Authority is a pending approval,
+ * `innovationAuthorityApprovalPending`; `requestedAuthority` is the authority of Part A's approval
+ * input, as the form does not print it for a request).
  */
-export function eligibilityFactsFromPartA(partACells: readonly Form973Cell[]): EligibilityFacts {
+export function eligibilityFactsFromPartA(
+  partACells: readonly Form973Cell[],
+  requestedAuthority: Form973ApprovalAuthority | null = null,
+): EligibilityFacts {
   const value = (id: string) => partACells.find(cell => cell.id === id)?.value ?? null;
   return {
     ventureCapital: value(PART_A_CELLS.vcStatus) === CHOICE_YES,
-    innovationAuthorityApprovalPending: value(PART_A_CELLS.approvalStatus) === CHOICE_REQUESTED,
+    // The form prints the authority only next to "כן", so the authority of a pending request comes
+    // from the Part A input. Only a request to the Innovation Authority can still grant the
+    // approval of paragraph (3); a request to any other authority does not keep the verdict open.
+    innovationAuthorityApprovalPending:
+      value(PART_A_CELLS.approvalStatus) === CHOICE_REQUESTED &&
+      requestedAuthority === 'INNOVATION_AUTHORITY',
     innovationAuthorityApproval:
       value(PART_A_CELLS.approvalStatus) === CHOICE_YES &&
       value(PART_A_CELLS.approvalAuthority) === APPROVAL_AUTHORITY_LABELS.INNOVATION_AUTHORITY,

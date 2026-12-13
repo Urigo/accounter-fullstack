@@ -654,6 +654,22 @@ describe('an enterprise established within the three years before the tax year',
     expect(valueOf(rich(80e6, 75_000_001), 'B.r12.avg')).toBe(PART_B_OVER_75);
   });
 
+  it('says in the information issue that growth is blank before the base, and what an override of a pre-activity cell does', () => {
+    const plain = issuesOf(youngFrom(2022), '973.partB.shortAveragePeriod')[0]!;
+    expect(plain.message).toContain('rows 16 and 17 are blank for the years before 2022');
+    expect(plain.message).not.toContain('overrides of');
+    const overridden = youngFrom(2022, { overrides: { 'B.r10.yMinus3': 1_000_000, 'B.r13.yMinus4': 5 } });
+    const [info] = issuesOf(overridden, '973.partB.shortAveragePeriod');
+    expect(info!.message).toContain('overrides of B.r10.yMinus3, B.r13.yMinus4');
+    expect(info!.message).toContain('not used by the averages or the growth rows');
+    // printed, but the average ignores it
+    expect(valueOf(overridden, 'B.r10.yMinus3')).toBe(1_000_000);
+    expect(valueOf(overridden, 'B.r10.avg')).toBe(13_000_000);
+    // an override of an active year is not mentioned
+    const active = youngFrom(2022, { overrides: { 'B.r10.yMinus2': 1_000_000 } });
+    expect(issuesOf(active, '973.partB.shortAveragePeriod')[0]!.message).not.toContain('overrides of');
+  });
+
   it('fails the growth alternatives when not active in Y-3, whatever the other figures are', () => {
     for (const first of [2022, 2023, 2024]) {
       const { tests } = youngFrom(first).eligibility!;
@@ -762,6 +778,21 @@ describe('negative denominators', () => {
     expect(warning).toMatchObject({ severity: 'WARNING', path: 'B.r17.avg' });
     expect(warning!.message).toContain('negative');
     expect(valueOf(result, 'B.r16.avg')).toBe(50);
+  });
+});
+
+describe('a first year of activity after the tax year', () => {
+  it('is an impossible value', () => {
+    const result = build({ firstActivityYear: 2025 });
+    const [error] = issuesOf(result, '973.partB.impossibleValue');
+    expect(error).toMatchObject({ severity: 'ERROR', part: 'B' });
+    expect(error!.message).toContain('2025');
+    expect(error!.message).toContain('after the tax year (2024)');
+  });
+
+  it('is fine in the tax year itself, and when not known', () => {
+    expect(issuesOf(build({ firstActivityYear: 2024 }), '973.partB.impossibleValue')).toEqual([]);
+    expect(issuesOf(build({ firstActivityYear: null }), '973.partB.impossibleValue')).toEqual([]);
   });
 });
 

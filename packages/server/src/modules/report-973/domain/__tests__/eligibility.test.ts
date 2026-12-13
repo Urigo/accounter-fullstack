@@ -408,9 +408,20 @@ describe('the verdict', () => {
     const found = result.issues.find(issue => issue.ruleId === '973.partB.eligibilityUndetermined');
     expect(found).toMatchObject({ severity: 'WARNING', part: 'B' });
     expect(found!.message).toContain('R&D employees');
-    expect(found!.message).not.toContain('Innovation Authority approval (field 3)');
+    // the approval is not pending, so the message blames the missing figure only, and lists what failed
+    expect(found!.message).toContain('a figure is missing');
+    expect(found!.message).not.toContain('pending');
+    expect(found!.message).toContain('Failed:');
+    expect(found!.message).toContain('venture capital investment (field 4)');
     // the approval is a known "no" here, so it is not listed as unknown
     expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('FAILS');
+  });
+
+  it('suggests a row 12 override for an enterprise active only in the tax year', () => {
+    const result = buildPartB(partBInput({ firstActivityYear: 2024 }));
+    expect(result.eligibility?.tests.RD_RATIO.status).toBe('UNKNOWN');
+    const found = result.issues.find(issue => issue.ruleId === '973.partB.eligibilityUndetermined');
+    expect(found!.message).toContain('no year before the tax year to average, so override row 12');
   });
 
   it('does not raise the undetermined warning for a settled verdict', () => {
@@ -479,17 +490,21 @@ describe('a pending Innovation Authority approval (field 3 "הוגשה בקשה"
     expect(result.eligibility?.status).toBe('ELIGIBLE');
   });
 
-  it('is read from field 3 of Part A: only "a request was submitted"', () => {
-    const read = (approval: Parameters<typeof partAInput>[0] extends infer P ? P : never) =>
-      eligibilityFactsFromPartA(buildPartA(partAInput({ regimes: [PTE], ...approval })).cells);
-    expect(
-      read({ approval: { status: 'REQUESTED', authority: 'INNOVATION_AUTHORITY' } })
-        .innovationAuthorityApprovalPending,
-    ).toBe(true);
+  it('is read from field 3 of Part A: only a request to the Innovation Authority', () => {
+    const read = (
+      status: 'REQUESTED' | 'RECEIVED' | 'NONE' | null,
+      authority: 'INNOVATION_AUTHORITY' | 'TAX_AUTHORITY' | null,
+    ) =>
+      eligibilityFactsFromPartA(
+        buildPartA(partAInput({ regimes: [PTE], approval: { status, authority } })).cells,
+        authority,
+      ).innovationAuthorityApprovalPending;
+    expect(read('REQUESTED', 'INNOVATION_AUTHORITY')).toBe(true);
+    // a request to another authority, or to none that is known, cannot grant paragraph (3)
+    expect(read('REQUESTED', 'TAX_AUTHORITY')).toBe(false);
+    expect(read('REQUESTED', null)).toBe(false);
     for (const status of ['NONE', 'RECEIVED', null] as const) {
-      expect(
-        read({ approval: { status, authority: null } }).innovationAuthorityApprovalPending,
-      ).toBeFalsy();
+      expect(read(status, 'INNOVATION_AUTHORITY')).toBe(false);
     }
   });
 });

@@ -82,10 +82,10 @@ As built (PR 11), beyond the list above:
   facts; `buildForm973` takes it as the optional `partB` input and reads the facts from the final
   Part A cells. A company with no technological regime has Part B crossed out.
 - More rules: `973.partB.zeroBase` (WARNING: a zero or negative denominator in row 12, row 15, or
-  the base year of rows 16 and 17), `973.partB.impossibleValue` (ERROR: a negative headcount, or
-  more R&D employees than employees), `973.partB.shortAveragePeriod` (INFO),
-  `973.partB.eligibilityUndetermined` (WARNING) and `973.partB.overrideNotApplied` (INFO: Part B
-  overrides were given but Part B was not built).
+  the base year of rows 16 and 17), `973.partB.impossibleValue` (ERROR: a negative headcount, a
+  first year of activity after the tax year, or more R&D employees than employees),
+  `973.partB.shortAveragePeriod` (INFO), `973.partB.eligibilityUndetermined` (WARNING) and
+  `973.partB.overrideNotApplied` (INFO: Part B overrides were given but Part B was not built).
 - A company established within Y-3..Y-1 (`firstActivityYear`) is judged over its active years only
   (section 51כד(1)): the averages of rows 10 and 11, row 12 and "מעל 75" skip the years before it,
   which are not missing years; the growth alternatives need the minimum in each of Y-3..Y, so they

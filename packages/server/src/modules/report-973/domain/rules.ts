@@ -167,7 +167,7 @@ export const RULES = [
     severity: 'ERROR',
     part: 'B',
     description:
-      'A Part B headcount is negative, or there are more R&D employees than employees in the tax year.',
+      'A Part B headcount is negative, there are more R&D employees than employees in the tax year, or the first year of activity is after the tax year.',
   },
   {
     id: '973.partB.notEligible',

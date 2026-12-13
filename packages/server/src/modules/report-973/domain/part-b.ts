@@ -293,12 +293,25 @@ export function buildPartB(input: PartBInput): PartBResult {
   );
   if (firstYear !== null && firstYear > taxYear - 3) {
     const period = activeYears.map(column => yearOf(column));
+    // An override of a cell before the first year of activity is printed, but nothing uses it.
+    const ignoredOverrides = ([10, 11, 13] as const).flatMap(row =>
+      PART_B_YEAR_COLUMNS.filter(
+        column => yearOf(column) < firstYear && !(row === 11 && column === 'year'),
+      )
+        .map(column => partBCellId(row, column))
+        .filter(id => overrideOf(overrides, id) !== undefined),
+    );
+    const ignored =
+      ignoredOverrides.length === 0
+        ? ''
+        : ` The overrides of ${ignoredOverrides.join(', ')} are printed but not used by the averages or the growth rows.`;
     issues.push(
       issue(
         '973.partB.shortAveragePeriod',
-        period.length === 0
+        (period.length === 0
           ? `The enterprise started in ${firstYear}, so there is no year before the tax year to average: the averages of rows 10 and 11 and the R&D rate of row 12 are blank (section 51כד(1) judges an enterprise established within the three years over the period since its establishment).`
-          : `The enterprise started in ${firstYear}, within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover ${period.join(', ')} only (section 51כד(1)). The years before ${firstYear} are not missing years.`,
+          : `The enterprise started in ${firstYear}, within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover ${period.join(', ')} only (section 51כד(1)). The years before ${firstYear} are not missing years.`) +
+          ` The growth rows 16 and 17 are blank for the years before ${firstYear}, which is their base.${ignored}`,
         partBCellId(12, 'avg'),
       ),
     );
@@ -450,6 +463,15 @@ export function buildPartB(input: PartBInput): PartBResult {
   }
 
   // Impossible figures.
+  if (firstYear !== null && firstYear > taxYear) {
+    issues.push(
+      issue(
+        '973.partB.impossibleValue',
+        `The first year of activity (${firstYear}) is after the tax year (${taxYear}).`,
+        partBCellId(12, 'avg'),
+      ),
+    );
+  }
   for (const column of PART_B_YEAR_COLUMNS) {
     const value = headcount[column].exact;
     if (value !== null && value < 0) {

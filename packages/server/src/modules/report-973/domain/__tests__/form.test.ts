@@ -6,7 +6,7 @@ import {
   type Form973Input,
   type Form973RegimeFamily,
 } from '../index.js';
-import { partAInput, partBInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+import { flatPartBInput, partAInput, partBInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
 
 /** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
 function input(overrides: Partial<Form973Input> = {}): Form973Input {
@@ -412,6 +412,24 @@ describe('buildForm973 with Part B', () => {
         ruleIds(buildForm973(input({ regimes: [PFE], overrides: { 'A.companyName': 'שם אחר' } }))),
       ).not.toContain('973.partB.overrideNotApplied');
     });
+  });
+
+  it('keeps the verdict open only for a request to the Innovation Authority', () => {
+    // the flat enterprise passes the R&D test only: no alternative holds, there is no approval
+    const { taxYear: _t, regimes: _r, facts: _f, overrides: _o, ...flat } = flatPartBInput();
+    void [_t, _r, _f, _o];
+    const base = technological({ partB: flat });
+    const requested = (authority: 'INNOVATION_AUTHORITY' | 'TAX_AUTHORITY') =>
+      buildForm973({
+        ...base,
+        partA: { ...base.partA, approval: { status: 'REQUESTED', authority } },
+      }).partB!.eligibility;
+    expect(requested('TAX_AUTHORITY').status).toBe('NOT_ELIGIBLE');
+    expect(requested('TAX_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe('FAILS');
+    expect(requested('INNOVATION_AUTHORITY').status).toBe('UNDETERMINED');
+    expect(requested('INNOVATION_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe(
+      'UNKNOWN',
+    );
   });
 
   it('builds nothing for a year without a layout', () => {

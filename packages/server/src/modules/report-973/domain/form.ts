@@ -184,7 +184,7 @@ export function buildForm973(input: Form973Input): Form973 {
           ...input.partB,
           taxYear: input.taxYear,
           regimes: input.regimes,
-          facts: eligibilityFactsFromPartA(partA.cells),
+          facts: eligibilityFactsFromPartA(partA.cells, input.partA.approval.authority),
           overrides,
         });
   if (partB?.applicable) {
