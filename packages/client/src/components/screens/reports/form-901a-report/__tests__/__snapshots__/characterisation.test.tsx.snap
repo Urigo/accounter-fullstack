@@ -39,7 +39,7 @@ exports[`Form901aReport markup > a compact form, with more markets than the form
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
@@ -65,7 +65,7 @@ exports[`Form901aReport markup > a compact form, with more markets than the form
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
@@ -535,7 +535,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
@@ -561,7 +561,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
@@ -933,7 +933,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
@@ -959,7 +959,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-help lucide-circle-question-mark lucide-help-circle size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
-<path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5">
+<path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5">
 </path>
 <path d="M12 17h.01">
 </path>
