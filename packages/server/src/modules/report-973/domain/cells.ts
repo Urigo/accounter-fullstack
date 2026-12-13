@@ -2,14 +2,16 @@ import {
   CHECKBOX_CHECKED,
   CHECKBOX_UNCHECKED,
   PART_A_CELLS,
+  partFTotalCellId,
   type CellDefinition,
 } from './form-layout.js';
 import { issue, type Form973Issue } from './rules.js';
-import type {
-  Form973Cell,
+import {
   Form973CellOverrides,
   Form973CellSource,
   Form973CellValue,
+  PART_F_COLUMNS,
+  type Form973Cell,
 } from './types.js';
 
 /**
@@ -62,8 +64,17 @@ function checkboxOverride(value: Form973CellValue): string | null {
   return null;
 }
 
-/** Cells whose value is not a decision of the profile: the title follows the tax year. */
-const NON_OVERRIDABLE_CELLS: ReadonlySet<string> = new Set([PART_A_CELLS.taxYear]);
+/**
+ * Cells whose value is not a decision of the profile, with why: the title follows the tax year, and
+ * the Part F column totals are the sum of the cells above them (override a row instead).
+ */
+const NON_OVERRIDABLE_CELLS: ReadonlyMap<string, string> = new Map([
+  [PART_A_CELLS.taxYear, 'this cell is the form title and follows the tax year'],
+  ...PART_F_COLUMNS.map((column): [string, string] => [
+    partFTotalCellId(column),
+    'a Part F total is computed from the cells above it; override a cell of a row instead',
+  ]),
+]);
 
 /** A date override is ISO text `yyyy-mm-dd` naming a real day; it is returned as the form prints it. */
 function isoDateOverride(value: Form973CellValue): string | null {
@@ -88,7 +99,8 @@ function isoDateOverride(value: Form973CellValue): string | null {
  *   overrides that are not theirs, so a typo would vanish without this check);
  * - `973.override.invalidValue`: text on a number or percent cell, a choice that is not one of the
  *   cell's options, a checkbox that is not ☑, ☐, `true` or `false`, a date that is not ISO
- *   `yyyy-mm-dd` text, or any override of `A.taxYear` (the title follows the tax year).
+ *   `yyyy-mm-dd` text, or any override of `A.taxYear` (the title follows the tax year) or of a Part F
+ *   total `F.total.<column>` (totals are computed).
  *
  * `valid` holds only the overrides that passed, with a boolean-ish checkbox value normalised to
  * ☑ / ☐ and a date formatted as `dd/mm/yyyy` (`formatFormDate`). Callers pass `valid` to the part
@@ -111,8 +123,9 @@ export function checkOverrides(
     }
     let accepted: Form973CellValue | null = value;
     let problem: string | null = null;
-    if (NON_OVERRIDABLE_CELLS.has(id)) {
-      problem = 'this cell is the form title and follows the tax year';
+    const notOverridable = NON_OVERRIDABLE_CELLS.get(id);
+    if (notOverridable !== undefined) {
+      problem = notOverridable;
       issues.push(
         issue(
           '973.override.invalidValue',

@@ -7,6 +7,7 @@ import {
   DECLARATION_CELLS,
   FORM_LAYOUT_2021_10,
   PART_A_CELLS,
+  PART_F_COLUMNS,
   type Form973CellOverrides,
 } from '../index.js';
 
@@ -47,6 +48,16 @@ describe('checkOverrides', () => {
     const result = check({ [id as string]: value as string | number });
     expect(result.issues.map(found => found.ruleId)).toEqual(['973.override.invalidValue']);
     expect(result.issues[0]?.severity).toBe('WARNING');
+    expect(result.valid).toEqual({});
+  });
+
+  it.each(PART_F_COLUMNS)('rejects an override of the computed total F.total.%s', column => {
+    const id = `F.total.${column}`;
+    const result = check({ [id]: 1000 });
+    expect(result.issues.map(found => [found.ruleId, found.path])).toEqual([
+      ['973.override.invalidValue', id],
+    ]);
+    expect(result.issues[0]?.message).toContain('computed');
     expect(result.valid).toEqual({});
   });
 

@@ -292,14 +292,17 @@ export interface PartFInput {
   area: Form973AreaInput;
   /**
    * The books' taxable income outside sort code 991 (`taxAmounts.taxableIncomeAmount`). For a
-   * preferred enterprise it is the preferred income of row 36.
+   * preferred enterprise it is the preferred income of row 36. `null` = the books were not read
+   * (skipped or failed): no row 36 default is placed (withheld reason `NO_BOOKS`), nothing is said
+   * about a loss or about the default's assumption, and `buildForm973` does not reconcile. A
+   * technological regime still raises `technologyRowsPending`. Overrides work as always.
    */
-  taxableIncomeAmount: number;
+  taxableIncomeAmount: number | null;
   /**
    * The sort code 991 income (`taxAmounts.specialTaxableIncome.amount`): taxed at the regular rate,
-   * so it is row 38 in the corporate column.
+   * so it is row 38 in the corporate column. `null` = not known: row 38 is not placed.
    */
-  specialTaxableIncomeAmount: number;
+  specialTaxableIncomeAmount: number | null;
   /**
    * The statutory rates (percent) of the regime in each area, from `statutoryTaxRateOf` (called once
    * per area). A company in Area A uses `areaA`, outside it (or with the area unstated) `other`,
@@ -311,8 +314,9 @@ export interface PartFInput {
    */
   statutoryRates: { areaA: number | null; other: number | null };
   /**
-   * Overrides by cell ID (`F.r36.c7_5`, `F.total.c7_5`); only numbers are used. Pass them through
-   * `checkOverrides` first to learn about the others.
+   * Overrides by cell ID (`F.r36.c7_5`); only numbers are used. The column totals are always
+   * computed, so an override of `F.total.<column>` is ignored here (`checkOverrides` reports it).
+   * Pass them through `checkOverrides` first to learn about the others.
    */
   overrides?: Form973CellOverrides;
 }
@@ -322,15 +326,16 @@ export interface PartFResult {
   issues: Form973Issue[];
   /** The whole-shekel amounts after overrides. */
   amounts: PartFAmounts;
-  /** Column totals, after overrides; columns with no cell are absent. */
+  /** Column totals, the sum of the cells after overrides; columns with no cell are absent. */
   totals: Partial<Record<PartFColumn, number>>;
   /** The sum of the totals: compare it with the books' taxable income. */
   grandTotal: number;
   /**
    * `true` when the row 36 default was placed (or there was nothing to place). `false` when it was
-   * deliberately withheld, see `defaultWithheldReason`. Row 38 is placed either way. A withheld
-   * default makes the total differ from the books by design, so `buildForm973` does not reconcile
-   * it unless an override fills row 36.
+   * deliberately withheld, see `defaultWithheldReason`. Row 38 is placed either way (when the 991
+   * income is known). A withheld default makes the total differ from the books by design, so
+   * `buildForm973` does not reconcile it unless an override fills row 36 (never for `NO_BOOKS`:
+   * without books there is nothing to reconcile with).
    */
   defaultPlaced: boolean;
   /** Why the row 36 default was withheld; `null` when `defaultPlaced`. */
@@ -339,10 +344,16 @@ export interface PartFResult {
 
 /** Why `buildPartF` did not place the row 36 default. */
 export type PartFDefaultWithheldReason =
-  'LOSS_YEAR' | 'TECHNOLOGY_REGIME' | 'SHARE_MISSING' | 'SHARE_INVALID' | 'NO_RATE_COLUMN';
+  | 'NO_BOOKS'
+  | 'LOSS_YEAR'
+  | 'TECHNOLOGY_REGIME'
+  | 'SHARE_MISSING'
+  | 'SHARE_INVALID'
+  | 'NO_RATE_COLUMN';
 
 /** A readable phrase for each withheld reason, as `973.partF.reconciliationSkipped` quotes it. */
 export const PART_F_WITHHELD_REASON_TEXT: Readonly<Record<PartFDefaultWithheldReason, string>> = {
+  NO_BOOKS: 'the books were not read, so no row 36 default was placed',
   LOSS_YEAR: 'the taxable income is a loss, so no row 36 default was placed',
   TECHNOLOGY_REGIME: 'a technological regime is active, so no row 36 default was placed',
   SHARE_MISSING: 'the Area A share is missing, so row 36 was not split',
@@ -366,8 +377,12 @@ function setAmount(amounts: PartFAmounts, row: PartFRow, column: PartFColumn, va
  *   column, and Part A warns about it). This assumes all of it is preferred income, which an INFO
  *   issue says (`defaultAssumesAllPreferred`): finance income, rent and capital gains belong in
  *   row 38 and need an override.
- * - **Row 38** = the sort code 991 income, in מס חברות. It is ALWAYS placed, whatever the regime,
- *   loss year or share state. Whether the row 36 default was placed is `defaultPlaced`.
+ * - **Row 38** = the sort code 991 income, in מס חברות. It is placed whatever the regime, loss
+ *   year or share state, as long as the 991 income is known (not `null`). Whether the row 36
+ *   default was placed is `defaultPlaced`.
+ * - **No books** (`taxableIncomeAmount` is `null`): no row 36 default, no `lossYear` and no
+ *   `defaultAssumesAllPreferred`; the withheld reason is `NO_BOOKS`. A technological regime still
+ *   raises `technologyRowsPending`. Overrides and the validation are unchanged.
  * - A **loss** (negative `taxableIncomeAmount`) gets no default in row 36, only a warning: the loss
  *   is carried forward and the accountant decides the figures.
  * - An invalid Area A share is reported by Part A (`distributedShareInvalid`); row 36 is then left
@@ -383,9 +398,10 @@ export function buildPartF(input: PartFInput): PartFResult {
   const computed: PartFAmounts = {};
   const { regimes, area } = input;
 
+  const noBooks = input.taxableIncomeAmount === null;
   let defaultWithheldReason: PartFDefaultWithheldReason | null;
   if (hasTechnologyRegime(regimes)) {
-    defaultWithheldReason = 'TECHNOLOGY_REGIME';
+    defaultWithheldReason = noBooks ? 'NO_BOOKS' : 'TECHNOLOGY_REGIME';
     issues.push(
       issue(
         '973.partF.technologyRowsPending',
@@ -393,11 +409,14 @@ export function buildPartF(input: PartFInput): PartFResult {
         partFCellId(35, 'c12'),
       ),
     );
+  } else if (noBooks) {
+    defaultWithheldReason = 'NO_BOOKS';
   } else {
     defaultWithheldReason = placePreferredIncome(computed, input, issues);
   }
   // Row 38 (the sort code 991 income, taxed at the regular rate) is placed whatever the regime,
-  // loss year or share state: it does not depend on the row 36 split.
+  // loss year or share state, when the 991 income is known: it does not depend on the row 36
+  // split.
   const special = roundHalfAwayFromZero(finiteOrNull(input.specialTaxableIncomeAmount) ?? 0);
   if (special !== 0) {
     setAmount(computed, 38, 'corp', special);
@@ -438,14 +457,9 @@ export function buildPartF(input: PartFInput): PartFResult {
       continue;
     }
     const id = partFTotalCellId(column);
-    const base = computedCell(id, computedTotals[column] ?? 0);
-    const override = numericOverride(overrides, id);
-    const cell =
-      override === undefined ? { ...base, value: total } : applyOverride(base, { [id]: override });
-    cells.push(cell);
-    const effective = override ?? total;
-    totals[column] = effective;
-    grandTotal += effective;
+    // a total is computed: it differs from `computedValue` when a cell above it is overridden
+    cells.push({ ...computedCell(id, computedTotals[column] ?? 0), value: total });
+    grandTotal += total;
   }
 
   issues.push(...validatePartF(amounts, { regimes, area }));
