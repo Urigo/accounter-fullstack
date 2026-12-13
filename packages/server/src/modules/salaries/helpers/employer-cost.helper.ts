@@ -227,3 +227,34 @@ export function employerCostTotal(
   }
   return yearRows.reduce((sum, row) => sum + employerCostOfSalaryRecord(row), 0);
 }
+
+/**
+ * The number of distinct calendar months of `year` that have at least one salary record, from 0 to
+ * 12. It is 0 when the year has no records.
+ *
+ * This is the input of the partial-year check of form 973 Part E: {@link weightedHeadcount} and
+ * {@link employerCostTotal} are only `null` for a year without any record, so when the books hold
+ * just some months (salaries imported from July, say) they silently give about half of the real
+ * figure. A count below 12 tells the caller that the figures cover part of the year.
+ *
+ * Every record counts, settlement-only ones included: the question is whether the payroll import
+ * covers the month, not whether anyone was employed in it. Employed months are deliberately not
+ * what is counted. A month without records can be genuine (the company had no employees) or
+ * missing data, and the books cannot tell which, so the caller warns about it instead of treating
+ * it as missing.
+ *
+ * Months are distinct: several employees in one month are one month. A `yyyy-mm-dd` value is read
+ * by its `yyyy-mm` prefix, like {@link salaryMonthYear} does. Records of other years are ignored,
+ * so the same rows can be passed for several years, and so are records whose month cannot be read
+ * (as in {@link byYear}), including a month number outside 01-12.
+ */
+export function monthsWithSalaryRecords(rows: readonly { month: string }[], year: number): number {
+  const months = new Set<number>();
+  for (const row of rowsOfYear(rows, year)) {
+    const monthNumber = Number(row.month.slice(5, 7));
+    if (monthNumber >= 1 && monthNumber <= 12) {
+      months.add(monthNumber);
+    }
+  }
+  return months.size;
+}

@@ -4,6 +4,7 @@ import {
   employerCostBreakdownOfSalaryRecord,
   employerCostOfSalaryRecord,
   employerCostTotal,
+  monthsWithSalaryRecords,
   salaryMonthYear,
   weightedHeadcount,
 } from '../employer-cost.helper.js';
@@ -245,5 +246,54 @@ describe('employerCostTotal', () => {
   it('uses the same cost per record as employerCostOfSalaryRecord', () => {
     const month = { month: '2024-05', ...fullRecord };
     expect(employerCostTotal([month], 2024)).toBe(employerCostOfSalaryRecord(month));
+  });
+});
+
+describe('monthsWithSalaryRecords', () => {
+  it('is 0 for no rows', () => {
+    expect(monthsWithSalaryRecords([], 2024)).toBe(0);
+  });
+
+  it('is 12 for a full year', () => {
+    expect(monthsWithSalaryRecords(rows(2024, '100.00'), 2024)).toBe(12);
+  });
+
+  it('counts months, not records, when several employees are paid each month', () => {
+    const employees = ['a', 'b', 'c'];
+    const all = monthsOf(2024, 7, 12).flatMap(month =>
+      employees.map(employee => ({ month, employee_id: employee, base_salary: '8000.00' })),
+    );
+    expect(all).toHaveLength(18);
+    expect(monthsWithSalaryRecords(all, 2024)).toBe(6);
+  });
+
+  it('counts a settlement-only record in an otherwise empty month', () => {
+    const settlement = { month: '2024-07', base_salary: null, vacation_takeout: '3000.00' };
+    expect(monthsWithSalaryRecords([...rows(2024, '100.00', 1, 6), settlement], 2024)).toBe(7);
+    expect(monthsWithSalaryRecords([settlement], 2024)).toBe(1);
+  });
+
+  it('ignores records of other years', () => {
+    const all = [...rows(2023, '100.00'), ...rows(2024, '100.00', 1, 3), ...rows(2025, '100.00')];
+    expect(monthsWithSalaryRecords(all, 2024)).toBe(3);
+    expect(monthsWithSalaryRecords(all, 2022)).toBe(0);
+  });
+
+  it('reads a yyyy-mm-dd month by its prefix and counts it once with the yyyy-MM form', () => {
+    expect(
+      monthsWithSalaryRecords([{ month: '2024-03-01' }, { month: '2024-03' }], 2024),
+    ).toBe(1);
+  });
+
+  it('ignores a month that cannot be read', () => {
+    const all = [
+      { month: '2024-01' },
+      { month: 'March 2024' },
+      { month: '' },
+      { month: '2024-3' },
+      { month: '2024-00' },
+      { month: '2024-13' },
+    ];
+    expect(monthsWithSalaryRecords(all, 2024)).toBe(1);
   });
 });
