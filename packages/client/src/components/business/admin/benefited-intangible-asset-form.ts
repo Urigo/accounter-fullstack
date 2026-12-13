@@ -1,11 +1,14 @@
 import type { BenefitedIntangibleAssetInput, BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 
-/** The asset kinds, in the order form 973 Part C lists them, with English and Hebrew names. */
+/**
+ * The asset kinds, in the order form 973 Part C lists them, with English and Hebrew names. The
+ * Hebrew follows the box labels of the server (`PART_C_BOX_LABELS`), which print on the form.
+ */
 export const ASSET_KIND_OPTIONS = [
-  { value: 'PATENT', label: 'Patent (פטנט)' },
-  { value: 'SOFTWARE', label: 'Software (תוכנה)' },
-  { value: 'PLANT_BREEDERS_RIGHT', label: "Plant breeder's right (זכות מבקש)" },
+  { value: 'PATENT', label: 'Patent (זכות לפי חוק הפטנטים)' },
+  { value: 'SOFTWARE', label: 'Software (תוכנת מחשב)' },
+  { value: 'PLANT_BREEDERS_RIGHT', label: "Plant breeder's right (זכות לפי חוק זכות מטפחים)" },
   { value: 'OTHER_KNOWHOW', label: 'Other know-how (ידע אחר)' },
 ] as const satisfies ReadonlyArray<{ value: BenefitedIntangibleAssetKind; label: string }>;
 
@@ -72,13 +75,23 @@ function parseYear(value: string): number | null {
   return /^\d{4}$/.test(trimmed) ? Number(trimmed) : null;
 }
 
-/** A non-negative amount with up to two decimals (what the server keeps); empty means 0. */
+/** The largest amount the server keeps (a `numeric(15,2)` column). */
+export const MAX_ASSET_AMOUNT = 9_999_999_999_999.99;
+
+/**
+ * A non-negative amount with up to two decimals (what the server keeps), at most
+ * {@link MAX_ASSET_AMOUNT}; empty means 0.
+ */
 function parseAmount(value: string): number | null {
   const trimmed = value.trim().replaceAll(',', '');
   if (trimmed === '') {
     return 0;
   }
-  return /^\d+(\.\d{1,2})?$/.test(trimmed) ? Number(trimmed) : null;
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+    return null;
+  }
+  const amount = Number(trimmed);
+  return amount <= MAX_ASSET_AMOUNT ? amount : null;
 }
 
 /**
@@ -112,11 +125,15 @@ export function formStateToInput(
   }
   const openingQualifyingRd = parseAmount(form.openingQualifyingRd);
   if (openingQualifyingRd === null) {
-    return { error: 'Enter the qualifying R&D amount as a number, up to two decimals' };
+    return {
+      error: `Enter the qualifying R&D amount as a number up to ${MAX_ASSET_AMOUNT}, with up to two decimals`,
+    };
   }
   const openingTotalRd = parseAmount(form.openingTotalRd);
   if (openingTotalRd === null) {
-    return { error: 'Enter the total R&D amount as a number, up to two decimals' };
+    return {
+      error: `Enter the total R&D amount as a number up to ${MAX_ASSET_AMOUNT}, with up to two decimals`,
+    };
   }
   if (openingQualifyingRd > openingTotalRd) {
     return { error: 'The qualifying R&D amount cannot exceed the total' };
@@ -126,6 +143,12 @@ export function formStateToInput(
     openingAsOfYear = parseYear(form.openingAsOfYear);
     if (openingAsOfYear === null) {
       return { error: 'Enter the opening balance year as four digits, or leave it empty' };
+    }
+    const developmentStartYear = Number(form.developmentStartDate.slice(0, 4));
+    if (openingAsOfYear < developmentStartYear) {
+      return {
+        error: `The opening balance year cannot be before the year development started (${developmentStartYear})`,
+      };
     }
   } else if (openingTotalRd > 0) {
     return { error: 'Enter the year the opening balance is as of' };

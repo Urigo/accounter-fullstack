@@ -1280,6 +1280,21 @@ describe('assembleReport973', () => {
     expect(ruleIds(none)).toContain('973.partC.noAsset');
   });
 
+  it('reports a failed asset load as an issue, not as "no asset"', () => {
+    const result = assembleReport973(
+      data({
+        regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+        competitiveness: { status: 'NOT_NEEDED' },
+        assetsLoad: { status: 'FAILED', reason: 'see the server log' },
+      }),
+    );
+    expect(ruleIds(result)).toContain('973.assets.unavailable');
+    expect(ruleIds(result)).not.toContain('973.partC.noAsset');
+    expect(
+      result.issues.find(found => found.ruleId === '973.assets.unavailable'),
+    ).toMatchObject({ severity: 'WARNING', part: 'C' });
+  });
+
   it('gives a preferred enterprise no Part C cells and no Part C issue', () => {
     const result = assembleReport973(data());
     expect(result.form.parts.C).toEqual([]);

@@ -10,6 +10,7 @@ import {
   isAssetActiveIn,
   PART_C_KINDS,
   partCBoxCellId,
+  productGroupKey,
   partCDescriptionCellId,
   type BenefitedAssetKind,
   type Form973Cell,
@@ -84,6 +85,14 @@ describe('isAssetActiveIn / activeAssetsOf', () => {
       benefitedAsset({ id: 'c', fromYear: 2022 }),
     ];
     expect(activeAssetsOf(assets, 2024).map(asset => asset.id)).toEqual(['b', 'c']);
+  });
+});
+
+describe('productGroupKey', () => {
+  it('trims and lowercases a label, and is null for none or blank', () => {
+    expect(productGroupKey({ productGroup: '  Platform ' })).toBe('platform');
+    expect(productGroupKey({ productGroup: '   ' })).toBeNull();
+    expect(productGroupKey({ productGroup: null })).toBeNull();
   });
 });
 
@@ -284,6 +293,17 @@ describe('buildPartC', () => {
       expect(ruleIds).toEqual([]);
     });
 
+    it('compares product groups trimmed and without regard to case', () => {
+      const assets = [
+        benefitedAsset({ id: 'a', productGroup: 'Platform', description: 'First' }),
+        benefitedAsset({ id: 'b', productGroup: '  platform ', description: 'Second' }),
+      ];
+      const { ruleIds, cell } = build({ assets });
+      expect(ruleIds).toEqual([]);
+      // one entry, named as first written
+      expect(cell('C.f18.software.description').value).toBe('Platform: First, Second');
+    });
+
     it('treats a blank product group as none', () => {
       const { ruleIds } = build({
         assets: [
@@ -292,6 +312,30 @@ describe('buildPartC', () => {
         ],
       });
       expect(ruleIds).toEqual(['973.partC.multipleAssets']);
+    });
+  });
+
+  describe('973.partC.developmentNotStarted', () => {
+    it('warns for an active asset whose development starts after the tax year', () => {
+      const { ruleIds, issues } = build({
+        assets: [benefitedAsset({ developmentStartDate: '2025-01-01' })],
+      });
+      expect(ruleIds).toEqual(['973.partC.developmentNotStarted']);
+      expect(issues[0]?.path).toBe('C.assets');
+    });
+
+    it('does not warn for a start in the tax year, or for an asset not active in the year', () => {
+      expect(
+        build({ assets: [benefitedAsset({ developmentStartDate: '2024-12-31' })] }).ruleIds,
+      ).toEqual([]);
+      expect(
+        build({
+          assets: [
+            benefitedAsset({ id: 'a' }),
+            benefitedAsset({ id: 'later', fromYear: 2026, developmentStartDate: '2026-02-01' }),
+          ],
+        }).ruleIds,
+      ).toEqual([]);
     });
   });
 

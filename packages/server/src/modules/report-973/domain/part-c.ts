@@ -32,9 +32,16 @@ export interface BenefitedIntangibleAsset {
   fromYear: number;
   /** Last tax year, inclusive; `null` = still in force. */
   toYear: number | null;
-  /** The regulation 5 election label: assets with the same label are one asset. `null` = none. */
+  /**
+   * The regulation 5 election label: assets with the same label (trimmed, case-insensitive, see
+   * `productGroupKey`) are one asset. `null` = none.
+   */
   productGroup: string | null;
-  /** The opening balance of Part D (NIS), for R&D spent before the books start. 0 = none. */
+  /**
+   * The opening balance of Part D (NIS): the R&D spent on this asset alone before the books start,
+   * up to and including `openingAsOfYear`. 0 = none. The R&D several assets share goes on one of
+   * them only; for pooled assets (one product group) Part D sums their openings.
+   */
   openingQualifyingRd: number;
   openingTotalRd: number;
   /** The opening balance covers R&D up to and including this year; `null` = no opening balance. */
@@ -93,6 +100,24 @@ function textOrNull(value: string | null): string | null {
 }
 
 /**
+ * What decides that two assets are under one product group: the label, trimmed and compared
+ * without regard to case. `null` for an asset with no group (blank counts as none). Part D pools
+ * assets by this key.
+ */
+export function productGroupKey(
+  asset: Pick<BenefitedIntangibleAsset, 'productGroup'>,
+): string | null {
+  const label = textOrNull(asset.productGroup);
+  return label === null ? null : label.toLowerCase();
+}
+
+/** The calendar year of a `YYYY-MM-DD` date, or `null` when the text is not one. */
+function yearOfDate(date: string): number | null {
+  const year = /^(\d{4})-\d{2}-\d{2}$/.exec(date)?.[1];
+  return year === undefined ? null : Number(year);
+}
+
+/**
  * The text of a box: the descriptions of its assets, `; ` apart. Assets under one product group
  * share one entry, `group: description, description`, since the election makes them one asset; an
  * asset with no group is its own entry. A description is written once however many assets repeat
@@ -106,8 +131,15 @@ export function describeAssets(assets: readonly BenefitedIntangibleAsset[]): str
       continue;
     }
     const group = textOrNull(asset.productGroup);
-    let entry = group === null ? undefined : entries.find(candidate => candidate.group === group);
+    const key = productGroupKey(asset);
+    let entry =
+      key === null
+        ? undefined
+        : entries.find(
+            candidate => candidate.group !== null && candidate.group.toLowerCase() === key,
+          );
     if (!entry) {
+      // the label as first written names the entry
       entry = { group, descriptions: [] };
       entries.push(entry);
     }
@@ -136,7 +168,7 @@ function isOneAssetOrGroup(active: readonly BenefitedIntangibleAsset[]): boolean
   if (active.length <= 1) {
     return true;
   }
-  const groups = new Set(active.map(asset => textOrNull(asset.productGroup)));
+  const groups = new Set(active.map(productGroupKey));
   return groups.size === 1 && !groups.has(null);
 }
 
@@ -152,7 +184,10 @@ function isOneAssetOrGroup(active: readonly BenefitedIntangibleAsset[]): boolean
  * - `973.partC.noAsset` (WARNING): a technological enterprise has no active asset. The assets table
  *   is the source of Part D too, so overriding a box does not clear it.
  * - `973.partC.multipleAssets` (WARNING): more than one asset is active and they are not all under
- *   one product group. The form then needs a per-asset annex, which is not produced yet.
+ *   one product group (labels compared trimmed and without regard to case). The form then needs a
+ *   per-asset annex, which is not produced yet.
+ * - `973.partC.developmentNotStarted` (WARNING): an active asset's development starts after the
+ *   tax year, so it cannot yet be the enterprise's benefited asset: the dates are likely wrong.
  */
 export function buildPartC(input: PartCInput): PartCResult {
   const applicable = hasTechnologyRegime(input.regimes);
@@ -187,6 +222,19 @@ export function buildPartC(input: PartCInput): PartCResult {
         'C.assets',
       ),
     );
+  }
+
+  for (const asset of activeAssets) {
+    const startYear = yearOfDate(asset.developmentStartDate);
+    if (startYear !== null && startYear > input.taxYear) {
+      issues.push(
+        issue(
+          '973.partC.developmentNotStarted',
+          `The benefited intangible asset "${asset.description}" is active in ${input.taxYear}, but its development starts on ${asset.developmentStartDate}, after that year: check its development start date and years.`,
+          'C.assets',
+        ),
+      );
+    }
   }
 
   return { applicable, cells: applyOverrides(cells, overrides), activeAssets, issues };

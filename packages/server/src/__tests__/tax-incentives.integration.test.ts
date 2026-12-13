@@ -984,7 +984,6 @@ describe('benefited intangible assets', () => {
 
   it.each([
     [{ description: '   ' }, /description cannot be empty/],
-    [{ developmentStartDate: '2019-02-30' }, /developmentStartDate/],
     [{ fromYear: 1900 }, /fromYear/],
     [{ toYear: 2021 }, /cannot be before fromYear/],
     [{ openingTotalRd: -1 }, /openingTotalRd/],
@@ -993,6 +992,11 @@ describe('benefited intangible assets', () => {
       /cannot exceed openingTotalRd/,
     ],
     [{ openingTotalRd: 5 }, /openingAsOfYear is required/],
+    [
+      { openingTotalRd: 5, openingAsOfYear: 2018 },
+      /cannot be before the year development started/,
+    ],
+    [{ openingTotalRd: 1e13 }, /openingTotalRd cannot exceed/],
   ])('rejects the invalid input %j', async (extra, message) => {
     const error = await expectError(INSERT_ASSET, {
       ownerId: OWNER_ID,
@@ -1000,6 +1004,17 @@ describe('benefited intangible assets', () => {
     });
     expect(error.code).toBe('BAD_USER_INPUT');
     expect(error.message).toMatch(message);
+    expect(await assetsOf(OWNER_ID)).toEqual([]);
+  });
+
+  it('rejects an impossible calendar date', async () => {
+    // the TimelessDate scalar refuses it while the variables are coerced, before the resolver
+    // runs, so the error is a GraphQL validation error with no BAD_USER_INPUT code
+    const error = await expectError(INSERT_ASSET, {
+      ownerId: OWNER_ID,
+      input: { ...softwareAsset, developmentStartDate: '2019-02-30' },
+    });
+    expect(error.message).toMatch(/developmentStartDate/);
     expect(await assetsOf(OWNER_ID)).toEqual([]);
   });
 

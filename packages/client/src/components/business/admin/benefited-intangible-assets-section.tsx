@@ -62,6 +62,10 @@ import { formatYearRange } from './tax-incentive-regime-form.js';
   query BenefitedIntangibleAssetsSection($adminBusinessId: UUID!) {
     adminBusiness(id: $adminBusinessId) {
       id
+      taxIncentiveRegimes {
+        id
+        regime
+      }
       benefitedIntangibleAssets {
         id
         kind
@@ -86,6 +90,12 @@ type Props = {
   adminBusinessId: string;
 };
 
+/** The regimes whose enterprise has benefited intangible assets (form 973 Parts C and D). */
+const TECHNOLOGY_REGIMES = new Set([
+  'PREFERRED_TECHNOLOGY_ENTERPRISE',
+  'SPECIAL_PREFERRED_TECHNOLOGY_ENTERPRISE',
+]);
+
 const amountFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
 /** The dialog's target: a new asset, or the one being edited. */
@@ -97,9 +107,10 @@ type Editing = { kind: 'new' } | { kind: 'edit'; asset: Asset };
  * in the tax year, and Part D takes its opening balances from them.
  *
  * The caller (`TaxIncentivesSection`) decides who sees it: the single business in the active scope,
- * for the roles the server allows.
+ * for the roles the server allows. The card matters only to a technological enterprise, so it stays
+ * hidden until the business has a PTE or SPTE regime (in any year) or already has assets to manage.
  */
-export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): ReactElement {
+export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): ReactElement | null {
   const [{ data, fetching, error }, refetch] = useQuery({
     query: BenefitedIntangibleAssetsSectionDocument,
     variables: { adminBusinessId },
@@ -111,6 +122,9 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
     useDeleteBenefitedIntangibleAsset();
 
   const reload = () => refetch({ requestPolicy: 'network-only' });
+  const productGroups = [
+    ...new Set((assets ?? []).flatMap(asset => (asset.productGroup ? [asset.productGroup] : []))),
+  ];
 
   const onConfirmDelete = async () => {
     if (!deleting) {
@@ -125,6 +139,14 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
       reload();
     }
   };
+
+  const relevant =
+    !!error ||
+    !!assets?.length ||
+    !!data?.adminBusiness.taxIncentiveRegimes.some(found => TECHNOLOGY_REGIMES.has(found.regime));
+  if (!relevant) {
+    return null;
+  }
 
   return (
     <Card>
@@ -223,6 +245,7 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
           key={editing.kind === 'edit' ? editing.asset.id : 'new'}
           adminBusinessId={adminBusinessId}
           editing={editing}
+          productGroups={productGroups}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -256,11 +279,19 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
 type DialogProps = {
   adminBusinessId: string;
   editing: Editing;
+  /** The product groups of the business's assets, offered as suggestions */
+  productGroups: readonly string[];
   onClose: () => void;
   onSaved: () => void;
 };
 
-function AssetDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProps): ReactElement {
+function AssetDialog({
+  adminBusinessId,
+  editing,
+  productGroups,
+  onClose,
+  onSaved,
+}: DialogProps): ReactElement {
   const [form, setForm] = useState<BenefitedIntangibleAssetFormState>(
     editing.kind === 'edit' ? assetToFormState(editing.asset) : EMPTY_ASSET_FORM,
   );
@@ -365,10 +396,16 @@ function AssetDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProps
             <Label htmlFor="asset-product-group">Product group</Label>
             <Input
               id="asset-product-group"
+              list="asset-product-groups"
               placeholder="Assets under one group are reported together"
               value={form.productGroup}
               onChange={event => set('productGroup', event.target.value)}
             />
+            <datalist id="asset-product-groups">
+              {productGroups.map(group => (
+                <option key={group} value={group} />
+              ))}
+            </datalist>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="asset-opening-qualifying">Opening qualifying R&amp;D</Label>
@@ -398,8 +435,9 @@ function AssetDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProps
             />
           </div>
           <p className="text-xs text-muted-foreground md:col-span-2">
-            The opening balance is the R&amp;D spent on the asset before the first year, which form
-            973 Part D carries forward. Leave it empty if there is none.
+            R&amp;D spent on this asset before the books start, up to and including the year below;
+            Part D adds the books' R&amp;D of the later years. When several assets share the same
+            pre-books R&amp;D, enter it on one asset only. Leave it empty if there is none.
           </p>
         </div>
         {problem && (

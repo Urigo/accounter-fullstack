@@ -71,13 +71,13 @@ export default gql`
     fromYear: Int!
     " Last tax year the asset is the enterprise's benefited asset, inclusive; null when still in force "
     toYear: Int
-    " The product group (regulation 5 election) the asset belongs to: assets with the same label are treated as one asset. Null when the enterprise made no such election "
+    " The product group (regulation 5 election) the asset belongs to: assets with the same label (compared trimmed and without regard to case) are treated as one asset. Null when the enterprise made no such election "
     productGroup: String
-    " Opening balance of form 973 Part D, in NIS: the qualifying R&D expenses up to and including openingAsOfYear, for R&D spent before the books start. 0 when there is none "
+    " Opening balance of form 973 Part D, in NIS, per asset: the qualifying R&D spent on this asset alone before the books start, up to and including openingAsOfYear. When several assets share the same pre-books R&D, enter it on one asset only. Part D sums the openings of assets under one productGroup. 0 when there is none "
     openingQualifyingRd: Float!
-    " Opening balance of form 973 Part D, in NIS: the total R&D expenses up to and including openingAsOfYear. Not below openingQualifyingRd. 0 when there is none "
+    " Opening balance of form 973 Part D, in NIS, per asset: the total R&D spent on this asset alone before the books start, up to and including openingAsOfYear. Not below openingQualifyingRd. When several assets share the same pre-books R&D, enter it on one asset only. 0 when there is none "
     openingTotalRd: Float!
-    " The opening balance covers R&D up to and including this tax year; Part D adds the books' R&D of the later years. Null when there is no opening balance "
+    " The opening balance covers R&D up to and including this tax year; Part D adds the books' R&D of the later years (company-wide, from the year after the latest openingAsOfYear of the assets pooled under one productGroup). Never before the year developmentStartDate falls in. Null when there is no opening balance "
     openingAsOfYear: Int
   }
 
@@ -95,11 +95,11 @@ export default gql`
     toYear: Int
     " The product group (regulation 5 election) the asset belongs to; at most 200 characters, trimmed, empty means no election. Assets with the same label are treated as one asset "
     productGroup: String
-    " Opening balance of Part D in NIS: the qualifying R&D expenses up to and including openingAsOfYear. Not negative and not above openingTotalRd; empty means 0 "
+    " Opening balance of Part D in NIS, per asset: the qualifying R&D spent on this asset alone before the books start, up to and including openingAsOfYear. When several assets share the same pre-books R&D, enter it on one asset only. Not negative, not above openingTotalRd, at most 9999999999999.99; empty means 0 "
     openingQualifyingRd: Float
-    " Opening balance of Part D in NIS: the total R&D expenses up to and including openingAsOfYear. Not negative; empty means 0 "
+    " Opening balance of Part D in NIS, per asset: the total R&D spent on this asset alone before the books start, up to and including openingAsOfYear. Not negative, at most 9999999999999.99; empty means 0 "
     openingTotalRd: Float
-    " The tax year the opening balance is as of. Required when an opening amount is above 0; empty otherwise "
+    " The tax year the opening balance is as of: the R&D counted is up to and including it. Required when an opening amount is above 0, and not before the year of developmentStartDate; empty otherwise "
     openingAsOfYear: Int
   }
 `;

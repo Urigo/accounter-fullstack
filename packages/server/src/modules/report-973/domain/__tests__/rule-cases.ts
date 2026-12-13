@@ -370,4 +370,8 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () =>
       partC({ assets: [benefitedAsset({ id: 'asset-1' }), benefitedAsset({ id: 'asset-2' })] }),
   },
+  '973.partC.developmentNotStarted': {
+    pass: () => partC({ assets: [benefitedAsset({ developmentStartDate: '2024-12-31' })] }),
+    fail: () => partC({ assets: [benefitedAsset({ developmentStartDate: '2025-01-01' })] }),
+  },
 };

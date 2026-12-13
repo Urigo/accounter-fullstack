@@ -215,6 +215,14 @@ carries Part D's inputs: the development start date and the opening balance of R
 (`opening_qualifying_rd`, `opening_total_rd`, covering R&D up to and including
 `opening_as_of_year`).
 
+**Opening balances are per asset.** The opening of an asset is the R&D spent on that asset alone
+before the books start, up to and including `opening_as_of_year` (not before the year its
+development started). When several assets share the same pre-books R&D, enter it on one asset only.
+Assets pooled under one `product_group` (labels compared trimmed and without regard to case) are one
+asset to Part D, which sums their openings. Part D then reads the company-wide R&D ledger from the
+year after the latest `opening_as_of_year` of the pool, and warns when pooled assets have different
+opening years.
+
 ### Part D (חלק ד) — R&D expenses of the enterprise and the nexus ratio (19)
 
 Must be computed **per benefited intangible asset**, from the date its development started
@@ -241,6 +249,10 @@ enterprise or by unrelated subcontractors, and Israeli R&D of a seller under reg
 acquisition costs, royalties for a right of use, and R&D performed **outside Israel by a related
 party** are in the denominator only. (R&D abroad by an unrelated party is not excluded by the
 regulation text; the classification is the accountant's call and the form leaves room for it.)
+
+**In Accounter.** The cumulative rows (26, and the qualifying part of 25) start from the asset's
+opening balance (`benefited_intangible_assets.opening_*`, per asset, see Part C above): the opening
+covers R&D up to and including `opening_as_of_year`, and the books' R&D counts from the year after.
 
 **Nexus formula** (regulation 2):
 
@@ -384,6 +396,7 @@ and the nexus ratio to come) with its calculators.
 | `973.partF.totalMismatch`                   | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                                                                                                                                        |
 | `973.partC.noAsset`                         | WARNING  | C    | A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.                                                                                                                                                                                                             |
 | `973.partC.multipleAssets`                  | WARNING  | C    | More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.                                                                                                                                                                         |
+| `973.partC.developmentNotStarted`           | WARNING  | C    | A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.                                                                                                                                                                                                                                                 |
 
 The report builder (`report-973/helpers/report-973-input.helper.ts`) adds four rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
@@ -397,6 +410,9 @@ it could not read. They are not in `RULES`, because they say nothing about the f
   reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
+- `973.assets.unavailable` (WARNING, C): the benefited intangible assets could not be read. Part C
+  lists none and Part D has no asset to measure; `973.partC.noAsset` is not raised, since it would
+  claim the business has no asset.
 
 ## 6. Context: 2026 developments
 

@@ -54,6 +54,16 @@ describe('normalizeBenefitedIntangibleAssetInput', () => {
     });
   });
 
+  it('accepts an opening balance as of the year development started, and the largest amount', () => {
+    expect(
+      normalizeBenefitedIntangibleAssetInput({
+        ...base,
+        openingTotalRd: 9_999_999_999_999.99,
+        openingAsOfYear: 2019,
+      }),
+    ).toMatchObject({ openingTotalRd: 9_999_999_999_999.99, openingAsOfYear: 2019 });
+  });
+
   it('turns a blank product group into null', () => {
     expect(normalizeBenefitedIntangibleAssetInput({ ...base, productGroup: '   ' }).productGroup).toBeNull();
   });
@@ -92,6 +102,15 @@ describe('normalizeBenefitedIntangibleAssetInput', () => {
     ],
     [{ openingTotalRd: 5 }, /openingAsOfYear is required/],
     [{ openingAsOfYear: 1900 }, /openingAsOfYear/],
+    [
+      { openingTotalRd: 5, openingAsOfYear: 2018 },
+      /openingAsOfYear \(2018\) cannot be before the year development started \(2019\)/,
+    ],
+    [{ openingTotalRd: 10_000_000_000_000 }, /openingTotalRd cannot exceed 9999999999999.99/],
+    [
+      { openingQualifyingRd: 1e15, openingTotalRd: 1e15, openingAsOfYear: 2021 },
+      /openingQualifyingRd cannot exceed/,
+    ],
   ])('rejects the invalid input %j', (extra, message) => {
     // the date cases are not valid TimelessDate text on purpose
     const run = () =>
@@ -115,9 +134,10 @@ describe('translateBenefitedIntangibleAssetWriteError', () => {
     expect((translated as GraphQLError).extensions.code).toBe('BAD_USER_INPUT');
   });
 
-  it('turns an insufficient privilege into FORBIDDEN naming the owner', () => {
+  it('turns an insufficient privilege into FORBIDDEN naming the owner and the tax incentives', () => {
     const translated = translateBenefitedIntangibleAssetWriteError({ code: '42501' }, 'owner-1');
     expect((translated as GraphQLError).extensions.code).toBe('FORBIDDEN');
+    expect((translated as GraphQLError).message).toContain('tax incentives');
     expect((translated as GraphQLError).message).toContain('owner-1');
   });
 

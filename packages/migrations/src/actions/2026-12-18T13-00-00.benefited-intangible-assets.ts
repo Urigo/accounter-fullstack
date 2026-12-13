@@ -101,11 +101,11 @@ comment on column accounter_schema.benefited_intangible_assets.to_year is
 comment on column accounter_schema.benefited_intangible_assets.product_group is
     'Label of the product group elected under regulation 5 to be treated as one asset; NULL when no such election was made. Assets with the same label are pooled in Part D.';
 comment on column accounter_schema.benefited_intangible_assets.opening_qualifying_rd is
-    'Opening balance of Part D (NIS): qualifying R&D expenses up to and including opening_as_of_year, for R&D spent before the books start.';
+    'Opening balance of Part D (NIS), per asset: the qualifying R&D spent on this asset alone before the books start, up to and including opening_as_of_year. When several assets share the same pre-books R&D, enter it on one asset only. Part D sums the openings of assets pooled under one product_group.';
 comment on column accounter_schema.benefited_intangible_assets.opening_total_rd is
-    'Opening balance of Part D (NIS): total R&D expenses up to and including opening_as_of_year. Not below the qualifying amount.';
+    'Opening balance of Part D (NIS), per asset: the total R&D spent on this asset alone before the books start, up to and including opening_as_of_year. Not below the qualifying amount. When several assets share the same pre-books R&D, enter it on one asset only.';
 comment on column accounter_schema.benefited_intangible_assets.opening_as_of_year is
-    'The opening balance covers R&D up to and including this tax year; Part D adds the books R&D of the later years. NULL when there is no opening balance.';
+    'The opening balance covers R&D up to and including this tax year (not before the year development started); Part D adds the books company-wide R&D of the later years, from the year after the latest opening_as_of_year of a pool. NULL when there is no opening balance.';
 
 create index if not exists benefited_intangible_assets_owner_id_idx
     on accounter_schema.benefited_intangible_assets (owner_id);

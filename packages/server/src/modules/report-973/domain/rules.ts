@@ -393,6 +393,13 @@ export const RULES = [
     description:
       'More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.',
   },
+  {
+    id: '973.partC.developmentNotStarted',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.',
+  },
 ] as const satisfies readonly RuleMeta[];
 
 /** A stable rule ID, e.g. `973.partF.disallowedCell`. */

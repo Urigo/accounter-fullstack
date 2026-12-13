@@ -9,6 +9,8 @@ import {
 /** The longest description and product group label stored (DB CHECKs). */
 export const MAX_ASSET_DESCRIPTION_LENGTH = 1000;
 export const MAX_ASSET_PRODUCT_GROUP_LENGTH = 200;
+/** The largest amount the `numeric(15,2)` opening columns hold: 13 integer digits. */
+export const MAX_ASSET_AMOUNT = 9_999_999_999_999.99;
 
 /** The editable fields of an asset as GraphQL delivers them (`BenefitedIntangibleAssetInput`). */
 export interface RawBenefitedIntangibleAssetInput {
@@ -62,7 +64,11 @@ function normalizeAmount(value: number | null | undefined, name: string): number
   if (!Number.isFinite(value) || value < 0) {
     throw badUserInput(`${name} must be an amount of 0 or more (got ${value})`);
   }
-  return Math.round(value * 100) / 100;
+  const rounded = Math.round(value * 100) / 100;
+  if (rounded > MAX_ASSET_AMOUNT) {
+    throw badUserInput(`${name} cannot exceed ${MAX_ASSET_AMOUNT} (got ${value})`);
+  }
+  return rounded;
 }
 
 /**
@@ -74,8 +80,10 @@ function normalizeAmount(value: number | null | undefined, name: string): number
  * - `developmentStartDate` is a real date; the years are within the table's range and `toYear` is
  *   not before `fromYear`;
  * - the opening amounts are not negative (empty means 0, rounded to 2 decimals), the qualifying
- *   amount does not exceed the total one, and an amount above 0 needs `openingAsOfYear` (the
- *   year the balance is as of; a balance of 0 may leave it empty).
+ *   amount does not exceed the total one, neither exceeds the column's {@link MAX_ASSET_AMOUNT},
+ *   and an amount above 0 needs `openingAsOfYear` (the year the balance is as of; a balance of 0
+ *   may leave it empty). `openingAsOfYear` is not before the year development started: the balance
+ *   is R&D spent on the asset, so it cannot be as of a year before the asset existed.
  *
  * Throws `BAD_USER_INPUT` with the first problem found.
  */
@@ -114,6 +122,12 @@ export function normalizeBenefitedIntangibleAssetInput(
   const openingAsOfYear = input.openingAsOfYear ?? null;
   if (openingAsOfYear !== null) {
     assertYear(openingAsOfYear, 'openingAsOfYear');
+    const developmentStartYear = Number(input.developmentStartDate.slice(0, 4));
+    if (openingAsOfYear < developmentStartYear) {
+      throw badUserInput(
+        `openingAsOfYear (${openingAsOfYear}) cannot be before the year development started (${developmentStartYear})`,
+      );
+    }
   } else if (openingTotalRd > 0) {
     throw badUserInput('openingAsOfYear is required when an opening amount is above 0');
   }
@@ -151,7 +165,7 @@ export function translateBenefitedIntangibleAssetWriteError(
       return badUserInput('A benefited intangible asset value is out of range');
     case PG_INSUFFICIENT_PRIVILEGE:
       return new GraphQLError(
-        `Not authorized to change the benefited intangible assets of business ${ownerId}`,
+        `Not authorized to change the tax incentives of business ${ownerId}`,
         { extensions: { code: 'FORBIDDEN' } },
       );
     default:

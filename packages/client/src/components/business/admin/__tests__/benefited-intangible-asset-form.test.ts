@@ -67,11 +67,19 @@ describe('formStateToInput', () => {
     [{ toYear: '2021' }, 'The last year cannot be before the first year'],
     [
       { openingTotalRd: '1.234', openingAsOfYear: '2021' },
-      'Enter the total R&D amount as a number, up to two decimals',
+      'Enter the total R&D amount as a number up to 9999999999999.99, with up to two decimals',
+    ],
+    [
+      { openingTotalRd: '10000000000000', openingAsOfYear: '2021' },
+      'Enter the total R&D amount as a number up to 9999999999999.99, with up to two decimals',
     ],
     [
       { openingQualifyingRd: 'abc' },
-      'Enter the qualifying R&D amount as a number, up to two decimals',
+      'Enter the qualifying R&D amount as a number up to 9999999999999.99, with up to two decimals',
+    ],
+    [
+      { openingTotalRd: '5', openingAsOfYear: '2018' },
+      'The opening balance year cannot be before the year development started (2019)',
     ],
     [
       { openingQualifyingRd: '6', openingTotalRd: '5', openingAsOfYear: '2021' },
@@ -123,6 +131,7 @@ describe('assetToFormState', () => {
 
 describe('assetKindLabel', () => {
   it('names a kind in English and Hebrew', () => {
-    expect(assetKindLabel('PATENT')).toBe('Patent (פטנט)');
+    expect(assetKindLabel('PATENT')).toBe('Patent (זכות לפי חוק הפטנטים)');
+    expect(assetKindLabel('PLANT_BREEDERS_RIGHT')).toBe("Plant breeder's right (זכות לפי חוק זכות מטפחים)");
   });
 });
