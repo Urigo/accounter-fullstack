@@ -75,6 +75,7 @@ const data = ({ regimes = [regime()], ...over }: DataOverrides = {}): Report973D
   salaryRows: [],
   vcInvestmentYear: null,
   books: { status: 'LOADED', taxableIncomeAmount: 1_000_000, specialTaxableIncomeAmount: 50_000 },
+  partBBooks: { status: 'NOT_NEEDED' },
   competitiveness: { status: 'LOADED', met: true },
   ...over,
 });
@@ -460,18 +461,23 @@ const workerSalaries = (
 
 const YEARS = [2020, 2021, 2022, 2023, 2024];
 
-/** A books outcome whose P&L has the given revenue and R&D by year (`null`: not covered). */
+const RD_SALARY: Report973PartBBooks['salary'] = { inRd: 'ALL', source: 'LEDGER' };
+const NON_RD_SALARY: Report973PartBBooks['salary'] = { inRd: 'NONE', source: 'LEDGER' };
+
+/** A Part B books outcome whose P&L has the given revenue and R&D by year (`null`: not covered). */
 const booksWith = (
   figures: Record<number, { revenue: number; rdExpenses: number } | null>,
-  salaryExpenseSortCode: number | null,
-): Report973Data['books'] => ({
+  salary: Report973PartBBooks['salary'],
+  workerNames: Record<string, string> = {},
+): Report973Data['partBBooks'] => ({
   status: 'LOADED',
-  taxableIncomeAmount: 1_000_000,
-  specialTaxableIncomeAmount: 0,
-  partB: { years: figures, salaryExpenseSortCode },
+  books: { years: figures, salary, workerNames },
 });
 
-const fullBooks = (salaryExpenseSortCode: number | null = 940) =>
+const fullBooks = (
+  salary: Report973PartBBooks['salary'] = NON_RD_SALARY,
+  workerNames: Record<string, string> = {},
+) =>
   booksWith(
     Object.fromEntries(
       YEARS.map((year, index) => [
@@ -479,14 +485,15 @@ const fullBooks = (salaryExpenseSortCode: number | null = 940) =>
         { revenue: 1_000_000 * (index + 1), rdExpenses: 100_000 * (index + 1) },
       ]),
     ),
-    salaryExpenseSortCode,
+    salary,
+    workerNames,
   );
 
 const techData = (over: DataOverrides = {}) =>
   data({
     regimes: [PTE_REGIME],
     competitiveness: { status: 'NOT_NEEDED' },
-    books: fullBooks(),
+    partBBooks: fullBooks(),
     ...over,
   });
 
@@ -513,7 +520,7 @@ describe('buildPartBInput', () => {
 
   it('leaves a year the books do not cover null, never 0', () => {
     const input = partB({
-      books: booksWith(
+      partBBooks: booksWith(
         {
           2020: null,
           2021: null,
@@ -529,17 +536,26 @@ describe('buildPartBInput', () => {
     expect(input.years[2022]).toMatchObject({ revenue: 0, rdExpenses: 0 });
   });
 
-  it('has no revenue or R&D when the books were skipped or failed', () => {
+  it('has no revenue or R&D when Part B books could not be read', () => {
+    const input = partB({
+      partBBooks: { status: 'FAILED', reason: 'x' },
+      salaryRows: workerSalaries(2024, 'w1', true),
+    });
+    expect(input.years[2024]).toMatchObject({ revenue: null, rdExpenses: null });
+    expect(input.salaryInRd).toBeNull();
+    // the payroll still gives the headcount and the flagged R&D employees
+    expect(input.years[2024]?.headcount).toBe(1);
+    expect(input.rdEmployees).toBe(1);
+  });
+
+  it('does not depend on the tax computation: skipped or failed books leave Part B whole', () => {
     for (const books of [
       { status: 'SKIPPED' } as const,
       { status: 'FAILED', reason: 'x' } as const,
     ]) {
-      const input = partB({ books, salaryRows: workerSalaries(2024, 'w1', true) });
-      expect(input.years[2024]).toMatchObject({ revenue: null, rdExpenses: null });
-      expect(input.salaryInRd).toBeNull();
-      // the payroll still gives the headcount and the flagged R&D employees
-      expect(input.years[2024]?.headcount).toBe(1);
-      expect(input.rdEmployees).toBe(1);
+      const input = partB({ books });
+      expect(input.years[2024]).toMatchObject({ revenue: 5_000_000, rdExpenses: 500_000 });
+      expect(input.salaryInRd).toBe(false);
     }
   });
 
@@ -587,34 +603,109 @@ describe('buildPartBInput', () => {
     expect(input.rdEmployeesBasis).toBe('FLAGGED');
   });
 
-  it('only reads the flags of the tax year', () => {
+  it('reads the flags of the workers of the tax year only', () => {
+    // a flag is a property of the worker: w1 is flagged in the rows of 2023, w2 (of 2024) is not
+    // stated, and no worker of 2024 states it, so 2024 is derived from the salary booking
     const input = partB({
-      salaryRows: [...workerSalaries(2023, 'w1', true), ...workerSalaries(2024, 'w1', null)],
-      books: fullBooks(930),
+      salaryRows: [...workerSalaries(2023, 'w1', true), ...workerSalaries(2024, 'w2', null)],
+      partBBooks: fullBooks(RD_SALARY),
     });
     expect(input.rdEmployeesBasis).toBe('ALL_SALARY_IN_RD');
+    expect(input.rdEmployeesUnflagged).toBeUndefined();
   });
 
   it('counts every employee as R&D when no flag is stated and the salary is booked to R&D', () => {
     const input = partB({
       salaryRows: [...workerSalaries(2024, 'w1', null), ...workerSalaries(2024, 'w2', null, 50)],
-      books: fullBooks(930),
+      partBBooks: fullBooks(RD_SALARY),
     });
     expect(input.salaryInRd).toBe(true);
     expect(input.rdEmployees).toBeCloseTo(1.5);
     expect(input.rdEmployeesBasis).toBe('ALL_SALARY_IN_RD');
   });
 
-  it('cannot tell the R&D employees when no flag is stated and the salary is not R&D', () => {
-    for (const sortCode of [940, null]) {
+  it('cannot tell the R&D employees when no flag is stated and the salary is not wholly R&D', () => {
+    const cases = [
+      [NON_RD_SALARY, false, 'LEDGER'],
+      [{ inRd: 'NONE', source: 'SETTING' } as const, false, 'SETTING'],
+      [{ inRd: 'PARTIAL', source: 'LEDGER' } as const, null, 'MIXED'],
+      [null, null, undefined],
+    ] as const;
+    for (const [salary, salaryInRd, salaryBasis] of cases) {
       const input = partB({
         salaryRows: workerSalaries(2024, 'w1', null),
-        books: fullBooks(sortCode),
+        partBBooks: fullBooks(salary),
       });
-      expect(input.salaryInRd).toBe(sortCode === null ? null : false);
+      expect(input.salaryInRd).toBe(salaryInRd);
+      expect(input.salaryBasis).toBe(salaryBasis);
       expect(input.rdEmployees).toBeNull();
       expect(input.rdEmployeesBasis).toBe('UNSTATED');
     }
+  });
+
+  it('does not derive from a split salary, and does not take it as all R&D', () => {
+    const input = partB({
+      salaryRows: workerSalaries(2024, 'w1', null),
+      partBBooks: fullBooks({ inRd: 'PARTIAL', source: 'LEDGER' }),
+    });
+    expect(input.salaryInRd).toBeNull();
+    expect(input.rdEmployeesBasis).toBe('UNSTATED');
+  });
+
+  it('passes on the source of an all-R&D salary, ledger or setting', () => {
+    for (const source of ['LEDGER', 'SETTING'] as const) {
+      const input = partB({
+        salaryRows: workerSalaries(2024, 'w1', null),
+        partBBooks: fullBooks({ inRd: 'ALL', source }),
+      });
+      expect(input.salaryBasis).toBe(source);
+      expect(input.rdEmployeesBasis).toBe('ALL_SALARY_IN_RD');
+    }
+  });
+
+  it('names the workers whose flag is not stated next to stated ones', () => {
+    const input = partB({
+      salaryRows: [
+        ...workerSalaries(2024, 'w1', true),
+        ...workerSalaries(2024, 'w2', null),
+        ...workerSalaries(2024, 'w3', null),
+      ],
+      partBBooks: fullBooks(NON_RD_SALARY, { w2: 'Dana Example', w1: 'Ron Example' }),
+    });
+    expect(input.rdEmployeesBasis).toBe('FLAGGED');
+    // w3 has no known name: counted, not named
+    expect(input.rdEmployeesUnflagged).toEqual({ workers: 2, names: ['Dana Example'] });
+  });
+
+  it('reports no unstated workers when every worker states the flag', () => {
+    const input = partB({
+      salaryRows: [...workerSalaries(2024, 'w1', true), ...workerSalaries(2024, 'w2', false)],
+    });
+    expect(input.rdEmployeesUnflagged).toBeUndefined();
+  });
+
+  it('marks a year of incorporation after 1 January, and a year with fewer than 12 salary months', () => {
+    const input = partB({
+      identity: { incorporationDate: '2022-06-15' },
+      salaryRows: [
+        ...workerSalaries(2022, 'w1', null).slice(5),
+        ...workerSalaries(2023, 'w1', null),
+        ...workerSalaries(2024, 'w1', null).slice(0, 11),
+      ],
+    });
+    expect(input.years[2022]?.partial).toEqual({ incorporatedOn: '2022-06-15', salaryMonths: 7 });
+    expect(input.years[2023]?.partial).toBeUndefined();
+    expect(input.years[2024]?.partial).toEqual({ salaryMonths: 11 });
+    // no salary records at all is a missing year, not a partial one
+    expect(input.years[2021]?.partial).toBeUndefined();
+  });
+
+  it('does not mark a company incorporated on 1 January', () => {
+    const input = partB({
+      identity: { incorporationDate: '2022-01-01' },
+      salaryRows: workerSalaries(2022, 'w1', null),
+    });
+    expect(input.years[2022]?.partial).toBeUndefined();
   });
 
   it('leaves the R&D employees to the missing-year warning when the tax year has no salaries', () => {
@@ -629,12 +720,24 @@ describe('partBBooksOf', () => {
     [
       ['revenue', 800],
       ['rd', 930],
+      ['rd2', 925],
       ['admin', 940],
+      ['salaryRd', 930],
+      ['salaryAdmin', 940],
+      ['pension', 940],
       ['bank', 100],
-    ].map(([id, sortCode]) => [id, { id, sort_code: sortCode }]),
+      ['worker', 100],
+    ].map(([id, sortCode]) => [id, { id, sort_code: sortCode, name: `name of ${id}` }]),
   );
-  const record = (invoiceDate: string, credit: string, debit: string, amount: number) =>
+  const record = (
+    invoiceDate: string,
+    credit: string,
+    debit: string,
+    amount: number,
+    chargeId = 'c-other',
+  ) =>
     ({
+      charge_id: chargeId,
       invoice_date: invoiceDate,
       credit_entity1: credit,
       credit_local_amount1: String(amount),
@@ -642,49 +745,58 @@ describe('partBBooksOf', () => {
       debit_local_amount1: String(amount),
     }) as never;
 
-  const booksData = (ledgerRecords: never[], carried: number[] = []) => {
+  const ledgerOf = (ledgerRecords: never[]) => {
     const financialEntitiesById = ENTITIES as unknown as AnnualTaxData['financialEntitiesById'];
     const ledgerByYear: AnnualTaxData['ledgerByYear'] = new Map();
     for (const found of ledgerRecords as { invoice_date: string }[]) {
       const ledgerYear = Number(found.invoice_date.slice(0, 4));
       ledgerByYear.set(ledgerYear, [...(ledgerByYear.get(ledgerYear) ?? []), found as never]);
     }
-    // the annual data holds the P&L of Y-2 to Y only
-    const profitLossByYear = new Map(
-      [...profitLossByYears(ledgerRecords, financialEntitiesById, carried)].map(([y, found]) => [
-        y,
-        found.amounts,
-      ]),
-    );
-    return { ledgerRecords, ledgerByYear, financialEntitiesById, profitLossByYear };
+    return { ledgerRecords, ledgerByYear, financialEntitiesById };
   };
+
+  const SALARIES = {
+    salaryExpensesTaxCategoryId: 'salaryAdmin',
+    zkufotExpensesTaxCategoryId: null,
+    socialSecurityExpensesTaxCategoryId: null,
+    trainingFundExpensesTaxCategoryId: null,
+    pensionExpensesTaxCategoryId: 'pension',
+    compensationFundExpensesTaxCategoryId: null,
+    recoveryReserveExpensesTaxCategoryId: null,
+  };
+  const options = (over: Partial<Parameters<typeof partBBooksOf>[2]> = {}) => ({
+    initialAccounterYear: null,
+    salaries: SALARIES,
+    salaryRows: [] as Report973SalaryRow[],
+    ...over,
+  });
 
   it('takes revenue and R&D of each year from the P&L, with R&D as a positive amount', () => {
     const books = partBBooksOf(
-      booksData(
-        [
-          record('2020-03-01', 'revenue', 'bank', 1_000),
-          record('2020-04-01', 'bank', 'rd', 300),
-          record('2024-03-01', 'revenue', 'bank', 5_000),
-          record('2024-04-01', 'bank', 'rd', 700),
-          // management expenses are not R&D
-          record('2024-05-01', 'bank', 'admin', 900),
-        ] as never[],
-        [2022, 2023, 2024],
-      ),
+      ledgerOf([
+        record('2020-03-01', 'revenue', 'bank', 1_000),
+        record('2020-04-01', 'bank', 'rd', 300),
+        record('2024-03-01', 'revenue', 'bank', 5_000),
+        record('2024-04-01', 'bank', 'rd', 700),
+        // management expenses are not R&D
+        record('2024-05-01', 'bank', 'admin', 900),
+      ] as never[]),
       2024,
-      'rd',
+      options(),
     );
     expect(books.years[2020]).toEqual({ revenue: 1_000, rdExpenses: 300 });
     expect(books.years[2024]).toEqual({ revenue: 5_000, rdExpenses: 700 });
-    expect(books.salaryExpenseSortCode).toBe(930);
   });
 
-  it('covers every year from the first ledger record, and not the years before it', () => {
+  it('starts coverage at the initial accounter year, not at the first ledger record', () => {
+    // an opening-balance charge sits in the year before the initial accounter year
     const books = partBBooksOf(
-      booksData([record('2022-03-01', 'revenue', 'bank', 1_000)] as never[], [2022, 2023, 2024]),
+      ledgerOf([
+        record('2021-12-31', 'bank', 'bank', 50),
+        record('2022-03-01', 'revenue', 'bank', 1_000),
+      ] as never[]),
       2024,
-      null,
+      options({ initialAccounterYear: 2022 }),
     );
     expect(books.years[2020]).toBeNull();
     expect(books.years[2021]).toBeNull();
@@ -692,28 +804,136 @@ describe('partBBooksOf', () => {
     // covered, with nothing in it: a real 0
     expect(books.years[2023]).toEqual({ revenue: 0, rdExpenses: 0 });
     expect(books.years[2024]).toEqual({ revenue: 0, rdExpenses: 0 });
-    expect(books.salaryExpenseSortCode).toBeNull();
   });
 
-  it('covers a year that holds only balance-sheet records', () => {
+  it('covers the initial accounter year even when it has no records, and years before it never', () => {
+    const books = partBBooksOf(ledgerOf([]), 2024, options({ initialAccounterYear: 2023 }));
+    expect(books.years[2022]).toBeNull();
+    expect(books.years[2023]).toEqual({ revenue: 0, rdExpenses: 0 });
+    expect(books.years[2024]).toEqual({ revenue: 0, rdExpenses: 0 });
+  });
+
+  it('without an initial accounter year, starts at the first year with a profit-and-loss record', () => {
     const books = partBBooksOf(
-      booksData([record('2021-03-01', 'bank', 'bank', 50)] as never[], [2022, 2023, 2024]),
+      ledgerOf([
+        // balance-sheet only: an opening balance is not the start of the books
+        record('2021-12-31', 'bank', 'bank', 50),
+        record('2022-03-01', 'revenue', 'bank', 1_000),
+      ] as never[]),
       2024,
-      null,
+      options(),
     );
     expect(books.years[2020]).toBeNull();
-    expect(books.years[2021]).toEqual({ revenue: 0, rdExpenses: 0 });
+    expect(books.years[2021]).toBeNull();
+    expect(books.years[2022]).toEqual({ revenue: 1_000, rdExpenses: 0 });
+    expect(books.years[2023]).toEqual({ revenue: 0, rdExpenses: 0 });
   });
 
-  it('covers no year without ledger records', () => {
-    const books = partBBooksOf(booksData([], [2022, 2023, 2024]), 2024, null);
-    expect(Object.values(books.years).every(found => found === null)).toBe(true);
+  it('covers no year with neither an initial accounter year nor a profit-and-loss record', () => {
+    for (const records of [[], [record('2021-03-01', 'bank', 'bank', 50)]]) {
+      const books = partBBooksOf(ledgerOf(records as never[]), 2024, options());
+      expect(Object.values(books.years).every(found => found === null)).toBe(true);
+    }
   });
 
-  it('reads the sort code of the salary expense category, null when it is unknown', () => {
-    const empty = booksData([], []);
-    expect(partBBooksOf(empty, 2024, 'admin').salaryExpenseSortCode).toBe(940);
-    expect(partBBooksOf(empty, 2024, 'nonexistent').salaryExpenseSortCode).toBeNull();
+  describe('how the salary is booked', () => {
+    const rows = (...chargeIds: (string | null)[]): Report973SalaryRow[] =>
+      chargeIds.map((charge_id, index) => ({
+        month: `2024-${String(index + 1).padStart(2, '0')}`,
+        employee_id: 'worker',
+        charge_id,
+      }));
+    const salaryOf = (records: unknown[], salaryRows: Report973SalaryRow[], over = {}) =>
+      partBBooksOf(ledgerOf(records as never[]), 2024, options({ salaryRows, ...over })).salary;
+
+    it('is ALL when every gross-salary line of the salary charges is under R&D sort codes', () => {
+      const salary = salaryOf(
+        [
+          record('2024-01-31', 'worker', 'salaryRd', 100, 'c1'),
+          record('2024-02-29', 'worker', 'rd2', 100, 'c2'),
+          // the employer contribution is its own category and is left out
+          record('2024-01-31', 'worker', 'pension', 10, 'c1'),
+          // another charge is not a salary charge
+          record('2024-03-31', 'bank', 'admin', 500, 'c-other'),
+        ],
+        rows('c1', 'c2'),
+      );
+      expect(salary).toEqual({ inRd: 'ALL', source: 'LEDGER' });
+    });
+
+    it('is NONE when no line is, whatever the setting says today', () => {
+      // the setting points at an R&D category, but the year was booked elsewhere
+      const salary = salaryOf(
+        [record('2024-01-31', 'worker', 'salaryAdmin', 100, 'c1')],
+        rows('c1'),
+        { salaries: { ...SALARIES, salaryExpensesTaxCategoryId: 'salaryRd' } },
+      );
+      expect(salary).toEqual({ inRd: 'NONE', source: 'LEDGER' });
+    });
+
+    it('is PARTIAL when the lines are split between R&D and other sort codes', () => {
+      const salary = salaryOf(
+        [
+          record('2024-01-31', 'worker', 'salaryRd', 100, 'c1'),
+          record('2024-02-29', 'worker', 'salaryAdmin', 100, 'c2'),
+        ],
+        rows('c1', 'c2'),
+      );
+      expect(salary).toEqual({ inRd: 'PARTIAL', source: 'LEDGER' });
+    });
+
+    it('does not count an entity with no sort code as R&D', () => {
+      const salary = salaryOf([record('2024-01-31', 'worker', 'unknown', 100, 'c1')], rows('c1'));
+      expect(salary).toEqual({ inRd: 'NONE', source: 'LEDGER' });
+    });
+
+    it('reads only the salary charges of the tax year', () => {
+      const salary = salaryOf(
+        [
+          record('2023-01-31', 'worker', 'salaryRd', 100, 'c-2023'),
+          record('2024-01-31', 'worker', 'salaryAdmin', 100, 'c1'),
+        ],
+        [
+          { month: '2023-01', charge_id: 'c-2023' },
+          { month: '2024-01', charge_id: 'c1' },
+        ],
+      );
+      expect(salary).toEqual({ inRd: 'NONE', source: 'LEDGER' });
+    });
+
+    it('falls back to the salary expense category of the settings without a ledger', () => {
+      expect(salaryOf([], rows('c1'))).toEqual({ inRd: 'NONE', source: 'SETTING' });
+      expect(salaryOf([], rows(null))).toEqual({ inRd: 'NONE', source: 'SETTING' });
+      expect(
+        salaryOf([], rows('c1'), { salaries: { ...SALARIES, salaryExpensesTaxCategoryId: 'salaryRd' } }),
+      ).toEqual({ inRd: 'ALL', source: 'SETTING' });
+    });
+
+    it('cannot say when there is no ledger and no usable setting', () => {
+      expect(salaryOf([], rows('c1'), { salaries: null })).toBeNull();
+      expect(
+        salaryOf([], rows('c1'), { salaries: { ...SALARIES, salaryExpensesTaxCategoryId: null } }),
+      ).toBeNull();
+      expect(
+        salaryOf([], rows('c1'), {
+          salaries: { ...SALARIES, salaryExpensesTaxCategoryId: 'nonexistent' },
+        }),
+      ).toBeNull();
+    });
+  });
+
+  it('names the workers of the salary rows that the books know', () => {
+    const books = partBBooksOf(
+      ledgerOf([]),
+      2024,
+      options({
+        salaryRows: [
+          { month: '2024-01', employee_id: 'worker' },
+          { month: '2024-01', employee_id: 'stranger' },
+        ],
+      }),
+    );
+    expect(books.workerNames).toEqual({ worker: 'name of worker' });
   });
 });
 
@@ -737,7 +957,7 @@ describe('Part B in the report', () => {
 
   it('informs when every employee is counted as R&D, and does not warn about a mismatch', () => {
     const result = assembleReport973(
-      techData({ salaryRows: workerSalaries(2024, 'w1', null), books: fullBooks(930) }),
+      techData({ salaryRows: workerSalaries(2024, 'w1', null), partBBooks: fullBooks(RD_SALARY) }),
     );
     expect(ids(result)).toContain('973.partB.rdEmployeesDerived');
     expect(ids(result)).not.toContain('973.partB.rdSalaryMismatch');
@@ -759,16 +979,77 @@ describe('Part B in the report', () => {
     const result = assembleReport973(
       techData({
         salaryRows: [...workerSalaries(2024, 'w1', true), ...workerSalaries(2024, 'w2', false)],
-        books: fullBooks(930),
+        partBBooks: fullBooks(RD_SALARY),
       }),
     );
     expect(ids(result)).toContain('973.partB.rdSalaryMismatch');
   });
 
+  it('warns about workers whose flag is not stated next to stated ones, naming them', () => {
+    const result = assembleReport973(
+      techData({
+        salaryRows: [...workerSalaries(2024, 'w1', true), ...workerSalaries(2024, 'w2', null)],
+        partBBooks: fullBooks(NON_RD_SALARY, { w2: 'Dana Example' }),
+      }),
+    );
+    const found = result.issues.filter(issue => issue.ruleId === '973.partB.rdEmployeesPartlyStated');
+    expect(found).toHaveLength(1);
+    expect(found[0]!.message).toContain('Dana Example');
+    expect(found[0]!.severity).toBe('WARNING');
+  });
+
+  it('says a split salary expense cannot be read as R&D, and does not judge it', () => {
+    const result = assembleReport973(
+      techData({
+        salaryRows: workerSalaries(2024, 'w1', null),
+        partBBooks: fullBooks({ inRd: 'PARTIAL', source: 'LEDGER' }),
+      }),
+    );
+    expect(ids(result)).toContain('973.partB.rdEmployeesUnstated');
+    expect(ids(result)).not.toContain('973.partB.rdSalaryMismatch');
+    expect(cell(result, 'B.r14.year')?.value).toBeNull();
+  });
+
+  it('informs about a year that may cover only part of the year', () => {
+    const result = assembleReport973(
+      techData({
+        identity: { incorporationDate: '2022-06-15' },
+        salaryRows: workerSalaries(2022, 'w1', null).slice(5),
+      }),
+    );
+    const found = result.issues.filter(issue => issue.ruleId === '973.partB.partialYear');
+    expect(found).toHaveLength(1);
+    expect(found[0]!.severity).toBe('INFO');
+    expect(found[0]!.message).toContain('2022');
+  });
+
+  it('keeps Part B whole when the tax computation was skipped or failed', () => {
+    for (const books of [
+      { status: 'SKIPPED' } as const,
+      { status: 'FAILED', reason: 'x' } as const,
+    ]) {
+      const result = assembleReport973(techData({ books }));
+      expect(cell(result, 'B.r10.yMinus4')?.value).toBe(1_000_000);
+      expect(ids(result)).not.toContain('973.partB.booksFailed');
+      expect(cell(result, 'B.r11.yMinus1')?.value).toBe(400_000);
+    }
+  });
+
+  it('reports Part B books that could not be read, once, with blank cells', () => {
+    const result = assembleReport973(
+      techData({ partBBooks: { status: 'FAILED', reason: 'the ledger could not be read' } }),
+    );
+    const found = result.issues.filter(issue => issue.ruleId === '973.partB.booksFailed');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'WARNING', part: 'B' });
+    expect(found[0]!.message).toContain('the ledger could not be read');
+    expect(cell(result, 'B.r10.yMinus4')?.value).toBeNull();
+  });
+
   it('leaves the cells of uncovered years blank with a missing-year warning', () => {
     const result = assembleReport973(
       techData({
-        books: booksWith({ 2020: null, 2021: null, 2022: null, 2023: null, 2024: null }, null),
+        partBBooks: booksWith({ 2020: null, 2021: null, 2022: null, 2023: null, 2024: null }, null),
       }),
     );
     expect(cell(result, 'B.r10.yMinus4')?.value).toBeNull();
@@ -794,6 +1075,17 @@ describe('Part B in the report', () => {
       'Y_MINUS_1',
       'AVG',
     ]);
+    expect(partB.rows.find(row => row.row === 10)?.cellIds).toEqual([
+      'B.r10.yMinus4',
+      'B.r10.yMinus3',
+      'B.r10.yMinus2',
+      'B.r10.yMinus1',
+      'B.r10.year',
+      'B.r10.avg',
+    ]);
+    // every listed cell id is a cell of the part
+    const cellIds = new Set(partB.cells.map(found => found.cellId));
+    expect(partB.rows.flatMap(row => row.cellIds).every(id => cellIds.has(id))).toBe(true);
     expect(partB.columns.map(column => column.year)).toEqual([2020, 2021, 2022, 2023, 2024, null]);
     expect(partB.cells).toHaveLength(
       partB.rows.reduce((total, row) => total + row.formColumns.length, 0),

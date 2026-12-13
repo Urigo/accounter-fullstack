@@ -24,6 +24,7 @@ import {
   PART_F_COLUMN_LABELS,
   PART_F_COLUMNS,
   PART_F_ROWS,
+  partBCellId,
   partFCellId,
   partFTotalCellId,
   type CellDefinition,
@@ -156,6 +157,7 @@ function mapPartB(
       row,
       label: PART_B_ROW_LABELS[row],
       formColumns: PART_B_FORM_COLUMNS[row].map(column => GQL_PART_B_COLUMNS[column]),
+      cellIds: PART_B_FORM_COLUMNS[row].map(column => partBCellId(row, column)),
     })),
     cells: cells(form.parts.B),
     eligibility: {

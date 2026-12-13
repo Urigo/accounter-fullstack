@@ -52,6 +52,16 @@ export interface PartBYearFigures {
   rdExpenses: number | null;
   /** Row 13: the weighted annual headcount (employee-months × job percentage / 12), unrounded. */
   headcount: number | null;
+  /**
+   * Why the year's figures may cover only part of a calendar year, when the loader can tell
+   * (`973.partB.partialYear`, INFO). Nothing is annualised: a person decides with an override.
+   */
+  partial?: {
+    /** The company was incorporated on this ISO date, within the year and not on 1 January. */
+    incorporatedOn?: string;
+    /** The salary records cover this many months (1 to 11) of the year. */
+    salaryMonths?: number;
+  };
 }
 
 export interface PartBInput {
@@ -78,11 +88,25 @@ export interface PartBInput {
    */
   rdEmployeesBasis?: 'FLAGGED' | 'ALL_SALARY_IN_RD' | 'UNSTATED';
   /**
-   * Whether the salary expense of the tax year posts to an R&D sort code (920 to 925, 930, 931):
-   * `true` / `false`, or `null` when the books could not say. Omitted is `null`. With it, a headcount
-   * that cannot agree with the salary expense is reported (`973.partB.rdSalaryMismatch`).
+   * With basis `FLAGGED`: the employees of the tax year whose flag is not stated, next to others
+   * whose flag is. They are counted as not R&D (WARNING `973.partB.rdEmployeesPartlyStated`).
+   */
+  rdEmployeesUnflagged?: { workers: number; names: readonly string[] };
+  /**
+   * Whether the gross salary of the tax year is booked under R&D sort codes (920 to 925, 930, 931):
+   * `true` (all of it) or `false` (none of it); `null` when it cannot be said (the books were not
+   * read, or the salary is split between R&D and other sort codes). Omitted is `null`. With it, a
+   * headcount that cannot agree with the salary expense is reported
+   * (`973.partB.rdSalaryMismatch`).
    */
   salaryInRd?: boolean | null;
+  /**
+   * Where `salaryInRd` came from, for the messages. `LEDGER`: the gross-salary lines of the year's
+   * salary charges. `SETTING`: the salary expense category of the settings, because the year's
+   * salary charges have no ledger records. `MIXED`: the lines are split between R&D and other sort
+   * codes (`salaryInRd` is `null`). Omitted: not known.
+   */
+  salaryBasis?: 'LEDGER' | 'SETTING' | 'MIXED';
   /**
    * The first year of activity (the incorporation year, or a later first year the loader found).
    * Growth (rows 16 and 17) is measured from Y-4, or from this year when it is later. `null` = not
@@ -215,6 +239,24 @@ function formatNumber(value: number): string {
 function yearNameOf(taxYear: number, column: PartBYearColumn): string {
   const offset = PART_B_YEAR_OFFSETS[column];
   return `${taxYear + offset} (${offset === 0 ? 'the tax year' : `tax year ${offset}`})`;
+}
+
+/**
+ * What the salary-in-R&D statement rests on, and what it does not see: only the salary charges'
+ * own lines are classified, so a reclassification booked in another charge (a year-end allocation
+ * of salary to R&D, say) is not seen.
+ */
+function salaryBasisNote(basis: PartBInput['salaryBasis']): string {
+  switch (basis) {
+    case 'LEDGER':
+      return "This is read from the gross-salary lines of the year's salary charges; reclassification charges outside them (a year-end allocation, say) are not seen.";
+    case 'SETTING':
+      return "The year's salary charges have no ledger records, so this is read from the salary expense category of the settings, which may differ from how the year was booked.";
+    case 'MIXED':
+      return "The gross-salary lines of the year's salary charges are split between R&D and other sort codes; reclassification charges outside them are not seen.";
+    default:
+      return '';
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -481,6 +523,33 @@ export function buildPartB(input: PartBInput): PartBResult {
     );
   }
 
+  // Years whose figures may cover only part of a calendar year: nothing is annualised.
+  for (const column of PART_B_YEAR_COLUMNS) {
+    const partial = figuresOf(column)?.partial;
+    if (!isActive(column) || partial === undefined) {
+      continue;
+    }
+    const reasons = [
+      ...(partial.incorporatedOn === undefined
+        ? []
+        : [`the company was incorporated on ${partial.incorporatedOn}`]),
+      ...(partial.salaryMonths === undefined
+        ? []
+        : [`the salary records cover ${partial.salaryMonths} of 12 months`]),
+    ];
+    if (reasons.length === 0) {
+      continue;
+    }
+    const isBase = yearOf(column) === baseYear;
+    issues.push(
+      issue(
+        '973.partB.partialYear',
+        `The figures of ${yearNameOf(taxYear, column)} may cover only part of the year: ${reasons.join(' and ')}.${isBase ? ' This year is the base of the growth rates (rows 16 and 17), so they may be overstated.' : ''} Nothing was scaled up to a full year; override the cells if the full-year figures are known.`,
+        partBCellId(isBase ? 16 : 10, isBase ? 'avg' : column),
+      ),
+    );
+  }
+
   // Impossible figures.
   if (firstYear !== null && firstYear > taxYear) {
     issues.push(
@@ -529,11 +598,27 @@ export function buildPartB(input: PartBInput): PartBResult {
   // Row 14: where the figure came from, and whether it can agree with the salary expense.
   const rdEmployeesId = partBCellId(14, 'year');
   const rdEmployeesOverridden = overrideOf(overrides, rdEmployeesId) !== undefined;
+  const salaryNote = salaryBasisNote(input.salaryBasis);
   if (input.rdEmployeesBasis === 'ALL_SALARY_IN_RD' && !rdEmployeesOverridden) {
     issues.push(
       issue(
         '973.partB.rdEmployeesDerived',
-        `No worker states whether they are an R&D employee, and the salary expense is booked under an R&D sort code, so every employee is counted as an R&D employee (${rdEmployees.exact ?? 'unknown'}). Set the R&D flag of the workers, or override ${rdEmployeesId}, if some employees are not R&D.`,
+        `No worker states whether they are an R&D employee, and the whole salary expense is booked under R&D sort codes, so every employee is counted as an R&D employee (${rdEmployees.exact ?? 'unknown'}). ${salaryNote} Set the R&D flag of the workers, or override ${rdEmployeesId}, if some employees are not R&D.`,
+        rdEmployeesId,
+      ),
+    );
+  }
+  if (
+    input.rdEmployeesBasis === 'FLAGGED' &&
+    input.rdEmployeesUnflagged !== undefined &&
+    input.rdEmployeesUnflagged.workers > 0 &&
+    !rdEmployeesOverridden
+  ) {
+    const { workers, names } = input.rdEmployeesUnflagged;
+    issues.push(
+      issue(
+        '973.partB.rdEmployeesPartlyStated',
+        `The R&D flag is stated for some workers but not for ${workers} ${workers === 1 ? 'worker' : 'workers'}${names.length > 0 ? ` (${names.join(', ')})` : ''}, who were counted as not R&D employees. State the flag for them, or override ${rdEmployeesId}.`,
         rdEmployeesId,
       ),
     );
@@ -546,7 +631,7 @@ export function buildPartB(input: PartBInput): PartBResult {
     issues.push(
       issue(
         '973.partB.rdEmployeesUnstated',
-        `The R&D employees (${PART_B_ROW_LABELS[14]}) cannot be told: no worker states whether they are an R&D employee, and the salary expense is not booked under an R&D sort code (or the books could not be read). Set the R&D flag of the workers, or override ${rdEmployeesId}.`,
+        `The R&D employees (${PART_B_ROW_LABELS[14]}) cannot be told: no worker states whether they are an R&D employee, and the whole salary expense is not booked under R&D sort codes (${input.salaryBasis === 'MIXED' ? 'it is split between R&D and other sort codes' : input.salaryInRd === false ? 'none of it is' : 'the books could not say'}). ${salaryNote} Set the R&D flag of the workers, or override ${rdEmployeesId}.`,
         rdEmployeesId,
       ),
     );
@@ -557,7 +642,7 @@ export function buildPartB(input: PartBInput): PartBResult {
       issues.push(
         issue(
           '973.partB.rdSalaryMismatch',
-          `There are ${rdEmployees.exact} R&D employees (an R&D employee is one whose entire salary is an R&D expense), but the salary expense is not booked under an R&D sort code. Book it under an R&D sort code, or correct the R&D employees.`,
+          `There are ${rdEmployees.exact} R&D employees (an R&D employee is one whose entire salary is an R&D expense), but the salary expense is not booked under R&D sort codes. ${salaryNote} Book it under R&D sort codes, or correct the R&D employees.`,
           rdEmployeesId,
         ),
       );
@@ -569,7 +654,7 @@ export function buildPartB(input: PartBInput): PartBResult {
       issues.push(
         issue(
           '973.partB.rdSalaryMismatch',
-          `The whole salary expense is booked under an R&D sort code, but only ${rdEmployees.exact} of ${headcount.year.exact} employees are R&D employees. Either some salary belongs outside R&D, or the other employees are R&D employees too.`,
+          `The whole salary expense is booked under R&D sort codes, but only ${rdEmployees.exact} of ${headcount.year.exact} employees are R&D employees. ${salaryNote} Either some salary belongs outside R&D, or the other employees are R&D employees too.`,
           rdEmployeesId,
         ),
       );

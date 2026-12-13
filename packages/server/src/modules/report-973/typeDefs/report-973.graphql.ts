@@ -290,6 +290,8 @@ export default gql`
     label: String!
     " The columns the form leaves open for the row, in print order "
     formColumns: [Report973PartBColumn!]!
+    " The id of the cell of each column of formColumns (same order), e.g. B.r10.yMinus4: the cellId of its entry in Report973PartB.cells, and the key to override it "
+    cellIds: [String!]!
   }
 
   " One test of the definition, with the figures behind its status "

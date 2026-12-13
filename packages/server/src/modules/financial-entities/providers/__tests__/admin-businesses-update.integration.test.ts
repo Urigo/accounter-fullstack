@@ -161,3 +161,69 @@ describe('AdminBusinessesProvider.updateAdminBusiness: tax representation fields
     expect(await readRow()).toEqual(ALL_SET);
   });
 });
+
+describe('AdminBusinessesProvider.updateAdminBusiness: venture capital investment year (Form 973 field 4)', () => {
+  async function readVcYear(): Promise<number | null> {
+    const { rows } = await pool.query<{ vc_investment_year: number | null }>(
+      'SELECT vc_investment_year FROM accounter_schema.businesses_admin WHERE id = $1',
+      [OWNER_ID],
+    );
+    return rows[0].vc_investment_year;
+  }
+
+  async function setVcYear(year: number | null) {
+    await pool.query(
+      'UPDATE accounter_schema.businesses_admin SET vc_investment_year = $2 WHERE id = $1',
+      [OWNER_ID, year],
+    );
+  }
+
+  it('writes a number', async () => {
+    await setVcYear(null);
+
+    const result = await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      vcInvestmentYear: 2021,
+    });
+
+    expect(result).toMatchObject({ vc_investment_year: 2021 });
+    expect(await readVcYear()).toBe(2021);
+  });
+
+  it('replaces a stored year with another', async () => {
+    await setVcYear(2020);
+
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, vcInvestmentYear: 2022 });
+
+    expect(await readVcYear()).toBe(2022);
+  });
+
+  it('keeps the stored year when the field is omitted', async () => {
+    await setVcYear(2021);
+
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, taxRepresentativeLicense: '111' });
+
+    expect(await readVcYear()).toBe(2021);
+  });
+
+  it('clears the stored year when the field is null', async () => {
+    await setVcYear(2021);
+
+    const result = await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      vcInvestmentYear: null,
+    });
+
+    expect(result).toMatchObject({ vc_investment_year: null });
+    expect(await readVcYear()).toBeNull();
+  });
+
+  it('keeps a stored year when the onboarding update sets only the registration date', async () => {
+    // the call admin-onboarding.provider.ts makes for the new tenant's admin business
+    await setVcYear(2021);
+
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, registrationDate: '2019-04-01' });
+
+    expect(await readVcYear()).toBe(2021);
+  });
+});

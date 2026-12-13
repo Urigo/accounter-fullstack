@@ -13,7 +13,7 @@ export default gql`
       @requiresAuth
       @requiresRole(role: "business_owner")
 
-    " Update the tax-authority registration details of an admin business: registration date, tax advances ids and rates, withholding tax ids, social security employer ids and the tax representative. Omitted fields keep their value; each list passed replaces the stored list. fields.name and fields.governmentId are ignored: change those with updateBusiness. Returns the admin business after the update. "
+    " Update the tax-authority registration details of an admin business: registration date, tax advances ids and rates, withholding tax ids, social security employer ids, the tax representative and the venture capital investment year of Form 973 field 4 (vcInvestmentYear: null clears it). Omitted fields keep their value; each list passed replaces the stored list. fields.name and fields.governmentId are ignored: change those with updateBusiness. Returns the admin business after the update. "
     updateAdminBusiness(
       " id of the admin business, which is its business id "
       businessId: UUID!

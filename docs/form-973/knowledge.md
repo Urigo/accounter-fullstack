@@ -144,25 +144,46 @@ Part B needs revenue and headcount only for Y-4..Y.
 **Where Part B's figures come from (stage 2):**
 
 - **Revenue and R&D** (rows 10, 11) of Y-4..Y are the profit-and-loss lines of the owner's books
-  (`profitLossByYears`: revenue sort codes 800 / 810, GAAP R&D sort codes 920 to 925, 930, 931). The
-  books cover every year from the year of their first ledger record on; an earlier year is blank,
-  never 0. A covered year with nothing in it is a real 0.
+  (`profitLossByYears`: revenue sort codes 800 / 810, GAAP R&D sort codes 920 to 925, 930, 931),
+  read from the owner's ledger on its own: they do not depend on the session-scoped tax computation,
+  so they are there when `973.books.skipped` / `973.books.failed` apply to Part F. When the ledger
+  cannot be read, rows 10 and 11 are blank and `973.partB.booksFailed` says so. **Coverage** starts
+  at the admin context's `initialAccounterYear` (the first year the books are complete): a migrated
+  business has its opening-balance charge in the year before it, so "the first ledger record" would
+  make that year a fake 0. Without an `initialAccounterYear` it starts at the first year holding a
+  record with a profit-and-loss sort code. An earlier year is blank, never 0; a covered year with
+  nothing in it is a real 0.
 - **Headcount** (row 13) is the weighted headcount of the salary rows, over the same rows as Part E
   row 31 (Israeli employees, plus rows with no employees record). A year without salary records is
-  blank.
+  blank. In Part B's years (Y-4..Y) a legacy salary row with no employees record counts as an
+  Israeli employee, as in row 31, but `973.partE.workersExcluded` only reports Part E's own slots,
+  so nothing reports the legacy rows of the older years.
 - **R&D employees** (row 14). The statute counts the employees "אשר מלוא שכרם שולם ונרשם בדוחות
   הכספיים שלה כהוצאות מחקר ופיתוח" (whose entire salary was paid and recorded in the financial
   statements as R&D expenses): s.51כד, definition of "מפעל טכנולוגי מועדף", paragraph (2)(א). The
   worker's `employees.rnd_employee` flag is the accountant's statement of exactly that; it is a flat
-  flag because row 14 asks for the tax year only. When no worker of the tax year states the flag and
-  the salary expense (the admin context's salary tax category) is booked under an R&D sort code, the
-  books themselves say it: every employee counts (INFO `973.partB.rdEmployeesDerived`). When no
-  worker states it and the salary is not under R&D, the cell is blank (WARNING
-  `973.partB.rdEmployeesUnstated`). `973.partB.rdSalaryMismatch` compares the two statements.
+  flag because row 14 asks for the tax year only. When no worker of the tax year states the flag,
+  the books can say it instead: the gross-salary lines (the debits other than the employer
+  contributions) of the tax year's own salary charges are classified by sort code, **all** under R&D
+  sort codes, **none**, or **partial**. All: every employee counts (INFO
+  `973.partB.rdEmployeesDerived`). None or partial: the cell is blank (WARNING
+  `973.partB.rdEmployeesUnstated`); a partial split cannot be called "all R&D" and is not judged by
+  `973.partB.rdSalaryMismatch`, which compares the two statements otherwise. Only the salary
+  charges' own lines are seen: **year-end reclassification charges outside the salary charges are
+  not**. When the year's salary charges have no ledger records, the salary expense category of the
+  admin context stands in (what today's setting says, not necessarily how the year was booked), and
+  the messages say so. When some workers state the flag and others do not, the others count as not
+  R&D and WARNING `973.partB.rdEmployeesPartlyStated` names them.
+- **Partial years.** A year of Part B in which the company was incorporated after 1 January, or
+  whose salary records cover fewer than 12 months, gets INFO `973.partB.partialYear`. Nothing is
+  scaled up to a full year (no divisor is invented): the accountant overrides the cells. It matters
+  most for the base year of rows 16 and 17, whose growth rates it overstates.
 - **Field 4** is the year in `businesses_admin.vc_investment_year`, for the tax years from that year
   on (the investment is cumulative and counts from the year it was made); a tax year before it is
   "לא". The window after the investment is not limited (the form says the activity is unchanged
-  since): to confirm with the accountant.
+  since): to confirm with the accountant. With investment in tranches, the year is the one in which
+  the cumulative amount reached NIS 8M. Clearing the year turns field 4 to "לא" for every year,
+  including earlier years that qualified: keep the year and use a per-year `A.f4` override instead.
 - **First year of activity** is the incorporation year (`businesses_admin.registration_date`).
 
 ### Part C (חלק ג) — the benefited intangible asset (18)
@@ -318,9 +339,11 @@ and the nexus ratio to come) with its calculators.
 | `973.partB.shortAveragePeriod`              | INFO     | B    | The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.                                                                                                                                     |
 | `973.partB.eligibilityUndetermined`         | WARNING  | B    | Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.                                                                                        |
 | `973.partB.overrideNotApplied`              | INFO     | B    | The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.                                                                                                                                                                                            |
-| `973.partB.rdEmployeesDerived`              | INFO     | B    | No worker states whether they are an R&D employee, and the salary expense is booked under an R&D sort code (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14.                                                                                                                                                                                 |
-| `973.partB.rdEmployeesUnstated`             | WARNING  | B    | The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the salary expense is not booked under an R&D sort code (or the books could not be read). The cell is blank until the workers are flagged or it is overridden.                                                                                                             |
-| `973.partB.rdSalaryMismatch`                | WARNING  | B    | The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under an R&D sort code, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount.                                                                                                                        |
+| `973.partB.rdEmployeesDerived`              | INFO     | B    | No worker states whether they are an R&D employee, and the whole gross salary of the year's salary charges is booked under R&D sort codes (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14. Reclassification charges outside the salary charges are not seen.                                                                                |
+| `973.partB.rdEmployeesPartlyStated`         | WARNING  | B    | The R&D flag is stated for some workers of the tax year but not for others; the unstated ones (counted and named in the message) are counted as not R&D employees in row 14.                                                                                                                                                                                                  |
+| `973.partB.partialYear`                     | INFO     | B    | A year of Part B may cover only part of a calendar year (incorporated during it, or fewer than 12 months of salary records). Nothing is scaled up; when it is the base of rows 16 and 17 those may be overstated.                                                                                                                                                             |
+| `973.partB.rdEmployeesUnstated`             | WARNING  | B    | The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the gross salary of the year's salary charges is not wholly under R&D sort codes (none of it, split, or the books could not say). The cell is blank until the workers are flagged or it is overridden.                                                                     |
+| `973.partB.rdSalaryMismatch`                | WARNING  | B    | The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary is not booked under R&D sort codes, or the whole salary is under R&D but fewer employees are R&D employees than the headcount. A split salary expense is not judged.                                                                                                    |
 | `973.partE.valueMissing`                    | WARNING  | E    | A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.                                                                                                                                                                                                                                                                          |
 | `973.partE.partialYear`                     | WARNING  | E    | The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated. A company that genuinely had no employees for some months keeps the warning until it overrides the cells. |
 | `973.partE.workersExcluded`                 | WARNING  | E    | Salary rows of workers whose kind is not Israeli employee (a consultant, a foreign contractor) were left out of rows 31 and 33 of a year whose books figure is used; or workers with no worker record were counted as Israeli employees. One issue per year slot, with the number of rows and of workers.                                                                     |
@@ -342,13 +365,16 @@ and the nexus ratio to come) with its calculators.
 | `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                                                                                                                                  |
 | `973.partF.totalMismatch`                   | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                                                                                                                                        |
 
-The report builder (`report-973/helpers/report-973-input.helper.ts`) adds three rules about a source
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds four rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
 
 - `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
   business. Part F has no default, there is no reconciliation and no other issue about the total.
 - `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default,
   there is no reconciliation and no other issue about the total.
+- `973.partB.booksFailed` (WARNING, B): Part B's revenue and R&D could not be read from the owner's
+  ledger. Rows 10 and 11 are blank (not 0) and the salary statement for row 14 is unknown. Part B
+  reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
 

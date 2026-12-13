@@ -189,21 +189,35 @@ export const RULES = [
     severity: 'INFO',
     part: 'B',
     description:
-      'No worker states whether they are an R&D employee, and the salary expense is booked under an R&D sort code (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14.',
+      "No worker states whether they are an R&D employee, and the whole gross salary of the year's salary charges is booked under R&D sort codes (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14. Reclassification charges outside the salary charges are not seen.",
+  },
+  {
+    id: '973.partB.rdEmployeesPartlyStated',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The R&D flag is stated for some workers of the tax year but not for others. The workers with no stated flag are counted as not R&D employees in row 14.',
   },
   {
     id: '973.partB.rdEmployeesUnstated',
     severity: 'WARNING',
     part: 'B',
     description:
-      'The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the salary expense is not booked under an R&D sort code (or the books could not be read). The cell is blank until the workers are flagged or it is overridden.',
+      "The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the gross salary of the year's salary charges is not wholly under R&D sort codes (none of it, split, or the books could not say). The cell is blank until the workers are flagged or it is overridden.",
   },
   {
     id: '973.partB.rdSalaryMismatch',
     severity: 'WARNING',
     part: 'B',
     description:
-      'The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under an R&D sort code, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount.',
+      'The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under R&D sort codes, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount. A split salary expense is not judged.',
+  },
+  {
+    id: '973.partB.partialYear',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'A year of Part B may cover only part of a calendar year: the company was incorporated during it (not on 1 January), or the salary records cover fewer than 12 months of it. Nothing is scaled up to a full year; when the year is the base of the growth rates of rows 16 and 17, those may be overstated.',
   },
   {
     id: '973.partB.shortAveragePeriod',

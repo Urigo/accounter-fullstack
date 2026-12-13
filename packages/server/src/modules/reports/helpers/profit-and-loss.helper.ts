@@ -79,27 +79,46 @@ export function isResearchAndDevelopmentSortCode(sortCode: number | null | undef
   return sortCode != null && RESEARCH_AND_DEVELOPMENT_SORT_CODES.includes(sortCode);
 }
 
+const COST_OF_SALES_SORT_CODES: readonly number[] = [910, 911, 912, 915];
+const MARKETING_SORT_CODES: readonly number[] = [935, 936];
+const MANAGEMENT_AND_GENERAL_SORT_CODES: readonly number[] = [
+  940, 941, 942, 943, 944, 945, 946, 947, 948,
+];
+const FINANCIAL_SORT_CODES: readonly number[] = [990, 991, 992];
+const OTHER_INCOME_SORT_CODES: readonly number[] = [995];
+
+/** Every sort code that is a line of the Profit & Loss report (the others are balance-sheet accounts). */
+export const PROFIT_LOSS_SORT_CODES: readonly number[] = [
+  ...REVENUE_SORT_CODES,
+  ...COST_OF_SALES_SORT_CODES,
+  ...RESEARCH_AND_DEVELOPMENT_SORT_CODES,
+  ...MARKETING_SORT_CODES,
+  ...MANAGEMENT_AND_GENERAL_SORT_CODES,
+  ...FINANCIAL_SORT_CODES,
+  ...OTHER_INCOME_SORT_CODES,
+];
+
 export function getProfitLossReportAmounts(decoratedLedgerRecords: DecoratedLedgerRecord[]) {
   const revenueFilter: FilteringOptions = {
     rule: (_, sortCode) => isRevenueSortCode(sortCode),
   };
   const costOfSalesFilter: FilteringOptions = {
-    rule: (_, sortCode) => [910, 911, 912, 915].includes(sortCode),
+    rule: (_, sortCode) => COST_OF_SALES_SORT_CODES.includes(sortCode),
   };
   const researchAndDevelopmentExpensesFilter: FilteringOptions = {
     rule: (_, sortCode) => isResearchAndDevelopmentSortCode(sortCode),
   };
   const marketingExpensesFilter: FilteringOptions = {
-    rule: (_, sortCode) => [935, 936].includes(sortCode),
+    rule: (_, sortCode) => MARKETING_SORT_CODES.includes(sortCode),
   };
   const managementAndGeneralExpensesFilter: FilteringOptions = {
-    rule: (_, sortCode) => [940, 941, 942, 943, 944, 945, 946, 947, 948].includes(sortCode),
+    rule: (_, sortCode) => MANAGEMENT_AND_GENERAL_SORT_CODES.includes(sortCode),
   };
   const financialExpensesFilter: FilteringOptions = {
-    rule: (_, sortCode) => [990, 991, 992].includes(sortCode),
+    rule: (_, sortCode) => FINANCIAL_SORT_CODES.includes(sortCode),
   };
   const otherIncomeFilter: FilteringOptions = {
-    rule: (_, sortCode) => sortCode === 995,
+    rule: (_, sortCode) => OTHER_INCOME_SORT_CODES.includes(sortCode),
   };
   const [
     revenue,

@@ -200,6 +200,21 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
     fail: () =>
       partB({ rdEmployees: 80, rdEmployeesBasis: 'ALL_SALARY_IN_RD', salaryInRd: true }),
   },
+  '973.partB.rdEmployeesPartlyStated': {
+    pass: () => partB({ rdEmployeesBasis: 'FLAGGED' }),
+    fail: () =>
+      partB({
+        rdEmployeesBasis: 'FLAGGED',
+        rdEmployeesUnflagged: { workers: 2, names: ['Worker A', 'Worker B'] },
+      }),
+  },
+  '973.partB.partialYear': {
+    pass: () => partB(),
+    fail: () => {
+      const years = partBInput().years;
+      return partB({ years: { ...years, 2023: { ...years[2023]!, partial: { salaryMonths: 6 } } } });
+    },
+  },
   '973.partB.rdEmployeesUnstated': {
     pass: () => partB(),
     fail: () => partB({ rdEmployees: null, rdEmployeesBasis: 'UNSTATED', salaryInRd: false }),
