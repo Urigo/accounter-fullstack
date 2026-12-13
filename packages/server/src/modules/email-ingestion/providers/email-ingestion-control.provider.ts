@@ -12,6 +12,7 @@ import {
   EmailKind,
   GLOBAL_INVOICE_PLATFORM_SENDERS,
   normalizeEmail,
+  normalizeSenderRuleEmail,
   type EmailClassification,
   type TenantMailContext,
 } from '../helpers/email-ingestion-classify.helper.js';
@@ -25,6 +26,7 @@ import type {
   IGetAliasByAliasQuery,
   IGetBusinessByEmailForIngestQuery,
   IGetGrantByJtiForValidationQuery,
+  IGetSenderTagIdsForIngestQuery,
   IGetTenantOwnBusinessForIngestQuery,
   IInsertIngestGrantQuery,
 } from '../types.js';
@@ -43,9 +45,24 @@ const getAliasByAlias = sql<IGetAliasByAliasQuery>`
 
 const insertIngestGrant = sql<IInsertIngestGrantQuery>`
   INSERT INTO accounter_schema.email_ingestion_grants
-    (jti, owner_id, message_id, raw_message_hash, action, expires_at, business_id, classification)
-  VALUES ($jti, $ownerId, $messageId, $rawMessageHash, $action, $expiresAt, $businessId, $classification)
-  RETURNING id, jti, owner_id, action, expires_at, business_id, classification
+    (jti, owner_id, message_id, raw_message_hash, action, expires_at, business_id, classification, tag_ids)
+  VALUES ($jti, $ownerId, $messageId, $rawMessageHash, $action, $expiresAt, $businessId, $classification, $tagIds)
+  RETURNING id, jti, owner_id, action, expires_at, business_id, classification, tag_ids
+`;
+
+// The tags that the tenant's active sender tag rules assign to mail from one sender
+// address (already normalized). The join on tags with the same owner keeps a rule
+// from ever applying another tenant's tag, since charge_tags.tag_id is a bare
+// foreign key. Runs on a tenant-pinned client, so RLS scopes it as well.
+const getSenderTagIdsForIngest = sql<IGetSenderTagIdsForIngestQuery>`
+  SELECT DISTINCT r.tag_id
+    FROM accounter_schema.email_ingestion_sender_tag_rules r
+    INNER JOIN accounter_schema.tags t
+      ON t.id = r.tag_id
+     AND t.owner_id = r.owner_id
+   WHERE r.owner_id = $ownerId
+     AND r.sender_email = $senderEmail
+     AND r.is_active = TRUE
 `;
 
 // Resolve the issuing business by a sender email listed in its
@@ -108,7 +125,7 @@ const getTenantOwnBusinessForIngest = sql<IGetTenantOwnBusinessForIngestQuery>`
 `;
 
 const getGrantByJtiForValidation = sql<IGetGrantByJtiForValidationQuery>`
-  SELECT id, jti, owner_id, message_id, raw_message_hash, action, expires_at, consumed_at, business_id, classification
+  SELECT id, jti, owner_id, message_id, raw_message_hash, action, expires_at, consumed_at, business_id, classification, tag_ids
     FROM accounter_schema.email_ingestion_grants
    WHERE jti = $jti
    LIMIT 1
@@ -151,6 +168,8 @@ export type IssueGrantInput = {
   businessId?: string | null;
   /** How the email was classified, bound into the grant for the ingest step. */
   classification?: EmailKind | null;
+  /** Tags the tenant's sender tag rules assign to this email, applied by the ingest step. */
+  tagIds?: readonly string[] | null;
 };
 
 export type BusinessRecognitionResult = {
@@ -206,6 +225,8 @@ export type ValidatedGrant = {
   businessId: string | null;
   /** Classification bound at control time; null on grants issued before it existed. */
   classification: EmailKind | null;
+  /** Tags bound at control time by the sender tag rules; empty when none matched. */
+  tagIds: string[];
 };
 
 export type GrantValidationResult =
@@ -269,7 +290,8 @@ export class EmailIngestionControlProvider {
     const decisionId = randomUUID();
     const auditId = randomUUID();
 
-    const { tenantId, messageId, rawMessageHash, expiresAt, businessId, classification } = input;
+    const { tenantId, messageId, rawMessageHash, expiresAt, businessId, classification, tagIds } =
+      input;
 
     const rows = await withTenantContext(this.dbProvider.pool, tenantId, client =>
       insertIngestGrant.run(
@@ -282,6 +304,7 @@ export class EmailIngestionControlProvider {
           expiresAt,
           businessId: businessId ?? null,
           classification: classification ?? null,
+          tagIds: tagIds && tagIds.length > 0 ? [...tagIds] : null,
         },
         client,
       ),
@@ -299,6 +322,24 @@ export class EmailIngestionControlProvider {
       decisionId,
       auditId,
     };
+  }
+
+  /**
+   * The tags the tenant's active sender tag rules assign to mail whose live From
+   * header is `from`. The address is normalized the way rules are stored (see
+   * {@link normalizeSenderRuleEmail}); an empty or non-address `from` matches nothing.
+   * Runs on a client pinned to the tenant, like the business lookup.
+   */
+  async getSenderTagIds(tenantId: string, from: string | null | undefined): Promise<string[]> {
+    const senderEmail = normalizeSenderRuleEmail(from);
+    if (!senderEmail) {
+      return [];
+    }
+
+    const rows = await withTenantContext(this.dbProvider.pool, tenantId, client =>
+      getSenderTagIdsForIngest.run({ ownerId: tenantId, senderEmail }, client),
+    );
+    return rows.map(row => row.tag_id);
   }
 
   /**
@@ -532,6 +573,7 @@ export class EmailIngestionControlProvider {
         expiresAt: grant.expires_at,
         businessId: grant.business_id ?? null,
         classification: toEmailKind(grant.classification),
+        tagIds: grant.tag_ids ?? [],
       },
     };
   }

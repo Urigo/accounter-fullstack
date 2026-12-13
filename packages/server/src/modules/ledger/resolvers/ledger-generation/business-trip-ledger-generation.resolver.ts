@@ -19,6 +19,7 @@ import { BusinessesProvider } from '../../../financial-entities/providers/busine
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import {
   getExchangeDates,
+  isZeroAmountDocument,
   ledgerEntryFromDocument,
 } from '../../helpers/common-charge-ledger.helper.js';
 import { handleCrossYearLedgerEntries } from '../../helpers/cross-year-ledger.helper.js';
@@ -308,7 +309,7 @@ export const generateLedgerRecordsForBusinessTrip: LedgerGenerator = async (
 
       // for each invoice - generate accounting ledger entry
       const documentsEntriesPromises = relevantDocuments.map(async document => {
-        if (!documentsTaxCategoryId) {
+        if (!documentsTaxCategoryId || isZeroAmountDocument(document)) {
           return;
         }
 

@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { backfillDeelBillingTypes } from '../helpers/backfill-billing-types.helper.js';
 import { syncDeelDocuments } from '../helpers/sync-deel-documents.helper.js';
 import { DeelContractsProvider } from '../providers/deel-contracts.provider.js';
 import type { DeelModule } from '../types.js';
@@ -35,6 +36,15 @@ export const deelResolvers: DeelModule.Resolvers = {
         return charges.map(({ charge }) => charge);
       } catch (error) {
         const message = 'Error fetching Deel documents';
+        console.error(message, error);
+        throw new GraphQLError(message);
+      }
+    },
+    backfillDeelBillingTypes: async (_, { issuedFrom }, { injector }) => {
+      try {
+        return await backfillDeelBillingTypes(injector, issuedFrom);
+      } catch (error) {
+        const message = 'Error backfilling Deel billing types';
         console.error(message, error);
         throw new GraphQLError(message);
       }

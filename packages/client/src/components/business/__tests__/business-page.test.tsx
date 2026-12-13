@@ -51,6 +51,12 @@ vi.mock('../admin/securities-settings-section.js', () => ({
 vi.mock('../../admin-settings/provider-integrations/index.js', () => ({
   ProviderIntegrations: stub('provider-integrations'),
 }));
+vi.mock('../../admin-settings/email-ingestion/sender-tag-rules-card.js', () => ({
+  SenderTagRulesCard: stub('sender-tag-rules'),
+}));
+vi.mock('../../admin-settings/email-ingestion/email-log-card.js', () => ({
+  EmailLogCard: stub('email-log'),
+}));
 
 /**
  * Sections that save into the business payload (they seed their form from `data`). The page no
@@ -96,7 +102,7 @@ const ALL_TABS = [
   { tab: 'charts', sections: ['charts'] },
   { tab: 'accounts', sections: ['accounts'] },
   { tab: 'admin', sections: ['admin', 'securities-settings', 'depreciation'] },
-  { tab: 'admin-config', sections: ['provider-integrations'] },
+  { tab: 'admin-config', sections: ['provider-integrations', 'sender-tag-rules', 'email-log'] },
 ];
 
 type Flags = { client?: boolean; admin?: boolean; security?: boolean };

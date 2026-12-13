@@ -79,6 +79,7 @@ export default defineConfig({
         ALLOW_DEV_AUTH: '1',
         CREDENTIALS_ENCRYPTION_KEY: '0'.repeat(64),
         PRICE_INDEX_SYNC_ENABLED: '0',
+        EXCHANGE_RATES_SYNC_ENABLED: '0',
         POSTGRES_MONITOR_INTERVAL_MS: '0',
         SERVER_LOG_LEVEL: 'warn',
         NODE_ENV: 'production',

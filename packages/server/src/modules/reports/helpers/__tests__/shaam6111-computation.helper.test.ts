@@ -230,9 +230,24 @@ describe('buildTaxAdjustmentEntries', () => {
       inputs.businessTripsExcessExpenses +
       inputs.salaryExcessExpenses +
       inputs.reserves +
-      inputs.nontaxableLinkage
+      inputs.nontaxableLinkage +
+      (inputs.securitiesFairValue ?? 0)
     );
   }
+
+  it('takes an unrealized securities fair value gain out as a deduction (200), a loss back in (190)', () => {
+    const gainInputs = { ...baseInputs, securitiesFairValue: -300 };
+    const gain = buildTaxAdjustmentEntries(gainInputs);
+    expect(amountOf(gain, 190)).toBe(0);
+    expect(amountOf(gain, 200)).toBe(300 - 4);
+    expect(amountOf(gain, 500)).toBe(taxReportTaxableIncome(gainInputs));
+
+    const lossInputs = { ...baseInputs, securitiesFairValue: 120 };
+    const loss = buildTaxAdjustmentEntries(lossInputs);
+    expect(amountOf(loss, 190)).toBe(120 + 4);
+    expect(amountOf(loss, 200)).toBe(0);
+    expect(amountOf(loss, 500)).toBe(taxReportTaxableIncome(lossInputs));
+  });
 
   it('spreads the adjustments over the form lines', () => {
     const entries = buildTaxAdjustmentEntries(baseInputs);

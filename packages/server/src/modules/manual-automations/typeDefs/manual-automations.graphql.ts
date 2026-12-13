@@ -4,6 +4,20 @@ export default gql`
   extend type Mutation {
     " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
+    " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
+    ignoreBusinessAddressSuggestion(
+      businessId: UUID!
+      address: BusinessAddressDetailsInput!
+    ): Boolean! @requiresAuth @requiresRole(role: "business_owner")
+  }
+
+  " an address as a business has it or as a transfer order gives it "
+  input BusinessAddressDetailsInput {
+    address: String
+    city: String
+    zipCode: String
+    " three-letter country code "
+    country: String
   }
 
   " result of a manual automations run (@stream is not allowed on root mutation fields, hence the wrapper) "
@@ -21,6 +35,7 @@ export default gql`
     | DeelChargeSynced
     | TransferOrderCounterpartyAssigned
     | BusinessDetailsFilledFromTransferOrder
+    | BusinessDetailsOverrideProposed
 
   " manual automation steps, in execution order "
   enum ManualAutomationStep {
@@ -34,7 +49,7 @@ export default gql`
     ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
     " merge the charges of the invoices a bank transfer names in its reference or payment details into the charge of the transfer, when they add up to the amount sent "
     MERGE_TRANSFER_ORDER_DOCUMENTS
-    " fill the empty address and country of counterparty businesses from the transfer orders that paid them "
+    " fill the empty address and placeholder country of counterparty businesses from the transfer orders that paid them, and propose the bank's details where the business has different ones "
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
@@ -138,12 +153,30 @@ export default gql`
     reason: TransferOrderMatchReason!
   }
 
-  " a business whose empty address was filled from a bank transfer order that paid it "
+  " a business whose empty address, or placeholder country, was filled from a bank transfer order that paid it "
   type BusinessDetailsFilledFromTransferOrder {
     business: FinancialEntity!
     address: String
     city: String
     zipCode: String
+    country: String
+  }
+
+  " a business whose address or country differs from the latest bank transfer order that paid it. Nothing was changed: the bank's details wait for a person to confirm them "
+  type BusinessDetailsOverrideProposed {
+    business: FinancialEntity!
+    " the business the counterparty is set up under, for the update that applies the proposal "
+    ownerId: UUID!
+    current: BusinessAddressDetails!
+    proposed: BusinessAddressDetails!
+  }
+
+  " the address parts of a business, as the business has them or as a transfer order gives them "
+  type BusinessAddressDetails {
+    address: String
+    city: String
+    zipCode: String
+    " three-letter country code "
     country: String
   }
 `;

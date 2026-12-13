@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { getAccounts, getAllAccounts, getSummary } from './accounts.js';
 import {
   getCreditCardCycles,

@@ -10,6 +10,7 @@ import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
@@ -133,9 +134,6 @@ async function removeOwner() {
     await client.query(`DELETE FROM ${qualifyTable('agent_feedback')} WHERE owner_id = $1`, [
       OWNER_ID,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
@@ -184,15 +182,7 @@ beforeAll(async () => {
       [USER_ID, OWNER_ID],
     );
     // Mutations resolve the write target through the owner's admin context.
-    await client.query(
-      `CREATE TEMP TABLE agent_surface_user_context ON COMMIT DROP AS
-         SELECT * FROM ${qualifyTable('user_context')} WHERE owner_id = $1`,
-      [SEEDED_ADMIN_ID],
-    );
-    await client.query('UPDATE agent_surface_user_context SET owner_id = $1', [OWNER_ID]);
-    await client.query(
-      `INSERT INTO ${qualifyTable('user_context')} SELECT * FROM agent_surface_user_context`,
-    );
+    await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
   });
 
   const pool = db.getPool();

@@ -16,7 +16,7 @@
   "license": "MIT",
   "private": true,
   "engines": {
-    "node": "26.14.0"
+    "node": "26.15.0"
   },
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",
-    "@opentelemetry/auto-instrumentations-node": "0.83.1",
+    "@opentelemetry/auto-instrumentations-node": "0.84.1",
     "@opentelemetry/exporter-trace-otlp-http": "0.302.0",
     "@opentelemetry/resources": "3.1.1",
     "@opentelemetry/sdk-node": "0.302.0",

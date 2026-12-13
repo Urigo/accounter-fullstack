@@ -369,6 +369,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           ... on Transaction {
             id
             isFee
+            swiftStatus {
+              state
+              description
+            }
             chargeId
             eventDate
             effectiveDate
@@ -439,6 +443,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             ... on Transaction {
               id
               isFee
+              swiftStatus {
+                state
+                description
+              }
               chargeId
               eventDate
               effectiveDate
@@ -680,12 +688,33 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
       fragment ChargeExpansionChargesTableErrorsFields_charge on Charge {
         id
         errorsLedger: ledger {
+          exchangeRateGaps {
+            entity {
+              id
+              name
+            }
+            from
+            to
+            fromAmount
+            toAmount
+            date
+            appliedRate
+            officialRate
+            gapPercent
+            exceedsThreshold
+            thresholdPercent
+          }
           validate {
             errors
             missingSecuritiesTaxCategories
+            missingSecurityPrices {
+              year
+              count
+            }
             missingFinancialAccountTaxCategories {
               currency
               ownerId
+              nonTradable
               account {
                 id
                 name

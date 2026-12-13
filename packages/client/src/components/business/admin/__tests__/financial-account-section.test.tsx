@@ -37,7 +37,12 @@ const broker = {
   type: 'FOREIGN_SECURITIES',
   privateOrBusiness: 'BUSINESS',
   accountTaxCategories: [
-    { id: 'atc-1', currency: 'ILS', taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+    {
+      id: 'atc-1',
+      currency: 'ILS',
+      taxCategory: { id: 'tc-ils', name: 'Broker ILS' },
+      nonTradableTaxCategory: null,
+    },
   ],
 };
 
@@ -114,7 +119,11 @@ describe('FinancialAccountsSection', () => {
     const [account, prefill] = openMock.mock.calls[0];
     expect(account?.id).toBe('account-broker');
     expect(account?.currencies).toEqual([
-      { currency: Currency.Ils, taxCategory: { id: 'tc-ils', name: 'Broker ILS' } },
+      {
+        currency: Currency.Ils,
+        taxCategory: { id: 'tc-ils', name: 'Broker ILS' },
+        nonTradableTaxCategory: null,
+      },
     ]);
     expect(prefill).toEqual({ currencies: [Currency.Usd] });
     expect(currentSearch).toBe('?tab=accounts');

@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth0 } from '@auth0/auth0-react';
+import { useClaimInvitation } from '../../hooks/use-claim-invitation.js';
 import { useLogout } from '../../hooks/use-logout.js';
 import { useViewer } from '../../hooks/use-viewer.js';
 import { ROUTES } from '../../router/routes.js';
@@ -15,6 +16,9 @@ import { Button } from '../ui/button.js';
  * who signed up directly, whose invitation expired before they accepted, or who
  * was removed from their last business. It replaces what used to be an empty
  * dashboard buried under failing queries.
+ *
+ * When an invitation is waiting for the caller's verified email, this is also
+ * where they accept it: the invitation link is no longer the only way in.
  */
 export function WelcomePage(): ReactElement {
   const { isAuthenticated, isLoading } = useAuth0();
@@ -22,7 +26,10 @@ export function WelcomePage(): ReactElement {
   // Auth0 keeps an unauthenticated visitor from spending a request to learn
   // nothing, and keeps an authenticated one from asking before their token is
   // attached — which would answer "no workspace" for a perfectly good account.
-  const { fetching, error, viewer } = useViewer({ pause: isLoading || !isAuthenticated });
+  const { fetching, error, viewer, refreshViewer } = useViewer({
+    pause: isLoading || !isAuthenticated,
+  });
+  const { fetching: claiming, claimInvitation } = useClaimInvitation();
   const handleLogout = useLogout();
   const navigate = useNavigate();
 
@@ -70,17 +77,37 @@ export function WelcomePage(): ReactElement {
     );
   }
 
-  // An open invitation for this address decides the message: signing in alone never links an
-  // account, the invitation link does. Without this, an invitee whose address is not verified yet
-  // was told a verification email had been sent, which nothing had done.
-  const hasPendingInvitation = viewer?.hasPendingInvitation === true;
+  // Invitations the server matched to the caller's verified email can be accepted right here.
+  // It lists them only for a verified address, so an unverified invitee gets none.
+  const pendingInvitations = viewer?.pendingInvitations ?? [];
+  const canClaim = pendingInvitations.length > 0;
+  // Otherwise, an open invitation for this address still decides the message: signing in alone
+  // never links an account, the invitation link does. Without this, an invitee whose address is
+  // not verified yet was told a verification email had been sent, which nothing had done.
+  const hasPendingInvitation = !canClaim && viewer?.hasPendingInvitation === true;
   const isEmailUnverified = viewer?.status === 'EMAIL_UNVERIFIED';
 
-  const title = hasPendingInvitation
-    ? 'Open your invitation link'
-    : isEmailUnverified
-      ? 'Verify your email'
-      : 'No workspace yet';
+  const handleClaim = async (invitationId: string) => {
+    const result = await claimInvitation(invitationId);
+    if (result?.success) {
+      // The membership now exists server-side, so the stale NO_WORKSPACE answer
+      // must not outlive this navigation. Today OnboardingGuard re-queries on
+      // mount anyway — the urql client is built without a cache exchange, so
+      // nothing is served from cache — but that is a property of the client
+      // setup, not of this flow, and a cache exchange would silently reintroduce
+      // the bounce. Invalidating explicitly keeps the flow correct either way.
+      refreshViewer();
+      navigate(ROUTES.APP_HOME, { replace: true });
+    }
+  };
+
+  const title = canClaim
+    ? "You've been invited"
+    : hasPendingInvitation
+      ? 'Open your invitation link'
+      : isEmailUnverified
+        ? 'Verify your email'
+        : 'No workspace yet';
 
   return (
     <div className="flex items-center justify-center h-screen px-4">
@@ -92,7 +119,35 @@ export function WelcomePage(): ReactElement {
           ) : null}
         </div>
 
-        {hasPendingInvitation ? (
+        {canClaim ? (
+          <>
+            <p className="text-muted-foreground">
+              {pendingInvitations.length === 1
+                ? 'An invitation is waiting for your email address. Accept it to get started.'
+                : 'These invitations are waiting for your email address. Accept one to get started.'}
+            </p>
+            <ul className="space-y-2">
+              {pendingInvitations.map(invitation => (
+                <li
+                  key={invitation.id}
+                  className="flex items-center justify-between gap-4 rounded-md border p-3 text-left"
+                >
+                  <div>
+                    <p className="font-medium">{invitation.businessName ?? 'Unnamed business'}</p>
+                    <p className="text-sm text-muted-foreground">as {invitation.roleId}</p>
+                  </div>
+                  <Button
+                    onClick={() => void handleClaim(invitation.id)}
+                    disabled={claiming}
+                    className="shrink-0"
+                  >
+                    Accept
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : hasPendingInvitation ? (
           <p className="text-muted-foreground">
             There is an invitation waiting for this email address, but signing in does not accept
             it. Open the invitation link you were given and accept it there. If you cannot find the
@@ -112,7 +167,9 @@ export function WelcomePage(): ReactElement {
         )}
 
         <div className="flex gap-2 justify-center">
-          <Button onClick={() => window.location.reload()}>Check again</Button>
+          <Button variant={canClaim ? 'outline' : 'default'} onClick={refreshViewer}>
+            Check again
+          </Button>
           <Button variant="outline" onClick={handleLogout}>
             Sign out
           </Button>

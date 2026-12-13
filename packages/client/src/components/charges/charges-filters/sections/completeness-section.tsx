@@ -36,6 +36,12 @@ const CHARGE_STATE: ToggleDef[] = [
     tooltip:
       'Show charges with a transaction missing a business, or a document missing a creditor / debtor',
   },
+  {
+    name: 'withIncompleteTransfers',
+    label: 'Transfers Not Completed',
+    tooltip:
+      'Show charges with a foreign (SWIFT) transfer the bank does not report as done: pending, awaiting the foreign bank, or cancelled',
+  },
   { name: 'unbalanced', label: 'Unbalanced Businesses' },
 ];
 

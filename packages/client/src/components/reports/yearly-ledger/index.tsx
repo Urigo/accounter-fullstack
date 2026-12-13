@@ -7,6 +7,7 @@ import {
 } from '@/lib/table-features.js';
 import { Currency, YearlyLedgerDocument, type YearlyLedgerQuery } from '../../../gql/graphql.js';
 import { getCurrencyFormatter } from '../../../helpers/index.js';
+import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
@@ -144,6 +145,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
 export const YearlyLedgerReport = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
   // fetch data
   const [{ data, fetching }] = useQuery({
@@ -202,14 +204,24 @@ export const YearlyLedgerReport = (): ReactElement => {
           <YearPickerInput
             value={new Date(year, 0, 1)}
             onChange={date => date && setYear(date?.getFullYear())}
-            minDate={new Date(2010, 0, 1)}
-            maxDate={new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
           />
           <DownloadCSV data={reportData} year={year} />
         </div>
       </div>,
     );
-  }, [year, fetching, setFiltersContext, reportData, pageIndex, pageSize, pageCount]);
+  }, [
+    year,
+    fetching,
+    setFiltersContext,
+    reportData,
+    pageIndex,
+    pageSize,
+    pageCount,
+    minDate,
+    maxDate,
+  ]);
 
   return (
     <PageLayout title="Yearly Ledger Report">

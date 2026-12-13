@@ -9,6 +9,7 @@ import {
   type MouseEvent,
   type ReactElement,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   commitLocalUpdate,
   fetchQuery,
@@ -50,6 +51,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { useHeightVariable } from '../../hooks/use-height-variable.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -119,6 +121,12 @@ type Props = {
   isAllOpened: boolean;
   /** Receives the list's handle while it is mounted, and null when it goes. */
   onHandle: (handle: ChargesListHandle | null) => void;
+  /**
+   * Where the charges count and the CSV download go: the screen's filters bar, outside the list,
+   * which stays on screen as the list scrolls. Without one the list shows its count above the rows
+   * and offers no download.
+   */
+  actionsContainer?: HTMLElement | null;
 };
 
 export function ChargesList({
@@ -127,6 +135,7 @@ export function ChargesList({
   onRowSelectionChange,
   isAllOpened,
   onHandle,
+  actionsContainer,
 }: Props): ReactElement {
   const environment = useRelayEnvironment();
   const { data, loadNext, hasNext, isLoadingNext, refetch } = usePaginationFragment<
@@ -304,9 +313,19 @@ export function ChargesList({
 
   const chargeIds = useMemo(() => charges.map(charge => charge.id), [charges]);
   const selectedIds = Object.keys(rowSelection).filter(id => rowSelection[id]);
-  const exportIds = selectedIds.length > 0 ? selectedIds : chargeIds;
+  const hasSelection = selectedIds.length > 0;
+  const exportIds = hasSelection ? selectedIds : chargeIds;
   const clearSelection = useCallback(() => onRowSelectionChange({}), [onRowSelectionChange]);
+  // Only the column header reads the toolbar's height, so the variable is set on it alone: set on
+  // the list, a change would restyle every row.
+  const tableHeader = useRef<HTMLTableSectionElement | null>(null);
+  const toolbarHeight = useHeightVariable('--charges-toolbar-height', tableHeader);
   const { rows } = table.getRowModel();
+  const chargesCount = (
+    <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
+      Showing {loaded} of {connection.totalCount} charges
+    </span>
+  );
 
   return (
     <ChargeRefreshProvider>
@@ -317,20 +336,26 @@ export function ChargesList({
           onDetails={addBatchDetails}
           onClear={clearBatchDetails}
         />
-        <div className="flex flex-col gap-2 w-full">
+        <div className="flex flex-col w-full">
+          {actionsContainer &&
+            createPortal(
+              <>
+                {chargesCount}
+                <DownloadChargesCsv chargeIds={exportIds} />
+              </>,
+              actionsContainer,
+            )}
           {/* One row whatever is selected: the bar shows up in it, so the rows below never move. */}
-          {/* With charges selected it sticks to the top while the list scrolls, so their actions
-              stay in reach. */}
+          {/* With charges selected it sticks below the screen's filters while the list scrolls, so
+              their actions stay in reach, and the column header sticks below it. */}
           <div
-            className={
-              selectedIds.length > 0
-                ? 'sticky top-0 z-20 flex min-h-10 items-center gap-3 bg-gray-100'
-                : 'flex min-h-10 items-center gap-3'
-            }
+            ref={toolbarHeight}
+            className={cn(
+              'flex min-h-12 items-center gap-3 pb-2',
+              hasSelection && 'sticky top-[var(--charges-filters-height,0px)] z-20 bg-gray-100',
+            )}
           >
-            <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-              Showing {loaded} of {connection.totalCount} charges
-            </span>
+            {!actionsContainer && chargesCount}
             <div className="min-w-0 grow">
               <SelectionBar
                 table={table}
@@ -339,16 +364,27 @@ export function ChargesList({
                 onClear={clearSelection}
               />
             </div>
-            <DownloadChargesCsv chargeIds={exportIds} />
           </div>
           {/* White, like a card on the page's grey: on grey, an unticked checkbox and the hover
               tint were barely visible. */}
+          {/* Nothing between the page and the column header may scroll, or the header would stick
+              inside it instead of to the page: the card clips its corners without scrolling, and the
+              table's own horizontal scroll is turned off (the cells wrap, and an expanded row
+              scrolls by itself). */}
           <div
-            className="overflow-hidden rounded-md border w-full bg-white dark:bg-gray-950"
+            className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950 [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
             <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
-              <TableHeader>
+              <TableHeader
+                ref={tableHeader}
+                className={cn(
+                  'sticky z-10 bg-white shadow-[0_1px_0_var(--color-border)] dark:bg-gray-950',
+                  hasSelection
+                    ? 'top-[calc(var(--charges-filters-height,0px)+var(--charges-toolbar-height,0px))]'
+                    : 'top-[var(--charges-filters-height,0px)]',
+                )}
+              >
                 {table.getHeaderGroups().map(headerGroup => (
                   <TableRow key={headerGroup.id}>
                     {headerGroup.headers.map(header => (
@@ -386,7 +422,7 @@ export function ChargesList({
             </Table>
           </div>
           {hasNext && (
-            <div ref={endRef} className="flex h-12 items-center justify-center">
+            <div ref={endRef} className="mt-2 flex h-12 items-center justify-center">
               {isLoadingNext ? (
                 <AccounterBarSpinner />
               ) : (

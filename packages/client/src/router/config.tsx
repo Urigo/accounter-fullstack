@@ -1,8 +1,9 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
-import type { RouteObject } from 'react-router-dom';
+import { Navigate, type Params, type RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
+import { parseYearSearchParam } from '../helpers/search-params.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
 import { DashboardLayoutRoute } from './layouts/dashboard-layout.js';
@@ -17,7 +18,8 @@ import {
   shouldRevalidateEntityScreen,
   taxCategoryLoader,
 } from './loaders/index.js';
-import { ROUTES } from './routes.js';
+import { ROUTES, TAX_REPORT_YEAR_PARAM } from './routes.js';
+import type { BreadcrumbContext } from './types.js';
 
 /**
  * Lazy load page components for code splitting (`lazyScreen`, not `React.lazy`: see why there).
@@ -81,9 +83,15 @@ const AuthManagement = lazyScreen(() =>
   })),
 );
 
-const CreateTenantScreen = lazyScreen(() =>
-  import('../components/screens/admin/create-tenant.js').then(m => ({
-    default: m.CreateTenantScreen,
+const AdminDashboardScreen = lazyScreen(() =>
+  import('../components/screens/admin/admin-dashboard.js').then(m => ({
+    default: m.AdminDashboardScreen,
+  })),
+);
+
+const AgentFeedbackScreen = lazyScreen(() =>
+  import('../components/screens/admin/agent-feedback.js').then(m => ({
+    default: m.AgentFeedbackScreen,
   })),
 );
 
@@ -146,6 +154,11 @@ const ProfitAndLossReport = lazyScreen(() =>
 const TaxReport = lazyScreen(() =>
   import('../components/reports/tax-report/index.js').then(m => ({ default: m.TaxReport })),
 );
+const TaxReportYearRedirect = lazyScreen(() =>
+  import('../components/reports/tax-report/index.js').then(m => ({
+    default: m.TaxReportYearRedirect,
+  })),
+);
 const DepreciationReport = lazyScreen(() =>
   import('../components/screens/reports/depreciation-report/index.js').then(m => ({
     default: m.DepreciationReport,
@@ -169,6 +182,11 @@ const Form1214Report = lazyScreen(() =>
 const Form901aReport = lazyScreen(() =>
   import('../components/screens/reports/form-901a-report/index.js').then(m => ({
     default: m.Form901aReport,
+  })),
+);
+const Form973Report = lazyScreen(() =>
+  import('../components/screens/reports/form-973-report/index.js').then(m => ({
+    default: m.Form973Report,
   })),
 );
 const IrsCodesReport = lazyScreen(() =>
@@ -219,12 +237,37 @@ const AnnualAudit = lazyScreen(() =>
   })),
 );
 
+// People and payroll
+const Workers = lazyScreen(() =>
+  import('../components/payroll/workers/index.js').then(m => ({ default: m.Workers })),
+);
+const WorkerScreen = lazyScreen(() =>
+  import('../components/payroll/worker/index.js').then(m => ({ default: m.WorkerScreen })),
+);
+const PayrollScreen = lazyScreen(() =>
+  import('../components/payroll/payroll-run/index.js').then(m => ({ default: m.PayrollScreen })),
+);
+const PayrollAuditScreen = lazyScreen(() =>
+  import('../components/payroll/audit/index.js').then(m => ({ default: m.PayrollAuditScreen })),
+);
+const Pensions = lazyScreen(() =>
+  import('../components/payroll/pensions/index.js').then(m => ({ default: m.Pensions })),
+);
+const MyPayroll = lazyScreen(() =>
+  import('../components/payroll/my-payroll/index.js').then(m => ({ default: m.MyPayroll })),
+);
+
 // Other
 const Salaries = lazyScreen(() =>
   import('../components/salaries/index.js').then(m => ({ default: m.Salaries })),
 );
 const Securities = lazyScreen(() =>
   import('../components/screens/securities/index.js').then(m => ({ default: m.Securities })),
+);
+const SecuritiesYearEndPrices = lazyScreen(() =>
+  import('../components/screens/securities/year-end-prices/index.js').then(m => ({
+    default: m.SecuritiesYearEndPrices,
+  })),
 );
 const TagsManager = lazyScreen(() =>
   import('../components/tags/index.js').then(m => ({ default: m.TagsManager })),
@@ -620,17 +663,20 @@ export const routes: RouteObject[] = [
                       {
                         index: true,
                         element: withSuspense(TaxReport, <ReportSkeleton />),
-                        handle: { title: 'Tax Report' },
-                      },
-                      {
-                        path: ':year',
-                        element: withSuspense(TaxReport, <ReportSkeleton />),
                         handle: {
                           title: 'Tax Report',
-                          breadcrumb: (data: { year?: string }) => {
-                            return data?.year || 'Year';
-                          },
+                          // the year the report shows: the current one when the URL names none
+                          breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
+                            String(
+                              parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ??
+                                new Date().getFullYear(),
+                            ),
                         },
+                      },
+                      {
+                        // the year used to be a path segment: old links redirect to `?year=`
+                        path: ':year',
+                        element: withSuspense(TaxReportYearRedirect, <ReportSkeleton />),
                       },
                     ],
                   },
@@ -672,6 +718,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: 'Form 901א',
                       breadcrumb: 'Form 901א',
+                    },
+                  },
+                  {
+                    path: '973',
+                    element: withSuspense(Form973Report, <ReportSkeleton />),
+                    handle: {
+                      title: 'Form 973',
+                      breadcrumb: 'Form 973',
                     },
                   },
                   {
@@ -796,10 +850,72 @@ export const routes: RouteObject[] = [
                 element: withSuspense(Salaries, <TableSkeleton />),
                 handle: { title: 'Salaries', breadcrumb: 'Salaries' },
               },
+              // People and payroll
+              {
+                path: 'workers',
+                handle: { breadcrumb: 'Workers' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Workers, <TableSkeleton />),
+                    handle: { title: 'Workers' },
+                  },
+                  {
+                    path: ':workerId',
+                    element: withSuspense(WorkerScreen, <TableSkeleton />),
+                    handle: { title: 'Worker', breadcrumb: 'Worker' },
+                  },
+                ],
+              },
+              {
+                path: 'payroll',
+                handle: { breadcrumb: 'Payroll' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll' },
+                  },
+                  {
+                    path: 'audit',
+                    element: withSuspense(PayrollAuditScreen, <TableSkeleton />),
+                    handle: { title: 'Payroll Audit', breadcrumb: 'Audit' },
+                  },
+                  {
+                    path: ':month',
+                    element: withSuspense(PayrollScreen, <TableSkeleton />),
+                    handle: {
+                      title: 'Payroll',
+                      breadcrumb: (params: Params) => params.month ?? 'Month',
+                    },
+                  },
+                ],
+              },
+              {
+                path: 'pensions',
+                element: withSuspense(Pensions, <TableSkeleton />),
+                handle: { title: 'Pensions', breadcrumb: 'Pensions' },
+              },
+              {
+                path: 'me/payroll',
+                element: withSuspense(MyPayroll, <TableSkeleton />),
+                handle: { title: 'My Payroll', breadcrumb: 'My Payroll' },
+              },
               {
                 path: 'securities',
-                element: withSuspense(Securities, <TableSkeleton />),
-                handle: { title: 'Securities', breadcrumb: 'Securities' },
+                handle: { breadcrumb: 'Securities' },
+                children: [
+                  {
+                    index: true,
+                    element: withSuspense(Securities, <TableSkeleton />),
+                    handle: { title: 'Securities' },
+                  },
+                  {
+                    path: 'year-end-prices',
+                    element: withSuspense(SecuritiesYearEndPrices, <TableSkeleton />),
+                    handle: { title: 'Year-End Prices', breadcrumb: 'Year-End Prices' },
+                  },
+                ],
               },
               {
                 path: 'tags',
@@ -844,9 +960,19 @@ export const routes: RouteObject[] = [
                 handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
               },
               {
+                path: 'admin',
+                element: withSuspense(AdminDashboardScreen, <TableSkeleton />),
+                handle: { title: 'Super Admin', breadcrumb: 'Super Admin' },
+              },
+              {
+                path: 'admin/agent-feedback',
+                element: withSuspense(AgentFeedbackScreen, <TableSkeleton />),
+                handle: { title: 'Agent Feedback', breadcrumb: 'Agent Feedback' },
+              },
+              {
+                // The create-tenant form now opens over the dashboard; old links still land on it.
                 path: 'admin/create-tenant',
-                element: withSuspense(CreateTenantScreen),
-                handle: { title: 'Create Tenant', breadcrumb: 'Create Tenant' },
+                element: <Navigate to={`${ROUTES.ADMIN.DASHBOARD}?create=1`} replace />,
               },
 
               // 404 catch-all

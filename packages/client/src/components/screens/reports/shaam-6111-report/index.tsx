@@ -1,12 +1,13 @@
 'use client';
 
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import {
   Shaam6111ReportScreenDocument,
   type Shaam6111ReportScreenQuery,
 } from '../../../../gql/graphql.js';
+import { parseUuidParam } from '../../../../helpers/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { Card, CardContent, CardHeader } from '../../../ui/card.js';
 import { Shaam6111Filters } from './shaam-6111-filters.js';
@@ -42,15 +43,16 @@ function parseYearParam(value: string | null): string | undefined {
 export function Shaam6111Report() {
   const { setFiltersContext } = useContext(FiltersContext);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedBusiness, setSelectedBusiness] = useState<string | undefined>(undefined);
 
-  // The year lives in the URL, so the annual workflow can link straight to the year it closes.
-  // Without one, default to the latest closed year.
+  // The year and the business live in the URL, so the annual workflow can link straight to the
+  // year it closes and a report can be shared or reloaded as is. Without a year, default to the
+  // latest closed year.
   const selectedYear = parseYearParam(searchParams.get('year')) ?? getShaam6111AvailableYears()[0];
   const referenceYear = parseYearParam(searchParams.get('referenceYear'));
+  const selectedBusiness = parseUuidParam(searchParams.get('businessId'));
 
   const updateSearchParam = useCallback(
-    (key: 'year' | 'referenceYear', value?: string) => {
+    (key: 'referenceYear' | 'businessId', value?: string) => {
       setSearchParams(
         previous => {
           const next = new URLSearchParams(previous);
@@ -85,6 +87,10 @@ export function Shaam6111Report() {
   );
   const setReferenceYear = useCallback(
     (year?: string) => updateSearchParam('referenceYear', year),
+    [updateSearchParam],
+  );
+  const setSelectedBusiness = useCallback(
+    (businessId?: string) => updateSearchParam('businessId', businessId),
     [updateSearchParam],
   );
 
@@ -130,6 +136,7 @@ export function Shaam6111Report() {
     selectedBusiness,
     selectedYear,
     referenceYear,
+    setSelectedBusiness,
     setSelectedYear,
     setReferenceYear,
   ]);

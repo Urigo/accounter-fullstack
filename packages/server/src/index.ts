@@ -12,12 +12,29 @@ import { env } from './environment.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
 import { createGraphQLApp } from './modules-app.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
+import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
-import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
+import {
+  logContextFields,
+  withLogContext,
+  withoutLogContext,
+} from './observability/log-context.js';
+import {
+  createYogaLogger,
+  getLogger,
+  knownLogModules,
+  LOG_SCOPES,
+  serializeError,
+  setLogBaseFields,
+  setLogContextProvider,
+  setLogLevel,
+  setModuleLogLevels,
+} from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
 import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
@@ -28,6 +45,13 @@ import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
 
+const { log } = getLogger(import.meta.url);
+// Infra scopes inside this file: the shared pool, and process shutdown (signals and crashes)
+const { log: dbLog } = getLogger(import.meta.url, { module: LOG_SCOPES.db });
+const { log: shutdownLog } = getLogger(import.meta.url, { module: LOG_SCOPES.shutdown });
+// The scheduled jobs (invitation cleanup, price-index sync) log through the adapter in `main()`
+const { log: jobsLog } = getLogger(import.meta.url, { module: LOG_SCOPES.jobs });
+
 const { Pool } = pg;
 const DAY_IN_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_SCHEDULE_HOUR_UTC = 2;
@@ -36,11 +60,32 @@ const CLEANUP_SCHEDULE_MINUTE_UTC = 0;
 // either DST state
 const PRICE_INDEX_SYNC_HOUR_UTC = 17;
 const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
+// BOI publishes a business day's representative rates around 15:30 Israel time, and the sync keeps
+// only days before today in Israel (today's rate can still change). Right after midnight in Israel
+// (00:30 in winter, 01:30 in summer) the day that just ended is in.
+const EXCHANGE_RATES_SYNC_HOUR_UTC = 22;
+const EXCHANGE_RATES_SYNC_MINUTE_UTC = 30;
 
 async function main() {
   // From SERVER_LOG_LEVEL (default `info`), never from `DEBUG`. One level for this server's own
   // structured logs, Yoga and Hive (which forwards its logs to Yoga's logger).
   setLogLevel(env.logging.level);
+  setModuleLogLevels(env.logging.moduleLevels);
+  // Origin fields on every line, alongside the per-file `module` / `component` from `getLogger`.
+  setLogBaseFields({
+    service: 'accounter-server',
+    env: env.otel.deploymentEnv,
+    release: env.logging.release,
+  });
+  // The current request's ids (`requestId`, `operationName`, `userId`, …) on every line written
+  // while handling it; see `withLogContext` below.
+  setLogContextProvider(logContextFields);
+  const knownModules = knownLogModules();
+  for (const module of Object.keys(env.logging.moduleLevels)) {
+    if (!knownModules.has(module)) {
+      log('warn', 'log-level-override-unknown-module', { overrideModule: module });
+    }
+  }
 
   await startTelemetry();
 
@@ -83,6 +128,26 @@ async function main() {
 
   const dbProvider = new DBProvider(pool);
 
+  // Tenant isolation lives in RLS policies, which a superuser or BYPASSRLS role skips. Say so up
+  // front, so "I see every business" is explained in the first log line rather than debugged in
+  // the resolvers: a local copy of production run as `postgres` does exactly that (guide:
+  // docs/operations/prod-db-local-copy.md). Not fatal: the dev database and tests run as postgres.
+  void dbProvider
+    .connectedRoleBypassesRls()
+    .then(bypasses => {
+      if (bypasses) {
+        log('warn', 'db-role-bypasses-rls', {
+          user: env.postgres.user,
+          database: env.postgres.db,
+          detail:
+            'this role is a superuser or BYPASSRLS: tenant isolation is not enforced, and every request sees every business',
+        });
+      }
+    })
+    .catch(error => {
+      log('warn', 'db-role-rls-check-failed', { error: serializeError(error) });
+    });
+
   // Reclaim any request-scoped connection whose owner disappeared without
   // disposing it. Disposal is driven by request lifecycle hooks, and the bug
   // class this guards against is precisely a hook that never fires — so this
@@ -100,7 +165,7 @@ async function main() {
       operationName,
       requestId,
     }) => {
-      log('error', 'db-leaked-connection-reclaimed', {
+      dbLog('error', 'db-leaked-connection-reclaimed', {
         idleMs,
         // `aborted`: the caller hung up and the deferred disposal never completed.
         // `in-flight`: the operation is still marked as executing.
@@ -130,8 +195,8 @@ async function main() {
         ? (meta as Record<string, unknown>)
         : { meta };
   const logger: Logger = {
-    info: (message, meta) => log('info', message, metaFields(meta)),
-    error: (message, meta) => log('error', message, metaFields(meta)),
+    info: (message, meta) => jobsLog('info', message, metaFields(meta)),
+    error: (message, meta) => jobsLog('error', message, metaFields(meta)),
   };
 
   const cleanupSchedule = env.auth0
@@ -184,6 +249,33 @@ async function main() {
     void runPriceIndexSync();
   }
 
+  const exchangeRatesSync = new ExchangeRatesSyncProvider(dbProvider, new BoiExchangeRatesClient());
+  const runExchangeRatesSync = async () => {
+    try {
+      const { conflicts, ...result } = await exchangeRatesSync.sync();
+      logger.info('Exchange rates sync complete', { ...result, conflicts: conflicts.length });
+    } catch (error) {
+      logger.error('Exchange rates sync failed', { error });
+    }
+  };
+  const exchangeRatesSchedule = env.exchangeRatesSync.enabled
+    ? scheduleDailyAtUtc(
+        EXCHANGE_RATES_SYNC_HOUR_UTC,
+        EXCHANGE_RATES_SYNC_MINUTE_UTC,
+        DAY_IN_MS,
+        runExchangeRatesSync,
+      )
+    : null;
+
+  if (exchangeRatesSchedule) {
+    logger.info('Scheduled exchange rates sync job', {
+      cron: `${EXCHANGE_RATES_SYNC_MINUTE_UTC} ${EXCHANGE_RATES_SYNC_HOUR_UTC} * * *`,
+      timezone: 'UTC',
+    });
+    // Backfills a fresh database from 2010 and catches up after downtime
+    void runExchangeRatesSync();
+  }
+
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
 
   const yoga = createYoga({
@@ -232,7 +324,8 @@ async function main() {
     },
   });
 
-  const server = createServer(yoga);
+  // Each request runs in its own log context, so every line it writes carries its ids.
+  const server = createServer((req, res) => withLogContext(() => yoga(req, res)));
 
   // Graceful shutdown handler
   let isShuttingDown = false;
@@ -247,9 +340,9 @@ async function main() {
     // A crash takes the process down (`fatal`); a signal is an ordinary stop. Told apart by the exit
     // code, not by `err`: a promise can reject with `undefined`, `null` or `0`.
     if (exitCode === 0) {
-      log('info', 'server-shutting-down', { reason });
+      shutdownLog('info', 'server-shutting-down', { reason });
     } else {
-      log('fatal', 'server-shutting-down', { reason, error: serializeError(err) });
+      shutdownLog('fatal', 'server-shutting-down', { reason, error: serializeError(err) });
     }
 
     // Stop accepting new connections
@@ -259,13 +352,14 @@ async function main() {
 
     cleanupSchedule?.cancel();
     priceIndexSchedule?.cancel();
+    exchangeRatesSchedule?.cancel();
     dbClientWatchdog.stop();
     poolMonitor?.stop();
 
     // Allow in-flight requests some time to complete, then close the pool
     const FORCE_EXIT_TIMEOUT_MS = 10_000;
     const forceExitTimer = setTimeout(() => {
-      log('fatal', 'server-shutdown-timed-out', { timeoutMs: FORCE_EXIT_TIMEOUT_MS });
+      shutdownLog('fatal', 'server-shutdown-timed-out', { timeoutMs: FORCE_EXIT_TIMEOUT_MS });
       process.exit(exitCode);
     }, FORCE_EXIT_TIMEOUT_MS);
     // Do not keep the event loop alive just for the timer
@@ -274,13 +368,13 @@ async function main() {
     try {
       await pool.end();
     } catch (e) {
-      log('error', 'server-shutdown-pool-close-failed', { error: serializeError(e) });
+      shutdownLog('error', 'server-shutdown-pool-close-failed', { error: serializeError(e) });
     }
 
     try {
       await shutdownTelemetry();
     } catch (e) {
-      log('error', 'server-shutdown-telemetry-failed', { error: serializeError(e) });
+      shutdownLog('error', 'server-shutdown-telemetry-failed', { error: serializeError(e) });
     } finally {
       clearTimeout(forceExitTimer);
       process.exit(exitCode);
@@ -290,7 +384,10 @@ async function main() {
   // Pool errors: log but don't shutdown on transient errors
   // The pool will attempt to recover from connection issues automatically
   pool.on('error', err => {
-    log('error', 'db-pool-idle-client-error', { error: serializeError(err) });
+    // An idle connection's events run in the context of the request that opened it: not this one's.
+    withoutLogContext(() =>
+      dbLog('error', 'db-pool-idle-client-error', { error: serializeError(err) }),
+    );
     // Only shutdown on critical errors that indicate the pool is permanently broken
     // For now, log and let the pool attempt recovery
     // If queries start failing consistently, they'll be caught by application error handlers
@@ -299,24 +396,24 @@ async function main() {
   // OS signals
   process.on('SIGINT', () =>
     gracefulShutdown('SIGINT', undefined, 0).catch(e =>
-      log('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
+      shutdownLog('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
     ),
   );
   process.on('SIGTERM', () =>
     gracefulShutdown('SIGTERM', undefined, 0).catch(e =>
-      log('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
+      shutdownLog('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
     ),
   );
 
   // Unhandled errors
   process.on('unhandledRejection', reason =>
     gracefulShutdown('unhandledRejection', reason, 1).catch(e =>
-      log('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
+      shutdownLog('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
     ),
   );
   process.on('uncaughtException', err =>
     gracefulShutdown('uncaughtException', err, 1).catch(e =>
-      log('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
+      shutdownLog('fatal', 'server-shutdown-failed', { error: serializeError(e) }),
     ),
   );
 

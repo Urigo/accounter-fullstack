@@ -27,6 +27,18 @@ const alias = [
     replacement: resolve(__dirname, 'packages/shaam6111-generator/src/code-names.ts'),
   },
   {
+    find: '@accounter/israeli-payroll-forms',
+    replacement: resolve(__dirname, 'packages/israeli-payroll-forms/src/index.ts'),
+  },
+  {
+    find: '@accounter/israeli-payroll',
+    replacement: resolve(__dirname, 'packages/israeli-payroll/src/index.ts'),
+  },
+  {
+    find: '@accounter/masav-generator',
+    replacement: resolve(__dirname, 'packages/masav-generator/src/index.ts'),
+  },
+  {
     find: '@accounter/modern-poalim-scraper',
     replacement: resolve(__dirname, 'packages/modern-poalim-scraper/src/index.ts'),
   },

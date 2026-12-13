@@ -6,6 +6,7 @@ import { AdminContextProvider } from './modules/admin-context/providers/admin-co
 import { agentModule } from './modules/agent/index.js';
 import { annualAuditModule } from './modules/annual-audit/index.js';
 import { AnthropicProvider } from './modules/app-providers/anthropic.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
@@ -42,8 +43,10 @@ import { ledgerModule } from './modules/ledger/index.js';
 import { manualAutomationsModule } from './modules/manual-automations/index.js';
 import { miscExpensesModule } from './modules/misc-expenses/index.js';
 import { onboardingModule } from './modules/onboarding/index.js';
+import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
+import { report973Module } from './modules/report-973/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
 import { reportsModule } from './modules/reports/index.js';
 import { salariesModule } from './modules/salaries/index.js';
@@ -79,6 +82,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       miscExpensesModule,
       reportsModule,
       salariesModule,
+      payrollModule,
       sortCodesModule,
       tagsModule,
       transactionsModule,
@@ -95,6 +99,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       report1214Module,
+      report973Module,
       taxIncentivesModule,
       emailIngestionModule,
       scraperIngestionModule,
@@ -130,6 +135,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
       CbsPriceIndexClient,
+      BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,
       AnthropicProvider,
       GoogleDriveProvider,

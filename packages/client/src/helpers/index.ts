@@ -12,6 +12,7 @@ export * from './irs-codes.js';
 export * from './memberships.js';
 export * from './numbers.js';
 export * from './pcn874.js';
+export * from './search-params.js';
 export * from './strings-manipulations.js';
 export * from './vat.js';
 export * from './tags.js';

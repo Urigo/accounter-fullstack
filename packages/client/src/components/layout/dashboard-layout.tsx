@@ -21,9 +21,11 @@ export function DashboardLayout({ children, filtersContext }: DashboardLayoutPro
       <div className="flex h-screen overflow-hidden bg-gray-100 print:block print:h-auto print:overflow-visible print:bg-white">
         <Sidebar />
         <div
-          className={`overflow-scroll flex flex-col justify-start gap-10 z-0 my-20 pl-10 flex-1 ${isMinimized ? 'pr-10' : 'pr-5'} transition-all print:m-0 print:block print:overflow-visible print:p-0`}
+          className={`overflow-scroll flex flex-col justify-start gap-6 z-0 mt-14 mb-14 pb-6 pl-10 flex-1 ${isMinimized ? 'pr-10' : 'pr-5'} transition-all print:m-0 print:block print:overflow-visible print:p-0`}
         >
-          <div className="print:hidden">
+          {/* The top spacing is the breadcrumbs' margin, not the scroller's padding: a sticky row
+              sticks below a scroller's padding, so rows would show through above it. */}
+          <div className="mt-4 print:hidden">
             <Breadcrumbs />
           </div>
           {children}

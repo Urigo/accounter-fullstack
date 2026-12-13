@@ -6,6 +6,7 @@ import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
 import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
@@ -86,6 +87,7 @@ const csvField = (value: string | null | undefined): string =>
 
 export const AnnualRevenueReport = (): ReactElement => {
   const [year, setYear] = useState<number>(new Date().getFullYear() - 1);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year] });
 
   const [{ data, fetching }] = useQuery({
     query: AnnualRevenueReportScreenDocument,
@@ -188,8 +190,8 @@ export const AnnualRevenueReport = (): ReactElement => {
         <YearPickerInput
           value={new Date(year, 0, 1)}
           onChange={date => date && setYear(date?.getFullYear())}
-          minDate={new Date(2010, 0, 1)}
-          maxDate={new Date()}
+          minDate={minDate}
+          maxDate={maxDate}
         />
         <Button
           onClick={downloadCSV}
@@ -202,7 +204,7 @@ export const AnnualRevenueReport = (): ReactElement => {
         </Button>
       </div>,
     );
-  }, [year, fetching, setFiltersContext, downloadCSV]);
+  }, [year, fetching, setFiltersContext, downloadCSV, minDate, maxDate]);
 
   const sortedCountries = useMemo(() => {
     return data?.annualRevenueReport.countries.slice().sort((a, b) => {

@@ -1,8 +1,10 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatCurrency } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { SuperAdminProvider } from '../../auth/providers/super-admin.provider.js';
 import {
   getChargeDocumentsMeta,
   getChargeLedgerMeta,
@@ -10,9 +12,27 @@ import {
 } from '../../charges/helpers/common.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { defineConversionBaseAndQuote, getFiatExchangeRate } from '../helpers/exchange.helper.js';
+import { ExchangeRatesSyncProvider } from '../providers/exchange-rates-sync.provider.js';
 import { ExchangeProvider } from '../providers/exchange.provider.js';
 import type { ExchangeRatesModule } from '../types.js';
 import { commonTransactionFields } from './common.js';
+
+/**
+ * The base and quote transactions of a conversion charge, or null when its transactions don't
+ * make a valid conversion (too few, several on one side, mismatched dates...). The rate fields
+ * are nullable and only shown as extra info, so a malformed charge must not fail the query: the
+ * charge's ledger validation already reports the problem among the charge's errors.
+ */
+async function getConversionBaseAndQuote(chargeId: string, injector: Injector) {
+  const transactions = await injector
+    .get(TransactionsProvider)
+    .transactionsByChargeIDLoader.load(chargeId);
+  try {
+    return defineConversionBaseAndQuote(transactions ?? []);
+  } catch {
+    return null;
+  }
+}
 
 export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
   Query: {
@@ -21,6 +41,26 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
         throw new GraphQLError('Date is required');
       }
       return date as TimelessDateString;
+    },
+  },
+  Mutation: {
+    syncExchangeRates: async (_, { full }, { injector }) => {
+      // Exchange rates are global reference data, so tenant roles must not trigger writes
+      await injector.get(SuperAdminProvider).requireSuperAdmin();
+      try {
+        const result = await injector.get(ExchangeRatesSyncProvider).sync({ full: !!full });
+        return {
+          ...result,
+          conflicts: result.conflicts.map(({ column, ...conflict }) => ({
+            ...conflict,
+            currency: column.toUpperCase() as Currency,
+          })),
+        };
+      } catch (error) {
+        console.error('Error syncing exchange rates', error);
+        // super-admin only, so the underlying cause (e.g. BOI unreachable from this host) is safe to surface
+        throw new GraphQLError(`Error syncing exchange rates: ${(error as Error).message}`);
+      }
     },
   },
   ExchangeRates: {
@@ -99,13 +139,11 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
   },
   ConversionCharge: {
     officialRate: async (dbCharge, _, { injector }) => {
-      const transactions = await injector
-        .get(TransactionsProvider)
-        .transactionsByChargeIDLoader.load(dbCharge.id);
-      if (!transactions) {
-        throw new GraphQLError(`Couldn't find any transactions for charge ID="${dbCharge.id}"`);
+      const conversion = await getConversionBaseAndQuote(dbCharge.id, injector);
+      if (!conversion) {
+        return null;
       }
-      const { baseTransaction, quoteTransaction } = defineConversionBaseAndQuote(transactions);
+      const { baseTransaction, quoteTransaction } = conversion;
 
       const baseCurrency = formatCurrency(baseTransaction.currency);
       const quoteCurrency = formatCurrency(quoteTransaction.currency);
@@ -126,10 +164,11 @@ export const exchangeResolvers: ExchangeRatesModule.Resolvers = {
       };
     },
     eventRate: async (dbCharge, _, { injector }) => {
-      const transactions = await injector
-        .get(TransactionsProvider)
-        .transactionsByChargeIDLoader.load(dbCharge.id);
-      const { baseTransaction, quoteTransaction } = defineConversionBaseAndQuote(transactions);
+      const conversion = await getConversionBaseAndQuote(dbCharge.id, injector);
+      if (!conversion) {
+        return null;
+      }
+      const { baseTransaction, quoteTransaction } = conversion;
 
       const baseCurrency = formatCurrency(baseTransaction.currency);
       const quoteCurrency = formatCurrency(quoteTransaction.currency);

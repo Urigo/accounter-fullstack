@@ -16,6 +16,7 @@ import type {
   IGetBusinessMatchesByTaxCategoryIdsQuery,
   IGetTaxCategoryByBusinessIDsQuery,
   IGetTaxCategoryByFinancialAccountIdsAndCurrenciesQuery,
+  IGetTaxCategoryByFinancialAccountIdsAndCurrenciesResult,
   IGetTaxCategoryByFinancialAccountIdsQuery,
   IGetTaxCategoryByFinancialAccountOwnerIdsQuery,
   IGetTaxCategoryByIDsQuery,
@@ -30,6 +31,13 @@ import type {
   IUpdateTaxCategoryParams,
   IUpdateTaxCategoryQuery,
 } from '../types.js';
+
+/**
+ * An account's tax category in a currency, with the non-tradable (לא סחיר) one a securities account
+ * keeps next to it
+ */
+type AccountCurrencyTaxCategory = IGetAllTaxCategoriesResult &
+  Pick<IGetTaxCategoryByFinancialAccountIdsAndCurrenciesResult, 'non_tradable_tax_category_id'>;
 
 const getTaxCategoryByBusinessIDs = sql<IGetTaxCategoryByBusinessIDsQuery>`
 SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, tcm.business_id, tcm.owner_id
@@ -48,7 +56,7 @@ LEFT JOIN accounter_schema.financial_entities fe
 WHERE fe.sort_code IN $$sortCodes;`;
 
 const getTaxCategoryByFinancialAccountIdsAndCurrencies = sql<IGetTaxCategoryByFinancialAccountIdsAndCurrenciesQuery>`
-SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.owner_id, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, fatc.financial_account_id, fatc.currency
+SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.owner_id, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, fatc.financial_account_id, fatc.currency, fatc.non_tradable_tax_category_id
 FROM accounter_schema.financial_accounts_tax_categories fatc
 LEFT JOIN accounter_schema.tax_categories tc
   ON fatc.tax_category_id = tc.id
@@ -57,19 +65,25 @@ LEFT JOIN accounter_schema.financial_entities fe
 WHERE fatc.currency IN $$Currencies
 AND fatc.financial_account_id IN $$FinancialAccountIds;`;
 
+// Every tax category of the owners' accounts: a securities account's non-tradable ones as well
 const getTaxCategoryByFinancialAccountOwnerIds = sql<IGetTaxCategoryByFinancialAccountOwnerIdsQuery>`
 SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.owner_id, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, fatc.financial_account_id, fatc.currency, fa.owner as "financial_account_owner_id"
 FROM accounter_schema.financial_accounts_tax_categories fatc
+CROSS JOIN LATERAL (
+  SELECT fatc.tax_category_id AS id
+  UNION ALL
+  SELECT fatc.non_tradable_tax_category_id WHERE fatc.non_tradable_tax_category_id IS NOT NULL
+) account_tc
 LEFT JOIN accounter_schema.tax_categories tc
-  ON fatc.tax_category_id = tc.id
+  ON account_tc.id = tc.id
 LEFT JOIN accounter_schema.financial_entities fe
-  ON fatc.tax_category_id = fe.id
+  ON account_tc.id = fe.id
 LEFT JOIN accounter_schema.financial_accounts fa
   ON fa.id = fatc.financial_account_id
 WHERE fa.owner IN $$ownerIds;`;
 
 const getTaxCategoryByFinancialAccountIds = sql<IGetTaxCategoryByFinancialAccountIdsQuery>`
-SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.owner_id, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, fatc.financial_account_id, fatc.currency
+SELECT fe.id, fe.name, fe.sort_code, fe.type, fe.created_at, fe.updated_at, fe.owner_id, fe.irs_code, fe.is_active, tc.hashavshevet_name, tc.tax_excluded, fatc.financial_account_id, fatc.currency, fatc.non_tradable_tax_category_id
 FROM accounter_schema.financial_accounts_tax_categories fatc
 LEFT JOIN accounter_schema.tax_categories tc
   ON fatc.tax_category_id = tc.id
@@ -156,6 +170,12 @@ const replaceTaxCategories = sql<IReplaceTaxCategoriesQuery>`
       WHERE tax_category_id = $taxCategoryIdToReplace
       RETURNING financial_account_id
     ),
+    non_tradable_accounts AS (
+      UPDATE accounter_schema.financial_accounts_tax_categories
+      SET non_tradable_tax_category_id = $targetTaxCategoryId
+      WHERE non_tradable_tax_category_id = $taxCategoryIdToReplace
+      RETURNING financial_account_id
+    ),
     business_match AS (
       UPDATE accounter_schema.business_tax_category_match
       SET tax_category_id = $targetTaxCategoryId
@@ -234,7 +254,7 @@ export class TaxCategoriesProvider {
 
   private async batchTaxCategoryByFinancialAccountIdsAndCurrencies(
     entries: readonly { financialAccountId: string; currency: Currency }[],
-  ): Promise<(IGetAllTaxCategoriesResult | undefined)[]> {
+  ): Promise<(AccountCurrencyTaxCategory | undefined)[]> {
     const FinancialAccountIdsSet = new Set<string | null>(entries.map(e => e.financialAccountId));
     const CurrenciesSet = new Set<Currency | null>(entries.map(e => e.currency));
 
@@ -250,7 +270,7 @@ export class TaxCategoriesProvider {
       ({ financialAccountId, currency }) =>
         taxCategories.find(
           tc => tc.financial_account_id === financialAccountId && tc.currency === currency,
-        ) as unknown as IGetAllTaxCategoriesResult | undefined, // TODO: temporary type casting, should be fixed later
+        ) as unknown as AccountCurrencyTaxCategory | undefined, // TODO: temporary type casting, should be fixed later
     );
   }
 

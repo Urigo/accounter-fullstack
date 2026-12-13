@@ -188,6 +188,23 @@ export const MARKET_POPULATIONS: Readonly<Record<string, MarketPopulation>> = {
   EGY: millions(112.7),
   NGA: millions(223.8),
   NZL: millions(5.2),
+  // Small and offshore jurisdictions a software company often invoices (foundations, holding
+  // companies, funds). They are all far below any threshold, so a figure to the thousand is
+  // plenty: what matters is that their market is ticked as small instead of left unknown.
+  CYM: millions(0.072),
+  VGB: millions(0.039),
+  BMU: millions(0.064),
+  JEY: millions(0.103),
+  GGY: millions(0.064),
+  IMN: millions(0.084),
+  GIB: millions(0.033),
+  LIE: millions(0.04),
+  MCO: millions(0.036),
+  MLT: millions(0.535),
+  CYP: millions(1.26),
+  LUX: millions(0.654),
+  PAN: millions(4.468),
+  SYC: millions(0.127),
 };
 
 /** The population of a market (its code from `marketOf`), or `null` when it is not known. */

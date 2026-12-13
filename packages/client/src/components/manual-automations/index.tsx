@@ -1,4 +1,4 @@
-import { useContext, useMemo, type ReactElement, type ReactNode } from 'react';
+import { useContext, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   AlertTriangle,
@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graphql.js';
+import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-business-address-suggestion.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
+import { useUpdateBusiness } from '../../hooks/use-update-business.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { ConfirmationModal } from '../common/modals/confirmation-modal.js';
@@ -31,6 +33,7 @@ import {
   summarizeAutomationEvents,
   type AssignedCounterparty,
   type AutomationStepView,
+  type BusinessDetailsOverride,
   type DeelCharge,
   type FilledBusinessDetails,
   type FilledDebitDate,
@@ -316,6 +319,109 @@ function FilledBusinessDetailsTable({ rows }: { rows: FilledBusinessDetails[] })
   );
 }
 
+type AddressDetails = BusinessDetailsOverride['current'];
+
+/** "Street 1, 12345 City · USA", leaving out the parts it lacks. */
+function formatAddressDetails(details: AddressDetails): string {
+  const line = [details.address, [details.zipCode, details.city].filter(Boolean).join(' ')]
+    .filter(Boolean)
+    .join(', ');
+  return [line, details.country].filter(Boolean).join(' · ') || '—';
+}
+
+type ReviewState = 'applying' | 'applied' | 'ignoring' | 'ignored' | 'failed';
+
+function BusinessDetailsOverridesTable({
+  rows,
+  onApply,
+  onIgnore,
+}: {
+  rows: BusinessDetailsOverride[];
+  /** Writes the bank's details over the business's own; resolves to whether it worked */
+  onApply?: (row: BusinessDetailsOverride) => Promise<boolean>;
+  /** Stops offering this bank address for the business; resolves to whether it worked */
+  onIgnore?: (row: BusinessDetailsOverride) => Promise<boolean>;
+}): ReactElement {
+  const [states, setStates] = useState<Record<string, ReviewState>>({});
+  const act = async (
+    row: BusinessDetailsOverride,
+    action: ((row: BusinessDetailsOverride) => Promise<boolean>) | undefined,
+    pending: ReviewState,
+    done: ReviewState,
+  ) => {
+    if (!action) return;
+    setStates(current => ({ ...current, [row.business.id]: pending }));
+    const ok = await action(row).catch(() => false);
+    setStates(current => ({ ...current, [row.business.id]: ok ? done : 'failed' }));
+  };
+
+  return (
+    // Fixed columns that wrap their text, so long addresses never push the table sideways
+    <Table className="table-fixed">
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-[18%]">Business</TableHead>
+          <TableHead className="w-[32%]">Now</TableHead>
+          <TableHead className="w-[32%]">From the bank</TableHead>
+          <TableHead className="w-[18%]" />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => {
+          const state = states[row.business.id];
+          const busy = state === 'applying' || state === 'ignoring';
+          return (
+            <TableRow key={row.business.id}>
+              <TableCell className="align-top break-words whitespace-normal">
+                {row.business.name}
+              </TableCell>
+              <TableCell className="align-top break-words whitespace-normal text-muted-foreground">
+                {formatAddressDetails(row.current)}
+              </TableCell>
+              <TableCell className="align-top break-words whitespace-normal">
+                {formatAddressDetails(row.proposed)}
+              </TableCell>
+              <TableCell className="align-top whitespace-normal">
+                {state === 'applied' || state === 'ignored' ? (
+                  <span className="text-sm text-muted-foreground">
+                    {state === 'applied' ? 'Replaced' : 'Ignored'}
+                  </span>
+                ) : (
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {onApply && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void act(row, onApply, 'applying', 'applied')}
+                      >
+                        {state === 'applying' && <Spinner />}
+                        {state === 'failed' ? 'Retry' : 'Replace'}
+                      </Button>
+                    )}
+                    {onIgnore && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        title="Keep the business's address, and don't offer this bank address again"
+                        onClick={() => void act(row, onIgnore, 'ignoring', 'ignored')}
+                      >
+                        {state === 'ignoring' && <Spinner />}
+                        Ignore
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 function TransactionsTable({
   rows,
   debitDateHeader,
@@ -372,6 +478,10 @@ type ManualAutomationsViewProps = {
   adminBusinessId?: string | null;
   /** False when the server would refuse the run; the screen then explains instead of offering it. */
   canRun?: boolean;
+  /** Replaces a business's details with the ones its bank transfer order has; resolves to success */
+  onApplyBusinessDetails?: (row: BusinessDetailsOverride) => Promise<boolean>;
+  /** Stops offering a bank address for a business in later runs; resolves to success */
+  onIgnoreBusinessDetails?: (row: BusinessDetailsOverride) => Promise<boolean>;
 };
 
 /** The manual automations screen, driven by props, so its states can be rendered without a server. */
@@ -381,6 +491,8 @@ export function ManualAutomationsView({
   onRun,
   adminBusinessId,
   canRun = true,
+  onApplyBusinessDetails,
+  onIgnoreBusinessDetails,
 }: ManualAutomationsViewProps): ReactElement {
   const {
     steps,
@@ -390,6 +502,7 @@ export function ManualAutomationsView({
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
+    businessDetailsOverrides,
     filledDebitDates,
     deelCharges,
     deelPaymentMerges,
@@ -491,9 +604,25 @@ export function ManualAutomationsView({
           <StepCard
             title="Business addresses filled from bank transfer orders"
             step={steps[ManualAutomationStep.FillBusinessDetailsFromTransferOrders]}
-            itemsCount={filledBusinessDetails.length}
+            itemsCount={filledBusinessDetails.length + businessDetailsOverrides.length}
           >
-            <FilledBusinessDetailsTable rows={filledBusinessDetails} />
+            {filledBusinessDetails.length > 0 && (
+              <FilledBusinessDetailsTable rows={filledBusinessDetails} />
+            )}
+            {businessDetailsOverrides.length > 0 && (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm text-muted-foreground">
+                  These businesses already have an address or country that differs from the bank
+                  transfer order that paid them. Nothing was changed: replace the ones the bank has
+                  right, and ignore the ones it has wrong so they are not offered again.
+                </p>
+                <BusinessDetailsOverridesTable
+                  rows={businessDetailsOverrides}
+                  onApply={onApplyBusinessDetails}
+                  onIgnore={onIgnoreBusinessDetails}
+                />
+              </div>
+            )}
           </StepCard>
           <StepCard
             title="Credit card debit dates filled"
@@ -536,12 +665,41 @@ export function ManualAutomationsView({
 
 export function ManualAutomations(): ReactElement {
   const { running, events, runJobs } = useRunManualAutomations();
+  const { updateBusiness } = useUpdateBusiness();
+  const { ignoreBusinessAddressSuggestion } = useIgnoreBusinessAddressSuggestion();
   const { userContext } = useContext(UserContext);
+  const applyBusinessDetails = async (row: BusinessDetailsOverride): Promise<boolean> => {
+    const updated = await updateBusiness({
+      businessId: row.business.id,
+      ownerId: row.ownerId,
+      fields: {
+        address: row.proposed.address,
+        city: row.proposed.city,
+        zipCode: row.proposed.zipCode,
+        country: row.proposed.country ?? undefined,
+      },
+    });
+    return !!updated;
+  };
+  const ignoreBusinessDetails = async (row: BusinessDetailsOverride): Promise<boolean> => {
+    const ignored = await ignoreBusinessAddressSuggestion({
+      businessId: row.business.id,
+      address: {
+        address: row.proposed.address,
+        city: row.proposed.city,
+        zipCode: row.proposed.zipCode,
+        country: row.proposed.country,
+      },
+    });
+    return ignored === true;
+  };
   return (
     <ManualAutomationsView
       running={running}
       events={events}
       onRun={() => void runJobs()}
+      onApplyBusinessDetails={applyBusinessDetails}
+      onIgnoreBusinessDetails={ignoreBusinessDetails}
       adminBusinessId={userContext?.context.adminBusinessId}
       canRun={canRunManualAutomations(userContext?.context)}
     />

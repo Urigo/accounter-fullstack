@@ -1,7 +1,6 @@
 import { z, ZodError } from 'zod';
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferOrders,
   HapoalimILSTransactions,
@@ -11,8 +10,6 @@ import type {
 import { AmexPayloadSchema } from './payload-schemas/amex.schema.js';
 import { CalPayloadSchema } from './payload-schemas/cal.schema.js';
 import type { CalPayload } from './payload-schemas/cal.schema.js';
-import { CurrencyRatesPayloadSchema } from './payload-schemas/currency-rates.schema.js';
-import type { CurrencyRatesPayload } from './payload-schemas/currency-rates.schema.js';
 import { DiscountPayloadSchema } from './payload-schemas/discount.schema.js';
 import type { DiscountPayload } from './payload-schemas/discount.schema.js';
 import { IsracardPayloadSchema } from './payload-schemas/isracard.schema.js';
@@ -43,12 +40,11 @@ export type PayloadType =
   | 'amex'
   | 'cal'
   | 'discount'
-  | 'max'
-  | 'currency-rates';
+  | 'max';
 
 type PayloadMap = {
   'poalim-ils': HapoalimILSTransactions;
-  'poalim-foreign': HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
+  'poalim-foreign': HapoalimForeignTransactions;
   'poalim-swift': SwiftTransactions;
   'poalim-transfer-orders': HapoalimForeignTransferOrders;
   'poalim-transfer-beneficiaries': HapoalimForeignTransferBeneficiaries;
@@ -60,7 +56,6 @@ type PayloadMap = {
   cal: CalPayload;
   discount: DiscountPayload;
   max: MaxPayload;
-  'currency-rates': CurrencyRatesPayload;
 };
 
 /** How many individual issues a validation failure spells out before summarizing. */
@@ -122,7 +117,6 @@ const schemas: Record<PayloadType, z.ZodType<any>> = {
   cal: CalPayloadSchema,
   discount: DiscountPayloadSchema,
   max: MaxPayloadSchema,
-  'currency-rates': CurrencyRatesPayloadSchema,
 };
 
 export function validatePayload<T extends PayloadType>(type: T, raw: unknown): PayloadMap[T] {

@@ -9,7 +9,7 @@ import {
 } from '../securities-context.helper.js';
 
 /*
- * `user_context.securities_context`: the tenant's securities tax categories and sort code, kept as
+ * `businesses_admin.securities_context`: the tenant's securities tax categories and sort code, kept as
  * jsonb. Reads are lenient (a bad stored value must never break the admin context every request
  * loads); writes are strict.
  */

@@ -4,8 +4,11 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   ICalculateCreditcardDebitDateParams,
   ICalculateCreditcardDebitDateQuery,
+  IDismissAddressSuggestionParams,
+  IDismissAddressSuggestionQuery,
   IFlagForeignFeeTransactionsParams,
   IFlagForeignFeeTransactionsQuery,
+  IGetAddressSuggestionDismissalsQuery,
   IGetReferenceMergeCandidatesParams,
   IGetReferenceMergeCandidatesQuery,
   IGetSwiftMergeCandidatesParams,
@@ -275,6 +278,20 @@ const getUnpaidDocumentsForTransferMatch = sql<IGetUnpaidDocumentsForTransferMat
       WHERE t.charge_id = d.charge_id
     );`;
 
+/** The bank addresses a person ignored, per business, so the step does not offer them again. */
+const getAddressSuggestionDismissals = sql<IGetAddressSuggestionDismissalsQuery>`
+  SELECT business_id, fingerprint
+  FROM accounter_schema.business_address_suggestion_dismissals
+  WHERE owner_id = $ownerId!;`;
+
+/** Remembers a bank address a person chose to ignore for a business. */
+const dismissAddressSuggestion = sql<IDismissAddressSuggestionQuery>`
+  INSERT INTO accounter_schema.business_address_suggestion_dismissals (
+    owner_id, business_id, fingerprint, address, city, zip_code, country
+  )
+  VALUES ($ownerId!, $businessId!, $fingerprint!, $address, $city, $zipCode, $country)
+  ON CONFLICT (owner_id, business_id, fingerprint) DO NOTHING;`;
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -306,5 +323,21 @@ export class ManualAutomationsProvider {
 
   public async calculateCreditcardDebitDate(params: ICalculateCreditcardDebitDateParams) {
     return calculateCreditcardDebitDate.run(params, this.db);
+  }
+
+  /** Ignored bank addresses, as `business id → fingerprints`. */
+  public async getAddressSuggestionDismissals(ownerId: string): Promise<Map<string, Set<string>>> {
+    const rows = await getAddressSuggestionDismissals.run({ ownerId }, this.db);
+    const byBusiness = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const fingerprints = byBusiness.get(row.business_id) ?? new Set<string>();
+      fingerprints.add(row.fingerprint);
+      byBusiness.set(row.business_id, fingerprints);
+    }
+    return byBusiness;
+  }
+
+  public async dismissAddressSuggestion(params: IDismissAddressSuggestionParams) {
+    await dismissAddressSuggestion.run(params, this.db);
   }
 }

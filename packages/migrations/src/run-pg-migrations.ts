@@ -243,6 +243,28 @@ import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from '.
 import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
 import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
 import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
+import migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address from './actions/2026-12-10T12-00-00.poalim-swift-latest-beneficiary-address.js';
+import migration_2026_12_10T18_00_00_securities_tradability from './actions/2026-12-10T18-00-00.securities-tradability.js';
+import migration_2026_12_11T12_00_00_charges_missing_info_function from './actions/2026-12-11T12-00-00.charges-missing-info-function.js';
+import migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules from './actions/2026-12-12T10-00-00.add-email-ingestion-sender-tag-rules.js';
+import migration_2026_12_12T12_00_00_one_business_start_date from './actions/2026-12-12T12-00-00.one-business-start-date.js';
+import migration_2026_12_12T18_00_00_business_address_suggestion_dismissals from './actions/2026-12-12T18-00-00.business-address-suggestion-dismissals.js';
+import migration_2026_12_13T12_00_00_documents_allocation_status_function from './actions/2026-12-13T12-00-00.documents-allocation-status-function.js';
+import migration_2026_12_14T12_00_00_admin_context_on_businesses_admin from './actions/2026-12-14T12-00-00.admin-context-on-businesses-admin.js';
+import migration_2026_12_15T10_00_00_add_poalim_security_prices_table from './actions/2026-12-15T10-00-00.add-poalim-security-prices-table.js';
+import migration_2026_12_15T11_00_00_add_poalim_security_balances_table from './actions/2026-12-15T11-00-00.add-poalim-security-balances-table.js';
+import migration_2026_12_15T12_00_00_drop_user_context from './actions/2026-12-15T12-00-00.drop-user-context.js';
+import migration_2026_12_15T14_00_00_add_email_ingestion_log from './actions/2026-12-15T14-00-00.add-email-ingestion-log.js';
+import migration_2026_12_16T09_00_00_index_scraped_row_lookups from './actions/2026-12-16T09-00-00.index-scraped-row-lookups.js';
+import migration_2026_12_16T11_00_00_add_bank_value_date_restatements from './actions/2026-12-16T11-00-00.add-bank-value-date-restatements.js';
+import migration_2026_12_16T12_00_00_index_scrape_trigger_lookups from './actions/2026-12-16T12-00-00.index-scrape-trigger-lookups.js';
+import migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls from './actions/2026-12-17T09-59-00.employees-worker-kinds-under-force-rls.js';
+import migration_2026_12_17T10_00_00_employees_worker_kinds from './actions/2026-12-17T10-00-00.employees-worker-kinds.js';
+import migration_2026_12_17T11_00_00_payroll_tables from './actions/2026-12-17T11-00-00.payroll-tables.js';
+import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2026-12-17T12-00-00.payroll-employer-settings.js';
+import migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-18T10-00-00.tax-incentive-regimes-form-973.js';
+import migration_2026_12_18T11_00_00_report_973_profiles from './actions/2026-12-18T11-00-00.report-973-profiles.js';
+import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -490,6 +512,28 @@ export const MIGRATIONS = [
   migration_2026_12_08T09_00_00_agent_feedback,
   migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders,
   migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries,
+  migration_2026_12_10T12_00_00_poalim_swift_latest_beneficiary_address,
+  migration_2026_12_10T18_00_00_securities_tradability,
+  migration_2026_12_11T12_00_00_charges_missing_info_function,
+  migration_2026_12_12T10_00_00_add_email_ingestion_sender_tag_rules,
+  migration_2026_12_12T12_00_00_one_business_start_date,
+  migration_2026_12_12T18_00_00_business_address_suggestion_dismissals,
+  migration_2026_12_13T12_00_00_documents_allocation_status_function,
+  migration_2026_12_14T12_00_00_admin_context_on_businesses_admin,
+  migration_2026_12_15T10_00_00_add_poalim_security_prices_table,
+  migration_2026_12_15T11_00_00_add_poalim_security_balances_table,
+  migration_2026_12_15T14_00_00_add_email_ingestion_log,
+  migration_2026_12_16T09_00_00_index_scraped_row_lookups,
+  migration_2026_12_16T11_00_00_add_bank_value_date_restatements,
+  migration_2026_12_16T12_00_00_index_scrape_trigger_lookups,
+  migration_2026_12_17T09_59_00_employees_worker_kinds_under_force_rls,
+  migration_2026_12_17T10_00_00_employees_worker_kinds,
+  migration_2026_12_17T11_00_00_payroll_tables,
+  migration_2026_12_17T12_00_00_payroll_employer_settings,
+  migration_2026_12_15T12_00_00_drop_user_context,
+  migration_2026_12_18T12_00_00_security_prices,
+  migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973,
+  migration_2026_12_18T11_00_00_report_973_profiles,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

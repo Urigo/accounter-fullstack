@@ -37,6 +37,12 @@ export default gql`
     FOREIGN_SECURITIES_SALE_LOSS
     FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN
     FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS
+    " the balance sheet side of the year-end fair value charge of Marketable securities; the charge is tagged with it "
+    FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT
+    " unrealized gain of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_GAIN
+    " unrealized loss of the year-end fair value charge; left out of taxable income "
+    FOREIGN_SECURITIES_FAIR_VALUE_LOSS
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }
@@ -159,7 +165,7 @@ export default gql`
       @deprecated(
         reason: "Use updateSecuritiesContext with the FOREIGN_SECURITIES_FEES tax category"
       )
-    " day the business was established "
+    " The date the business started. The same date as AdminBusiness.registrationDate: setting one sets the other "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter "
     initialAccounterYear: Int
@@ -296,7 +302,7 @@ export default gql`
       )
     " the securities ledger configuration: the general foreign-securities business, the sort code and the tax category per securities key "
     securitiesContext: SecuritiesContext!
-    " day the business was established; null when not recorded "
+    " The date the business started. The same date as AdminBusiness.registrationDate; null when not recorded "
     dateEstablished: TimelessDate
     " first tax year the business keeps its books in Accounter; null when not recorded "
     initialAccounterYear: Int

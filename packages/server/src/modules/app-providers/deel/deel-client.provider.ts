@@ -183,10 +183,10 @@ export class DeelClientProvider {
   }
 
   /**
-   * All invoices issued in the last year. Pages by offset until Deel's `total_rows` is reached or a
-   * page comes back empty.
+   * All invoices issued since `issuedFrom`, by default in the last year. Pages by offset until
+   * Deel's `total_rows` is reached or a page comes back empty.
    */
-  public async getSalaryInvoices() {
+  public async getSalaryInvoices(issuedFrom?: TimelessDateString) {
     const invoices: Invoice[] = [];
     try {
       const headers = await this.requestHeaders(DEEL_API_VERSIONS.invoices);
@@ -197,7 +197,7 @@ export class DeelClientProvider {
         limit?: number;
       } = {
         limit: INVOICES_PAGE_SIZE,
-        issued_from_date: addYearsToTimelessDate(todayTimelessDate(), -1),
+        issued_from_date: issuedFrom ?? addYearsToTimelessDate(todayTimelessDate(), -1),
       };
       let offset = 0;
 

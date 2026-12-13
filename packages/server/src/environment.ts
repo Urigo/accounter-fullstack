@@ -260,10 +260,36 @@ const GatewayControlPlaneModel = zod.object({
 
 // One level for Yoga and Hive (whose Yoga plugin logs through Yoga's logger). Validated here so a
 // typo fails startup, and never derived from `DEBUG`, which Yoga would otherwise follow.
+const LOG_THRESHOLDS = ['debug', 'info', 'warn', 'error', 'silent'] as const;
+type LogThreshold = (typeof LOG_THRESHOLDS)[number];
+
 const LoggingModel = zod.object({
-  SERVER_LOG_LEVEL: emptyString(
-    zod.enum(['debug', 'info', 'warn', 'error']).optional().default('info'),
-  ),
+  SERVER_LOG_LEVEL: emptyString(zod.enum(LOG_THRESHOLDS).optional().default('info')),
+  // Per-module levels, `<module>=<level>` pairs separated by commas: `deel=debug,db=warn`. Fails
+  // startup on a malformed pair or an unknown level; a module that matches nothing warns at startup.
+  SERVER_LOG_LEVEL_OVERRIDES: emptyString(zod.string().optional()).transform((raw, ctx) => {
+    const levels: Record<string, LogThreshold> = {};
+    for (const pair of (raw ?? '').split(',')) {
+      if (!pair.trim()) {
+        continue;
+      }
+      const [module, level, ...rest] = pair.split('=').map(part => part.trim());
+      const threshold = LOG_THRESHOLDS.find(candidate => candidate === level);
+      if (!module || !threshold || rest.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Invalid SERVER_LOG_LEVEL_OVERRIDES entry "${pair.trim()}": expected <module>=<${LOG_THRESHOLDS.join('|')}>`,
+        });
+        return zod.NEVER;
+      }
+      levels[module] = threshold;
+    }
+    return levels;
+  }),
+  // The deployed version (e.g. a git sha or tag), stamped on every log line as `release`. Falls back
+  // to the commit Render sets on every deploy, so Render needs no extra configuration.
+  RELEASE: emptyString(zod.string().optional()),
+  RENDER_GIT_COMMIT: emptyString(zod.string().optional()),
 });
 
 // Local-development escape hatch: lets a request authenticate with `X-Dev-Auth: <user-id>` instead
@@ -303,6 +329,15 @@ const GraphQLLimitsModel = zod.object({
   GRAPHQL_MAX_ROOT_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.rootFields),
   /** The most field selections in all, with every fragment expanded where it is spread. */
   GRAPHQL_MAX_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.fields),
+});
+
+const ExchangeRatesSyncModel = zod.object({
+  EXCHANGE_RATES_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
 });
 
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
@@ -355,6 +390,7 @@ const models = {
   otel: OtelModel,
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
+  exchangeRatesSync: ExchangeRatesSyncModel,
   logging: LoggingModel,
   graphqlLimits: GraphQLLimitsModel,
 };
@@ -390,6 +426,7 @@ const configs = {
   otel: models.otel.safeParse(process.env),
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
+  exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
   graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
@@ -435,6 +472,7 @@ const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
+const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
 const logging = extractConfig(configs.logging);
 const graphqlLimits = extractConfig(configs.graphqlLimits);
 
@@ -524,8 +562,13 @@ export const env = {
   priceIndexSync: {
     enabled: priceIndexSync.PRICE_INDEX_SYNC_ENABLED === '1',
   },
+  exchangeRatesSync: {
+    enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',
+  },
   logging: {
     level: logging.SERVER_LOG_LEVEL,
+    moduleLevels: logging.SERVER_LOG_LEVEL_OVERRIDES,
+    release: logging.RELEASE ?? logging.RENDER_GIT_COMMIT,
   },
   graphqlLimits: {
     depth: graphqlLimits.GRAPHQL_MAX_DEPTH,

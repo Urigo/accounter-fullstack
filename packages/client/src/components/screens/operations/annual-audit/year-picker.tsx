@@ -1,4 +1,6 @@
 import type { ReactElement } from 'react';
+import { listYearsLatestFirst } from '../../../../hooks/use-business-year-range.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import {
   Select,
   SelectContent,
@@ -7,38 +9,30 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 
-const MIN_YEAR = 2000;
-const MAX_YEAR = new Date().getFullYear();
-
-function clampYear(year: number, minYear: number, maxYear: number): number {
-  return Math.min(Math.max(year, minYear), maxYear);
-}
-
 interface YearPickerProps {
   value?: number;
   onChange: (value: number) => void;
+  /** The first year offered; the business's first year when omitted */
   minYear?: number;
+  /** The last year offered; the current year when omitted */
   maxYear?: number;
 }
 
-export function YearPicker({
-  value,
-  onChange,
-  minYear = MIN_YEAR,
-  maxYear = MAX_YEAR,
-}: YearPickerProps): ReactElement {
-  const selectedYear = typeof value === 'number' ? clampYear(value, minYear, maxYear) : undefined;
-  const availableYears = Array.from({ length: maxYear - minYear + 1 }, (_, index) =>
-    String(maxYear - index),
-  );
+/**
+ * The annual audit's year select: the business's years, latest first. The selected year is always
+ * listed, even outside them (e.g. a linked audit of an earlier year).
+ */
+export function YearPicker({ value, onChange, minYear, maxYear }: YearPickerProps): ReactElement {
+  const bounds = useReportYearBounds({ minYear, maxYear, keepYears: [value] });
+  const availableYears = listYearsLatestFirst(bounds).map(String);
 
   return (
     <Select
-      value={selectedYear ? String(selectedYear) : undefined}
+      value={typeof value === 'number' ? String(value) : undefined}
       onValueChange={year => onChange(Number(year))}
     >
       <SelectTrigger className="w-full">
-        <SelectValue placeholder={`Select year (${minYear}-${maxYear})`} />
+        <SelectValue placeholder={`Select year (${bounds.minYear}-${bounds.maxYear})`} />
       </SelectTrigger>
       <SelectContent>
         {availableYears.map(year => (

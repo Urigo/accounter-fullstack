@@ -13,6 +13,13 @@ vi.mock('urql', () => ({ useQuery: useQueryMock }));
 vi.mock('../../../../../gql/graphql.js', () => ({
   Form1214SupportedYearsDocument: { name: 'years' },
   Form1214ReportScreenDocument: { name: 'report' },
+  BusinessYearRangeDocument: { name: 'business-years' },
+}));
+
+/** The business's years, 2025 among them */
+vi.mock('../../../../../hooks/use-business-year-range.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../../../hooks/use-business-year-range.js')>()),
+  useBusinessYearRange: () => ({ minYear: 2020, maxYear: 2026, fetching: false }),
 }));
 
 vi.mock('../download-button.js', () => ({ Form1214DownloadButton: () => null }));

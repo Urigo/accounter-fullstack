@@ -50,7 +50,6 @@ const STUB_VAULT = {
   ],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: false,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',

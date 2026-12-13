@@ -3,7 +3,7 @@ import type { ReactElement } from 'react';
 import { useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ComboBox } from '@/components/common/index.js';
+import { ComboBox, TaxCategorySelect } from '@/components/common/index.js';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +47,6 @@ import { Input } from '@/components/ui/input.js';
 import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useSetDeelCredentials } from '@/hooks/use-set-deel-credentials.js';
 import { useSetProviderBusiness } from '@/hooks/use-set-provider-business.js';
 import { useSetProviderTaxCategories } from '@/hooks/use-set-provider-tax-categories.js';
@@ -200,24 +199,15 @@ function TaxCategoryField({
   label,
   description,
   currentTaxCategory,
-  options: taxCategories,
-  disabled,
 }: {
   control: Control<BookkeepingFormValues>;
   name: keyof BookkeepingFormValues;
   label: string;
   description: string;
   currentTaxCategory: CurrentTaxCategory;
-  options: Array<{ value: string; label: string }>;
-  disabled: boolean;
 }): ReactElement {
   // keep the current category selectable (and labelled) while the list loads, or if it's missing
-  const options = useMemo(() => {
-    if (!currentTaxCategory || taxCategories.some(c => c.value === currentTaxCategory.id)) {
-      return taxCategories;
-    }
-    return [{ value: currentTaxCategory.id, label: currentTaxCategory.name }, ...taxCategories];
-  }, [currentTaxCategory, taxCategories]);
+  const knownTaxCategories = useMemo(() => [currentTaxCategory], [currentTaxCategory]);
 
   return (
     <FormField
@@ -227,11 +217,10 @@ function TaxCategoryField({
         <FormItem>
           <FormLabel>{label}</FormLabel>
           <FormControl>
-            <ComboBox
+            <TaxCategorySelect
               {...field}
               value={field.value ?? null}
-              data={options}
-              disabled={disabled && options.length === 0}
+              knownTaxCategories={knownTaxCategories}
               onChange={value => field.onChange(value ?? null)}
               placeholder="Not booked"
               clearable
@@ -258,7 +247,6 @@ function DeelBookkeepingForm({
   status: StatusEntry;
   onSaved: () => void;
 }): ReactElement {
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { fetching, setProviderTaxCategories } = useSetProviderTaxCategories();
 
   const form = useForm<BookkeepingFormValues>({
@@ -289,19 +277,15 @@ function DeelBookkeepingForm({
           control={form.control}
           name="prepaidCreditsTaxCategoryId"
           label="Prepaid credits"
-          description="The asset account prepaid Deel credits are held in. A credits purchase is booked to it, and the credits a payment used are booked from it."
+          description="The asset account prepaid and Deel-granted credits are held in. A paid credits purchase is moved to it from the fees, and the credits a payment used are booked from it."
           currentTaxCategory={status.prepaidCreditsTaxCategory}
-          options={selectableTaxCategories}
-          disabled={fetchingTaxCategories}
         />
         <TaxCategoryField
           control={form.control}
           name="feesTaxCategoryId"
           label="Deel fees"
-          description="The account of Deel's fees. The Deel-granted credits a payment used are booked to it, as a discount on the fees."
+          description="The account of Deel's fees. A credits purchase is booked to it as a fee paid in advance, and the credits used on invoices net of them are booked back to it."
           currentTaxCategory={status.feesTaxCategory}
-          options={selectableTaxCategories}
-          disabled={fetchingTaxCategories}
         />
         <DialogFooter>
           <Button type="submit" disabled={fetching}>

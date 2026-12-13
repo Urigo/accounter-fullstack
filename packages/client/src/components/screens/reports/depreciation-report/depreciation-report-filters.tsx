@@ -5,6 +5,7 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
 import type { DepreciationReportFilter } from '../../../../gql/graphql.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
+import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { ComboBox, NumberInput } from '../../../common/index.js';
 import { Button } from '../../../ui/button.js';
@@ -19,6 +20,13 @@ import {
 } from '../../../ui/form.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from './depreciation-report-filters-utils.js';
 import { useReportLabels, type ReportLang, type TranslateFn } from './i18n.js';
+
+/**
+ * How many years past the current one the report may be asked for: a future year projects the
+ * depreciation of the assets held today, and the longest-lived of them (buildings) depreciate over
+ * decades.
+ */
+export const DEPRECIATION_FUTURE_YEARS = 50;
 
 interface DepreciationReportFiltersFormProps {
   filter: DepreciationReportFilter;
@@ -37,6 +45,12 @@ function DepreciationReportFiltersForm({
     defaultValues: { ...filter },
   });
   const { control, handleSubmit } = form;
+  // From the business's first year, and into the future; the year already selected (e.g. from the
+  // URL) stays valid even outside that range
+  const { minYear, maxYear } = useReportYearBounds({
+    maxYear: new Date().getFullYear() + DEPRECIATION_FUTURE_YEARS,
+    keepYears: [filter.year],
+  });
   const {
     selectableAdminBusinesses: owners,
     fetching: ownersFetching,
@@ -66,8 +80,8 @@ function DepreciationReportFiltersForm({
             required: t('filterYearRequired'),
             validate: (value): boolean | string => {
               const year = Number(value);
-              const yearValid = !Number.isNaN(year) && year >= 2000 && year <= 2100;
-              return yearValid || t('filterYearInvalid');
+              const yearValid = Number.isInteger(year) && year >= minYear && year <= maxYear;
+              return yearValid || t('filterYearInvalid', { min: minYear, max: maxYear });
             },
           }}
           render={({ field }): ReactElement => (

@@ -74,6 +74,7 @@ beforeAll(async () => {
   // Stub the DataLoader so it returns null for any date (no pre-existing rates in test DB)
   fiatExchangeProvider.getExchangeRatesByDatesLoader = {
     loadMany: async (dates: readonly TimelessDateString[]) => dates.map(() => null),
+    clearAll: () => {},
   } as unknown as typeof fiatExchangeProvider.getExchangeRatesByDatesLoader;
   provider = new ScraperIngestionProvider(
     dbClient,
@@ -153,6 +154,20 @@ describe('uploadCalTransactions', () => {
     expect(result.skipped).toBe(1);
   });
 
+  it('reports what the bank changed in a stored transaction', async () => {
+    const first = await provider.uploadCalTransactions([baseTx]);
+    const again = await provider.uploadCalTransactions([
+      { ...baseTx, merchantName: 'Cal Store Ltd', trnAmt: '150' },
+    ]);
+    expect(again).toMatchObject({ inserted: 0, skipped: 1 });
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [{ field: 'merchant_name', oldValue: 'Cal Store', newValue: 'Cal Store Ltd' }],
+      },
+    ]);
+  });
+
   it('inserts two transactions with different trnIntId', async () => {
     const tx2: CalTransactionInput = { ...baseTx, trnIntId: 'CAL-TXN-002' };
     const result = await provider.uploadCalTransactions([baseTx, tx2]);
@@ -205,6 +220,25 @@ describe('uploadDiscountTransactions', () => {
     const result = await provider.uploadDiscountTransactions([baseTx]);
     expect(result.inserted).toBe(0);
     expect(result.skipped).toBe(1);
+  });
+
+  it('reports what the bank changed in a stored transaction', async () => {
+    const first = await provider.uploadDiscountTransactions([baseTx]);
+    const again = await provider.uploadDiscountTransactions([
+      { ...baseTx, operationDescription: 'Transfer to supplier' },
+    ]);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: [
+          {
+            field: 'operation_description',
+            oldValue: 'Transfer',
+            newValue: 'Transfer to supplier',
+          },
+        ],
+      },
+    ]);
   });
 
   it('inserts same urn with different accountNumber', async () => {
@@ -352,6 +386,29 @@ describe('uploadMaxTransactions', () => {
     expect(result.skipped).toBe(1);
   });
 
+  it('reports a restated amount, which Max stores as a new row, against the stored one', async () => {
+    const first = await provider.uploadMaxTransactions([baseTx]);
+    const again = await provider.uploadMaxTransactions([
+      { ...baseTx, originalAmount: 420, actualPaymentAmount: '420.00' },
+    ]);
+    expect(again.inserted).toBe(1);
+    expect(again.changedTransactions).toEqual([
+      {
+        id: first.insertedIds[0],
+        changedFields: expect.arrayContaining([
+          { field: 'actual_payment_amount', oldValue: '400', newValue: '420.00' },
+          { field: 'original_amount', oldValue: '400', newValue: '420' },
+        ]),
+      },
+    ]);
+  });
+
+  it('does not take a later installment of a deal for a change of the first', async () => {
+    await provider.uploadMaxTransactions([baseTx]);
+    const next = await provider.uploadMaxTransactions([{ ...baseTx, paymentDate: '2024-03-15' }]);
+    expect(next).toMatchObject({ inserted: 1, changedTransactions: [] });
+  });
+
   it('refuses a card that is not set up, or missing, before storing anything', async () => {
     const missing = String(await unusedNumber(pool, 4));
     const upload = provider.uploadMaxTransactions([
@@ -372,7 +429,13 @@ describe('uploadMaxTransactions', () => {
 // ── Currency Rates ────────────────────────────────────────────────────────────
 
 describe('uploadCurrencyRates', () => {
-  beforeEach(() => truncate('exchange_rates'));
+  // `exchange_rates` is global and other suites run concurrently against it (the exchange-rates
+  // sync and provider tests): only clear the dates this suite writes.
+  beforeEach(() =>
+    pool.query(
+      `DELETE FROM accounter_schema.exchange_rates WHERE exchange_date IN ('2024-01-15', '2024-01-16')`,
+    ),
+  );
 
   const baseRate = {
     exchangeDate: '2024-01-15' as const,

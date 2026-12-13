@@ -49,11 +49,12 @@ function getPoalimSwiftCodeExtensions(
   if (index >= swiftTransferDetailsList.length) {
     return '';
   }
-  if (swiftTransferDetailsList[index].swiftTransferAttributeCode !== null) {
+  // A continuation line has no tag of its own
+  if (swiftTransferDetailsList[index].swiftTransferAttributeCode != null) {
     return '';
   }
 
-  const value = swiftTransferDetailsList[index].swiftTransferAttributeValue;
+  const value = swiftTransferDetailsList[index].swiftTransferAttributeValue ?? '';
   return `\n${value}${getPoalimSwiftCodeExtensions(swiftTransferDetailsList, index + 1)}`;
 }
 

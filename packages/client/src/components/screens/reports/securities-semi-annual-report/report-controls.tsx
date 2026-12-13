@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { YearHalf } from '../../../../gql/graphql.js';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import type { AdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { cn } from '../../../../lib/utils.js';
 import { Input } from '../../../ui/input.js';
@@ -108,6 +109,7 @@ export function ReportControls({
   businesses,
   defaultBusinessId,
 }: Props): ReactElement {
+  const { minYear: firstYear } = useBusinessYearRange();
   return (
     <div className="flex flex-wrap items-end gap-6 rounded-xl border bg-white p-4 shadow-sm print:hidden">
       <div className="space-y-1.5">
@@ -123,7 +125,7 @@ export function ReportControls({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {selectableYears().map(year => (
+            {selectableYears(new Date(), { firstYear, selectedYear: filter.year }).map(year => (
               <SelectItem key={year} value={String(year)}>
                 {year}
               </SelectItem>

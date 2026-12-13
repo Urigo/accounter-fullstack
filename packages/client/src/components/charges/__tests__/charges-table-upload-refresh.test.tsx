@@ -160,26 +160,25 @@ describe('charges table refresh after a document upload', () => {
     await flush();
   }
 
-  /** The button holding the given lucide icon (its `lucide-<name>` class). */
-  function buttonWithIcon(icon: string): HTMLElement {
-    const button = container.querySelector(`.lucide-${icon}`)?.closest<HTMLElement>('button');
+  /** The row's expand toggle: the chevron button that reports whether the row is open. */
+  function expandToggle(): HTMLElement {
+    const button = container.querySelector<HTMLElement>(
+      'button[aria-label="Expand info"], button[aria-label="Collapse info"]',
+    );
     if (!button) {
-      throw new Error(`button with the ${icon} icon not rendered`);
+      throw new Error('expand toggle not rendered');
     }
     return button;
   }
 
-  /** Clicks the row's expand toggle, which shows a different icon while collapsed and while open. */
+  /** Clicks the row's expand toggle. */
   async function toggleRow(): Promise<void> {
-    const toggle = container.querySelector('.lucide-panel-top-open')
-      ? buttonWithIcon('panel-top-open')
-      : buttonWithIcon('panel-top-close');
-    await click(toggle);
+    await click(expandToggle());
   }
 
   /** Whether the row's expansion is rendered. */
   function isExpanded(): boolean {
-    return !!container.querySelector('.lucide-panel-top-close');
+    return expandToggle().getAttribute('aria-expanded') === 'true';
   }
 
   const responses = (refetched: string[]) => ({

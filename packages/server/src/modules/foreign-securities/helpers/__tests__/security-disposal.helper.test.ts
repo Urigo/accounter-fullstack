@@ -126,9 +126,26 @@ describe('compareWithBankProfitLoss', () => {
     real_profit_loss_nis: '0',
   };
 
-  it('agrees with a bank that reports the linkage on the cost side and the lower of two', () => {
+  it('agrees with a bank that reports a fall in the rate as a positive linkage and the lower of two', () => {
     expect(
       compareWithBankProfitLoss({ execution: bank, pnl, commissionsLocal: 0, isForeign: true }),
+    ).toEqual([]);
+  });
+
+  it('agrees with a bank that reports a rise in the rate as a positive linkage', () => {
+    // 1,000 bought at 3.50, sold for 1,100 at 3.70: rate 1,000 × 0.20 = 200, local 4,070 − 3,500
+    // = 570, price 100 × 3.70 = 370 — and the bank's real PnL is its nominal one less the linkage
+    expect(
+      compareWithBankProfitLoss({
+        execution: {
+          nominal_profit_loss_nis: '570',
+          nominal_profit_loss_linkage: '200',
+          real_profit_loss_nis: '370',
+        },
+        pnl: { pricePnL: 370, ratePnL: 200, localPnL: 570, proceedsLocal: 4070 },
+        commissionsLocal: 0,
+        isForeign: true,
+      }),
     ).toEqual([]);
   });
 
@@ -148,7 +165,7 @@ describe('compareWithBankProfitLoss', () => {
       compareWithBankProfitLoss({
         execution: {
           nominal_profit_loss_nis: '-60',
-          nominal_profit_loss_linkage: '-80',
+          nominal_profit_loss_linkage: '95',
           real_profit_loss_nis: '28.8',
         },
         pnl,
@@ -157,7 +174,7 @@ describe('compareWithBankProfitLoss', () => {
       }),
     ).toEqual([
       { field: 'NOMINAL', ours: -51.2, bank: -60 },
-      { field: 'RATE', ours: -80, bank: 80 },
+      { field: 'RATE', ours: -80, bank: 95 },
       { field: 'REAL', ours: 0, bank: 28.8 },
     ]);
   });

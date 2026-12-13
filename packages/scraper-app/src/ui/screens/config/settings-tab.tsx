@@ -31,9 +31,7 @@ export function SettingsTab(): ReactElement {
     }
   }
 
-  function handleToggle(
-    key: 'showBrowser' | 'fetchBankOfIsraelRates' | 'concurrentScraping' | 'persistHistory',
-  ) {
+  function handleToggle(key: 'showBrowser' | 'concurrentScraping' | 'persistHistory') {
     return (e: ChangeEvent<HTMLInputElement>) => {
       const value = e.target.checked;
       setSettings(s => (s ? { ...s, [key]: value } : s));
@@ -98,22 +96,12 @@ export function SettingsTab(): ReactElement {
 
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
           <input
-            id="fetchBankOfIsraelRates"
-            type="checkbox"
-            checked={settings.fetchBankOfIsraelRates}
-            onChange={handleToggle('fetchBankOfIsraelRates')}
-          />
-          Fetch Bank of Israel exchange rates
-        </label>
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-          <input
             id="concurrentScraping"
             type="checkbox"
             checked={settings.concurrentScraping}
             onChange={handleToggle('concurrentScraping')}
           />
-          Scrape sources concurrently
+          Scrape different banks at the same time
         </label>
 
         <div style={{ marginBottom: 10 }}>

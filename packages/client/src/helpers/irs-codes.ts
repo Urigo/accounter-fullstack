@@ -1,7 +1,10 @@
 import {
   BALANCE_SHEET_CODE_NAMES,
+  BALANCE_SHEET_SUMMARY_CODES,
   PROFIT_LOSS_CODE_NAMES,
+  PROFIT_LOSS_SUMMARY_CODES,
   TAX_ADJUSTMENT_CODE_NAMES,
+  TAX_ADJUSTMENT_SUMMARY_CODES,
 } from '@accounter/shaam6111-generator/code-names';
 
 export type IrsCodeOption = {
@@ -28,7 +31,21 @@ for (const { section, names } of IRS_CODE_SECTIONS) {
   }
 }
 
+// Summary codes (totals and subtotals) are computed from other codes when the report is built, so
+// no sort code or financial entity may be assigned to one directly.
+const IRS_SUMMARY_CODES: ReadonlySet<number> = new Set<number>([
+  ...TAX_ADJUSTMENT_SUMMARY_CODES,
+  ...PROFIT_LOSS_SUMMARY_CODES,
+  ...BALANCE_SHEET_SUMMARY_CODES,
+]);
+
+/** Whether an IRS code is a summary code: computed from other codes, never assigned directly. */
+export function isIrsSummaryCode(code: number | string): boolean {
+  return IRS_SUMMARY_CODES.has(Number(code));
+}
+
 const IRS_CODE_OPTIONS: readonly IrsCodeOption[] = [...IRS_CODE_NAMES.entries()]
+  .filter(([code]) => !IRS_SUMMARY_CODES.has(code))
   .sort(([a], [b]) => a - b)
   .map(([code, { name, section }]) => ({
     value: code.toString(),
@@ -36,7 +53,7 @@ const IRS_CODE_OPTIONS: readonly IrsCodeOption[] = [...IRS_CODE_NAMES.entries()]
     description: section,
   }));
 
-/** Every IRS code from the SHAAM 6111 code lists, sorted by code. */
+/** Every assignable IRS code from the SHAAM 6111 code lists (no summary codes), sorted by code. */
 export function getIrsCodeOptions(): readonly IrsCodeOption[] {
   return IRS_CODE_OPTIONS;
 }

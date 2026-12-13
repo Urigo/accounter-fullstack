@@ -1,0 +1,957 @@
+import { createRequire } from 'node:module';
+import { createYoga } from 'graphql-yoga';
+import type { PoolClient } from 'pg';
+import { useSchema } from '@envelop/core';
+import { useGraphQLModules } from '@envelop/graphql-modules';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
+import { env } from '../environment.js';
+import { generateEntriesFromSalaryRecords } from '../modules/ledger/helpers/salary-charge-ledger.helper.js';
+import { createGraphQLApp } from '../modules-app.js';
+import { agentPlugins } from '../plugins/agent-plugins.js';
+import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { TestDatabase } from './helpers/db-setup.js';
+import { qualifyTable } from './helpers/test-db-config.js';
+
+/**
+ * A month of payroll end to end, through the real application: two workers with terms, funds and
+ * a tax profile; preview, create, approve and finalize against a salary charge; the salary records
+ * it writes, and the salary charge ledger built from them; the run files; the next month
+ * continuing from the stored year-to-date state. All names, ids and numbers are synthetic.
+ */
+
+// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
+vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
+
+const unbuiltPackageStub = vi.hoisted(
+  () => () =>
+    new Proxy(
+      {},
+      {
+        has: () => true,
+        get: (_, key) =>
+          key === 'then'
+            ? undefined
+            : () => {
+                throw new Error(`${String(key)} is stubbed in the payroll run test`);
+              },
+      },
+    ),
+);
+vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
+vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
+
+/**
+ * The seeded admin business (`db.seedAdmin()`): finalizing writes salary records, which needs a
+ * complete admin context. Shared with suites running in parallel, so this suite never removes it
+ * and only removes the rows it created.
+ */
+const OWNER_ID = makeUUID('business', 'Admin Business');
+const WORKER_A = makeUUID('business', 'payroll-run-worker-a');
+const WORKER_B = makeUUID('business', 'payroll-run-worker-b');
+const PENSION_FUND = makeUUID('business', 'payroll-run-pension-fund');
+const TRAINING_FUND = makeUUID('business', 'payroll-run-training-fund');
+const CHARGE_ID = makeUUID('charge', 'payroll-run-charge');
+/** salary charges of months paid outside Accounter: March as calculated, April paid short */
+const MARCH_CHARGE = makeUUID('charge', 'payroll-run-charge-march');
+const APRIL_CHARGE = makeUUID('charge', 'payroll-run-charge-april');
+const ALL_CHARGES = [CHARGE_ID, MARCH_CHARGE, APRIL_CHARGE];
+const BANK_ACCOUNT = makeUUID('financial-account', 'payroll-run-bank');
+
+const OWNER_USER = makeUUID('user', 'payroll-run-owner');
+const ACCOUNTANT_USER = makeUUID('user', 'payroll-run-accountant');
+const ALL_USERS = [OWNER_USER, ACCOUNTANT_USER];
+const WORKERS = [WORKER_A, WORKER_B];
+const FUNDS = [PENSION_FUND, TRAINING_FUND];
+
+const MONTH = '2026-01';
+
+/** An id that passes the Israeli ID check digit. */
+function validIsraeliId(prefix: string): string {
+  let sum = 0;
+  for (let i = 0; i < 8; i++) {
+    let product = Number(prefix[i]) * ((i % 2) + 1);
+    if (product > 9) product -= 9;
+    sum += product;
+  }
+  return `${prefix}${(10 - (sum % 10)) % 10}`;
+}
+
+type GraphQLResponse<T> = {
+  data?: T | null;
+  errors?: Array<{ message: string; extensions?: { code?: string } }>;
+};
+type App = { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
+
+let db: TestDatabase;
+const apps = new Map<string, App>();
+
+async function execute<T>(userId: string, query: string, variables = {}): Promise<T> {
+  const response = await apps.get(userId)!.fetch('http://localhost/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ query, variables }),
+  });
+  const json = (await response.json()) as GraphQLResponse<T>;
+  expect(json.errors).toBeUndefined();
+  return json.data!;
+}
+
+async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await db.getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function ensureEntity(client: PoolClient, id: string, name: string, ownerId: string) {
+  await client.query(
+    `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+     VALUES ($1, $2, 'business', $3) ON CONFLICT (id) DO NOTHING`,
+    [id, name, ownerId],
+  );
+  await client.query(
+    `INSERT INTO ${qualifyTable('businesses')} (id, country, owner_id)
+     VALUES ($1, 'ISR', $2) ON CONFLICT (id) DO NOTHING`,
+    [id, ownerId],
+  );
+}
+
+async function removeEverything() {
+  await withSuperuserClient(async client => {
+    await client.query(`DELETE FROM ${qualifyTable('salaries')} WHERE charge_id = ANY($1)`, [
+      ALL_CHARGES,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('ledger_records')} WHERE charge_id = ANY($1)`, [
+      ALL_CHARGES,
+    ]);
+    const sources = await client.query(
+      `DELETE FROM ${qualifyTable('transactions')} WHERE charge_id = ANY($1) RETURNING source_id`,
+      [ALL_CHARGES],
+    );
+    await client.query(`DELETE FROM ${qualifyTable('transactions_raw_list')} WHERE id = ANY($1)`, [
+      sources.rows.map(row => row.source_id),
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_accounts')} WHERE id = $1`, [
+      BANK_ACCOUNT,
+    ]);
+    for (const table of [
+      'payroll_runs',
+      'payroll_month_inputs',
+      'employee_terms',
+      'employee_fund_accounts',
+      'employee_tax_profiles',
+      'payroll_employer_settings',
+    ]) {
+      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
+    }
+    await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = ANY($1)`, [ALL_CHARGES]);
+    await client.query(`DELETE FROM ${qualifyTable('employees')} WHERE business_id = ANY($1)`, [
+      WORKERS,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('pension_funds')} WHERE id = ANY($1)`, [FUNDS]);
+    await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
+      ALL_USERS,
+    ]);
+    const others = [...WORKERS, ...FUNDS];
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [others]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
+      others,
+    ]);
+  });
+}
+
+beforeAll(async () => {
+  db = new TestDatabase();
+  await db.connect();
+  await db.ensureLatestSchema();
+  await db.seedAdmin();
+  await removeEverything();
+
+  await withSuperuserClient(async client => {
+    for (const [userId, role] of [
+      [OWNER_USER, 'business_owner'],
+      [ACCOUNTANT_USER, 'accountant'],
+    ]) {
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [userId, OWNER_ID, role],
+      );
+    }
+
+    await ensureEntity(client, PENSION_FUND, 'Example Pension Fund', OWNER_ID);
+    await ensureEntity(client, TRAINING_FUND, 'Example Training Fund', OWNER_ID);
+    for (const [id, name, type, otsar, company] of [
+      [PENSION_FUND, 'Example Pension Fund', 'pension', '512', validIsraeliId('51000001')],
+      [TRAINING_FUND, 'Example Training Fund', 'training_fund', '1234', validIsraeliId('51000002')],
+    ]) {
+      await client.query(
+        `INSERT INTO ${qualifyTable('pension_funds')}
+           (id, name, type, otsar_id, managing_company_id, owner_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [id, name, type, otsar, company, OWNER_ID],
+      );
+    }
+
+    for (const [id, firstName, nationalId, gender, controlling, bank] of [
+      [WORKER_A, 'Alpha', validIsraeliId('12345678'), 'male', false, [12, 601, 222_333]],
+      [WORKER_B, 'Bravo', validIsraeliId('23456789'), 'female', true, null],
+    ] as const) {
+      await ensureEntity(client, id, `${firstName} Example`, OWNER_ID);
+      await client.query(
+        `INSERT INTO ${qualifyTable('employees')}
+           (business_id, owner_id, employer, start_work_date, first_name, last_name, national_id,
+            birth_date, gender, email, phone_number, controlling_shareholder, bank_number,
+            branch_number, account_number)
+         VALUES ($1, $2, $2, '2024-01-01', $3, 'Example', $4, '1990-05-10', $5, $6, '0521111111',
+                 $7, $8, $9, $10)`,
+        [
+          id,
+          OWNER_ID,
+          firstName,
+          nationalId,
+          gender,
+          `${firstName.toLowerCase()}@example.com`,
+          controlling,
+          bank?.[0] ?? null,
+          bank?.[1] ?? null,
+          bank?.[2] ?? null,
+        ],
+      );
+    }
+    await client.query(
+      `INSERT INTO ${qualifyTable('charges')} (id, owner_id) VALUES ($1, $2)`,
+      [CHARGE_ID, OWNER_ID],
+    );
+  });
+
+  const pool = db.getPool();
+  const { application, transformedSchema } = await createGraphQLApp(env, pool);
+  for (const userId of ALL_USERS) {
+    apps.set(
+      userId,
+      createYoga({
+        maskedErrors: false,
+        logging: false,
+        plugins: [
+          dbCleanupPlugin(),
+          // As in the server, so requests that declare an agent client meet the @agent rule.
+          ...agentPlugins(transformedSchema, { confirmationSecret: 'payroll-run-test-secret' }),
+          useGraphQLModules(application),
+          useSchema(transformedSchema),
+        ],
+        context: () => ({ env, pool, rawAuth: { authType: 'devBypass', token: userId } }),
+      }),
+    );
+  }
+
+  // the workers' facts, through the API
+  for (const [workerId, baseSalary, training] of [
+    [WORKER_A, 15_000, true],
+    [WORKER_B, 24_000, false],
+  ] as const) {
+    await execute(
+      OWNER_USER,
+      /* GraphQL */ `
+        mutation Terms($workerId: UUID!, $baseSalary: Float!) {
+          addEmployeeTerms(
+            workerId: $workerId
+            input: { effectiveFrom: "2024-01", baseSalary: $baseSalary, globalOvertimeAmount: 1000 }
+          ) {
+            id
+          }
+          addEmployeeFundAccount(
+            workerId: $workerId
+            input: {
+              kind: PENSION
+              fundId: "${PENSION_FUND}"
+              effectiveFrom: "2024-01"
+              employeeRate: 6
+              employerRate: 6.5
+              severanceRate: 8.33
+              section14: true
+            }
+          ) {
+            id
+          }
+          addEmployeeTaxProfile(
+            workerId: $workerId
+            input: { taxYear: 2026, maritalStatus: MARRIED, spouseHasIncome: true }
+          ) {
+            id
+          }
+        }
+      `,
+      { workerId, baseSalary },
+    );
+    if (training) {
+      await execute(
+        OWNER_USER,
+        /* GraphQL */ `
+          mutation Training($workerId: UUID!) {
+            addEmployeeFundAccount(
+              workerId: $workerId
+              input: {
+                kind: TRAINING_FUND
+                fundId: "${TRAINING_FUND}"
+                effectiveFrom: "2024-01"
+                employeeRate: 2.5
+                employerRate: 7.5
+              }
+            ) {
+              id
+            }
+          }
+        `,
+        { workerId },
+      );
+    }
+  }
+  await execute(
+    OWNER_USER,
+    /* GraphQL */ `
+      mutation Settings {
+        updatePayrollEmployerSettings(
+          input: {
+            deductionFileNumber: "912345678"
+            masavInstitutionCode: "12345678"
+            masavSenderCode: "12345"
+            contactFirstName: "Dana"
+            contactLastName: "Example"
+            contactPhone: "035555555"
+            contactMobile: "0525555555"
+            contactEmail: "payroll@example.com"
+            bankNumber: 12
+            branchNumber: 600
+            accountNumber: "123456"
+          }
+        ) {
+          id
+          deductionFileNumber
+        }
+      }
+    `,
+  );
+});
+
+afterAll(async () => {
+  if (db) {
+    await removeEverything();
+  }
+});
+
+const PAYSLIP_FIELDS = /* GraphQL */ `
+  workerId
+  gross
+  net
+  netToPay
+  incomeTax
+  nationalInsuranceEmployee
+  healthInsurance
+  pensionEmployee
+  trainingFundEmployee
+  creditPoints
+  ytd {
+    months
+    gross
+    incomeTax
+  }
+`;
+
+type Payslip = {
+  workerId: string;
+  gross: number;
+  net: number;
+  netToPay: number;
+  incomeTax: number;
+  nationalInsuranceEmployee: number;
+  healthInsurance: number;
+  pensionEmployee: number;
+  trainingFundEmployee: number;
+  creditPoints: number;
+  ytd: { months: number; gross: number; incomeTax: number };
+};
+
+describe('a payroll month end to end', () => {
+  it('previews, creates, approves and finalizes a month into salary records', async () => {
+    const preview = await execute<{
+      payrollPreview: {
+        payslips: Payslip[];
+        totals: { workerCount: number; gross: number; form102: { controllingShareholderCount: number } };
+      };
+    }>(
+      OWNER_USER,
+      /* GraphQL */ `
+        query Preview($month: String!) {
+          payrollPreview(month: $month) {
+            payslips { ${PAYSLIP_FIELDS} }
+            totals { workerCount gross form102 { controllingShareholderCount totalContributions } }
+          }
+        }
+      `,
+      { month: MONTH },
+    );
+    expect(preview.payrollPreview.totals).toMatchObject({
+      workerCount: 2,
+      gross: 41_000,
+      form102: { controllingShareholderCount: 1 },
+    });
+    const alpha = preview.payrollPreview.payslips.find(p => p.workerId === WORKER_A)!;
+    expect(alpha.gross).toBe(16_000);
+    expect(alpha.creditPoints).toBe(2.25);
+    expect(alpha.incomeTax).toBeGreaterThan(0);
+    expect(alpha.trainingFundEmployee).toBe(375);
+    expect(alpha.ytd).toMatchObject({ months: 1, gross: 16_000 });
+    const bravo = preview.payrollPreview.payslips.find(p => p.workerId === WORKER_B)!;
+    expect(bravo.creditPoints).toBe(2.75);
+
+    await execute(OWNER_USER, `mutation { createPayrollRun(month: "${MONTH}") { id status } }`);
+    await execute(ACCOUNTANT_USER, `mutation { approvePayrollRun(month: "${MONTH}") { status } }`);
+    const finalized = await execute<{
+      finalizePayrollRun: {
+        status: string;
+        files: Array<{ kind: string; fileName: string; fundId: string | null }>;
+      };
+    }>(
+      OWNER_USER,
+      /* GraphQL */ `
+        mutation Finalize($month: String!, $chargeId: UUID!) {
+          finalizePayrollRun(month: $month, chargeId: $chargeId) {
+            status
+            files { kind fileName fundId }
+          }
+        }
+      `,
+      { month: MONTH, chargeId: CHARGE_ID },
+    );
+    expect(finalized.finalizePayrollRun.status).toBe('FINALIZED');
+    // the uniform pension file needs the employer's company number, which the seeded business lacks
+    expect(finalized.finalizePayrollRun.files.map(file => file.kind).sort()).toEqual([
+      'BITUACH_LEUMI_REPORT',
+      'FORM_102',
+      'MASAV',
+    ]);
+    const regenerated = await execute<{
+      generatePayrollRunFiles: {
+        files: Array<{ kind: string }>;
+        skipped: Array<{ kind: string; fundId: string | null; reason: string }>;
+      };
+    }>(
+      OWNER_USER,
+      /* GraphQL */ `
+        mutation Files($month: String!) {
+          generatePayrollRunFiles(month: $month) {
+            files { kind }
+            skipped { kind fundId reason }
+          }
+        }
+      `,
+      { month: MONTH },
+    );
+    expect(regenerated.generatePayrollRunFiles.files).toHaveLength(3);
+    expect(regenerated.generatePayrollRunFiles.skipped).toEqual(
+      expect.arrayContaining([
+        { kind: 'PENSION_UNIFORM_FILE', fundId: PENSION_FUND, reason: expect.stringContaining('id') },
+        { kind: 'PENSION_UNIFORM_FILE', fundId: TRAINING_FUND, reason: expect.any(String) },
+        {
+          kind: 'MASAV',
+          fundId: null,
+          reason: expect.stringContaining('no bank account on file: Bravo Example'),
+        },
+      ]),
+    );
+
+    // the salary records, and the salary charge ledger they make
+    const rows = await withSuperuserClient(async client => {
+      const result = await client.query(
+        `SELECT * FROM ${qualifyTable('salaries')} WHERE charge_id = $1 ORDER BY employee_id`,
+        [CHARGE_ID],
+      );
+      return result.rows;
+    });
+    expect(rows).toHaveLength(2);
+    const alphaRow = rows.find(row => row.employee_id === WORKER_A)!;
+    expect(Number(alphaRow.base_salary)).toBe(15_000);
+    expect(Number(alphaRow.global_additional_hours)).toBe(1000);
+    expect(Number(alphaRow.direct_payment_amount)).toBe(alpha.net);
+    expect(Number(alphaRow.tax_amount)).toBe(alpha.incomeTax);
+    expect(alphaRow.pension_fund_id).toBe(PENSION_FUND);
+    expect(alphaRow.training_fund_id).toBe(TRAINING_FUND);
+
+    const ids = (name: string) => makeUUID('tax-category', `payroll-run-${name}`);
+    const { entries, month } = generateEntriesFromSalaryRecords(
+      rows,
+      { id: CHARGE_ID, owner_id: OWNER_ID } as never,
+      {
+        defaultLocalCurrency: 'ILS',
+        authorities: { socialSecurityBusinessId: ids('social-security') },
+        salaries: {
+          taxDeductionsBusinessId: ids('tax-deductions'),
+          zkufotExpensesTaxCategoryId: ids('zkufot-expenses'),
+          zkufotIncomeTaxCategoryId: ids('zkufot-income'),
+          socialSecurityExpensesTaxCategoryId: ids('social-security-expenses'),
+          salaryExpensesTaxCategoryId: ids('salary-expenses'),
+          trainingFundExpensesTaxCategoryId: ids('training-fund-expenses'),
+          pensionExpensesTaxCategoryId: ids('pension-expenses'),
+          compensationFundExpensesTaxCategoryId: ids('compensation-expenses'),
+        },
+      } as never,
+    );
+    expect(month).toBe(MONTH);
+    const netEntry = entries.find(entry => entry.creditAccountID1 === WORKER_A);
+    expect(netEntry?.localCurrencyCreditAmount1).toBeCloseTo(alpha.net, 2);
+    expect(entries.find(entry => entry.creditAccountID1 === PENSION_FUND)).toBeDefined();
+  });
+
+  it('serves the forms of the finalized month', async () => {
+    const payslip = await execute<{ payrollForm: { fileName: string; encodedContent: string } }>(
+      OWNER_USER,
+      /* GraphQL */ `
+        query Payslip($workerId: UUID!) {
+          payrollForm(workerId: $workerId, form: PAYSLIP, year: 2026, month: 1) {
+            fileName
+            encodedContent
+          }
+        }
+      `,
+      { workerId: WORKER_A },
+    );
+    expect(Buffer.from(payslip.payrollForm.encodedContent, 'base64').subarray(0, 5).toString()).toBe(
+      '%PDF-',
+    );
+    for (const form of ['FORM_102', 'FORM_126']) {
+      const data = await execute<{ payrollForm: { fileName: string } }>(
+        ACCOUNTANT_USER,
+        `query { payrollForm(form: ${form}, year: 2026, month: 1) { fileName } }`,
+      );
+      expect(data.payrollForm.fileName).toContain(form.toLowerCase());
+    }
+    const file126 = await execute<{ payrollForm126File: { mimeType: string } }>(
+      ACCOUNTANT_USER,
+      `query { payrollForm126File(year: 2026) { mimeType } }`,
+    );
+    expect(file126.payrollForm126File.mimeType).toBe('text/plain');
+  });
+
+  it('finds nothing wrong in the month when it audits it', async () => {
+    const audit = await execute<{
+      payrollAudit: { checkedMonths: string[]; findings: Array<{ severity: string; code: string }> };
+    }>(
+      ACCOUNTANT_USER,
+      `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "${MONTH}") { checkedMonths findings { severity code } } }`,
+    );
+    expect(audit.payrollAudit.checkedMonths).toEqual([MONTH]);
+    expect(audit.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
+  });
+
+  it('does not report a month with nothing to audit as checked', async () => {
+    // February has no payroll run and no salary records yet
+    const audit = await execute<{
+      payrollAudit: { checkedMonths: string[]; uncheckedMonths: string[] };
+    }>(
+      ACCOUNTANT_USER,
+      `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths } }`,
+    );
+    expect(audit.payrollAudit.checkedMonths).toEqual([MONTH]);
+    expect(audit.payrollAudit.uncheckedMonths).toEqual(['2026-02']);
+  });
+
+  it('continues the next month from the stored year-to-date state', async () => {
+    const preview = await execute<{ payrollPreview: { payslips: Payslip[] } }>(
+      OWNER_USER,
+      /* GraphQL */ `
+        query Preview {
+          payrollPreview(month: "2026-02") { payslips { ${PAYSLIP_FIELDS} } }
+        }
+      `,
+    );
+    const alpha = preview.payrollPreview.payslips.find(p => p.workerId === WORKER_A)!;
+    expect(alpha.ytd.months).toBe(2);
+    expect(alpha.ytd.gross).toBe(32_000);
+  });
+
+  it('audits a month paid outside Accounter from its salary records', async () => {
+    // February as another payroll system would have paid it: January's figures again, imported
+    // as salary records, with no payroll run
+    await withSuperuserClient(client =>
+      client.query(
+        `INSERT INTO ${qualifyTable('salaries')}
+         SELECT (jsonb_populate_record(NULL::${qualifyTable('salaries')},
+                   to_jsonb(s) || '{"month": "2026-02"}'::jsonb)).*
+         FROM ${qualifyTable('salaries')} s
+         WHERE s.charge_id = $1 AND s.month = $2`,
+        [CHARGE_ID, MONTH],
+      ),
+    );
+    const audit = () =>
+      execute<{
+        payrollAudit: {
+          checkedMonths: string[];
+          uncheckedMonths: string[];
+          findings: Array<{ severity: string; code: string; month: string; workerId: string }>;
+        };
+      }>(
+        ACCOUNTANT_USER,
+        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths findings { severity code month workerId } } }`,
+      );
+
+    const clean = await audit();
+    expect(clean.payrollAudit.checkedMonths).toEqual([MONTH, '2026-02']);
+    expect(clean.payrollAudit.uncheckedMonths).toEqual([]);
+    expect(clean.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
+
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('salaries')} SET tax_amount = tax_amount + 300
+         WHERE charge_id = $1 AND month = '2026-02' AND employee_id = $2`,
+        [CHARGE_ID, WORKER_A],
+      ),
+    );
+    const tampered = await audit();
+    expect(
+      tampered.payrollAudit.findings.some(
+        f => f.month === '2026-02' && f.workerId === WORKER_A && f.severity === 'ERROR',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('a salary charge paid outside Accounter', () => {
+  const PAID_FIELDS = /* GraphQL */ `
+    workerId
+    net
+    nationalInsuranceEmployee
+    nationalInsuranceEmployer
+    healthInsurance
+    pensionEmployee
+    pensionEmployer
+    severance
+    trainingFundEmployee
+    trainingFundEmployer
+  `;
+  type Payslip = {
+    workerId: string;
+    net: number;
+    nationalInsuranceEmployee: number;
+    nationalInsuranceEmployer: number;
+    healthInsurance: number;
+    pensionEmployee: number;
+    pensionEmployer: number;
+    severance: number;
+    trainingFundEmployee: number;
+    trainingFundEmployer: number;
+  };
+
+  interface CalculatedPayroll {
+    month: string | null;
+    status: string;
+    source: string | null;
+    reconciliation: {
+      balanced: boolean;
+      lines: Array<{ kind: string; expected: number; paid: number; deferred: boolean }>;
+    } | null;
+  }
+
+  /** A PAYROLL charge whose bank payments are what `payslips` pay, `netShortBy` short to A. */
+  async function paidCharge(chargeId: string, paidOn: string, payslips: Payslip[], netShortBy = 0) {
+    const pension = payslips.reduce(
+      (sum, p) => sum + p.pensionEmployee + p.pensionEmployer + p.severance,
+      0,
+    );
+    const training = payslips.reduce(
+      (sum, p) => sum + p.trainingFundEmployee + p.trainingFundEmployer,
+      0,
+    );
+    const socialSecurity = payslips.reduce(
+      (sum, p) => sum + p.nationalInsuranceEmployee + p.nationalInsuranceEmployer + p.healthInsurance,
+      0,
+    );
+    const { authorities } = await withSuperuserClient(async client => {
+      const result = await client.query(
+        `SELECT social_security_business_id FROM ${qualifyTable('businesses_admin')} WHERE id = $1`,
+        [OWNER_ID],
+      );
+      return { authorities: result.rows[0]?.social_security_business_id as string };
+    });
+    const payments: Array<[string, number]> = [
+      ...payslips.map(
+        p => [p.workerId, p.net - (p.workerId === WORKER_A ? netShortBy : 0)] as [string, number],
+      ),
+      [PENSION_FUND, pension],
+      [TRAINING_FUND, training],
+      [authorities, socialSecurity],
+    ];
+    await withSuperuserClient(async client => {
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, type) VALUES ($1, $2, 'PAYROLL')`,
+        [chargeId, OWNER_ID],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('financial_accounts')} (id, account_number, type, owner, owner_id)
+         VALUES ($1, 'payroll-run-test-account', 'BANK_ACCOUNT', $2, $2) ON CONFLICT (id) DO NOTHING`,
+        [BANK_ACCOUNT, OWNER_ID],
+      );
+      for (const [index, [businessId, amount]] of payments.entries()) {
+        const sourceId = makeUUID('transaction-source', `${chargeId}-${index}`);
+        await client.query(
+          `INSERT INTO ${qualifyTable('transactions_raw_list')} (id, etherscan_id) VALUES ($1, $2)`,
+          [sourceId, makeUUID('transaction-etherscan', `${chargeId}-${index}`)],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('transactions')}
+             (owner_id, charge_id, account_id, source_id, currency, event_date, amount,
+              current_balance, business_id, source_reference, source_origin, origin_key)
+           VALUES ($1, $2, $3, $4, 'ILS', $5, $6, 0, $7, 'payroll-run-test', 'test', $8)`,
+          [
+            OWNER_ID,
+            chargeId,
+            BANK_ACCOUNT,
+            sourceId,
+            paidOn,
+            -Math.round(amount * 100) / 100,
+            businessId,
+            `payroll-run-test-${chargeId}-${index}`,
+          ],
+        );
+      }
+    });
+  }
+
+  const calculatedPayroll = (chargeId: string) =>
+    execute<{ charge: { calculatedPayroll: CalculatedPayroll } }>(
+      ACCOUNTANT_USER,
+      /* GraphQL */ `
+        query Calculated($chargeId: UUID!) {
+          charge(chargeId: $chargeId) {
+            ... on SalaryCharge {
+              calculatedPayroll {
+                month
+                status
+                source
+                reconciliation { balanced lines { kind expected paid deferred } }
+              }
+            }
+          }
+        }
+      `,
+      { chargeId },
+    );
+
+  const regenerate = (chargeId: string) =>
+    execute(
+      OWNER_USER,
+      /* GraphQL */ `
+        mutation Regenerate($chargeId: UUID!) {
+          regenerateLedgerRecords(chargeIds: [$chargeId]) { __typename }
+        }
+      `,
+      { chargeId },
+    );
+
+  const salaryRowsOf = (chargeId: string) =>
+    withSuperuserClient(async client => {
+      const result = await client.query(
+        `SELECT employee_id, month, direct_payment_amount FROM ${qualifyTable('salaries')}
+         WHERE charge_id = $1 ORDER BY employee_id`,
+        [chargeId],
+      );
+      return result.rows;
+    });
+
+  const preview = async (month: string) =>
+    (
+      await execute<{ payrollPreview: { payslips: Payslip[] } }>(
+        OWNER_USER,
+        `query { payrollPreview(month: "${month}") { payslips { ${PAID_FIELDS} } } }`,
+      )
+    ).payrollPreview.payslips;
+
+  it('attaches the calculated payroll when it pays what the charge paid', async () => {
+    const march = await preview('2026-03');
+    await paidCharge(MARCH_CHARGE, '2026-04-08', march);
+
+    const before = await calculatedPayroll(MARCH_CHARGE);
+    expect(before.charge.calculatedPayroll).toMatchObject({
+      month: '2026-03',
+      status: 'MATCHES',
+      source: 'CALCULATED',
+      reconciliation: { balanced: true },
+    });
+    expect(await salaryRowsOf(MARCH_CHARGE)).toEqual([]);
+
+    await regenerate(MARCH_CHARGE);
+
+    const rows = await salaryRowsOf(MARCH_CHARGE);
+    expect(rows.map(row => [row.employee_id, row.month, Number(row.direct_payment_amount)])).toEqual(
+      march
+        .map(p => [p.workerId, '2026-03', p.net])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    );
+    const run = await execute<{
+      payrollRun: { status: string; comments: Array<{ authorRole: string | null; text: string }> };
+    }>(
+      ACCOUNTANT_USER,
+      `query { payrollRun(month: "2026-03") { status comments { authorRole text } } }`,
+    );
+    expect(run.payrollRun.status).toBe('FINALIZED');
+    expect(run.payrollRun.comments).toEqual([
+      expect.objectContaining({ authorRole: 'SYSTEM', text: expect.stringContaining(MARCH_CHARGE) }),
+    ]);
+    expect((await calculatedPayroll(MARCH_CHARGE)).charge.calculatedPayroll.status).toBe(
+      'HAS_RECORDS',
+    );
+  });
+
+  it('leaves a charge whose payments differ from the calculation without salary records', async () => {
+    const april = await preview('2026-04');
+    await paidCharge(APRIL_CHARGE, '2026-05-07', april, 500);
+
+    const calculated = await calculatedPayroll(APRIL_CHARGE);
+    expect(calculated.charge.calculatedPayroll.status).toBe('DIFFERS');
+    expect(calculated.charge.calculatedPayroll.reconciliation?.balanced).toBe(false);
+
+    await regenerate(APRIL_CHARGE);
+    expect(await salaryRowsOf(APRIL_CHARGE)).toEqual([]);
+    const run = await execute<{ payrollRun: null | { status: string } }>(
+      ACCOUNTANT_USER,
+      `query { payrollRun(month: "2026-04") { status } }`,
+    );
+    expect(run.payrollRun).toBeNull();
+  });
+});
+
+describe('the salary records of a finalized month', () => {
+  type Outcome = { __typename: string; message?: string };
+
+  /** Runs a salary mutation that answers a union and returns the outcome and the raw result. */
+  async function salaryMutation(userId: string, query: string): Promise<Outcome> {
+    const data = await execute<Record<string, Outcome>>(userId, query);
+    return Object.values(data)[0];
+  }
+
+  async function taxAmountOf(month: string): Promise<number> {
+    return withSuperuserClient(async client => {
+      const { rows } = await client.query(
+        `SELECT tax_amount FROM ${qualifyTable('salaries')}
+         WHERE charge_id = $1 AND month = $2 AND employee_id = $3`,
+        [CHARGE_ID, month, WORKER_A],
+      );
+      return Number(rows[0].tax_amount);
+    });
+  }
+
+  it('refuses updateSalaryRecord and leaves the record as the payslip made it', async () => {
+    const before = await taxAmountOf(MONTH);
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        updateSalaryRecord(salaryRecord: { employeeId: "${WORKER_A}", month: "${MONTH}", taxAmount: 999999 }) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain(MONTH);
+    expect(outcome.message).toContain('finalized');
+    expect(await taxAmountOf(MONTH)).toBe(before);
+  });
+
+  it('refuses insertOrUpdateSalaryRecords with the lock message', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        insertOrUpdateSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_A}", employer: "${OWNER_ID}", month: "${MONTH}", directPaymentAmount: 1, taxAmount: 999999 }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain('finalized');
+  });
+
+  it('refuses insertSalaryRecords for the month', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        insertSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${MONTH}-01", directPaymentAmount: 1, chargeId: "${CHARGE_ID}" }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain(MONTH);
+    expect(outcome.message).toContain('finalized');
+  });
+
+  it('still edits a month that has no finalized run', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        updateSalaryRecord(salaryRecord: { employeeId: "${WORKER_A}", month: "2026-02", taxAmount: 1234 }) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('UpdateSalaryRecordSuccessfulResult');
+    expect(await taxAmountOf('2026-02')).toBe(1234);
+  });
+});
+
+describe('requests that declare an agent client', () => {
+  async function asAgent(query: string, variables = {}) {
+    const response = await apps.get(OWNER_USER)!.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-agent-client': 'mcp/test; client=vitest' },
+      body: JSON.stringify({ query, variables }),
+    });
+    return (await response.json()) as GraphQLResponse<Record<string, unknown>>;
+  }
+
+  it('can set up a worker: terms, funds and tax profile', async () => {
+    const result = await asAgent(
+      /* GraphQL */ `
+        mutation ($workerId: UUID!) {
+          addEmployeeTerms(
+            workerId: $workerId
+            input: { effectiveFrom: "2027-01", baseSalary: 16000 }
+          ) {
+            effectiveFrom
+            baseSalary
+          }
+        }
+      `,
+      { workerId: WORKER_A },
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      addEmployeeTerms: { effectiveFrom: '2027-01', baseSalary: 16_000 },
+    });
+  });
+
+  it.each([
+    ['createPayrollRun', `createPayrollRun(month: "2027-01") { id }`],
+    ['approvePayrollRun', `approvePayrollRun(month: "${MONTH}") { id }`],
+    ['finalizePayrollRun', `finalizePayrollRun(month: "${MONTH}", chargeId: "${CHARGE_ID}") { id }`],
+    ['updatePayrollEmployerSettings', `updatePayrollEmployerSettings(input: {}) { deductionFileNumber }`],
+    ['inviteEmployee', `inviteEmployee(workerId: "${WORKER_A}", email: "a@example.com") { worker { id } }`],
+  ])('are refused %s, which stays with a person', async (field, selection) => {
+    const result = await asAgent(`mutation { ${selection} }`);
+
+    expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(result.errors?.[0]?.message).toContain(`Mutation.${field}`);
+  });
+});

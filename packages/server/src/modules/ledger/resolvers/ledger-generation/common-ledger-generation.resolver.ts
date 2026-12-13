@@ -22,6 +22,7 @@ import type { currency } from '../../../transactions/types.js';
 import {
   getExchangeDates,
   isRefundCharge,
+  isZeroAmountDocument,
   ledgerEntryFromBalanceCancellation,
   ledgerEntryFromDocument,
   ledgerEntryFromMainTransaction,
@@ -196,7 +197,7 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
 
       // for each invoice - generate accounting ledger entry
       const documentsEntriesPromises = relevantDocuments.map(async document => {
-        if (!documentsTaxCategoryId) {
+        if (!documentsTaxCategoryId || isZeroAmountDocument(document)) {
           return;
         }
 
@@ -420,6 +421,13 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
       unbalancedBusinesses.map(({ business_id }) => business_id),
     );
 
+    // a charge settled without bank rows (fees paid from prepaid credits, say) is paid by its misc
+    // expenses: they stand in for the transactions when balancing currencies and dating the
+    // exchange-rate record
+    const paymentLedgerEntries: LedgerProto[] = financialAccountLedgerEntries.length
+      ? financialAccountLedgerEntries
+      : miscExpensesLedgerEntries;
+
     // multiple currencies balance
     const businessBalance = ledgerBalance.get(mainBusinessId ?? '');
     if (
@@ -427,7 +435,7 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
       Object.keys(businessBalance?.foreignAmounts ?? {}).length >
         (charge.invoice_payment_currency_diff ? 0 : 1)
     ) {
-      const transactionEntries = financialAccountLedgerEntries.filter(entry => {
+      const transactionEntries = paymentLedgerEntries.filter(entry => {
         if ([entry.creditAccountID1, entry.debitAccountID1].includes(mainBusinessId)) return true;
         return false;
       });
@@ -525,9 +533,20 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
           !allowedUnbalancedBusinesses.has(entityId),
       );
 
-      if (mightRequireExchangeRateRecord && unbalancedBusinesses.length === 1) {
-        const transactionEntry = financialAccountLedgerEntries[0];
-        const entryDate = getExchangeDates(financialAccountLedgerEntries);
+      // a charge with neither transactions nor misc expenses has nothing that paid it: when its
+      // documents cancel each other out (an invoice and its credit note), they date the record
+      const settledByDocuments = paymentLedgerEntries.length === 0;
+      const exchangeAnchorEntries = settledByDocuments
+        ? accountingLedgerEntries
+        : paymentLedgerEntries;
+
+      if (
+        mightRequireExchangeRateRecord &&
+        unbalancedBusinesses.length === 1 &&
+        exchangeAnchorEntries.length > 0
+      ) {
+        const transactionEntry = exchangeAnchorEntries[0];
+        const entryDate = getExchangeDates(exchangeAnchorEntries);
 
         const { entityId, balance } = unbalancedBusinesses[0];
         const amount = Math.abs(balance.raw);
@@ -595,6 +614,19 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
           }
         } else if (charge.documents_optional_flag) {
           exchangeRateTaxCategory = exchangeRateTaxCategoryId;
+        }
+
+        // documents that cancel each other out leave the counterparty off only by their rates: the
+        // difference is an exchange-rate one, on income when the first document billed the
+        // counterparty (a customer), on expenses when it billed us
+        if (settledByDocuments && exchangeRateTaxCategory) {
+          const firstDocumentEntry = accountingLedgerEntries
+            .filter(entry => [entry.creditAccountID1, entry.debitAccountID1].includes(entityId))
+            .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate))[0];
+          exchangeRateTaxCategory =
+            firstDocumentEntry?.debitAccountID1 === entityId
+              ? incomeExchangeRateTaxCategoryId
+              : exchangeRateTaxCategoryId;
         }
 
         // the counterparty of cost refunds booked by their record, at the assets' cost-basis rate:

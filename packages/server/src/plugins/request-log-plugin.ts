@@ -19,15 +19,18 @@ import {
   isOriginalGraphQLError,
   isUnexpectedGraphQLError,
 } from '../observability/graphql-errors.js';
+import { attachRequestLog } from '../observability/log-context.js';
 import {
+  getLogger,
   isGraphQLError,
-  log,
   markLogged,
   serializeError,
   wasLogged,
 } from '../observability/log.js';
 import type { AccounterContext, RequestLogState } from '../shared/types/index.js';
 import { correlationIdOf, requestIdOf } from './correlation-id-plugin.js';
+
+const { log } = getLogger(import.meta.url);
 
 /** `msg` of the one line written per GraphQL operation. */
 export const OPERATION_LOG_MSG = 'graphql-operation';
@@ -86,6 +89,8 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
       // Yoga hands this same object to envelop as the operation's context, so `onExecute` and
       // `onExecutionResult` find the state on it.
       (context as Partial<AccounterContext>).requestLog = state;
+      // And on the request's log context, so every line written while handling it carries its ids.
+      attachRequestLog(state);
     },
     onParse({ context }) {
       return ({ result }) => {

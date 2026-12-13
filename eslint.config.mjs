@@ -166,7 +166,9 @@ export default [
               'AutoMatchChargesResult',
               'BatchUpdateChargesSuccessfulResult',
               'BatchUpdateChargesTagsSuccessfulResult',
+              'BusinessAddressDetails',
               'BusinessDetailsFilledFromTransferOrder',
+              'BusinessDetailsOverrideProposed',
               'BusinessEmailConfig',
               'BusinessTripSummary',
               'BusinessTripSummaryRow',
@@ -207,7 +209,15 @@ export default [
               'DynamicReportLeafApproval',
               'DynamicReportNodeData',
               'DynamicReportSnapshotValue',
+              'EmailIngestionLogPage',
+              'EmailTreatmentAttachments',
+              'EmailTreatmentInternalLink',
+              'EmailTreatmentStripe',
+              'EmailTreatmentSummary',
+              'ExchangeRateGap',
               'ExchangeRates',
+              'ExchangeRatesSyncResult',
+              'ExchangeRateSyncConflict',
               'FinancialAmount',
               'FinancialIntAmount',
               'ForeignFeeTransactionFlagged',
@@ -231,6 +241,7 @@ export default [
               'MergeChargeSuccessfulResult',
               'MergedCharge',
               'MissingFinancialAccountTaxCategory',
+              'MissingSecurityPrices',
               'NewDocumentInfo',
               'PageInfo',
               'PaginatedCharges',
@@ -239,6 +250,11 @@ export default [
               'PaginatedSecurityExecutions',
               'PCNFileResult',
               'PCNRawData',
+              'PoalimSecurityBalancesUploadResult',
+              'PoalimSecurityPriceChange',
+              'PoalimSecurityPricesApplyResult',
+              'PoalimSecurityPriceTarget',
+              'PoalimSecurityPriceUploadResult',
               'PriceIndexLinkage',
               'PriceIndexSyncResult',
               'PriceIndexValue',
@@ -263,6 +279,14 @@ export default [
               'Report1214RelatedCompany',
               'Report1214SpecialYear',
               'Report1214Validation',
+              'Report973CellOverride',
+              'Report973CompetitiveEnterprise',
+              'Report973Declaration',
+              'Report973EffectivePartEBaseline',
+              'Report973GroupFigures',
+              'Report973PartEBaseline',
+              'Report973PartFInputs',
+              'Report973Regulation10',
               'ReportCommentary',
               'ReportCommentaryRecord',
               'ReportCommentarySubRecord',
@@ -270,6 +294,7 @@ export default [
               'ScraperAccountsSetUp',
               'ScraperMissingAccount',
               'ScraperUploadResult',
+              'SecuritiesYearEndPrices',
               'Shaam6111Header',
               'Shaam6111ReportEntry',
               'Shaam6111Validation',
@@ -278,7 +303,9 @@ export default [
               'SuggestionTransactionRule',
               'Suggestions',
               'SuggestionsEmailListenerConfig',
+              'SwiftTransferStatus',
               'TaxAdvancesRate',
+              'TaxIncentiveApproval',
               'TransactionSuggestions',
               'TransferOrderCounterpartyAssigned',
               'UncategorizedTransaction',
@@ -289,6 +316,7 @@ export default [
               'UpdateChargeSuccessfulResult',
               'UpdatedTransactionsSuccessfulResult',
               'UserContext',
+              'ValueDateRestatement',
               'VatReportResult',
               'VatReportRecord',
               'VatReportSummary',
@@ -427,13 +455,56 @@ export default [
     },
   },
   {
+    // The form 973 domain core is pure TypeScript: types, calculators, rules and the form layout,
+    // with no database, dependency injection or GraphQL. The server module maps its data onto it.
+    // Keeping it free of providers is what makes it unit-testable without a database and reusable
+    // by later stages. `report-973/domain/__tests__/purity.test.ts` checks the same from the
+    // source text, since ESLint does not lint `__tests__`.
+    files: ['packages/server/src/modules/report-973/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'graphql-modules',
+              message:
+                'The form 973 domain is pure: no dependency injection. Inject providers in the module and pass plain data in.',
+            },
+            {
+              name: 'pg',
+              message: 'The form 973 domain is pure: no database access. Pass plain data in.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['@pgtyped/*'],
+              message: 'The form 973 domain is pure: no database access or generated SQL types.',
+            },
+            {
+              group: ['**/providers', '**/providers/**', '**/*.provider', '**/*.provider.js'],
+              message:
+                'The form 973 domain must not import providers: the module calls the domain, never the reverse.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: [
       // Exempt global/auth providers that need direct DB access for RLS bypass to function
       'packages/server/src/modules/auth/providers/auth-context.provider.ts',
       'packages/server/src/modules/auth/providers/accept-invitations.provider.ts',
+      // pending-invitations.provider.ts serves callers with no membership at all,
+      // so TenantAwareDBClient would throw UNAUTHENTICATED. Isolation comes from
+      // filtering on an identity-provider-verified email, never a client-supplied one.
+      'packages/server/src/modules/auth/providers/pending-invitations.provider.ts',
       'packages/server/src/modules/business-trips/providers/business-trips-tax-variables.provider.ts',
       'packages/server/src/modules/countries/providers/countries.provider.ts',
       'packages/server/src/modules/depreciation/providers/depreciation-categories.provider.ts',
+      // Global exchange-rates reference data (no owner_id); the BOI sync also runs outside DI
+      'packages/server/src/modules/exchange-rates/providers/exchange-rates-sync.provider.ts',
       'packages/server/src/modules/exchange-rates/providers/fiat-exchange.provider.ts',
       // Global CBS price-index reference data (no owner_id); the sync also runs outside DI
       'packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts',
@@ -444,6 +515,8 @@ export default [
       // throw UNAUTHENTICATED. Tenant isolation is enforced via explicit owner_id parameters.
       'packages/server/src/modules/email-ingestion/providers/email-ingestion-control.provider.ts',
       'packages/server/src/modules/email-ingestion/providers/email-ingestion-ingest.provider.ts',
+      // The email log writer runs in the same control-plane context, on a tenant-pinned client.
+      'packages/server/src/modules/email-ingestion/providers/email-ingestion-log-writer.provider.ts',
       // Exempt migrations, scripts, and tests that may need direct DB access for setup, maintenance, or testing purposes
       '**/migrations/**/*.ts',
       '**/scripts/**/*.ts',

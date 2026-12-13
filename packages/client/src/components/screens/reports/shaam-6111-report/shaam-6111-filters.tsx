@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Building2, Calendar, Filter } from 'lucide-react';
+import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { ComboBox } from '../../../common/index.js';
 import { Button } from '../../../ui/button.js';
@@ -38,9 +39,10 @@ export function Shaam6111Filters({
   setReferenceYear,
 }: Shaam6111FiltersProps) {
   const [filtersOpen, setFiltersOpen] = useState(!selectedYear || !selectedBusiness);
+  const { minYear: firstYear } = useBusinessYearRange();
   const availableYears = useMemo(
-    () => getShaam6111AvailableYears(undefined, selectedYear, referenceYear),
-    [selectedYear, referenceYear],
+    () => getShaam6111AvailableYears({ firstYear, keepYears: [selectedYear, referenceYear] }),
+    [firstYear, selectedYear, referenceYear],
   );
   const {
     selectableAdminBusinesses: businesses,

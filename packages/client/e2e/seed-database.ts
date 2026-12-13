@@ -145,15 +145,12 @@ async function seed(): Promise<void> {
   try {
     await client.query('BEGIN');
     await seedCountries(client as unknown as pg.PoolClient);
-    const { adminEntityId: ownerId } = await seedAdminCore(client);
-    // As in `scripts/seed-demo-data.ts`: memberships reference admin businesses. The VAT number
-    // and registration date are what the app shell reads about the admin business; without them
-    // every page opens with error toasts.
-    await client.query(
-      `INSERT INTO accounter_schema.businesses_admin (id, owner_id, registration_date)
-       VALUES ($1, $1, '2020-01-01')`,
-      [ownerId],
-    );
+    // Also creates the admin business row (memberships reference it), with its registration
+    // date. That date and the VAT number are what the app shell reads about the admin business;
+    // without them every page opens with error toasts.
+    const { adminEntityId: ownerId } = await seedAdminCore(client, {
+      registrationDate: '2020-01-01',
+    });
     await client.query(
       `UPDATE accounter_schema.businesses SET vat_number = '515000000' WHERE id = $1`,
       [ownerId],

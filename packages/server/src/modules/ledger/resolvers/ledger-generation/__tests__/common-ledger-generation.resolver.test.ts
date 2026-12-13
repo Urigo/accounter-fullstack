@@ -210,6 +210,7 @@ function makeInjector(options: {
   disposals?: unknown[];
   depreciationRecords?: unknown[];
   miscExpenses?: unknown[];
+  documents?: unknown[];
 }): Injector {
   return makeMockInjector(
     new Map<unknown, unknown>([
@@ -235,7 +236,8 @@ function makeInjector(options: {
         DocumentsProvider,
         {
           getDocumentsByChargeIdLoader: {
-            load: async () => [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE' }],
+            load: async () =>
+              options.documents ?? [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE' }],
           },
         },
       ],
@@ -369,6 +371,195 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForCommonCharge (TZ=%s)', ti
         valueDate: DAY,
       }),
     ]);
+  });
+
+  it('skips a zero-amount invoice instead of failing the charge', async () => {
+    // a $1,000 invoice paid in full, next to a $0 invoice (a fee waived or covered by credits)
+    vi.mocked(ledgerEntryFromDocument).mockClear();
+    vi.mocked(ledgerEntryFromDocument).mockResolvedValue(
+      invoiceEntry({ currency: Currency.Usd, amount: 1000, rate: 3.6 }),
+    );
+    const injector = makeInjector({
+      documents: [
+        { id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 1000 },
+        { id: 'zero-invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 0 },
+      ],
+      transactions: [payment({ currency: Currency.Usd, amount: '-1000' })],
+      rates: [[Currency.Usd, DAY, 3.6]],
+    });
+
+    const { records, balance, errors } = await generate(injector);
+
+    expect(errors).toEqual([]);
+    expect(balance?.isBalanced).toBe(true);
+    expect(vi.mocked(ledgerEntryFromDocument).mock.calls.map(([, document]) => document.id)).toEqual(
+      ['invoice'],
+    );
+    expect(records.filter(record => record.description === 'invoice')).toHaveLength(1);
+  });
+
+  describe('invoices in two currencies paid from a prepaid balance, without transactions', () => {
+    // a USD 1,000 invoice and a EUR 200 invoice, both settled from the supplier's prepaid balance:
+    // a misc expense of USD 1,220 (EUR 200 is USD 220) moves it from the prepaid account to the
+    // supplier, valued the day before at ₪3.61, while the invoices carry the day's ₪3.60 and ₪3.96
+    const PREPAID_ACCOUNT_ID = 'tax-category-prepaid';
+    const dayBefore: TimelessDateString = '2025-03-11';
+
+    function prepaidSettlement() {
+      vi.mocked(ledgerEntryFromDocument).mockImplementation(async (_injector, document) =>
+        document.id === 'usd-invoice'
+          ? { ...invoiceEntry({ currency: Currency.Usd, amount: 1000, rate: 3.6 }), id: 'usd' }
+          : { ...invoiceEntry({ currency: Currency.Eur, amount: 200, rate: 3.96 }), id: 'eur' },
+      );
+      const valueTime = at(dayBefore, 0, 0);
+      return makeInjector({
+        documents: [
+          { id: 'usd-invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 1000 },
+          { id: 'eur-invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 200 },
+        ],
+        miscExpenses: [
+          {
+            id: 'prepaid',
+            charge_id: CHARGE_ID,
+            owner_id: OWNER_ID,
+            amount: '1220',
+            currency: Currency.Usd,
+            creditor_id: PREPAID_ACCOUNT_ID,
+            debtor_id: SUPPLIER_ID,
+            description: 'paid from prepaid balance',
+            invoice_date: DAY,
+            value_date: valueTime,
+          },
+        ],
+        transactions: [],
+        rates: [[Currency.Usd, valueTime, 3.61]],
+      });
+    }
+
+    it('balances the currencies against the misc expense, and books the rate difference', async () => {
+      const { records, balance, errors } = await generate(prepaidSettlement());
+
+      expect(errors).toEqual([]);
+      expect(balance?.isBalanced).toBe(true);
+      expect(
+        records
+          .filter(record => record.description === 'Foreign currency balance')
+          .map(summarize),
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ currency: Currency.Usd, foreignAmount: 220 }),
+          expect.objectContaining({ currency: Currency.Eur, foreignAmount: 200 }),
+        ]),
+      );
+      // the supplier was debited ₪4,404.20 and credited ₪4,392: ₪12.20 back to the supplier
+      expect(exchangeRecords(records).map(summarize)).toEqual([
+        expect.objectContaining({
+          debit: EXPENSES_TAX_CATEGORY_ID,
+          credit: SUPPLIER_ID,
+          currency: Currency.Ils,
+          localAmount: 12.2,
+          valueDate: dayBefore,
+        }),
+      ]);
+    });
+  });
+
+  describe('an invoice cancelled by its credit note, without transactions or misc expenses', () => {
+    // USD 1,000 billed on the day at ₪3.60, and cancelled by a credit note three months later at
+    // ₪3.50: the counterparty nets to zero in USD but is left off by ₪100
+    const creditNoteDay: TimelessDateString = '2025-06-12';
+    const INCOME_TAX_CATEGORY_ID = 'tax-category-income';
+
+    function cancelledInvoice(direction: 'income' | 'expense') {
+      const billed = direction === 'income' ? INCOME_TAX_CATEGORY_ID : EXPENSES_TAX_CATEGORY_ID;
+      const entry = (
+        id: string,
+        date: TimelessDateString,
+        rate: number,
+        counterpartyDebited: boolean,
+      ): StrictLedgerProto => ({
+        id,
+        chargeId: CHARGE_ID,
+        ownerId: OWNER_ID,
+        invoiceDate: date,
+        valueDate: date,
+        currency: Currency.Usd,
+        debitAccountID1: counterpartyDebited ? SUPPLIER_ID : billed,
+        debitAmount1: 1000,
+        localCurrencyDebitAmount1: 1000 * rate,
+        creditAccountID1: counterpartyDebited ? billed : SUPPLIER_ID,
+        creditAmount1: 1000,
+        localCurrencyCreditAmount1: 1000 * rate,
+        description: id,
+        isCreditorCounterparty: !counterpartyDebited,
+      });
+      // an income invoice debits the customer, and its credit note credits it back
+      const isIncome = direction === 'income';
+      vi.mocked(ledgerEntryFromDocument).mockImplementation(async (_injector, document) =>
+        document.id === 'invoice'
+          ? entry('invoice', DAY, 3.6, isIncome)
+          : entry('credit-note', creditNoteDay, 3.5, !isIncome),
+      );
+      vi.mocked(calculateTotalAmount).mockResolvedValue(null as never);
+      return makeInjector({
+        documents: [
+          { id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: 1000 },
+          { id: 'credit-note', charge_id: CHARGE_ID, type: 'CREDIT_INVOICE', total_amount: 1000 },
+        ],
+        transactions: [],
+        rates: [],
+      });
+    }
+
+    it("books a customer's rate difference to income exchange rates, on the credit note's date", async () => {
+      const { records, balance, errors } = await generate(cancelledInvoice('income'));
+
+      expect(errors).toEqual([]);
+      expect(balance?.isBalanced).toBe(true);
+      // the customer was debited ₪3,600 and credited ₪3,500: ₪100 credited to close it
+      expect(exchangeRecords(records).map(summarize)).toEqual([
+        expect.objectContaining({
+          debit: 'tax-category-income-exchange-rates',
+          credit: SUPPLIER_ID,
+          currency: Currency.Ils,
+          localAmount: 100,
+          valueDate: creditNoteDay,
+        }),
+      ]);
+    });
+
+    it("books a supplier's rate difference to exchange rates", async () => {
+      const { records, balance, errors } = await generate(cancelledInvoice('expense'));
+
+      expect(errors).toEqual([]);
+      expect(balance?.isBalanced).toBe(true);
+      expect(exchangeRecords(records).map(summarize)).toEqual([
+        expect.objectContaining({
+          debit: SUPPLIER_ID,
+          credit: 'tax-category-exchange-rates',
+          currency: Currency.Ils,
+          localAmount: 100,
+          valueDate: creditNoteDay,
+        }),
+      ]);
+    });
+  });
+
+  it('still books an invoice whose amount is missing, so its error is reported', async () => {
+    // `null` is a missing amount, not a zero one: `ledgerEntryFromDocument` reports it
+    vi.mocked(ledgerEntryFromDocument).mockClear();
+    vi.mocked(ledgerEntryFromDocument).mockResolvedValue(
+      invoiceEntry({ currency: Currency.Usd, amount: 1000, rate: 3.6 }),
+    );
+    const injector = makeInjector({
+      documents: [{ id: 'invoice', charge_id: CHARGE_ID, type: 'INVOICE', total_amount: null }],
+      transactions: [payment({ currency: Currency.Usd, amount: '-1000' })],
+      rates: [[Currency.Usd, DAY, 3.6]],
+    });
+
+    await generate(injector);
+
+    expect(ledgerEntryFromDocument).toHaveBeenCalledTimes(1);
   });
 
   function assetPurchase(depreciationRecords: unknown[]) {

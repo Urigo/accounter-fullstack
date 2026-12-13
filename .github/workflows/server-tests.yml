@@ -145,6 +145,8 @@ jobs:
       - name: Typecheck email-ingestion-gateway
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
 
+      # The key includes the migrations: pgtyped types carry the database's enums and column types,
+      # so a migration that changes them (with no provider change) must not reuse a stale entry.
       - name: Cache PgTyped Generated Types
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pgtyped-cache
@@ -159,7 +161,8 @@ jobs:
             pgtyped-${{ runner.os }}-${{ hashFiles('docker/pgconfig.json',
             'packages/server/pgconfig.json', 'yarn.lock',
             'packages/server/src/**/providers/*.provider.ts',
-            'packages/server/src/plugins/admin-context-plugin.ts') }}
+            'packages/server/src/plugins/admin-context-plugin.ts',
+            'packages/migrations/src/actions/*.ts') }}
           restore-keys: |
             pgtyped-${{ runner.os }}-
 
@@ -175,15 +178,16 @@ jobs:
         shell: bash
         run: yarn generate:sql
 
-      # The server resolves these six sibling packages through their `dist`, so `tsc` can't
+      # The server resolves these nine sibling packages through their `dist`, so `tsc` can't
       # type-resolve it until they are built (see packages/server/README.md). Same list as
       # the server's `server:build:prod`.
       - name: Build Server Workspace Generators
         run:
           yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql
-          --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include
-          @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator
-          --include @accounter/yoga-plugin-agent-api run build
+          --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include
+          @accounter/masav-generator --include @accounter/opcn1214-generator --include
+          @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include
+          @accounter/shaam6111-generator --include @accounter/yoga-plugin-agent-api run build
 
       # The server's `yarn build` compiles through `tsconfig.build.json`, which leaves tests out,
       # and lint and vitest both skip type checking, so nothing else in CI typechecks the

@@ -25,3 +25,19 @@ export type BusinessDetailsFilledFromTransferOrderProto = {
   zipCode: string | null;
   country: string | null;
 };
+
+/** A business whose details differ from its latest transfer order's, with both, by id. */
+export type BusinessDetailsOverrideProposedProto = {
+  __typename?: 'BusinessDetailsOverrideProposed';
+  business: string;
+  ownerId: string;
+  current: BusinessAddressDetailsProto;
+  proposed: BusinessAddressDetailsProto;
+};
+
+export type BusinessAddressDetailsProto = {
+  address: string | null;
+  city: string | null;
+  zipCode: string | null;
+  country: string | null;
+};

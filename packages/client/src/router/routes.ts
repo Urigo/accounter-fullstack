@@ -106,6 +106,26 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
   return params.size > 0 ? `?${params}` : '';
 }
 
+/** The tax report's search params: `?year=2024&referenceYear=2022&referenceYear=2023` */
+export const TAX_REPORT_YEAR_PARAM = 'year';
+export const TAX_REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+
+export function getTaxReportSearchParams(
+  year?: number,
+  referenceYears: readonly number[] = [],
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (year) {
+    params.set(TAX_REPORT_YEAR_PARAM, String(year));
+  }
+  for (const referenceYear of referenceYears) {
+    if (referenceYear !== year) {
+      params.append(TAX_REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+    }
+  }
+  return params;
+}
+
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
   const params = new URLSearchParams();
 
@@ -173,6 +193,28 @@ export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
   accounts: 'Accounts',
   admin: 'Admin',
   'admin-config': 'Admin Config',
+};
+
+/** The `?tab=` values of a worker's page */
+export const WORKER_TABS = [
+  'profile',
+  'terms',
+  'funds',
+  'tax',
+  'inputs',
+  'payslips',
+  'pension',
+] as const;
+export type WorkerTab = (typeof WORKER_TABS)[number];
+export const WORKER_DEFAULT_TAB: WorkerTab = 'profile';
+export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
+  profile: 'Profile',
+  terms: 'Employment terms',
+  funds: 'Funds',
+  tax: 'Tax profile',
+  inputs: 'Monthly inputs',
+  payslips: 'Payslips',
+  pension: 'Pension',
 };
 
 export type FinancialEntityTypename =
@@ -276,7 +318,10 @@ export const ROUTES = {
     VAT_MONTHLY: '/reports/vat-monthly',
     PROFIT_AND_LOSS: (year?: number) =>
       year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number) => (year ? `/reports/tax/${year}` : '/reports/tax'),
+    TAX: (year?: number, referenceYears?: readonly number[]) => {
+      const params = getTaxReportSearchParams(year, referenceYears);
+      return params.size > 0 ? `/reports/tax?${params}` : '/reports/tax';
+    },
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
@@ -286,6 +331,11 @@ export const ROUTES = {
      * Like 1214 and SHAAM 6111, the year is a query parameter and the owner is the active business.
      */
     FORM_901A: (year?: number) => (year ? `/reports/901a?year=${year}` : '/reports/901a'),
+    /**
+     * Form 973 (`components/screens/reports/form-973-report/`).
+     * Like 901א, the year is a query parameter and the owner is the active business.
+     */
+    FORM_973: (year?: number) => (year ? `/reports/973?year=${year}` : '/reports/973'),
     IRS_CODES: '/reports/irs-codes',
     YEARLY_LEDGER: '/reports/yearly-ledger',
     ANNUAL_REVENUE: '/reports/annual-revenue',
@@ -312,7 +362,31 @@ export const ROUTES = {
 
   ACCOUNTANT_APPROVALS: '/accountant-approvals',
   SALARIES: '/salaries',
+
+  /** Everyone the business pays, and each one's terms, funds, tax profile and payslips */
+  WORKERS: {
+    ALL: '/workers',
+    DETAIL: (workerId: string, tab?: WorkerTab) =>
+      `/workers/${workerId}${tab && tab !== WORKER_DEFAULT_TAB ? `?tab=${tab}` : ''}`,
+  },
+  PAYROLL: {
+    ROOT: '/payroll',
+    /** The review screen of one month (`YYYY-MM`) */
+    MONTH: (month: string) => `/payroll/${month}`,
+    AUDIT: (fromMonth?: string, toMonth?: string) => {
+      const params = new URLSearchParams();
+      if (fromMonth) params.set('from', fromMonth);
+      if (toMonth) params.set('to', toMonth);
+      return params.size > 0 ? `/payroll/audit?${params}` : '/payroll/audit';
+    },
+  },
+  PENSIONS: (year?: number) => (year ? `/pensions?year=${year}` : '/pensions'),
+  /** An employee's own payroll (self-service) */
+  MY_PAYROLL: '/me/payroll',
   SECURITIES: '/securities',
+  /** The 31/12 prices of the Marketable securities held at the end of `year`, for fair value */
+  SECURITIES_YEAR_END_PRICES: (year?: number) =>
+    year ? `/securities/year-end-prices?year=${year}` : '/securities/year-end-prices',
   TAGS: '/tags',
   TAX_CATEGORIES: {
     ROOT: '/tax-categories',
@@ -327,8 +401,12 @@ export const ROUTES = {
   SORT_CODES: '/sort-codes',
 
   ADMIN: {
-    /** Super-admin only: create a client tenant and its owner's invitation. */
+    /** Super-admin only: every tenant on the platform, and creating new ones. */
+    DASHBOARD: '/admin',
+    /** Former home of the create-tenant form; redirects to the dashboard with the form open. */
     CREATE_TENANT: '/admin/create-tenant',
+    /** Super-admin only: the feedback agents sent through the API, and its triage. */
+    AGENT_FEEDBACK: '/admin/agent-feedback',
   },
 } as const;
 

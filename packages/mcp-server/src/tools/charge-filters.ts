@@ -218,6 +218,21 @@ export const CHARGE_FILTER_SHAPE = {
       'Include only charges missing a counterparty — a transaction without a business, or a document ' +
         'without a creditor/debtor.',
     ),
+  withInvoicePaymentCurrencyDiff: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with the "Invoice-Payment currency difference" switch on: main ' +
+        'documents in one currency, paid by main transactions in another. Each such charge reports ' +
+        'it as `isInvoicePaymentDifferentCurrency`.',
+    ),
+  withIncompleteTransfers: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with a Bank Hapoalim SWIFT transfer the bank has not completed: ' +
+        'pending, awaiting the foreign bank, or cancelled.',
+    ),
   withOpenDocuments: z
     .boolean()
     .optional()
@@ -319,6 +334,12 @@ export function buildChargeFilters(
   if (input.toDate) filters.toDate = input.toDate;
   if (input.withMissingCounterparty !== undefined) {
     filters.withMissingCounterparty = input.withMissingCounterparty;
+  }
+  if (input.withInvoicePaymentCurrencyDiff !== undefined) {
+    filters.withInvoicePaymentCurrencyDiff = input.withInvoicePaymentCurrencyDiff;
+  }
+  if (input.withIncompleteTransfers !== undefined) {
+    filters.withIncompleteTransfers = input.withIncompleteTransfers;
   }
   if (input.withOpenDocuments !== undefined) filters.withOpenDocuments = input.withOpenDocuments;
   if (input.withoutDocuments !== undefined) filters.withoutDocuments = input.withoutDocuments;

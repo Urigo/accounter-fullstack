@@ -1,4 +1,4 @@
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { getJson, LEUMI_MOBILE_API, validate } from './broker.js';
 import {
   mortgageDataResponseSchema,

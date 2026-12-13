@@ -18,6 +18,8 @@ import type {
   IGetBootstrapBusinessQuery,
   IGetBootstrapBusinessResult,
   IGetBootstrapContextQuery,
+  IGetExistingTenantQuery,
+  ILockTenantIdQuery,
   ISetRlsContextQuery,
   ISetSelfOwnerQuery,
 } from '../types.js';
@@ -28,6 +30,10 @@ export interface BootstrapClientInput {
   registrationDate: TimelessDateString;
   countryCode: string;
   locality?: string | null;
+  /**
+   * @deprecated the business has one start date, `registrationDate`. Accepted only when it equals
+   * `registrationDate`.
+   */
   dateEstablished?: string | null;
   initialAccounterYear?: number | null;
   ownerEmail: string;
@@ -46,6 +52,15 @@ const setRlsContext = sql<ISetRlsContextQuery>`
          set_config('app.current_business_scope', ARRAY[$businessId]::text, true) as "current_business_scope";
 `;
 
+// Serializes concurrent creates of the same tenant id until the transaction ends.
+const lockTenantId = sql<ILockTenantIdQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended($id!::text, 0)) IS NULL AS locked;
+`;
+
+const getExistingTenant = sql<IGetExistingTenantQuery>`
+  SELECT id FROM accounter_schema.businesses_admin WHERE id = $id!;
+`;
+
 const setSelfOwner = sql<ISetSelfOwnerQuery>`
   UPDATE accounter_schema.financial_entities
   SET owner_id = $id
@@ -62,9 +77,12 @@ const getBootstrapBusiness = sql<IGetBootstrapBusinessQuery>`
   WHERE b.id = $id;
 `;
 
+// Same row shape as AdminContextProvider's getAdminContexts
 const getBootstrapContext = sql<IGetBootstrapContextQuery>`
-  SELECT * FROM accounter_schema.user_context
-  WHERE owner_id = $ownerId;
+  SELECT *
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId
+    AND default_tax_category_id IS NOT NULL;
 `;
 
 const expireActiveInvitations = sql<IExpireActiveInvitationsQuery>`
@@ -114,6 +132,15 @@ export class AdminOnboardingProvider {
         });
       }
 
+      // `dateEstablished` and `registrationDate` are stored as one date. A caller that still sends
+      // both gets an error rather than one of them silently dropped.
+      if (dateEstablished && dateEstablished !== registrationDate) {
+        throw new GraphQLError(
+          'dateEstablished is deprecated: a business has one start date, registrationDate. Omit dateEstablished, or send the same date in both.',
+          { extensions: { code: 'BAD_USER_INPUT' } },
+        );
+      }
+
       // 0. Ensure country reference data (no RLS on countries table). The whole list, not only
       // the tenant's own country: the table is what `businesses.country` references and what
       // the country pickers read, and nothing else fills it on a database that was never
@@ -131,6 +158,18 @@ export class AdminOnboardingProvider {
 
       // Set RLS context — needed for all inserts via the tenant_isolation policy
       await setRlsContext.run({ businessId: adminEntityId }, client);
+
+      // The id comes from the name, so a second tenant with the same name is the first one. Every
+      // insert below would then quietly keep the existing rows, and the new owner would be invited
+      // into the existing tenant. Refuse instead. The lock makes two concurrent creates of the same
+      // name take turns, so the second one sees the first one's row.
+      await lockTenantId.run({ id: adminEntityId }, client);
+      const [existingTenant] = await getExistingTenant.run({ id: adminEntityId }, client);
+      if (existingTenant) {
+        throw new GraphQLError(`A tenant named "${businessName}" already exists`, {
+          extensions: { code: 'BAD_USER_INPUT' },
+        });
+      }
 
       // Insert financial_entity with owner_id=NULL first (allow_bootstrap_root policy allows
       // id = current_business_id). Then insert businesses, then update owner_id to self.
@@ -248,9 +287,8 @@ export class AdminOnboardingProvider {
         await this.entityEnsure.ensureTaxCategoryForEntity(id, { ownerId: adminEntityId }, client);
       }
 
-      // 6. Insert user_context — dynamic column list, cannot use PgTyped
+      // 6. Admin context, on the admin business — dynamic column list, cannot use PgTyped
       const contextCols = {
-        owner_id: adminEntityId,
         default_local_currency: 'ILS',
         default_fiat_currency_for_crypto_conversions: 'USD',
         locality: locality ?? 'ISR',
@@ -277,17 +315,16 @@ export class AdminOnboardingProvider {
         income_to_collect_tax_category_id: crossYearTaxCategoryIds['Income to Collect'],
         income_in_advance_tax_category_id: crossYearTaxCategoryIds['Income in Advance'],
         salary_excess_expenses_tax_category_id: generalTaxCategoryIds['Salary Excess Expenses'],
-        ...(dateEstablished ? { date_established: dateEstablished } : {}),
         ...(initialAccounterYear ? { initial_accounter_year: initialAccounterYear } : {}),
       };
 
-      const columns = Object.keys(contextCols).join(', ');
-      const placeholders = Object.keys(contextCols)
-        .map((_, i) => `$${i + 1}`)
+      // Only where the business has no admin context yet: an existing one is left as it is.
+      const assignments = Object.keys(contextCols)
+        .map((column, i) => `${column} = $${i + 2}`)
         .join(', ');
       await client.query(
-        `INSERT INTO accounter_schema.user_context (${columns}) VALUES (${placeholders}) ON CONFLICT (owner_id) DO NOTHING`,
-        Object.values(contextCols),
+        `UPDATE accounter_schema.businesses_admin SET ${assignments} WHERE id = $1 AND default_tax_category_id IS NULL`,
+        [adminEntityId, ...Object.values(contextCols)],
       );
 
       // 7. Create Auth0 user (blocked) + invitation

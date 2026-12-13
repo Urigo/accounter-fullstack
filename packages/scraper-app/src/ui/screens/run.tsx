@@ -1,9 +1,8 @@
-import { ChangeEvent, useEffect, useState, type ReactElement } from 'react';
-import { Settings } from '../../server/vault.js';
+import { useEffect, useState, type ReactElement } from 'react';
 import { OtpModal } from '../components/otp-modal.js';
 import { SkeletonRow } from '../components/skeleton.js';
 import { TaskRow } from '../components/task-row.js';
-import { getSources, loadSettings, saveSettings } from '../lib/api.js';
+import { getSources, loadSettings } from '../lib/api.js';
 import type { UseRunSocketResult } from '../lib/ws.js';
 import type { SourceConfig } from './config/source-types.js';
 import { SOURCE_LABELS } from './config/source-types.js';
@@ -40,17 +39,13 @@ export function Run({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [shouldFetchRates, setShouldFetchRates] = useState(false);
   const [accounterWebUrl, setAccounterWebUrl] = useState<string | undefined>();
 
-  // Read again whenever the screen is shown: the Settings tab may have changed them meanwhile.
+  // Read again whenever the screen is shown: the Settings tab may have changed it meanwhile.
   useEffect(() => {
     if (!isVisible) return;
     loadSettings()
-      .then(s => {
-        setShouldFetchRates(s.fetchBankOfIsraelRates);
-        setAccounterWebUrl(s.accounterWebUrl);
-      })
+      .then(s => setAccounterWebUrl(s.accounterWebUrl))
       .catch(() => setError('Failed to load settings'));
   }, [isVisible]);
 
@@ -79,21 +74,6 @@ export function Run({
       return next;
     });
   }
-
-  async function autoSave(patch: Partial<Settings>) {
-    try {
-      const updated = await saveSettings(patch);
-      setShouldFetchRates(updated.fetchBankOfIsraelRates);
-    } catch {
-      setError('Failed to toggle currency rates setting');
-    }
-  }
-
-  const handleToggleRates = (e: ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.checked;
-    setShouldFetchRates(value);
-    void autoSave({ fetchBankOfIsraelRates: value });
-  };
 
   /** Starts a run of `sourceIds` over the date range chosen on this screen. */
   function runSources(sourceIds: string[]) {
@@ -152,11 +132,6 @@ export function Run({
                 {nickname(src)}
               </label>
             ))}
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <input type="checkbox" checked={shouldFetchRates} onChange={handleToggleRates} />
-              Currency Rates (Bank of Israel)
-            </label>
           </div>
         )}
       </section>
@@ -214,17 +189,14 @@ export function Run({
       <button
         type="button"
         onClick={handleRun}
-        disabled={runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)}
+        disabled={runStatus === 'running' || selected.size === 0}
         style={{
           padding: '8px 24px',
           background: runStatus === 'running' ? '#9ca3af' : '#2563eb',
           color: '#fff',
           border: 'none',
           borderRadius: 6,
-          cursor:
-            runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)
-              ? 'default'
-              : 'pointer',
+          cursor: runStatus === 'running' || selected.size === 0 ? 'default' : 'pointer',
           fontSize: '1em',
           marginBottom: 24,
         }}

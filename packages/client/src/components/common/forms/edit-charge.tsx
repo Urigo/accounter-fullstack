@@ -16,10 +16,10 @@ import {
   type TimelessDateString,
 } from '../../../helpers/index.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
-import { useGetTaxCategories } from '../../../hooks/use-get-tax-categories.js';
 import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
+import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { Switch } from '../../ui/switch.js';
@@ -135,9 +135,6 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
     }
   };
 
-  // handle tax categories
-  const { selectableTaxCategories: taxCategories, fetching: fetchingTaxCategories } =
-    useGetTaxCategories();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
   // handle business trips
@@ -204,14 +201,7 @@ export const EditCharge = ({ charge, close, onChange }: Props): ReactElement => 
                 <FormItem>
                   <FormLabel>Tax Category Override</FormLabel>
                   <FormControl>
-                    <ComboBox
-                      {...field}
-                      data={taxCategories}
-                      value={field.value}
-                      disabled={fetchingTaxCategories}
-                      placeholder="Scroll to see all options"
-                      formPart
-                    />
+                    <TaxCategorySelect {...field} value={field.value} formPart />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

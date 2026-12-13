@@ -7,6 +7,7 @@ import { generateLedgerRecordsForBankDepositsRevaluation } from './financial-led
 import { generateLedgerRecordsForDepreciationExpenses } from './financial-ledger-generation/depreciation-expenses-ledger-generation.resolver.js';
 import { generateLedgerRecordsForRecoveryReserveExpenses } from './financial-ledger-generation/recovery-reserve-ledger-generation.resolver.js';
 import { generateLedgerRecordsForExchangeRevaluation } from './financial-ledger-generation/revaluation-ledger-generation.resolver.js';
+import { generateLedgerRecordsForSecuritiesFairValue } from './financial-ledger-generation/securities-fair-value-ledger-generation.resolver.js';
 import { generateLedgerRecordsForTaxExpenses } from './financial-ledger-generation/tax-expenses-ledger-generation.resolver.js';
 import { generateLedgerRecordsForVacationReserveExpenses } from './financial-ledger-generation/vacation-reserve-ledger-generation.resolver.js';
 
@@ -26,6 +27,7 @@ export const generateLedgerRecordsForFinancialCharge: LedgerGenerator = async (
     authorities: { taxExpensesTaxCategoryId },
     bankDeposits: { bankDepositInterestIncomeTaxCategoryId },
     depreciation: { accumulatedDepreciationTaxCategoryId },
+    foreignSecurities: { taxCategories: securitiesTaxCategories },
     general: {
       taxCategories: { exchangeRevaluationTaxCategoryId },
     },
@@ -46,6 +48,18 @@ export const generateLedgerRecordsForFinancialCharge: LedgerGenerator = async (
         __typename: 'CommonError',
         message: `Financial charge must include tax category`,
       };
+    }
+
+    // a securities tax category, which may be unset: compared apart from the switch's constants
+    const securitiesFairValueAdjustmentId =
+      securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
+    if (securitiesFairValueAdjustmentId && taxCategoryId === securitiesFairValueAdjustmentId) {
+      return generateLedgerRecordsForSecuritiesFairValue(
+        charge,
+        { insertLedgerRecordsIfNotExists },
+        context,
+        info,
+      );
     }
 
     switch (taxCategoryId) {

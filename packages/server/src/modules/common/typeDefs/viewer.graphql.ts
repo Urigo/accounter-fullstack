@@ -26,7 +26,18 @@ export default gql`
     status: ViewerStatus!
     " whether the caller is a platform super-admin, who may create new client tenants; false for a caller linked to no business "
     isSuperAdmin: Boolean!
-    " whether an open invitation exists for the caller's own email; computed only for a caller linked to no business (false otherwise), so the app can send them to their invitation link "
+    " whether an open invitation exists for the caller's own email; computed only for a caller linked to no business (false otherwise). True also for an unverified email, where pendingInvitations stays empty, so the app can send the caller to their invitation link "
     hasPendingInvitation: Boolean!
+    " unaccepted, unexpired invitations addressed to the caller's verified email, which the caller can claim with claimInvitation; computed only for a caller linked to no business, and always empty when the email is unverified "
+    pendingInvitations: [PendingInvitation!]!
+  }
+
+  " an invitation waiting to be claimed by the calling identity "
+  type PendingInvitation {
+    id: UUID!
+    businessId: UUID!
+    businessName: String
+    roleId: String!
+    expiresAt: DateTime!
   }
 `;

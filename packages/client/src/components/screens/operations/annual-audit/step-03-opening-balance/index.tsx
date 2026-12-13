@@ -117,8 +117,9 @@ export function Step03OpeningBalance(props: Step03Props) {
                 <Info className="h-4 w-4" />
                 <AlertTitle>Configuration Incomplete</AlertTitle>
                 <AlertDescription>
-                  Could not determine user type. Please verify <strong>initialAccounterYear</strong>{' '}
-                  and <strong>dateEstablished</strong> are set in Settings &rsaquo; Admin Context.
+                  Could not determine user type. Please verify the admin context&apos;s{' '}
+                  <strong>initialAccounterYear</strong> is set, and the business&apos;s{' '}
+                  <strong>registration date</strong> on its Admin tab.
                 </AlertDescription>
               </Alert>
             )}

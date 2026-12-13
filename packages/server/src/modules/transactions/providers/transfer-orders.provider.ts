@@ -145,13 +145,14 @@ const getUnassignedLinkedTransferOrders = sql<IGetUnassignedLinkedTransferOrders
     AND t.business_id IS NULL;`;
 
 /**
- * The latest linked order of each counterparty business whose address is still empty, with the
- * country code the order beneficiary country name resolves to.
+ * The latest linked order with an address of each counterparty business, next to the business's own
+ * address and country, with the country code the order beneficiary country name resolves to.
  */
 const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuery>`
   SELECT DISTINCT ON (b.id)
     b.id AS business_id,
     o.id AS order_id,
+    o.owner_id,
     o.beneficiary_name,
     o.beneficiary_street,
     o.beneficiary_building_number,
@@ -159,6 +160,9 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
     o.beneficiary_zip_code,
     o.beneficiary_country,
     c.code AS beneficiary_country_code,
+    b.address AS business_address,
+    b.city AS business_city,
+    b.zip_code AS business_zip_code,
     b.country AS business_country
   FROM accounter_schema.poalim_foreign_transfer_orders o
   INNER JOIN accounter_schema.transactions t
@@ -168,26 +172,24 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
   LEFT JOIN accounter_schema.countries c
     ON UPPER(c.name) = UPPER(TRIM(o.beneficiary_country))
   WHERE o.owner_id = $ownerId
-    AND COALESCE(TRIM(b.address), '') = ''
-    AND COALESCE(TRIM(b.city), '') = ''
-    AND COALESCE(TRIM(b.zip_code), '') = ''
     AND (COALESCE(TRIM(o.beneficiary_street), '') <> '' OR COALESCE(TRIM(o.beneficiary_city), '') <> '')
   ORDER BY b.id, o.debit_date DESC NULLS LAST, o.order_number DESC;`;
 
 /**
- * Fills a business address (and country, when it has none) from a transfer order, leaving any
- * field the business already has untouched.
+ * Fills the empty address fields of a business from a transfer order, and replaces the placeholder
+ * country (GAB, what a business gets when nobody chose one). An address line that is exactly the
+ * zero-padded one an earlier run wrote is replaced by the clean one. Any other value is left as is.
  */
 const fillBusinessDetailsFromTransferOrder = sql<IFillBusinessDetailsFromTransferOrderQuery>`
   UPDATE accounter_schema.businesses
-  SET address = COALESCE(NULLIF(TRIM(address), ''), $address),
+  SET address = CASE
+      WHEN $paddedAddress::text IS NOT NULL AND TRIM(address) = $paddedAddress THEN $address
+      ELSE COALESCE(NULLIF(TRIM(address), ''), $address)
+    END,
     city = COALESCE(NULLIF(TRIM(city), ''), $city),
     zip_code = COALESCE(NULLIF(TRIM(zip_code), ''), $zipCode),
-    country = COALESCE(country, $country)
+    country = CASE WHEN country = 'GAB' THEN COALESCE($country, country) ELSE country END
   WHERE id = $businessId!
-    AND COALESCE(TRIM(address), '') = ''
-    AND COALESCE(TRIM(city), '') = ''
-    AND COALESCE(TRIM(zip_code), '') = ''
   RETURNING id, address, city, zip_code, country;`;
 
 export type TransferOrder = IGetTransferOrdersByTransactionIdsResult;

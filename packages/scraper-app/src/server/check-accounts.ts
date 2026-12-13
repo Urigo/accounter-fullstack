@@ -1,7 +1,6 @@
 import type {
   HapoalimAccountData,
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimILSTransactions,
   IsracardCardsTransactionsList,
   SwiftTransactions,
@@ -38,8 +37,7 @@ export type PayoneerAccountsPayload = { accountId: string }[];
 export type ValidatedPayload =
   | HapoalimAccountData[number]
   | HapoalimILSTransactions
-  | HapoalimForeignTransactionsPersonal
-  | HapoalimForeignTransactionsBusiness
+  | HapoalimForeignTransactions
   | SwiftTransactions
   | DiscountPayload
   | IsracardCardsTransactionsList
