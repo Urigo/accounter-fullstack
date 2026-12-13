@@ -205,11 +205,37 @@ describe('ProfileEditorForm in a year that inherits its Part E baseline', () => 
     expect(buttonByText(el, 'Save profile').disabled).toBe(true);
   });
 
-  it('sends null when every inherited figure is emptied: there is no own baseline to clear, so the year keeps inheriting', async () => {
+  it('treats emptying every inherited figure as no change: there is no own baseline to clear', async () => {
     const { el, onSave } = await renderInheriting();
     for (const name of ['israelEmployees', 'groupEmployees', 'israelSalaries', 'groupSalaries']) {
       await typeInto(field(el, `partEBaseline.${name}`), '');
     }
+    expect(buttonByText(el, 'Save profile').disabled).toBe(true);
+    expect(byTestId(el, 'effective-baseline').textContent).toContain(
+      'To stop inheriting, clear the baseline in 2022.',
+    );
+    // with another section edited, the save carries that section only
+    await typeInto(field(el, 'groupFigures.groupEmployees'), '450');
+    await click(buttonByText(el, 'Save profile'));
+    expect(onSave).toHaveBeenCalledWith({
+      groupFigures: { groupRevenueBillions: 2, groupEmployees: 450, groupSalaries: null },
+    });
+  });
+
+  it('still clears a year’s own baseline when every figure is emptied', async () => {
+    const onSave = vi.fn();
+    const el = await render(
+      <ProfileEditorForm
+        profile={{ ...STORED, partEBaseline: { israelEmployees: 3, groupSalaries: 7 } }}
+        effectiveBaseline={INHERITED}
+        year={2024}
+        saving={false}
+        onSave={onSave}
+        onCancel={vi.fn()}
+      />,
+    );
+    await typeInto(field(el, 'partEBaseline.israelEmployees'), '');
+    await typeInto(field(el, 'partEBaseline.groupSalaries'), '');
     await click(buttonByText(el, 'Save profile'));
     expect(onSave).toHaveBeenCalledWith({ partEBaseline: null });
   });

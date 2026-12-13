@@ -188,6 +188,7 @@ function StaleOverrides({
  * with every field emptied is sent as `null` (the server clears it). A year that inherits its
  * baseline shows the inherited figures in that block: leaving them alone sends nothing (the year
  * keeps following the source year), and editing any one of them sends all four for this year.
+ * Emptying all four there is no change either: there is no own baseline to clear.
  * The per-cell overrides are edited on the sheet itself and are not touched here.
  */
 export function ProfileEditorForm({
@@ -221,6 +222,12 @@ export function ProfileEditorForm({
 
   // an invalid entry is a change too: Save then reports what is wrong
   const parsed = draftToInput(draft, initial);
+  // Emptying every inherited figure clears nothing: there is no baseline of this year's own to
+  // clear, so the year keeps inheriting. Not a change, rather than a save that does nothing
+  const inheriting = !!effectiveBaseline && !profile.partEBaseline;
+  if (parsed.ok && inheriting && parsed.input.partEBaseline === null) {
+    delete parsed.input.partEBaseline;
+  }
   const dirty = !parsed.ok || hasChanges(parsed.input);
 
   const submit = () => {
@@ -258,7 +265,8 @@ export function ProfileEditorForm({
               This year has no baseline of its own. The figures below are inherited from{' '}
               {effectiveBaseline.sourceYear} and follow any change made there. Saving this section
               stores all four figures for {year}, and for the years after it that inherit, in place
-              of the {effectiveBaseline.sourceYear} ones.
+              of the {effectiveBaseline.sourceYear} ones. To stop inheriting, clear the baseline in{' '}
+              {effectiveBaseline.sourceYear}.
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
