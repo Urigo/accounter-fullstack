@@ -132,6 +132,12 @@ export type SecurityMarketPriceGap = {
  * The oldest a bank market price may be, in days before the measurement date, to stand for the
  * year-end price. Covers year-end holidays and a few days with no trade; a last known price that
  * lags further is no fair value of the 31/12 holding.
+ *
+ * A non-traded fund's month-end NAV reaches the bank weeks late. So its 31/12 price is often too
+ * old here, and needs entering by hand. And the bank's year-end holdings statement, printed early
+ * in January, can value the fund at an earlier NAV than the 31/12 one stored later. That gap is a
+ * reconciling item, not an error: see "The bank's year-end holdings statement" in
+ * docs/security-prices/mytrade-api.md.
  */
 export const MAX_MARKET_PRICE_AGE_DAYS = 14;
 
