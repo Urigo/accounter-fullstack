@@ -215,7 +215,12 @@ export async function incomeTaxCarryOfCharge(
   const month = salaryRows[0].month as YearMonth;
   return {
     deferred: 0,
-    carried: await carriedIncomeTax(injector, adminContext.ownerId, month, taxDeductionsBusinessId),
+    carried: await carriedIncomeTax(
+      injector,
+      salaryRows[0].owner_id,
+      month,
+      taxDeductionsBusinessId,
+    ),
   };
 }
 
