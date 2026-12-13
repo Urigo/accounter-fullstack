@@ -826,6 +826,85 @@ describe('a salary charge paid outside Accounter', () => {
       `query { payrollRun(month: "2026-04") { status } }`,
     );
     expect(run.payrollRun).toBeNull();
+
+describe('the salary records of a finalized month', () => {
+  type Outcome = { __typename: string; message?: string };
+
+  /** Runs a salary mutation that answers a union and returns the outcome and the raw result. */
+  async function salaryMutation(userId: string, query: string): Promise<Outcome> {
+    const data = await execute<Record<string, Outcome>>(userId, query);
+    return Object.values(data)[0];
+  }
+
+  async function taxAmountOf(month: string): Promise<number> {
+    return withSuperuserClient(async client => {
+      const { rows } = await client.query(
+        `SELECT tax_amount FROM ${qualifyTable('salaries')}
+         WHERE charge_id = $1 AND month = $2 AND employee_id = $3`,
+        [CHARGE_ID, month, WORKER_A],
+      );
+      return Number(rows[0].tax_amount);
+    });
+  }
+
+  it('refuses updateSalaryRecord and leaves the record as the payslip made it', async () => {
+    const before = await taxAmountOf(MONTH);
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        updateSalaryRecord(salaryRecord: { employeeId: "${WORKER_A}", month: "${MONTH}", taxAmount: 999999 }) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain(MONTH);
+    expect(outcome.message).toContain('finalized');
+    expect(await taxAmountOf(MONTH)).toBe(before);
+  });
+
+  it('refuses insertOrUpdateSalaryRecords with the lock message', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        insertOrUpdateSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_A}", employer: "${OWNER_ID}", month: "${MONTH}", directPaymentAmount: 1, taxAmount: 999999 }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain('finalized');
+  });
+
+  it('refuses insertSalaryRecords for the month', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        insertSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_B}", employer: "${OWNER_ID}", month: "${MONTH}-01", directPaymentAmount: 1, chargeId: "${CHARGE_ID}" }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('CommonError');
+    expect(outcome.message).toContain(MONTH);
+    expect(outcome.message).toContain('finalized');
+  });
+
+  it('still edits a month that has no finalized run', async () => {
+    const outcome = await salaryMutation(
+      OWNER_USER,
+      `mutation {
+        updateSalaryRecord(salaryRecord: { employeeId: "${WORKER_A}", month: "2026-02", taxAmount: 1234 }) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(outcome.__typename).toBe('UpdateSalaryRecordSuccessfulResult');
+    expect(await taxAmountOf('2026-02')).toBe(1234);
   });
 });
 

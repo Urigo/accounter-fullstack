@@ -7,6 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { isFinalizedMonthsError } from '../helpers/finalized-month-lock.helper.js';
 import { SalariesProvider } from '../providers/salaries.provider.js';
 import type { SalariesModule } from '../types.js';
 import { insertSalaryRecordsFromFile } from './insert-salary-records-from-file.resolvers.js';
@@ -73,6 +74,9 @@ export const salariesResolvers: SalariesModule.Resolvers &
             }
             return res[0];
           } catch (e) {
+            if (isFinalizedMonthsError(e)) {
+              throw e;
+            }
             const message = `Failed to update salary record of employee ID=${salaryRecord.employeeId} on month ${salaryRecord.month}`;
             console.error(`${message}: ${e}`);
           }
@@ -123,6 +127,9 @@ export const salariesResolvers: SalariesModule.Resolvers &
             }
             return res[0];
           } catch (e) {
+            if (isFinalizedMonthsError(e)) {
+              throw e;
+            }
             const message = `Failed to insert salary record of employee ID=${salaryRecord.employeeId} on month ${salaryRecord.month}`;
             console.error(`${message}: ${e}`);
           }
