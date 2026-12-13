@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { _resetRunState, startRun, type ScrapeTask } from '../scrape-runner.js';
+import { _resetRunState, BlockedError, startRun, type ScrapeTask } from '../scrape-runner.js';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { UploadError } from '../graphql/upload-error.js';
 
@@ -256,6 +256,44 @@ describe('task error handling', () => {
     expect(record.totalSkipped).toBe(3);
     expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 5, skipped: 2 });
     expect(events.find(e => e.type === 'run-complete')).toMatchObject({ totalInserted: 7 });
+  });
+
+  it('counts what a task uploaded before any other error failed it', async () => {
+    const failing = makeTask('src-1', async () => {
+      const error = new Error('browser closed') as Error & { partialResult?: TaskResult };
+      error.partialResult = {
+        inserted: 4,
+        skipped: 1,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([failing], false, () => {});
+
+    expect(record.totalInserted).toBe(4);
+    expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 4, skipped: 1 });
+  });
+
+  it('counts what a task uploaded before an account blocked it', async () => {
+    const blocked = makeTask('src-1', async () => {
+      const error = new BlockedError(['1234']) as BlockedError & { partialResult?: TaskResult };
+      error.partialResult = {
+        inserted: 3,
+        skipped: 0,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([blocked], false, () => {});
+
+    expect(record.totalInserted).toBe(3);
+    expect(record.sources[0]).toMatchObject({ status: 'blocked', inserted: 3 });
   });
 
   it('run-complete totals reflect only the successful task', async () => {

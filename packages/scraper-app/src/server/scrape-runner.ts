@@ -4,6 +4,7 @@ import type { ServerMessage } from '../shared/ws-protocol.js';
 import type { ScraperUploadResult } from './graphql/client.js';
 import { UploadError } from './graphql/upload-error.js';
 import { friendlyTaskError, technicalDetails } from './task-error.js';
+import { emptyUploadResult, partialResultOf } from './upload-stream.js';
 
 export const ERR_RUN_IN_PROGRESS = 'Run already in progress';
 
@@ -136,13 +137,8 @@ export async function startRun(
         if (e instanceof BlockedError) {
           return {
             task,
-            result: {
-              inserted: 0,
-              skipped: 0,
-              insertedIds: [],
-              insertedTransactions: [],
-              changedTransactions: [],
-            },
+            // Months uploaded as they were read may already be in Accounter.
+            result: partialResultOf(e) ?? emptyUploadResult(),
             status: 'blocked',
             blockedAccounts: e.blockedAccounts,
           };
@@ -173,13 +169,7 @@ export async function startRun(
         return {
           task,
           // What went through before the failure still counts towards the run.
-          result: (e instanceof UploadError && e.partialResult) || {
-            inserted: 0,
-            skipped: 0,
-            insertedIds: [],
-            insertedTransactions: [],
-            changedTransactions: [],
-          },
+          result: partialResultOf(e) ?? emptyUploadResult(),
           status: 'error',
           error: message,
         };

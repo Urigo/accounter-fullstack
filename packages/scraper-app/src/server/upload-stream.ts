@@ -1,6 +1,5 @@
 import type { ServerMessage } from '../shared/ws-protocol.js';
 import type { ScraperUploadResult } from './graphql/client.js';
-import { UploadError } from './graphql/upload-error.js';
 
 /**
  * Uploads a source's months as they are read, while the scraper reads the next one, instead of
@@ -9,7 +8,9 @@ import { UploadError } from './graphql/upload-error.js';
  *
  * An upload that fails stops the uploads after it, and `push` throws it, so the scrape ends at
  * the next month instead of reading what can no longer be stored. `finish` waits for the queue
- * and returns the totals, or throws the failure carrying what did go through.
+ * and returns the totals, or throws the failure carrying what did go through. `fail` does the
+ * same for a task that something else ended (the scraper, the browser, a blocked account) after
+ * some of its months were stored.
  */
 export type UploadStream = {
   push: (
@@ -20,7 +21,19 @@ export type UploadStream = {
   finish: () => Promise<ScraperUploadResult>;
   /** Waits for the uploads already queued, whatever happened to them. */
   settle: () => Promise<void>;
+  /**
+   * Waits for the uploads already queued, then hands back `error`, the failure that ended the
+   * task, carrying what they stored, for the caller to throw.
+   */
+  fail: (error: unknown) => Promise<unknown>;
 };
+
+/** What a task stored before `error` ended it, when some of its uploads went through. */
+export function partialResultOf(error: unknown): ScraperUploadResult | undefined {
+  return error instanceof Error
+    ? (error as Error & { partialResult?: ScraperUploadResult }).partialResult
+    : undefined;
+}
 
 export function emptyUploadResult(): ScraperUploadResult {
   return {
@@ -40,6 +53,14 @@ export function createUploadStream(
   let queue: Promise<void> = Promise.resolve();
   let failure: { error: unknown } | null = null;
   let uploads = 0;
+
+  // What went through before the failure is in Accounter, and counts towards the run.
+  const withTotals = (error: unknown): unknown => {
+    if (uploads > 0 && error instanceof Error && !partialResultOf(error)) {
+      (error as Error & { partialResult?: ScraperUploadResult }).partialResult = totals;
+    }
+    return error;
+  };
 
   return {
     push(label, transactionCount, upload) {
@@ -69,16 +90,13 @@ export function createUploadStream(
     },
     async finish() {
       await queue;
-      if (failure) {
-        const { error } = failure;
-        // What went through before the failure is in Accounter, and counts towards the run.
-        if (error instanceof UploadError && !error.partialResult && uploads > 0) {
-          error.partialResult = totals;
-        }
-        throw error;
-      }
+      if (failure) throw withTotals(failure.error);
       return totals;
     },
     settle: () => queue,
+    async fail(error) {
+      await queue;
+      return withTotals(error);
+    },
   };
 }

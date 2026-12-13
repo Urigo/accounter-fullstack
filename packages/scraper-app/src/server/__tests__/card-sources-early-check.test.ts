@@ -1,5 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CalPayload } from '../payload-schemas/cal.schema.js';
+import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
 import { startRun } from './helpers/ws-run.js';
 
@@ -173,6 +175,65 @@ describe('Cal', () => {
     } finally {
       vault.calAccounts[0]!.last4Digits = '4321';
     }
+  });
+});
+
+describe('Cal months uploaded as they are read', () => {
+  const months: CalPayload = ['2026-01', '2026-02', '2026-03'].map(month => ({
+    card: '4321',
+    month,
+    transactions: [],
+  }));
+  /** Hands each month over as the real scraper does, with a pause for reading the next one. */
+  const readMonths = (after?: (index: number) => void) =>
+    scrapeCalMock.mockImplementation(
+      async (
+        _creds: unknown,
+        _from: Date,
+        _to: Date,
+        _emit: unknown,
+        _headless: boolean,
+        onMonth: (entry: CalPayload[number]) => Promise<unknown>,
+      ) => {
+        for (const [index, entry] of months.entries()) {
+          await new Promise(resolve => setTimeout(resolve, 5));
+          await onMonth(entry);
+          after?.(index);
+        }
+        return months;
+      },
+    );
+
+  it('counts the months stored before a failed upload stopped the scrape', async () => {
+    vault.accountRecords = [record('cal', '4321')];
+    readMonths();
+    uploadClient.uploadCal
+      .mockResolvedValueOnce(ok)
+      .mockRejectedValueOnce(new UploadError('server said no'));
+
+    const run = await startRun(app, ['cal-1']);
+    const error = await run.next('task-error');
+    const complete = await run.next('run-complete');
+    run.close();
+
+    expect(error.message).toBe('server said no');
+    expect(uploadClient.uploadCal).toHaveBeenCalledTimes(2);
+    expect(complete).toMatchObject({ totalInserted: 1, errors: 1 });
+  });
+
+  it('counts the months stored before the scrape itself failed', async () => {
+    vault.accountRecords = [record('cal', '4321')];
+    readMonths(index => {
+      if (index === 0) throw new Error('browser closed');
+    });
+
+    const run = await startRun(app, ['cal-1']);
+    await run.next('task-error');
+    const complete = await run.next('run-complete');
+    run.close();
+
+    expect(uploadClient.uploadCal).toHaveBeenCalledTimes(1);
+    expect(complete).toMatchObject({ totalInserted: 1, errors: 1 });
   });
 });
 
