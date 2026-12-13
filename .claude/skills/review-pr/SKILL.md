@@ -58,21 +58,14 @@ A diff only shows what changed; most real bugs live at the seams. Before writing
   else will use, find those PRs: `gh pr list --base <headRefName>` (stacked PRs) and
   `gh pr list --search "<new symbol>" --state open`. A new API that its first consumer can't use as
   written is a finding on _this_ PR.
-- **Repo conventions** that apply to the touched area: root `CLAUDE.md`,
-  `packages/<name>/CLAUDE.md`, `.claude/rules/*.md`, and the checklist in
-  `.claude/agents/code-reviewer.md` (DI via `context.injector.get`, DB only in providers,
-  `@Injectable({ scope: Scope.Operation, global: true })`, `.js` import suffixes, DataLoader for
-  N+1, schema change ⇒ `yarn generate` + migration, etc.).
-- **Where past reviews here found real bugs**:
-  - Tenant scope: the RLS read scope can span several businesses, so a row a loader returns is
-    visible but not necessarily owned. Lookups need an explicit owner filter.
-  - Ledger amounts: a rate taken from a different date than the counterpart entry used; fallbacks
-    such as `?? 1` that book a wrong amount instead of failing; a new required tax category that
-    stops booking for tenants that haven't set it; float residue.
-  - Error paths: GraphQL error codes lost on the way up, raw DB errors reaching the client.
-  - External APIs: paging that skips or repeats rows, silent truncation at a page cap.
-  - Transactions: network calls inside an open transaction, `FOR UPDATE` that can't lock rows not
-    inserted yet, triggers such as `updated_at` changing columns behind the code's back.
+- **The review rules.** Read `REVIEW.md` as it is on `main` (`git show origin/main:REVIEW.md`), not
+  the PR's copy, so a PR cannot change the rules it is reviewed by. Use the PR's copy only if `main`
+  has none yet. It says what counts as Important, what to always check (drawn from the bugs past
+  reviews here found), what evidence a finding needs, and what not to report.
+- **The conventions it checks against**, for the touched area: root `CLAUDE.md`,
+  `packages/<name>/CLAUDE.md`, and `.claude/rules/*.md`. Tenant scope, money, errors and
+  transactions are in `packages/server/CLAUDE.md`, and migrations in
+  `packages/migrations/CLAUDE.md`.
 - **Tests**: does the change have them, and do they actually exercise the new branch? CI's
   `Server Tests` already runs the server typecheck and the unit, client and integration tests for
   PRs that touch `packages/**`, so check `gh pr checks <n>` before running anything yourself. To run
@@ -83,28 +76,30 @@ A diff only shows what changed; most real bugs live at the seams. Before writing
   that need no database still run, so read the summary, not the trace. If you didn't run them, say
   so in the body.
 
-For a large PR, a first bug-hunt pass with the `code-review` skill (`/code-review <n>`, in a
-background agent) is a good start. Treat its output as candidates: verify each against the code,
-line numbers included, before it becomes a finding.
+For a large PR, a first bug-hunt pass is a good start: the `code-review` skill (`/code-review <n>`)
+or the `code-reviewer` agent, in a background agent. Treat its output as candidates: verify each
+against the code, line numbers included, before it becomes a finding.
 
-Skip what tooling already enforces (Prettier formatting, lint rules CI runs) and generated files. Do
-look at `gh pr checks <n>`: for each red check, say in the body whether the PR or the CI
-infrastructure caused it (`gh run view <run-id> --job <job-id> --log-failed`). Changes to frozen
-packages (`gmail-listener`, `scraper-local-app`, …) are worth flagging on their own.
+Skip everything under "Do not report" in `REVIEW.md`. Do look at `gh pr checks <n>`: for each red
+check, say in the body whether the PR or the CI infrastructure caused it
+(`gh run view <run-id> --job <job-id> --log-failed`).
 
 ## 3. Write numbered findings
 
 Each finding has:
 
 - **Number** — stable, so the user can say "drop 3, soften 5".
-- **Severity** — one of:
+- **Severity** — one of these. `blocker` and `major` are what `REVIEW.md` calls Important, so rate
+  by its "What Important means here".
   - `blocker` — wrong results, data loss, security hole, breaks build/deploy, or a migration that
     can't be rolled forward.
   - `major` — a real bug in a plausible path, a missing case, or an API that its consumers can't use
     as written.
   - `minor` — correctness-adjacent: weak error handling, missing test for a new branch, misleading
     name or doc.
-  - `nit` — style or taste. Keep these few; a review buried in nits hides the blockers.
+  - `nit` — style or taste. `minor` and `nit` together are capped at five per review, as `REVIEW.md`
+    says: a review buried in nits hides the blockers.
+  - `pre-existing` — a real bug that this PR didn't introduce. It never blocks the PR.
 - **Location** — `path:line` (or `path:start-end`), where every line is on the **RIGHT side of the
   diff**: an added or unchanged-context line inside a hunk, numbered in the new file. GitHub rejects
   the entire review if even one comment points elsewhere. List the valid lines with:

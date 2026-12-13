@@ -122,6 +122,7 @@ yarn seed:admin-context # Seed admin context for server
 - All import paths use `.js` extension suffix (ESM convention, required even for `.ts` source
   files).
 - TypeScript strict mode throughout.
+- Wrap code comments at 100 columns. Prettier wraps Markdown but does not reflow comments.
 
 # Database Safety
 
@@ -145,3 +146,17 @@ yarn seed:admin-context # Seed admin context for server
   branch and open a PR.
 - Small, focused PRs; squash merge.
 - Always run `yarn lint` and `yarn generate` before committing.
+- A PR that touches `packages/**` needs a changeset (`yarn changeset`), or CI's "Require Changeset"
+  fails. List the packages that ship the change. Never put an ignored `@accounter-helper/*` package
+  in the same changeset as released ones: the release fails. A change that ships nothing, such as
+  tooling or docs, gets an empty changeset (a front matter of `---` and `---`, then the text).
+
+# Code Review
+
+- `REVIEW.md` says how a PR is reviewed here: what counts as Important, what to always check, and
+  what not to report. What it checks against are the conventions in the `CLAUDE.md` files. To review
+  a PR, use the `review-pr` skill.
+- A PR that changes behaviour a `CLAUDE.md` describes updates that file in the same PR.
+- When a review finds a mistake that a written convention would have prevented, add the convention
+  to the `CLAUDE.md` for that path, in the PR that fixes the mistake. `docs/code-review/README.md`
+  says how conventions and review rules are added, tested and retired.

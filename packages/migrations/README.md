@@ -14,8 +14,8 @@ Please follow these guidelines:
 
 1. Do not delete previous migration files!
 2. Do not change any existing migration code or file name, once it's merged to `main` branch!
-3. If you need a change in database or structure, make sure that the `down` migration does the exact
-   opposite (usually, in the reversed order).
+3. The migrator is forward-only: a migration has no `down` step. Write the SQL that reverts it in
+   its header comment instead, under "Reverting" (usually the same steps in reverse order).
 4. Migrations should not take too long to run - if your migration is doing too many things, please
    consider to break it to smaller pieces, or rethink your implemenation.
 5. **Remember**: the database in production always contains more data: a tiny migration on

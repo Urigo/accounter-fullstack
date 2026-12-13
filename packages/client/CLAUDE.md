@@ -93,6 +93,10 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
 - Return type: `ReactElement`.
 - shadcn/ui components imported from `./ui/<component>.js`.
 - Prefer core Tailwind utility classes over arbitrary values.
+- Hebrew content renders right to left (`dir="rtl"`). In a component that can render inside it,
+  including the shared `ui/` components, position with logical utilities (`ms-`, `me-`, `ps-`,
+  `pe-`, `start-`, `end-`), not `ml-`, `mr-`, `left-` or `right-`. A logical class changes nothing
+  in LTR.
 
 ## Testing
 
