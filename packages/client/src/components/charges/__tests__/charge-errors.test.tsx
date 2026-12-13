@@ -18,13 +18,19 @@ function chargeData(
   missingSecuritiesTaxCategories: string[] = [],
   missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
   exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
+  missingSecurityPrices: { year: number; count: number } | null = null,
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
     errorsLedger: {
       exchangeRateGaps,
-      validate: { errors, missingSecuritiesTaxCategories, missingFinancialAccountTaxCategories },
+      validate: {
+        errors,
+        missingSecuritiesTaxCategories,
+        missingFinancialAccountTaxCategories,
+        missingSecurityPrices,
+      },
     },
   } as never;
 }
@@ -164,5 +170,21 @@ describe('ChargeErrors', () => {
     render(chargeData([], [], [], [rateGap(1.2, false)]));
 
     expect(container.innerHTML).toBe('');
+  });
+
+  it('links to the year-end prices screen of the year when securities prices are missing', () => {
+    render(
+      chargeData(
+        ['10 units of "ACME" held on 2025-12-31: no price is set for 2025-12-31'],
+        [],
+        [],
+        [],
+        { year: 2025, count: 3 },
+      ),
+    );
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href*="year-end-prices"]');
+    expect(link?.textContent).toBe('Set 3 missing 31/12/2025 prices');
+    expect(link?.getAttribute('href')).toBe('/securities/year-end-prices?year=2025');
   });
 });

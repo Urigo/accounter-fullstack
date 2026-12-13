@@ -216,6 +216,7 @@ export async function getShaam6111Data(
     salaryExcessExpenses: taxAmounts.salaryExcessExpensesAmount,
     reserves: taxAmounts.reserves.amount,
     nontaxableLinkage: taxAmounts.nontaxableLinkage.amount,
+    securitiesFairValue: taxAmounts.securitiesFairValue.amount,
     taxableIncome: taxAmounts.taxableIncomeAmount,
     hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
   });

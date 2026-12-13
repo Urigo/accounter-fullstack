@@ -68,6 +68,21 @@ const SECURITIES_TAX_CATEGORIES = {
     field: 'foreignSecuritiesSaleExchangeLoss',
     label: 'Exchange rate loss on sale of foreign securities',
   },
+  // the year-end fair value charge: Marketable holdings measured at their 31/12 market price, and
+  // reversed on 1/1. The adjustment is the balance sheet side (next to the holdings at cost); the
+  // charge is tagged with it
+  FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: {
+    field: 'foreignSecuritiesFairValueAdjustment',
+    label: 'Fair value adjustment of marketable securities',
+  },
+  FOREIGN_SECURITIES_FAIR_VALUE_GAIN: {
+    field: 'foreignSecuritiesFairValueGain',
+    label: 'Unrealized gain from fair value of marketable securities',
+  },
+  FOREIGN_SECURITIES_FAIR_VALUE_LOSS: {
+    field: 'foreignSecuritiesFairValueLoss',
+    label: 'Unrealized loss from fair value of marketable securities',
+  },
   // not booked by the securities ledger: charges are tagged with it by hand. The semi-annual
   // securities report counts it, with the fees, as the securities expenses
   FINANCIAL_CONSULTANCY: { field: 'financialConsultancy', label: 'Financial consultancy' },

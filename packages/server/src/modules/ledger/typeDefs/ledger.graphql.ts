@@ -252,6 +252,16 @@ export default gql`
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
     " financial accounts the ledger books in a currency they have no tax category for "
     missingFinancialAccountTaxCategories: [MissingFinancialAccountTaxCategory!]!
+    " securities the ledger needs a year-end price for and has none; null when none is missing "
+    missingSecurityPrices: MissingSecurityPrices
+  }
+
+  " Marketable securities held at the end of a year with no year-end price, which the securities fair value charge needs "
+  type MissingSecurityPrices {
+    " the year whose 31/12 prices are missing "
+    year: Int!
+    " how many securities have no price "
+    count: Int!
   }
 
   " a financial account with no tax category for a currency the ledger books it in "

@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { TriangleAlert, Wallet } from 'lucide-react';
+import { CalendarCheck, TriangleAlert, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
@@ -32,6 +32,10 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
       validate {
         errors
         missingSecuritiesTaxCategories
+        missingSecurityPrices {
+          year
+          count
+        }
         missingFinancialAccountTaxCategories {
           currency
           ownerId
@@ -88,10 +92,12 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
   const flaggedRateGaps = (charge?.errorsLedger?.exchangeRateGaps ?? []).filter(
     gap => gap.exceedsThreshold,
   );
+  const missingSecurityPrices = charge?.errorsLedger?.validate?.missingSecurityPrices;
   const hasErrors =
     errors.length > 0 ||
     missingSecuritiesTaxCategories.length > 0 ||
-    missingAccountTaxCategories.length > 0;
+    missingAccountTaxCategories.length > 0 ||
+    !!missingSecurityPrices;
 
   return charge && (hasErrors || flaggedRateGaps.length > 0) ? (
     // Mantine's `Paper shadow="xs" p="md"` carried its own 16px padding; shadcn's Card
@@ -139,6 +145,17 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
               </Link>
             </Button>
           ))}
+        </div>
+      )}
+      {missingSecurityPrices && (
+        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+          <Button size="sm" variant="outline" asChild>
+            <Link to={ROUTES.SECURITIES_YEAR_END_PRICES(missingSecurityPrices.year)}>
+              <CalendarCheck className="size-4" aria-hidden="true" />
+              Set {missingSecurityPrices.count} missing 31/12/{missingSecurityPrices.year}{' '}
+              {missingSecurityPrices.count === 1 ? 'price' : 'prices'}
+            </Link>
+          </Button>
         </div>
       )}
       {missingSecuritiesTaxCategories.length > 0 && (

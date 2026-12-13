@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve and bank deposits revaluation. Each is found among the business's FINANCIAL charges by the tax category it was generated with. A slot is null when that charge was not generated yet, or when its tax category is not set in the admin context. Create a missing one with the matching generate...Charge mutation. "
+    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. Each is found among the business's FINANCIAL charges by the tax category it was generated with. A slot is null when that charge was not generated yet, or when its tax category is not set in the admin context. Create a missing one with the matching generate...Charge mutation. "
     annualFinancialCharges(
       " The business. Omitted: the request's primary business "
       ownerId: UUID
@@ -73,6 +73,16 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Creates the year's securities fair value charge: a FINANCIAL charge, tagged financial, on the fair value adjustment securities tax category. Its ledger measures each Marketable (tradable) security the business holds on December 31 at its year-end price against its FIFO cost, booking the unrealized gain or loss, and reverses every entry on January 1 of the next year, so the revaluation shows in the year's annual reports without changing later calculations. The year-end price is the one set on the year-end prices screen (setSecuritiesYearEndPrices), else the bank's market price on or before December 31. Long-term investments are not revalued. Refused unless the fair value adjustment, gain and loss securities tax categories are set in the admin context, and when the given date is before the ledger lock date. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateSecuritiesFairValueCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Any date in the year, normally its end (YYYY-12-31); only the year is used "
+      year: TimelessDate!
+    ): FinancialCharge!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
     " Creates a manual journal entry: a FINANCIAL charge on the request's primary business, tagged financial, with each balance record inserted as a misc expense of the charge and its ledger generated from them and stored. Needs a default tax category in the admin context and at least one record. Refused when the earliest invoice or value date of the records is on or before the ledger lock. Not one transaction: a failure part way leaves the charge and the records inserted so far. "
     generateBalanceCharge(
       " User description of the new charge "
@@ -133,5 +143,9 @@ export default gql`
     vacationReserveCharge: FinancialCharge
     " revaluation of foreign-currency bank deposits; create with generateBankDepositsRevaluationCharge "
     bankDepositsRevaluationCharge: FinancialCharge
+    " year-end fair value revaluation of Marketable securities, reversed on January 1; create with generateSecuritiesFairValueCharge "
+    securitiesFairValueCharge: FinancialCharge
+    " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
+    securitiesFairValueChargeRequired: Boolean!
   }
 `;

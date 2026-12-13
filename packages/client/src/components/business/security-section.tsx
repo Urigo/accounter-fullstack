@@ -19,6 +19,7 @@ import {
   SecurityExecutionsTable,
 } from '../securities/security-executions-table.js';
 import { SecurityHeading } from '../securities/security-heading.js';
+import { SecurityPricesCard } from '../securities/security-prices-card.js';
 
 /** The two groups a security is held in, as `isTradable` true and false */
 const MARKETABLE = 'marketable';
@@ -40,6 +41,16 @@ const LONG_TERM_INVESTMENTS = 'long-term-investments';
         engName
         hebName
         isTradable
+        currencyCode
+        prices {
+          id
+          date
+          price {
+            formatted
+            raw
+            currency
+          }
+        }
         ...SecurityDescriptorFields
         identifiers {
           id
@@ -171,6 +182,14 @@ export function SecuritySection({ businessId }: Props): ReactElement {
           </div>
         </CardContent>
       </Card>
+
+      <SecurityPricesCard
+        businessId={businessId}
+        isTradable={security.isTradable}
+        currencyCode={security.currencyCode ?? null}
+        prices={security.prices}
+        onChange={() => refetch({ requestPolicy: 'network-only' })}
+      />
 
       <Card>
         <CardHeader>
