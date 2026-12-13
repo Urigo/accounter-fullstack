@@ -282,6 +282,8 @@ describe('submitAgentFeedback', () => {
       expect(record).toEqual({
         msg: 'agent-feedback-received',
         level: 'info',
+        module: 'agent',
+        component: 'agent-feedback.resolver',
         id: FEEDBACK_ID,
         kind: 'BUG',
         subject: 'Query.allCharges',
