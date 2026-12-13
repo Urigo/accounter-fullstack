@@ -274,7 +274,7 @@ and below), and on `main` once the stack is merged.
    901א.
 10. Route, sidebar, and turning on the `FORM_973` audit link.
 
-**Stage 2 (Technological Enterprise):**
+**Stage 2 (Technological Enterprise):** the build specification is [stage-2.md](stage-2.md).
 
 11. `profitLossByYears`; domain Part B and eligibility.
 12. `businesses_admin.vc_investment_year` and `employees.department`; Part B in the query.
