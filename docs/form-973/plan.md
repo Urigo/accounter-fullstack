@@ -149,6 +149,12 @@ about the company_ go in settings.
 | Default R&D role of a counterparty                                                                       | nullable column on `businesses`                                                                                                                 | no                 | 2     |
 | Part F attribution inputs, signer, cell overrides, R&D classification overrides                          | `report_973_profiles`                                                                                                                           | yes                | 1–2   |
 
+**Field (3), approval:** it is stored per regime row, so it covers that row's year range. If the
+status changed over the years (requested → received), split the regime into consecutive rows. The
+authority values are the form's four: Tax Authority, Investment Authority, Innovation Authority and
+managers' approval (`MANAGERS_APPROVAL`, אישור מנהלים). A pre-ruling is a Tax Authority instrument,
+so it is `TAX_AUTHORITY`.
+
 **Client:** new regime fields go in the existing `tax-incentives-section.tsx`. Stage 2 adds the VC
 year and an asset table editor.
 

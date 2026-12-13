@@ -297,6 +297,7 @@ export default [
               'SuggestionsEmailListenerConfig',
               'SwiftTransferStatus',
               'TaxAdvancesRate',
+              'TaxIncentiveApproval',
               'TransactionSuggestions',
               'TransferOrderCounterpartyAssigned',
               'UncategorizedTransaction',

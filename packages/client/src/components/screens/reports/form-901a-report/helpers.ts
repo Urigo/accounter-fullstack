@@ -195,7 +195,7 @@ export type HeaderBoxes = {
 /**
  * The header's tick boxes. Form 908 follows the server's status: "not obliged" or "filed" (with its
  * date), and neither box for a status the books cannot tell (the issues say so). A missing
- * development area leaves both of its boxes empty.
+ * development area leaves both of its boxes empty, and a distributed one ticks both.
  */
 export function headerBoxes(header: {
   form908Status: Report901aForm908Status;
@@ -210,8 +210,13 @@ export function headerBoxes(header: {
       filedOn: filed ? (header.form908FiledOn ?? null) : null,
     },
     developmentArea: {
-      areaA: header.developmentArea === DevelopmentArea.AreaA,
-      other: header.developmentArea === DevelopmentArea.Other,
+      // a distributed enterprise (מפעל מבוזר) has sites in both: both boxes are ticked
+      areaA:
+        header.developmentArea === DevelopmentArea.AreaA ||
+        header.developmentArea === DevelopmentArea.Distributed,
+      other:
+        header.developmentArea === DevelopmentArea.Other ||
+        header.developmentArea === DevelopmentArea.Distributed,
     },
   };
 }

@@ -10,6 +10,9 @@ import type { DevelopmentArea, TaxIncentiveRegimeType } from '../types.js';
  * it never changes a computation), so a wrong entry here yields a misleading warning, not a wrong
  * tax figure. Fix the constants, not the callers.
  *
+ * A distributed enterprise (`DISTRIBUTED` development area) is under the area A and the other-area
+ * rates both: see `statutoryTaxRatesOf`.
+ *
  * Unit: percent (16 means 16%), the same unit `corporate_tax_variables.tax_rate` is stored in.
  *
  * Sources (to be re-verified):
@@ -75,18 +78,50 @@ export const STATUTORY_TAX_RATES: Readonly<Record<TaxIncentiveRegimeType, Regime
   },
 };
 
+function rateIn(rules: readonly StatutoryRateRule[], year: number): number | null {
+  const rule = rules.find(r => year >= r.fromYear && (r.toYear === undefined || year <= r.toYear));
+  return rule?.rate ?? null;
+}
+
+/**
+ * Every statutory rate (percent) a regime can have for a tax year and development area, ascending
+ * and without repeats; empty when the regime has no single rate (legacy regimes) or the table has
+ * no rate for that year.
+ *
+ * - `AREA_A`: the area A rate. `OTHER`, or no area set: the other-area rate (a missing development
+ *   area is treated as "outside area A").
+ * - `DISTRIBUTED` (מפעל מבוזר, sites in both): both the area A rate and the other-area rate. Which
+ *   of the two applies to a given amount depends on how the income is split between the areas
+ *   (`area_a_share`), which is the caller's business. When only one of the two has a rate in the
+ *   year, that one is returned.
+ */
+export function statutoryTaxRatesOf(
+  regime: TaxIncentiveRegimeType,
+  developmentArea: DevelopmentArea | null,
+  year: number,
+): number[] {
+  const rates = STATUTORY_TAX_RATES[regime];
+  const candidates =
+    developmentArea === 'DISTRIBUTED'
+      ? [rateIn(rates.areaA, year), rateIn(rates.other, year)]
+      : [rateIn(developmentArea === 'AREA_A' ? rates.areaA : rates.other, year)];
+  const found = candidates.filter((rate): rate is number => rate !== null);
+  return [...new Set(found)].sort((a, b) => a - b);
+}
+
 /**
  * The statutory rate (percent) of a regime for a tax year and development area, or `null` when the
  * regime has no single rate (legacy regimes) or the table has no rate for that year. A missing
  * development area is treated as "outside area A".
+ *
+ * A `DISTRIBUTED` enterprise has two rates, so this returns the lowest of them, the same
+ * "lowest" semantics as `TaxIncentivesDerivation.statutoryTaxRate`; use `statutoryTaxRatesOf` for
+ * both.
  */
 export function statutoryTaxRateOf(
   regime: TaxIncentiveRegimeType,
   developmentArea: DevelopmentArea | null,
   year: number,
 ): number | null {
-  const rates = STATUTORY_TAX_RATES[regime];
-  const rules = developmentArea === 'AREA_A' ? rates.areaA : rates.other;
-  const rule = rules.find(r => year >= r.fromYear && (r.toYear === undefined || year <= r.toYear));
-  return rule?.rate ?? null;
+  return statutoryTaxRatesOf(regime, developmentArea, year)[0] ?? null;
 }
