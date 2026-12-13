@@ -349,14 +349,14 @@ export const RULES = [
     severity: 'WARNING',
     part: 'F',
     description:
-      'A technological enterprise has no nexus ratio (Part D could not be computed: no benefited asset, no R&D, or an unreadable ledger), so row 35 and the non-nexus part of row 38 were not placed. The production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.',
+      'A technological enterprise has no nexus ratio (Part D could not be computed), so row 35 and the non-nexus part of row 38 were not placed; the production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.',
   },
   {
     id: '973.partF.technologyDefaultPlaced',
     severity: 'INFO',
     part: 'F',
     description:
-      'The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38), and the attributions are profile inputs, never derived from the cost of sales.',
+      'The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38). The attributions are profile inputs, never the cost of sales.',
   },
   {
     id: '973.partF.attributionExceedsIncome',
