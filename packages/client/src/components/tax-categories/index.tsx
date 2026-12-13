@@ -61,7 +61,9 @@ import { TaxCategoryBusinesses } from './tax-category-businesses.js';
 
 type RowType = AllTaxCategoriesForScreenQuery['taxCategories'][number];
 
-const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
+const createColumns = (
+  onTaxCategoryEdited: () => void,
+): ColumnDef<PaginatedTableFeaturesConfig, RowType>[] => [
   {
     id: 'expander',
     header: () => null,
@@ -148,7 +150,9 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
   },
   {
     id: 'edit',
-    cell: ({ row }) => <EditTaxCategory taxCategoryId={row.original.id} />,
+    cell: ({ row }) => (
+      <EditTaxCategory taxCategoryId={row.original.id} onAdd={onTaxCategoryEdited} />
+    ),
   },
 ];
 
@@ -157,6 +161,11 @@ export const TaxCategories = (): ReactElement => {
     query: AllTaxCategoriesForScreenDocument,
   });
   const { setFiltersContext } = useContext(FiltersContext);
+
+  const columns = useMemo(
+    () => createColumns(() => refetchTaxCategories()),
+    [refetchTaxCategories],
+  );
 
   const taxCategories = useMemo(() => data?.taxCategories ?? [], [data?.taxCategories]);
 

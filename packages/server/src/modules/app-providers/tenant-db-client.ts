@@ -46,6 +46,35 @@ function setPipelineMode(client: PoolClient, on: boolean): void {
 }
 
 /**
+ * What `transaction()` keeps for the code running inside one of its scopes.
+ *
+ * `siblings` orders the work issued directly in the scope: a nested scope holds it exclusively
+ * for as long as its savepoint is open, and a stand-alone write holds it shared. Reads do not take
+ * it. Each scope has its own, so a nested scope never waits for the scope that contains it.
+ */
+interface TransactionScope {
+  siblings: SessionLock;
+  /**
+   * The outermost scope this one is part of: its own for the outermost, shared by every scope
+   * nested in it. `ended` is set once that transaction has been committed or rolled back.
+   *
+   * Work started inside a transaction can outlive it: a call that was not awaited, or the
+   * resolvers still running when a failed operation is rolled back. It still carries the scope,
+   * so without this a write it issued afterwards would open a session of its own and be saved,
+   * outside the transaction it was written for and after that one was rolled back.
+   */
+  root: { ended: boolean };
+}
+
+/** The error for a write that belongs to a transaction which is already over. */
+function transactionEnded(): GraphQLError {
+  return new GraphQLError(
+    'This write belongs to a database transaction that has already ended, so it was not run: it could no longer be saved or undone with the rest.',
+    { extensions: { code: 'TRANSACTION_ENDED' } },
+  );
+}
+
+/**
  * Clients currently holding a checked-out pooled connection, so a leaked one
  * can be found and reclaimed. A client that is never disposed holds that
  * connection *and* an open transaction forever: Postgres reports it as `idle
@@ -244,7 +273,11 @@ export class TenantAwareDBClient {
    * one has. See {@link sessionAborted}.
    */
   private abortedGeneration = 0;
-  private storage = new AsyncLocalStorage<boolean>();
+  /**
+   * Set while code runs inside a `transaction()` scope. Each scope carries a lock for what runs
+   * directly inside it: see {@link TransactionScope}.
+   */
+  private storage = new AsyncLocalStorage<TransactionScope>();
   private activeClient: PoolClient | null = null;
   private sessionOpen = false;
   private transactionDepth = 0;
@@ -403,11 +436,22 @@ export class TenantAwareDBClient {
     }
 
     // Inside an explicit transaction() scope — run on its client directly.
-    if (this.storage.getStore() && this.activeClient) {
-      this.markActivity(text);
-      const result = await this.activeClient.query<T>(text, params);
-      this.markActivity(text);
-      return { ...result, rowCount: result.rowCount ?? 0 };
+    const scope = this.storage.getStore();
+    if (scope?.root.ended && isDataModifyingQuery(text)) {
+      // A read is left alone: it changes nothing, and it finds a session or fails on RLS.
+      throw transactionEnded();
+    }
+    if (scope && this.activeClient) {
+      const client = this.activeClient;
+      const run = async () => {
+        this.markActivity(text);
+        const result = await client.query<T>(text, params);
+        this.markActivity(text);
+        return { ...result, rowCount: result.rowCount ?? 0 };
+      };
+      // A write waits for a nested scope that is open beside it: issued in the middle of that
+      // scope's savepoint, it would be undone with it if the nested scope rolled back.
+      return isDataModifyingQuery(text) ? scope.siblings.runShared(run) : run();
     }
 
     try {
@@ -555,20 +599,37 @@ export class TenantAwareDBClient {
       );
     }
 
-    if (this.storage.getStore()) {
-      return this.executeTransactionInternal(fn);
+    const parent = this.storage.getStore();
+    if (parent?.root.ended) {
+      throw transactionEnded();
+    }
+    if (parent) {
+      // Nested scopes opened side by side (`Promise.all` of two transactional provider calls) run
+      // one after the other. Their savepoints live on one connection and are named by depth, so
+      // interleaved they would release or roll back each other's work.
+      return parent.siblings.runExclusive(() =>
+        this.storage.run({ siblings: new SessionLock(), root: parent.root }, () =>
+          this.executeTransactionInternal(fn),
+        ),
+      );
     }
 
+    const root = { ended: false };
     return this.mutex.runExclusive(() => {
       this.ensureNotDisposed();
-      return this.storage.run(true, () => {
-        return this.executeTransactionInternal(fn);
+      return this.storage.run({ siblings: new SessionLock(), root }, async () => {
+        try {
+          return await this.executeTransactionInternal(fn);
+        } finally {
+          root.ended = true;
+        }
       });
     });
   }
 
   private async executeTransactionInternal<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.ensureSession();
+    const generation = this.sessionGeneration;
     this.transactionDepth++;
 
     try {
@@ -594,8 +655,21 @@ export class TenantAwareDBClient {
       } else {
         result = await fn(trackedClient);
         // Outermost scope: commit promptly — explicit transactions are used by
-        // mutations whose success response must reflect durable state.
-        await this.endSession('COMMIT');
+        // mutations whose success response must reflect durable state. So a commit that did not
+        // happen is an error, never a success: the caller would report work that was not saved.
+        //
+        // The session to commit must be the one this scope opened. If the connection was lost
+        // while the callback ran, Postgres has already rolled the work back, and there is no
+        // open session left to say so: `endSession` would have nothing to do and report success.
+        const lost =
+          this.activeClient !== client ||
+          !this.sessionOpen ||
+          this.sessionGeneration !== generation;
+        if (lost || !(await this.endSession('COMMIT'))) {
+          throw new GraphQLError('The transaction could not be committed; nothing was saved.', {
+            extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+          });
+        }
       }
 
       return result;
@@ -694,13 +768,16 @@ export class TenantAwareDBClient {
    * for the next session unless the close itself fails, in which case the
    * connection state is unknown and it is destroyed.
    */
-  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<void> {
+  private async endSession(mode: 'COMMIT' | 'ROLLBACK'): Promise<boolean> {
     if (!this.activeClient || !this.sessionOpen) {
-      return;
+      return true;
     }
     this.sessionOpen = false;
     try {
-      await this.activeClient.query(mode);
+      const result = await this.activeClient.query(mode);
+      // Postgres answers COMMIT with ROLLBACK when an earlier statement had already failed the
+      // transaction: no error is raised, and nothing is saved.
+      return !(mode === 'COMMIT' && result?.command === 'ROLLBACK');
     } catch (error) {
       log('error', 'db-end-session-failed', {
         mode,
@@ -708,6 +785,7 @@ export class TenantAwareDBClient {
         ...this.logFields,
       });
       this.releaseClient(true);
+      return false;
     }
   }
 

@@ -90,11 +90,11 @@ async function getILSfromBankAndSave(
   }
 
   if (
-    ILSTransactions.data.retrievalTransactionData.accountNumber != 410915 &&
-    ILSTransactions.data.retrievalTransactionData.accountNumber != 61066 &&
-    ILSTransactions.data.retrievalTransactionData.accountNumber != 466803 &&
-    ILSTransactions.data.retrievalTransactionData.accountNumber != 362396 &&
-    ILSTransactions.data.retrievalTransactionData.accountNumber != 667871
+    ILSTransactions.data.retrievalTransactionData.accountNumber != 100003 &&
+    ILSTransactions.data.retrievalTransactionData.accountNumber != 100002 &&
+    ILSTransactions.data.retrievalTransactionData.accountNumber != 100001 &&
+    ILSTransactions.data.retrievalTransactionData.accountNumber != 100004 &&
+    ILSTransactions.data.retrievalTransactionData.accountNumber != 100005
   ) {
     console.error(`UNKNOWN ACCOUNT 
       ${ILSTransactions.data.retrievalTransactionData.bankNumber}
@@ -431,11 +431,11 @@ async function getDepositsAndSave(
   }
 
   if (
-    account.accountNumber != 410915 &&
-    account.accountNumber != 61066 &&
-    account.accountNumber != 466803 &&
-    account.accountNumber != 362396 &&
-    account.accountNumber != 667871
+    account.accountNumber != 100003 &&
+    account.accountNumber != 100002 &&
+    account.accountNumber != 100001 &&
+    account.accountNumber != 100004 &&
+    account.accountNumber != 100005
   ) {
     console.error('UNKNOWN ACCOUNT ', account.accountNumber);
   } else {
@@ -482,7 +482,7 @@ async function getForeignDepositsAndSave(
   pool: pg.Pool,
 ) {
   console.log('getting Foreign deposits');
-  if (![466803, 362396, 667871].includes(account.accountNumber)) {
+  if (![100001, 100004, 100005].includes(account.accountNumber)) {
     return null;
   }
   const deposits = await newScraperIstance.getForeignDeposits(account);
@@ -495,11 +495,11 @@ async function getForeignDepositsAndSave(
   }
 
   if (
-    account.accountNumber != 410915 &&
-    account.accountNumber != 61066 &&
-    account.accountNumber != 466803 &&
-    account.accountNumber != 362396 &&
-    account.accountNumber != 667871
+    account.accountNumber != 100003 &&
+    account.accountNumber != 100002 &&
+    account.accountNumber != 100001 &&
+    account.accountNumber != 100004 &&
+    account.accountNumber != 100005
   ) {
     console.error('UNKNOWN ACCOUNT ', account.accountNumber);
   } else if (!deposits.data) {
@@ -576,20 +576,20 @@ async function getCreditCardTransactionsAndSave(
   const allData = getTransactionsFromCards(monthTransactions.data.CardsTransactionsListBean);
 
   const wantedCreditCards = [
-    '1082',
-    '2733',
-    '9217',
-    '6264',
-    '1074',
-    '17 *',
-    '5972',
-    '6317',
-    '6466',
-    '9270',
-    '5084',
-    '7086',
-    '2294',
-    '70 *',
+    '1002',
+    '1001',
+    '1004',
+    '1005',
+    '1003',
+    '04 *',
+    '1006',
+    '1007',
+    '1008',
+    '1009',
+    '1010',
+    '1011',
+    '1012',
+    '09 *',
   ];
 
   const onlyWantedCreditCardsTransactions = allData.filter(transaction =>

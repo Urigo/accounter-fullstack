@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import { endOfTimelessMonth } from '../../../../shared/helpers/index.js';
 import type {
   LedgerProto,
@@ -38,14 +32,15 @@ import {
 } from '../../helpers/utils.helper.js';
 import { BalanceCancellationProvider } from '../../providers/balance-cancellation.provider.js';
 import { UnbalancedBusinessesProvider } from '../../providers/unbalanced-businesses.provider.js';
+import type { LedgerGenerator } from '../../types.js';
 import { generateLedgerRecordsForCommonCharge } from './common-ledger-generation.resolver.js';
 
-export const generateLedgerRecordsForSalary: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, context, _info) => {
+export const generateLedgerRecordsForSalary: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  context,
+  _info,
+) => {
   const { injector } = context;
   const { allBusinessIds } = await getChargeBusinesses(charge.id, injector);
   if (allBusinessIds.length === 1) {

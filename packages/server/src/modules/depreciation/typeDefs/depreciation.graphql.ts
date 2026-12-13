@@ -2,8 +2,13 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
+    " Every depreciation category (the asset classes of the depreciation regulations, each with its annual rate), in no fixed order. The list is shared by all businesses, not owned by one. Use a category's ID as categoryId when recording an asset "
     depreciationCategories: [DepreciationCategory!]!
-    depreciationRecordsByCharge(chargeId: UUID!): [DepreciationRecord!]! @requiresAuth
+    " The depreciation records (fixed assets) bought with one charge; an empty list when the charge has none. For all the assets of the business use depreciationRecords, and for the yearly figures depreciationReport "
+    depreciationRecordsByCharge(
+      " the charge that bought the assets "
+      chargeId: UUID!
+    ): [DepreciationRecord!]! @requiresAuth
   }
 
   extend type CommonCharge {
@@ -12,15 +17,18 @@ export default gql`
   }
 
   extend type ChargeMetadata {
+    " how many depreciation records (fixed assets) the charge bought "
     depreciationRecordsCount: Int!
   }
 
   " represent a depreciation record for a charge"
   type DepreciationRecord {
     id: UUID!
+    " the charge that bought the asset "
     chargeId: UUID!
+    " the charge that bought the asset "
     charge: Charge!
-    " the asset's cost, in the currency it was paid in "
+    " the asset's cost, in the currency it was paid in. When the record stores no amount it is the charge's total as a positive cost, in the local currency "
     amount: FinancialAmount!
     " the asset's cost basis in the local currency: the override when set, else the amount converted at the activation date's rate. Null when the record has no amount "
     localAmount: FinancialAmount
@@ -32,66 +40,91 @@ export default gql`
     exchangeRate: Float
     " the date of the rate the amount was converted at; null for local-currency records and overrides "
     exchangeRateDate: TimelessDate
+    " the day the asset was put into use (YYYY-MM-DD); depreciation is computed from it "
     activationDate: TimelessDate!
+    " the depreciation category, which sets the annual rate "
     category: DepreciationCategory!
+    " the expense group the asset's depreciation is booked to; null when not set "
     type: DepreciationType
   }
 
   " represent a category of depreciation "
   type DepreciationCategory {
     id: UUID!
+    " the category's name, such as the asset class "
     name: String!
     " annual rate in percent; 0 for a category that is not depreciated "
     percentage: Float!
   }
 
   extend type Mutation {
+    " Changes fields of a depreciation record (a fixed asset). A field left out, or passed as null, keeps its stored value, except localAmount and assetTaxCategoryId, where null clears. Returns a CommonError with a generic message when no record has that ID or the write fails. The depreciation of every year is computed from the record on each read, so past years' figures change too. It does not send the charge back for accountant review "
     updateDepreciationRecord(
       input: UpdateDepreciationRecordInput!
     ): UpdateDepreciationRecordResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Records a fixed asset bought with a charge as a depreciation record of the request's business, so its cost is spread over the years by its category's rate instead of being expensed at once. One charge may hold several records. Returns a CommonError with a generic message when the write fails "
     insertDepreciationRecord(
       input: InsertDepreciationRecordInput!
     ): InsertDepreciationRecordResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    deleteDepreciationRecord(depreciationRecordId: UUID!): Boolean!
+      @agent
+    " Deletes a depreciation record together with its disposals and cost refunds: the asset leaves the depreciation report of every year. Returns true even when no record has that ID "
+    deleteDepreciationRecord(
+      " the depreciation record's ID "
+      depreciationRecordId: UUID!
+    ): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
+    " Meant to rename a depreciation category or change its rate, but it never finds the category: it returns a CommonError and changes nothing. Categories are shared by all businesses "
     updateDepreciationCategory(
       input: UpdateDepreciationCategoryInput!
     ): UpdateDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Adds a depreciation category. Categories are shared by all businesses, so the new one appears for every business "
     insertDepreciationCategory(
       input: InsertDepreciationCategoryInput!
     ): InsertDepreciationCategoryResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    deleteDepreciationCategory(depreciationCategoryId: UUID!): Boolean!
+    " Deletes a depreciation category for all businesses. Returns true even when no category has that ID "
+    deleteDepreciationCategory(" the category's ID " depreciationCategoryId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
-  " depreciation type "
+  " depreciation type: the expense group an asset's yearly depreciation is booked to when the year's depreciation expenses ledger is generated "
   enum DepreciationType {
+    " general and management expenses "
     GENERAL_AND_MANAGEMENT
+    " marketing expenses "
     MARKETING
+    " research and development expenses "
     RESEARCH_AND_DEVELOPMENT
   }
 
   " input variables for insertDepreciationRecord "
   input InsertDepreciationRecordInput {
+    " the charge that bought the asset "
     chargeId: UUID!
+    " the asset's cost as a positive amount, in the given currency. When left out, the charge's total is shown as the cost, but the asset has no cost basis to depreciate or dispose of until an amount is set "
     amount: Float
+    " the currency of amount "
     currency: Currency
     " cost basis override in the local currency, for an asset paid for in a foreign currency "
     localAmount: Float
     " the asset's cost account; defaults to the tax category of the charge that bought it. Set it when one charge buys several assets "
     assetTaxCategoryId: UUID
+    " the day the asset was put into use (YYYY-MM-DD); depreciation is computed from it "
     activationDate: TimelessDate!
+    " the expense group the depreciation is booked to. Nullable, but generating the year's depreciation expenses ledger fails on a depreciating asset without one "
     type: DepreciationType
+    " the depreciation category, from depreciationCategories; it sets the annual rate "
     categoryId: UUID!
   }
 
@@ -100,16 +133,23 @@ export default gql`
 
   " input variables for updateDepreciationRecord "
   input UpdateDepreciationRecordInput {
+    " the depreciation record to change "
     id: UUID!
+    " moves the asset to another charge; left out or null keeps the charge "
     chargeId: UUID
+    " the asset's cost as a positive amount; left out or null keeps it "
     amount: Float
+    " the currency of amount; left out or null keeps it "
     currency: Currency
     " cost basis override in the local currency; null clears it, leaving it out keeps it "
     localAmount: Float
     " the asset's cost account; null clears it (back to the charge's tax category), leaving it out keeps it "
     assetTaxCategoryId: UUID
+    " the day the asset was put into use (YYYY-MM-DD); left out or null keeps it "
     activationDate: TimelessDate
+    " the expense group the depreciation is booked to; left out or null keeps it "
     type: DepreciationType
+    " the depreciation category; left out or null keeps it "
     categoryId: UUID
   }
 
@@ -118,6 +158,7 @@ export default gql`
 
   " input variables for insertDepreciationCategory "
   input InsertDepreciationCategoryInput {
+    " the category's name "
     name: String!
     " annual rate in percent, 0 to 100; 0 for a category that is not depreciated "
     percentage: Float!
@@ -128,7 +169,9 @@ export default gql`
 
   " input variables for updateDepreciationCategory "
   input UpdateDepreciationCategoryInput {
+    " the category to change "
     id: UUID!
+    " the new name; left out or null keeps it "
     name: String
     " annual rate in percent, 0 to 100; 0 for a category that is not depreciated "
     percentage: Float

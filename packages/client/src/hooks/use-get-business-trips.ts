@@ -12,9 +12,13 @@ type UseGetBusinessTrips = {
   selectableBusinessTrips: Array<{ value: string; label: string }>;
 };
 
-export const useGetBusinessTrips = (): UseGetBusinessTrips => {
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetBusinessTrips = ({
+  pause = false,
+}: { pause?: boolean } = {}): UseGetBusinessTrips => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllBusinessTripsDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'business trips');

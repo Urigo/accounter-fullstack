@@ -85,6 +85,42 @@ export function mutationClient(
   return { client, captured };
 }
 
+/**
+ * A client that answers each upstream call by the root field its operation selects, with or
+ * without arguments (`taxCategories { … }` takes none, which {@link mutationClient} cannot
+ * match). `table[rootField]` is the payload, or a function of the variables returning it.
+ * Operations with no entry answer `{}`. `mutations()` lists the calls that were mutations.
+ */
+export function operationClient(
+  table: Record<string, unknown | ((variables: Record<string, unknown>) => unknown)>,
+) {
+  const captured: CapturedCall[] = [];
+  const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as {
+      query: string;
+      variables: Record<string, unknown>;
+    };
+    captured.push({
+      query: body.query,
+      variables: body.variables,
+      headers: init.headers as Record<string, string>,
+    });
+    const operationBody = body.query.replace(/^\s*(query|mutation)\s+\w+\s*(\([^)]*\))?\s*\{/, '');
+    const rootField = (operationBody.match(/\b(\w+)\s*[({]/) ?? [])[1] ?? '';
+    const entry = table[rootField];
+    const payload = typeof entry === 'function' ? entry(body.variables) : entry;
+    const data = rootField in table ? { [rootField]: payload } : {};
+    return { ok: true, status: 200, json: async () => ({ data }) } as unknown as Response;
+  });
+  const client = new UpstreamGraphQLClient({
+    endpoint: 'http://localhost:4000/graphql',
+    timeoutMs: 1000,
+    fetchImpl: fetchImpl as unknown as typeof fetch,
+  });
+  const mutations = () => captured.filter(call => call.query.trimStart().startsWith('mutation'));
+  return { client, captured, mutations };
+}
+
 /** The calls in `captured` whose operation selects `rootField`. */
 export function callsTo(captured: CapturedCall[], rootField: string): CapturedCall[] {
   const re = new RegExp(`\\b${rootField}\\s*\\(`);

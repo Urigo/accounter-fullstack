@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import {
   currentTenantYear,
@@ -27,13 +21,13 @@ import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.h
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
 import { LedgerProvider } from '../../../providers/ledger.provider.js';
+import type { LedgerGenerator } from '../../../types.js';
 
-export const generateLedgerRecordsForTaxExpenses: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   try {
     const {
       defaultLocalCurrency,

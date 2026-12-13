@@ -1,7 +1,6 @@
 import { subYears } from 'date-fns';
-import { Frame, Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import { waitUntil } from '../helpers/waiting.js';
-import { waitUntilElementFound } from '../utils/browser-util.js';
 import { fetchPostWithinPage } from '../utils/fetch.js';
 import { sleep } from '../utils/sleep.js';
 import {
@@ -10,14 +9,12 @@ import {
 } from './types/cal/get-card-transactions-details.js';
 
 const LOGIN_URL = 'https://www.cal-online.co.il/';
+// The first page load can be slow, so it gets more time than a step.
+const NAVIGATION_TIMEOUT = 60_000;
+// One step of the login: an element to become actionable, or a post-login page to be reached.
+const STEP_TIMEOUT = 30_000;
 const TRANSACTIONS_REQUEST_ENDPOINT =
   'https://api.cal-online.co.il/Transactions/api/transactionsDetails/getCardTransactionsDetails';
-
-const last4DigitsToCardIds: Record<string, string> = {}; // last4Digits -> cardId
-
-function getCardId(last4Digits: string) {
-  return last4DigitsToCardIds[last4Digits];
-}
 
 export async function cal(page: Page, credentials: CalCredentials, options: CalOptions = {}) {
   await login(credentials, page);
@@ -25,14 +22,15 @@ export async function cal(page: Page, credentials: CalCredentials, options: CalO
   const authToken = await getAuthorizationHeader(page);
   const xSiteId = await getXSiteId();
 
-  const cards = await getCards(page);
-  for (const card of cards) {
+  // Per call: a module-level map would leak the cards of one account into the next one's scraper.
+  const last4DigitsToCardIds: Record<string, string> = {}; // last4Digits -> cardId
+  for (const card of await getCards(page)) {
     last4DigitsToCardIds[card.last4Digits] = card.cardUniqueId;
   }
 
   return {
     getMonthTransactions: async (last4Digits: string, month: Date) => {
-      const cardId = getCardId(last4Digits);
+      const cardId = last4DigitsToCardIds[last4Digits];
       if (!cardId) throw new Error(`Card ID not found for last 4 digits: ${last4Digits}`);
       return fetchMonthCompletedTransactions(page, cardId, authToken, xSiteId, month);
     },
@@ -43,66 +41,88 @@ export async function cal(page: Page, credentials: CalCredentials, options: CalO
 }
 
 async function login(credentials: CalCredentials, page: Page) {
-  await page.goto(LOGIN_URL);
+  // The page comes from `newScraperPage`, which already applied the user agent.
+  await page.goto(LOGIN_URL, { waitUntil: 'load', timeout: NAVIGATION_TIMEOUT });
 
-  // Wait for and click the login button
-  await page.waitForSelector('#ccLoginDesktopBtn', { visible: true });
-  await page.click('#ccLoginDesktopBtn');
+  // Open the login overlay. `click` waits for the button to be visible and stable first.
+  await page.locator('#ccLoginDesktopBtn').click({ timeout: STEP_TIMEOUT });
 
-  // Get the login frame using the proper frame detection
-  const frame = await getLoginFrame(page);
+  // The login form lives in an iframe (https://connect.cal-online.co.il/index.html). A frame
+  // locator resolves the frame on every use, so there is no frame handle to wait for, and it keeps
+  // working if the frame navigates.
+  const frame = page.frameLocator('iframe[src*="connect"]').first();
 
   // Switch to regular login tab
-  await waitUntilElementFound(frame, '#regular-login');
-  // Need small delay after element appears before it becomes clickable
+  const regularLogin = frame.locator('#regular-login');
+  await regularLogin.waitFor({ timeout: STEP_TIMEOUT });
+  // Need small delay after element appears before it becomes clickable: the tab is visible and
+  // stable before its handler is attached, which actionability checks cannot see.
   // Couldn't find a better way to handle this
   await sleep(1000);
-  await frame.click('#regular-login');
+  await regularLogin.click({ timeout: STEP_TIMEOUT });
 
   console.debug('clicked regular login');
 
-  // Fill login form within the frame
-  await waitUntilElementFound(frame, '[formcontrolname="userName"]');
-  await frame.type('[formcontrolname="userName"]', credentials.username);
+  // Fill login form within the frame. `fill` sets the value and dispatches `input`, which is what
+  // the Angular form controls listen to. If the form turns out to depend on key events (the submit
+  // button staying disabled), `pressSequentially` is the fallback.
+  await frame
+    .locator('[formcontrolname="userName"]')
+    .first()
+    .fill(credentials.username, { timeout: STEP_TIMEOUT });
+  await frame
+    .locator('[formcontrolname="password"]')
+    .first()
+    .fill(credentials.password, { timeout: STEP_TIMEOUT });
 
-  await waitUntilElementFound(frame, '[formcontrolname="password"]');
-  await frame.type('[formcontrolname="password"]', credentials.password);
-
-  // Wait for submit button and click
-  await waitUntilElementFound(frame, 'button[type="submit"]');
-  await frame.waitForSelector('button[type="submit"]:not([disabled])');
-  await frame.click('button[type="submit"]');
+  // `click` waits for the submit button to be visible and enabled
+  await frame.locator('button[type="submit"]').first().click({ timeout: STEP_TIMEOUT });
 
   console.debug('Clicked sign in');
 
   // Handle post-login scenarios
+  // Only a visible close button counts: the page may keep hidden ones around.
+  const closeButton = page.locator('button.btn-close').filter({ visible: true }).first();
+  const passwordChangeForm = page.locator('form[name="changePasswordForm"]').first();
   try {
-    // Wait for either navigation or close button
+    // Fast path: wait for the dashboard, the tutorial, a close button or the password-change form,
+    // whichever comes first. The others keep waiting until their own timeout; `Promise.race`
+    // handles their rejections. Which one won says nothing certain about the page (a close button
+    // can win while the URL is still the login page), so the steps below look at the page itself.
     await Promise.race([
-      page.waitForNavigation({ waitUntil: 'networkidle0' }),
-      page.waitForSelector('button.btn-close', { visible: true }),
+      page.waitForURL(/dashboard|site-tutorial/, { timeout: STEP_TIMEOUT }),
+      closeButton.waitFor({ state: 'visible', timeout: STEP_TIMEOUT }),
+      passwordChangeForm.waitFor({ state: 'visible', timeout: STEP_TIMEOUT }),
     ]);
 
     console.debug('Navigated');
 
-    // Check if we're on the tutorial page and close it if needed
-    const currentUrl = page.url();
-    if (currentUrl.endsWith('site-tutorial')) {
-      console.debug('Found tutorial page');
-      await page.waitForSelector('button.btn-close', { visible: true });
-      await page.click('button.btn-close');
-      // Wait for tutorial to be dismissed
-      await page.waitForFunction(() => !document.querySelector('button.btn-close'));
-    }
-
     // Check for password change requirement
-    const passwordChangeForm = await page.$('form[name="changePasswordForm"]');
-    if (passwordChangeForm) {
+    if (await passwordChangeForm.isVisible()) {
       throw new Error('Password change required');
     }
 
-    // Wait for dashboard to load
-    await page.waitForFunction(() => window.location.href.includes('dashboard'));
+    // Resolves at once when the page is already there
+    await page.waitForURL(/dashboard|site-tutorial/, { timeout: STEP_TIMEOUT });
+
+    // Close the tutorial if that is where we landed
+    if (/site-tutorial/.test(page.url())) {
+      console.debug('Found tutorial page');
+      await closeButton.click({ timeout: STEP_TIMEOUT });
+      // Wait for tutorial to be dismissed
+      await closeButton.waitFor({ state: 'detached', timeout: STEP_TIMEOUT });
+      // Wait for dashboard to load
+      await page.waitForURL(/dashboard/, { timeout: STEP_TIMEOUT });
+    }
+
+    // The dashboard's own scripts may still be loading, and the password-change form can be shown
+    // by them. Best effort: a page with background traffic never goes fully idle.
+    await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {
+      console.debug('Cal dashboard did not go network-idle within 15s, carrying on');
+    });
+    if (await passwordChangeForm.isVisible()) {
+      throw new Error('Password change required');
+    }
   } catch (e) {
     if (e instanceof Error && e.message === 'Password change required') {
       throw e;
@@ -231,36 +251,6 @@ async function fetchMonthCompletedTransactions(
   return [];
 }
 
-async function getLoginFrame(page: Page) {
-  console.debug('wait until login frame found');
-
-  // First wait for the iframe element to exist in DOM
-  await page.waitForSelector('iframe[src*="connect"]');
-
-  console.debug('iframe found');
-
-  // Then wait for the frame to be loaded and available
-  let frame: Frame | null = null;
-  await waitUntil(
-    () => {
-      const frames = page.frames();
-      // find iframe with src: https://connect.cal-online.co.il/index.html
-      frame = frames.find(f => f.url().includes('connect')) || null;
-      return Promise.resolve(!!frame);
-    },
-    'wait for iframe with login form',
-    10_000,
-    1000,
-  );
-
-  if (!frame) {
-    console.debug('failed to find login frame for 10 seconds');
-    throw new Error('failed to extract login iframe');
-  }
-
-  return frame as Frame;
-}
-
 async function getCards(page: Page) {
   const initData = await waitUntil(
     () =>
@@ -297,14 +287,25 @@ async function getFromSessionStorage<T>(page: Page, key: string): Promise<T | nu
 }
 
 async function getAuthorizationHeader(page: Page) {
-  const authModule = await getFromSessionStorage<{ auth: { calConnectToken: string } }>(
-    page,
-    'auth-module',
-  );
-  if (!authModule) {
-    throw new Error("could not find 'auth-module' in session storage");
+  // The dashboard's scripts write the token a moment after the URL changes, so poll for the token
+  // itself (the module can exist before it is in it) instead of reading once.
+  try {
+    const token = await waitUntil(
+      async () => {
+        const module = await getFromSessionStorage<{ auth?: { calConnectToken?: string } }>(
+          page,
+          'auth-module',
+        );
+        return module?.auth?.calConnectToken || null;
+      },
+      'get auth-module token in session storage',
+      10_000,
+      500,
+    );
+    return `CALAuthScheme ${token}`;
+  } catch (cause) {
+    throw new Error("could not find 'auth-module' in session storage", { cause });
   }
-  return `CALAuthScheme ${authModule.auth.calConnectToken}`;
 }
 
 async function getXSiteId() {

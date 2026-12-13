@@ -35,8 +35,10 @@ import {
   profitAndLossMatchesBooks,
   retainedProfitFromProfitAndLoss,
   selectWithholdingTaxFileNumber,
+  SHAAM6111_MISSING_VAT_NUMBER_MESSAGE,
   type Shaam6111Issue,
 } from './shaam6111-computation.helper.js';
+import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
 
 /** The SHAAM 6111 file name, per the software-houses specification (IKSP/DKASPI.DAT). */
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
@@ -156,7 +158,7 @@ export async function getShaam6111Data(
   }
 
   if (!business?.vat_number) {
-    throw new Error('Business does not have a VAT number');
+    throw new Error(SHAAM6111_MISSING_VAT_NUMBER_MESSAGE);
   }
 
   const {
@@ -223,6 +225,15 @@ export async function getShaam6111Data(
     financialEntitiesById,
     irsCodeByEntity,
     sortCodeNames,
+  );
+
+  issues.push(
+    ...(await taxRateConsistencyIssues(injector, {
+      ownerId: financialEntityId,
+      year,
+      taxRate: taxAmounts.taxRate,
+      regularTaxRate: taxAmounts.specialTaxRate,
+    })),
   );
 
   const profitLossTotal = profitAndLoss.find(entry => entry.code === 6666)?.amount ?? 0;

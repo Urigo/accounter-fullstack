@@ -42,6 +42,28 @@ const emailIngestion = z
 
 export type EmailIngestionTenantConfig = z.infer<typeof emailIngestion>;
 
+// A rule suggests its business for a transaction when every condition it sets holds. It covers
+// what a single phrase cannot: several words that must all appear, a fixed amount, or every
+// incoming (or outgoing) transaction of one source.
+const transactionRule = z
+  .object({
+    // every phrase must be in the description
+    phrases: z.array(z.string().min(1)).min(1).optional(),
+    // the exact signed amount: negative for money that left the account
+    amount: z.number().optional(),
+    // the transaction source, e.g. POALIM, ETHERSCAN
+    sourceOrigin: z.string().min(1).optional(),
+    direction: z.enum(['INCOME', 'EXPENSE']).optional(),
+  })
+  .strict()
+  .refine(
+    rule =>
+      rule.phrases !== undefined || rule.amount !== undefined || rule.sourceOrigin !== undefined,
+    'A transaction rule needs phrases, an amount or a source origin',
+  );
+
+export type SuggestionTransactionRule = z.infer<typeof transactionRule>;
+
 export const suggestionDataSchema = z
   .object({
     tags: z.array(z.uuid()).optional(),
@@ -51,6 +73,7 @@ export const suggestionDataSchema = z
     emailListener: emailListener.optional(),
     emailIngestion: emailIngestion.optional(),
     priority: z.int().optional(),
+    transactionRules: z.array(transactionRule).optional(),
   })
   .strict();
 

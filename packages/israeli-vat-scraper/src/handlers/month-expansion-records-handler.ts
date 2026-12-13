@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByMonth } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByMonth } from '../utils/browser-util.js';
 import {
   getReportExpansionInputRecordDetails,
   getReportExpansionInputRecords,
@@ -58,11 +58,11 @@ export class monthExpansionRecordsHandler {
       );
 
       const recordsTable = await waitForSelectorPlus(this.page, '#dgHeshboniot', logger);
-      const records = (await recordsTable?.evaluate(getReportExpansionInputRecords)) ?? [];
+      const records = await recordsTable.evaluate(getReportExpansionInputRecords);
 
       this.prompt.update(this.location, 'Fetching details', logger);
       for (let i = 0; i < records.length; i++) {
-        const details = await this.getRecordDetails(i, logger);
+        const details = await this.getRecordDetails(this.page, i, logger);
         if (!details) {
           throw new Error(`Failed to fetch details for record ${i + 1} of ${records.length}`);
         }
@@ -75,50 +75,28 @@ export class monthExpansionRecordsHandler {
     } catch (e) {
       this.prompt.addError(this.location, (e as Error)?.message || e, logger);
       return [];
+    } finally {
+      await closePageBrowser(this.page);
     }
   };
 
   private getRecordDetails = async (
+    page: Page,
     index: number,
     logger: Logger,
   ): Promise<ReportInputRecordDetails | undefined> => {
     try {
-      if (!this.page) {
-        this.page = await newPageByMonth(
-          this.config.visibleBrowser,
-          this.location[0] as string,
-          this.index,
-          logger,
-        );
-
-        await waitAndClick(this.page, this.tabSelector, logger);
-
-        const button = await waitForSelectorPlus(
-          this.page,
-          `#tblSikum > tbody > tr:nth-child(${this.index}) > td:nth-child(${this.secondaryIndex}) > a`,
-          logger,
-        );
-        if (!button) {
-          return undefined;
-        }
-        await button.click();
-      }
-
-      await waitAndClick(
-        this.page,
-        `#ContentUsersPage_dgHeshboniot_btnPratimNosafim_${index}`,
-        logger,
-      );
+      await waitAndClick(page, `#ContentUsersPage_dgHeshboniot_btnPratimNosafim_${index}`, logger);
 
       const detailsTable = await waitForSelectorPlus(
-        this.page,
+        page,
         '#ContentUsersPage_ucPratimNosafimHsb1_TblPerutHeshbonit',
         logger,
       );
 
-      const details = await detailsTable?.evaluate(getReportExpansionInputRecordDetails);
+      const details = await detailsTable.evaluate(getReportExpansionInputRecordDetails);
 
-      await waitAndClick(this.page, '#BtnCloseDlgPrtNsf', logger);
+      await waitAndClick(page, '#BtnCloseDlgPrtNsf', logger);
       return details;
     } catch (e) {
       this.prompt.addError([...this.location, 'Details'], (e as Error)?.message || e, logger);

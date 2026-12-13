@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByMonth, newPageByYear } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByMonth, newPageByYear } from '../utils/browser-util.js';
 import { getReportDetails, getReportExpansionTitle } from '../utils/evaluation-functions.js';
 import { waitAndClick, waitForSelectorPlus } from '../utils/page-util.js';
 import type {
@@ -43,11 +43,13 @@ export class MonthHandler {
     try {
       this.prompt.update(this.location, 'Fetching details', logger);
 
-      const additionalDetailsPromise = this.getReportAdditionalDetails(logger).catch((e: Error) => {
-        this.prompt.addError(this.location, e.message, logger);
-        this.page?.browser().close();
-        return undefined;
-      });
+      const additionalDetailsPromise = this.getReportAdditionalDetails(logger).catch(
+        async (e: Error) => {
+          this.prompt.addError(this.location, e.message, logger);
+          await closePageBrowser(this.page);
+          return undefined;
+        },
+      );
 
       const reportExpansionPromise = this.config.expandData
         ? this.getExpansions(logger)
@@ -92,9 +94,9 @@ export class MonthHandler {
       logger,
     );
 
-    const additionalDetails = await detailsTable?.evaluate(getReportDetails);
+    const additionalDetails = await detailsTable.evaluate(getReportDetails);
 
-    this.page.browser().close();
+    await closePageBrowser(this.page);
 
     return additionalDetails;
   };
@@ -150,7 +152,7 @@ export class MonthHandler {
         };
       });
 
-      page.browser().close();
+      await closePageBrowser(page);
 
       if (!reportExpansion) {
         return undefined;
@@ -178,10 +180,6 @@ export class MonthHandler {
         '#shaamcontent > table > tbody > tr:nth-child(2) > td > table',
         logger,
       );
-      if (!titleTable) {
-        this.prompt.addError(location, 'Error fetching title', logger);
-        return undefined;
-      }
 
       const reportExpansion = await titleTable.evaluate(getReportExpansionTitle);
 

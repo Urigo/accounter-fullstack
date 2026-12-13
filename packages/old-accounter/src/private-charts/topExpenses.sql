@@ -26,8 +26,8 @@ FROM
   formatted_merged_tables
 WHERE
   (
-    account_number = 9217
-    OR account_number = 410915
+    account_number = 1004
+    OR account_number = 100003
   )
   AND personal_category <> 'conversion'
   AND financial_entity <> 'Uri Goldshtein'

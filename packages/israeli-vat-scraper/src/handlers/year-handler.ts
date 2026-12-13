@@ -1,5 +1,5 @@
-import type { Page } from 'puppeteer';
-import { newPageByYear } from '../utils/browser-util.js';
+import type { Page } from 'playwright';
+import { closePageBrowser, newPageByYear } from '../utils/browser-util.js';
 import { getReportsTable } from '../utils/evaluation-functions.js';
 import { waitForSelectorPlus } from '../utils/page-util.js';
 import type { Config, Logger, Report, ReportCommon } from '../utils/types.js';
@@ -65,7 +65,7 @@ export class YearHandler {
       this.prompt.update(this.location, 'Done', logger);
       return reports;
     } catch (e) {
-      this.page?.browser().close();
+      await closePageBrowser(this.page);
       this.prompt.addError(this.location, (e as Error)?.message || e, logger);
       return [];
     }
@@ -82,13 +82,18 @@ export class YearHandler {
 
       await waitForSelectorPlus(this.page, '#ContentUsersPage_TblDuhot', logger);
 
-      const reports = await this.page.$eval('#dgDuchot', getReportsTable);
+      // Fail at once when the table is missing, rather than waiting for the evaluate to time out
+      const reportsTable = this.page.locator('#dgDuchot').first();
+      if ((await reportsTable.count()) === 0) {
+        throw new Error('Reports table #dgDuchot not found');
+      }
+      const reports = await reportsTable.evaluate(getReportsTable);
 
-      this.page.browser().close();
+      await closePageBrowser(this.page);
 
       return reports;
     } catch (e) {
-      this.page?.browser().close();
+      await closePageBrowser(this.page);
       throw new Error(`getReportsTable - ${(e as Error)?.message || e}`, { cause: e });
     }
   };

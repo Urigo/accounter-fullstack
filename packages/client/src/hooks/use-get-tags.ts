@@ -24,9 +24,11 @@ type UseGetTags = {
   selectableTags: Array<{ value: string; label: string; description?: string }>;
 };
 
-export const useGetTags = (): UseGetTags => {
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetTags = ({ pause = false }: { pause?: boolean } = {}): UseGetTags => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllTagsDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'tags');

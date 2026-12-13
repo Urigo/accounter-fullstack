@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Filter } from 'lucide-react';
+import { useReportYearBounds } from '../../../hooks/use-report-year-bounds.js';
 import { PopUpModal } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
 import { Button } from '../../ui/button.js';
@@ -18,6 +19,7 @@ export function ProfitAndLossReportFilter({
   setReferenceYears,
 }: ProfitAndLossReportFilterProps): ReactElement {
   const [opened, setOpened] = useState(false);
+  const { minDate, maxDate } = useReportYearBounds({ keepYears: [year, ...referenceYears] });
 
   return (
     <>
@@ -27,8 +29,8 @@ export function ProfitAndLossReportFilter({
             label="Change report year"
             value={new Date(year, 0, 1)}
             onChange={date => date && setYear(date?.getFullYear())}
-            minDate={new Date(2010, 0, 1)}
-            maxDate={new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
           />
           <YearPickerInput
             type="multiple"
@@ -39,8 +41,8 @@ export function ProfitAndLossReportFilter({
                 date.map(date => date.getFullYear()).filter(refYear => year !== refYear),
               )
             }
-            minDate={new Date(2010, 0, 1)}
-            maxDate={new Date()}
+            minDate={minDate}
+            maxDate={maxDate}
           />
         </>
       </PopUpModal>

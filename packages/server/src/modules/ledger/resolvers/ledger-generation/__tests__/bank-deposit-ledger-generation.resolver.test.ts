@@ -33,13 +33,13 @@ import {
 } from './helpers/ledger-generation-mocks.js';
 
 /*
- * An ILS prime deposit: two top-ups, two partial withdrawals, then closed. At every event the bank
+ * An ILS prime deposit: a top-up, two partial withdrawals, then closed. At every event the bank
  * realized interest on the whole deposit; the withdrawn share was paid out (the "Interest" lines),
- * the rest (14.56 in total) was capitalized silently — no transaction — which is exactly what the
+ * the rest (16 in total) was capitalized silently — no transaction — which is exactly what the
  * final withdrawal over-draws by. With the bank's tax-collection rows the ledger books it per
  * event, and the deposit account nets to zero across the deposit.
  *
- * All IDs are made up.
+ * All IDs and figures are made up.
  */
 
 const OWNER_ID = 'owner-business';
@@ -55,26 +55,26 @@ const INTEREST_BUSINESS_TAX_CATEGORY_ID = 'tax-category-interest-business';
 type Line = { id: string; chargeId: string; date: string; amount: number; isInterest?: boolean };
 
 const lines: Line[] = [
-  { id: 't1', chargeId: 'c1', date: '2025-11-13', amount: -5743.69 },
-  { id: 't2', chargeId: 'c2', date: '2025-11-19', amount: 14.08 },
-  { id: 't2i', chargeId: 'c2', date: '2025-11-19', amount: 0.01, isInterest: true },
-  { id: 't3', chargeId: 'c3', date: '2025-12-01', amount: -7255.97 },
-  { id: 't4', chargeId: 'c4', date: '2025-12-03', amount: 19.84 },
-  { id: 't5', chargeId: 'c5', date: '2025-12-05', amount: 12_980.3 },
-  { id: 't5i', chargeId: 'c5', date: '2025-12-05', amount: 2.69, isInterest: true },
+  { id: 't1', chargeId: 'c1', date: '2025-03-03', amount: -6000 },
+  { id: 't2', chargeId: 'c2', date: '2025-03-10', amount: 20 },
+  { id: 't2i', chargeId: 'c2', date: '2025-03-10', amount: 0.02, isInterest: true },
+  { id: 't3', chargeId: 'c3', date: '2025-03-20', amount: -8000 },
+  { id: 't4', chargeId: 'c4', date: '2025-03-24', amount: 25 },
+  { id: 't5', chargeId: 'c5', date: '2025-03-27', amount: 13_971 },
+  { id: 't5i', chargeId: 'c5', date: '2025-03-27', amount: 3, isInterest: true },
 ];
 
 const taxRows = [
-  ['2025-11-19', PAID_OUT_INTEREST_ACTION, 0.01, 0],
-  ['2025-11-19', CAPITALIZED_INTEREST_ACTION, 4.43, 0],
-  ['2025-12-01', CAPITALIZED_INTEREST_ACTION, 7.44, 0],
-  ['2025-12-03', CAPITALIZED_INTEREST_ACTION, 2.69, 0],
-  ['2025-12-05', PAID_OUT_INTEREST_ACTION, 2.69, 0],
+  ['2025-03-10', PAID_OUT_INTEREST_ACTION, 0.02, 0],
+  ['2025-03-10', CAPITALIZED_INTEREST_ACTION, 5, 0],
+  ['2025-03-20', CAPITALIZED_INTEREST_ACTION, 8, 0],
+  ['2025-03-24', CAPITALIZED_INTEREST_ACTION, 3, 0],
+  ['2025-03-27', PAID_OUT_INTEREST_ACTION, 3, 0],
 ] as const;
 
-/** Same rows, but the bank withheld 0.47 tax on the 2.69 net interest paid out on 05/12 */
+/** Same rows, but the bank withheld 0.47 tax on the 3 net interest paid out on 27/03 */
 const taxRowsWithWithholding = taxRows.map(([date, action, amount, tax]) =>
-  date === '2025-12-05' ? ([date, action, 3.16, 0.47] as const) : ([date, action, amount, tax] as const),
+  date === '2025-03-27' ? ([date, action, 3.47, 0.47] as const) : ([date, action, amount, tax] as const),
 );
 
 function transactionsOf(chargeId: string): IGetTransactionsByChargeIdsResult[] {
@@ -98,7 +98,7 @@ function chargeOf(chargeId: string): IGetChargesByIdsResult {
   return {
     id: chargeId,
     accountant_status: 'PENDING',
-    created_at: new Date('2025-12-06T00:00:00.000Z'),
+    created_at: new Date('2025-03-28T00:00:00.000Z'),
     documents_optional_flag: false,
     invoice_payment_currency_diff: null,
     is_property: false,
@@ -106,7 +106,7 @@ function chargeOf(chargeId: string): IGetChargesByIdsResult {
     owner_id: OWNER_ID,
     tax_category_id: null,
     type: 'BANK_DEPOSIT',
-    updated_at: new Date('2025-12-06T00:00:00.000Z'),
+    updated_at: new Date('2025-03-28T00:00:00.000Z'),
     user_description: null,
   } as IGetChargesByIdsResult;
 }
@@ -254,7 +254,7 @@ describe('generateLedgerRecordsForBankDeposit', () => {
     const interest = result.records.find(r => r.description === 'Bank deposit capitalized interest');
     expect(interest?.debit_entity1).toBe(DEPOSIT_BUSINESS_ID);
     expect(interest?.credit_entity1).toBe(INTEREST_INCOME_TAX_CATEGORY_ID);
-    expect(Number(interest?.debit_local_amount1)).toBeCloseTo(4.43, 6);
+    expect(Number(interest?.debit_local_amount1)).toBeCloseTo(5, 6);
   });
 
   it.each([true, false])(
@@ -295,7 +295,7 @@ describe('generateLedgerRecordsForBankDeposit', () => {
   it('falls back to the interest income tax category when the charge has no visible interest line', async () => {
     // the 0.47 tax is moved onto c4, which has no interest line
     const rows = taxRows.map(([date, action, amount, tax]) =>
-      date === '2025-12-03'
+      date === '2025-03-24'
         ? ([date, PAID_OUT_INTEREST_ACTION, 0.47, 0.47] as const)
         : ([date, action, amount, tax] as const),
     );

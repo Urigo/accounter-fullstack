@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
 import {
   Shaam6111ValidationIssuesFragmentDoc,
   Shaam6111ValidationSeverity,
@@ -31,6 +31,7 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
   const { isValid, issues } = getFragmentData(Shaam6111ValidationIssuesFragmentDoc, validation);
   const errors = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Error);
   const warnings = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Warning);
+  const notes = issues.filter(issue => issue.severity === Shaam6111ValidationSeverity.Info);
 
   if (issues.length === 0) {
     return (
@@ -75,6 +76,21 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
             <ul className="mt-2 list-disc space-y-1 pl-4">
               {warnings.map((issue, index) => (
                 <li key={`warning-${index}`}>{issue.message}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      )}
+      {notes.length > 0 && (
+        <Alert className="border-sky-300 bg-sky-50 text-sky-900">
+          <Info className="h-4 w-4 text-sky-700!" />
+          <AlertTitle>
+            {notes.length} {notes.length === 1 ? 'note' : 'notes'}
+          </AlertTitle>
+          <AlertDescription>
+            <ul className="mt-2 list-disc space-y-1 pl-4">
+              {notes.map((issue, index) => (
+                <li key={`note-${index}`}>{issue.message}</li>
               ))}
             </ul>
           </AlertDescription>

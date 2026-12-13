@@ -14,10 +14,11 @@ const STUB_VAULT = {
   calAccounts: [],
   maxAccounts: [],
   otsarHahayalAccounts: [],
+  leumiAccounts: [],
+  payoneerAccounts: [],
   accountRecords: [],
   settings: {
     showBrowser: false,
-    fetchBankOfIsraelRates: true,
     concurrentScraping: false,
     persistHistory: false,
     historyFilePath: './runs.json',

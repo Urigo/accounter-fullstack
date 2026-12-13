@@ -345,8 +345,12 @@ Manual toggle chevron (`▾` / `▸`) always visible when `steps.length > 0`.
 - `task-month-error` is **non-fatal**; `task-error` only fires for login/catastrophic failures
 - Isracard/Amex upload split from single-batch to per-month single-element calls (more round-trips,
   but enables granular upload progress)
-- `task-account-vault-checked` is **Poalim-only** — other scrapers use the existing `task-blocked`
-  mechanism
+- `task-account-vault-checked` was **Poalim-only** — other scrapers used the existing `task-blocked`
+  mechanism. Since then every source checks accounts as soon as it lists them and pauses with
+  `task-accounts-pending` (answered by `accounts-recheck` / `accounts-cancel`, see
+  `src/server/accounts-gate.ts`); `task-blocked` is what a cancelled or timed-out pause ends in.
+  Leumi and Otsar HaHayal also send `task-account-vault-checked` with `ignored` for accounts they
+  skip.
 - Legacy `ScrapeStarted`/`ScrapeProgress`/`ScrapeComplete` schemas removed entirely from protocol
 - `accountId` in Poalim events = `String(account.accountNumber)` (matches check-accounts key)
 - Sub-rows auto-collapse on terminal task state (`done` / `error` / `blocked`), manually toggleable

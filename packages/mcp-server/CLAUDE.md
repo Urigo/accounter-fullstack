@@ -1,10 +1,42 @@
 # MCP Server Package
 
-Remote MCP server exposing a curated subset of Accounter to Claude clients. Every tool is a thin
-wrapper over one upstream GraphQL operation; the value is in the input validation, the result
-shaping and the prose the model reads. `README.md` is the long-form reference.
+Remote MCP server that gives Claude clients Accounter's GraphQL API. There are two sets of tools:
 
-## Layout
+- **Schema-native** (`src/native/`): `accounter_search`, `accounter_query`, `accounter_mutate`,
+  `accounter_feedback`. This is the surface a model is sent to, and where new work goes. See
+  [Schema-native tools](#schema-native-tools) below and `docs/agent-api/README.md`.
+- **Per-capability** (`src/tools/`): one tool per upstream operation, the previous surface, served
+  according to `MCP_LEGACY_TOOLS`. Do not add a tool here for a new capability: add it to the
+  GraphQL schema (and, if it is a common task, to the server's operation catalog) and the native
+  tools reach it.
+
+`README.md` is the long-form reference.
+
+## Schema-native tools
+
+- `src/native/tools.ts` — the four tools and their registry (`nativeToolRegistry`), listed before
+  the per-capability ones. `instructions.ts` builds the per-caller server instructions.
+- `upstream.ts` — the GraphQL server as these tools use it: search (`/graphql/schema`), the
+  operation catalog, execution with the `X-Agent-Client` header.
+- `document.ts` (parsing, `each`), `encode.ts` (compact text, the result budget), `reduce.ts`,
+  `files.ts`, `business.ts`, `render.ts` (errors, previews, confirmations).
+- **No rule here.** Which mutations an agent may call, dry runs, atomic batches, confirmations and
+  limits are enforced by the GraphQL server: the generic rules are the plugins of
+  `packages/yoga-plugin-agent-api`, and `packages/server` wires them to Accounter
+  (`src/plugins/agent-plugins.ts`, `src/agent/`, `src/modules/agent/`). If a change needs a safety
+  rule, it goes there, where every agent client is held to it.
+- **Connecting an assistant** is documented twice, and the two must agree:
+  `docs/agent-api/connect-your-ai-assistant.md` for users and `docs/connecting-clients.md` for
+  operators.
+- The text these tools return is read by a model and parsed back by the benchmark
+  (`bench/agent/table.ts`): a change to `encode.ts` must keep both true. Run
+  `yarn workspace @accounter/mcp-server bench:agent` (see `bench/agent/README.md`) after changing
+  result shaping, and refresh the ratios in that README and in `docs/agent-api/README.md`.
+- The four tool descriptions and the instructions are in a model's context for the whole session.
+  Keep them short: `native-surface.test.ts` holds the size of the four definitions, and
+  `instructions.test.ts` the lengths a client may cut the instructions at.
+
+## Per-capability tools: layout
 
 - `src/tools/<name>.ts` — one file per tool family; a `ToolDefinition` (zod input, policy, handler,
   `observe`). Write tools end in `-write.ts`.
@@ -20,7 +52,7 @@ shaping and the prose the model reads. `README.md` is the long-form reference.
   `yarn generate` from the repo root after adding or changing one. Fragment types are named
   `<FragmentName>Fragment`, operations `<OperationName>Query` / `<OperationName>Mutation`.
 
-## Before writing a new tool — reuse what exists
+## Before changing a per-capability tool — reuse what exists
 
 Grep `src/tools/` before declaring anything. These already exist and must be imported, not
 re-declared:
@@ -47,8 +79,15 @@ calling. Things that have bitten before:
 
 - `UpdateChargeInput.counterpartyId` exists in the schema and is ignored by `updateCharge`; a
   charge's counterparty is derived from its transactions and documents.
-- `updateTransactions` / `updateDocument` delete an emptied former charge on **any** `chargeId` move
-  and report it; the tools relay that report — never clean up client-side.
+- `updateTransactions` / `updateDocument` / `updateMiscExpense` delete an emptied former charge on
+  **any** `chargeId` move. These tools send `X-Agent-Client` (`upstream/default-client.ts`), and the
+  server refuses an agent a move that would empty a charge (`AGENT_WOULD_DELETE_CHARGE`): never
+  clean up client-side, send the model to `accounter_merge_charges`.
+- The server answers a destructive mutation from an agent with a preview and a token, not the
+  change. A tool over one (`accounter_merge_charges`, `accounter_delete_document`,
+  `accounter_delete_misc_expense`) takes `confirm` (`scope-input.ts`) and passes it as
+  `{ ...context.upstream, confirm }`; `graphql-client.ts` turns the first answer into the error that
+  carries the token.
 - `EMPTY_UUID` on `updateTransactions` creates **one** new charge for all listed rows.
 - `mergeCharges` returns the base charge as loaded **before** `fields` are applied.
 - `updateDocument` takes the document currency from `amount` only; `vat.currency` is ignored.
@@ -60,11 +99,14 @@ Accounter UI does) or say in the tool's doc comment why a field is left out.
 
 ## Prose that counts tools
 
-Three places state how many tools there are and go stale on every addition:
+These state how many per-capability tools there are and go stale when one is added or removed:
 
-- `src/mcp/handler.ts` `MODERN_INSTRUCTIONS` ("plus N opt-in write tools") — the model reads it.
 - `src/tools/terminology.ts` header comment ("unlike the other N").
 - `README.md` — the tool list, the write-tools table and the "Phase 2" paragraph.
+- `bench/agent/README.md` and `docs/agent-api/README.md` ("42 per-capability tools").
+
+The server's instructions (`src/native/instructions.ts`) name the four native tools and count
+nothing.
 
 ## Write tools
 

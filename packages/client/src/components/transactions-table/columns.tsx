@@ -20,6 +20,10 @@ import {
   fragment TransactionForTransactionsTableFields on Transaction {
     id
     isFee
+    swiftStatus {
+      state
+      description
+    }
     chargeId
     eventDate
     effectiveDate
@@ -39,13 +43,13 @@ import {
     sourceDescription
     referenceKey
     counterparty {
+      __typename
       name
       id
     }
     missingInfoSuggestions {
       business {
         id
-        name
       }
     }
   }

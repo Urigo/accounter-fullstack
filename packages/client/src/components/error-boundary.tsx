@@ -5,11 +5,21 @@ import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
 
+type ErrorBoundaryVariant = 'page' | 'content';
+
+interface ErrorBoundaryProps {
+  /**
+   * `page` (default) fills the screen, for errors that took the whole layout down.
+   * `content` fits the dashboard's content area, for page errors shown inside the shell.
+   */
+  variant?: ErrorBoundaryVariant;
+}
+
 /**
- * Global error boundary for router errors
+ * Error boundary for router errors
  * Handles different error types and provides appropriate UI
  */
-export function ErrorBoundary(): ReactElement {
+export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): ReactElement {
   const error = useRouteError();
 
   // Handle route errors (404, 401, 500, etc.)
@@ -18,6 +28,7 @@ export function ErrorBoundary(): ReactElement {
       case 404:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-yellow-500" />}
             title="Page Not Found"
             description="The page you're looking for doesn't exist."
@@ -40,6 +51,7 @@ export function ErrorBoundary(): ReactElement {
       case 401:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
             title="Unauthorized"
             description="You need to be logged in to access this page."
@@ -54,6 +66,7 @@ export function ErrorBoundary(): ReactElement {
       case 403:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
             title="Forbidden"
             description="You don't have permission to access this resource."
@@ -71,6 +84,7 @@ export function ErrorBoundary(): ReactElement {
       case 500:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
             title="Server Error"
             description="Something went wrong on our end. We're working to fix it."
@@ -94,6 +108,7 @@ export function ErrorBoundary(): ReactElement {
       default:
         return (
           <ErrorLayout
+            variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-orange-500" />}
             title={`Error ${error.status}`}
             description={error.statusText || 'An unexpected error occurred'}
@@ -116,6 +131,7 @@ export function ErrorBoundary(): ReactElement {
 
   return (
     <ErrorLayout
+      variant={variant}
       icon={<AlertCircle className="h-16 w-16 text-red-500" />}
       title="Unexpected Error"
       description="An unexpected error occurred. Please try again."
@@ -153,6 +169,7 @@ export function ErrorBoundary(): ReactElement {
  * Reusable error layout component
  */
 interface ErrorLayoutProps {
+  variant: ErrorBoundaryVariant;
   icon: ReactElement;
   title: string;
   description: string;
@@ -161,6 +178,7 @@ interface ErrorLayoutProps {
 }
 
 function ErrorLayout({
+  variant,
   icon,
   title,
   description,
@@ -168,7 +186,13 @@ function ErrorLayout({
   children,
 }: ErrorLayoutProps): ReactElement {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
+    <div
+      className={
+        variant === 'content'
+          ? 'flex items-center justify-center py-16'
+          : 'min-h-screen flex items-center justify-center bg-gray-50 p-4'
+      }
+    >
       <Card className="max-w-md w-full">
         <CardHeader className="text-center space-y-4">
           <div className="flex justify-center">{icon}</div>

@@ -4,7 +4,7 @@ CREATE OR REPLACE FUNCTION this_month_business (month_input VARCHAR) RETURNS SET
 SELECT *
 FROM formatted_merged_tables
 WHERE business_trip IS NULL
-  AND (account_number = 2733 OR account_number = 61066)
+  AND (account_number = 1001 OR account_number = 100002)
   AND (((financial_entity != 'Isracard' OR financial_entity IS NULL) AND
         account_type != 'creditcard' AND
         event_date::text::date >= date_trunc('month', month_input::date) AND

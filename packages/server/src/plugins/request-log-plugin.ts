@@ -1,8 +1,11 @@
 import {
   getOperationAST,
+  Kind,
+  type DocumentNode,
   type ExecutionResult,
   type GraphQLError,
   type OperationDefinitionNode,
+  type SelectionNode,
 } from 'graphql';
 import {
   finalAsyncIterator,
@@ -10,6 +13,7 @@ import {
   isAsyncIterable,
   type Plugin,
 } from 'graphql-yoga';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import {
   INTERNAL_SERVER_ERROR,
   isOriginalGraphQLError,
@@ -77,6 +81,7 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
         errorCount: 0,
         errorCodes: new Set(),
         logged: false,
+        agentClient: agentClientOf(request),
       };
       // Yoga hands this same object to envelop as the operation's context, so `onExecute` and
       // `onExecutionResult` find the state on it.
@@ -88,7 +93,7 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
         // Named here as well as in `onExecute`, so an operation rejected by validation or while
         // building the context is named too.
         if (state && result && !(result instanceof Error)) {
-          nameOperation(state, getOperationAST(result, state.operationName));
+          nameOperation(state, result, getOperationAST(result, state.operationName));
         }
       };
     },
@@ -98,7 +103,12 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
         return;
       }
       state.executed = true;
-      nameOperation(state, getOperationAST(args.document, args.operationName), args.operationName);
+      nameOperation(
+        state,
+        args.document,
+        getOperationAST(args.document, args.operationName),
+        args.operationName,
+      );
 
       return {
         onExecuteDone(payload) {
@@ -141,11 +151,54 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
 
 function nameOperation(
   state: RequestLogState,
+  document: DocumentNode,
   operation: OperationDefinitionNode | null | undefined,
   requestedName?: string | null,
 ): void {
   state.operationName = operation?.name?.value ?? requestedName ?? state.operationName;
   state.operationType = operation?.operation ?? state.operationType;
+  if (operation?.operation === 'mutation') {
+    state.mutationFields = mutationFieldsOf(document, operation);
+  }
+}
+
+/**
+ * The root fields a mutation operation selects, in order and without repeats, wherever they are
+ * written: on the operation, in an inline fragment or in a named one. The operation name is the
+ * caller's to choose, so the fields are the record of what was asked for.
+ */
+export function mutationFieldsOf(
+  document: DocumentNode,
+  operation: OperationDefinitionNode,
+): string[] {
+  const fragments = new Map(
+    document.definitions.flatMap(definition =>
+      definition.kind === Kind.FRAGMENT_DEFINITION
+        ? [[definition.name.value, definition] as const]
+        : [],
+    ),
+  );
+  const names = new Set<string>();
+  const seen = new Set<string>();
+  const walk = (selections: readonly SelectionNode[]) => {
+    for (const selection of selections) {
+      if (selection.kind === Kind.FIELD) {
+        if (!selection.name.value.startsWith('__')) {
+          names.add(selection.name.value);
+        }
+      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+        walk(selection.selectionSet.selections);
+      } else if (!seen.has(selection.name.value)) {
+        seen.add(selection.name.value);
+        const fragment = fragments.get(selection.name.value);
+        if (fragment) {
+          walk(fragment.selectionSet.selections);
+        }
+      }
+    }
+  };
+  walk(operation.selectionSet.selections);
+  return [...names];
 }
 
 function writeOperationLine(state: RequestLogState, request: Request): void {
@@ -165,6 +218,12 @@ function writeOperationLine(state: RequestLogState, request: Request): void {
     businessId: state.businessId,
     requestId: state.requestId,
     correlationId: state.correlationId,
+    // The audit trail of a write: who asked (above), through what, for which mutations, and
+    // whether a transactional operation was saved. Present only when there is something to say.
+    ...(state.agentClient ? { agentClient: state.agentClient } : {}),
+    ...(state.mutationFields ? { mutationFields: state.mutationFields } : {}),
+    ...(state.transaction ? { transaction: state.transaction } : {}),
+    ...(state.confirmed ? { confirmed: true } : {}),
   });
 }
 

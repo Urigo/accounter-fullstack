@@ -128,16 +128,19 @@
 */
 @layer base {
   /*
-    Mind the cascade layer: these lose to MUI's `CssBaseline`, which emits its own unlayered `body`
-    rule through emotion, and an unlayered declaration outranks a layered one of equal specificity
-    whatever the source order. The app therefore restates the same four values in the theme's
-    `MuiCssBaseline` overrides (`router/layouts/root-layout.tsx`), reading these very custom
-    properties. What is below is what applies wherever that provider is not mounted — Storybook,
-    most of all.
+    The app used to mount MUI's `CssBaseline` for these. It was the only MUI on the first bundle
+    (about 90 kB with emotion), so it is gone; the smoothing and letter spacing it added are kept
+    here so the text renders as before.
   */
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
   body {
     font-family: var(--font-sans);
     line-height: 1.55;
+    letter-spacing: 0.00938em;
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
@@ -232,11 +235,7 @@
 }
 
 @media print {
-  /*
-   * `!important` because MUI's `CssBaseline` emits its own unlayered `body` background (see the
-   * `@layer base` note above), and emotion appends it after this stylesheet, so it would win on
-   * source order and print the theme's background instead of white.
-   */
+  /* `!important` so no screen's own background is printed instead of white. */
   html,
   body {
     background: #fff !important;

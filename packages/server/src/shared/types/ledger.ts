@@ -63,14 +63,28 @@ export interface LedgerProto {
   chargeId: string;
 }
 
+/**
+ * A charge's ledger as generating it answers: the records, and the balance the charge type's
+ * generator worked out for them (`getLedgerBalanceInfo`, with the businesses that generator allows
+ * to stay unbalanced).
+ */
 export interface LedgerRecordsProto {
   records: IGetLedgerRecordsByChargesIdsResult[];
   charge: IGetChargesByIdsResult;
-  balance?: LedgerBalanceInfoType;
+  balance: LedgerBalanceInfoType;
   errors: string[];
   /** Securities tax categories the tenant has yet to configure for this charge's ledger */
   missingSecuritiesTaxCategories?: SecuritiesTaxCategoryKey[];
 }
+
+/**
+ * A charge's ledger as stored, which `Charge.ledger` loads without generating anything. Its
+ * balance is not known: `Ledger.balance` generates the charge's ledger to get one.
+ */
+export type StoredLedgerRecordsProto = Omit<LedgerRecordsProto, 'balance'> & { balance?: never };
+
+/** The parent of the GraphQL `Ledger` type: a generated ledger, or a stored one. */
+export type LedgerParentProto = LedgerRecordsProto | StoredLedgerRecordsProto;
 
 export type StrictLedgerProto = Omit<LedgerProto, 'debitAccountID1' | 'creditAccountID1'> & {
   debitAccountID1: string;

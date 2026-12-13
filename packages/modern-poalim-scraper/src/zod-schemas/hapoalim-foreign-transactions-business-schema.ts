@@ -10,7 +10,7 @@ const MessageItemSchema = z
 /**
  * Informational banners the bank attaches to the response ("balances shown are
  * indicative", and so on). Nothing downstream reads them, and the bank adds new
- * codes freely — account 615-466803 returned six unlisted ones — so enumerating
+ * codes freely — one account returned six unlisted ones — so enumerating
  * them only ever fails the scrape over text we ignore. Kept loose for the same
  * reason `hapoalim-deposits-schema` does.
  */

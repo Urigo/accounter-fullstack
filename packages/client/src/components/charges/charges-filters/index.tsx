@@ -13,6 +13,7 @@ import { Pagination } from '../../common/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Dialog, DialogContent, DialogTrigger } from '../../ui/dialog.js';
+import { AppliedFilterChips } from './applied-filter-chips.js';
 import { ChargesFiltersForm } from './charges-filters-form.js';
 import { countActiveFilters } from './counts.js';
 
@@ -27,6 +28,11 @@ interface ChargesFiltersProps {
   setPage: Dispatch<SetStateAction<number>>;
   initiallyOpened?: boolean;
   withDefaultDateRange?: boolean;
+  /**
+   * `icon` (default): a bare filter icon, for the footer bar. `bar`: a labelled button followed by
+   * the applied filter's chips, for a toolbar above a list.
+   */
+  variant?: 'icon' | 'bar';
 }
 
 export function ChargesFilters({
@@ -37,6 +43,7 @@ export function ChargesFilters({
   totalPages = 1,
   initiallyOpened = false,
   withDefaultDateRange = true,
+  variant = 'icon',
 }: ChargesFiltersProps): ReactElement {
   const [opened, setOpened] = useState(initiallyOpened);
 
@@ -55,7 +62,11 @@ export function ChargesFilters({
   );
 
   return (
-    <div className="flex flex-row gap-5 items-center">
+    <div
+      className={
+        variant === 'bar' ? 'flex flex-wrap items-center gap-2' : 'flex flex-row gap-5 items-center'
+      }
+    >
       {totalPages > 1 && (
         <Pagination
           className="flex-fit w-fit mx-0"
@@ -66,17 +77,36 @@ export function ChargesFilters({
       )}
       <Dialog open={opened} onOpenChange={setOpened}>
         <DialogTrigger asChild>
-          <Button variant="outline" size="icon" className="relative size-7.5">
-            <Filter className="size-5" />
-            {activeCount > 0 && (
-              <Badge className="absolute -end-1.5 -top-1.5 size-4 justify-center rounded-full p-0 text-xs tabular-nums">
-                {activeCount}
-              </Badge>
-            )}
-            <span className="sr-only">
-              {activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters'}
-            </span>
-          </Button>
+          {variant === 'bar' ? (
+            <Button
+              variant={activeCount > 0 ? 'default' : 'outline'}
+              size="sm"
+              aria-label={activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters'}
+            >
+              <Filter className="size-4" />
+              Filters
+              {activeCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-5 min-w-5 justify-center rounded-full px-1 tabular-nums"
+                >
+                  {activeCount}
+                </Badge>
+              )}
+            </Button>
+          ) : (
+            <Button variant="outline" size="icon" className="relative size-7.5">
+              <Filter className="size-5" />
+              {activeCount > 0 && (
+                <Badge className="absolute -end-1.5 -top-1.5 size-4 justify-center rounded-full p-0 text-xs tabular-nums">
+                  {activeCount}
+                </Badge>
+              )}
+              <span className="sr-only">
+                {activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters'}
+              </span>
+            </Button>
+          )}
         </DialogTrigger>
         <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
           <ChargesFiltersForm
@@ -87,6 +117,13 @@ export function ChargesFilters({
           />
         </DialogContent>
       </Dialog>
+      {variant === 'bar' && (
+        <AppliedFilterChips
+          filter={filter}
+          setFilter={onSetFilter}
+          withDefaultDateRange={withDefaultDateRange}
+        />
+      )}
     </div>
   );
 }

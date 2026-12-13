@@ -99,7 +99,8 @@ export interface Report1214ProfileProto {
  */
 export interface Report1214IssueProto {
   ruleId: string;
-  severity: 'error' | 'warning';
+  /** `info`: a note that does not ask for action (listed with the warnings, never blocks). */
+  severity: 'error' | 'warning' | 'info';
   message: string;
   /** Input path (generator path grammar); `''` for report-level issues. */
   path: string;
@@ -114,7 +115,7 @@ export interface Report1214AmountProto {
   code: string;
   /** The amount in the input: the override when there is one, the computed amount otherwise. */
   amount: number;
-  source: 'COMPUTED' | 'OVERRIDE';
+  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME';
   /** The amount Accounter computed for the code, also when an override replaces it. */
   computedAmount: number | null;
   /** The code's Hebrew name, for the codes Accounter computes. */

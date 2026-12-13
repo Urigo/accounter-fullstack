@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AuthorizedReadScope, McpAuthContext } from '../auth/identity.js';
+import type { NativeUpstream } from '../native/upstream.js';
 import type { UpstreamGraphQLClient, UpstreamRequestContext } from '../upstream/graphql-client.js';
 
 /**
@@ -57,6 +58,12 @@ export interface ToolExecutionContext {
    * business scope and leaves the query unnarrowed upstream.
    */
   upstream: UpstreamRequestContext;
+  /**
+   * The GraphQL server as the schema-native tools use it: responses handed back whole, schema
+   * search and the operations catalog. The executor sets it when one was passed in; the
+   * schema-native tools fall back to the process-wide one (see `native/upstream.ts`).
+   */
+  graphql?: NativeUpstream;
 }
 
 export interface ToolTextContent {
@@ -98,12 +105,39 @@ export interface ToolObservation {
   counters?: readonly LabeledCounter[];
 }
 
+/**
+ * Behaviour hints a client shows a person before it runs a tool (MCP `annotations`). They are
+ * hints, not enforcement: what a tool may do is decided by the GraphQL server.
+ */
+export interface ToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 /** A registered, curated tool. Handlers must be pure and testable. */
 export interface ToolDefinition<Schema extends ToolInputSchema = ToolInputSchema> {
   name: string;
+  /** Display name for people (MCP `title`). */
+  title?: string;
   description: string;
   inputSchema: Schema;
   policy: ToolAuthPolicy;
+  /** When absent, `readOnlyHint` is derived from `policy.mutating`. */
+  annotations?: ToolAnnotations;
+  /**
+   * The businesses a call asks for, when the tool does not take them as `memberBusinessId(s)`.
+   * Runs after input validation and before the policy, which still checks the answer against
+   * the caller's memberships. Throw `ToolInputError` to refuse the call with a message.
+   */
+  scopeOf?: (input: z.infer<Schema>, auth: McpAuthContext) => readonly string[] | undefined;
+  /**
+   * The result reaches the caller as text only: `structuredContent` is dropped after the usage
+   * log has read it. A client that is given both shows the model one of them, and which one is
+   * the client's choice; a tool whose text is the answer must not offer a second.
+   */
+  textOnly?: boolean;
   handler: (
     input: z.infer<Schema>,
     context: ToolExecutionContext,
@@ -123,8 +157,10 @@ export interface ToolDefinition<Schema extends ToolInputSchema = ToolInputSchema
 /** Tool descriptor advertised by `tools/list` (JSON Schema for the input). */
 export interface ToolDescriptor {
   name: string;
+  title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: ToolAnnotations;
 }
 
 // ---------------------------------------------------------------------------
@@ -178,6 +214,18 @@ export function validateToolInput<Schema extends ToolInputSchema>(
 // Registry
 // ---------------------------------------------------------------------------
 
+/**
+ * The hints `tools/list` carries for a tool. A tool that does not state its own gets the two that
+ * follow from its policy: whether it writes, and that it reaches no system beyond Accounter.
+ * Without them a client has to assume the worst of every tool (the protocol's defaults are
+ * "destructive" and "open world").
+ */
+export function annotationsOf(
+  tool: Pick<ToolDefinition, 'annotations' | 'policy'>,
+): ToolAnnotations {
+  return tool.annotations ?? { readOnlyHint: !tool.policy.mutating, openWorldHint: false };
+}
+
 /** Thrown when registering a tool whose name is already taken. */
 export class DuplicateToolError extends Error {
   constructor(name: string) {
@@ -218,11 +266,13 @@ export class ToolRegistry {
   describe(): ToolDescriptor[] {
     return this.list().map(tool => ({
       name: tool.name,
+      ...(tool.title ? { title: tool.title } : {}),
       description: tool.description,
       // Render from the same `.strict()` schema that `validateToolInput` enforces
       // so the advertised JSON Schema (`additionalProperties: false`) matches the
       // runtime unknown-field rejection, rather than describing a laxer shape.
       inputSchema: z.toJSONSchema(tool.inputSchema.strict()) as Record<string, unknown>,
+      annotations: annotationsOf(tool),
     }));
   }
 }

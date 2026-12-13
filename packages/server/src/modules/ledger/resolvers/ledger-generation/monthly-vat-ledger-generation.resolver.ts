@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import {
   allSettledOrThrow,
   endOfTimelessMonth,
@@ -37,13 +31,14 @@ import {
   validateTransactionRequiredVariables,
 } from '../../helpers/utils.helper.js';
 import { UnbalancedBusinessesProvider } from '../../providers/unbalanced-businesses.provider.js';
+import type { LedgerGenerator } from '../../types.js';
 
-export const generateLedgerRecordsForMonthlyVat: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }, __) => {
+export const generateLedgerRecordsForMonthlyVat: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+  __,
+) => {
   const chargeId = charge.id;
 
   const errors: Set<string> = new Set();

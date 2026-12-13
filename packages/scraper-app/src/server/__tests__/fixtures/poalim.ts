@@ -22,6 +22,8 @@ export function makePoalimAccount(
     branchNumber,
     branchTypeCode: 0,
     extendedBankNumber: 912,
+    isClosed: false,
+    isPinned: false,
     kodHarshaatPeilut: 1,
     metegDoarNet: 0,
     mymailEntitlementSwitch: 0,

@@ -21,7 +21,6 @@ async function main() {
   try {
     const scraper = await otsarHahayal(credentials, {
       validateSchema: true,
-      headless: true,
     });
 
     try {

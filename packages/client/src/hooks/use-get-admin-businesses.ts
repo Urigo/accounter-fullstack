@@ -29,9 +29,13 @@ type UseGetAdminBusinesses = {
   soleAdminBusinessId: string | null;
 };
 
-export const useGetAdminBusinesses = (): UseGetAdminBusinesses => {
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetAdminBusinesses = ({
+  pause = false,
+}: { pause?: boolean } = {}): UseGetAdminBusinesses => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllAdminBusinessesDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'admin businesses');

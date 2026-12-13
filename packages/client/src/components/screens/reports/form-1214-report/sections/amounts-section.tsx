@@ -188,7 +188,7 @@ function AmountsEditor({
                       <TableCell className="font-mono">{row.code}</TableCell>
                       <TableCell dir="auto">{row.label ?? ''}</TableCell>
                       <TableCell className="text-right">
-                        {formatNumber(row.computedAmount)}
+                        {formatNumber(row.computedAmount ?? row.regimeAmount)}
                       </TableCell>
                       <TableCell className="text-right">
                         {index === undefined ? (
@@ -203,7 +203,10 @@ function AmountsEditor({
                               size="sm"
                               aria-label={`Override code ${row.code}`}
                               onClick={() =>
-                                addOverride(row.code, numberToText(row.computedAmount))
+                                addOverride(
+                                  row.code,
+                                  numberToText(row.computedAmount ?? row.regimeAmount),
+                                )
                               }
                             >
                               Override
@@ -231,7 +234,16 @@ function AmountsEditor({
                       </TableCell>
                       <TableCell>
                         {index === undefined ? (
-                          <Badge variant="secondary">Computed</Badge>
+                          row.regimeAmount === null ? (
+                            <Badge variant="secondary">Computed</Badge>
+                          ) : (
+                            <Badge
+                              variant="secondary"
+                              title="Filled in from the business's tax incentive regimes"
+                            >
+                              Regime
+                            </Badge>
+                          )
                         ) : (
                           <Badge variant="outline">Override</Badge>
                         )}

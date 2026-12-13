@@ -139,6 +139,7 @@ function AppUnlocked(): ReactElement {
           <Run
             {...socket}
             onNavigateAccounts={() => openConfig('accounts')}
+            onNavigateSettings={() => openConfig('settings')}
             isVisible={tab === 'run'}
             discoveredAccounts={discoveredAccounts}
           />

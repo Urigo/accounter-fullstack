@@ -5,9 +5,10 @@ import {
   ChargeFilterType,
   ChargeSortByField,
   ChargeType,
+  MissingChargeInfo,
 } from '../../../../gql/graphql.js';
 import { buildDefaultFormValues, buildEmptyFormValues } from '../constants.js';
-import { countActiveFilters, countEntities } from '../counts.js';
+import { countActiveFilters, countCompleteness, countEntities } from '../counts.js';
 import {
   chargeFilterFormSchema,
   chargeFilterUrlSchema,
@@ -218,6 +219,22 @@ describe('formValuesToFilter', () => {
     expect(filter.excludedFinancialAccounts).toEqual(['acct']);
     expect(filter.excludedTags).toEqual(['tag']);
   });
+
+  it('carries the missing-info reasons and drops an empty selection', () => {
+    expect(
+      formValuesToFilter({
+        ...base,
+        missingInfo: [MissingChargeInfo.Documents, MissingChargeInfo.Vat],
+      }).missingInfo,
+    ).toEqual([MissingChargeInfo.Documents, MissingChargeInfo.Vat]);
+    expect(formValuesToFilter({ ...base, missingInfo: [] }).missingInfo).toBeUndefined();
+  });
+
+  it('rejects a missing-info value outside the enum', () => {
+    expect(chargeFilterFormSchema.safeParse({ ...base, missingInfo: ['NOPE'] }).success).toBe(
+      false,
+    );
+  });
 });
 
 describe('counts', () => {
@@ -229,6 +246,13 @@ describe('counts', () => {
     expect(
       countEntities({ byBusinesses: ['a', 'b'], excludedBusinesses: ['c'], excludedTags: ['d'] }),
     ).toBe(4);
+  });
+
+  it('counts each missing-info reason as a completeness filter', () => {
+    expect(
+      countCompleteness({ missingInfo: [MissingChargeInfo.Tags, MissingChargeInfo.Description] }),
+    ).toBe(2);
+    expect(countActiveFilters({ missingInfo: [MissingChargeInfo.Tags] })).toBe(1);
   });
 
   it('tolerates the generated filter shape, where every field may be null', () => {
@@ -265,6 +289,7 @@ describe('chargeFilterUrlSchema', () => {
       byChargeTypes: [ChargeType.Common],
       freeText: 'coffee',
       withoutInvoice: true,
+      missingInfo: [MissingChargeInfo.Counterparty, MissingChargeInfo.TaxCategory],
     });
     expect(decode(filter)).toEqual(
       Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== undefined)),

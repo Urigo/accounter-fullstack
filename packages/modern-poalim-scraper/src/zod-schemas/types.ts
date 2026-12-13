@@ -9,9 +9,25 @@ export type { HapoalimDeposits } from './hapoalim-deposits-schema.js';
 export type { HapoalimForeignDeposits } from './hapoalim-foreign-deposits-schema.js';
 export type { HapoalimILSTransactions } from './hapoalim-ils-checking-transactions-schema.js';
 export type {
+  HapoalimSecuritiesAccount,
   HapoalimSecuritiesInfo,
+  HapoalimSecuritiesInfoStrict,
+  PoalimAccountBalance,
+  PoalimAccountBalanceStrict,
   PoalimSecurityInfo,
 } from './hapoalim-securities-info-schema.js';
+export type {
+  HapoalimMarketHistory,
+  HapoalimMarketHistoryStrict,
+  PoalimMarketHistoryEntry,
+  PoalimMarketHistoryEntryStrict,
+} from './hapoalim-market-history-schema.js';
+export type {
+  HapoalimMarketTable,
+  HapoalimMarketTableStrict,
+  PoalimMarketTableSecurity,
+  PoalimMarketTableSecurityStrict,
+} from './hapoalim-market-table-schema.js';
 export type {
   HapoalimSecuritiesTransactions,
   PoalimSecurityTransaction,
@@ -20,3 +36,12 @@ export type {
   HapoalimDepositsTaxCollection,
   PoalimDepositTaxEvent,
 } from './hapoalim-deposits-tax-collection-schema.js';
+export type {
+  HapoalimForeignTransferOrders,
+  HapoalimForeignTransferOrderSummary,
+} from './hapoalim-foreign-transfer-orders-schema.js';
+export type { HapoalimForeignTransferOrder } from './hapoalim-foreign-transfer-order-schema.js';
+export type {
+  HapoalimForeignTransferBeneficiaries,
+  HapoalimForeignTransferBeneficiary,
+} from './hapoalim-foreign-transfer-beneficiaries-schema.js';

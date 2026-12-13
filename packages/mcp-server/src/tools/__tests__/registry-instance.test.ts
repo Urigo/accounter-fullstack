@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { UPDATE_ADMIN_CONTEXT_TOOL_NAME } from '../admin-context-write.js';
 import { LIST_BUSINESS_MEMBERSHIPS_TOOL_NAME } from '../businesses.js';
 import { toolRegistry } from '../registry-instance.js';
+
+/**
+ * Write tools whose upstream mutation is `@requiresRole(role: "business_owner")` rather than
+ * open to accountants too: gating them on the accountant role as well would only send an
+ * accountant to an upstream refusal.
+ */
+const OWNER_ONLY_WRITE_TOOLS = new Set<string>([UPDATE_ADMIN_CONTEXT_TOOL_NAME]);
 
 /**
  * `ToolRegistry.describe()` preserves registration order, and that order is what
@@ -41,7 +49,9 @@ describe('production tool registry', () => {
     for (const tool of toolRegistry.list().filter(t => t.policy.mutating)) {
       expect(tool.policy.requiresBusinessScope, `${tool.name} must be scope-gated`).toBe(true);
       expect(tool.policy.requiredRoles, `${tool.name} must gate on a role`).toEqual(
-        expect.arrayContaining(['business_owner', 'accountant']),
+        OWNER_ONLY_WRITE_TOOLS.has(tool.name)
+          ? ['business_owner']
+          : expect.arrayContaining(['business_owner', 'accountant']),
       );
     }
   });

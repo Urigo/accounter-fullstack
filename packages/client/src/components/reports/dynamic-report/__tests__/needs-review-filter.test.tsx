@@ -1,5 +1,5 @@
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountantStatus } from '../../../../gql/graphql.js';
 import { TreePanel } from '../tree-panel.js';
@@ -11,6 +11,7 @@ import {
 import type { ReportDiff } from '../utils/diff.js';
 import { serializeReportTree } from '../utils/template-serialization.js';
 import { formatCurrency, type CustomData, type FlatNode } from '../utils/types.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,7 +21,7 @@ let root: Root;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
-  root = createRoot(container);
+  root = createRouterRoot(container);
 });
 
 afterEach(() => {

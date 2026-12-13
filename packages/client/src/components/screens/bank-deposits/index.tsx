@@ -266,6 +266,7 @@ export function DepositsScreen(): ReactElement {
                         <DepositsTransactionsTable
                           depositId={row.original.id}
                           enableReassign
+                          enableChargeLink
                           refetch={handleTransactionReassigned}
                           reassignToken={reassignToken}
                         />

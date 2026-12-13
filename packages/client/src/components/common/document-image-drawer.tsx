@@ -1,6 +1,17 @@
-import type { ReactElement } from 'react';
-import { ImageMagnifier } from './image-magnifier.js';
-import { PopUpDrawer } from './modals/drawer.js';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
+import { Button } from '../ui/button.js';
+import { Tooltip } from './tooltip.js';
 
 type Props = {
   /** The document image to preview. Nothing is rendered when it is absent. */
@@ -9,36 +20,405 @@ type Props = {
   onClose: () => void;
 };
 
+const WIDTH_STORAGE_KEY = 'documentPreview:width';
+const MIN_WIDTH = 320;
+const MAX_WIDTH_SHARE = 0.9;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 6;
+const ZOOM_STEP = 1.25;
+
+function clampWidth(width: number): number {
+  return Math.round(Math.min(Math.max(width, MIN_WIDTH), window.innerWidth * MAX_WIDTH_SHARE));
+}
+
+function initialWidth(): number {
+  const stored = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
+  return clampWidth(stored > 0 ? stored : window.innerWidth * 0.45);
+}
+
+function clampZoom(zoom: number): number {
+  return Math.min(Math.max(zoom, MIN_ZOOM), MAX_ZOOM);
+}
+
+/** Pages past this are not looked for: the panel is for reading a document, not for archives. */
+export const MAX_PAGES = 30;
+
+const CLOUDINARY_IMAGE_UPLOAD = /^(https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.*)$/;
+
 /**
- * Right-side preview drawer for a document image, shared by the documents table,
- * the document actions menu and the edit-document form so they stay in sync.
+ * The URL of one page of the document. A document's image is Cloudinary's rendering of its file
+ * (for a PDF, the first page), and Cloudinary renders any other page of the same upload when asked
+ * with `pg_<n>`; past the last page it answers with an error. Null when the image is not such a
+ * rendering, and only its own single page can be shown.
+ */
+export function documentPageUrl(src: string, page: number): string | null {
+  if (page === 1) {
+    return src;
+  }
+  const match = CLOUDINARY_IMAGE_UPLOAD.exec(src);
+  return match ? `${match[1]}pg_${page}/${match[2]}` : null;
+}
+
+/**
+ * The pages of the document found so far, and the page being looked for next (null once there is
+ * none). Pages are looked for one at a time, as the previous one loads: nothing says how many a
+ * document has, and the first page past the end fails to load, which ends the search.
+ */
+function useDocumentPages(src: string): {
+  pages: string[];
+  probe: { url: string; onLoad: () => void; onError: () => void } | null;
+} {
+  const [found, setFound] = useState(1);
+  const [ended, setEnded] = useState(false);
+  const next = found + 1;
+  const nextUrl = !ended && next <= MAX_PAGES ? documentPageUrl(src, next) : null;
+  const pages = Array.from({ length: found }, (_, index) => documentPageUrl(src, index + 1)!);
+  return {
+    pages,
+    probe: nextUrl
+      ? {
+          url: nextUrl,
+          onLoad: () => setFound(next),
+          onError: () => setEnded(true),
+        }
+      : null,
+  };
+}
+
+/** A point of the document to keep under the pointer (or the panel's centre) through a zoom. */
+type ZoomAnchor = {
+  /** Where the point is across the document's width and height, from 0 to 1. */
+  fractionX: number;
+  fractionY: number;
+  /** Where it is on screen, and should stay. */
+  clientX: number;
+  clientY: number;
+};
+
+/** Safari reports a trackpad pinch as gesture events, with no wheel events. */
+type GestureEvent = UIEvent & { scale: number; clientX: number; clientY: number };
+
+/**
+ * Right-side preview panel for a document image, shared by the documents table, the document
+ * actions menu and the edit-document form.
+ *
+ * Every page of the document is shown, one under the other (see `documentPageUrl`). The pages fit
+ * the panel's width; the panel is resized by dragging its left edge (the width is remembered).
+ * Zooming (a trackpad pinch, Ctrl/⌘ + wheel, a double click or the buttons) keeps the point under
+ * the pointer where it is, so moving the pointer while pinching steers the zoom across the page.
+ * The pages are panned by dragging them or scrolling.
+ *
+ * It is a plain fixed panel, not a dialog, so that the form it is opened from (often the Edit
+ * Document drawer) stays usable while the scan is compared against it. A dialog, even one marked
+ * non-modal, became the topmost Radix layer and switched off pointer events on everything under it.
+ * `pointer-events-auto` keeps the panel itself clickable when it is opened from inside a modal
+ * layer, which switches them off on `body`.
+ *
+ * Escape closes it while focus is inside it, or while nothing outside it has been clicked since it
+ * opened (see `useCloseOnEscape`).
  */
 export const DocumentImageDrawer = ({ src, opened, onClose }: Props): ReactElement | null => {
-  if (!src) {
+  if (!src || !opened) {
     return null;
   }
-
-  return (
-    // `size="30%"` does not carry over: PopUpDrawer's content is the house width
-    // (`w-3/4 sm:max-w-sm`), which is narrower than 30% of a wide viewport.
-    <PopUpDrawer
-      withCloseButton
-      withOverlay={false}
-      position="right"
-      opened={opened}
-      onClose={onClose}
-    >
-      {/* Mantine's drawer content carried `overflow-y-auto`; PopUpDrawer's does not, and
-          ImageMagnifier renders the scan at its natural size, so a tall one would run off
-          the bottom of a fixed-position drawer with no way to reach it. */}
-      <div className="m-2 max-h-[calc(100vh-6rem)] overflow-y-auto">
-        <ImageMagnifier
-          src={src.toString()}
-          zoomLevel={3}
-          magnifierHeight={300}
-          magnifierWidth={300}
-        />
-      </div>
-    </PopUpDrawer>
+  // Keyed by the image, so another document starts with its own pages and zoom.
+  return createPortal(
+    <DocumentImageViewer key={src.toString()} src={src.toString()} onClose={onClose} />,
+    document.body,
   );
 };
+
+/**
+ * Closes the panel on Escape while it is the thing the user is working with: focus is inside it,
+ * or nothing outside it has been pressed since it opened (the button that opened it keeps focus,
+ * so focus alone cannot tell). Pressing anywhere outside hands Escape back to the page; pressing
+ * inside the panel takes it again.
+ *
+ * The listener is on `window` in the capture phase, so it runs before Radix's own Escape handling
+ * (on `document`, also capturing): when the panel was opened from a dialog or drawer, the first
+ * Escape closes only the panel, and the next one the dialog.
+ */
+function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () => void): void {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    let engaged = true;
+    const isInside = (target: EventTarget | null): boolean =>
+      target instanceof Node && !!panelRef.current?.contains(target);
+
+    const onPointerDown = (event: PointerEvent): void => {
+      engaged = isInside(event.target);
+    };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
+        return;
+      }
+      if (!engaged && !isInside(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [panelRef]);
+}
+
+function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => void }): ReactElement {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useCloseOnEscape(panelRef, onClose);
+  const [width, setWidth] = useState(initialWidth);
+  // Relative to the panel's width: 1 fits the pages to it.
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<ZoomAnchor | null>(null);
+  const { pages, probe } = useDocumentPages(src);
+
+  /**
+   * Zooms to `next(current)`, keeping the document's point at (`clientX`, `clientY`) there; with
+   * no point given, the centre of the visible part stays.
+   */
+  const zoomTo = useCallback(
+    (next: (current: number) => number, clientX?: number, clientY?: number) => {
+      const scroller = scrollRef.current;
+      const content = contentRef.current;
+      const target = clampZoom(next(zoomRef.current));
+      if (target === zoomRef.current) {
+        return;
+      }
+      if (scroller && content) {
+        const view = scroller.getBoundingClientRect();
+        const box = content.getBoundingClientRect();
+        const x = clientX ?? view.left + view.width / 2;
+        const y = clientY ?? view.top + view.height / 2;
+        anchorRef.current = {
+          fractionX: box.width ? (x - box.left) / box.width : 0.5,
+          fractionY: box.height ? (y - box.top) / box.height : 0.5,
+          clientX: x,
+          clientY: y,
+        };
+      }
+      zoomRef.current = target;
+      setZoom(target);
+    },
+    [],
+  );
+
+  // After a zoom is laid out, scroll so the anchored point is back under the pointer.
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current;
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    anchorRef.current = null;
+    if (!anchor || !scroller || !content) {
+      return;
+    }
+    const box = content.getBoundingClientRect();
+    scroller.scrollLeft += box.left + anchor.fractionX * box.width - anchor.clientX;
+    scroller.scrollTop += box.top + anchor.fractionY * box.height - anchor.clientY;
+  }, [zoom]);
+
+  const startResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const onMove = (move: PointerEvent): void =>
+      setWidth(clampWidth(window.innerWidth - move.clientX));
+    const onUp = (up: PointerEvent): void => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.localStorage.setItem(
+        WIDTH_STORAGE_KEY,
+        String(clampWidth(window.innerWidth - up.clientX)),
+      );
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
+
+  // Ctrl/⌘ + wheel, and a trackpad pinch, which Chrome, Firefox and Edge report the same way,
+  // zoom at the pointer; a plain wheel or two-finger swipe scrolls. React's wheel listener is
+  // passive, so it could not stop the page from zooming instead. Safari reports a pinch as gesture
+  // events, with the scale since the pinch began.
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) {
+      return;
+    }
+    const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey) {
+        return;
+      }
+      event.preventDefault();
+      // A mouse wheel moves in lines, a trackpad in pixels.
+      const delta =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
+      zoomTo(current => current * Math.exp(-delta / 200), event.clientX, event.clientY);
+    };
+    let gestureStart = 1;
+    const onGestureStart = (event: Event): void => {
+      event.preventDefault();
+      gestureStart = zoomRef.current;
+    };
+    const onGestureChange = (event: Event): void => {
+      event.preventDefault();
+      const gesture = event as GestureEvent;
+      zoomTo(() => gestureStart * gesture.scale, gesture.clientX, gesture.clientY);
+    };
+    element.addEventListener('wheel', onWheel, { passive: false });
+    element.addEventListener('gesturestart', onGestureStart);
+    element.addEventListener('gesturechange', onGestureChange);
+    return () => {
+      element.removeEventListener('wheel', onWheel);
+      element.removeEventListener('gesturestart', onGestureStart);
+      element.removeEventListener('gesturechange', onGestureChange);
+    };
+  }, [zoomTo]);
+
+  // Drag to pan.
+  const startPan = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const element = scrollRef.current;
+    if (!element || event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    const start = {
+      x: event.clientX,
+      y: event.clientY,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+    };
+    element.style.cursor = 'grabbing';
+    const onMove = (move: PointerEvent): void => {
+      element.scrollLeft = start.left - (move.clientX - start.x);
+      element.scrollTop = start.top - (move.clientY - start.y);
+    };
+    const onUp = (): void => {
+      element.style.cursor = '';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
+
+  return (
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
+    <div
+      ref={panelRef}
+      role="complementary"
+      aria-label="Document preview"
+      style={{ width }}
+      className="pointer-events-auto fixed inset-y-0 right-0 z-1001 flex flex-col border-l bg-white shadow-xl"
+      // Keep clicks from reaching the row or form it was opened from (React bubbles portal events
+      // through the component tree).
+      onClick={event => event.stopPropagation()}
+    >
+      {/* Resize handle along the panel's left edge. */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the preview"
+        title="Drag to resize"
+        onPointerDown={startResize}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
+      />
+      <div className="flex items-center gap-1 border-b px-2 py-1.5">
+        <h2 className="mr-auto text-sm font-semibold">
+          Document preview
+          {pages.length > 1 && (
+            <span className="ml-2 font-normal text-gray-500">
+              {pages.length}
+              {probe ? '+' : ''} pages
+            </span>
+          )}
+        </h2>
+        <Tooltip content="Zoom out" asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => zoomTo(current => current / ZOOM_STEP)}
+          >
+            <Minus className="size-4" />
+          </Button>
+        </Tooltip>
+        <span className="w-12 text-center text-xs tabular-nums text-gray-600">
+          {Math.round(zoom * 100)}%
+        </span>
+        <Tooltip content="Zoom in" asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            onClick={() => zoomTo(current => current * ZOOM_STEP)}
+          >
+            <Plus className="size-4" />
+          </Button>
+        </Tooltip>
+        <Tooltip content="Fit to width" asChild>
+          <Button variant="ghost" size="icon" className="size-7" onClick={() => zoomTo(() => 1)}>
+            <Maximize2 className="size-4" />
+          </Button>
+        </Tooltip>
+        <Tooltip content="Open in a new tab" asChild>
+          <Button variant="ghost" size="icon" className="size-7" asChild>
+            <a href={src} target="_blank" rel="noreferrer">
+              <ExternalLink className="size-4" />
+            </a>
+          </Button>
+        </Tooltip>
+        <Tooltip content="Close" asChild>
+          <Button variant="ghost" size="icon" className="size-7" onClick={onClose}>
+            <X className="size-4 text-gray-500" />
+          </Button>
+        </Tooltip>
+      </div>
+      <div
+        ref={scrollRef}
+        onPointerDown={startPan}
+        onDoubleClick={event =>
+          zoomTo(current => (current === 1 ? 2 : 1), event.clientX, event.clientY)
+        }
+        className="min-h-0 flex-1 cursor-grab overflow-auto bg-gray-100 p-2 select-none"
+      >
+        <div
+          ref={contentRef}
+          style={{ width: `${zoom * 100}%` }}
+          className="mx-auto flex flex-col gap-2"
+        >
+          {pages.map((page, index) => (
+            <img
+              key={page}
+              src={page}
+              alt={pages.length > 1 ? `Document page ${index + 1}` : 'Document scan'}
+              draggable={false}
+              className="block h-auto w-full max-w-none bg-white shadow"
+            />
+          ))}
+          {/* The next page, if there is one: shown once it has loaded. */}
+          {probe && (
+            <img
+              key={probe.url}
+              src={probe.url}
+              alt=""
+              aria-hidden
+              onLoad={probe.onLoad}
+              onError={probe.onError}
+              className="hidden"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

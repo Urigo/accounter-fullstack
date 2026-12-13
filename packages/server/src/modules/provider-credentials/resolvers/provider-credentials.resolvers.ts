@@ -1,4 +1,5 @@
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import {
   ProviderCredentialsProvider,
   type ProviderKey as DbProviderKey,
@@ -26,6 +27,8 @@ export const providerCredentialsResolvers: ProviderCredentialsModule.Resolvers =
           provider: DB_TO_GQL[s.provider],
           configuredAt: new Date(s.configuredAt),
           businessId: s.businessId,
+          prepaidCreditsTaxCategoryId: s.prepaidCreditsTaxCategoryId,
+          feesTaxCategoryId: s.feesTaxCategoryId,
         }));
     },
   },
@@ -35,6 +38,18 @@ export const providerCredentialsResolvers: ProviderCredentialsModule.Resolvers =
       parent.businessId
         ? ((await injector.get(BusinessesProvider).getBusinessByIdLoader.load(parent.businessId)) ??
           null)
+        : null,
+    prepaidCreditsTaxCategory: async (parent, _, { injector }) =>
+      parent.prepaidCreditsTaxCategoryId
+        ? ((await injector
+            .get(TaxCategoriesProvider)
+            .taxCategoryByIdLoader.load(parent.prepaidCreditsTaxCategoryId)) ?? null)
+        : null,
+    feesTaxCategory: async (parent, _, { injector }) =>
+      parent.feesTaxCategoryId
+        ? ((await injector
+            .get(TaxCategoriesProvider)
+            .taxCategoryByIdLoader.load(parent.feesTaxCategoryId)) ?? null)
         : null,
   },
 
@@ -108,6 +123,36 @@ export const providerCredentialsResolvers: ProviderCredentialsModule.Resolvers =
       } catch (e) {
         const message = (e as Error)?.message ?? 'Failed to set provider business';
         console.error('setProviderBusiness error:', e);
+        return { __typename: 'CommonError' as const, message };
+      }
+    },
+
+    setProviderTaxCategories: async (_parent, { provider, taxCategories }, { injector }) => {
+      try {
+        const credentialsProvider = injector.get(ProviderCredentialsProvider);
+        // a field left out keeps its value, so only the fields sent are passed on
+        const updatedAt = await credentialsProvider.setProviderTaxCategories(GQL_TO_DB[provider], {
+          ...('prepaidCreditsTaxCategoryId' in taxCategories && {
+            prepaidCreditsTaxCategoryId: taxCategories.prepaidCreditsTaxCategoryId ?? null,
+          }),
+          ...('feesTaxCategoryId' in taxCategories && {
+            feesTaxCategoryId: taxCategories.feesTaxCategoryId ?? null,
+          }),
+        });
+
+        return {
+          __typename: 'ProviderCredentialResult' as const,
+          id: provider,
+          provider,
+          configuredAt: new Date(updatedAt),
+          businessId:
+            (await credentialsProvider.getProviderStatuses()).find(
+              status => status.provider === GQL_TO_DB[provider],
+            )?.businessId ?? null,
+        };
+      } catch (e) {
+        const message = (e as Error)?.message ?? 'Failed to set provider tax categories';
+        console.error('setProviderTaxCategories error:', e);
         return { __typename: 'CommonError' as const, message };
       }
     },

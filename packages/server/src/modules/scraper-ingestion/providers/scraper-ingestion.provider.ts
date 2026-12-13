@@ -14,6 +14,13 @@ import { TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
+import { BANK_CODES } from '../helpers/account-setup.helper.js';
+import {
+  fetchStoredRows,
+  storedRowChanges,
+  toSnakeRow,
+  type StoredRowSpec,
+} from '../helpers/stored-row-changes.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import {
   validateCalTransactions,
@@ -28,6 +35,7 @@ import type {
   IUploadDiscountTransactionsQuery,
   IUploadMaxTransactionsQuery,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const uploadCalTransactions = sql<IUploadCalTransactionsQuery>`
   INSERT INTO accounter_schema.cal_creditcard_transactions (
@@ -406,6 +414,21 @@ function diffExchangeRatesRow<T extends IGetExchangeRatesByDatesResult>(
   return changed;
 }
 
+const CAL_ROWS: StoredRowSpec = { table: 'cal_creditcard_transactions', identity: ['trn_int_id'] };
+const DISCOUNT_ROWS: StoredRowSpec = {
+  table: 'bank_discount_transactions',
+  identity: ['urn', 'account_number'],
+  // Discount marks the newest row it sent; that moves on every scrape.
+  ignore: ['is_last_seen'],
+};
+// Max's insert key holds the amounts too, so a restated deal is stored as a new row. Its uid and
+// payment date (one row per installment) still name it, and the report compares it with the row
+// stored before.
+const MAX_ROWS: StoredRowSpec = {
+  table: 'max_creditcard_transactions',
+  identity: ['uid', 'payment_date'],
+};
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -414,6 +437,7 @@ export class ScraperIngestionProvider {
   constructor(
     private db: TenantAwareDBClient,
     private exchangeRates: FiatExchangeProvider,
+    private accountSetup: ScraperAccountSetupProvider,
   ) {}
 
   async uploadCalTransactions(
@@ -428,10 +452,16 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadCalTransactions.run(
-      { transactions: validateCalTransactions(transactions) },
-      this.db,
+    const validated = validateCalTransactions(transactions);
+    // The trigger looks the card up by `card::TEXT`.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Cal', kind: 'card' },
+      validated.map(t => ({ number: t.card == null ? null : String(t.card) })),
     );
+
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, CAL_ROWS, incoming);
+    const result = await uploadCalTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
@@ -445,7 +475,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(CAL_ROWS, stored, incoming),
     };
   }
 
@@ -461,10 +491,16 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadDiscountTransactions.run(
-      { transactions: validateDiscountTransactions(transactions) },
-      this.db,
+    const validated = validateDiscountTransactions(transactions);
+    // The trigger looks the account up by `account_number`; the upload carries no branch.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Discount', kind: 'bank' },
+      validated.map(t => ({ number: t.accountNumber ?? null, bankNumber: BANK_CODES.DISCOUNT })),
     );
+
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, DISCOUNT_ROWS, incoming);
+    const result = await uploadDiscountTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
@@ -478,7 +514,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(DISCOUNT_ROWS, stored, incoming),
     };
   }
 
@@ -494,10 +530,16 @@ export class ScraperIngestionProvider {
         changedTransactions: [],
       };
 
-    const result = await uploadMaxTransactions.run(
-      { transactions: validateMaxTransactions(transactions) },
-      this.db,
+    const validated = validateMaxTransactions(transactions);
+    // The trigger looks the card up by `short_card_number`.
+    await this.accountSetup.assertAccountsSetUp(
+      { source: 'Max', kind: 'card' },
+      validated.map(t => ({ number: t.shortCardNumber ?? null })),
     );
+
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, MAX_ROWS, incoming);
+    const result = await uploadMaxTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
       id: r.id,
@@ -511,7 +553,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(MAX_ROWS, stored, incoming),
     };
   }
 
@@ -535,6 +577,11 @@ export class ScraperIngestionProvider {
     const existingByDate = new Map(existing.map(row => [row.exchange_date, row]));
 
     const result = await uploadCurrencyRates.run({ rates: validated }, this.db);
+    // Cached lookups give the latest rates on or before a date, and new rows can change that
+    // answer for any date from theirs onward.
+    if (result.length > 0) {
+      this.exchangeRates.clearCache();
+    }
     const insertedDates = result
       .map(r => r.exchange_date)
       .filter((date): date is TimelessDateString => !!date);

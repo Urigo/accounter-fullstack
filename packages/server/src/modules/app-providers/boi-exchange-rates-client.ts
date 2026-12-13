@@ -1,0 +1,161 @@
+import { Injectable, Scope } from 'graphql-modules';
+import zod from 'zod';
+import { TIMELESS_DATE_REGEX } from '../../shared/constants.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
+
+/**
+ * Bank of Israel representative exchange rates, from its public SDMX API (no key). Each series is
+ * ILS per unit of one currency; see https://www.boi.org.il/en/economic-roles/statistics/
+ */
+export const BOI_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'JPY', 'AUD', 'SEK'] as const;
+export type BoiCurrency = (typeof BOI_CURRENCIES)[number];
+
+const BOI_EXCHANGE_RATES_URL = `https://edge.boi.gov.il/FusionEdgeServer/sdmx/v2/data/dataflow/BOI.STATISTICS/EXR/1.0/${BOI_CURRENCIES.map(currency => `RER_${currency}_ILS`).join(',')}`;
+const USER_AGENT = 'accounter-server (+https://github.com/Urigo/accounter-fullstack)';
+// A full backfill (from 2010) is a ~2 MB CSV
+const REQUEST_TIMEOUT_MS = 60_000;
+
+const BYTE_ORDER_MARK = '\uFEFF';
+
+const REQUIRED_COLUMNS = ['BASE_CURRENCY', 'UNIT_MULT', 'TIME_PERIOD', 'OBS_VALUE'] as const;
+
+const BoiRowSchema = zod.object({
+  BASE_CURRENCY: zod.string().min(1),
+  // BOI quotes some currencies per 10^UNIT_MULT units (JPY per 100, UNIT_MULT 2)
+  UNIT_MULT: zod.string().regex(/^\d*$/),
+  TIME_PERIOD: zod.string().regex(TIMELESS_DATE_REGEX),
+  OBS_VALUE: zod.string().regex(/^(\d+(\.\d+)?)?$/),
+});
+
+export type BoiExchangeRate = {
+  date: TimelessDateString;
+  currency: BoiCurrency;
+  /** ILS per one unit of `currency` (per-100 quotes are already divided) */
+  rate: number;
+};
+
+/** Splits CSV text into rows of fields, honouring RFC 4180 quoting */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (char === '"') {
+        inQuotes = false;
+      } else {
+        field += char;
+      }
+    } else if (char === '"') {
+      inQuotes = true;
+    } else if (char === ',') {
+      row.push(field);
+      field = '';
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[i + 1] === '\n') {
+        i++;
+      }
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += char;
+    }
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter(fields => fields.some(value => value !== ''));
+}
+
+/**
+ * Parses a `format=csv` response of the BOI exchange-rates dataflow.
+ * Throws when the columns or values drift, so a silent API change can't feed bad data into the DB.
+ * Currencies outside {@link BOI_CURRENCIES} and empty observations are skipped.
+ */
+export function parseBoiExchangeRatesCsv(csv: string): BoiExchangeRate[] {
+  const [header, ...lines] = parseCsv(csv.startsWith(BYTE_ORDER_MARK) ? csv.slice(1) : csv);
+  if (!header) {
+    return [];
+  }
+  const columns = new Map(header.map((name, index) => [name.trim(), index]));
+  const missing = REQUIRED_COLUMNS.filter(name => !columns.has(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `Unexpected BOI exchange rates response: missing column(s) ${missing.join(', ')}`,
+    );
+  }
+
+  const rates: BoiExchangeRate[] = [];
+  for (const [lineIndex, fields] of lines.entries()) {
+    const parsed = BoiRowSchema.safeParse(
+      Object.fromEntries(
+        REQUIRED_COLUMNS.map(name => [name, (fields[columns.get(name)!] ?? '').trim()]),
+      ),
+    );
+    if (!parsed.success) {
+      throw new Error(
+        `Unexpected BOI exchange rates response on row ${lineIndex + 2}: ${parsed.error.message}`,
+      );
+    }
+    const { BASE_CURRENCY, UNIT_MULT, TIME_PERIOD, OBS_VALUE } = parsed.data;
+    if (!OBS_VALUE || !(BOI_CURRENCIES as readonly string[]).includes(BASE_CURRENCY)) {
+      continue;
+    }
+    rates.push({
+      date: TIME_PERIOD as TimelessDateString,
+      currency: BASE_CURRENCY as BoiCurrency,
+      rate: Number(OBS_VALUE) / 10 ** Number(UNIT_MULT || 0),
+    });
+  }
+  return rates;
+}
+
+@Injectable({
+  scope: Scope.Singleton,
+  global: true,
+})
+export class BoiExchangeRatesClient {
+  /**
+   * Fetches the representative rates of every supported currency from `startPeriod` on. BOI
+   * includes today's rate once published; callers decide whether to keep it.
+   * @param startPeriod - first date to fetch ("YYYY-MM-DD")
+   */
+  public async fetchRates(startPeriod: TimelessDateString): Promise<BoiExchangeRate[]> {
+    const url = new URL(BOI_EXCHANGE_RATES_URL);
+    url.searchParams.set('startperiod', startPeriod);
+    url.searchParams.set('format', 'csv');
+    return parseBoiExchangeRatesCsv(await this.fetchCsv(url.toString()));
+  }
+
+  private async fetchCsv(url: string): Promise<string> {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/csv' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new Error(`Failed fetching BOI exchange rates from ${url}`, { cause: error });
+    }
+    if (!res.ok) {
+      // BOI's SDMX API also answers 404 when the range holds no observations
+      throw new Error(`BOI exchange rates API responded with ${res.status} for ${url}`);
+    }
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('csv')) {
+      // e.g. a WAF block or error page served as HTML with status 200
+      throw new Error(
+        `BOI exchange rates API returned a non-CSV response (${contentType || 'no content type'}) for ${url}`,
+      );
+    }
+    return res.text();
+  }
+}

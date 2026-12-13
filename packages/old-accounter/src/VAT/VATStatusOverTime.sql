@@ -17,7 +17,7 @@ SELECT
    SUM(vat::numeric(9,2)) OVER (ORDER BY event_date, event_amount, bank_reference, account_number) as sum_vat
 FROM formatted_merged_tables
 WHERE
-    (account_number = 2733 OR account_number = 61066) AND
+    (account_number = 1001 OR account_number = 100002) AND
       event_date::text::date >= '2019-01-01'
 --        AND event_date::text::date <= '2019-12-31'
       OR event_date IS NULL

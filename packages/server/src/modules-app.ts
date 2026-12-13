@@ -3,8 +3,10 @@ import pg from 'pg';
 import { accountantApprovalModule } from './modules/accountant-approval/index.js';
 import { adminContextModule } from './modules/admin-context/index.js';
 import { AdminContextProvider } from './modules/admin-context/providers/admin-context.provider.js';
+import { agentModule } from './modules/agent/index.js';
 import { annualAuditModule } from './modules/annual-audit/index.js';
 import { AnthropicProvider } from './modules/app-providers/anthropic.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
@@ -41,6 +43,7 @@ import { ledgerModule } from './modules/ledger/index.js';
 import { manualAutomationsModule } from './modules/manual-automations/index.js';
 import { miscExpensesModule } from './modules/misc-expenses/index.js';
 import { onboardingModule } from './modules/onboarding/index.js';
+import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
@@ -49,6 +52,7 @@ import { salariesModule } from './modules/salaries/index.js';
 import { scraperIngestionModule } from './modules/scraper-ingestion/index.js';
 import { sortCodesModule } from './modules/sort-codes/index.js';
 import { tagsModule } from './modules/tags/index.js';
+import { taxIncentivesModule } from './modules/tax-incentives/index.js';
 import { transactionsModule } from './modules/transactions/index.js';
 import { vatModule } from './modules/vat/index.js';
 import { ENVIRONMENT, RAW_AUTH } from './shared/tokens.js';
@@ -61,6 +65,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
     modules: [
       commonModule,
       authModule,
+      agentModule,
       accountantApprovalModule,
       businessTripsModule,
       chargesModule,
@@ -76,6 +81,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       miscExpensesModule,
       reportsModule,
       salariesModule,
+      payrollModule,
       sortCodesModule,
       tagsModule,
       transactionsModule,
@@ -92,6 +98,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       report1214Module,
+      taxIncentivesModule,
       emailIngestionModule,
       scraperIngestionModule,
       onboardingModule,
@@ -126,6 +133,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
       CbsPriceIndexClient,
+      BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,
       AnthropicProvider,
       GoogleDriveProvider,

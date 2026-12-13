@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -25,7 +27,8 @@ const updateFinancialAccountTaxCategory = sql<IUpdateFinancialAccountTaxCategory
       tax_category_id = COALESCE(
         $taxCategoryId,
         tax_category_id
-      )
+      ),
+      non_tradable_tax_category_id = $nonTradableTaxCategoryId
       WHERE
         financial_account_id = $financialAccountId
         AND currency = $currency
@@ -34,10 +37,10 @@ const updateFinancialAccountTaxCategory = sql<IUpdateFinancialAccountTaxCategory
 
 const insertFinancialAccountTaxCategories = sql<IInsertFinancialAccountTaxCategoriesQuery>`
       INSERT INTO accounter_schema.financial_accounts_tax_categories (
-        financial_account_id, currency, tax_category_id, owner_id
+        financial_account_id, currency, tax_category_id, non_tradable_tax_category_id, owner_id
       )
       VALUES $$financialAccountsTaxCategories(
-        financialAccountId, currency, taxCategoryId, ownerId
+        financialAccountId, currency, taxCategoryId, nonTradableTaxCategoryId, ownerId
       )
       RETURNING *;`;
 
@@ -94,6 +97,7 @@ export class FinancialAccountsTaxCategoriesProvider {
 
   public async insertFinancialAccountTaxCategories(
     params: IInsertFinancialAccountTaxCategoriesParams,
+    client?: PoolClient,
   ) {
     params.financialAccountsTaxCategories.map(tc => {
       if (tc.financialAccountId) {
@@ -106,7 +110,7 @@ export class FinancialAccountsTaxCategoriesProvider {
     );
     return insertFinancialAccountTaxCategories.run(
       { financialAccountsTaxCategories: taxCategoriesWithOwnerId },
-      this.db,
+      client ?? this.db,
     );
   }
 

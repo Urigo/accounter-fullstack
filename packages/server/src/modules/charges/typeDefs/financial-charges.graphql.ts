@@ -2,33 +2,88 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    annualFinancialCharges(ownerId: UUID, year: TimelessDate!): FinancialChargesGenerationResult!
+    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve and bank deposits revaluation. Each is found among the business's FINANCIAL charges by the tax category it was generated with. A slot is null when that charge was not generated yet, or when its tax category is not set in the admin context. Create a missing one with the matching generate...Charge mutation. "
+    annualFinancialCharges(
+      " The business. Omitted: the request's primary business "
+      ownerId: UUID
+      " A date the charges cover. Pass the year end (YYYY-12-31), the date year-end charges are booked on "
+      year: TimelessDate!
+    ): FinancialChargesGenerationResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
   extend type Mutation {
-    generateRevaluationCharge(ownerId: UUID!, date: TimelessDate!): FinancialCharge!
+    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. It does not check for an existing revaluation charge, so a second call creates a second charge. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. A ledger generation failure is not reported: the charge is still created and returned, so check its ledger. "
+    generateRevaluationCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Revaluation date, normally the year end "
+      date: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    generateBankDepositsRevaluationCharge(ownerId: UUID!, date: TimelessDate!): FinancialCharge!
+      @agent
+    " Creates the bank deposits revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency bank deposits to the December 31 exchange rate of the date's year. Its ledger records are generated and stored. Needs the bank deposit interest income tax category in the admin context. Refused when the date is on or before the ledger lock. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateBankDepositsRevaluationCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " A date in the year to revalue; only its year is used for the ledger "
+      date: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    generateTaxExpensesCharge(ownerId: UUID!, year: TimelessDate!): FinancialCharge!
+      @agent
+    " Creates the year's tax expenses charge: a FINANCIAL charge, tagged financial, on the tax expenses tax category, with its ledger records generated and stored. Refused when the given date is before the ledger lock date. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateTaxExpensesCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Any date in the year, normally its end (YYYY-12-31); only the year is used "
+      year: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    generateDepreciationCharge(ownerId: UUID!, year: TimelessDate!): FinancialCharge!
+      @agent
+    " Creates the year's depreciation charge: a FINANCIAL charge, tagged financial, whose ledger books the year's depreciation expenses, dated December 31. Its ledger records are generated and stored. Needs the accumulated depreciation tax category in the admin context. Refused when the given date is before the ledger lock date. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateDepreciationCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Any date in the year, normally its end (YYYY-12-31); only the year is used "
+      year: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    generateRecoveryReserveCharge(ownerId: UUID!, year: TimelessDate!): FinancialCharge!
+      @agent
+    " Creates the year's recovery reserve charge (employees' recovery pay provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the recovery reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateRecoveryReserveCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Any date in the year, normally its end (YYYY-12-31); only the year is used "
+      year: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    generateVacationReserveCharge(ownerId: UUID!, year: TimelessDate!): FinancialCharge!
+      @agent
+    " Creates the year's vacation reserve charge (employees' unused vacation provision): a FINANCIAL charge, tagged financial, with its ledger records generated and stored, dated December 31. Needs the vacation reserve tax category in the admin context. Refused when the given date is before the ledger lock date. Same caveats as generateRevaluationCharge: no duplicate check, the year is read from the generated description, and a ledger generation failure is not reported. "
+    generateVacationReserveCharge(
+      " The business to create the charge for; the caller must be allowed to write to it "
+      ownerId: UUID!
+      " Any date in the year, normally its end (YYYY-12-31); only the year is used "
+      year: TimelessDate!
+    ): FinancialCharge!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Creates a manual journal entry: a FINANCIAL charge on the request's primary business, tagged financial, with each balance record inserted as a misc expense of the charge and its ledger generated from them and stored. Needs a default tax category in the admin context and at least one record. Refused when the earliest invoice or value date of the records is on or before the ledger lock. Not one transaction: a failure part way leaves the charge and the records inserted so far. "
     generateBalanceCharge(
+      " User description of the new charge "
       description: String!
+      " The entries to book, one ledger record each; chargeId is not needed in them "
       balanceRecords: [InsertMiscExpenseInput!]!
-    ): FinancialCharge! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): FinancialCharge!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " not implemented: it has no resolver, so calling it fails. Use the single generate...Charge mutations "
     generateFinancialCharges(
       date: TimelessDate!
       ownerId: UUID!
@@ -37,10 +92,11 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
-  " financial charge "
-  type FinancialCharge implements Charge {
-    id: UUID!
+  " A FINANCIAL charge: a year-end or manual accounting entry with no bank transactions (revaluation, tax expenses, depreciation, reserves, manual balance entry). Its vat and totalAmount are always null, and its event and debit dates are the invoice and value dates of its ledger records. Fields are described on the Charge interface "
+  type FinancialCharge implements Node & Charge {
+    id: ID!
     ownerId: UUID!
+    " always FINANCIAL. Only this charge type has the field; for other charges read __typename "
     type: ChargeType!
     vat: FinancialAmount
     withholdingTax: FinancialAmount
@@ -61,14 +117,21 @@ export default gql`
     optionalDocuments: Boolean
   }
 
-  " result type for generateFinancialCharges "
+  " The year-end FINANCIAL charges of a business, one slot per kind. A slot is null when that charge does not exist. Returned by annualFinancialCharges "
   type FinancialChargesGenerationResult {
+    " synthetic id built from the requested date; not a charge id "
     id: ID!
+    " exchange revaluation of foreign-currency accounts; create with generateRevaluationCharge "
     revaluationCharge: FinancialCharge
+    " tax expenses of the year; create with generateTaxExpensesCharge "
     taxExpensesCharge: FinancialCharge
+    " depreciation expenses of the year; create with generateDepreciationCharge "
     depreciationCharge: FinancialCharge
+    " recovery reserve of the year; create with generateRecoveryReserveCharge "
     recoveryReserveCharge: FinancialCharge
+    " vacation reserve of the year; create with generateVacationReserveCharge "
     vacationReserveCharge: FinancialCharge
+    " revaluation of foreign-currency bank deposits; create with generateBankDepositsRevaluationCharge "
     bankDepositsRevaluationCharge: FinancialCharge
   }
 `;

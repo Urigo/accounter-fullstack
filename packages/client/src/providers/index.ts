@@ -7,3 +7,4 @@ export {
   useRefreshCharges,
   useRegisterChargeRefresh,
 } from './charge-refresh.js';
+export { FollowUpsProvider, useFollowUps, useOfferSimilarCharges } from './follow-ups.js';

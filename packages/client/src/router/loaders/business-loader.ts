@@ -1,23 +1,20 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import { BusinessScreenDocument } from '../../gql/graphql.js';
-import { getUrqlClient } from '../../providers/urql.js';
 import { validateBusinessParams } from '../types.js';
+import { loadFinancialEntity } from './load-financial-entity.js';
+import { redirectToEntityType } from './redirect-to-entity-type.js';
 
 /**
  * Business loader - prefetches business data before component renders
  * Used by: /businesses/:businessId route
+ *
+ * The id of a tax category is not a business: it redirects to the tax category page.
  */
-export async function businessLoader({ params }: LoaderFunctionArgs) {
+export async function businessLoader({ params, request }: LoaderFunctionArgs) {
   const { businessId } = validateBusinessParams(params);
 
-  const client = getUrqlClient();
-  const result = await client.query(BusinessScreenDocument, { businessId }).toPromise();
+  const data = await loadFinancialEntity(BusinessScreenDocument, { businessId });
+  redirectToEntityType(data.financialEntity, 'Business', request);
 
-  // GraphQL errors are now handled by toast notifications in urql-client
-  // Only throw for 404 to show the error boundary
-  if (!result.data?.business) {
-    throw new Response('Business not found', { status: 404 });
-  }
-
-  return result.data;
+  return data;
 }

@@ -79,7 +79,8 @@ export async function calculateTaxAmounts(
       sortCode === 990 && excludedTaxCategories.includes(financialEntityId),
     negate: true,
   };
-  // Special tax rate for special taxable income
+  // Income in sort code 991 (e.g. capital gains on fixed assets) is taxed at the regular rate
+  // (`original_tax_rate`), never at the possibly reduced `tax_rate` the rest of the income gets
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (_, sortCode) => sortCode === 991,
     negate: false,
@@ -139,16 +140,21 @@ export async function calculateTaxAmounts(
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
 
+  // `tax_rate` is the rate of the year's income outside sort code 991: the preferred rate for a
+  // business under a tax incentive regime, otherwise the regular rate
   const taxRate = Number(taxRateVariables.tax_rate) / 100;
 
-  const specialTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
+  // `original_tax_rate` is the regular (non-preferred) rate. It is the rate of the sort code 991
+  // income, and is returned as `specialTaxRate` (the name the report, the GraphQL field and the
+  // client already use for the rate of that "special" income)
+  const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
   const { annualTaxExpenseAmount, currentTaxExpense, taxableLoss, mixedRateLoss } =
     computeCurrentTax({
       taxableIncomeAmount,
       taxRate,
       specialTaxableIncomeAmount: specialTaxableIncome.amount,
-      specialTaxRate,
+      specialTaxRate: regularTaxRate,
     });
 
   return {
@@ -162,7 +168,7 @@ export async function calculateTaxAmounts(
     taxableIncomeAmount,
     taxRate,
     specialTaxableIncome,
-    specialTaxRate,
+    specialTaxRate: regularTaxRate,
     annualTaxExpenseAmount,
     currentTaxExpense,
     taxableLoss,
@@ -171,7 +177,9 @@ export async function calculateTaxAmounts(
 }
 
 /**
- * Current tax for the year, from the regular-rate and preferred-rate (sort code 991) taxable incomes.
+ * Current tax for the year, from the taxable income outside sort code 991 (taxed at `taxRate`, the
+ * year's possibly preferred rate) and the sort code 991 income (taxed at `specialTaxRate`, which
+ * callers pass the regular, non-preferred rate: `original_tax_rate`).
  *
  * - `annualTaxExpenseAmount`: the raw formula; negative in a loss year.
  * - `currentTaxExpense`: what gets booked — current tax is never negative (a loss is carried

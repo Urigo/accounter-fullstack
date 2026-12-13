@@ -1,5 +1,6 @@
 import { config as dotenv } from 'dotenv';
 import zod from 'zod';
+import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
 dotenv({
@@ -286,6 +287,33 @@ const PriceIndexSyncModel = zod.object({
   ),
 });
 
+// Structural limits on one GraphQL operation, enforced during validation for every caller (see
+// `useOperationLimits` of `@accounter/yoga-plugin-agent-api`). `0` disables a limit; unset or empty takes the default.
+// The defaults are calibrated on the operations this repo sends, and a test keeps those well under
+// them: see `DEFAULT_OPERATION_LIMITS`.
+const operationLimit = (fallback: number) =>
+  emptyString(NonNegativeNumberFromString.optional().default(fallback));
+
+const GraphQLLimitsModel = zod.object({
+  /** The deepest field nesting an operation may have. */
+  GRAPHQL_MAX_DEPTH: operationLimit(DEFAULT_OPERATION_LIMITS.depth),
+  /** The most aliased fields. Aliases are how one operation asks for the same field many times. */
+  GRAPHQL_MAX_ALIASES: operationLimit(DEFAULT_OPERATION_LIMITS.aliases),
+  /** The most top-level fields: each is a query or mutation of its own. */
+  GRAPHQL_MAX_ROOT_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.rootFields),
+  /** The most field selections in all, with every fragment expanded where it is spread. */
+  GRAPHQL_MAX_FIELDS: operationLimit(DEFAULT_OPERATION_LIMITS.fields),
+});
+
+const ExchangeRatesSyncModel = zod.object({
+  EXCHANGE_RATES_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+});
+
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
 // `ManagementClient` constructor when it carries a scheme, path, query string or
 // fragment. The rest of the codebase already assumes a bare hostname too (it builds
@@ -336,7 +364,9 @@ const models = {
   otel: OtelModel,
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
+  exchangeRatesSync: ExchangeRatesSyncModel,
   logging: LoggingModel,
+  graphqlLimits: GraphQLLimitsModel,
 };
 
 /** The variable names a model declares; a union contributes the keys of each object option. */
@@ -370,7 +400,9 @@ const configs = {
   otel: models.otel.safeParse(process.env),
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
+  exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
+  graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
 
 const environmentErrors: Array<string> = [];
@@ -414,7 +446,9 @@ const devAuth = extractConfig(configs.devAuth);
 const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
+const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
 const logging = extractConfig(configs.logging);
+const graphqlLimits = extractConfig(configs.graphqlLimits);
 
 export const env = {
   postgres: {
@@ -502,8 +536,17 @@ export const env = {
   priceIndexSync: {
     enabled: priceIndexSync.PRICE_INDEX_SYNC_ENABLED === '1',
   },
+  exchangeRatesSync: {
+    enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',
+  },
   logging: {
     level: logging.SERVER_LOG_LEVEL,
+  },
+  graphqlLimits: {
+    depth: graphqlLimits.GRAPHQL_MAX_DEPTH,
+    aliases: graphqlLimits.GRAPHQL_MAX_ALIASES,
+    rootFields: graphqlLimits.GRAPHQL_MAX_ROOT_FIELDS,
+    fields: graphqlLimits.GRAPHQL_MAX_FIELDS,
   },
 } as const;
 

@@ -40,6 +40,18 @@ function resolveLogLevel(raw = process.env['GREEN_INVOICE_LOG_LEVEL']): LogLevel
  */
 const log = new Logger({ level: resolveLogLevel() });
 
+type RequesterOptions = Parameters<typeof getSdkRequesterForUnifiedGraph>[0];
+
+/**
+ * `@graphql-mesh/transport-rest` 0.12.x is built against `transport-common` 1.x, which still reads
+ * the legacy `logger` from the transport context (`httpOperation` calls `logger.child(...)`, so a
+ * missing one throws). `fusion-runtime` 2 dropped `TransportContext.logger` from its types but still
+ * spreads the whole context into `getSubgraphExecutor`, so passing it keeps working at runtime. It
+ * is a variable, not a literal, to get past the excess-property check. Drop the `logger`, and the
+ * transport cast below, once a `transport-rest` release supports `transport-common` 2.
+ */
+const transportContext = { log, logger: LegacyLogger.from(log) };
+
 /**
  * Executes operations in-process against the composed supergraph, with no gateway server. Built once
  * per process (the counterpart of Mesh v0's cached `getBuiltMesh()`), since building it parses the
@@ -49,8 +61,8 @@ const requester = getSdkRequesterForUnifiedGraph({
   getUnifiedGraph: () => supergraph,
   // Passed explicitly: otherwise the runtime resolves it with a name-based dynamic import
   // (`@graphql-mesh/transport-${kind}`), which only works if the package happens to be hoisted.
-  transports: { rest: restTransport },
-  transportContext: { log, logger: LegacyLogger.from(log) },
+  transports: { rest: restTransport } as unknown as RequesterOptions['transports'],
+  transportContext,
 });
 
 /**

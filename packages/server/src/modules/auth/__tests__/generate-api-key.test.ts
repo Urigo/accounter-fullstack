@@ -155,6 +155,23 @@ describe('generateApiKey mutation', () => {
     }
   });
 
+  it('rejects a blank name and stores a trimmed one', async () => {
+    await expect(
+      generateApiKeyResolver({}, { name: '   ', roleId: 'scraper' }, createContext(), mockInfo),
+    ).rejects.toSatisfy(
+      error => error instanceof GraphQLError && error.extensions?.code === 'INVALID_ARGUMENT',
+    );
+    expect(mockDb.query).not.toHaveBeenCalled();
+
+    await generateApiKeyResolver(
+      {},
+      { name: '  nightly scraper key  ', roleId: 'scraper' },
+      createContext(),
+      mockInfo,
+    );
+    expect(mockDb.query.mock.calls[0][1]).toContain('nightly scraper key');
+  });
+
   it('API key returned only in response (not stored in plaintext)', async () => {
     const result = await generateApiKeyResolver(
       {},

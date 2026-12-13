@@ -1,428 +1,375 @@
 import z from 'zod';
 
-const invoiceSchema = z
-  .object({
-    id: z.string().describe('Unique identifier of this resource as a UUID.'), // example: "rhCTiRd9Mad41RwjsFWw-",
-    amount: z
-      .string() // NOTE: by docs, optional
-      .describe('Billed amount of the invoice.'),
-    billing_type: z.enum(['FEE', 'WORK', 'RESERVE', 'PREPAID_BILLING']),
-    contract_id: z
-      .string()
-      .nullable() // NOTE: by docs, not nullable
-      .describe('Unique identifier of the related contract.'), // example: "string"
-    created_at: z.iso
-      .datetime() // NOTE: by docs, nullable
-      .describe('Date and time when the invoice was created (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
-    currency: z.string().length(3).describe('Three-letter currency code for the invoice.'), // example: "GBP",
-    deel_fee: z
-      .literal('0.00') // NOTE: by docs, nullable & optional
-      .describe('Fee charged by Deel.'),
-    document_type: z.enum(['INVOICE', 'FUNDING_STATEMENT']),
-    due_date: z
-      .union([z.literal(''), z.iso.datetime()]) // NOTE: by docs, nullable
-      .describe('Date and time when the invoice is due (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
-    // early_payout_fee: z
-    //   .string()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Fee charged for early payout of the invoice.'),
-    // exchange_fee: z
-    //   .string()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Fee related to currency exchange for the invoice.'),
-    // fee: z.string().nullable().optional().describe('Fee added to the invoice amount.'),
-    // has_breakdown: z
-    //   .boolean()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Indicates whether the invoice includes a breakdown of items.'),
-    // is_early_paid: z
-    //   .boolean()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Indicates whether the invoice was paid early.'),
-    // is_offcycle: z
-    //   .boolean()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Indicates whether the invoice is off-cycle.'),
-    is_overdue: z
-      .boolean() // NOTE: by docs, nullable
-      .describe('Indicates whether the invoice is overdue.'), // example: true,
-    // is_paid_to_contractor: z
-    //   .boolean()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Indicates whether the invoice was paid to the contractor.'),
-    // is_sealed: z
-    //   .boolean()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Indicates whether the invoice is sealed.'),
-    issued_at: z.iso
-      .datetime() // NOTE: by docs, nullable
-      .describe('Date and time when the invoice was issued (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
-    label: z.string().describe('Label or reference number of the invoice.'), // example: "INV-2023-4",
-    // money_received_at: z
-    //   .iso
-    //   .datetime()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Date and time when the payment was received (ISO-8601 format).'),
-    paid_at: z
-      .union([z.literal(''), z.iso.datetime()]) // NOTE: by docs, nullable
-      .describe('Date and time when the invoice was paid (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
-    // payment_currency: z.string().optional().describe('Currency in which the invoice was paid.'),
-    // payment_method: z.string().nullable().optional().describe('Method used to pay the invoice.'),
-    // payment_processed_at: z
-    //   .iso
-    //   .datetime()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Date and time when the payment was processed (ISO-8601 format).'),
-    // processed_at: z
-    //   .iso
-    //   .datetime()
-    //   .nullable()
-    //   .optional()
-    //   .describe('Date and time when the invoice was processed (ISO-8601 format).'),
-    status: z
-      .enum([
-        'pending',
-        'paid',
-        'processing',
-        'canceled',
-        'skipped',
-        'failed',
-        'refunded',
-        'processed',
-      ])
-      .describe('Current status of the invoice.'), // example: "paid",
-    total: z.string().describe('Total invoice amount, including fees and VAT.'), // example: "1000",
-    // type: z.string().nullable().optional().describe('Type of the invoice.'),
-    vat_id: z.literal('').describe('VAT identification number related to the invoice.'), // example: "string",
-    vat_percentage: z.literal('').describe('Percentage of VAT charged on the invoice.'), // example: "21",
-    vat_total: z.literal('0.00').describe('Total amount of VAT charged on the invoice.'), // example: "210",
-    recipient_legal_entity_id: z.literal('1dee10b1-105b-4dc7-bcdb-5ed5c52ba868'), // TODO: replace with DB variable instead of hardcoding
-  })
-  .strict();
+/*
+ * Response schemas of the Deel REST API. The invoice and payment schemas follow the endpoint
+ * versions `DeelClientProvider` pins in `DEEL_API_VERSIONS`, and their objects drop fields they do
+ * not list instead of failing the sync, so a field Deel adds does not break it; a listed field is
+ * still checked. The `NOTE: by docs` comments mark where a schema is stricter or looser than Deel's
+ * reference, usually because the stored column requires it.
+ */
+
+/** An invoice of `GET /invoices`, version 2026-01-01 */
+const invoiceSchema = z.object({
+  id: z.string().describe('Unique identifier of this resource as a UUID.'), // example: "rhCTiRd9Mad41RwjsFWw-",
+  amount: z
+    .string() // NOTE: by docs, optional & nullable; the column is required
+    .describe('Billed amount of the invoice.'),
+  billing_type: z.enum(['FEE', 'WORK', 'RESERVE', 'PREPAID_BILLING']), // NOTE: by docs, not existing
+  contract_id: z.string().nullable().describe('Unique identifier of the related contract.'), // example: "string"
+  created_at: z.iso
+    .datetime()
+    .describe('Date and time when the invoice was created (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
+  currency: z.string().length(3).describe('Three-letter currency code for the invoice.'), // example: "GBP",
+  deel_fee: z.string().nullish().describe('Fee charged by Deel.'),
+  document_type: z.enum(['INVOICE', 'FUNDING_STATEMENT']), // NOTE: by docs, not existing
+  due_date: z
+    .union([z.literal(''), z.iso.datetime()]) // NOTE: by docs, nullable; the column is required
+    .describe('Date and time when the invoice is due (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
+  // early_payout_fee: z
+  //   .string()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Fee charged for early payout of the invoice.'),
+  // exchange_fee: z
+  //   .string()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Fee related to currency exchange for the invoice.'),
+  // fee: z.string().nullable().optional().describe('Fee added to the invoice amount.'),
+  // has_breakdown: z
+  //   .boolean()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Indicates whether the invoice includes a breakdown of items.'),
+  // is_early_paid: z
+  //   .boolean()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Indicates whether the invoice was paid early.'),
+  // is_offcycle: z
+  //   .boolean()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Indicates whether the invoice is off-cycle.'),
+  is_overdue: z
+    .boolean() // NOTE: by docs, nullable; the column is required
+    .describe('Indicates whether the invoice is overdue.'), // example: true,
+  // is_paid_to_contractor: z
+  //   .boolean()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Indicates whether the invoice was paid to the contractor.'),
+  // is_sealed: z
+  //   .boolean()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Indicates whether the invoice is sealed.'),
+  issued_at: z.iso
+    .datetime() // NOTE: by docs, nullable; the column is required, and documents are dated by it
+    .describe('Date and time when the invoice was issued (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
+  label: z.string().describe('Label or reference number of the invoice.'), // example: "INV-2023-4",
+  // money_received_at: z
+  //   .iso
+  //   .datetime()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Date and time when the payment was received (ISO-8601 format).'),
+  paid_at: z
+    .union([z.literal(''), z.iso.datetime()]) // NOTE: by docs, nullable; the column is required
+    .describe('Date and time when the invoice was paid (ISO-8601 format).'), // example: "2022-05-24T09:38:46.235Z",
+  // payment_currency: z.string().optional().describe('Currency in which the invoice was paid.'),
+  // payment_method: z.string().nullable().optional().describe('Method used to pay the invoice.'),
+  // payment_processed_at: z
+  //   .iso
+  //   .datetime()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Date and time when the payment was processed (ISO-8601 format).'),
+  // processed_at: z
+  //   .iso
+  //   .datetime()
+  //   .nullable()
+  //   .optional()
+  //   .describe('Date and time when the invoice was processed (ISO-8601 format).'),
+  status: z
+    .enum([
+      'pending',
+      'paid',
+      'processing',
+      'credited',
+      'canceled', // NOTE: by docs, not existing (listed for Deel invoices)
+      'skipped', // NOTE: by docs, not existing (listed for Deel invoices)
+      'failed', // NOTE: by docs, not existing (listed for Deel invoices)
+      'refunded',
+      'processed', // NOTE: by docs, not existing
+    ])
+    .describe('Current status of the invoice.'), // example: "paid",
+  total: z.string().describe('Total invoice amount, including fees and VAT.'), // example: "1000",
+  // type: z.string().nullable().optional().describe('Type of the invoice.'),
+  vat_id: z
+    .literal('') // NOTE: by docs, any string; the column holds a single character
+    .nullable()
+    .describe('VAT identification number related to the invoice.'), // example: "string",
+  vat_percentage: z
+    .literal('') // NOTE: by docs, any string; the column holds a single character
+    .nullable()
+    .describe('Percentage of VAT charged on the invoice.'), // example: "21",
+  vat_total: z.string().nullable().describe('Total amount of VAT charged on the invoice.'), // example: "210",
+  recipient_legal_entity_id: z
+    .guid() // NOTE: by docs, a plain string; stored in a UUID column
+    .optional()
+    .describe('Unique identifier for the recipient legal entity'),
+});
 
 export type Invoice = z.infer<typeof invoiceSchema>;
 
-export const retrieveInvoicesSchema = z
-  .object({
-    data: z.array(invoiceSchema),
-    page: z
-      .object({
-        total_rows: z.number().int().positive(),
-        items_per_page: z.number().int().min(1).max(99),
-        offset: z.number().int().min(0),
-      })
-      .strict(),
-  })
-  .strict();
+export const retrieveInvoicesSchema = z.object({
+  data: z.array(invoiceSchema),
+  page: z.object({
+    total_rows: z.number().int().min(0), // 0 when there are no invoices
+    items_per_page: z.number().int().min(0),
+    offset: z.number().int().min(0),
+    cursor: z.string().nullish().describe('Cursor for paginated results.'),
+  }),
+});
 
 export type RetrieveInvoices = z.infer<typeof retrieveInvoicesSchema>;
 
-export const downloadInvoicePdfSchema = z
-  .object({
-    data: z
-      .object({
-        id: z
-          .string()
-          .optional() // NOTE: by docs, not optional
-          .describe('Unique identifier of the invoice.'),
-        url: z
-          .string()
-          .nullable()
-          .describe(
-            'URL to the requested invoice for download. This URL may expire after a certain duration.',
-          ),
-        expires_at: z.iso
-          .datetime()
-          .optional() // NOTE: by docs, not optional
-          .describe(
-            'The expiration date and time of the download URL, after which the URL will no longer be accessible.',
-          ),
-      })
-      .strict(),
-  })
-  .strict();
+/** `GET /invoices/{id}/download`, version 2026-01-01 */
+export const downloadInvoicePdfSchema = z.object({
+  data: z.object({
+    id: z.string().optional().describe('Unique identifier of the invoice.'),
+    url: z
+      .string()
+      .nullable()
+      .describe(
+        'URL to the requested invoice for download. This URL may expire after a certain duration.',
+      ),
+    expires_at: z.iso
+      .datetime()
+      .optional()
+      .describe(
+        'The expiration date and time of the download URL, after which the URL will no longer be accessible.',
+      ),
+  }),
+});
 
 export type DownloadInvoicePdf = z.infer<typeof downloadInvoicePdfSchema>;
 
-export const workerSchema = z
-  .object({
-    id: z.string().nullable().describe('Unique identifier for the worker.'), // NOTE: by docs, not nullable
-    contract_id: z.string().nullable().optional().describe("The worker's Deel contract ID."),
-    name: z.string().optional().describe('Full name of the worker.'),
-    picUrl: z.string().nullable().describe("URL to the worker's Deel avatar."),
-    public_id: z.string().optional(), // NOTE: by docs, not existing
-  })
-  .strict();
-
-export type DeelWorker = z.infer<typeof workerSchema>;
-
-export const generalFundsUsedSchema = z
-  .object({
+/**
+ * How much of a payment one source of funds covered. The four sources on a payment receipt share
+ * this shape.
+ */
+const fundsUsedSchema = (source: string) =>
+  z.object({
     amount: z
       .string()
-      .nullable()
-      .describe("Amount deducted from general funds, in the payment currency. '0.00' if not used"),
+      .nullable() // NOTE: by docs, not nullable
+      .describe(`Amount deducted from ${source}, in the payment currency. '0.00' if not used`),
     original_amount: z
       .string()
       .nullable()
       .describe(
-        'Amount deducted from general funds, in the original currency it was held in. Null if not used',
+        `Amount deducted from ${source}, in the original currency it was held in. Null if not used`,
       ),
     original_currency: z
-      .string()
-      .length(3)
+      .string() // not ISO 4217 strictly: Deel uses USDC too
       .nullable()
       .describe(
-        'Currency in which the general funds were held, following ISO 4217 (e.g., USD, USDC). Null if not used',
+        `Currency in which the ${source} were held, following ISO 4217 (e.g., USD, USDC). Null if not used`,
       ),
-  })
-  .strict();
+  });
 
-export const deelGrantedCreditsUsedSchema = z
-  .object({
-    amount: z
-      .string()
-      .nullable()
-      .describe(
-        "Amount deducted from Deel-granted credits, in the payment currency. '0.00' if not used",
-      ),
-    original_amount: z
-      .string()
-      .nullable()
-      .describe(
-        'Amount deducted from Deel-granted credits, in the original currency they were held in. Null if not used',
-      ),
-    original_currency: z
-      .string()
-      .length(3)
-      .nullable()
-      .describe(
-        'Currency in which the Deel-granted credits were held, following ISO 4217 (e.g., USD, USDC). Null if not used',
-      ),
-  })
-  .strict();
+export const generalFundsUsedSchema = fundsUsedSchema('general funds');
+export const deelGrantedCreditsUsedSchema = fundsUsedSchema('Deel-granted credits');
+export const prepaidBillingCreditsUsedSchema = fundsUsedSchema('prepaid billing credits');
+export const eorEarlyInvoicingFundsUsedSchema = fundsUsedSchema('EOR early invoicing funds');
 
-export const prepaidBillingCreditsUsedSchema = z
-  .object({
-    amount: z
-      .string()
-      .nullable()
-      .describe(
-        "Amount deducted from prepaid billing credits, in the payment currency. '0.00' if not used",
-      ),
-    original_amount: z
-      .string()
-      .nullable()
-      .describe(
-        'Amount deducted from prepaid billing credits, in the original currency they were held in. Null if not used',
-      ),
-    original_currency: z
-      .string()
-      .length(3)
-      .nullable()
-      .describe(
-        'Currency in which the prepaid billing credits were held, following ISO 4217 (e.g., USD, USDC). Null if not used',
-      ),
-  })
-  .strict();
+/**
+ * Every payment method type Deel documents for payment receipts. Deel keeps adding methods, and
+ * nothing here depends on the type, so an unlisted one is kept as a plain string instead of failing
+ * the sync.
+ */
+export const DEEL_PAYMENT_METHOD_TYPES = [
+  'ach',
+  'adyen_card',
+  'alviere_ach',
+  'bacs_debit',
+  'bank_transfer',
+  'brex',
+  'bt_card',
+  'bt_pay_pal',
+  'client_balance',
+  'coinbase',
+  'dbc_credits',
+  'early_invoice_credits',
+  'eor_funding_balance',
+  'fee_credits',
+  'go_cardless',
+  'go_cardless_becs',
+  'mercury_wire',
+  'pay_pal',
+  'sepa_debit',
+  'stablecoin_transfer',
+  'stripe_ach',
+  'stripe_bacs_debit',
+  'stripe_card',
+  'stripe_sepa_debit',
+  'transferwise',
+  'wallet_balance',
+] as const;
 
-export const eorEarlyInvoicingFundsUsedSchema = z
-  .object({
-    amount: z
-      .string()
-      .nullable()
-      .describe(
-        "Amount deducted from EOR early invoicing funds, in the payment currency. '0.00' if not used",
-      ),
-    original_amount: z
-      .string()
-      .nullable()
-      .describe(
-        'Amount deducted from EOR early invoicing funds, in the original currency they were held in. Null if not used',
-      ),
-    original_currency: z
-      .string()
-      .length(3)
-      .nullable()
-      .describe(
-        'Currency in which the EOR early invoicing funds were held, following ISO 4217 (e.g., USD, USDC). Null if not used',
-      ),
-  })
-  .strict();
+const paymentMethodTypeSchema = z.union([z.enum(DEEL_PAYMENT_METHOD_TYPES), z.string()]);
 
-export const paymentReceiptsSchema = z
-  .object({
-    id: z
-      .string() // NOTE: by docs, optional
-      .describe('Unique identifier of the payment.'),
-    created_at: z.iso
-      .datetime() // NOTE: by docs, optional
-      .describe('Date and time when the payment was created, in ISO-8601 format.'),
-    deel_granted_credits_used: deelGrantedCreditsUsedSchema,
-    eor_early_invoicing_funds_used: eorEarlyInvoicingFundsUsedSchema,
-    general_funds_used: generalFundsUsedSchema,
-    invoices: z.array(
-      z
-        .object({
-          id: z.string().describe('Unique identifier for the invoice.'),
-        })
-        .strict(),
+/**
+ * The payment statuses Deel documents. Only `paid` receipts are synced (see `fetchReceipts`), so any
+ * other status, documented or not, parses and is skipped there rather than failing the sync.
+ */
+const paymentStatusSchema = z.union([z.enum(['paid', 'processing']), z.string()]);
+
+/**
+ * A payment receipt of `GET /payments`, version 2026-07-06. That version no longer lists a
+ * payment's invoices and workers: they come from its breakdown (`GET /payments/{id}/breakdown`).
+ * The docs mark every field optional; `id` and `status` are required here because the sync keys on
+ * them.
+ */
+export const paymentReceiptsSchema = z.object({
+  id: z.string().describe('Unique identifier of the payment.'),
+  created_at: z.iso
+    .datetime()
+    .optional()
+    .describe('Date and time when the payment was created, in ISO-8601 format.'),
+  deel_granted_credits_used: deelGrantedCreditsUsedSchema.optional(),
+  eor_early_invoicing_funds_used: eorEarlyInvoicingFundsUsedSchema.optional(),
+  general_funds_used: generalFundsUsedSchema.optional(),
+  label: z.string().optional().describe('A descriptive label for the payment.'),
+  paid_at: z.iso
+    .datetime()
+    .nullish() // NOTE: by docs, not nullable
+    .describe('Date and time when the payment was completed, in ISO-8601 format.'),
+  payment_currency: z
+    .string() // not ISO 4217 strictly: Deel uses USDC too
+    .optional()
+    .describe('Currency code for the payment, following ISO 4217 (e.g., USD, USDC).'),
+  payment_method: z
+    .object({
+      type: paymentMethodTypeSchema.optional(),
+    })
+    .optional()
+    .describe('Payment method details for the transaction'),
+  prepaid_billing_credits_used: prepaidBillingCreditsUsedSchema.optional(),
+  total: z
+    .string()
+    .optional()
+    .describe('Original invoice total before any credits or balance were applied'),
+  total_due: z
+    .string()
+    .optional()
+    .describe(
+      "Amount due for the payment after applying any credits or balance. Equals 'total' when no credits were used.",
     ),
-    label: z
-      .string() // NOTE: by docs, optional
-      .describe('A descriptive label for the payment.'),
-    paid_at: z.iso
-      .datetime()
-      .nullable()
-      .describe('Date and time when the payment was completed, in ISO-8601 format.'),
-    payment_currency: z
-      .string()
-      .length(3) // NOTE: by docs, optional
-      .describe('Three-letter currency code for the payment, following ISO 4217.'),
-    payment_method: z
-      .object({
-        type: z
-          .enum([
-            'ach',
-            'alviere_ach',
-            'adyen_card',
-            'bank_transfer',
-            'bt_card',
-            'bt_pay_pal',
-            'brex',
-            'coinbase',
-            'client_balance',
-            'dbc_credits',
-            'eor_funding_balance',
-            'fee_credits',
-            'go_cardless',
-            'go_cardless_becs',
-            'mercury_wire',
-            'pay_pal',
-            'stablecoin_transfer',
-            'stripe_ach',
-            'stripe_bacs_debit',
-            'stripe_card',
-            'stripe_sepa_debit',
-            'transferwise',
-          ])
-          .optional(),
-      })
-      .optional()
-      .describe('Payment method details for the transaction'),
-    prepaid_billing_credits_used: prepaidBillingCreditsUsedSchema,
-    total: z.string().describe('Original invoice total before any credits or balance were applied'),
-    total_due: z
-      .string()
-      .describe(
-        "Amount due for the payment after applying any credits or balance. Equals 'total' when no credits were used.",
-      ),
-    status: z
-      .enum(['paid']) // NOTE: by docs, optional
-      .describe("Status of the payment. Either 'paid' or 'processing'."),
-    workers: z.array(workerSchema).optional(),
-    timezone: z
-      .string()
-      .nullable()
-      .describe('Timezone offset in ISO 8601 format (e.g., +02:00, -05:00).'),
-    deel_reference: z.string().nullable().describe('Deel reference identifier for the payment.'),
-  })
-  .strict();
+  status: paymentStatusSchema.describe(
+    "Status of the payment. Either 'paid' or 'processing'. Only paid receipts are synced.",
+  ),
+  timezone: z
+    .string()
+    .nullish() // NOTE: by docs, not nullable
+    .describe('Timezone offset in ISO 8601 format (e.g., +02:00, -05:00).'),
+  deel_reference: z.string().nullish().describe('Deel reference identifier for the payment.'),
+});
 
 export type PaymentReceipts = z.infer<typeof paymentReceiptsSchema>;
 
-export const retrievePaymentReceiptsSchema = z
-  .object({
-    data: z
-      .object({
-        rows: z.array(paymentReceiptsSchema),
-        total: z.number().int().min(0),
-        next_cursor: z
-          .string()
-          .nullable()
-          .describe(
-            'A cursor for pagination. Use the value returned in the ‘next_cursor’ field to get the next page of results. If there are no more results, this will be null.',
-          ),
-        has_more: z
-          .boolean()
-          .nullable()
-          .describe('Inform if there are more entries to be fetched using next cursor.'),
-        total_count: z
-          .number()
-          .nullable()
-          .describe('The total number of payments matching the query'),
-      })
-      .strict(),
-  })
-  .strict();
+/** Deel documents `has_more` as a boolean, but its own examples send the string "true" */
+const booleanOrBooleanStringSchema = z.union([
+  z.boolean(),
+  z.enum(['true', 'false']).transform(value => value === 'true'),
+]);
+
+/** `GET /payments`, version 2026-07-06 */
+export const retrievePaymentReceiptsSchema = z.object({
+  data: z.object({
+    rows: z.array(paymentReceiptsSchema),
+    total: z.number().optional().describe('The total number of payments matching the query'),
+    next_cursor: z
+      .string()
+      .nullish()
+      .describe(
+        'A cursor for pagination. Use the value returned in the ‘next_cursor’ field to get the next page of results. If there are no more results, this will be null.',
+      ),
+    has_more: booleanOrBooleanStringSchema
+      .nullish()
+      .describe('Inform if there are more entries to be fetched using next cursor.'),
+    total_count: z.number().nullish().describe('The total number of payments matching the query'),
+  }),
+});
 
 export type RetrievePaymentReceipts = z.infer<typeof retrievePaymentReceiptsSchema>;
 
-const paymentBreakdownRecordSchema = z
-  .object({
-    adjustment: z.literal('0.00').describe('Adjustment amount for the payment.'),
-    approve_date: z
-      .union([z.literal(''), z.iso.datetime()])
-      .describe('The date when the payment was approved.'),
-    approvers: z.string().describe('Approvers of the payment breakdown.'),
-    bonus: z.literal('0.00').describe('Bonus payment amount.'),
-    commissions: z.literal('0.00').describe('Commissions included in the payment.'),
-    contract_country: z
-      .union([z.literal(''), z.string().length(2)])
-      .describe('Country where the contract is associated.'),
-    contract_id: z.null(),
-    contract_start_date: z
-      .union([z.iso.datetime(), z.literal('')])
-      .describe('Start date of the contract.'),
-    contract_type: z.string(),
-    contractor_email: z.union([z.literal(''), z.email()]).describe("Worker's email address."),
-    contractor_employee_name: z.string().describe("Worker's name."),
-    contractor_pic_url: z.null(),
-    contractor_unique_identifier: z
-      .union([z.literal(''), z.uuid()])
-      .describe("Worker's unique identifier as a UUID."),
-    currency: z.string().describe('Currency code used for this payment.'),
-    date: z.iso.datetime().describe('The date associated with the payment breakdown.'),
-    deductions: z.literal('0.00').describe('Deductions from the payment.'),
-    expenses: z.string().describe('Expenses related to the payment.'),
-    frequency: z
-      .enum(['', 'hourly', 'daily', 'weekly', 'biweekly', 'semimonthly', 'monthly', 'custom'])
-      .describe('Frequency of payment (e.g., monthly, weekly).'),
-    general_ledger_account: z.literal('').describe('General ledger account for the payment.'),
-    group_id: z.string(),
-    invoice_id: z.string().describe('Invoice number associated with the payment.'),
-    others: z.string().describe('Other payment amounts.'),
-    overtime: z.literal('0.00').describe('Overtime payment amount.'),
-    payment_currency: z.string().describe('Currency in which the payment was made.'),
-    payment_date: z.iso.datetime().describe('The date the payment was made.'),
-    pro_rata: z.string().describe('Pro-rated payment amount.'),
-    processing_fee: z.string().describe('Processing fee applied to the payment.'),
-    work: z.string().describe('Amount associated with work payment.'),
-    total: z.string().describe('Total payment due for this breakdown item.'),
-    total_payment_currency: z.string().describe('Total payment in the payment currency.'),
-  })
-  .strict();
+/** A row of `GET /payments/{payment_id}/breakdown`, version 2026-01-01 */
+const paymentBreakdownRecordSchema = z.object({
+  adjustment: z.string().describe('Adjustment amount for the payment.'),
+  approve_date: z
+    .union([z.literal(''), z.iso.datetime()])
+    .describe('The date when the payment was approved.'),
+  approvers: z.string().describe('Approvers of the payment breakdown.'),
+  bonus: z.string().describe('Bonus payment amount.'),
+  commissions: z.string().describe('Commissions included in the payment.'),
+  contract_country: z
+    .union([z.literal(''), z.string().length(2)])
+    .describe('Country where the contract is associated.'),
+  contract_id: z.string().nullable().describe('Unique identifier of the related contract.'),
+  contract_start_date: z
+    .union([z.iso.datetime(), z.literal('')])
+    .describe('Start date of the contract.'),
+  contract_type: z
+    .string() // NOTE: by docs, an enum Deel keeps extending; nothing depends on the full list
+    .nullable()
+    // null and '' both mean no contract type, which is how the rest of the sync reads ''
+    .transform(type => type ?? '')
+    .describe('Type of the contract the row belongs to.'),
+  contractor_email: z.union([z.literal(''), z.email()]).describe("Worker's email address."),
+  contractor_employee_name: z.string().describe("Worker's name."),
+  contractor_pic_url: z.string().nullable().describe("URL to the worker's avatar."),
+  contractor_unique_identifier: z
+    .union([z.literal(''), z.uuid()])
+    .describe("Worker's unique identifier as a UUID."),
+  currency: z.string().describe('Currency code used for this payment.'),
+  date: z.iso.datetime().describe('The date associated with the payment breakdown.'),
+  deductions: z.string().describe('Deductions from the payment.'),
+  expenses: z.string().describe('Expenses related to the payment.'),
+  frequency: z
+    .enum(['', 'hourly', 'daily', 'weekly', 'biweekly', 'semimonthly', 'monthly', 'custom'])
+    .describe('Frequency of payment (e.g., monthly, weekly).'),
+  general_ledger_account: z
+    .literal('') // NOTE: by docs, any string; the column holds a single character
+    .describe('General ledger account for the payment.'),
+  group_id: z.string(),
+  invoice_id: z.string().describe('Invoice number associated with the payment.'),
+  others: z.string().describe('Other payment amounts.'),
+  overtime: z.string().describe('Overtime payment amount.'),
+  payment_currency: z.string().describe('Currency in which the payment was made.'),
+  payment_date: z.iso.datetime().describe('The date the payment was made.'),
+  pro_rata: z.string().describe('Pro-rated payment amount.'),
+  processing_fee: z.string().describe('Processing fee applied to the payment.'),
+  work: z.string().describe('Amount associated with work payment.'),
+  total: z.string().describe('Total payment due for this breakdown item.'),
+  total_payment_currency: z.string().describe('Total payment in the payment currency.'),
+});
 
 export type PaymentBreakdownRecord = z.infer<typeof paymentBreakdownRecordSchema>;
 
-export const retrievePaymentBreakdownSchema = z
-  .object({
-    data: z.array(paymentBreakdownRecordSchema),
-  })
-  .strict();
+export const retrievePaymentBreakdownSchema = z.object({
+  data: z.array(paymentBreakdownRecordSchema),
+});
 
 export type RetrievePaymentBreakdown = z.infer<typeof retrievePaymentBreakdownSchema>;
 
-/* contracts schemas */
+/*
+ * contracts schemas: `GET /contracts/{contract_id}`, read only to describe a contract missing from
+ * the DB, in an error that stops the sync anyway. Still strict, and stricter than the current docs,
+ * which list fields these do not.
+ */
 const TeamSchema = z
   .object({
     id: z.uuid(),

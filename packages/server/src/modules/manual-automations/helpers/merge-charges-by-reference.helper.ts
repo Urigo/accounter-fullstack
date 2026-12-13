@@ -337,6 +337,37 @@ function isConversionCandidate(candidate: CandidateWithCharge) {
   );
 }
 
+/**
+ * Whether the main (non-fee) legs of a conversion cluster, merged into one charge, can still book as
+ * one conversion. The conversion ledger takes every leg paid out in one currency and every leg
+ * received in another; a side in more than one currency, or both sides in the same currency, fails
+ * it. Two conversions that share a bank reference, such as a USD to EUR conversion and the EUR
+ * transfer it funded coming back as ILS, would merge into such a charge, so they stay apart. Legs
+ * outside the cluster only add currencies, so a cluster that fails here fails for the whole charges
+ * too.
+ */
+function mergesIntoOneConversion(cluster: CandidateWithCharge[]) {
+  const paidOutCurrencies = new Set<string>();
+  const receivedCurrencies = new Set<string>();
+
+  for (const { transaction } of cluster) {
+    if (transaction.is_fee) {
+      continue;
+    }
+
+    const amount = Number.parseFloat(transaction.amount);
+    (amount > 0 ? receivedCurrencies : paidOutCurrencies).add(transaction.currency);
+  }
+
+  if (paidOutCurrencies.size > 1 || receivedCurrencies.size > 1) {
+    return false;
+  }
+
+  const [paidOutCurrency] = paidOutCurrencies;
+  const [receivedCurrency] = receivedCurrencies;
+  return !paidOutCurrency || paidOutCurrency !== receivedCurrency;
+}
+
 function isFeeAssociationMatch(
   left: IGetReferenceMergeCandidatesResult,
   right: IGetReferenceMergeCandidatesResult,
@@ -474,6 +505,10 @@ function buildClusterMergePlan(
   }
 
   if (hasConflictingMainReferences(chargeMatches)) {
+    return null;
+  }
+
+  if (cluster.every(isConversionCandidate) && !mergesIntoOneConversion(cluster)) {
     return null;
   }
 

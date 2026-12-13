@@ -14,6 +14,7 @@ import type {
   IGetAllDocumentsParams,
   IGetAllDocumentsQuery,
   IGetAllDocumentsResult,
+  IGetDocumentsAllocationStatusQuery,
   IGetDocumentsByBusinessIdsQuery,
   IGetDocumentsByChargeIdQuery,
   IGetDocumentsByExtendedFiltersParams,
@@ -36,6 +37,18 @@ const getAllDocuments = sql<IGetAllDocumentsQuery>`
   FROM accounter_schema.documents
   ORDER BY created_at DESC;
 `;
+
+const getDocumentsAllocationStatus = sql<IGetDocumentsAllocationStatusQuery>`
+  SELECT document_id, status
+  FROM accounter_schema.documents_allocation_status($documentIds!::UUID[]);
+`;
+
+/**
+ * Whether an invoice needs an allocation number and has one, as
+ * `accounter_schema.documents_allocation_status` decides: the one definition of the rule.
+ */
+export type DocumentAllocationStatus =
+  'NOT_REQUIRED' | 'PRESENT' | 'MISSING' | 'INCOMPLETE' | 'NO_RATE';
 
 const getDocumentsByChargeId = sql<IGetDocumentsByChargeIdQuery>`
   SELECT *
@@ -233,6 +246,7 @@ const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
     AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
+    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
   ORDER BY created_at DESC;
 `;
 
@@ -279,8 +293,8 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
 `;
 
 type IGetAdjustedDocumentsByFiltersParams = Optional<
-  Omit<IGetDocumentsByFiltersParams, 'isIDs'>,
-  'IDs' | 'businessIDs'
+  Omit<IGetDocumentsByFiltersParams, 'isIDs' | 'isBusinessIDs' | 'isOwnerIDs'>,
+  'IDs' | 'businessIDs' | 'ownerIDs'
 >;
 
 type IGetAdjustedDocumentsByExtendedFiltersParams = Optional<
@@ -409,15 +423,18 @@ export class DocumentsProvider {
   public getDocumentsByFilters(params: IGetAdjustedDocumentsByFiltersParams) {
     const isIDs = !!params?.IDs?.filter(Boolean).length;
     const isBusinessIDs = !!params?.businessIDs?.filter(Boolean).length;
+    const isOwnerIDs = !!params?.ownerIDs?.filter(Boolean).length;
 
     const fullParams: IGetDocumentsByFiltersParams = {
       isIDs: isIDs ? 1 : 0,
       isBusinessIDs: isBusinessIDs ? 1 : 0,
+      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromVatDate: null,
       toVatDate: null,
       ...params,
       IDs: isIDs ? params.IDs! : [null],
       businessIDs: isBusinessIDs ? params.businessIDs! : [null],
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
     };
     return getDocumentsByFilters.run(fullParams, this.db).then(docs => {
       docs.map(doc => {
@@ -482,6 +499,26 @@ export class DocumentsProvider {
     this.batchDocumentsByIds(keys),
   );
 
+  private async batchAllocationStatusByDocumentIds(
+    documentIds: readonly string[],
+  ): Promise<(DocumentAllocationStatus | Error)[]> {
+    const rows = await getDocumentsAllocationStatus.run(
+      { documentIds: [...new Set(documentIds)] },
+      this.db,
+    );
+    const statuses = new Map(rows.map(row => [row.document_id, row.status]));
+    return documentIds.map(
+      id =>
+        (statuses.get(id) as DocumentAllocationStatus | null | undefined) ??
+        new Error(`Document ID="${id}" not found`),
+    );
+  }
+
+  /** The allocation-number status of a stored document; see {@link DocumentAllocationStatus} */
+  public getAllocationStatusByDocumentIdLoader = new DataLoader((documentIds: readonly string[]) =>
+    this.batchAllocationStatusByDocumentIds(documentIds),
+  );
+
   private async batchDocumentsByBusinessIds(businessIds: readonly string[]) {
     const uniqueIDs = [...new Set(businessIds)];
     try {
@@ -531,7 +568,12 @@ export class DocumentsProvider {
     return getDocumentsByMissingRequiredInfo.run(undefined, this.db);
   }
 
-  public async updateDocument(params: IUpdateDocumentParams) {
+  /**
+   * Pass `dbConnection` to run the update in a transaction scope. The document is read through
+   * `getDocumentsByIdLoader` first, to invalidate its caches: load it before the scope opens, so
+   * that read is a cache hit rather than a DataLoader query inside the scope.
+   */
+  public async updateDocument(params: IUpdateDocumentParams, dbConnection?: IDatabaseConnection) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
       if (document?.charge_id) {
@@ -540,7 +582,7 @@ export class DocumentsProvider {
       this.invalidateById(params.documentId);
     }
     const totalAmount = params.totalAmount == null ? undefined : Math.abs(params.totalAmount); // ensure amount is positive, as the sign is determined by debtor/creditor
-    return updateDocument.run({ ...params, totalAmount }, this.db);
+    return updateDocument.run({ ...params, totalAmount }, dbConnection ?? this.db);
   }
 
   /**
@@ -562,6 +604,7 @@ export class DocumentsProvider {
     // between re-cached the pre-write row. Clear again rather than leave the stale copy behind.
     if (params.documentId) {
       this.getDocumentsByIdLoader.clear(params.documentId);
+      this.getAllocationStatusByDocumentIdLoader.clear(params.documentId);
     }
     return result;
   }
@@ -612,6 +655,7 @@ export class DocumentsProvider {
       if (document.creditor_id) this.getDocumentsByBusinessIdLoader.clear(document.creditor_id);
     }
     this.getDocumentsByIdLoader.clear(id);
+    this.getAllocationStatusByDocumentIdLoader.clear(id);
     this.allDocumentsCache = null;
   }
 
@@ -619,6 +663,7 @@ export class DocumentsProvider {
     const documents = await this.getDocumentsByChargeIdLoader.load(chargeId);
     documents.map(doc => {
       this.getDocumentsByIdLoader.clear(doc.id);
+      this.getAllocationStatusByDocumentIdLoader.clear(doc.id);
       if (doc.debtor_id) this.getDocumentsByBusinessIdLoader.clear(doc.debtor_id);
       if (doc.creditor_id) this.getDocumentsByBusinessIdLoader.clear(doc.creditor_id);
     });
@@ -631,6 +676,7 @@ export class DocumentsProvider {
     this.getDocumentsByChargeIdLoader.clearAll();
     this.getDocumentsByBusinessIdLoader.clearAll();
     this.getDocumentByHash.clearAll();
+    this.getAllocationStatusByDocumentIdLoader.clearAll();
     this.allDocumentsCache = null;
   }
 }

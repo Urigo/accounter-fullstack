@@ -79,12 +79,12 @@ describe('DB Test Harness Bootstrap', () => {
       expect(count).toBeGreaterThanOrEqual(EXPECTED_TAX_CATEGORIES);
     }));
 
-  it('has user_context after seeding', async () =>
+  it('has an admin context after seeding', async () =>
     db.withTransaction(async client => {
       await seedAdminCore(client);
       const adminContext = await buildAdminContextFromDb(client);
       const result = await client.query(
-        `SELECT owner_id, vat_business_id FROM ${qualifyTable('user_context')} WHERE owner_id = $1 LIMIT 1`,
+        `SELECT owner_id, vat_business_id FROM ${qualifyTable('businesses_admin')} WHERE id = $1 LIMIT 1`,
         [adminContext.ownerId]
       );
       expect(result.rows).toHaveLength(1);

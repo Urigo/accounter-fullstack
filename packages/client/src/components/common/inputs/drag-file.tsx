@@ -1,6 +1,89 @@
-import type { ReactElement } from 'react';
+import { useCallback, useState, type DragEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { useUploadMultipleDocuments } from '../../../hooks/use-upload-multiple-documents.js';
+import { cn } from '../../../lib/utils.js';
+
+type DropHandlers<T extends HTMLElement> = {
+  onDragOver: (event: DragEvent<T>) => void;
+  onDragLeave: (event: DragEvent<T>) => void;
+  onDrop: (event: DragEvent<T>) => void;
+};
+
+export type ChargeFileDrop<T extends HTMLElement> = {
+  /** Spread onto every element that should accept the drop. */
+  dropProps: DropHandlers<T>;
+  /** Files are being dragged over one of those elements. */
+  dragging: boolean;
+  /** An upload from an earlier drop is in flight. */
+  uploading: boolean;
+};
+
+/** Whether the drag carries files, rather than text or an element dragged within the page. */
+function carriesFiles(event: DragEvent): boolean {
+  return [...(event.dataTransfer?.types ?? [])].includes('Files');
+}
+
+/**
+ * Makes elements a drop target for documents: files dropped on them are uploaded to the charge.
+ * `onChange` is called once an upload finishes with at least one document attached to the charge,
+ * so the caller can refresh it; not when the upload fails outright, or when every file failed.
+ */
+export function useChargeFileDrop<T extends HTMLElement>(
+  chargeId: string,
+  onChange?: () => void,
+): ChargeFileDrop<T> {
+  const { uploading, uploadMultipleDocuments } = useUploadMultipleDocuments();
+  const [dragging, setDragging] = useState(false);
+
+  const onDragOver = useCallback((event: DragEvent<T>): void => {
+    if (!carriesFiles(event)) {
+      return;
+    }
+    // Without this the browser opens the file instead of dropping it here.
+    event.preventDefault();
+    setDragging(true);
+  }, []);
+
+  const onDragLeave = useCallback((event: DragEvent<T>): void => {
+    // Moving onto a child fires a leave on the parent too: only leaving the element counts.
+    if (!(
+      event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+    )) {
+      setDragging(false);
+    }
+  }, []);
+
+  const onDrop = useCallback(
+    (event: DragEvent<T>): void => {
+      event.preventDefault();
+      setDragging(false);
+      const documents = [...event.dataTransfer.files];
+      if (documents.length === 0) {
+        toast.error('Error', { description: 'No files found in the drop', duration: 5000 });
+        return;
+      }
+      void uploadMultipleDocuments({ documents, chargeId, isSensitive: false }).then(uploaded => {
+        if (uploaded && uploaded.length > 0) {
+          onChange?.();
+        }
+      });
+    },
+    [uploadMultipleDocuments, chargeId, onChange],
+  );
+
+  return { dropProps: { onDragOver, onDragLeave, onDrop }, dragging, uploading };
+}
+
+/** Classes for a table row that accepts a document drop, while files are dragged over it. */
+export function dropRowClassName({
+  dragging,
+  uploading,
+}: Pick<ChargeFileDrop<HTMLElement>, 'dragging' | 'uploading'>): string {
+  return cn(
+    dragging && 'bg-blue-50 outline-2 -outline-offset-2 outline-blue-400 outline-dashed',
+    uploading && 'opacity-60',
+  );
+}
 
 type Props = {
   children?: ReactElement | ReactElement[];
@@ -12,37 +95,17 @@ type Props = {
   onChange?: () => void;
 };
 
+/** A bare drop target wrapping its children: files dropped on it are uploaded to the charge. */
 export const DragFile = ({ children, chargeId, onChange }: Props): ReactElement => {
-  const { uploading, uploadMultipleDocuments } = useUploadMultipleDocuments();
-
-  function onFail(description: string): void {
-    toast.error('Error', {
-      description,
-      duration: 5000,
-    });
-  }
-
-  // Mantine's `Dropzone` with `activateOnClick`/`activateOnKeyboard` off, zero radius,
-  // zero padding and `border: 0` is a bare drop target wrapping its children — which is
-  // what the native drag-and-drop events give directly. `loading` only dimmed it, so the
-  // in-flight state is a pointer-events guard plus reduced opacity.
+  const { dropProps, dragging, uploading } = useChargeFileDrop<HTMLDivElement>(chargeId, onChange);
   return (
     <div
-      className={uploading ? 'pointer-events-none h-full w-full opacity-60' : 'h-full w-full'}
-      onDragOver={(event): void => event.preventDefault()}
-      onDrop={(event): void => {
-        event.preventDefault();
-        const documents = [...event.dataTransfer.files];
-        if (documents.length === 0) {
-          onFail('No files found in the drop');
-          return;
-        }
-        void uploadMultipleDocuments({ documents, chargeId, isSensitive: false }).then(uploaded => {
-          if (uploaded && uploaded.length > 0) {
-            onChange?.();
-          }
-        });
-      }}
+      className={cn(
+        'h-full w-full',
+        dragging && 'rounded-md outline-2 outline-blue-400 outline-dashed',
+        uploading && 'pointer-events-none opacity-60',
+      )}
+      {...dropProps}
     >
       {children}
     </div>

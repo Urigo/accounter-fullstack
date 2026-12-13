@@ -19,6 +19,7 @@ import {
   type SecuritiesSettingsSectionQuery,
   type SecuritiesTaxCategoryKey,
 } from '@/gql/graphql.js';
+import { getMembershipRole } from '@/helpers/memberships.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateSecuritiesContext } from '@/hooks/use-update-securities-context.js';
@@ -136,9 +137,7 @@ type Props = {
 export function SecuritiesSettingsSection({ adminBusinessId }: Props): ReactElement | null {
   const { userContext } = useContext(UserContext);
   const activeReadScope = userContext?.context.activeReadScope ?? [];
-  const role = userContext?.context.memberships.find(
-    membership => membership.businessId === adminBusinessId,
-  )?.role;
+  const role = getMembershipRole(userContext?.context, adminBusinessId);
 
   // The server reads and writes the configuration of the request's write target, not of the
   // viewed page's business. Only a single-business scope pins that target to this page: in a

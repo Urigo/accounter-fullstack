@@ -51,16 +51,15 @@ import {
   phraseConflictError,
 } from '@/helpers/list-input-validation.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
-  ComboBox,
+  IrsCodeSelect,
   MultiSelect,
-  NumberInput,
   SimilarChargesByBusinessModal,
   SortCodeSelect,
+  TaxCategorySelect,
   type SortCode as SortCodeOption,
 } from '../common/index.js';
 
@@ -470,7 +469,6 @@ function DefaultSettingsSubSection({
   form,
   business,
 }: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
   // When sort code changes, update IRS code if sort code has a default IRS code
@@ -517,12 +515,9 @@ function DefaultSettingsSubSection({
             <FormItem>
               <FormLabel>Tax Category</FormLabel>
               <FormControl>
-                <ComboBox
-                  data={selectableTaxCategories}
-                  disabled={fetchingTaxCategories}
+                <TaxCategorySelect
                   value={field.value}
                   onChange={field.onChange}
-                  placeholder="Scroll to see all options"
                   formPart
                   triggerProps={{
                     className: dirtyFieldMarker(fieldState),
@@ -566,12 +561,13 @@ function DefaultSettingsSubSection({
             <FormItem>
               <FormLabel>IRS Code</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
-                  className={dirtyFieldMarker(fieldState)}
+                <IrsCodeSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
+                  triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
               <FormMessage />

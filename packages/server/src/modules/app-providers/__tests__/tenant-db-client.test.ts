@@ -239,6 +239,273 @@ describe('TenantAwareDBClient', () => {
       // The pooled connection is retained for the rest of the request
       expect(mockPoolClient.release).not.toHaveBeenCalled();
     });
+
+    it('rejects when Postgres answers the commit with a rollback', async () => {
+      // What Postgres does when an earlier statement failed the transaction and the caller
+      // swallowed that error: COMMIT succeeds as a command and saves nothing.
+      vi.mocked(mockPoolClient.query).mockImplementation((async (text: string) =>
+        text === 'COMMIT' ? { rows: [], command: 'ROLLBACK' } : { rows: [] }) as any);
+
+      await expect(tenantDBClient.transaction(async () => 'saved')).rejects.toMatchObject({
+        message: 'The transaction could not be committed; nothing was saved.',
+        extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+      });
+    });
+
+    it('rejects when the commit itself fails', async () => {
+      vi.mocked(mockPoolClient.query).mockImplementation((async (text: string) => {
+        if (text === 'COMMIT') {
+          throw new Error('connection lost');
+        }
+        return { rows: [] };
+      }) as any);
+
+      await expect(tenantDBClient.transaction(async () => 'saved')).rejects.toMatchObject({
+        extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+      });
+      // The connection's state is unknown after a failed commit, so it is not reused
+      expect(mockPoolClient.release).toHaveBeenCalledWith(true);
+    });
+
+    it('rejects when the connection was lost while the callback ran, without a commit', async () => {
+      vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [], command: 'COMMIT' } as any);
+
+      await expect(
+        tenantDBClient.transaction(async () => {
+          // What pg does when a checked-out connection drops: it emits 'error' on the client.
+          const onError = vi
+            .mocked(mockPoolClient.on)
+            .mock.calls.find(([event]) => event === 'error')?.[1] as (error: Error) => void;
+          onError(new Error('connection terminated'));
+          return 'saved';
+        }),
+      ).rejects.toMatchObject({
+        message: 'The transaction could not be committed; nothing was saved.',
+        extensions: { code: 'TRANSACTION_NOT_COMMITTED' },
+      });
+      expect(mockPoolClient.query).not.toHaveBeenCalledWith('COMMIT');
+    });
+
+    describe('work that outlives its transaction', () => {
+      /** Starts `work` inside a transaction scope and lets it run only once `release` is called. */
+      const startInside = (work: () => Promise<unknown>) => {
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => {
+          release = resolve;
+        });
+        const orphan = (async () => {
+          await gate;
+          return work();
+        })();
+        orphan.catch(() => undefined);
+        return { orphan, release };
+      };
+
+      beforeEach(() => {
+        vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [], command: 'COMMIT' } as any);
+      });
+
+      it('is refused a write once the transaction has ended', async () => {
+        let started!: ReturnType<typeof startInside>;
+        await tenantDBClient.transaction(async () => {
+          started = startInside(() => tenantDBClient.query('UPDATE charges SET a = 1'));
+        });
+        started.release();
+
+        await expect(started.orphan).rejects.toMatchObject({
+          extensions: { code: 'TRANSACTION_ENDED' },
+        });
+        expect(mockPoolClient.query).not.toHaveBeenCalledWith('UPDATE charges SET a = 1', undefined);
+      });
+
+      it('is refused a transaction of its own once the transaction has ended', async () => {
+        const fn = vi.fn(async () => 'late');
+        let started!: ReturnType<typeof startInside>;
+        await tenantDBClient.transaction(async () => {
+          started = startInside(() => tenantDBClient.transaction(fn));
+        });
+        started.release();
+
+        await expect(started.orphan).rejects.toMatchObject({
+          extensions: { code: 'TRANSACTION_ENDED' },
+        });
+        expect(fn).not.toHaveBeenCalled();
+      });
+
+      it('is refused after a rollback too', async () => {
+        let started!: ReturnType<typeof startInside>;
+        await expect(
+          tenantDBClient.transaction(async () => {
+            started = startInside(() => tenantDBClient.query('DELETE FROM charges'));
+            throw new Error('rolled back');
+          }),
+        ).rejects.toThrow('rolled back');
+        started.release();
+
+        await expect(started.orphan).rejects.toMatchObject({
+          extensions: { code: 'TRANSACTION_ENDED' },
+        });
+      });
+
+      it('may still read', async () => {
+        let started!: ReturnType<typeof startInside>;
+        await tenantDBClient.transaction(async () => {
+          started = startInside(() => tenantDBClient.query('SELECT 1'));
+        });
+        started.release();
+
+        await expect(started.orphan).resolves.toMatchObject({ rows: [] });
+      });
+
+      it('may still write when it left a nested scope and the outer transaction is open', async () => {
+        await tenantDBClient.transaction(async () => {
+          let started!: ReturnType<typeof startInside>;
+          await tenantDBClient.transaction(async () => {
+            started = startInside(() => tenantDBClient.query('UPDATE charges SET a = 1'));
+          });
+          started.release();
+
+          await expect(started.orphan).resolves.toMatchObject({ rows: [] });
+        });
+        expect(mockPoolClient.query).toHaveBeenCalledWith('UPDATE charges SET a = 1', undefined);
+      });
+
+      it('does not carry over to the next transaction of the same client', async () => {
+        await tenantDBClient.transaction(async () => 'first');
+
+        await expect(
+          tenantDBClient.transaction(async () => {
+            await tenantDBClient.query('UPDATE charges SET a = 2');
+            return 'second';
+          }),
+        ).resolves.toBe('second');
+      });
+    });
+
+    it('resolves with the callback result when the commit succeeds', async () => {
+      vi.mocked(mockPoolClient.query).mockImplementation((async (text: string) =>
+        text === 'COMMIT' ? { rows: [], command: 'COMMIT' } : { rows: [] }) as any);
+
+      await expect(tenantDBClient.transaction(async () => 'saved')).resolves.toBe('saved');
+    });
+
+    describe('scopes opened side by side', () => {
+      /** Statements in the order the connection received them, session bookkeeping left out */
+      const statements = () =>
+        vi
+          .mocked(mockPoolClient.query)
+          .mock.calls.map(call => String(call[0]))
+          .filter(text => text !== 'BEGIN' && text !== 'COMMIT' && !text.includes('set_config'));
+
+      beforeEach(() => {
+        // Every statement takes a turn of the event loop, so overlapping work would interleave
+        vi.mocked(mockPoolClient.query).mockImplementation((async () => {
+          await new Promise(resolve => setImmediate(resolve));
+          return { rows: [] };
+        }) as any);
+      });
+
+      it('run one after the other, so their savepoints do not interleave', async () => {
+        await tenantDBClient.transaction(async () => {
+          await Promise.all([
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO a VALUES (1)');
+              await tenantDBClient.query('INSERT INTO a VALUES (2)');
+            }),
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO b VALUES (1)');
+            }),
+          ]);
+        });
+
+        expect(statements()).toEqual([
+          'SAVEPOINT sp_2',
+          'INSERT INTO a VALUES (1)',
+          'INSERT INTO a VALUES (2)',
+          'RELEASE SAVEPOINT sp_2',
+          'SAVEPOINT sp_2',
+          'INSERT INTO b VALUES (1)',
+          'RELEASE SAVEPOINT sp_2',
+        ]);
+      });
+
+      it('keep a failed scope from undoing the scope beside it', async () => {
+        const failure = new Error('second scope failed');
+
+        await tenantDBClient.transaction(async () => {
+          const [first, second] = await Promise.allSettled([
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO a VALUES (1)');
+            }),
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO b VALUES (1)');
+              throw failure;
+            }),
+          ]);
+          expect(first.status).toBe('fulfilled');
+          expect(second).toEqual({ status: 'rejected', reason: failure });
+        });
+
+        expect(statements()).toEqual([
+          'SAVEPOINT sp_2',
+          'INSERT INTO a VALUES (1)',
+          'RELEASE SAVEPOINT sp_2',
+          'SAVEPOINT sp_2',
+          'INSERT INTO b VALUES (1)',
+          'ROLLBACK TO SAVEPOINT sp_2',
+        ]);
+      });
+
+      it('make a write beside a nested scope wait until that scope has closed', async () => {
+        await tenantDBClient.transaction(async () => {
+          await Promise.all([
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO a VALUES (1)');
+            }),
+            tenantDBClient.query('INSERT INTO outer_table VALUES (1)'),
+          ]);
+        });
+
+        expect(statements()).toEqual([
+          'SAVEPOINT sp_2',
+          'INSERT INTO a VALUES (1)',
+          'RELEASE SAVEPOINT sp_2',
+          'INSERT INTO outer_table VALUES (1)',
+        ]);
+      });
+
+      it('do not hold back a read', async () => {
+        await tenantDBClient.transaction(async () => {
+          await Promise.all([
+            tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO a VALUES (1)');
+            }),
+            tenantDBClient.query('SELECT 1'),
+          ]);
+        });
+
+        const order = statements();
+        expect(order.indexOf('SELECT 1')).toBeLessThan(order.indexOf('RELEASE SAVEPOINT sp_2'));
+      });
+
+      it('let a scope nested two levels deep run inside its parent', async () => {
+        await tenantDBClient.transaction(async () => {
+          await tenantDBClient.transaction(async () => {
+            await tenantDBClient.transaction(async () => {
+              await tenantDBClient.query('INSERT INTO a VALUES (1)');
+            });
+          });
+        });
+
+        expect(statements()).toEqual([
+          'SAVEPOINT sp_2',
+          'SAVEPOINT sp_3',
+          'INSERT INTO a VALUES (1)',
+          'RELEASE SAVEPOINT sp_3',
+          'RELEASE SAVEPOINT sp_2',
+        ]);
+      });
+    });
   });
 
   describe('dispose', () => {

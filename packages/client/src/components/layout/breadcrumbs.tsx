@@ -1,6 +1,6 @@
-import { Fragment, type ReactElement } from 'react';
+import { Fragment, useMemo, type ReactElement } from 'react';
 import { ChevronRight, Home } from 'lucide-react';
-import { Link, useMatches } from 'react-router-dom';
+import { Link, useLocation, useMatches } from 'react-router-dom';
 import type { RouteHandle } from '@/router/types.js';
 
 interface Crumb {
@@ -11,10 +11,13 @@ interface Crumb {
 
 /**
  * Breadcrumbs component - displays navigation path
- * Reads breadcrumb data from route handles
+ * Reads breadcrumb data from route handles. A breadcrumb function gets the route's params, its
+ * loader data and the current search params.
  */
 export function Breadcrumbs(): ReactElement {
   const matches = useMatches();
+  const { search } = useLocation();
+  const searchParams = useMemo(() => new URLSearchParams(search), [search]);
 
   // Build breadcrumb trail from matched routes
   const crumbs: Crumb[] = matches
@@ -26,7 +29,7 @@ export function Breadcrumbs(): ReactElement {
       const handle = match.handle as RouteHandle;
       const title =
         typeof handle.breadcrumb === 'function'
-          ? handle.breadcrumb(match.params)
+          ? handle.breadcrumb(match.params, { data: match.data, searchParams })
           : handle.breadcrumb || 'Page';
 
       return {

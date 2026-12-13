@@ -4,6 +4,7 @@ import { DocumentType } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { validateCharge } from '../../../charges/helpers/validate.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
@@ -51,7 +52,10 @@ function expenseInvoice(id: string, override: TimelessDateString) {
   };
 }
 
-function createInjector(documents: Array<ReturnType<typeof expenseInvoice>>) {
+function createInjector(
+  documents: Array<ReturnType<typeof expenseInvoice>>,
+  vatReportExcludedBusinessNames: string[] = [],
+) {
   const getDocumentsByFilters = vi.fn().mockResolvedValue(documents);
   const getChargesByFilters = vi
     .fn()
@@ -63,7 +67,7 @@ function createInjector(documents: Array<ReturnType<typeof expenseInvoice>>) {
       {
         getVerifiedAdminContext: vi
           .fn()
-          .mockResolvedValue({ authorities: { vatReportExcludedBusinessNames: [] } }),
+          .mockResolvedValue({ authorities: { vatReportExcludedBusinessNames } }),
       },
     ],
     [DocumentsProvider, { getDocumentsByFilters }],
@@ -115,6 +119,7 @@ describe.each(['UTC', 'Asia/Jerusalem', 'America/New_York'])('getVatRecords (TZ=
       expect(getDocumentsByFilters).toHaveBeenCalledWith({
         fromVatDate: '2024-01-01',
         toVatDate: '2024-01-31',
+        ownerIDs: [OWNER_ID],
       });
       expect(getChargesByFilters).toHaveBeenCalledWith(
         expect.objectContaining({ fromDate: '2024-01-01', toDate: '2024-01-31' }),
@@ -352,5 +357,41 @@ describe('getVatRecords with incomplete documents (#4946)', () => {
     expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
     expect(report.missingInfo).toEqual([]);
     expect(report.incompleteDocuments.map(doc => doc.documentId)).toEqual(['no-currency']);
+  });
+});
+
+describe('getVatRecords document scope', () => {
+  const filters = { monthDate: '2024-01-01' as TimelessDateString, financialEntityId: OWNER_ID };
+
+  afterEach(() => {
+    vi.mocked(getChargeBusinesses).mockImplementation(
+      async () => ({ allBusinessIds: [] }) as never,
+    );
+  });
+
+  it("asks only for the issuer's documents, not every business the request can read", async () => {
+    // RLS scopes reads to every business the user belongs to; the issuer filter must not rely on it.
+    const { injector, getDocumentsByFilters } = createInjector([]);
+
+    await getVatRecords({ filters }, injector, { includeChargeBuckets: false });
+
+    expect(getDocumentsByFilters).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerIDs: [OWNER_ID] }),
+    );
+  });
+
+  it('leaves out documents of a charge with a VAT-excluded business instead of failing', async () => {
+    const EXCLUDED_ID = 'excluded-business';
+    vi.mocked(getChargeBusinesses).mockImplementation((async (chargeId: string) => ({
+      allBusinessIds: chargeId === 'charge-excluded' ? [EXCLUDED_ID] : [SUPPLIER_ID],
+    })) as never);
+    const { injector } = createInjector(
+      [expenseInvoice('excluded', '2024-01-10'), expenseInvoice('good', '2024-01-11')],
+      [EXCLUDED_ID],
+    );
+
+    const report = await getVatRecords({ filters }, injector, { includeChargeBuckets: false });
+
+    expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
   });
 });

@@ -194,9 +194,44 @@ describe('amount overrides', () => {
       { code: '018', amount: 0 },
     ]);
     expect(amountEditorRows(amounts, drafts)).toEqual([
-      { code: '018', label: 'Income', computedAmount: 500, override: '0', readOnly: false },
-      { code: '165', label: 'R&D total', computedAmount: 2001, override: undefined, readOnly: true },
-      { code: '263', label: null, computedAmount: null, override: '7', readOnly: false },
+      {
+        code: '018',
+        label: 'Income',
+        computedAmount: 500,
+        regimeAmount: null,
+        override: '0',
+        readOnly: false,
+      },
+      {
+        code: '165',
+        label: 'R&D total',
+        computedAmount: 2001,
+        regimeAmount: null,
+        override: undefined,
+        readOnly: true,
+      },
+      {
+        code: '263',
+        label: null,
+        computedAmount: null,
+        regimeAmount: null,
+        override: '7',
+        readOnly: false,
+      },
+    ]);
+  });
+
+  it('carries the amount a tax incentive regime gives a code as its regime amount', () => {
+    const rows = amountEditorRows(
+      [
+        { code: '018', amount: 2, source: 'REGIME', computedAmount: null },
+        { code: '030', amount: 5, source: 'COMPUTED', computedAmount: 5 },
+      ],
+      [],
+    );
+    expect(rows.map(row => [row.code, row.computedAmount, row.regimeAmount])).toEqual([
+      ['018', null, 2],
+      ['030', 5, null],
     ]);
   });
 

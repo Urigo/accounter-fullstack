@@ -135,7 +135,7 @@ const dividend = {
   ForeignTaxValueSettlementCurrency: 6.75,
 };
 
-// A two-sided deposit transfer. Account 615-466803 files these under the
+// A two-sided deposit transfer. One account files these under the
 // `העברות` transaction type, while another account files the one-sided variants
 // under `תשלומים ואירועי חברה` — which is why the schema no longer ties a
 // non-trading TradeType to one particular TransactionType.
@@ -163,8 +163,60 @@ describe('HapoalimSecuritiesTransactionsSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('accepts ValidityDate as a timestamp or null, and rejects another shape', () => {
+    for (const ValidityDate of ['2024-01-31T00:00:00.0000000+02:00', null]) {
+      const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+        response([{ ...buy, ValidityDate }]),
+      );
+      expect(result.success).toBe(true);
+    }
+    const bad = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...buy, ValidityDate: '2024-01-31' }]),
+    );
+    expect(bad.success).toBe(false);
+  });
+
   it('accepts a Hebrew-named local security', () => {
     const result = HapoalimSecuritiesTransactionsSchema.safeParse(response([israeliFund]));
+    expect(result.success).toBe(true);
+  });
+
+  // TASE-listed shares carry their TASE number, 6 digits for older listings,
+  // and a plain "מניות" group rather than the foreign "מניות ניע\"ז".
+  it('accepts a TASE-listed share with a 6-digit security number', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, Security: '123456', SecurityGroup: 'מניות' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a full fund name longer than 30 characters', () => {
+    const name = 'קרן כספית שקלית ללא קונצרני ארוכה';
+    expect(name.length).toBeGreaterThan(30);
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, EngNameFull: name, HebNameFull: name }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a plain buy filed under the catch-all "אחר"', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...buy, TransactionType: 'אחר' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts a non-tradable TASE equity ETF', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...israeliFund, SecurityGroup: 'תעודות סל מניתיות', IsTradable: 'לא סחיר' }]),
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it('accepts the catch-all "אחר" transaction type on a non-trade', () => {
+    const result = HapoalimSecuritiesTransactionsSchema.safeParse(
+      response([{ ...transfer, TransactionType: 'אחר' }]),
+    );
     expect(result.success).toBe(true);
   });
 
@@ -319,7 +371,7 @@ describe('HapoalimSecuritiesTransactionsSchema', () => {
     ['SecurityGroup', 'אופציות'],
     ['IsCancelTransaction', 'yes'],
     ['IsUSEquity', 'true'],
-    ['IsTradable', 'לא סחיר'],
+    ['IsTradable', 'סחיר חלקית'],
   ])('rejects an unknown %s and points at the constant to extend', (field, value) => {
     const payload = response([{ ...buy, [field]: value }]);
     const result = HapoalimSecuritiesTransactionsSchema.safeParse(payload);

@@ -1,16 +1,16 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
+import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
-import type { AllTaxCategoriesForScreenQuery } from '../../gql/graphql.js';
-
-type Business = AllTaxCategoriesForScreenQuery['taxCategories'][number]['businesses'][number];
 
 interface Props {
-  businesses: readonly Business[];
+  businesses: readonly { id: string; name: string }[];
+  /** Merged over the list's classes; the default indent suits an expanded table row. */
+  className?: string;
 }
 
-/** Expanded-row content: the businesses this tax category is the default for. */
-export const TaxCategoryBusinesses = ({ businesses }: Props): ReactElement => {
+/** The businesses a tax category is the default for, each linking to its page. */
+export const TaxCategoryBusinesses = ({ businesses, className }: Props): ReactElement => {
   if (businesses.length === 0) {
     return <span className="text-sm text-muted-foreground">No businesses use this default</span>;
   }
@@ -18,7 +18,12 @@ export const TaxCategoryBusinesses = ({ businesses }: Props): ReactElement => {
   return (
     // `list-outside` markers keep a wrapped long name indented under its own
     // first line, so a line break cannot be mistaken for the next business.
-    <ul className="list-disc list-outside space-y-1 py-1 pl-12 marker:text-muted-foreground">
+    <ul
+      className={cn(
+        'list-disc list-outside space-y-1 py-1 pl-12 marker:text-muted-foreground',
+        className,
+      )}
+    >
       {businesses.map(business => (
         <li key={business.id} className="pl-1">
           <Link

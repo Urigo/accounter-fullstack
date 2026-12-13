@@ -60,12 +60,12 @@ export const privateBusinessExpenses = [
 
 function isBusiness(transaction: any) {
   return (
-    (transaction.account_number == '61066' ||
-      transaction.account_number == '2733' ||
-      transaction.account_number == '466803' ||
-      transaction.account_number == '1082' ||
-      transaction.account_number == '5972' ||
-      transaction.account_number == '1074') &&
+    (transaction.account_number == '100002' ||
+      transaction.account_number == '1001' ||
+      transaction.account_number == '100001' ||
+      transaction.account_number == '1002' ||
+      transaction.account_number == '1006' ||
+      transaction.account_number == '1003') &&
     !entitiesWithoutInvoice.includes(transaction.financial_entity_id)
   );
 }
@@ -140,7 +140,7 @@ export const lastInvoiceNumbersQuery = `
     event_date
   FROM accounter_schema.all_transactions
   WHERE
-    (account_number in ('466803', '1074', '1082', '5972')) AND
+    (account_number in ('100001', '1003', '1002', '1006')) AND
     event_amount > 0 AND
     (financial_entity not in ('Poalim', 'VAT') OR financial_entity IS NULL)
   ORDER BY event_date DESC;
@@ -224,7 +224,7 @@ export const financialStatus = async (query: any): Promise<string> => {
     pool.query(`
       select *
       from accounter_schema.all_transactions
-      -- where account_number in ('466803', '1074', '1082', '5972')
+      -- where account_number in ('100001', '1003', '1002', '1006')
       order by event_date desc
       limit 2550;
     `),

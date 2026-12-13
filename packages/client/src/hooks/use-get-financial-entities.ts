@@ -26,9 +26,13 @@ type UseGetFinancialEntities = {
   selectableFinancialEntities: Array<{ value: string; label: string }>;
 };
 
-export const useGetFinancialEntities = (): UseGetFinancialEntities => {
+/** `pause` skips the request until it is false, for a caller that needs the list only sometimes. */
+export const useGetFinancialEntities = ({
+  pause = false,
+}: { pause?: boolean } = {}): UseGetFinancialEntities => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllFinancialEntitiesDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'financial entities');

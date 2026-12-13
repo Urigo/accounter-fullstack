@@ -1,7 +1,24 @@
 import { type ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
-import { Indicator } from '../../ui/indicator.js';
+import { cn } from '../../../lib/utils.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  fragment ChargesTableVatFields on Charge {
+    id
+    vat {
+      raw
+    }
+    totalAmount {
+      raw
+      currency
+    }
+    validationData {
+      missingInfo
+    }
+  }
+`;
 
 export type VatProps = {
   value?: number;
@@ -10,19 +27,40 @@ export type VatProps = {
   amountValue?: number;
 };
 
-export const Vat = ({ value, currency, amountValue, missingInfo }: VatProps): ReactElement => {
+/**
+ * The charge's VAT, as a small line under its amount: "VAT ₪17.00", or "VAT missing" when the
+ * charge's validation reports it missing.
+ */
+export const Vat = ({
+  value,
+  currency,
+  amountValue,
+  missingInfo,
+}: VatProps): ReactElement | null => {
   const isLocalCurrencyButNoVat = value == null && currency === Currency.Ils;
   const vatIsNegativeToAmount =
     ((value ?? 0) > 0 && (amountValue ?? 0) < 0) || ((value ?? 0) < 0 && (amountValue ?? 0) > 0);
   const isError = isLocalCurrencyButNoVat || vatIsNegativeToAmount;
 
+  if (missingInfo) {
+    // The words say it, so there is no red dot as well.
+    return (
+      <span className="whitespace-nowrap text-xs font-medium text-orange-700">VAT missing</span>
+    );
+  }
+  if (value == null || !currency) {
+    return isError ? (
+      <span className="whitespace-nowrap text-xs font-medium text-red-600">No VAT</span>
+    ) : null;
+  }
   return (
-    <div
-      className={isError ? 'whitespace-nowrap text-red-500' : 'whitespace-nowrap text-green-700'}
+    <span
+      className={cn(
+        'whitespace-nowrap text-xs tabular-nums',
+        isError ? 'font-medium text-red-600' : 'text-muted-foreground',
+      )}
     >
-      <Indicator inline size={12} disabled={!missingInfo} color="red">
-        {value != null && currency ? formatAmountWithCurrency(value, currency) : null}
-      </Indicator>
-    </div>
+      VAT {formatAmountWithCurrency(value, currency)}
+    </span>
   );
 };

@@ -4,6 +4,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MissingChargeInfo } from '../../../../gql/graphql.js';
 import { Form } from '../../../ui/form.js';
 import { ActiveFilterChips, type ChipLabelSources } from '../active-filter-chips.js';
 import { buildEmptyFormValues } from '../constants.js';
@@ -107,5 +108,13 @@ describe('ActiveFilterChips overflow', () => {
     renderWith({ byBusinesses: Array.from({ length: 9 }, (_, index) => `biz-${index}`) });
     expect(summaryText()).not.toBe('1 more filters');
     expect(summaryText()).toBe('2 more filters');
+  });
+});
+
+describe('ActiveFilterChips missing info', () => {
+  it('shows one labelled chip per selected reason', () => {
+    renderWith({ missingInfo: [MissingChargeInfo.Documents, MissingChargeInfo.TaxCategory] });
+    const labels = [...container.querySelectorAll('span.truncate')].map(node => node.textContent);
+    expect(labels).toEqual(['Missing Documents', 'Missing Tax Category']);
   });
 });

@@ -7,17 +7,21 @@ import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { useHive } from '@graphql-hive/yoga';
 import { useDeferStream } from '@graphql-yoga/plugin-defer-stream';
+import { useOperationLimits } from '@accounter/yoga-plugin-agent-api';
 import { env } from './environment.js';
 import { cleanupExpiredInvitations, type Logger } from './jobs/cleanup-expired-invitations.js';
 import { scheduleDailyAtUtc } from './jobs/utils.js';
 import { createGraphQLApp } from './modules-app.js';
+import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
+import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
 import { createYogaLogger, log, serializeError, setLogLevel } from './observability/log.js';
 import { startPoolMonitor } from './observability/pool-monitor.js';
+import { agentPlugins } from './plugins/agent-plugins.js';
 import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
@@ -34,6 +38,11 @@ const CLEANUP_SCHEDULE_MINUTE_UTC = 0;
 // either DST state
 const PRICE_INDEX_SYNC_HOUR_UTC = 17;
 const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
+// BOI publishes a business day's representative rates around 15:30 Israel time, and the sync keeps
+// only days before today in Israel (today's rate can still change). Right after midnight in Israel
+// (00:30 in winter, 01:30 in summer) the day that just ended is in.
+const EXCHANGE_RATES_SYNC_HOUR_UTC = 22;
+const EXCHANGE_RATES_SYNC_MINUTE_UTC = 30;
 
 async function main() {
   // From SERVER_LOG_LEVEL (default `info`), never from `DEBUG`. One level for this server's own
@@ -80,6 +89,26 @@ async function main() {
   }
 
   const dbProvider = new DBProvider(pool);
+
+  // Tenant isolation lives in RLS policies, which a superuser or BYPASSRLS role skips. Say so up
+  // front, so "I see every business" is explained in the first log line rather than debugged in
+  // the resolvers: a local copy of production run as `postgres` does exactly that (guide:
+  // docs/operations/prod-db-local-copy.md). Not fatal: the dev database and tests run as postgres.
+  void dbProvider
+    .connectedRoleBypassesRls()
+    .then(bypasses => {
+      if (bypasses) {
+        log('warn', 'db-role-bypasses-rls', {
+          user: env.postgres.user,
+          database: env.postgres.db,
+          detail:
+            'this role is a superuser or BYPASSRLS: tenant isolation is not enforced, and every request sees every business',
+        });
+      }
+    })
+    .catch(error => {
+      log('warn', 'db-role-rls-check-failed', { error: serializeError(error) });
+    });
 
   // Reclaim any request-scoped connection whose owner disappeared without
   // disposing it. Disposal is driven by request lifecycle hooks, and the bug
@@ -182,6 +211,33 @@ async function main() {
     void runPriceIndexSync();
   }
 
+  const exchangeRatesSync = new ExchangeRatesSyncProvider(dbProvider, new BoiExchangeRatesClient());
+  const runExchangeRatesSync = async () => {
+    try {
+      const { conflicts, ...result } = await exchangeRatesSync.sync();
+      logger.info('Exchange rates sync complete', { ...result, conflicts: conflicts.length });
+    } catch (error) {
+      logger.error('Exchange rates sync failed', { error });
+    }
+  };
+  const exchangeRatesSchedule = env.exchangeRatesSync.enabled
+    ? scheduleDailyAtUtc(
+        EXCHANGE_RATES_SYNC_HOUR_UTC,
+        EXCHANGE_RATES_SYNC_MINUTE_UTC,
+        DAY_IN_MS,
+        runExchangeRatesSync,
+      )
+    : null;
+
+  if (exchangeRatesSchedule) {
+    logger.info('Scheduled exchange rates sync job', {
+      cron: `${EXCHANGE_RATES_SYNC_MINUTE_UTC} ${EXCHANGE_RATES_SYNC_HOUR_UTC} * * *`,
+      timezone: 'UTC',
+    });
+    // Backfills a fresh database from 2010 and catches up after downtime
+    void runExchangeRatesSync();
+  }
+
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
 
   const yoga = createYoga({
@@ -199,6 +255,10 @@ async function main() {
       requestLogPlugin(),
       dbCleanupPlugin(),
       authPlugin({ allowDevAuth: env.devAuth.enabled }),
+      // Rejects an operation deeper or larger than the GRAPHQL_MAX_* limits, before it runs.
+      useOperationLimits(env.graphqlLimits),
+      // Schema search, the @agent rule and @dryRun / @atomic. Before useGraphQLModules: see there.
+      ...agentPlugins(transformedSchema, { confirmationSecret: env.credentialsEncryptionKey }),
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),
@@ -253,6 +313,7 @@ async function main() {
 
     cleanupSchedule?.cancel();
     priceIndexSchedule?.cancel();
+    exchangeRatesSchedule?.cancel();
     dbClientWatchdog.stop();
     poolMonitor?.stop();
 

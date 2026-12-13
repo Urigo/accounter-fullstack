@@ -1,5 +1,5 @@
 import { act, useCallback, useState, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { Client, Provider, type Exchange, type OperationResult } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { map, pipe } from 'wonka';
@@ -7,6 +7,7 @@ import { useCommentsLayer, type CommentsLayer } from '../hooks/use-comments-laye
 import { TreePanel } from '../tree-panel.js';
 import type { CustomData, FlatNode } from '../utils/types.js';
 import type { RowVisibility } from '../utils/visibility.js';
+import { createRouterRoot } from '../test-utils/router-root.js';
 
 vi.mock('sonner', () => ({
   toast: { loading: vi.fn(), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
@@ -20,7 +21,7 @@ let root: Root;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
-  root = createRoot(container);
+  root = createRouterRoot(container);
 });
 
 afterEach(() => {

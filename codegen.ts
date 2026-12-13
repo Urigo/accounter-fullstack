@@ -11,6 +11,8 @@ const config: CodegenConfig = {
     './packages/client/src/hooks/**/*.ts',
     './packages/client/src/providers/**/*.tsx',
     './packages/client/**/*.graphql.ts',
+    // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
+    '!./packages/client/src/relay/**',
     './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
@@ -78,9 +80,17 @@ const config: CodegenConfig = {
         mappers: {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
+          AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
+          BankTransferBeneficiary: '../modules/transactions/types.js#IGetSavedBeneficiariesResult',
+          BankTransferOrder:
+            '../modules/transactions/types.js#IGetTransferOrdersByTransactionIdsResult',
+          BusinessDetailsFilledFromTransferOrder:
+            '../modules/manual-automations/types.js#BusinessDetailsFilledFromTransferOrderProto',
+          BusinessDetailsOverrideProposed:
+            '../modules/manual-automations/types.js#BusinessDetailsOverrideProposedProto',
           BankDepositCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           BankFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
@@ -139,21 +149,53 @@ const config: CodegenConfig = {
           DynamicReportSnapshotMeta:
             '../modules/reports/types.js#IGetSnapshotsMetaByOwnerIdsResult',
           DynamicReportThread: '../modules/reports/types.js#IGetThreadsByTemplateResult',
+          EmailIngestionLogEntry:
+            '../modules/email-ingestion/types.js#IListEmailIngestionLogResult',
+          EmailIngestionSenderTagRule:
+            '../modules/email-ingestion/types.js#IGetSenderTagRulesResult',
+          EmployeeFundAccount: '../modules/payroll/types.js#EmployeeFundAccountProto',
+          EmployeeTaxProfile: '../modules/payroll/types.js#EmployeeTaxProfileProto',
+          EmployeeTerms: '../modules/payroll/types.js#EmployeeTermsProto',
+          ExchangeRateGap: '../modules/ledger/types.js#ExchangeRateGapProto',
           ExchangeRates: 'TimelessDateString',
           FinancialEntity:
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
           ForeignSecuritiesCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          FinancialAccountBalance:
+            '../modules/financial-accounts/types.js#IGetLatestAccountBalancesResult',
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',
           IncomeExpenseChartMonthData: '../modules/charts/types.js#MonthDataProto',
           InternalTransferCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          InviteEmployeePayload: '../modules/payroll/types.js#InviteEmployeePayloadProto',
           Invoice: '../modules/documents/types.js#IGetAllDocumentsResult',
           InvoiceReceipt: '../modules/documents/types.js#IGetAllDocumentsResult',
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',
           LedgerBalanceUnbalancedEntity: '../shared/types#LedgerBalanceUnbalancedEntityProto',
           LedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
-          Ledger: '../shared/types#LedgerRecordsProto',
+          MyPayroll: '../modules/payroll/types.js#MyPayrollProto',
+          PayrollAudit: '../modules/payroll/types.js#PayrollAuditProto',
+          PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
+          PayrollEmployerSettings: '../modules/payroll/types.js#PayrollEmployerSettingsProto',
+          PayrollFormFile: '../modules/payroll/types.js#PayrollFormFileProto',
+          PayrollMonthInputs: '../modules/payroll/types.js#PayrollMonthInputsProto',
+          PayrollPreview: '../modules/payroll/types.js#PayrollPreviewProto',
+          PayrollReconciliation: '../modules/payroll/types.js#PayrollReconciliationProto',
+          PayrollReconciliationLine: '../modules/payroll/types.js#PayrollReconciliationLineProto',
+          PayrollRun: '../modules/payroll/types.js#PayrollRunProto',
+          PayrollRunComment: '../modules/payroll/types.js#PayrollRunCommentProto',
+          PayrollRunFile: '../modules/payroll/types.js#PayrollRunFileProto',
+          PayrollRunFilesResult: '../modules/payroll/types.js#PayrollRunFilesResultProto',
+          PayrollSkippedWorker: '../modules/payroll/types.js#PayrollSkippedWorkerProto',
+          PayrollTotals: '../modules/payroll/types.js#PayrollTotalsProto',
+          PayrollWorkerDiff: '../modules/payroll/types.js#PayrollWorkerDiffProto',
+          Payslip: '../modules/payroll/types.js#PayslipProto',
+          PayslipYtd: '../modules/payroll/types.js#PayslipYtdProto',
+          PensionOverview: '../modules/payroll/types.js#PensionOverviewProto',
+          PensionOverviewWorker: '../modules/payroll/types.js#PensionOverviewWorkerProto',
+          ProposedLedgerRecord: '../modules/ledger/types.js#IGetLedgerRecordsByChargesIdsResult',
+          Ledger: '../shared/types#LedgerParentProto',
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
@@ -174,6 +216,7 @@ const config: CodegenConfig = {
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
+          SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',
           SecurityBusiness: '../modules/foreign-securities/types.js#SecurityBusinessRow',
           SecurityBusinessHistory:
             '../modules/foreign-securities/types.js#SecurityBusinessHistoryProto',
@@ -181,6 +224,8 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#SecurityHistoryExecutionProto',
           SecurityHolding: '../modules/foreign-securities/types.js#SecurityHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
+          SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
+          SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:
             '../modules/foreign-securities/types.js#SecurityCapitalGainLotProto',
@@ -193,10 +238,15 @@ const config: CodegenConfig = {
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
+          TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
+          TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          TransferOrderCounterpartyAssigned:
+            '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',
+          Worker: '../modules/payroll/types.js#WorkerProto',
         },
       },
       plugins: ['typescript', 'typescript-resolvers'],

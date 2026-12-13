@@ -235,6 +235,28 @@ describe('mergeChargesTool', () => {
     });
   });
 
+  it('passes a confirmation token on to the server as a header, never as a variable', async () => {
+    const { client, captured } = merged();
+    await runTool(
+      mergeChargesTool,
+      { baseChargeId: C1, chargeIdsToMerge: [C2], confirm: 'c1.abc.def' },
+      client,
+    );
+
+    const [merge] = callsTo(captured, 'mergeCharges');
+    expect(merge.headers['x-agent-confirm']).toBe('c1.abc.def');
+    expect(merge.variables).toEqual({ baseChargeId: C1, chargeIdsToMerge: [C2], fields: null });
+    // The re-read that follows is not what the token confirms.
+    expect(callsTo(captured, 'chargesByIDs')[0].headers).not.toHaveProperty('x-agent-confirm');
+  });
+
+  it('sends no confirmation header on the first call', async () => {
+    const { client, captured } = merged();
+    await runTool(mergeChargesTool, { baseChargeId: C1, chargeIdsToMerge: [C2] }, client);
+
+    expect(callsTo(captured, 'mergeCharges')[0].headers).not.toHaveProperty('x-agent-confirm');
+  });
+
   it('applies optional base-charge fields in the same call', async () => {
     const { client, captured } = merged();
     await runTool(

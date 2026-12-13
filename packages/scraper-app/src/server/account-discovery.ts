@@ -4,6 +4,7 @@ import {
   type SourceType,
   type ValidatedPayload,
 } from './check-accounts.js';
+import { migrateLegacyAccountFilters } from './legacy-account-filters.js';
 import { getVault, updateVault } from './vault-store.js';
 import type { AccountRecord } from './vault.js';
 
@@ -41,9 +42,13 @@ export async function registerDiscoveredAccounts(
   }
 
   if (newRecords.length > 0) {
-    await updateVault(v => ({
-      ...v,
-      accountRecords: [...v.accountRecords, ...newRecords],
-    }));
+    // A Poalim account an older vault's ignored lists named, but that was never registered,
+    // takes that status now that it has a record (see `migrateLegacyAccountFilters`).
+    await updateVault(v =>
+      migrateLegacyAccountFilters({
+        ...v,
+        accountRecords: [...v.accountRecords, ...newRecords],
+      }),
+    );
   }
 }

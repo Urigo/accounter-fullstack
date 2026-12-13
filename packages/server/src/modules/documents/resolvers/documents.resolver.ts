@@ -8,7 +8,10 @@ import { degradeChargesAccountantApproval } from '../../accountant-approval/help
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GoogleDriveProvider } from '../../app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
-import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
+import {
+  deleteChargesIfEmpty,
+  refuseAgentMoveThatEmptiesCharge,
+} from '../../charges/helpers/delete-empty-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import {
@@ -217,7 +220,8 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         isSensitive,
       });
     },
-    updateDocument: async (_, { fields, documentId }, { injector }) => {
+    updateDocument: async (_, { fields, documentId }, context) => {
+      const { injector } = context;
       try {
         let chargeId: string | undefined = undefined;
         // capture the document's current charge so it too gets re-flagged when
@@ -226,6 +230,15 @@ export const documentsResolvers: DocumentsModule.Resolvers &
           .get(DocumentsProvider)
           .getDocumentsByIdLoader.load(documentId)
           .then(document => document?.charge_id ?? undefined);
+
+        if (fields.chargeId) {
+          await refuseAgentMoveThatEmptiesCharge(
+            context,
+            [formerChargeId],
+            { documentIds: [documentId] },
+            [fields.chargeId],
+          );
+        }
 
         if (fields.chargeId === EMPTY_UUID) {
           // case unlinked from charge

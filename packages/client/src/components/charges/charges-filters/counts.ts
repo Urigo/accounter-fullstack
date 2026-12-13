@@ -22,6 +22,7 @@ export const COMPLETENESS_KEYS = [
   'withoutTags',
   'withOpenDocuments',
   'withMissingCounterparty',
+  'withIncompleteTransfers',
   'unbalanced',
 ] as const;
 
@@ -44,7 +45,7 @@ export const countClassification = (filter: CountableFilter): number =>
   (filter.accountantStatus?.length ?? 0);
 
 export const countCompleteness = (filter: CountableFilter): number =>
-  COMPLETENESS_KEYS.filter(key => filter[key]).length;
+  COMPLETENESS_KEYS.filter(key => filter[key]).length + (filter.missingInfo?.length ?? 0);
 
 export const countFreeText = (filter: CountableFilter): number =>
   (filter.freeText ? 1 : 0) + (filter.excludedFreeText ? 1 : 0);

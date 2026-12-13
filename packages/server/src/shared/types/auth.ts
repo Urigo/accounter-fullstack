@@ -25,6 +25,12 @@ export interface BusinessMembership {
   businessId: string;
   roleId: string;
   businessName?: string;
+  /**
+   * The local `business_users.user_id` behind this membership. One Auth0 subject can be linked to
+   * a different local user id in each business, so the acting user id depends on the business the
+   * request writes to. Absent for identities with no user row (API keys).
+   */
+  userId?: string;
 }
 
 /**

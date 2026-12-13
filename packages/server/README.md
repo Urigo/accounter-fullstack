@@ -23,13 +23,17 @@ The build config exists because the test helpers under `src/__tests__` import
 
 ### Build the workspace generators first
 
-The server imports five sibling packages by name:
+The server imports nine sibling packages by name:
 
 - `@accounter/green-invoice-graphql`
+- `@accounter/israeli-payroll`
+- `@accounter/israeli-payroll-forms`
+- `@accounter/masav-generator`
 - `@accounter/opcn1214-generator`
 - `@accounter/pcn874-generator`
 - `@accounter/shaam6111-generator`
 - `@accounter/shaam-uniform-format-generator`
+- `@accounter/yoga-plugin-agent-api`
 
 These resolve through the workspace `node_modules` symlinks and each package's own `exports`, whose
 `types` and `import` conditions both point into `dist`. So **their `dist` has to exist before the
@@ -39,7 +43,7 @@ both read the same module resolution. Either one, run against unbuilt generators
 came from a generator).
 
 Every pipeline already orders this correctly — root `yarn build` runs `build:tools` before
-`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the five explicitly.
+`build:main`, and `yarn workspace @accounter/server server:build:prod` builds the nine explicitly.
 Only hand-run commands in a fresh clone need care:
 
 ```bash
@@ -50,8 +54,8 @@ yarn workspace @accounter/server typecheck
 
 ### The dev loop and the generators
 
-`yarn dev` watches the server's own `src` **and** the five generators' `dist` directories, so the
-loop differs depending on what you edit:
+`yarn dev` watches the server's own `src` **and** the nine sibling packages' `dist` directories, so
+the loop differs depending on what you edit:
 
 | You edit                 | What happens                                                            |
 | ------------------------ | ----------------------------------------------------------------------- |
@@ -63,7 +67,7 @@ yarn workspace @accounter/pcn874-generator build # server rebuilds and restarts 
 ```
 
 There is no watch on the generators' _source_: `bob build` has no watch mode, and rebuilding all
-five on every server-source save would cost more than it saves. Watching their build output instead
+nine on every server-source save would cost more than it saves. Watching their build output instead
 means one explicit generator build is all it takes.
 
 Note that nodemon's `--ignore` patterns are **not** anchored to the package directory — an
@@ -98,8 +102,8 @@ DBA-level credentials from `.env`.
 ### Bootstrapping a New Client
 
 Call the `bootstrapNewClient` GraphQL mutation as a super-admin. It creates the full tenant setup in
-one transaction: admin business entity, authority businesses, all required tax categories,
-`user_context`, and an Auth0 invitation for the new owner.
+one transaction: admin business entity, authority businesses, all required tax categories, the admin
+context (on the admin business's `businesses_admin` row), and an Auth0 invitation for the new owner.
 
 See the full operational runbook at
 [docs/super-user/super-admin-runbook.md](../../docs/super-user/super-admin-runbook.md).

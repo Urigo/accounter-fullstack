@@ -820,7 +820,9 @@ export async function insertNewDocumentFromGreenInvoice(
 
   try {
     // generate preview image via cloudinary
-    const imagePromise = injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(fileUrl);
+    const imagePromise = injector
+      .get(CloudinaryProvider)
+      .uploadInvoiceToCloudinary(fileUrl, ownerId);
 
     // Get matching business
     const clientPromise = greenInvoiceDoc.client.id

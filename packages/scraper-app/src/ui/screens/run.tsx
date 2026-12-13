@@ -1,9 +1,8 @@
-import { ChangeEvent, useEffect, useState, type ReactElement } from 'react';
-import { Settings } from '../../server/vault.js';
+import { useEffect, useState, type ReactElement } from 'react';
 import { OtpModal } from '../components/otp-modal.js';
 import { SkeletonRow } from '../components/skeleton.js';
 import { TaskRow } from '../components/task-row.js';
-import { getSources, loadSettings, saveSettings } from '../lib/api.js';
+import { getSources, loadSettings } from '../lib/api.js';
 import type { UseRunSocketResult } from '../lib/ws.js';
 import type { SourceConfig } from './config/source-types.js';
 import { SOURCE_LABELS } from './config/source-types.js';
@@ -15,6 +14,7 @@ function nickname(src: SourceConfig): string {
 
 type RunProps = UseRunSocketResult & {
   onNavigateAccounts?: () => void;
+  onNavigateSettings?: () => void;
   isVisible?: boolean;
   /** Account records the latest run added to the vault (not yet saved to the vault file). */
   discoveredAccounts?: number;
@@ -27,6 +27,7 @@ export function Run({
   summary,
   dismissOtp,
   onNavigateAccounts,
+  onNavigateSettings,
   isVisible = true,
   discoveredAccounts = 0,
 }: RunProps): ReactElement {
@@ -38,13 +39,15 @@ export function Run({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [shouldFetchRates, setShouldFetchRates] = useState(false);
+  const [accounterWebUrl, setAccounterWebUrl] = useState<string | undefined>();
 
+  // Read again whenever the screen is shown: the Settings tab may have changed it meanwhile.
   useEffect(() => {
+    if (!isVisible) return;
     loadSettings()
-      .then(s => setShouldFetchRates(s.fetchBankOfIsraelRates))
+      .then(s => setAccounterWebUrl(s.accounterWebUrl))
       .catch(() => setError('Failed to load settings'));
-  }, []);
+  }, [isVisible]);
 
   useEffect(() => {
     if (!isVisible || selected.size > 0) return;
@@ -72,25 +75,10 @@ export function Run({
     });
   }
 
-  async function autoSave(patch: Partial<Settings>) {
-    try {
-      const updated = await saveSettings(patch);
-      setShouldFetchRates(updated.fetchBankOfIsraelRates);
-    } catch {
-      setError('Failed to toggle currency rates setting');
-    }
-  }
-
-  const handleToggleRates = (e: ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.checked;
-    setShouldFetchRates(value);
-    void autoSave({ fetchBankOfIsraelRates: value });
-  };
-
-  function handleRun() {
-    const sourceIds = [...selected];
-    const msg = {
-      type: 'run-start' as const,
+  /** Starts a run of `sourceIds` over the date range chosen on this screen. */
+  function runSources(sourceIds: string[]) {
+    send({
+      type: 'run-start',
       sourceIds,
       dateFrom: useCustomRange
         ? dateFrom || undefined
@@ -98,8 +86,11 @@ export function Run({
             .toISOString()
             .split('T')[0],
       dateTo: useCustomRange ? dateTo || undefined : undefined,
-    };
-    send(msg);
+    });
+  }
+
+  function handleRun() {
+    runSources([...selected]);
   }
 
   // Find any task waiting for OTP
@@ -141,11 +132,6 @@ export function Run({
                 {nickname(src)}
               </label>
             ))}
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <input type="checkbox" checked={shouldFetchRates} onChange={handleToggleRates} />
-              Currency Rates (Bank of Israel)
-            </label>
           </div>
         )}
       </section>
@@ -203,17 +189,14 @@ export function Run({
       <button
         type="button"
         onClick={handleRun}
-        disabled={runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)}
+        disabled={runStatus === 'running' || selected.size === 0}
         style={{
           padding: '8px 24px',
           background: runStatus === 'running' ? '#9ca3af' : '#2563eb',
           color: '#fff',
           border: 'none',
           borderRadius: 6,
-          cursor:
-            runStatus === 'running' || (selected.size === 0 && !shouldFetchRates)
-              ? 'default'
-              : 'pointer',
+          cursor: runStatus === 'running' || selected.size === 0 ? 'default' : 'pointer',
           fontSize: '1em',
           marginBottom: 24,
         }}
@@ -234,6 +217,15 @@ export function Run({
                 nickname={src ? nickname(src) : sourceId}
                 state={state}
                 onNavigateAccounts={onNavigateAccounts}
+                onNavigateSettings={onNavigateSettings}
+                accounterWebUrl={accounterWebUrl}
+                onRerun={() => runSources([sourceId])}
+                rerunDisabled={runStatus === 'running'}
+                onRecheck={() => send({ type: 'accounts-recheck', sourceId })}
+                onCancelPending={() => send({ type: 'accounts-cancel', sourceId })}
+                onSubmitRestatements={updateIds =>
+                  send({ type: 'restatements-submit', sourceId, updateIds })
+                }
               />
             );
           })}

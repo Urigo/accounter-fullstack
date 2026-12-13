@@ -359,7 +359,7 @@ export function calculateDisposalGain(
  * proceeds is a second debit, so it cannot be booked together with a loss.
  *
  * Crediting the cost at the cash leg's rate leaves the securities account's local balance off by
- * the rate PnL; `buildSaleRevaluationEntry` books that.
+ * the rate PnL from purchase to sale; `buildSaleRevaluationEntry` books that.
  */
 export function buildDisposalEntry(
   base: StrictLedgerProto,
@@ -401,9 +401,9 @@ export function buildDisposalEntry(
 
 /**
  * The rate PnL of a disposal: the disposal entry credits the securities account with the units'
- * cost at the cash leg's rate, while the account carries them at the rate they were booked at, or
- * revalued to at the last year-end. This local-currency entry books the difference, so the account
- * gives up exactly what it carried the units at:
+ * cost at the cash leg's rate, while they were booked into the account at their purchase rate. This
+ * local-currency entry books the difference, so the account gives up what the units were booked at
+ * (any year-end revaluation of them in between is reversed by the next year-end revaluation):
  * - a gain (the cost is worth more now): Dr securities account, Cr exchange gain
  * - a loss: Dr exchange loss, Cr securities account
  *
@@ -413,7 +413,7 @@ export function buildSaleRevaluationEntry(
   /** The disposal entry, whose first credit is the securities account */
   disposal: StrictLedgerProto,
   params: {
-    /** Σ lot cost × (cash leg's rate − lot's carrying rate) */
+    /** Σ lot cost × (cash leg's rate − lot's purchase rate) */
     ratePnL: number;
     exchangeGainTaxCategoryId?: string;
     exchangeLossTaxCategoryId?: string;

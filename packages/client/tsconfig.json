@@ -5,10 +5,13 @@
     "module": "ESNext",
     "lib": ["DOM", "ESNext"],
     "composite": true,
+    // `..` rather than `.`: the SHAAM 6111 code lists below are compiled from source (see `paths`).
+    "rootDir": "..",
 
     /* Aliased Paths */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@accounter/shaam6111-generator/code-names": ["../shaam6111-generator/src/code-names.ts"]
     },
 
     /* Bundler mode */
@@ -23,5 +26,24 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts", "build-env.ts", ".storybook/**/*"]
+  // Replaces the root list, which leaves out every `__generated__` folder: the Relay artifacts in
+  // `src/relay/__generated__` are imported by source files, and a composite project must list them.
+  "exclude": ["**/node_modules", "**/dist"],
+  "include": [
+    "src",
+    "vite.config.ts",
+    "build-env.ts",
+    "split-graphql-documents.ts",
+    "preload-route-chunks.ts",
+    "relay-compiler-plugin.ts",
+    "mirror-charge-expansion.ts",
+    ".storybook/**/*",
+    // Resolved from source through `paths` (and the matching aliases in `vite.config.ts` and the
+    // root `vitest.config.ts`), so the client never needs the package's `dist`. `composite`
+    // requires every file in the program to be listed; these four import nothing else.
+    "../shaam6111-generator/src/code-names.ts",
+    "../shaam6111-generator/src/types/balance-sheet.ts",
+    "../shaam6111-generator/src/types/profit-and-loss.ts",
+    "../shaam6111-generator/src/types/tax-adjustment.ts"
+  ]
 }

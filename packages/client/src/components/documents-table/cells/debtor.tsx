@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
-import { ROUTES } from '@/router/routes.js';
 import { DocumentType } from '../../../gql/graphql.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
-import { ConfirmMiniButton, InsertBusiness, SelectWithSearch } from '../../common/index.js';
+import {
+  ConfirmMiniButton,
+  FinancialEntityLink,
+  InsertBusiness,
+  SelectWithSearch,
+} from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import type { DocumentsTableRowType } from '../columns.js';
 import { COUNTERPARTIES_LESS_DOCUMENT_TYPES } from './index.js';
@@ -57,7 +60,6 @@ export const Debtor = ({ document, onChange }: Props): ReactElement => {
   const hasAlternative = !dbDebtor && !!suggestedDebtor;
 
   const debtor = dbDebtor ?? suggestedDebtor;
-  const { name = 'Missing', id } = debtor || {};
 
   const { updateDocument, fetching } = useUpdateDocument();
 
@@ -91,20 +93,12 @@ export const Debtor = ({ document, onChange }: Props): ReactElement => {
       <div className="flex flex-col justify-center whitespace-normal">
         <Indicator inline size={12} disabled={!isError} color="red">
           {shouldHaveDebtor &&
-            (id ? (
-              <Link
-                to={ROUTES.BUSINESSES.DETAIL(id)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={event => event.stopPropagation()}
-                className="inline-flex items-center font-semibold"
-              >
-                {name}
-              </Link>
+            (debtor?.id ? (
+              <FinancialEntityLink entity={debtor} />
             ) : (
               <SelectWithSearch
                 options={selectableBusinesses}
-                value={id ?? null}
+                value={null}
                 onChange={businessId => businessId && updateDebtor(businessId)}
                 search={search}
                 onSearchChange={setSearch}

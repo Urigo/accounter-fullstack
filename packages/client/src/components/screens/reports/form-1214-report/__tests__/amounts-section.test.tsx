@@ -44,6 +44,7 @@ function report(overrides: Override[]): FragmentType<typeof Form1214AmountsSecti
     amounts: [
       { code: '018', amount: 0, source: 'OVERRIDE', computedAmount: 500, label: 'Income' },
       { code: '030', amount: 12.5, source: 'COMPUTED', computedAmount: 12.5, label: 'Other' },
+      { code: '102', amount: 4, source: 'REGIME', computedAmount: null, label: null },
       { code: '165', amount: 2001, source: 'COMPUTED', computedAmount: 2001, label: 'R&D total' },
     ],
   } as unknown as FragmentType<typeof Form1214AmountsSectionFragmentDoc>;
@@ -84,6 +85,15 @@ afterEach(() => {
 });
 
 describe('Form1214AmountsSection', () => {
+  it('labels a code filled in from the tax incentive regimes and offers it as an override', () => {
+    render(SAVED);
+    const row = byLabel(container(), 'Override code 102')?.closest('tr');
+    expect(row?.textContent).toContain('Regime');
+    expect(row?.textContent).toContain('4');
+    clickOn(byLabel(container(), 'Override code 102')!);
+    expect(input('Override of code 102')?.value).toBe('4');
+  });
+
   it('shows code 165 read-only and the saved override of 0', () => {
     render(SAVED);
     expect(input('Override of code 165')).toBeNull();

@@ -82,7 +82,7 @@ HAVING
 -- 1241
 DELETE FROM accounter_schema.isracard_creditcard_transactions
 WHERE
-  card = 2733
+  card = 1001
   AND card_index = 1
   AND user_description IS NULL
   AND financial_entity IS NULL
@@ -112,7 +112,7 @@ SELECT
 FROM
   accounter_schema.isracard_creditcard_transactions
 WHERE
-  card = 2733
+  card = 1001
 GROUP BY
   specific_date,
   deals_inbound,
@@ -214,7 +214,7 @@ WHERE
   AND is_button = $$false$$
   AND site_name IS NULL
   AND client_ip_address IS NULL
-  AND card = 9217;
+  AND card = 1004;
 
 SELECT
   *

@@ -87,6 +87,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           return (
             <CounterpartyCell
               account={row.original.debitAccount1}
+              hasDiff={!!row.original.diff}
               diffAccount={row.original.diff?.debitAccount1}
             />
           );
@@ -157,6 +158,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           return (
             <CounterpartyCell
               account={row.original.creditAccount1}
+              hasDiff={!!row.original.diff}
               diffAccount={row.original.diff?.creditAccount1}
             />
           );
@@ -227,6 +229,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           return (
             <CounterpartyCell
               account={row.original.debitAccount2}
+              hasDiff={!!row.original.diff}
               diffAccount={row.original.diff?.debitAccount2}
             />
           );
@@ -297,6 +300,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           return (
             <CounterpartyCell
               account={row.original.creditAccount2}
+              hasDiff={!!row.original.diff}
               diffAccount={row.original.diff?.creditAccount2}
             />
           );

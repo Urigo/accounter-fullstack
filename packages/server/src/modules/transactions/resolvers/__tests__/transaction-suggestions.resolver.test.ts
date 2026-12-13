@@ -4,10 +4,19 @@ import { BusinessesProvider } from '../../../financial-entities/providers/busine
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import { TransactionsProvider } from '../../providers/transactions.provider.js';
+import { TransferOrdersProvider } from '../../providers/transfer-orders.provider.js';
 import { transactionSuggestionsResolvers } from '../transaction-suggestions.resolver.js';
 
 const POALIM_BUSINESS_ID = 'poalim-business';
 const SECURITY_BUSINESS_ID = 'security-business';
+
+const SUPPLIER_BUSINESS_ID = 'supplier-business';
+
+type TransferOrderStub = {
+  beneficiary_name: string;
+  beneficiary_account?: string | null;
+  beneficiary_id?: string | null;
+};
 
 type TransactionStub = {
   id?: string;
@@ -18,7 +27,11 @@ type TransactionStub = {
   amount?: string;
 };
 
-function createContext(transaction: TransactionStub, securityKeyOwner: string | null) {
+function createContext(
+  transaction: TransactionStub,
+  securityKeyOwner: string | null,
+  transferOrder: TransferOrderStub | null = null,
+) {
   const securityLookup = vi.fn().mockResolvedValue(
     securityKeyOwner ? { id: securityKeyOwner } : null,
   );
@@ -50,8 +63,39 @@ function createContext(transaction: TransactionStub, securityKeyOwner: string | 
       },
     ],
     [SecurityBusinessesProvider, { getSecurityBusinessByIdentifierLoader: { load: securityLookup } }],
+    [
+      TransferOrdersProvider,
+      {
+        getTransferOrderByTransactionIdLoader: {
+          load: () =>
+            Promise.resolve(
+              transferOrder && {
+                beneficiary_account: null,
+                beneficiary_id: null,
+                ...transferOrder,
+              },
+            ),
+        },
+        getBeneficiaryHistory: () => Promise.resolve([]),
+        getSavedBeneficiaryBusinesses: () => Promise.resolve([]),
+      },
+    ],
     // No business carries suggestion phrases in these cases.
-    [BusinessesProvider, { getAllBusinesses: () => Promise.resolve([]) }],
+    [
+      BusinessesProvider,
+      {
+        getBusinessSuggestionData: () => Promise.resolve([]),
+        getAllBusinesses: () =>
+          Promise.resolve([
+            {
+              id: SUPPLIER_BUSINESS_ID,
+              name: 'Example Supplier GmbH',
+              hebrew_name: null,
+              suggestion_data: null,
+            },
+          ]),
+      },
+    ],
     [
       FinancialEntitiesProvider,
       { getFinancialEntityByIdLoader: { load: (id: string) => Promise.resolve({ id }) } },
@@ -66,8 +110,12 @@ function createContext(transaction: TransactionStub, securityKeyOwner: string | 
   };
 }
 
-const suggest = async (transaction: TransactionStub, securityKeyOwner: string | null = null) => {
-  const { context, securityLookup } = createContext(transaction, securityKeyOwner);
+const suggest = async (
+  transaction: TransactionStub,
+  securityKeyOwner: string | null = null,
+  transferOrder: TransferOrderStub | null = null,
+) => {
+  const { context, securityLookup } = createContext(transaction, securityKeyOwner, transferOrder);
   const resolver = transactionSuggestionsResolvers.CommonTransaction!
     .missingInfoSuggestions as unknown as (
     parent: string,
@@ -85,13 +133,13 @@ const suggest = async (transaction: TransactionStub, securityKeyOwner: string | 
 describe('transaction business suggestion — securities', () => {
   it('suggests the security a trade names in its description', async () => {
     const { business, securityLookup } = await suggest(
-      { source_description: 'ניע"ז מכירה 0005129523' },
+      { source_description: 'ניע"ז מכירה 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 
     expect(securityLookup).toHaveBeenCalledWith({
       type: 'POALIM_SECURITY_KEY',
-      value: '5129523',
+      value: '4900001',
     });
     expect(business).toEqual({ id: SECURITY_BUSINESS_ID });
   });
@@ -99,14 +147,14 @@ describe('transaction business suggestion — securities', () => {
   it('falls back to Poalim when the key resolves to no security business', async () => {
     // The security exists in the bank's world but has no business yet — the description
     // heuristics still claim it, exactly as before.
-    const { business } = await suggest({ source_description: 'ניע"ז קניה 0005129523 FEE' }, null);
+    const { business } = await suggest({ source_description: 'ניע"ז קניה 0004900001 FEE' }, null);
 
     expect(business).toEqual({ id: POALIM_BUSINESS_ID });
   });
 
   it('does not guess when a description names two securities', async () => {
     const { business, securityLookup } = await suggest(
-      { source_description: 'ניע"ז 0005129523 0007654321' },
+      { source_description: 'ניע"ז 0004900001 0007654321' },
       SECURITY_BUSINESS_ID,
     );
 
@@ -116,7 +164,7 @@ describe('transaction business suggestion — securities', () => {
 
   it('leaves the fee row to Poalim', async () => {
     const { business, securityLookup } = await suggest(
-      { is_fee: true, source_description: 'ניעז עמ׳ תשלום FSEC PYMNT FEE 0005129523' },
+      { is_fee: true, source_description: 'ניעז עמ׳ תשלום FSEC PYMNT FEE 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 
@@ -126,10 +174,38 @@ describe('transaction business suggestion — securities', () => {
 
   it('suggests nothing once a counterparty is set', async () => {
     const { result } = await suggest(
-      { business_id: SECURITY_BUSINESS_ID, source_description: 'ניע"ז מכירה 0005129523' },
+      { business_id: SECURITY_BUSINESS_ID, source_description: 'ניע"ז מכירה 0004900001' },
       SECURITY_BUSINESS_ID,
     );
 
     expect(result).toBeNull();
+  });
+});
+
+describe('transaction business suggestion — foreign transfer orders', () => {
+  it('suggests the business the transfer order paid', async () => {
+    const { business } = await suggest(
+      { source_description: 'העברת מט"ח', amount: '-2500.00' },
+      null,
+      { beneficiary_name: 'EXAMPLE SUPPLIER GMBH' },
+    );
+
+    expect(business).toEqual({ id: SUPPLIER_BUSINESS_ID });
+  });
+
+  it('does not take a small transfer with an order for a bank fee', async () => {
+    const { business } = await suggest(
+      { source_description: 'העברת מט"ח', amount: '-120.00' },
+      null,
+      { beneficiary_name: 'Someone Unknown Ltd' },
+    );
+
+    expect(business).not.toEqual({ id: POALIM_BUSINESS_ID });
+  });
+
+  it('keeps the bank fee heuristic for a small transfer without an order', async () => {
+    const { business } = await suggest({ source_description: 'העברת מט"ח', amount: '-120.00' });
+
+    expect(business).toEqual({ id: POALIM_BUSINESS_ID });
   });
 });

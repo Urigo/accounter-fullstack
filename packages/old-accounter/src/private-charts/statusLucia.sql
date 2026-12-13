@@ -18,8 +18,8 @@ WHERE
   AND financial_entity <> 'Isracard'
   AND financial_entity <> 'Poalim'
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   ) -- GROUP BY financial_entity
   -- ORDER BY event_amount_in_usd_with_vat_if_exists::numeric(9, 2) desc NULLS LAST;
 ORDER BY
@@ -42,8 +42,8 @@ WHERE
   AND financial_entity <> 'Tax Shuma'
   AND financial_entity <> 'Tax Corona Grant'
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   ) -- GROUP BY financial_entity
 ORDER BY
   SUM(event_amount_in_usd_with_vat_if_exists)::NUMERIC(9, 2) DESC NULLS LAST;
@@ -71,8 +71,8 @@ WHERE
   --     and financial_entity <> 'Tax Shuma'
   --     and financial_entity <> 'Tax Corona Grant'
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   );
 
 -- GROUP BY financial_entity
@@ -99,8 +99,8 @@ WHERE
   --     and financial_entity <> 'Tax Shuma'
   --     and financial_entity <> 'Tax Corona Grant'
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   ) -- GROUP BY financial_entity
 ORDER BY
   SUM(event_amount_in_usd_with_vat_if_exists)::NUMERIC(9, 2) DESC NULLS LAST;
@@ -116,8 +116,8 @@ FROM
   formatted_merged_tables
 WHERE
   (
-    account_number = 9217
-    OR account_number = 410915
+    account_number = 1004
+    OR account_number = 100003
   )
   AND personal_category <> 'conversion'
   AND financial_entity <> 'Uri Goldshtein'

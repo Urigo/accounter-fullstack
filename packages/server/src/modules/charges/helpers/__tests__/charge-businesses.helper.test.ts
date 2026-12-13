@@ -103,7 +103,6 @@ describe('getChargeBusinesses — securities counterparty', () => {
     expect(result.mainBusinessId).toBe(FUND_ALPHA);
     expect(result.mainBusinessIds).toEqual([FUND_ALPHA]);
     expect(result.offsettingBusinessIds).toEqual([FUND_BETA]);
-    expect(result.spansSeveralSecurities).toBe(false);
     // every party is still listed, so filters and the charge type see the whole charge
     expect(result.allBusinessIds.sort()).toEqual([BANK, FUND_ALPHA, FUND_BETA].sort());
   });
@@ -119,7 +118,6 @@ describe('getChargeBusinesses — securities counterparty', () => {
     expect(result.mainBusinessId).toBeNull();
     expect(result.mainBusinessIds).toEqual([FUND_ALPHA, FUND_BETA]);
     expect(result.offsettingBusinessIds).toEqual([]);
-    expect(result.spansSeveralSecurities).toBe(true);
   });
 
   it('keeps a charge of just a buy and its reversal on that security', async () => {
@@ -177,7 +175,6 @@ describe('getChargeBusinesses — securities counterparty', () => {
     expect(result.mainBusinessId).toBeNull();
     expect(result.mainBusinessIds).toEqual([FUND_ALPHA, GENERAL_SECURITIES]);
     expect(result.offsettingBusinessIds).toEqual([]);
-    expect(result.spansSeveralSecurities).toBe(false);
   });
 
   it('leaves charges with no securities candidate as they are', async () => {

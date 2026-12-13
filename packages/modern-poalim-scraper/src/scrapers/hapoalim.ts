@@ -2,14 +2,17 @@ import { closeSync, openSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import type { Readable, Writable } from 'node:stream';
 import { ReadStream, WriteStream } from 'node:tty';
-import type { Page } from 'puppeteer';
+import type { Page } from 'playwright';
 import {
   captureMytradeSession,
   fetchGetWithinPage,
   fetchPoalimMytradeWithinPage,
   fetchPoalimXSRFGetWithinPage,
   fetchPoalimXSRFWithinPage,
+  MytradeSessionTimeoutError,
+  type MytradeSession,
 } from '../utils/fetch.js';
+import { openScraperTab } from '../utils/playwright-browser.js';
 import {
   HapoalimAccountDataSchema,
   type HapoalimAccountData,
@@ -35,11 +38,24 @@ import {
   type HapoalimForeignTransactionsPersonal,
 } from '../zod-schemas/hapoalim-foreign-transactions-personal-schema.js';
 import {
+  HapoalimForeignTransferBeneficiariesSchema,
+  type HapoalimForeignTransferBeneficiaries,
+} from '../zod-schemas/hapoalim-foreign-transfer-beneficiaries-schema.js';
+import {
+  HapoalimForeignTransferOrderSchema,
+  type HapoalimForeignTransferOrder,
+} from '../zod-schemas/hapoalim-foreign-transfer-order-schema.js';
+import {
+  HapoalimForeignTransferOrdersSchema,
+  type HapoalimForeignTransferOrders,
+} from '../zod-schemas/hapoalim-foreign-transfer-orders-schema.js';
+import {
   HapoalimILSTransactionsSchema,
   type HapoalimILSTransactions,
 } from '../zod-schemas/hapoalim-ils-checking-transactions-schema.js';
+import { MARKET_TABLE_FIELDS } from '../zod-schemas/hapoalim-market-table-schema.js';
 import {
-  HapoalimSecuritiesInfoSchema,
+  validateSecuritiesInfo,
   type HapoalimSecuritiesInfo,
 } from '../zod-schemas/hapoalim-securities-info-schema.js';
 import {
@@ -55,13 +71,30 @@ import {
   SwiftTransactionsSchema,
   type SwiftTransactions,
 } from '../zod-schemas/swift-transactions-schema.js';
+import {
+  clampForeignTransactionsStart,
+  FOREIGN_TRANSACTIONS_HISTORY_MONTHS,
+} from './hapoalim-foreign-transactions-window.js';
 import { fetchAllExecutions } from './hapoalim-securities-paging.js';
+import {
+  fetchSecurityPrices,
+  type HapoalimSecurityPricesResult,
+  type SecurityPriceTarget,
+} from './hapoalim-security-prices.js';
+import {
+  clampTransferOrdersWindow,
+  fetchAllTransferOrders,
+  TRANSFER_ORDERS_HISTORY_YEARS,
+} from './hapoalim-transfer-orders-paging.js';
 
 type ForeignTransactionsSchema<T extends boolean> = T extends true
   ? HapoalimForeignTransactionsBusiness
   : T extends false
     ? HapoalimForeignTransactionsPersonal
     : never;
+
+/** One call on a mytrade session, from the tab that holds it. */
+type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
 
 // eslint-disable-next-line @typescript-eslint/no-namespace
 declare namespace window {
@@ -111,25 +144,193 @@ async function promptInput(message: string): Promise<string> {
   }
 }
 
+/** How long the first `goto` of a login may take. */
+const GOTO_TIMEOUT_MS = 60_000;
+
+/**
+ * How many tabs a mytrade call boots the SPA in before it gives up. Now and then the SPA loads but
+ * makes no API call within the capture's wait, in a run whose earlier boots worked, so a boot
+ * that timed out gets one more try in a fresh tab. Other failures are not retried.
+ */
+const MYTRADE_BOOT_ATTEMPTS = 2;
+
+/** Where a tab is, without the query string or fragment, for an error message. */
+function describeTabLocation(tab: Page): string {
+  try {
+    const url = new URL(tab.url());
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return 'an unknown address';
+  }
+}
+/** How long each step of a login (an element to appear, a click, a navigation) may take. */
+const STEP_TIMEOUT_MS = 30_000;
+/** How long the best-effort settling after a navigation may take. */
+const SETTLE_TIMEOUT_MS = 15_000;
+
+/** The first match, as Puppeteer's `$`/`click`/`type` took it. */
+const first = (page: Page, selector: string) => page.locator(selector).first();
+
+const waitVisible = (page: Page, selector: string) =>
+  first(page, selector).waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
+
+/**
+ * Types like Puppeteer's `type` (no delay) rather than `fill`: `pressSequentially` fires the
+ * key events (`keydown`/`keypress`/`input`/`keyup`) that the login form and the code field may
+ * depend on to enable their button, which `fill` (a single `input` event) does not.
+ */
+const fillField = (page: Page, selector: string, value: string) =>
+  first(page, selector).pressSequentially(value, { timeout: STEP_TIMEOUT_MS });
+
+const clickElement = (page: Page, selector: string) =>
+  first(page, selector).click({ timeout: STEP_TIMEOUT_MS });
+
+/**
+ * Best effort: lets the page finish loading before it is read. A slow load must not fail the
+ * scrape (the Puppeteer version resolved as soon as its navigation had loaded). There is no
+ * network-idle wait: a dashboard that keeps polling would cost its full timeout on every
+ * navigation, and `readRestContext` waits for the one thing the scraper needs.
+ */
+async function settle(page: Page) {
+  await page.waitForLoadState('load', { timeout: SETTLE_TIMEOUT_MS }).catch(() => {
+    console.debug('Hapoalim page did not finish loading within 15s, carrying on');
+  });
+}
+
+/**
+ * The REST context path the bank's app publishes (`window.bnhpApp.restContext`), or 'nothing' when
+ * it never shows up. The app sets it after the page's `load`, so it is waited for (best effort,
+ * up to the settle timeout) before it is read.
+ */
+async function readRestContext(page: Page): Promise<string[] | string> {
+  await page
+    .waitForFunction(() => window.bnhpApp?.restContext, undefined, { timeout: SETTLE_TIMEOUT_MS })
+    .catch(() => {
+      console.debug('Hapoalim REST context did not show up within 15s, carrying on');
+    });
+  return page.evaluate(() => {
+    if (window?.bnhpApp?.restContext) {
+      return window.bnhpApp.restContext;
+    }
+
+    return 'nothing';
+  });
+}
+
+/**
+ * Runs `action`, which is expected to move the page to another URL (a click that submits a form,
+ * as `Promise.all([waitForNavigation(), ...])` did), and waits for that. The URL wait starts
+ * before the action, so a fast response cannot be missed, and 'commit' means a slow `load` does
+ * not fail a navigation that has already happened; `settle` does the best-effort settling. If the
+ * action fails, the URL wait is still pending (it ends at its own timeout) and its late rejection
+ * is handled by `Promise.all`.
+ */
+async function navigateBy(page: Page, action: () => Promise<unknown>) {
+  const from = new URL(page.url()).href;
+  await Promise.all([
+    page.waitForURL(url => url.href !== from, { timeout: STEP_TIMEOUT_MS, waitUntil: 'commit' }),
+    action(),
+  ]);
+  await settle(page);
+}
+
+const OTP_INPUT = 'input[formcontrolname="code"]';
+/**
+ * The OTP dialog's submit button, matched only while the page still shows the code field (any
+ * element that holds the field, the document included). The button sits in the dialog's footer,
+ * not necessarily inside the field's `<form>`, so it is not scoped to the form; and a click still
+ * retrying when the page moves on can never land on a `button.next` of the page that follows.
+ */
+const OTP_SUBMIT = `:has(${OTP_INPUT}) button.next`;
+/**
+ * How long the OTP form gets to submit itself before Enter is pressed (and as long again before
+ * its button is clicked). Short: a late auto-submit still wins the race below, so pressing early
+ * costs nothing, while every second here is a second of the run.
+ */
+const OTP_AUTO_SUBMIT_GRACE_MS = 1500;
+
+/** Whether `promise` settles (either way) within `ms`. Clears its timer whatever happens. */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const elapsed = new Promise<false>(resolve => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      elapsed,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Types the code and waits for the page to leave the OTP screen. The form submits itself once the
+ * code is complete: its button turns disabled and the page moves on to the landing page, so
+ * clicking the button would wait for an enabled button that never comes (and, retrying, for one on
+ * the next page). Only when the page has not moved within the grace period is the code submitted
+ * by hand: Enter in the field, then, after another grace period, the button. The URL wait, started
+ * before the first digit, decides the outcome either way.
+ */
+async function submitOtp(page: Page, otp: string) {
+  const from = new URL(page.url()).href;
+  const left = page.waitForURL(url => url.href !== from, {
+    timeout: STEP_TIMEOUT_MS,
+    waitUntil: 'commit',
+  });
+  // If typing fails, `left` runs on to its own timeout; this handles that late rejection. Awaiting
+  // `left` below still sees it.
+  left.catch(() => {});
+
+  await fillField(page, OTP_INPUT, otp);
+
+  if (await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS)) {
+    console.debug('Hapoalim OTP form submitted itself');
+  } else {
+    // Enter in the code field first, as the Puppeteer version did (its click, by position, did
+    // nothing on a disabled button). The field is gone from the page that follows, so a press
+    // still retrying when the page moves on presses nothing there. A late auto-submit can win
+    // while the press or the click below waits; then their rejection reaches `Promise.race`,
+    // which handles it.
+    console.debug(
+      `Hapoalim OTP form did not submit itself within ${OTP_AUTO_SUBMIT_GRACE_MS}ms, pressing Enter`,
+    );
+    await Promise.race([left, first(page, OTP_INPUT).press('Enter', { timeout: STEP_TIMEOUT_MS })]);
+    if (!(await settlesWithin(left, OTP_AUTO_SUBMIT_GRACE_MS))) {
+      console.debug(
+        `Hapoalim OTP form still there ${OTP_AUTO_SUBMIT_GRACE_MS}ms after Enter, clicking its button`,
+      );
+      await Promise.race([left, clickElement(page, OTP_SUBMIT).then(() => left)]);
+    }
+  }
+  await left;
+  await settle(page);
+}
+
 async function businessLogin(
   credentials: HapoalimCredentials,
   page: Page,
   otpCallback?: () => Promise<string>,
 ) {
   const BASE_URL = 'https://biz2.bankhapoalim.co.il/ng-portals/auth/he/biz-login/authenticate';
-  await page.goto(BASE_URL);
+  await page.goto(BASE_URL, { timeout: GOTO_TIMEOUT_MS });
 
-  await page.waitForSelector('.submit-btn');
+  await waitVisible(page, '.submit-btn');
 
-  await page.type('#user-code', credentials.userCode);
-  await page.type('#password', credentials.password);
+  await fillField(page, '#user-code', credentials.userCode);
+  await fillField(page, '#password', credentials.password);
 
-  await page.click('.submit-btn');
+  await clickElement(page, '.submit-btn');
 
   // wait for the OTP screen before asking for the code, so the input is there
   // by the time we type it in
-  await page.waitForSelector('input[formcontrolname="code"]', { timeout: 30_000 });
+  await waitVisible(page, OTP_INPUT);
 
+  // No Playwright wait is pending here: the user may take minutes to answer.
   let otp: string;
   if (otpCallback) {
     otp = await otpCallback();
@@ -137,30 +338,22 @@ async function businessLogin(
     otp = await promptInput('Enter the code you got in SMS:');
   }
 
-  await page.type('input[formcontrolname="code"]', otp);
-
-  await Promise.all([
-    page.waitForNavigation(),
-    page.keyboard.press('Enter'),
-    page.click('button.next'),
-  ]);
+  await submitOtp(page, otp);
 }
 
 async function personalLogin(credentials: HapoalimCredentials, page: Page) {
   const BASE_URL = 'https://login.bankhapoalim.co.il/ng-portals/auth/he/';
-  await page.goto(BASE_URL);
+  await page.goto(BASE_URL, { timeout: GOTO_TIMEOUT_MS });
 
   const userCode: string = credentials.userCode;
   const password: string = credentials.password;
 
-  await page.waitForSelector('.login-btn');
+  await waitVisible(page, '.login-btn');
 
-  await page.type('#userCode', userCode);
-  await page.type('#password', password);
+  await fillField(page, '#userCode', userCode);
+  await fillField(page, '#password', password);
 
-  await page.click('.login-btn');
-
-  await page.waitForNavigation();
+  await navigateBy(page, () => clickElement(page, '.login-btn'));
   return 0;
 }
 
@@ -169,8 +362,9 @@ async function replacePassword(
   page: Page,
   otpCallback?: () => Promise<string>,
 ) {
-  await page.waitForSelector('#buttonAction');
+  await waitVisible(page, '#buttonAction');
 
+  // No Playwright wait is pending here: the user may take minutes to answer.
   let newPassword: string;
   if (otpCallback) {
     newPassword = await otpCallback();
@@ -178,18 +372,18 @@ async function replacePassword(
     newPassword = await promptInput('Enter your new wanted password:');
   }
 
-  await page.type('[name="oldpassword"]', previousCredentials.password);
-  await page.type('[name="newpassword"]', newPassword);
-  await page.type('[name="newpassword2"]', newPassword);
+  await fillField(page, '[name="oldpassword"]', previousCredentials.password);
+  await fillField(page, '[name="newpassword"]', newPassword);
+  await fillField(page, '[name="newpassword2"]', newPassword);
 
-  await Promise.all([page.waitForNavigation(), page.keyboard.press('Enter')]);
-
-  await page.waitForSelector('#linkToHomePage');
+  // The page that follows is the one with the link to the home page, whichever URL it has, so the
+  // link is the outcome (started before Enter is pressed). `fill` left the focus on the last field.
   await Promise.all([
-    page.waitForNavigation(),
-    page.keyboard.press('Enter'),
-    page.click('#linkToHomePage'),
+    waitVisible(page, '#linkToHomePage'),
+    first(page, '[name="newpassword2"]').press('Enter', { timeout: STEP_TIMEOUT_MS }),
   ]);
+
+  await navigateBy(page, () => clickElement(page, '#linkToHomePage'));
 
   return 0;
 }
@@ -205,13 +399,7 @@ export async function hapoalim(
     await personalLogin(credentials, page);
   }
 
-  const result = await page.evaluate(() => {
-    if (window?.bnhpApp?.restContext) {
-      return window.bnhpApp.restContext;
-    }
-
-    return 'nothing';
-  });
+  let result = await readRestContext(page);
 
   // Example replace password url:
   // https://biz2.bankhapoalim.co.il/ABOUTTOEXPIRE/START?flow=ABOUTTOEXPIRE&state=START&expiredDate=11122020
@@ -221,6 +409,13 @@ export async function hapoalim(
     }
 
     await replacePassword(credentials, page, options?.otpCallback);
+
+    // The context read above was 'nothing'; the page the password change leads to publishes the
+    // real one.
+    result = await readRestContext(page);
+    if (result === 'nothing') {
+      return 'Unknown Error';
+    }
   }
   const apiSiteUrl = `https://${
     options?.isBusiness ? 'biz2' : 'login'
@@ -240,30 +435,127 @@ export async function hapoalim(
     `${String(date.getDate()).padStart(2, '0')}${String(date.getMonth() + 1).padStart(2, '0')}${date.getFullYear()}`;
 
   /**
-   * Runs a "mytrade" API call from a short-lived sibling tab.
+   * Opens a sibling tab on the "mytrade" SPA, runs `work` with a `call` that fetches from that tab
+   * on its session, and closes the tab when `work` settles, whichever way.
    *
-   * That API is only served to callers running on the mytrade SPA's own page, and
-   * the session key it wants is minted server-side when the SPA boots — so the tab
-   * has to load the SPA and the key has to be listened for before navigating (see
-   * captureMytradeSession). Both securities endpoints need this, so it lives here.
+   * That API is only served to callers running on the mytrade SPA's own page, and the session key
+   * it wants is minted server-side when the SPA boots — so the tab has to load the SPA and the key
+   * has to be listened for before navigating (see captureMytradeSession). Booting costs a tab and
+   * a page load, so a caller that makes many calls makes them all inside one `work`.
+   *
+   * Only the boot is retried, in a fresh tab, and only when the SPA made no API call in time. A
+   * failure inside `work` is never retried.
    */
-  async function fetchFromMytrade<TResult>(
-    url: string,
-    method: 'GET' | 'POST',
-  ): Promise<TResult | null> {
-    const tradePage = await page.browser().newPage();
+  async function withMytradeSession<T>(work: (call: MytradeCall) => Promise<T>): Promise<T> {
+    const session = await openMytradeSession();
     try {
-      const sessionPromise = captureMytradeSession(tradePage);
-      // Same origin as every other call; only the REST context is dropped, since the
-      // SPA is served from the site root rather than under it.
-      await tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
-        waitUntil: 'networkidle2',
-      });
-      const mytradeSession = await sessionPromise;
-      return await fetchPoalimMytradeWithinPage<TResult>(tradePage, url, mytradeSession, method);
+      return await work(session.call);
     } finally {
-      await tradePage.close();
+      await session.close();
     }
+  }
+
+  /** Boots the mytrade SPA in a sibling tab and returns a `call` on its session; see above. */
+  async function openMytradeSession(): Promise<{
+    call: MytradeCall;
+    tab: Page;
+    close: () => Promise<void>;
+  }> {
+    for (let attempt = 1; ; attempt++) {
+      // A tab of the logged-in context, so it shares the session cookies. `openScraperTab` returns
+      // it with its user-agent override sent, so the SPA's first request is not headless.
+      const tradePage = await openScraperTab(page.context());
+      let booted = false;
+      try {
+        let mytradeSession: MytradeSession;
+        try {
+          // The listener is attached before navigating. The real signal that the SPA is up is the
+          // captured session, not a quiet network, so the load only has to reach DOMContentLoaded.
+          // Both start together, so neither can reject unobserved if the other fails first.
+          [mytradeSession] = await Promise.all([
+            captureMytradeSession(tradePage),
+            // Same origin as every other call; only the REST context is dropped, since the
+            // SPA is served from the site root rather than under it.
+            tradePage.goto(`${new URL(apiSiteUrl).origin}/mytrade/app`, {
+              waitUntil: 'domcontentloaded',
+              timeout: GOTO_TIMEOUT_MS,
+            }),
+          ]);
+        } catch (error) {
+          if (!(error instanceof MytradeSessionTimeoutError)) throw error;
+          // Where the tab ended up tells a slow SPA from a redirect (to a login page, say).
+          const location = describeTabLocation(tradePage);
+          if (attempt >= MYTRADE_BOOT_ATTEMPTS) {
+            throw new MytradeSessionTimeoutError(
+              `${error.message} Tried ${attempt} tabs; the last one was at ${location}.`,
+              { cause: error },
+            );
+          }
+          console.warn(
+            `The mytrade SPA made no API call in time (tab at ${location}); trying a fresh tab.`,
+          );
+          continue;
+        }
+        const session = mytradeSession;
+        booted = true;
+        return {
+          tab: tradePage,
+          call: <TResult>(url: string, method: 'GET' | 'POST') =>
+            fetchPoalimMytradeWithinPage<TResult>(tradePage, url, session, method),
+          close: () => tradePage.close(),
+        };
+      } finally {
+        if (!booted) await tradePage.close();
+      }
+    }
+  }
+
+  /**
+   * The mytrade session the single calls share. Booting the SPA takes a tab and a page load (and
+   * up to 30 seconds per try), so it is booted once per scraper and kept, not once per call: the
+   * securities info and every executions page of every account go through the same one. Calls
+   * are run one at a time, as they were. A session that dies on the way (an error body saying so,
+   * or a closed tab) is booted again and the call retried, once; a call that throws otherwise
+   * closes the tab, so the next call starts on a fresh one. The tab closes with the browser.
+   */
+  let sharedMytrade: ReturnType<typeof openMytradeSession> | null = null;
+  let mytradeQueue: Promise<unknown> = Promise.resolve();
+
+  /** Runs one "mytrade" API call on the shared session. */
+  function fetchFromMytrade<TResult>(url: string, method: 'GET' | 'POST'): Promise<TResult | null> {
+    const run = async (): Promise<TResult | null> => {
+      for (let attempt = 1; ; attempt++) {
+        const booting = (sharedMytrade ??= openMytradeSession());
+        let session: Awaited<typeof booting>;
+        try {
+          session = await booting;
+        } catch (error) {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          throw error;
+        }
+        const restart = () => {
+          if (sharedMytrade === booting) sharedMytrade = null;
+          void session.close().catch(() => undefined);
+        };
+        try {
+          const data = await session.call<TResult>(url, method);
+          if (attempt === 1 && isMytradeSessionError(data)) {
+            restart();
+            continue;
+          }
+          return data;
+        } catch (error) {
+          // A failed call leaves the tab in an unknown state: the next call boots a fresh one.
+          const closed = session.tab.isClosed();
+          restart();
+          if (attempt === 1 && closed) continue;
+          throw error;
+        }
+      }
+    };
+    const result = mytradeQueue.then(run, run);
+    mytradeQueue = result.catch(() => undefined);
+    return result;
   }
 
   /**
@@ -286,6 +578,17 @@ export async function hapoalim(
     }
 
     return null;
+  }
+
+  /**
+   * Whether a mytrade error body says the SPA's session itself is no longer valid. Of the shapes
+   * `describeMytradeError` knows, only `InvalidSessionException` says that; every other error is
+   * about the one request.
+   */
+  function isMytradeSessionError(data: unknown): boolean {
+    const exception = (data as Record<string, unknown> | null)?.['Exception'] as
+      Record<string, unknown> | undefined;
+    return exception?.['-ExceptionType'] === 'InvalidSessionException';
   }
 
   return {
@@ -379,6 +682,8 @@ export async function hapoalim(
       data: HapoalimForeignTransactionsBusiness | HapoalimForeignTransactionsPersonal | null;
       isValid: boolean | null;
       errors?: unknown;
+      /** Set when the window was cut to what the bank serves, saying what was not read */
+      historyNote?: string;
     }> => {
       /**
        * The URL includes optional "type" query param.
@@ -387,9 +692,18 @@ export async function hapoalim(
        * the non-business option is commented out
        *  */
       const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      // A start the bank does not serve empties the whole statement, so it is moved up instead
+      const foreignWindow = clampForeignTransactionsStart(startDate);
+      const foreignStartString = foreignWindow.clampedFrom
+        ? toYyyymmdd(foreignWindow.startDate)
+        : startDateString;
+      const historyNote = foreignWindow.clampedFrom
+        ? `the bank serves foreign currency transactions for the last ${FOREIGN_TRANSACTIONS_HISTORY_MONTHS} months: transactions before ${foreignStartString} were not read`
+        : undefined;
       const foreignTransactionsUrl = `${apiSiteUrl}/foreign-currency/transactions?accountId=${fullAccountNumber}${
         isBusiness ? '&type=business' : ''
-      }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${startDateString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
+      }&view=details&retrievalEndDate=${endDateString}&retrievalStartDate=${foreignStartString}&currencyCodeList=19,27,51,100,140,248&detailedAccountTypeCodeList=142&lang=he`;
+      const note = historyNote ? { historyNote } : {};
       const getForeignTransactionsFunction = fetchGetWithinPage<ForeignTransactionsSchema<T>>(
         page,
         foreignTransactionsUrl,
@@ -405,6 +719,7 @@ export async function hapoalim(
             data,
             errors: 'Data seems unreachable. Is the account active?',
             isValid: false,
+            ...note,
           };
         }
         if (isBusiness) {
@@ -413,6 +728,7 @@ export async function hapoalim(
             data: validation.data ?? null,
             isValid: validation.success,
             errors: validation.success ? null : validation.error.issues,
+            ...note,
           };
         }
         const validation = HapoalimForeignTransactionsPersonalSchema.safeParse(data);
@@ -420,10 +736,11 @@ export async function hapoalim(
           data: validation.data ?? null,
           isValid: validation.success,
           errors: validation.success ? null : validation.error.issues,
+          ...note,
         };
       }
 
-      return { data: await getForeignTransactionsFunction, isValid: null };
+      return { data: await getForeignTransactionsFunction, isValid: null, ...note };
     },
     getForeignSwiftTransactions: async (account: {
       bankNumber: number;
@@ -504,6 +821,146 @@ export async function hapoalim(
       }
 
       return { data: await getForeignSwiftTransactionFunction, isValid: null };
+    },
+    /**
+     * Outgoing foreign-currency transfer orders sent from the account in the date window, with
+     * the beneficiary's name. The statement row of a transfer carries only the reference typed
+     * when it was sent; this list (and `getForeignTransferOrder` for one order in full) is where
+     * the bank says who was paid.
+     */
+    getForeignTransferOrders: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      range?: { fromDate: Date; toDate: Date },
+    ): Promise<{
+      data: HapoalimForeignTransferOrders | null;
+      isValid: boolean | null;
+      errors?: unknown;
+      truncated?: string;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const window = range ? clampTransferOrdersWindow(range.fromDate, range.toDate) : null;
+      const from = window ? toYyyymmdd(window.fromDate) : startDateString;
+      const to = window ? toYyyymmdd(window.toDate) : endDateString;
+      const historyNote = window?.clampedFrom
+        ? `the bank keeps transfer orders for ${TRANSFER_ORDERS_HISTORY_YEARS} years: orders before ${from} were not read`
+        : undefined;
+      if (window && window.fromDate > window.toDate) {
+        // the whole window is older than the bank keeps: nothing to ask for
+        return { data: null, isValid: true, ...(historyNote ? { truncated: historyNote } : {}) };
+      }
+      const firstPageUrl = `${apiSiteUrl}/foreign-trade/v3/transfersStatus?accountId=${fullAccountNumber}&offset=0&limit=50&startDate=${from}&endDate=${to}&lang=he`;
+
+      const fetched = await fetchAllTransferOrders(params => {
+        if (!params) {
+          return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, firstPageUrl);
+        }
+        const url = new URL(firstPageUrl);
+        url.searchParams.set('offset', params.offset);
+        if (params.limit) {
+          url.searchParams.set('limit', params.limit);
+        }
+        return fetchGetWithinPage<HapoalimForeignTransferOrders>(page, url.toString());
+      });
+      const { firstPage, orders } = fetched;
+      // what was left unread: pages the bank did not serve, or years it no longer keeps
+      const truncated = [fetched.truncated, historyNote].filter(Boolean).join('; ') || undefined;
+
+      // No content (204) means no orders in the window
+      const data = firstPage
+        ? ({
+            ...firstPage,
+            metadata: { ...firstPage.metadata, links: {} },
+            transfersStatus: orders,
+          } as HapoalimForeignTransferOrders)
+        : null;
+
+      if (options?.validateSchema) {
+        if (
+          data &&
+          (data as unknown as Record<string, unknown>)['messageCode'] === 0 &&
+          (data as unknown as Record<string, unknown>)['severity'] === 'E'
+        ) {
+          return {
+            data,
+            errors: 'Data seems unreachable. Is the account active?',
+            isValid: false,
+          };
+        }
+        if (!data) {
+          return { data: null, isValid: true, ...(truncated ? { truncated } : {}) };
+        }
+        const validation = HapoalimForeignTransferOrdersSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+          ...(truncated ? { truncated } : {}),
+        };
+      }
+
+      return { data, isValid: null, ...(truncated ? { truncated } : {}) };
+    },
+    /**
+     * One outgoing foreign-currency transfer order in full: the beneficiary's address, bank, SWIFT
+     * and account (IBAN), the payment details sent with it, the debit account and the fee terms.
+     */
+    getForeignTransferOrder: async (
+      account: {
+        bankNumber: number;
+        branchNumber: number;
+        accountNumber: number;
+      },
+      orderNumber: number,
+    ): Promise<{
+      data: HapoalimForeignTransferOrder | null;
+      isValid: boolean | null;
+      errors?: unknown;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const orderUrl = `${apiSiteUrl}/foreign-trade/v3/orders/${orderNumber}?accountId=${fullAccountNumber}&lang=he`;
+      const data = await fetchGetWithinPage<HapoalimForeignTransferOrder>(page, orderUrl);
+      if (options?.validateSchema) {
+        const validation = HapoalimForeignTransferOrderSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+        };
+      }
+      return { data, isValid: null };
+    },
+    /**
+     * The account's saved foreign-transfer beneficiaries (`foreign-trade/beneficiaries`). The list
+     * is not paged and has no date window. No content means no beneficiaries are saved.
+     */
+    getForeignTransferBeneficiaries: async (account: {
+      bankNumber: number;
+      branchNumber: number;
+      accountNumber: number;
+    }): Promise<{
+      data: HapoalimForeignTransferBeneficiaries | null;
+      isValid: boolean | null;
+      errors?: unknown;
+    }> => {
+      const fullAccountNumber = `${account.bankNumber}-${account.branchNumber}-${account.accountNumber}`;
+      const url = `${apiSiteUrl}/foreign-trade/beneficiaries?accountId=${fullAccountNumber}&lang=he`;
+      const data = await fetchGetWithinPage<HapoalimForeignTransferBeneficiaries>(page, url);
+      if (options?.validateSchema) {
+        if (!data) {
+          return { data: null, isValid: true };
+        }
+        const validation = HapoalimForeignTransferBeneficiariesSchema.safeParse(data);
+        return {
+          data: validation.data ?? null,
+          isValid: validation.success,
+          errors: validation.error,
+        };
+      }
+      return { data, isValid: null };
     },
     getDeposits: async (account: {
       bankNumber: number;
@@ -600,8 +1057,23 @@ export async function hapoalim(
       return { data: await getDepositsFunction, isValid: null };
     },
     /**
-     * Static securities reference info from the "mytrade" portfolio app.
-     * Live balances and open orders in the same response are ignored.
+     * Static securities reference info from the "mytrade" portfolio app (`View.Meta`), and the
+     * account's holdings (`View.Account.AccountPosition.Balance`). Open orders in the same
+     * response are ignored.
+     *
+     * Validated in two tiers, like `getSecurityPrices` (see `HapoalimSecurityPricesResult`):
+     * `isValid` is the strict verdict and `errors` lists every issue as a readable line, but
+     * `data` is returned whenever the core schema passes, so a new field, or a changed field that
+     * is not used, does not cost the response. `View.Account` is a unit of its own: when its
+     * holdings cannot be read (a renamed `AccountPosition` or `Balance` key included), `data`
+     * still carries `View.Meta`, with `View.Account: null`, never a partial or empty list. An
+     * empty portfolio is an empty `Balance` list. `data` is null when a used field of `View.Meta`
+     * is missing or of another type, and for an error body. See `HapoalimSecuritiesInfo` and
+     * `validateSecuritiesInfo`.
+     *
+     * All of this holds only with `validateSchema: true`. Without it, `data` is the body exactly
+     * as the bank sent it (`isValid: null`), typed as `HapoalimSecuritiesInfo` but unchecked:
+     * `View.Account` is whatever came, and an empty account is not normalised.
      *
      * For the activity inside the portfolio see `getSecuritiesTransactions`.
      *
@@ -617,7 +1089,7 @@ export async function hapoalim(
     }): Promise<{
       data: HapoalimSecuritiesInfo | null;
       isValid: boolean | null;
-      errors?: unknown;
+      errors?: string[] | null;
     }> => {
       const tradeAccountNumber = `${account.branchNumber}-${account.accountNumber}`;
       const fields = [
@@ -654,15 +1126,10 @@ export async function hapoalim(
 
       const error = describeMytradeError(data);
       if (error) {
-        return { data, errors: error, isValid: false };
+        return { data: null, errors: [error], isValid: false };
       }
 
-      const validation = HapoalimSecuritiesInfoSchema.safeParse(data);
-      return {
-        data: validation.data ?? null,
-        isValid: validation.success,
-        errors: validation.success ? null : validation.error.issues,
-      };
+      return validateSecuritiesInfo(data);
     },
     /**
      * Executed activity inside the securities portfolio — buys, sells, dividend
@@ -757,6 +1224,58 @@ export async function hapoalim(
           ? null
           : describeSecuritiesTransactionsError(data, validation.error),
       };
+    },
+    /**
+     * Market prices of securities from the "mytrade" market data API, for each target from its
+     * `fromDate` to `toDate` (today by default, at call time):
+     *
+     * - `history`: one `market/history` response per target, holding every completed trading day
+     *   in the range (today's unfinished day is never included). The whole range comes back at
+     *   once: the endpoint neither pages nor caps.
+     * - `table`: `market/table/page` responses for all the targets, in batches of
+     *   `MYTRADE_TABLE_BATCH_SIZE`, holding each security's latest known price, its date (with an
+     *   intraday time while today trades), currency and divider.
+     *
+     * Every call runs on one sibling tab and one mytrade session, one call at a time: the history
+     * calls first, then the table batches. Each response has its own `{ data, isValid, errors }`,
+     * so a failure on one security (an error in the body, a schema mismatch, or a history that
+     * answers for another key) stays on its entry and the rest still come back. A body saying the
+     * session is dead stops the run with `MytradeSessionEndedError`, and any thrown error (a page
+     * or fetch failure) stops it too.
+     *
+     * Throws a `RangeError` before any request for an empty or repeated key, a key with
+     * surrounding whitespace, an invalid date, or a `fromDate` after `toDate`. With no targets it
+     * returns empty lists without opening a tab.
+     */
+    getSecurityPrices: async (
+      targets: ReadonlyArray<SecurityPriceTarget>,
+      priceOptions?: { toDate?: Date },
+    ): Promise<HapoalimSecurityPricesResult> => {
+      const marketUrl = `${apiSiteUrl}/mytrade/api/v2/json2/market`;
+      return fetchSecurityPrices({
+        targets,
+        toDate: priceOptions?.toDate ?? new Date(),
+        validateSchema: options?.validateSchema ?? false,
+        describeError: describeMytradeError,
+        isSessionError: isMytradeSessionError,
+        withSession: work =>
+          withMytradeSession(call =>
+            work({
+              fetchHistory: ({ key, fromDate, toDate }) =>
+                call(
+                  `${marketUrl}/history?key=${encodeURIComponent(key)}` +
+                    `&fromDate=${toMytradeDateString(fromDate)}&toDate=${toMytradeDateString(toDate)}`,
+                  'GET',
+                ),
+              fetchTable: keys =>
+                call(
+                  `${marketUrl}/table/page?securities=${keys.map(encodeURIComponent).join(',')}` +
+                    `&fields=${MARKET_TABLE_FIELDS.join(',')}`,
+                  'GET',
+                ),
+            }),
+          ),
+      });
     },
   };
 }

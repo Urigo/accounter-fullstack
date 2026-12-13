@@ -4,6 +4,7 @@ import {
   ChargeFilterType,
   ChargeSortByField,
   ChargeType,
+  MissingChargeInfo,
   type ChargeFilter,
 } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/dates.js';
@@ -55,7 +56,9 @@ export const chargeFilterFormSchema = z
     withoutTags: z.boolean().optional(),
     withOpenDocuments: z.boolean().optional(),
     withMissingCounterparty: z.boolean().optional(),
+    withIncompleteTransfers: z.boolean().optional(),
     unbalanced: z.boolean().optional(),
+    missingInfo: z.array(z.enum(MissingChargeInfo)).optional(),
 
     sortBy: z.object({
       field: z.enum(ChargeSortByField),
@@ -100,6 +103,7 @@ export const chargeFilterUrlSchema: z.ZodType<ChargeFilter> = z.object({
   freeText: z.string().optional(),
   fromAnyDate: timelessDateString.optional(),
   fromDate: timelessDateString.optional(),
+  missingInfo: z.array(z.enum(MissingChargeInfo)).optional(),
   sortBy: z
     .object({
       field: z.enum(ChargeSortByField),
@@ -110,6 +114,7 @@ export const chargeFilterUrlSchema: z.ZodType<ChargeFilter> = z.object({
   toDate: timelessDateString.optional(),
   unbalanced: z.boolean().optional(),
   withMissingCounterparty: z.boolean().optional(),
+  withIncompleteTransfers: z.boolean().optional(),
   withOpenDocuments: z.boolean().optional(),
   withoutDocuments: z.boolean().optional(),
   withoutInvoice: z.boolean().optional(),
@@ -195,7 +200,9 @@ export function formValuesToFilter(values: ChargeFilterFormValues): ChargeFilter
     withoutTags: flag(values.withoutTags),
     withOpenDocuments: flag(values.withOpenDocuments),
     withMissingCounterparty: flag(values.withMissingCounterparty),
+    withIncompleteTransfers: flag(values.withIncompleteTransfers),
     unbalanced: flag(values.unbalanced),
+    missingInfo: list(values.missingInfo) as MissingChargeInfo[] | undefined,
 
     sortBy: values.sortBy,
   };

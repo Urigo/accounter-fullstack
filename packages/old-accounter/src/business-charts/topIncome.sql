@@ -12,8 +12,8 @@ FROM
 WHERE
   business_trip IS NULL
   AND (
-    account_number = 2733
-    OR account_number = 61066
+    account_number = 1001
+    OR account_number = 100002
   )
   AND personal_category <> 'conversion'
   AND financial_entity <> 'Uri Goldshtein'

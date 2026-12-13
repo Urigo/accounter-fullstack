@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AGENT_CLIENT_HEADER,
+  AGENT_CONFIRM_HEADER,
   BUSINESS_SCOPE_HEADER,
   UpstreamError,
   UpstreamGraphQLClient,
@@ -319,5 +321,106 @@ describe('long-running writes', () => {
     expect((error as UpstreamError).code).toBe('TIMEOUT_ERROR');
     expect((error as UpstreamError).retryable).toBe(false);
     expect((error as UpstreamError).message).toMatch(/may still be in progress/i);
+  });
+});
+
+describe('what marks a request as an agent\'s', () => {
+  const headersOf = (fetchImpl: ReturnType<typeof okFetch>) =>
+    (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].headers as Record<
+      string,
+      string
+    >;
+  const agentClient = (fetchImpl: unknown) =>
+    new UpstreamGraphQLClient({
+      endpoint: 'http://localhost:4000/graphql',
+      timeoutMs: 1000,
+      agentClient: 'accounter-mcp/1.2.3 (tools)',
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+  /** The server's answer to a destructive mutation an agent has not confirmed yet. */
+  const heldBack = (confirmation: Record<string, unknown> | null) =>
+    vi.fn(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { doThing: { id: '1' } },
+            errors: [
+              {
+                message: 'Not applied: Mutation.doThing is destructive and needs confirmation.',
+                extensions: { code: 'AGENT_CONFIRMATION_REQUIRED' },
+              },
+            ],
+            ...(confirmation ? { extensions: { confirmation } } : {}),
+          }),
+        }) as unknown as Response,
+    );
+
+  it('names the agent client on a write and on a read', async () => {
+    const write = okFetch();
+    await agentClient(write).mutate({ query: MUTATION, variables: { id: '1' } }, CONTEXT);
+    expect(headersOf(write)[AGENT_CLIENT_HEADER]).toBe('accounter-mcp/1.2.3 (tools)');
+
+    const read = okFetch({ thing: { id: '1' } });
+    await agentClient(read).query({ query: 'query McpThing { thing { id } }' }, CONTEXT);
+    expect(headersOf(read)[AGENT_CLIENT_HEADER]).toBe('accounter-mcp/1.2.3 (tools)');
+  });
+
+  it('sends no agent header from a client that was given no name', async () => {
+    const fetchImpl = okFetch();
+    await clientWith(fetchImpl).mutate({ query: MUTATION, variables: { id: '1' } }, CONTEXT);
+
+    expect(headersOf(fetchImpl)).not.toHaveProperty(AGENT_CLIENT_HEADER);
+  });
+
+  it('sends the confirmation token the caller passed back, and none otherwise', async () => {
+    const confirmed = okFetch();
+    await agentClient(confirmed).mutate(
+      { query: MUTATION, variables: { id: '1' } },
+      { ...CONTEXT, confirm: 'c1.abc.def' },
+    );
+    expect(headersOf(confirmed)[AGENT_CONFIRM_HEADER]).toBe('c1.abc.def');
+
+    const plain = okFetch();
+    await agentClient(plain).mutate({ query: MUTATION, variables: { id: '1' } }, CONTEXT);
+    expect(headersOf(plain)).not.toHaveProperty(AGENT_CONFIRM_HEADER);
+  });
+
+  it('answers a held-back destructive mutation with what to do next, token included', async () => {
+    const error = await agentClient(
+      heldBack({ token: 'c1.abc.def', expiresAt: '2026-01-01T00:10:00.000Z' }),
+    )
+      .mutate({ query: MUTATION, variables: { id: '1' } }, CONTEXT)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UpstreamError);
+    expect((error as UpstreamError).retryable).toBe(false);
+    expect((error as UpstreamError).message).toBe(
+      'Not applied: this change cannot be undone, so the server asks for a confirmation first. ' +
+        'Nothing was saved. Tell the user what is about to change and, if they agree, call this ' +
+        'tool again with exactly the same arguments plus confirm: "c1.abc.def". The token is ' +
+        'valid until 2026-01-01T00:10:00.000Z.',
+    );
+  });
+
+  it('says so when the token that was sent did not match, and gives the new one', async () => {
+    const error = await agentClient(heldBack({ token: 'c1.new.token' }))
+      .mutate({ query: MUTATION, variables: { id: '1' } }, { ...CONTEXT, confirm: 'c1.old.token' })
+      .catch((e: unknown) => e);
+
+    expect((error as UpstreamError).message).toContain('does not match');
+    expect((error as UpstreamError).message).toContain('confirm: "c1.new.token"');
+    expect((error as UpstreamError).message).not.toContain('c1.old.token');
+  });
+
+  it('leaves the server\'s own message when the answer carries no token', async () => {
+    const error = await agentClient(heldBack(null))
+      .mutate({ query: MUTATION, variables: { id: '1' } }, CONTEXT)
+      .catch((e: unknown) => e);
+
+    expect((error as UpstreamError).message).toBe(
+      'Not applied: Mutation.doThing is destructive and needs confirmation.',
+    );
   });
 });

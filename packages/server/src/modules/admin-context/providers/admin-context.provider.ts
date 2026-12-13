@@ -6,6 +6,7 @@ import { formatCurrency, resolveWriteTargetBusinessId } from '../../../shared/he
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../helpers/dividend-payment-businesses.js';
 import {
   mergeSecuritiesContext,
   parseStoredSecuritiesContext,
@@ -23,10 +24,17 @@ import type {
   IUpdateSecuritiesContextQuery,
 } from '../types.js';
 
+/**
+ * The admin context is stored on the admin business's `businesses_admin` row. A business has one
+ * when `default_tax_category_id` is set: the settings a context requires are all set or all empty
+ * (see `REQUIRED_ADMIN_CONTEXT_COLUMNS`). Every query that returns a context row returns the
+ * whole row, so `normalizeContext` takes one row shape.
+ */
 const getAdminContexts = sql<IGetAdminContextsQuery>`
   SELECT *
-  FROM accounter_schema.user_context
-  WHERE owner_id IN $$ownerIds;
+  FROM accounter_schema.businesses_admin
+  WHERE id IN $$ownerIds
+    AND default_tax_category_id IS NOT NULL;
 `;
 
 /**
@@ -39,9 +47,17 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
   WHERE owner_id IN $$ownerIds;
 `;
 
+/**
+ * The start date is the admin business's `registration_date`, the one date
+ * `AdminBusiness.registrationDate` shows too.
+ */
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
-  UPDATE accounter_schema.user_context
+  UPDATE accounter_schema.businesses_admin
   SET
+    registration_date = COALESCE(
+      $dateEstablished::DATE,
+      registration_date
+    ),
     default_local_currency = COALESCE(
       $defaultLocalCurrency,
       default_local_currency
@@ -270,6 +286,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $etanaBusinessId,
       etana_business_id
     ),
+    payoneer_business_id = COALESCE(
+      $payoneerBusinessId,
+      payoneer_business_id
+    ),
     kraken_business_id = COALESCE(
       $krakenBusinessId,
       kraken_business_id
@@ -302,12 +322,8 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $ledgerLock,
       ledger_lock
     ),
-    -- foreign_securities_business_id and foreign_securities_fees_category_id are deprecated:
-    -- superseded by securities_context, where updateAdminContext writes them instead
-    date_established = COALESCE(
-      $dateEstablished,
-      date_established
-    ),
+    -- the foreign securities business and fees category are kept in securities_context, where
+    -- updateAdminContext writes them instead
     initial_accounter_year = COALESCE(
       $initialAccounterYear,
       initial_accounter_year
@@ -316,15 +332,17 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $locality,
       locality
     )
-  WHERE owner_id = $ownerId
+  WHERE id = $ownerId
+    AND default_tax_category_id IS NOT NULL
   RETURNING *;
 `;
 
 /** Locks the row, so concurrent patches of the jsonb document apply one after the other */
 const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
   SELECT securities_context
-  FROM accounter_schema.user_context
-  WHERE owner_id = $ownerId!
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
   FOR UPDATE;
 `;
 
@@ -333,11 +351,56 @@ const getSecuritiesContextForUpdate = sql<IGetSecuritiesContextForUpdateQuery>`
  * (see `updateSecuritiesContext`), so a patch never has to be expressed in SQL.
  */
 const updateSecuritiesContext = sql<IUpdateSecuritiesContextQuery>`
-  UPDATE accounter_schema.user_context
+  UPDATE accounter_schema.businesses_admin
   SET securities_context = $securitiesContext!
-  WHERE owner_id = $ownerId!
+  WHERE id = $ownerId!
   RETURNING *;
 `;
+
+/**
+ * The settings every admin context has. The CHECK `businesses_admin_admin_context_complete`
+ * keeps them all set or all empty, and the queries above only return rows where they are set.
+ */
+const REQUIRED_ADMIN_CONTEXT_COLUMNS = [
+  'default_tax_category_id',
+  'vat_business_id',
+  'input_vat_tax_category_id',
+  'output_vat_tax_category_id',
+  'tax_business_id',
+  'tax_expenses_tax_category_id',
+  'social_security_business_id',
+  'exchange_rate_tax_category_id',
+  'income_exchange_rate_tax_category_id',
+  'exchange_rate_revaluation_tax_category_id',
+  'fee_tax_category_id',
+  'general_fee_tax_category_id',
+  'fine_tax_category_id',
+  'untaxable_gifts_tax_category_id',
+  'balance_cancellation_tax_category_id',
+  'development_foreign_tax_category_id',
+  'development_local_tax_category_id',
+  'expenses_to_pay_tax_category_id',
+  'expenses_in_advance_tax_category_id',
+  'income_to_collect_tax_category_id',
+  'salary_excess_expenses_tax_category_id',
+  'locality',
+] as const satisfies ReadonlyArray<keyof IGetAdminContextsResult>;
+
+type RequiredAdminContextColumn = (typeof REQUIRED_ADMIN_CONTEXT_COLUMNS)[number];
+
+type AdminContextRow = Omit<IGetAdminContextsResult, RequiredAdminContextColumn> & {
+  [K in RequiredAdminContextColumn]: NonNullable<IGetAdminContextsResult[K]>;
+};
+
+function toAdminContextRow(row: IGetAdminContextsResult): AdminContextRow {
+  const missing = REQUIRED_ADMIN_CONTEXT_COLUMNS.filter(column => row[column] == null);
+  if (missing.length > 0) {
+    throw new GraphQLError(
+      `Admin context of business ${row.id} is incomplete, missing: ${missing.join(', ')}`,
+    );
+  }
+  return row as AdminContextRow;
+}
 
 @Injectable({
   scope: Scope.Operation,
@@ -354,15 +417,12 @@ export class AdminContextProvider {
     private db: TenantAwareDBClient,
   ) {}
 
-  public normalizeContext(rawContext: IGetAdminContextsResult): AdminContext {
+  public normalizeContext(row: IGetAdminContextsResult): AdminContext {
+    const rawContext = toAdminContextRow(row);
     // The foreign-securities business and fees category come from `securities_context` alone: the
     // `foreign_securities_*` columns it superseded are deprecated and no longer read.
     const securities = parseStoredSecuritiesContext(rawContext.securities_context);
-    const dividendPaymentBusinessIds = [
-      '4bcca705-5b47-41c5-ba26-1e42c69cbf0d', // Uri Dividend
-      '909fbe3c-0419-44ed-817d-ab774e93748a', // Dotan Dividend
-      // TODO: fetch those IDs from DB somehow
-    ];
+    const dividendPaymentBusinessIds = [...DIVIDEND_PAYMENT_BUSINESS_IDS];
     const bankAccountIds = [
       rawContext.poalim_business_id,
       rawContext.discount_business_id,
@@ -388,11 +448,11 @@ export class AdminContextProvider {
       defaultCryptoConversionFiatCurrency: formatCurrency(
         rawContext.default_fiat_currency_for_crypto_conversions,
       ),
-      ownerId: rawContext.owner_id,
+      ownerId: rawContext.id,
       defaultTaxCategoryId: rawContext.default_tax_category_id,
       locality: rawContext.locality,
       ledgerLock: rawContext.ledger_lock ?? undefined,
-      dateEstablished: rawContext.date_established ?? undefined,
+      dateEstablished: rawContext.registration_date ?? undefined,
       initialAccounterYear: rawContext.initial_accounter_year ?? undefined,
 
       authorities: {
@@ -452,6 +512,7 @@ export class AdminContextProvider {
         calBusinessId: rawContext.cal_business_id,
         otsarHahayalCreditCardBusinessId: rawContext.otsar_hahayal_credit_card_business_id,
         etanaBusinessId: rawContext.etana_business_id,
+        payoneerBusinessId: rawContext.payoneer_business_id,
         krakenBusinessId: rawContext.kraken_business_id,
         etherScanBusinessId: rawContext.etherscan_business_id,
         foreignSecuritiesBusinessId: securities.foreignSecuritiesBusinessId,
@@ -461,6 +522,7 @@ export class AdminContextProvider {
           ...bankAccountIds,
           ...creditCardIds,
           rawContext.etana_business_id,
+          rawContext.payoneer_business_id,
           rawContext.kraken_business_id,
           rawContext.etherscan_business_id,
           securities.foreignSecuritiesBusinessId,
@@ -685,7 +747,7 @@ export class AdminContextProvider {
       getAdminContexts.run({ ownerIds: uniqueOwnerIds }, this.db),
       this.securityBusinessIdsByOwner(uniqueOwnerIds),
     ]);
-    const contextsByOwnerId = new Map(contexts.map(c => [c.owner_id, c]));
+    const contextsByOwnerId = new Map(contexts.map(c => [c.id, c]));
     return ownerIds.map(id => {
       const context = contextsByOwnerId.get(id);
       return context

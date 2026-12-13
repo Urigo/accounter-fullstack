@@ -1,4 +1,5 @@
 export { Amount } from './amount.js';
+export { BankDeposit } from './bank-deposit.js';
 export { BusinessTrip } from './business-trip.js';
 export { Counterparty } from './counterparty.js';
 export { DateCell } from './date.js';

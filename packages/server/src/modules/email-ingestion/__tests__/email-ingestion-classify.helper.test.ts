@@ -3,6 +3,7 @@ import {
   classifyEmail,
   EmailKind,
   normalizeEmail,
+  normalizeSenderRuleEmail,
   splitViaDisplayName,
   type EmailClassification,
   type SenderEvidence,
@@ -329,5 +330,24 @@ describe('splitViaDisplayName', () => {
     expect(splitViaDisplayName('Alice Cohen')).toBeNull();
     expect(splitViaDisplayName('')).toBeNull();
     expect(splitViaDisplayName(null)).toBeNull();
+  });
+});
+
+describe('normalizeSenderRuleEmail', () => {
+  it('reduces an address to the form sender tag rules are stored in', () => {
+    expect(normalizeSenderRuleEmail('  Person_A@Gmail.com ')).toBe('person_a@gmail.com');
+    expect(normalizeSenderRuleEmail('Person A <Person_A@Gmail.com>')).toBe('person_a@gmail.com');
+    expect(normalizeSenderRuleEmail('person_a+invoices@gmail.com')).toBe('person_a@gmail.com');
+  });
+
+  it('keeps a plus sign that is not in the local part', () => {
+    expect(normalizeSenderRuleEmail('billing@acme+co.example')).toBe('billing@acme+co.example');
+  });
+
+  it('rejects anything that is not an email address', () => {
+    expect(normalizeSenderRuleEmail('')).toBeUndefined();
+    expect(normalizeSenderRuleEmail(null)).toBeUndefined();
+    expect(normalizeSenderRuleEmail('Person A')).toBeUndefined();
+    expect(normalizeSenderRuleEmail('person_a@gmail')).toBeUndefined();
   });
 });

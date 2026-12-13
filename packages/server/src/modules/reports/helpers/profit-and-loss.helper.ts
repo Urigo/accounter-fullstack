@@ -55,9 +55,19 @@ export function decorateLedgerRecords(
   });
 }
 
+/**
+ * Sort codes of the "Revenue" line of the Profit & Loss report. Anything that reports revenue
+ * (the annual revenue report, form 901A) reads this, so it cannot drift from the P&L.
+ */
+export const REVENUE_SORT_CODES: readonly number[] = [800, 810];
+
+export function isRevenueSortCode(sortCode: number | null | undefined): boolean {
+  return sortCode != null && REVENUE_SORT_CODES.includes(sortCode);
+}
+
 export function getProfitLossReportAmounts(decoratedLedgerRecords: DecoratedLedgerRecord[]) {
   const revenueFilter: FilteringOptions = {
-    rule: (_, sortCode) => [800, 810].includes(sortCode),
+    rule: (_, sortCode) => isRevenueSortCode(sortCode),
   };
   const costOfSalesFilter: FilteringOptions = {
     rule: (_, sortCode) => [910, 911, 912, 915].includes(sortCode),

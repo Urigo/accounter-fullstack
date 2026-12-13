@@ -554,16 +554,26 @@ async function createAdminBusinessContext(
     salary_excess_expenses_tax_category_id: findId('Salary Excess Expenses', 'tax_category'),
   };
 
-  // insert user context
+  // The admin context is stored on the admin business row, created here when missing. An
+  // existing context is left as it is.
+  const contextColumns = {
+    default_local_currency: 'ILS',
+    default_fiat_currency_for_crypto_conversions: 'USD',
+    locality: 'ISR',
+    ...context,
+  };
+  const columns = Object.keys(contextColumns);
   try {
-    await client.query(`
-      INSERT INTO accounter_schema.user_context (owner_id, default_local_currency, default_fiat_currency_for_crypto_conversions,
-      ${Object.keys(context).join(', ')})
-      VALUES ('${adminEntityId}', 'ILS', 'USD', ${Object.values(context)
-        .map(id => (id ? `'${id}'` : 'NULL'))
-        .join(`, `)})
-      RETURNING *;
-      `);
+    await client.query(
+      `
+      INSERT INTO accounter_schema.businesses_admin (id, owner_id, ${columns.join(', ')})
+      VALUES ($1, $1, ${columns.map((_, i) => `$${i + 2}`).join(', ')})
+      ON CONFLICT (id) DO UPDATE
+      SET ${columns.map(column => `${column} = EXCLUDED.${column}`).join(', ')}
+      WHERE accounter_schema.businesses_admin.default_tax_category_id IS NULL
+      `,
+      [adminEntityId, ...Object.values(contextColumns).map(value => value ?? null)],
+    );
   } catch (e) {
     console.error('Failed to create context:', e);
     throw new Error('Failed to create context', { cause: e });

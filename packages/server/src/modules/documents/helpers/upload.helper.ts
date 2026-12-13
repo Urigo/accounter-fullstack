@@ -20,13 +20,18 @@ const toBase64 = async (file: File | Blob): Promise<string> => {
   return 'data:' + file.type + ';base64,' + base64string;
 };
 
-export const uploadToCloudinary = async (injector: Injector, file: File | Blob) => {
+/** Upload a document's file to Cloudinary, under the folder of its owner */
+export const uploadToCloudinary = async (
+  injector: Injector,
+  file: File | Blob,
+  ownerId: string,
+) => {
   const base64string = await toBase64(file).catch(err => {
     throw new Error(`Failed to convert file to base64: ${err.message}`);
   });
 
   try {
-    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string);
+    return injector.get(CloudinaryProvider).uploadInvoiceToCloudinary(base64string, ownerId);
   } catch (e) {
     const message = 'Error on uploading file to cloudinary';
     console.error(`${message}: ${e}`);
@@ -355,7 +360,7 @@ export async function getDocumentFromFile(
     await releaseDbConnectionForExternalWork(injector);
 
     const [{ fileUrl, imageUrl }, ocrData, fileHash] = await Promise.all([
-      uploadToCloudinary(injector, multiReadableFile),
+      uploadToCloudinary(injector, multiReadableFile, ownerId),
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
     ]);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
+import { adminContextRow } from './admin-context-row.js';
 import type { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 
@@ -62,13 +63,12 @@ describe('AdminContext DI Integration', () => {
   it('loads admin context through provider injection', async () => {
     const { provider, query, auth } = createProvider({
       businessId: 'owner-a',
-      row: {
-        owner_id: 'owner-a',
+      row: adminContextRow({
+        id: 'owner-a',
         default_local_currency: 'USD',
         default_fiat_currency_for_crypto_conversions: 'USD',
-        date_established: null,
         initial_accounter_year: null,
-      },
+      }),
     });
 
     const context = await provider.getVerifiedAdminContext();
@@ -76,7 +76,7 @@ describe('AdminContext DI Integration', () => {
     expect(context.ownerId).toBe('owner-a');
     expect(context.defaultLocalCurrency).toBe('USD');
     expect(auth.getAuthContext).toHaveBeenCalledTimes(1);
-    // Two queries per load: the user_context row, then the tenant's security businesses,
+    // Two queries per load: the admin context row, then the tenant's security businesses,
     // which join internalWalletsIds.
     expect(query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD);
   });
@@ -88,13 +88,12 @@ describe('AdminContext DI Integration', () => {
       businessId: primaryOwnerId,
       activeReadScopeBusinessIds: [scopedOwnerId],
       rowsByOwnerId: {
-        [scopedOwnerId]: {
-          owner_id: scopedOwnerId,
+        [scopedOwnerId]: adminContextRow({
+          id: scopedOwnerId,
           default_local_currency: 'USD',
           default_fiat_currency_for_crypto_conversions: 'USD',
-          date_established: null,
           initial_accounter_year: null,
-        },
+        }),
       },
     });
 
@@ -108,13 +107,12 @@ describe('AdminContext DI Integration', () => {
       businessId: primaryOwnerId,
       activeReadScopeBusinessIds: ['owner-scoped-a', primaryOwnerId, 'owner-scoped-b'],
       rowsByOwnerId: {
-        [primaryOwnerId]: {
-          owner_id: primaryOwnerId,
+        [primaryOwnerId]: adminContextRow({
+          id: primaryOwnerId,
           default_local_currency: 'USD',
           default_fiat_currency_for_crypto_conversions: 'USD',
-          date_established: null,
           initial_accounter_year: null,
-        },
+        }),
       },
     });
 
@@ -129,13 +127,12 @@ describe('AdminContext DI Integration', () => {
       businessId: primaryOwnerId,
       activeReadScopeBusinessIds: [firstScopedOwnerId, 'owner-scoped-b'],
       rowsByOwnerId: {
-        [firstScopedOwnerId]: {
-          owner_id: firstScopedOwnerId,
+        [firstScopedOwnerId]: adminContextRow({
+          id: firstScopedOwnerId,
           default_local_currency: 'USD',
           default_fiat_currency_for_crypto_conversions: 'USD',
-          date_established: null,
           initial_accounter_year: null,
-        },
+        }),
       },
     });
 
@@ -146,24 +143,22 @@ describe('AdminContext DI Integration', () => {
   it('isolates admin context between concurrent requests', async () => {
     const requestA = createProvider({
       businessId: 'owner-a',
-      row: {
-        owner_id: 'owner-a',
+      row: adminContextRow({
+        id: 'owner-a',
         default_local_currency: 'USD',
         default_fiat_currency_for_crypto_conversions: 'USD',
-        date_established: null,
         initial_accounter_year: null,
-      },
+      }),
     });
 
     const requestB = createProvider({
       businessId: 'owner-b',
-      row: {
-        owner_id: 'owner-b',
+      row: adminContextRow({
+        id: 'owner-b',
         default_local_currency: 'EUR',
         default_fiat_currency_for_crypto_conversions: 'EUR',
-        date_established: null,
         initial_accounter_year: null,
-      },
+      }),
     });
 
     const [contextA, contextB] = await Promise.all([
@@ -180,13 +175,12 @@ describe('AdminContext DI Integration', () => {
   it('caches admin context within a single request', async () => {
     const { provider, query } = createProvider({
       businessId: 'owner-a',
-      row: {
-        owner_id: 'owner-a',
+      row: adminContextRow({
+        id: 'owner-a',
         default_local_currency: 'USD',
         default_fiat_currency_for_crypto_conversions: 'USD',
-        date_established: null,
         initial_accounter_year: null,
-      },
+      }),
     });
 
     const [first, second] = await Promise.all([

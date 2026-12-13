@@ -1,0 +1,57 @@
+/**
+ * Words people use for things the schema names differently. A search for the key also looks for
+ * the values, at half weight, so a schema word the caller did write still ranks first.
+ *
+ * Keep this short: the better fix for a missed search is a description that uses the word.
+ */
+export const synonyms: Record<string, readonly string[]> = {
+  invoice: ['document'],
+  receipt: ['document'],
+  bill: ['document', 'charge'],
+  attachment: ['document'],
+  expense: ['charge'],
+  income: ['charge'],
+  payment: ['transaction', 'charge'],
+  transfer: ['transaction'],
+  vendor: ['business', 'counterparty'],
+  supplier: ['business', 'counterparty'],
+  customer: ['client', 'business'],
+  merchant: ['business', 'counterparty'],
+  payee: ['counterparty', 'business'],
+  company: ['business'],
+  category: ['tag', 'taxCategory'],
+  label: ['tag'],
+  account: ['financialAccount'],
+  bank: ['financialAccount', 'transaction'],
+  card: ['financialAccount'],
+  bookkeeping: ['ledger'],
+  journal: ['ledger'],
+  entry: ['ledgerRecord'],
+  payroll: ['salary'],
+  employee: ['salary'],
+  stock: ['security'],
+  share: ['security'],
+  trip: ['businessTrip'],
+  travel: ['businessTrip'],
+  fx: ['exchangeRate', 'conversion'],
+  currency: ['exchangeRate'],
+  pnl: ['profitAndLoss'],
+  profit: ['profitAndLoss'],
+  // Verbs of change: the catalog says update, delete, merge and create.
+  change: ['update'],
+  edit: ['update'],
+  modify: ['update'],
+  correct: ['update'],
+  fix: ['update'],
+  rename: ['update', 'name'],
+  rebuild: ['regenerate'],
+  remove: ['delete'],
+  combine: ['merge'],
+  add: ['create'],
+  new: ['create'],
+  // "no" and "lacking" are read as "without" by the tokenizer itself.
+  without: ['missing'],
+  missing: ['without'],
+  uncategorized: ['missingInfo'],
+  incomplete: ['missingInfo'],
+};

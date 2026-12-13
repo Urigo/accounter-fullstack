@@ -95,6 +95,7 @@ export function buildReportTree(
           isOpen: node.data.isOpen,
           value: bizSum.total.raw * -1,
           fingerprint: bizSum.ledgerFingerprint,
+          entityTypename: bizSum.business.__typename,
           ...(node.data.hebrewText == null ? {} : { hebrewText: node.data.hebrewText }),
         },
       });

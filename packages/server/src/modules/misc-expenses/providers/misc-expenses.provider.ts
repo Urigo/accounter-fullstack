@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -9,6 +11,7 @@ import type {
   IDeleteExpenseQuery,
   IGetExpensesByChargeIdsQuery,
   IGetExpensesByChargeIdsResult,
+  IGetExpensesByChargeIdWithChargeLockQuery,
   IGetExpensesByFinancialEntityIdsQuery,
   IGetExpensesByIdsQuery,
   IInsertExpenseParams,
@@ -25,6 +28,18 @@ const getExpensesByChargeIds = sql<IGetExpensesByChargeIdsQuery>`
   SELECT *
   FROM accounter_schema.misc_expenses
   WHERE charge_id IN $$chargeIds;`;
+
+// the charge row is locked until the transaction ends, so writers checking its expenses before
+// adding to them take turns
+const getExpensesByChargeIdWithChargeLock = sql<IGetExpensesByChargeIdWithChargeLockQuery>`
+  SELECT *
+  FROM accounter_schema.misc_expenses
+  WHERE charge_id = (
+    SELECT id
+    FROM accounter_schema.charges
+    WHERE id = $chargeId!
+    FOR UPDATE
+  );`;
 
 const getExpensesByIds = sql<IGetExpensesByIdsQuery>`
   SELECT *
@@ -126,6 +141,15 @@ export class MiscExpensesProvider {
     this.batchExpensesByChargeIds(chargeIds),
   );
 
+  /**
+   * The misc expenses of a charge, read inside the caller's transaction with the charge row locked
+   * until it ends: a check of the charge's expenses then holds until the caller's own insert
+   * commits. Not cached.
+   */
+  public async getExpensesByChargeIdWithChargeLock(chargeId: string, client: PoolClient) {
+    return getExpensesByChargeIdWithChargeLock.run({ chargeId }, client);
+  }
+
   private async batchExpensesByFinancialEntityIds(financialEntityIds: readonly string[]) {
     const expenses = await getExpensesByFinancialEntityIds.run({ financialEntityIds }, this.db);
     const expensesByFinancialEntityId = new Map<string, IGetExpensesByChargeIdsResult[]>();
@@ -179,7 +203,7 @@ export class MiscExpensesProvider {
     return insertExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
-  public async insertExpenses(params: IInsertExpensesParams) {
+  public async insertExpenses(params: IInsertExpensesParams, client?: PoolClient) {
     const chargeIds = Array.from(
       new Set(params.miscExpenses.map(({ chargeId }) => chargeId)),
     ).filter(id => !!id) as string[];
@@ -195,7 +219,7 @@ export class MiscExpensesProvider {
           ownerId: expense.ownerId || ownerId,
         })),
       },
-      this.db,
+      client ?? this.db,
     );
   }
 

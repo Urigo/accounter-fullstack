@@ -1,0 +1,70 @@
+import type { ChangedTransaction, ServerMessage } from '../shared/ws-protocol.js';
+
+/** How long a paused task waits for the user before it skips every restatement. */
+export const RESTATEMENTS_GATE_TIMEOUT_MS = 15 * 60_000;
+
+export type RestatementsAsk = {
+  sourceId: string;
+  emit: (msg: ServerMessage) => void;
+  /** Each is a stored transaction the bank restated, with the fields the update would change. */
+  restatements: ChangedTransaction[];
+  timeoutMs?: number;
+};
+
+/**
+ * Holds a task while the user decides which restated transactions to update. The bank rewrote
+ * deals Accounter already has (a new date, name or notes); the server pairs each with the stored
+ * row and changes nothing until the user approves it. One gate per run, shared by its tasks, like
+ * the accounts gate. Unlike that gate, nothing here fails the task: giving up, the timeout or the
+ * window going away all skip, and a skipped restatement is offered again on the next scrape.
+ */
+export class RestatementsGate {
+  private readonly pending = new Map<string, (updateIds: string[]) => void>();
+
+  /**
+   * Emits `task-restatements-pending` and resolves with the ids the user chose to update: only
+   * ids that were offered, each once. An empty list means skip them all.
+   */
+  ask({
+    sourceId,
+    emit,
+    restatements,
+    timeoutMs = RESTATEMENTS_GATE_TIMEOUT_MS,
+  }: RestatementsAsk): Promise<string[]> {
+    if (restatements.length === 0) return Promise.resolve([]);
+
+    this.cancel(sourceId);
+    const offered = new Set(restatements.map(r => r.id));
+    return new Promise<string[]>(resolve => {
+      const settle = (updateIds: string[]) => {
+        clearTimeout(timer);
+        this.pending.delete(sourceId);
+        emit({ type: 'task-restatements-resolved', sourceId });
+        resolve([...new Set(updateIds)].filter(id => offered.has(id)));
+      };
+      const timer = setTimeout(() => settle([]), timeoutMs);
+      this.pending.set(sourceId, settle);
+      emit({ type: 'task-restatements-pending', sourceId, restatements });
+    });
+  }
+
+  /** The user's answer. Ignored when the task isn't waiting (already answered or timed out). */
+  submit(sourceId: string, updateIds: string[]): void {
+    this.pending.get(sourceId)?.(updateIds);
+  }
+
+  /** Skips every restatement the task is waiting on. */
+  cancel(sourceId: string): void {
+    this.submit(sourceId, []);
+  }
+
+  /** Skips for every paused task, as when the app's window goes away mid-run. */
+  cancelAll(): void {
+    // Each settle deletes its own entry, which a Map's iteration allows.
+    for (const settle of this.pending.values()) settle([]);
+  }
+
+  hasPending(sourceId: string): boolean {
+    return this.pending.has(sourceId);
+  }
+}

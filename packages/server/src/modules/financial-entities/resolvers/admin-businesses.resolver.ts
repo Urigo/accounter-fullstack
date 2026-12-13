@@ -31,7 +31,7 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
       try {
         await injector.get(AdminBusinessesProvider).updateAdminBusiness({
           id: businessId,
-          businessRegistrationStartDate: fields.registrationDate,
+          registrationDate: fields.registrationDate,
           companyTaxId: fields.withholdingTaxCompanyId,
           taxAdvancesIds: fields.taxAdvancesAnnualIds
             ? [...fields.taxAdvancesAnnualIds]
@@ -75,6 +75,8 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
   AdminBusiness: {
     id: admin => admin.id,
     name: admin => admin.name,
+    // Both are set when the admin business is created (`bootstrapNewClient` requires them), so a
+    // missing value is a data error, not a state to render.
     governmentId: admin => {
       if (!admin.vat_number) {
         throw new GraphQLError(`Admin business ID="${admin.id}" has no VAT number`);
@@ -98,7 +100,9 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
     taxAdvancesRates: admin => taxAdvancesRatesSchema.parse(admin.advance_tax_rates),
     withholdingTaxCompanyId: admin => admin.company_tax_id,
     withholdingTaxAnnualIds: admin => yearlyIdsSchema.parse(admin.withholding_tax_annual_ids),
-    socialSecurityDeductionsId: admin => `${admin.company_tax_id}00`,
+    // Derived from the company tax ID; there is none to derive from until that is filled in.
+    socialSecurityDeductionsId: admin =>
+      admin.company_tax_id ? `${admin.company_tax_id}00` : null,
     socialSecurityEmployerIds: admin => yearlyIdsSchema.parse(admin.social_security_employer_ids),
     taxAssessingOffice: admin => admin.tax_assessing_office,
     taxRepresentativeName: admin => admin.tax_representative_name,

@@ -2,71 +2,90 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
+    " All tax categories (bookkeeping accounts: revenue, expense, VAT, reserves) of the businesses in scope. Not paginated and in no particular order; entries without a name are left out. "
     taxCategories: [TaxCategory!]! @requiresAuth
+    " One tax category by id. Errors with code NOT_FOUND when it does not exist or is not visible to the caller. "
     taxCategory(id: UUID!): TaxCategory! @requiresAuth
+    " The default tax category of a business: the account its charges post to unless a charge sets its own. Null when the business has none. "
     taxCategoryByBusinessId(businessId: UUID!): TaxCategory @requiresAuth
   }
 
   extend interface Charge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type CommonCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type FinancialCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type ConversionCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type SalaryCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type InternalTransferCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type DividendCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type BusinessTripCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type MonthlyVatCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type LtdFinancialEntity {
+    " the default tax category of the business: the account its charges post to unless a charge sets its own. Null when none is linked "
     taxCategory: TaxCategory
   }
 
   extend type BankDepositCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type ForeignSecuritiesCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
   extend type CreditcardBankCharge {
+    " the tax category (bookkeeping account) of the charge: its own when set, otherwise the default tax category of its counterparty. Null when neither exists "
     taxCategory: TaxCategory
   }
 
-  " Tax category entity used for ledger records "
+  " A bookkeeping account (revenue, expense, VAT, reserves) used on the debit and credit sides of ledger records; never a real-world party "
   type TaxCategory implements FinancialEntity {
     id: UUID!
+    " the owning business whose books this tax category belongs to "
     ownerId: UUID
     name: String!
+    " tax-authority reporting code the tax category rolls up into for statutory annual filings; null when not set "
     irsCode: Int
     createdAt: DateTime!
     updatedAt: DateTime!
+    " false for a tax category marked as no longer in use; true when the flag was never set "
     isActive: Boolean!
     " whether ledger records of this category are excluded from tax calculations "
     taxExcluded: Boolean!
@@ -75,38 +94,52 @@ export default gql`
   }
 
   extend type Mutation {
+    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, so a field cannot be cleared here. Returns the tax category after the update, or CommonError; the two underlying writes are not one transaction. "
     updateTaxCategory(
       taxCategoryId: UUID!
       fields: UpdateTaxCategoryInput!
     ): UpdateTaxCategoryResponse!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Create a tax category (bookkeeping account) owned by the caller's business. Fails with an error, not a CommonError. To make it the default of a business, pass its id as taxCategory to updateBusiness. "
     insertTaxCategory(fields: InsertTaxCategoryInput!): TaxCategory!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
   }
 
-  " result type for updateBusiness "
+  " result of updateTaxCategory: the updated tax category, or CommonError with the reason it failed "
   union UpdateTaxCategoryResponse = TaxCategory | CommonError
 
-  " input for updateTaxCategory "
+  " input for updateTaxCategory. An omitted or null field keeps its stored value "
   input UpdateTaxCategoryInput {
     name: String
+    " key of the sort code (chart-of-accounts group) the tax category is reported under "
     sortCode: Int
+    " tax-authority reporting code for statutory annual filings "
     irsCode: Int
+    " false marks the tax category as no longer in use "
     isActive: Boolean
 
+    " name of this account in the Hashavshevet accounting software. Stored only: no field returns it. An empty string is ignored "
     hashavshevetName: String
+    " true excludes the ledger records of this category from tax calculations "
     taxExcluded: Boolean
   }
 
   " input for insertTaxCategory "
   input InsertTaxCategoryInput {
     name: String!
+    " key of the sort code (chart-of-accounts group) the tax category is reported under "
     sortCode: Int
+    " tax-authority reporting code for statutory annual filings. Defaults to the default IRS code of sortCode when omitted "
     irsCode: Int
+    " name of this account in the Hashavshevet accounting software. Stored only: no field returns it "
     hashavshevetName: String
+    " true excludes the ledger records of this category from tax calculations. Default false "
     taxExcluded: Boolean
+    " default true "
     isActive: Boolean
   }
 `;

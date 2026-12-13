@@ -21,6 +21,10 @@ import {
   type AnnualTaxData,
 } from '../../reports/helpers/annual-tax-data.helper.js';
 import { selectWithholdingTaxFileNumber } from '../../reports/helpers/shaam6111-computation.helper.js';
+import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
+import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
+import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
+import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
 import { Report1214ProfileProvider } from '../providers/report-1214-profile.provider.js';
 import { ShareholdersProvider } from '../providers/shareholders.provider.js';
 import type {
@@ -47,6 +51,11 @@ import {
   PHONE_PREFIX_SET,
   type AssertNever,
 } from './report-1214-profile.helper.js';
+import {
+  applyRegimeDeclarationDefaults,
+  checkAmountOverridesAgainstRegime,
+  regimeAmountDefaults,
+} from './report-1214-regime-defaults.helper.js';
 import { mapShareholderRow } from './shareholders.helper.js';
 
 /**
@@ -227,6 +236,12 @@ export interface AssembleReport1214InputParams {
   taxData?: Report1214TaxDataResult;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
+  /**
+   * What the business's tax incentive regimes say about `year` (`taxIncentivesForYear`): the source
+   * of the defaults of declarations 849 / 850 / 851-852 and codes 018 / 102. Absent or `null`: no
+   * regime information, the profile alone decides.
+   */
+  taxIncentives?: TaxIncentivesDerivation | null;
 }
 
 /**
@@ -321,12 +336,20 @@ function assembleCompany(
  * The stored declarations with every required member answered. Each unanswered one is a mapping
  * error; it is filled with `false` only so the rest of the input can still be validated (the
  * error blocks the file).
+ *
+ * The members the business's tax incentive regimes decide (849, 850, 851-852) take the regime's
+ * value while the profile leaves them unset; a stored value that differs from the regimes is kept
+ * and raises a warning (`applyRegimeDeclarationDefaults`). Stored profiles are never rewritten.
  */
 function assembleDeclarations(
   stored: Report1214ProfileProto['declarations'],
   issues: Report1214IssueProto[],
+  taxIncentives: TaxIncentivesDerivation | null,
+  year: number,
 ): Declarations {
-  const filled: Partial<Declarations> = { ...stored };
+  const regime = applyRegimeDeclarationDefaults(stored, taxIncentives, year);
+  issues.push(...regime.issues);
+  const filled: Partial<Declarations> = regime.declarations;
   for (const key of REQUIRED_DECLARATION_KEYS) {
     if (typeof stored[key] !== 'boolean') {
       issues.push(
@@ -343,15 +366,56 @@ function assembleDeclarations(
   return filled as Declarations;
 }
 
+/** The benefit-type codes `main.investmentLaw.flag` ties to 849: they need 849 marked. */
+const INVESTMENT_LAW_BENEFIT_CODES: ReadonlySet<string> = new Set(['101', '102']);
+
+/**
+ * The regime defaults of codes 018 and 102 (`regimeAmountDefaults`), for the codes the year's
+ * layout takes as input. While the profile explicitly answers 849
+ * (`claimsCapitalInvestmentLawBenefits`) with "no", the benefit-type codes (102) are skipped: a
+ * filled one needs 849 marked (`main.investmentLaw.flag`), and the conflict is already raised as a
+ * warning (`applyRegimeDeclarationDefaults`). Code 018 is kept: the layout requires it and the
+ * company type is a fact about the enterprise even in a year it claims no benefits. A computed
+ * value wins over a regime default, and a stored override wins over both (`assembleAmounts`).
+ */
+function regimeAmountDefaultsFor(
+  year: number,
+  taxIncentives: TaxIncentivesDerivation | null,
+  storedDeclarations: Report1214ProfileProto['declarations'],
+): Record<string, number> {
+  const claimsNoBenefits = storedDeclarations.claimsCapitalInvestmentLawBenefits === false;
+  const { inputCodes } = amountOverrideCodes(year);
+  return Object.fromEntries(
+    Object.entries(regimeAmountDefaults(taxIncentives)).filter(
+      ([code]) =>
+        inputCodes.has(code) && !(claimsNoBenefits && INVESTMENT_LAW_BENEFIT_CODES.has(code)),
+    ),
+  );
+}
+
+/** Where an amount comes from: an override wins, then the computed amount, then the regime. */
+function amountSource(
+  code: string,
+  overrides: Readonly<Record<string, number>>,
+  computedAmounts: Readonly<Record<string, number>>,
+): Report1214AmountProto['source'] {
+  if (Object.hasOwn(overrides, code)) {
+    return 'OVERRIDE';
+  }
+  return Object.hasOwn(computedAmounts, code) ? 'COMPUTED' : 'REGIME';
+}
+
 /**
  * The record 1000 amounts: the computed ones (`computeMainFormAmounts`) under the profile's
  * overrides. An override wins by its presence, so an override of 0 replaces (or, for a code that
- * does not allow 0, suppresses) the computed amount. Overrides of codes the year's layout derives
- * are left out, each with a warning.
+ * does not allow 0, suppresses) the computed amount. A code with no computed amount takes its
+ * regime default (`regimeAmountDefaultsFor`). Overrides of codes the year's layout
+ * derives are left out, each with a warning.
  */
 function assembleAmounts(
   year: number,
   computedAmounts: Readonly<Record<string, number>>,
+  regimeDefaults: Readonly<Record<string, number>>,
   storedOverrides: Report1214ProfileProto['amountOverrides'],
   codeSources: Report1214CodeSources,
   issues: Report1214IssueProto[],
@@ -377,13 +441,13 @@ function assembleAmounts(
     overrides[code] = amount;
   }
 
-  const amounts: Record<string, number> = { ...computedAmounts, ...overrides };
+  const amounts: Record<string, number> = { ...regimeDefaults, ...computedAmounts, ...overrides };
   const rows = Object.keys(amounts)
     .sort()
     .map((code): Report1214AmountProto => ({
       code,
       amount: amounts[code],
-      source: Object.hasOwn(overrides, code) ? 'OVERRIDE' : 'COMPUTED',
+      source: amountSource(code, overrides, computedAmounts),
       computedAmount: Object.hasOwn(computedAmounts, code) ? computedAmounts[code] : null,
       label: codeSources[code as keyof Report1214CodeSources]?.label ?? null,
     }));
@@ -412,6 +476,7 @@ export function assembleReport1214Input({
   shareholders,
   taxData,
   codeSources = CODE_SOURCES,
+  taxIncentives = null,
 }: AssembleReport1214InputParams): Report1214BuildResult {
   if (!supportedTaxYears().includes(year)) {
     return {
@@ -430,15 +495,24 @@ export function assembleReport1214Input({
 
   const mappingIssues: Report1214IssueProto[] = [...(taxData?.issues ?? [])];
   const company = assembleCompany(business, adminBusiness, profile.company, mappingIssues);
-  const declarations = assembleDeclarations(profile.declarations, mappingIssues);
+  const declarations = assembleDeclarations(
+    profile.declarations,
+    mappingIssues,
+    taxIncentives,
+    year,
+  );
   const computed = computeMainFormAmounts(
     { year, tax: taxData?.tax ?? null, profile },
     codeSources,
   );
   mappingIssues.push(...computed.issues);
+  mappingIssues.push(
+    ...checkAmountOverridesAgainstRegime(profile.amountOverrides, taxIncentives, year),
+  );
   const { amounts, rows } = assembleAmounts(
     year,
     computed.amounts,
+    regimeAmountDefaultsFor(year, taxIncentives, profile.declarations),
     profile.amountOverrides,
     codeSources,
     mappingIssues,
@@ -557,18 +631,24 @@ export async function buildReport1214Input(
   ownerId: string,
   year: number,
 ): Promise<Report1214BuildResult> {
-  const [business, adminBusiness, profileRow, shareholderRows, taxData] = await Promise.all([
-    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-    injector.get(Report1214ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
-    resolveReport1214TaxData({
-      year,
-      ownerId,
-      isActiveOwner: () => isActiveReport1214Owner(injector, ownerId),
-      load: () => loadAnnualTaxData(injector, ownerId, year),
-    }),
-  ]);
+  const [business, adminBusiness, profileRow, shareholderRows, taxData, regimeRows] =
+    await Promise.all([
+      injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+      injector
+        .get(Report1214ProfileProvider)
+        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+      injector
+        .get(ShareholdersProvider)
+        .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+      resolveReport1214TaxData({
+        year,
+        ownerId,
+        isActiveOwner: () => isActiveReport1214Owner(injector, ownerId),
+        load: () => loadAnnualTaxData(injector, ownerId, year),
+      }),
+      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+    ]);
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -576,5 +656,6 @@ export async function buildReport1214Input(
     profile: mapReport1214ProfileRow(profileRow, ownerId, year),
     shareholders: shareholderRows.map(mapShareholderRow),
     taxData,
+    taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
   });
 }

@@ -20,19 +20,33 @@ export class CloudinaryProvider {
     });
   }
 
+  /**
+   * Upload a document's file. Every upload goes under a folder named after the document's owner, so
+   * the files of each owner (tenant) are grouped together in the Cloudinary Media Library.
+   *
+   * `folder` is the one upload parameter that places the asset in a folder in both of Cloudinary's
+   * folder modes. In the legacy fixed mode it is also prepended to the public ID; in dynamic mode it
+   * sets the asset folder and the public ID prefix. Either way the returned URLs and public ID are
+   * what is stored, so nothing reads the folder back.
+   */
   public async uploadInvoiceToCloudinary(
     base64string: string,
-    // fileFormat?: string,
+    ownerId: string,
   ): Promise<{
     fileUrl: string;
     imageUrl: string;
     publicId: string;
     resourceType: CloudinaryResourceType;
   }> {
+    if (!ownerId) {
+      throw new Error('Cannot upload a file to cloudinary without its owner ID');
+    }
+
     try {
       const res = await cloudinary.uploader.upload(base64string, {
         resource_type: 'auto',
         quality: 100,
+        folder: ownerId,
       });
 
       const fileUrl = res.url;

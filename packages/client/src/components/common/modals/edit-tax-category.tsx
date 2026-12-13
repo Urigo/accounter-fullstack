@@ -1,16 +1,9 @@
-import { useContext, useState, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
-import { useForm, type SubmitHandler } from 'react-hook-form';
-import { toast } from 'sonner';
 import { useQuery } from 'urql';
-import { UserContext } from '@/providers/index.js';
-import {
-  TaxCategoryToUpdateDocument,
-  type TaxCategoryToUpdateQuery,
-  type UpdateTaxCategoryInput,
-} from '../../../gql/graphql.js';
-import { useUpdateTaxCategory } from '../../../hooks/use-update-tax-category.js';
+import { TaxCategoryToUpdateDocument } from '../../../gql/graphql.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -19,22 +12,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../ui/dialog.js';
-import { Form } from '../../ui/form.js';
-import { ModifyTaxCategoryFields } from '../forms/modify-tax-category-fields.js';
+import { TaxCategoryForm } from '../forms/tax-category-form.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TaxCategoryToUpdate($id: UUID!) {
     taxCategory(id: $id) {
       id
-      ownerId
-      name
-      sortCode {
-        id
-        key
-        name
-      }
-      irsCode
+      ...TaxCategoryFormFields
     }
   }
 `;
@@ -72,81 +57,35 @@ type ModalContentProps = {
 };
 
 function ModalContent({ taxCategoryId, close, onAdd }: ModalContentProps): ReactElement {
-  const [{ data, fetching }] = useQuery({
+  const [{ data, fetching, error }] = useQuery({
     query: TaxCategoryToUpdateDocument,
     variables: {
       id: taxCategoryId,
     },
   });
 
-  const taxCategory = data?.taxCategory;
-
-  if (!taxCategory && !fetching) {
-    toast.error('Error', {
-      description: "Couldn'nt find tax category",
-    });
+  if (fetching) {
+    return <AccounterSpinner />;
   }
 
-  return fetching ? (
-    <AccounterSpinner />
-  ) : (
-    <EditTaxCategoryForm taxCategory={taxCategory!} close={close} onAdd={onAdd} />
-  );
-}
+  const taxCategory = data?.taxCategory;
 
-type EditTaxCategoryFormProps = {
-  close: () => void;
-  onAdd?: (taxCategoryId: string) => void;
-  taxCategory: TaxCategoryToUpdateQuery['taxCategory'];
-};
-
-function EditTaxCategoryForm({
-  taxCategory,
-  close,
-  onAdd,
-}: EditTaxCategoryFormProps): ReactElement {
-  const useFormManager = useForm<UpdateTaxCategoryInput>({
-    defaultValues: {
-      sortCode: taxCategory.sortCode?.key,
-      name: taxCategory.name,
-      irsCode: taxCategory.irsCode,
-    },
-  });
-  const { handleSubmit } = useFormManager;
-  const [fetching, setFetching] = useState(false);
-
-  const { userContext } = useContext(UserContext);
-
-  const { updateTaxCategory, fetching: updatingInProcess } = useUpdateTaxCategory();
-
-  const onSubmit: SubmitHandler<UpdateTaxCategoryInput> = data => {
-    data.sortCode &&= parseInt(data.sortCode.toString());
-    updateTaxCategory({ fields: data, taxCategoryId: taxCategory.id }).then(res => {
-      if (res?.id) {
-        onAdd?.(res.id);
-        close();
-      }
-    });
-  };
+  if (error || !taxCategory) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Error</AlertTitle>
+        <AlertDescription>Couldn't load the tax category.</AlertDescription>
+      </Alert>
+    );
+  }
 
   return (
-    <Form {...useFormManager}>
-      <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="flex flex-col gap-4 my-4">
-          <ModifyTaxCategoryFields
-            isInsert={false}
-            formManager={useFormManager}
-            setFetching={setFetching}
-            ownerId={taxCategory.ownerId ?? userContext?.context.adminBusinessId}
-          />
-        </div>
-
-        <div className="flex justify-end mt-4">
-          <Button type="submit" disabled={updatingInProcess || fetching}>
-            Update
-          </Button>
-        </div>
-      </form>
-    </Form>
+    <TaxCategoryForm
+      data={taxCategory}
+      onSaved={id => {
+        onAdd?.(id);
+        close();
+      }}
+    />
   );
 }

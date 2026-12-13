@@ -888,4 +888,105 @@ describe('buildMergeChargesByTransactionReferencePlan', () => {
       },
     ]);
   });
+
+  it('keeps apart two conversions that share a bank reference and a day', () => {
+    // A USD to EUR conversion, and the EUR transfer it funded, which came back as ILS and is
+    // booked as an EUR to ILS conversion. Merged, the charge would pay out in USD and EUR and
+    // receive EUR and ILS, which the conversion ledger cannot book.
+    const charges = [
+      buildCharge('charge-usd-eur', {
+        created_at: new Date('2026-04-01T00:00:00.000Z'),
+        type: 'CONVERSION',
+      }),
+      buildCharge('charge-eur-ils', {
+        created_at: new Date('2026-04-02T00:00:00.000Z'),
+        type: 'CONVERSION',
+      }),
+    ];
+    const candidates = [
+      buildCandidate('tx-usd-out', 'charge-usd-eur', 'REF-12', '2026-04-01', {
+        currency: 'USD',
+        amount: '-1180.00',
+        source_description: 'conversion batch 12',
+      }),
+      buildCandidate('tx-eur-in', 'charge-usd-eur', 'REF-12', '2026-04-01', {
+        currency: 'EUR',
+        amount: '1000.00',
+        source_description: 'conversion batch 12',
+      }),
+      buildCandidate('tx-eur-out', 'charge-eur-ils', 'REF-12', '2026-04-01', {
+        currency: 'EUR',
+        amount: '-1000.00',
+        source_description: 'fx transfer batch 12',
+      }),
+      buildCandidate('tx-ils-in', 'charge-eur-ils', 'REF-12', '2026-04-01', {
+        currency: 'ILS',
+        amount: '3600.00',
+        source_description: 'foreign trade batch 12',
+      }),
+      buildCandidate('tx-transfer-fee', 'charge-eur-ils', 'REF-12', '2026-04-01', {
+        currency: 'ILS',
+        amount: '-20.00',
+        is_fee: true,
+        source_description: 'fx transfer commission batch 12',
+      }),
+    ];
+
+    const result = buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.plans).toEqual([]);
+  });
+
+  it('merges the legs and fee of one conversion booked as separate charges', () => {
+    const charges = [
+      buildCharge('charge-usd-leg', {
+        created_at: new Date('2026-04-01T00:00:00.000Z'),
+        type: 'CONVERSION',
+      }),
+      buildCharge('charge-eur-leg', {
+        created_at: new Date('2026-04-01T00:00:01.000Z'),
+        type: 'CONVERSION',
+      }),
+      buildCharge('charge-fee', {
+        created_at: new Date('2026-04-01T00:00:02.000Z'),
+        type: 'CONVERSION',
+      }),
+    ];
+    const candidates = [
+      buildCandidate('tx-usd-out', 'charge-usd-leg', 'REF-13', '2026-04-01', {
+        currency: 'USD',
+        amount: '-1180.00',
+        source_description: 'conversion batch 13',
+      }),
+      buildCandidate('tx-eur-in', 'charge-eur-leg', 'REF-13', '2026-04-01', {
+        currency: 'EUR',
+        amount: '1000.00',
+        source_description: 'conversion batch 13',
+      }),
+      buildCandidate('tx-fee', 'charge-fee', 'REF-13', '2026-04-01', {
+        currency: 'EUR',
+        amount: '-2.00',
+        is_fee: true,
+        source_description: 'conversion fee batch 13',
+      }),
+    ];
+
+    const result = buildMergeChargesByTransactionReferencePlan({
+      candidates,
+      chargeById: buildChargeById(charges),
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(result.plans).toEqual([
+      {
+        reference: 'REF-13',
+        baseChargeId: 'charge-usd-leg',
+        chargeIdsToMerge: ['charge-eur-leg', 'charge-fee'],
+      },
+    ]);
+  });
 });

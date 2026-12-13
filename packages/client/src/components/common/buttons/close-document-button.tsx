@@ -56,7 +56,7 @@ export function CloseDocumentButton({
   }, [closeDocument, documentId, onChange]);
 
   if (!couldIssueCreditInvoice) {
-    return (
+    const confirmationModal = (
       <ConfirmationModal
         onConfirm={onFinallyClose}
         title="Are you sure you want to close this document?"
@@ -64,18 +64,27 @@ export function CloseDocumentButton({
         setOpen={isControlled ? setOpen : undefined}
       >
         {isControlled ? undefined : (
-          <Button className="size-7.5 text-red-600" variant="ghost" {...props}>
-            <Tooltip>
-              <TooltipTrigger>
-                <CircleX className="size-5" />
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>Close Document</p>
-              </TooltipContent>
-            </Tooltip>
-          </Button>
+          // The dialog trigger and the tooltip trigger both merge onto the one button.
+          <TooltipTrigger asChild>
+            <Button className="size-7.5 text-red-600" variant="ghost" {...props}>
+              <CircleX className="size-5" />
+            </Button>
+          </TooltipTrigger>
         )}
       </ConfirmationModal>
+    );
+
+    if (isControlled) {
+      return confirmationModal;
+    }
+
+    return (
+      <Tooltip>
+        {confirmationModal}
+        <TooltipContent>
+          <p>Close Document</p>
+        </TooltipContent>
+      </Tooltip>
     );
   }
 
@@ -83,7 +92,7 @@ export function CloseDocumentButton({
     <>
       {!isControlled && (
         <Tooltip>
-          <TooltipTrigger>
+          <TooltipTrigger asChild>
             <Button
               className="size-7.5 text-red-600"
               variant="ghost"

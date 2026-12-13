@@ -2,10 +2,13 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The owner's annual company report (form 1214) for a tax year: its data, validation and the file to upload to SHAAM "
-    report1214(ownerId: UUID, year: Int!): Report1214!
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The owner's annual company report (form 1214, דוח שנתי לחברה) for a tax year: its data, validation and the file to upload to SHAAM. Built on each call from the books, the 1214 profile (report1214Profile), the year's shareholders and the tax incentive regimes; nothing is saved. Amounts are computed from the books only when the owner is the request's active business; for a year outside report1214SupportedYears the validation carries an error and there is no file "
+    report1214(
+      " the company; the request's active business when omitted. An explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID
+      " the tax year, 2000 to 2100 "
+      year: Int!
+    ): Report1214! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Tax years form 1214 can be generated for "
     report1214SupportedYears: [Int!]!
       @requiresAuth
@@ -17,6 +20,7 @@ export default gql`
     id: ID!
     " The reporting company "
     owner: Business!
+    " The tax year "
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
@@ -36,6 +40,8 @@ export default gql`
     COMPUTED
     " Set in the 1214 profile's amount overrides "
     OVERRIDE
+    " Filled in from the business's tax incentive regimes (codes 018 and 102), as nothing computed or overridden sets it "
+    REGIME
   }
 
   " A record 1000 amount of a form 1214 report "
@@ -44,9 +50,9 @@ export default gql`
     code: String!
     " The amount the report uses for the code "
     amount: Float!
-    " Whether the amount is computed by Accounter or set in the profile's overrides (an override always wins) "
+    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins) or filled in from the tax incentive regimes "
     source: Report1214AmountSource!
-    " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
+    " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, for codes filled in from the tax incentive regimes (source REGIME), and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
     computedAmount: Float
     " The code's Hebrew name, for the codes Accounter computes; null for override-only codes "
     label: String
@@ -56,7 +62,9 @@ export default gql`
   type Report1214Validation {
     " Whether the report has no error (warnings do not block the file) "
     isValid: Boolean!
+    " The issues that block the file "
     errors: [Report1214Issue!]!
+    " The issues that do not block the file "
     warnings: [Report1214Issue!]!
   }
 
@@ -66,6 +74,8 @@ export default gql`
     ERROR
     " Does not block the file, but should be reviewed before filing "
     WARNING
+    " A note that needs no action, e.g. a declaration filled in from the tax incentive regimes "
+    INFO
   }
 
   " A single form 1214 issue "
@@ -73,6 +83,7 @@ export default gql`
     " Stable rule ID: a generator rule (e.g. shareholders.dividendRights.total), or accounter.* for data missing from the books or the profile "
     ruleId: String!
     severity: Report1214IssueSeverity!
+    " What is wrong, as text for a person to read "
     message: String!
     " Where the issue is, as a path into the report input (e.g. company.phone, shareholders[0].fullName); null for report-level issues "
     path: String
@@ -105,6 +116,7 @@ export default gql`
     record: String!
     " 0-based index of the record among the records of its type "
     recordIndex: Int!
+    " The code that was left out "
     code: String!
   }
 `;

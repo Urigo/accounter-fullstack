@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSearchText, toNumericSearchText } from '../charges.provider.js';
+import {
+  escapeLikePattern,
+  normalizeSearchText,
+  toNumericSearchText,
+} from '../charges.provider.js';
 
 /**
  * These two guard the SQL boundary. Several resolvers build `getChargesByFilters`
@@ -47,5 +51,19 @@ describe('toNumericSearchText', () => {
   it('keeps mixed text that contains a digit, since it may match an amount', () => {
     expect(toNumericSearchText('-1')).toBe('-1');
     expect(toNumericSearchText('invoice 42')).toBe('invoice 42');
+  });
+});
+
+describe('escapeLikePattern', () => {
+  // The term is wrapped in ILIKE '%' || term || '%', so wildcards the user typed must match literally.
+  it('escapes LIKE wildcards and the escape character', () => {
+    expect(escapeLikePattern('a_b')).toBe('a\\_b');
+    expect(escapeLikePattern('50%')).toBe('50\\%');
+    expect(escapeLikePattern('c:\\x')).toBe('c:\\\\x');
+  });
+
+  it('leaves plain text and null alone', () => {
+    expect(escapeLikePattern('coffee')).toBe('coffee');
+    expect(escapeLikePattern(null)).toBeNull();
   });
 });

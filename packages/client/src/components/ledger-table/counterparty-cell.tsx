@@ -1,50 +1,35 @@
 import { type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
-import { ROUTES } from '@/router/routes.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
+import { FinancialEntityLink } from '../common/financial-entity-link.js';
 
 type Props = {
-  account?: {
-    name: string;
-    id: string;
-  } | null;
-  diffAccount?: {
-    name: string;
-    id: string;
-  } | null;
+  account?: NamedFinancialEntityRef | null;
+  /**
+   * Whether the row has a proposed replacement at all. Without it, an empty `diffAccount` cannot
+   * tell "no proposal" from "the proposal removes this account".
+   */
+  hasDiff?: boolean;
+  diffAccount?: NamedFinancialEntityRef | null;
 };
 
-export const CounterpartyCell = ({ account, diffAccount }: Props): ReactElement => {
-  const isAccountDiff = diffAccount && diffAccount?.id !== account?.id;
+export const CounterpartyCell = ({ account, hasDiff, diffAccount }: Props): ReactElement => {
+  const isAccountDiff = !!hasDiff && (diffAccount?.id ?? null) !== (account?.id ?? null);
+  const isAccountRemoved = isAccountDiff && !diffAccount;
 
   return (
     <div className="flex flex-col whitespace-normal">
-      {(account || isAccountDiff) && (
-        <>
-          {account && (
-            <Link
-              to={ROUTES.BUSINESSES.DETAIL(account.id)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={event => event.stopPropagation()}
-              className={`inline-flex items-center font-semibold ${isAccountDiff ? 'line-through' : ''}`}
-            >
-              {account.name}
-            </Link>
-          )}
-          {isAccountDiff && diffAccount && (
-            <div className="border-2 border-yellow-500 rounded-md">
-              <Link
-                to={ROUTES.BUSINESSES.DETAIL(diffAccount.id)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={event => event.stopPropagation()}
-                className="inline-flex items-center font-semibold"
-              >
-                {diffAccount.name}
-              </Link>
-            </div>
-          )}
-        </>
+      {account && (
+        <FinancialEntityLink entity={account} className={isAccountDiff ? 'line-through' : ''} />
+      )}
+      {isAccountDiff && diffAccount && (
+        <div className="border-2 border-yellow-500 rounded-md">
+          <FinancialEntityLink entity={diffAccount} />
+        </div>
+      )}
+      {isAccountRemoved && (
+        <div className="border-2 border-yellow-500 rounded-md italic text-muted-foreground">
+          Removed
+        </div>
       )}
     </div>
   );

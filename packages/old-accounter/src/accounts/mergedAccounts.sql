@@ -3,7 +3,7 @@ SELECT
 FROM
   accounter_schema.all_transactions
 WHERE
-  account_number IN ('466803', '1074', '1082')
+  account_number IN ('100001', '1003', '1002')
 ORDER BY
   event_date::TEXT::date,
   event_number;
@@ -17,7 +17,7 @@ FROM
   LEFT JOIN accounter_schema.poalim_usd_account_transactions pusd ON pusd.id = AT.original_id
   LEFT JOIN accounter_schema.poalim_eur_account_transactions peur ON peur.id = AT.original_id
 WHERE
-  AT.account_number IN ('466803', '1074', '1082')
+  AT.account_number IN ('100001', '1003', '1002')
 ORDER BY
   AT.event_date::TEXT::date,
   AT.event_number,

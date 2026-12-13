@@ -2,10 +2,11 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " looks a company up in the Israeli Corporations Authority registry; null when it isn't listed there "
-    israeliCorporation(corporationNumber: String!): IsraeliCorporation
-      @requiresAuth
-      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Looks a company up by its registration number in the Israeli Corporations Authority registry, a live call to the external registry whose answers are cached for one hour. Null when the number is not 9 digits or the registry does not list it. Read-only: use it to prefill or verify the name, address and status of a business; it does not create one. "
+    israeliCorporation(
+      " company registration number, 9 digits; spaces and dashes are ignored "
+      corporationNumber: String!
+    ): IsraeliCorporation @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " a company as listed in the Israeli Corporations Authority registry (values in Hebrew) "
@@ -14,9 +15,11 @@ export default gql`
     id: ID!
     " Hebrew name "
     name: String!
+    " name in English, when the registry has one "
     englishName: String
     " e.g. פעילה (active) "
     status: String
+    " the registry's finer status under status, when there is one "
     subStatus: String
     " e.g. ישראלית (Israeli) "
     corporationType: String
@@ -24,13 +27,17 @@ export default gql`
     contactType: String
     " e.g. מוגבלת (limited) "
     limitType: String
+    " the company's stated purpose, as listed in the registry "
     purpose: String
+    " date the company was registered "
     registrationDate: TimelessDate
     " year of the last annual report filed "
     lastAnnualReport: Int
+    " true for a government company; false when the registry does not say "
     isGovernmental: Boolean!
     " the registry's violating-company marking, when there is one "
     violations: String
+    " registered address; null when the registry has none "
     address: IsraeliCorporationAddress
   }
 

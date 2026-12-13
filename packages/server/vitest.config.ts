@@ -51,6 +51,10 @@ export default defineConfig({
         find: '@accounter/shaam-uniform-format-generator',
         replacement: path.resolve(__dirname, '../shaam-uniform-format-generator/src/index.js'),
       },
+      {
+        find: '@accounter/yoga-plugin-agent-api',
+        replacement: path.resolve(__dirname, '../yoga-plugin-agent-api/src/index.ts'),
+      },
     ],
   },
 });

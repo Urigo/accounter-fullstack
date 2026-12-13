@@ -4,10 +4,19 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   ICalculateCreditcardDebitDateParams,
   ICalculateCreditcardDebitDateQuery,
+  IDismissAddressSuggestionParams,
+  IDismissAddressSuggestionQuery,
   IFlagForeignFeeTransactionsParams,
   IFlagForeignFeeTransactionsQuery,
+  IGetAddressSuggestionDismissalsQuery,
   IGetReferenceMergeCandidatesParams,
   IGetReferenceMergeCandidatesQuery,
+  IGetSwiftMergeCandidatesParams,
+  IGetSwiftMergeCandidatesQuery,
+  IGetTransferOrdersForDocumentMatchParams,
+  IGetTransferOrdersForDocumentMatchQuery,
+  IGetUnpaidDocumentsForTransferMatchParams,
+  IGetUnpaidDocumentsForTransferMatchQuery,
 } from '../types.js';
 
 const getReferenceMergeCandidates = sql<IGetReferenceMergeCandidatesQuery>`
@@ -101,6 +110,75 @@ const getReferenceMergeCandidates = sql<IGetReferenceMergeCandidatesQuery>`
       AND t.source_reference <> '15997109' -- CUSTOM + V.A.T
   ORDER BY t.source_reference;`;
 
+/**
+ * Charges that hold nothing but SWIFT fee transactions, each paired with the Poalim transactions in
+ * other charges that could be the transfer it belongs to: same currency, within three days, and
+ * either the SWIFT amount (before or after the fee) or the payee name in the description. The SWIFT
+ * trigger puts a fee straight into its transfer charge when the transfer is already there; this is
+ * for the fees that came in first. `buildSwiftMergePlans` picks the transfer.
+ */
+const getSwiftMergeCandidates = sql<IGetSwiftMergeCandidatesQuery>`
+  WITH swift_fees AS (
+    SELECT
+      t.id,
+      t.charge_id,
+      t.owner_id,
+      t.currency,
+      t.event_date,
+      t.amount,
+      t.source_description,
+      t.source_reference AS swift_reference,
+      UPPER(TRIM(LEFT(s.charge_party_name, 13))) AS party_name,
+      CASE
+        WHEN s.swift_currency_instructed_amount_33b <> ' ' THEN REPLACE(
+          RIGHT(s.swift_currency_instructed_amount_33b, LENGTH(s.swift_currency_instructed_amount_33b) - 3),
+          ',',
+          '.'
+        )::NUMERIC
+        ELSE REPLACE(
+          RIGHT(s.swift_value_date_currency_amount_32a, LENGTH(s.swift_value_date_currency_amount_32a) - 9),
+          ',',
+          '.'
+        )::NUMERIC
+      END AS instructed_amount
+    FROM accounter_schema.transactions t
+    JOIN accounter_schema.transactions_raw_list r ON r.id = t.source_id
+    JOIN accounter_schema.poalim_swift_account_transactions s ON s.id = r.poalim_swift_id
+    WHERE t.owner_id = $ownerId
+  ),
+  swift_only_fees AS (
+    SELECT f.*
+    FROM swift_fees f
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions other
+      WHERE other.charge_id = f.charge_id
+        AND other.id NOT IN (SELECT id FROM swift_fees)
+    )
+  )
+  SELECT
+    f.id,
+    f.charge_id,
+    f.currency,
+    f.event_date,
+    f.amount,
+    f.source_description,
+    f.swift_reference,
+    x.charge_id AS transfer_charge_id,
+    ABS(x.amount) IN (f.instructed_amount, f.instructed_amount + f.amount) AS amount_match,
+    (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%') AS name_match
+  FROM swift_only_fees f
+  JOIN accounter_schema.transactions x
+    ON x.owner_id = f.owner_id
+    AND x.charge_id <> f.charge_id
+    AND x.is_fee IS FALSE
+    AND x.currency = f.currency
+    AND x.source_origin = 'POALIM'
+    AND x.event_date BETWEEN f.event_date - 3 AND f.event_date + 3
+  WHERE ABS(x.amount) IN (f.instructed_amount, f.instructed_amount + f.amount)
+    OR (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%')
+  ORDER BY f.charge_id;`;
+
 const flagForeignFeeTransactions = sql<IFlagForeignFeeTransactionsQuery>`
   UPDATE accounter_schema.transactions t
   SET is_fee = TRUE
@@ -157,6 +235,63 @@ where at.id = t.id
   AND at.owner_id = $ownerId
 RETURNING t.id, t.debit_date_override;`;
 
+// Transfers linked to a transaction whose charge has no documents, that name a number when sent.
+const getTransferOrdersForDocumentMatch = sql<IGetTransferOrdersForDocumentMatchQuery>`
+  SELECT
+    o.id AS order_id,
+    t.charge_id,
+    t.business_id,
+    o.amount,
+    o.currency,
+    o.reference,
+    o.payment_details
+  FROM accounter_schema.poalim_foreign_transfer_orders o
+  INNER JOIN accounter_schema.transactions t
+    ON t.id = o.transaction_id
+  WHERE o.owner_id = $ownerId
+    AND CONCAT(o.reference, ' ', o.payment_details) ~ '[0-9]'
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.documents d
+      WHERE d.charge_id = t.charge_id
+    );`;
+
+// Documents the business received, numbered, in charges that have no transactions yet.
+const getUnpaidDocumentsForTransferMatch = sql<IGetUnpaidDocumentsForTransferMatchQuery>`
+  SELECT
+    d.id,
+    d.charge_id,
+    d.serial_number,
+    d.creditor_id,
+    d.total_amount,
+    d.currency_code,
+    d.date::TEXT AS document_date
+  FROM accounter_schema.documents d
+  WHERE d.owner_id = $ownerId
+    AND d.debtor_id = $ownerId
+    AND d.charge_id IS NOT NULL
+    AND d.serial_number ~ '[0-9]'
+    AND d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA', 'RECEIPT')
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions t
+      WHERE t.charge_id = d.charge_id
+    );`;
+
+/** The bank addresses a person ignored, per business, so the step does not offer them again. */
+const getAddressSuggestionDismissals = sql<IGetAddressSuggestionDismissalsQuery>`
+  SELECT business_id, fingerprint
+  FROM accounter_schema.business_address_suggestion_dismissals
+  WHERE owner_id = $ownerId!;`;
+
+/** Remembers a bank address a person chose to ignore for a business. */
+const dismissAddressSuggestion = sql<IDismissAddressSuggestionQuery>`
+  INSERT INTO accounter_schema.business_address_suggestion_dismissals (
+    owner_id, business_id, fingerprint, address, city, zip_code, country
+  )
+  VALUES ($ownerId!, $businessId!, $fingerprint!, $address, $city, $zipCode, $country)
+  ON CONFLICT (owner_id, business_id, fingerprint) DO NOTHING;`;
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -168,11 +303,41 @@ export class ManualAutomationsProvider {
     return getReferenceMergeCandidates.run(params, this.db);
   }
 
+  public async getSwiftMergeCandidates(params: IGetSwiftMergeCandidatesParams) {
+    return getSwiftMergeCandidates.run(params, this.db);
+  }
+
   public async flagForeignFeeTransactions(params: IFlagForeignFeeTransactionsParams) {
     return flagForeignFeeTransactions.run(params, this.db);
   }
 
+  public async getTransferOrdersForDocumentMatch(params: IGetTransferOrdersForDocumentMatchParams) {
+    return getTransferOrdersForDocumentMatch.run(params, this.db);
+  }
+
+  public async getUnpaidDocumentsForTransferMatch(
+    params: IGetUnpaidDocumentsForTransferMatchParams,
+  ) {
+    return getUnpaidDocumentsForTransferMatch.run(params, this.db);
+  }
+
   public async calculateCreditcardDebitDate(params: ICalculateCreditcardDebitDateParams) {
     return calculateCreditcardDebitDate.run(params, this.db);
+  }
+
+  /** Ignored bank addresses, as `business id → fingerprints`. */
+  public async getAddressSuggestionDismissals(ownerId: string): Promise<Map<string, Set<string>>> {
+    const rows = await getAddressSuggestionDismissals.run({ ownerId }, this.db);
+    const byBusiness = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const fingerprints = byBusiness.get(row.business_id) ?? new Set<string>();
+      fingerprints.add(row.fingerprint);
+      byBusiness.set(row.business_id, fingerprints);
+    }
+    return byBusiness;
+  }
+
+  public async dismissAddressSuggestion(params: IDismissAddressSuggestionParams) {
+    await dismissAddressSuggestion.run(params, this.db);
   }
 }

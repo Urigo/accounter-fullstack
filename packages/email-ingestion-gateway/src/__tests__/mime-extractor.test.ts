@@ -237,6 +237,32 @@ describe('extractFromMime — attachment-less messages', () => {
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.documents).toHaveLength(0);
+      expect(result.skippedAttachments).toEqual({ count: 1, types: ['txt'] });
+    }
+  });
+
+  it('counts the attachments it skips, by extension or MIME type', async () => {
+    const mime = makeMultipartMime({
+      attachments: [
+        { filename: 'invoice.pdf', mimeType: 'application/pdf', content: fakePdf(64) },
+        {
+          filename: 'Invoice.XLSX',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          content: Buffer.from('sheet'),
+        },
+        {
+          filename: 'march.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          content: Buffer.from('sheet'),
+        },
+        { filename: 'invite', mimeType: 'text/calendar', content: Buffer.from('BEGIN:VCALENDAR') },
+      ],
+    });
+    const result = await extractFromMime(mime);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.documents).toHaveLength(1);
+      expect(result.skippedAttachments).toEqual({ count: 3, types: ['xlsx', 'text/calendar'] });
     }
   });
 

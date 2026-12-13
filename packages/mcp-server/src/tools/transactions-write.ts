@@ -22,8 +22,10 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  * in its own charge is moved onto the charge holding the invoice it pays.
  *
  * Two upstream behaviours shape the move (`updateTransactions`):
- *  - any move deletes the former charges it left with no transactions,
- *    documents or misc expenses, and reports them as `deletedChargeIds`;
+ *  - a move deletes the former charges it left with no transactions,
+ *    documents or misc expenses, and reports them as `deletedChargeIds`.
+ *    This tool's requests declare an agent client, and upstream refuses an
+ *    agent a move that would empty a charge, so the list comes back empty;
  *  - EMPTY_UUID "unlinks": upstream creates ONE new charge and moves every
  *    listed transaction into it (not one charge per row).
  */
@@ -61,8 +63,8 @@ const updateTransactionsInput = z.object({
     .optional()
     .describe(
       'Move the transactions onto this charge (the one holding the matching invoice, say). ' +
-        'Upstream deletes a former charge the move leaves empty and reports it under ' +
-        `\`deletedChargeIds\`. Pass the all-zero UUID (${EMPTY_UUID}) to unlink: upstream then ` +
+        'A move that would leave a former charge empty is refused: merge the two charges with ' +
+        `\`accounter_merge_charges\` instead. Pass the all-zero UUID (${EMPTY_UUID}) to unlink: upstream then ` +
         'creates ONE new charge and moves all the listed transactions into it together, so unlink ' +
         'unrelated rows in separate calls.',
     ),
@@ -199,8 +201,9 @@ export const updateTransactionsTool: ToolDefinition<typeof updateTransactionsInp
     'its transactions, so pass the business id as `counterpartyId` (resolve it with ' +
     '`accounter_list_businesses`, or make one with `accounter_create_business`). `chargeId` ' +
     'moves the transactions onto another charge — e.g. an incoming wire onto the charge ' +
-    'holding the invoice it pays; upstream deletes former charges the move leaves with no ' +
-    'transactions, documents or misc expenses and lists them under `deletedChargeIds`. The ' +
+    'holding the invoice it pays. A move that would leave a former charge with no transactions, ' +
+    'documents or misc expenses is refused, since the empty charge would be deleted: merge the ' +
+    'two charges with `accounter_merge_charges` instead. The ' +
     'all-zero UUID unlinks all the listed transactions into one new charge. Only the fields you pass change. The echo under `transactions` lists each ' +
     'transaction as it now stands (`id`, `chargeId`, `isFee`, `counterparty`), alongside ' +
     '`updatedCount`, `requestedCount`, `updatedFields` and `deletedChargeIds`. ' +

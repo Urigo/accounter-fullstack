@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { DepositsTransactionsTable } from '@/components/bank-deposits/index.js';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
@@ -19,11 +19,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { BankDepositInfoDocument } from '../../../gql/graphql.js';
+import {
+  BankDepositInfoDocument,
+  BankDepositNameSuggestionDocument,
+} from '../../../gql/graphql.js';
 import { useAssignChargeToDeposit } from '../../../hooks/use-assign-charge-to-deposit.js';
 import { useCreateDepositFromCharge } from '../../../hooks/use-create-deposit-from-charge.js';
 import { useRelevantDepositsForCharge } from '../../../hooks/use-relevant-deposits-for-charge.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { suggestDepositName } from './bank-deposit-name.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -47,6 +51,27 @@ import { AccounterSpinner } from '../../ui/accounter-spinner.js';
   }
 `;
 
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query BankDepositNameSuggestion($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      id
+      transactions {
+        id
+        eventDate
+        effectiveDate
+        amount {
+          currency
+        }
+        account {
+          id
+          number
+        }
+      }
+    }
+  }
+`;
+
 type Props = {
   chargeId: string;
   onChange?: () => void;
@@ -63,6 +88,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
     fetching: fetchingRelevant,
     deposits: relevantDeposits,
     conflictError,
+    suggestedOpenDate,
   } = useRelevantDepositsForCharge(chargeId);
 
   const { creating: creatingDeposit, createDepositFromCharge } = useCreateDepositFromCharge();
@@ -71,6 +97,21 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
   const [selectedDepositId, setSelectedDepositId] = useState<string | undefined>(undefined);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [newDepositName, setNewDepositName] = useState('');
+
+  // Transactions of the charge, used to suggest a name for a new deposit
+  const [{ data: nameSuggestionData }] = useQuery({
+    query: BankDepositNameSuggestionDocument,
+    variables: { chargeId },
+  });
+  const suggestedDepositName = useMemo(
+    () => suggestDepositName(nameSuggestionData?.charge?.transactions ?? [], suggestedOpenDate),
+    [nameSuggestionData, suggestedOpenDate],
+  );
+
+  const openCreateDialog = useCallback(() => {
+    setNewDepositName(current => current || suggestedDepositName);
+    setCreateDialogOpen(true);
+  }, [suggestedDepositName]);
 
   const onCreateDeposit = useCallback(async () => {
     const depositId = await createDepositFromCharge({ chargeId, name: newDepositName });
@@ -110,7 +151,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
               id="deposit-name-input"
               value={newDepositName}
               onChange={e => setNewDepositName(e.target.value)}
-              placeholder="e.g. Savings Deposit 2026"
+              placeholder={suggestedDepositName || 'e.g. ILS-2026-01-01 (123456)'}
             />
           </div>
         </div>
@@ -175,7 +216,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
             {assigningDeposit ? 'Assigning…' : 'Assign'}
           </Button>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setCreateDialogOpen(true)}>
+        <Button variant="outline" size="sm" onClick={openCreateDialog}>
           Create New Deposit Instead
         </Button>
         {createDialogNode}
@@ -213,7 +254,7 @@ export const ChargeBankDeposit = ({ chargeId, onChange }: Props): ReactElement =
           </Button>
         </div>
       )}
-      <Button variant="outline" onClick={() => setCreateDialogOpen(true)}>
+      <Button variant="outline" onClick={openCreateDialog}>
         Create New Deposit
       </Button>
       {createDialogNode}

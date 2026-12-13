@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/yoga-plugin-agent-api.tsbuildinfo"
+  },
+  "include": ["src", "tests", "vitest.config.ts"]
+}

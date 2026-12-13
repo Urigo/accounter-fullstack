@@ -42,10 +42,10 @@ const getLedgerRecordsByChargesIds = sql<IGetLedgerRecordsByChargesIdsQuery>`
 const getLedgerRecordsByFinancialEntityIds = sql<IGetLedgerRecordsByFinancialEntityIdsQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE debit_entity1 IN $$financialEntityIds
+    WHERE (debit_entity1 IN $$financialEntityIds
       OR debit_entity2 IN $$financialEntityIds
       OR credit_entity1 IN $$financialEntityIds
-      OR credit_entity1 IN $$financialEntityIds
+      OR credit_entity2 IN $$financialEntityIds)
       AND owner_id = $ownerId;`;
 
 const getLedgerRecordsByDates = sql<IGetLedgerRecordsByDatesQuery>`
@@ -80,7 +80,19 @@ const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
         OR (($fromAnyDate::DATE IS NULL OR value_date >= $fromAnyDate)
             AND ($toAnyDate::DATE IS NULL OR value_date <= $toAnyDate))
       )
-    ORDER BY invoice_date, value_date, id
+    -- Oldest first by default, newest first when asked, so that a capped result
+    -- drops the oldest records rather than the newest. Each CASE is constant for
+    -- the direction not asked for, so it leaves the order to the other three.
+    -- (No semicolons in these comments: pgtyped reads one as the end of the query.)
+    -- Postgres sorts NULLs last ascending and first descending, so newest first
+    -- is the exact reverse of oldest first.
+    ORDER BY
+      CASE WHEN $newestFirst = 0 THEN invoice_date END ASC,
+      CASE WHEN $newestFirst = 0 THEN value_date END ASC,
+      CASE WHEN $newestFirst = 0 THEN id END ASC,
+      CASE WHEN $newestFirst = 1 THEN invoice_date END DESC,
+      CASE WHEN $newestFirst = 1 THEN value_date END DESC,
+      CASE WHEN $newestFirst = 1 THEN id END DESC
     LIMIT $limit;`;
 
 // Every one of the four entity slots contributes to the balance, so all four are
@@ -293,6 +305,11 @@ export type LedgerRecordsFiltersParams = {
   ownerIds?: readonly string[] | null;
   chargeIds?: readonly string[] | null;
   limit?: number | null;
+  /**
+   * Order by invoice date, value date and id descending instead of ascending, so that when more
+   * records match than `limit`, the oldest are the ones left out. Defaults to ascending.
+   */
+  newestFirst?: boolean | null;
 };
 
 @Injectable({
@@ -399,6 +416,7 @@ export class LedgerProvider {
       fromAnyDate: params.fromAnyDate ?? null,
       toAnyDate: params.toAnyDate ?? null,
       limit: params.limit ?? DEFAULT_LEDGER_RECORDS_LIMIT,
+      newestFirst: params.newestFirst ? 1 : 0,
     };
 
     return getLedgerRecordsByFilters.run(fullParams, this.db).then(records => {

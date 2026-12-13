@@ -2,17 +2,40 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    businessEmailConfig(email: String!): BusinessEmailConfig
+    " The business one of whose recognition emails matches the given sender address (case-insensitive; a stored entry may be a wildcard pattern), with its email-processing settings. Null when no business matches "
+    businessEmailConfig(
+      " sender email address to recognize the business by "
+      email: String!
+    ): BusinessEmailConfig
       @deprecated(
         reason: "Legacy gmail-listener path, superseded by the v2 email-ingestion flow where requestIngestControl recognizes the business and returns businessEmailConfig. Scheduled for removal after the gmail-listener cutover."
       )
       @requiresAuth
       @requiresRole(role: "gmail_listener")
 
-    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope) "
-    emailIngestionAliases(businessId: UUID): [EmailIngestionAlias!]!
-      @requiresAuth
-      @requiresRole(role: "business_owner")
+    " List the email aliases routing incoming mail to a business (defaults to all businesses in scope), active and inactive, sorted by alias "
+    emailIngestionAliases(
+      " Limit the list to one business. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID
+    ): [EmailIngestionAlias!]! @requiresAuth @requiresRole(role: "business_owner")
+
+    " List the rules that tag charges created from incoming mail by its sender (defaults to all businesses in scope) "
+    emailIngestionSenderTagRules(
+      " Limit the list to one business. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID
+    ): [EmailIngestionSenderTagRule!]! @requiresAuth @requiresRole(role: "business_owner")
+
+    " The log of email sent to a business's ingest address, newest first: who sent each email, its subject, whether it became a charge and, when it did not, why. Kept for 180 days "
+    emailIngestionLog(
+      " The business whose email log to read. It must be inside the caller's authorized business scope, otherwise the request is refused "
+      businessId: UUID!
+      " Narrow the log, e.g. to emails that did not become a charge "
+      filter: EmailIngestionLogFilter
+      " How many entries to return, 0 to 200 (default 50) "
+      limit: Int = 50
+      " How many entries to skip, for paging "
+      offset: Int = 0
+    ): EmailIngestionLogPage! @requiresAuth @requiresRole(role: "business_owner")
   }
 
   extend type Mutation {
@@ -35,6 +58,22 @@ export default gql`
 
     " Activate or deactivate an existing email alias owned by a business in scope "
     setEmailIngestionAliasActive(id: UUID!, isActive: Boolean!): EmailIngestionAliasResult!
+      @requiresAuth
+      @requiresRole(role: "business_owner")
+
+    " Add a rule that tags charges created from mail sent by the given address "
+    createEmailIngestionSenderTagRule(
+      input: CreateEmailIngestionSenderTagRuleInput!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Turn a sender tag rule on or off "
+    setEmailIngestionSenderTagRuleActive(
+      id: UUID!
+      isActive: Boolean!
+    ): EmailIngestionSenderTagRuleResult! @requiresAuth @requiresRole(role: "business_owner")
+
+    " Delete a sender tag rule; returns false when no rule of the caller's business has this id "
+    deleteEmailIngestionSenderTagRule(id: UUID!): Boolean!
       @requiresAuth
       @requiresRole(role: "business_owner")
 
@@ -63,6 +102,8 @@ export default gql`
     correlationId: String
     " Sender evidence used to recognize the issuing business (issuer-selection runs server-side) "
     senderEvidence: SenderEvidenceInput
+    " Subject header of the email, recorded in the business's email log "
+    subject: String
   }
 
   " Candidate sender addresses extracted by the gateway, used for business recognition "
@@ -182,6 +223,189 @@ export default gql`
     receivedAt: String
     " Extracted document metadata from MIME parsing "
     extractedDocuments: [ExtractedDocumentInput!]!
+    " What the gateway's treatment step did with the email, recorded in the business's email log "
+    treatment: EmailTreatmentSummaryInput
+  }
+
+  " What the gateway's treatment step did with an email: which sources produced documents and why the others did not. Carries no document bytes, body or link URLs "
+  input EmailTreatmentSummaryInput {
+    " True when treatment did nothing because the email is a copy of a document the business issued itself "
+    skipped: Boolean
+    " Set when the gateway could not read the email at all, so it found no attachments, body or sender "
+    unreadable: EmailUnreadableReason
+    " Attachments kept and dropped by the issuer's attachment-type allowlist, and those skipped for not being a PDF or an image "
+    attachments: EmailTreatmentAttachmentsInput
+    " Whether the email body was rendered to a PDF document "
+    body: EmailTreatmentBodyStatus
+    " What each internal link pattern configured on the issuer returned "
+    internalLinks: [EmailTreatmentInternalLinkInput!]
+    " Invoices and receipts fetched from Stripe-hosted invoice links in the body "
+    stripe: EmailTreatmentStripeInput
+  }
+
+  " Attachments kept and dropped by treatment "
+  input EmailTreatmentAttachmentsInput {
+    kept: Int!
+    dropped: Int!
+    " MIME types of the dropped attachments "
+    droppedTypes: [String!]
+    " Attachments skipped before treatment because they are not a PDF or an image (a spreadsheet, a Word file, a calendar invite) "
+    skipped: Int
+    " File types of the skipped attachments: the file extension, or the MIME type when the file has none "
+    skippedTypes: [String!]
+  }
+
+  " One internal link pattern and what fetching it gave "
+  input EmailTreatmentInternalLinkInput {
+    " The pattern as configured on the issuer "
+    pattern: String!
+    status: EmailTreatmentLinkStatus!
+    " HTTP status of the response, for HTTP_ERROR "
+    httpStatus: Int
+    " Documents the link produced "
+    documents: Int!
+  }
+
+  " Stripe documents fetched by treatment "
+  input EmailTreatmentStripeInput {
+    invoicesFound: Int!
+    receiptLinksFound: Int!
+    added: Int!
+    failed: Boolean!
+  }
+
+  " Whether treatment rendered the email body to a PDF "
+  enum EmailTreatmentBodyStatus {
+    " The body was rendered and kept as a document "
+    RENDERED
+    " The issuer was recognized and its settings do not ask for the body "
+    NOT_REQUESTED
+    " The body was empty "
+    EMPTY
+    " Rendering the body failed "
+    FAILED
+    " Treatment was skipped for this email "
+    SKIPPED
+  }
+
+  " Why the gateway could not read an email "
+  enum EmailUnreadableReason {
+    " The email is malformed and could not be parsed "
+    PARSE_ERROR
+    " The email is over 25 MB, has more than 10 PDF or image attachments, or its attachments add up to over 20 MB "
+    OVERSIZE_MESSAGE
+  }
+
+  " What fetching one internal link pattern gave "
+  enum EmailTreatmentLinkStatus {
+    " A document was fetched "
+    FETCHED
+    " No link in the body matches the pattern "
+    NOT_FOUND
+    " The pattern or the matching link is not a valid http(s) URL "
+    INVALID_URL
+    " The link points at a private or local address and was not fetched "
+    BLOCKED
+    " The request failed or timed out "
+    FETCH_FAILED
+    " The server answered with an error status "
+    HTTP_ERROR
+    " The response is neither a PDF nor an HTML page "
+    UNSUPPORTED_CONTENT
+    " The response is larger than the size limit, or could not be read "
+    TOO_LARGE
+    " The response was empty, or the page could not be rendered "
+    EMPTY
+    " Fetching failed unexpectedly "
+    FAILED
+  }
+
+  " Filter for the email log "
+  input EmailIngestionLogFilter {
+    " Only emails that need attention: quarantined, rejected, with no documents, failed on the server, or still unanswered 15 minutes after they arrived "
+    problemsOnly: Boolean
+  }
+
+  " A page of the email log "
+  type EmailIngestionLogPage {
+    " Entries of this page, newest first "
+    items: [EmailIngestionLogEntry!]!
+    " Number of entries matching the filter, across all pages "
+    totalCount: Int!
+  }
+
+  " One email sent to a business's ingest address and what happened to it "
+  type EmailIngestionLogEntry {
+    id: UUID!
+    " The business whose ingest address received the email "
+    ownerId: UUID!
+    " The gateway's id for this delivery; quote it when asking support "
+    correlationId: String
+    " RFC 2822 Message-ID header "
+    messageId: String!
+    " When the email arrived "
+    receivedAt: DateTime!
+    " The From address: the issuer, or whoever forwarded the email "
+    fromAddress: String
+    " The From display name "
+    fromName: String
+    subject: String
+    " How the email was classified "
+    classification: EmailClassificationKind
+    " The issuing business recognized from the sender addresses, if any "
+    business: Business
+    " What ingest did with the email; null while it has not answered "
+    outcome: IngestOutcome
+    " Why the email was not inserted, as a reason code (e.g. NO_DOCUMENTS, SELF_ISSUED, SERVER_ERROR) "
+    reasonCode: String
+    " Documents the gateway found in the email and sent to ingest "
+    documentCount: Int
+    " The charge the email created (or, for a duplicate, the charge of its first delivery) "
+    chargeId: UUID
+    " The charge the email created (or, for a duplicate, the charge of its first delivery) "
+    charge: Charge
+    " What the gateway's treatment step did: attachments kept, body rendered, links fetched "
+    treatment: EmailTreatmentSummary
+  }
+
+  " What the gateway's treatment step did with an email "
+  type EmailTreatmentSummary {
+    " True when treatment did nothing because the email is a copy of a document the business issued itself "
+    skipped: Boolean
+    " Set when the gateway could not read the email at all, so it found no attachments, body or sender "
+    unreadable: EmailUnreadableReason
+    attachments: EmailTreatmentAttachments
+    body: EmailTreatmentBodyStatus
+    internalLinks: [EmailTreatmentInternalLink!]
+    stripe: EmailTreatmentStripe
+  }
+
+  " Attachments kept and dropped by treatment "
+  type EmailTreatmentAttachments {
+    kept: Int!
+    dropped: Int!
+    " MIME types of the dropped attachments "
+    droppedTypes: [String!]
+    " Attachments skipped before treatment because they are not a PDF or an image "
+    skipped: Int
+    " File types of the skipped attachments: the file extension, or the MIME type when the file has none "
+    skippedTypes: [String!]
+  }
+
+  " One internal link pattern and what fetching it gave "
+  type EmailTreatmentInternalLink {
+    pattern: String!
+    status: EmailTreatmentLinkStatus!
+    httpStatus: Int
+    documents: Int!
+  }
+
+  " Stripe documents fetched by treatment "
+  type EmailTreatmentStripe {
+    invoicesFound: Int!
+    receiptLinksFound: Int!
+    added: Int!
+    failed: Boolean!
   }
 
   " Metadata for a single document extracted from the email "
@@ -200,9 +424,13 @@ export default gql`
 
   " configuration for business email processing "
   type BusinessEmailConfig {
+    " id of the recognized business "
     businessId: UUID!
+    " link patterns to look for in the email body; the documents behind matching links are fetched "
     internalEmailLinks: [String!]
+    " true: the email body itself is rendered to a PDF document "
     emailBody: Boolean
+    " attachment types to keep as documents; every type is kept when unset "
     attachments: [EmailAttachmentType!]
   }
 
@@ -215,7 +443,9 @@ export default gql`
     ownerId: UUID!
     " Whether this alias currently routes mail; only one active alias may exist per address "
     isActive: Boolean!
+    " When the alias was created, as an ISO-8601 UTC timestamp "
     createdAt: String!
+    " When the alias was last changed, as an ISO-8601 UTC timestamp "
     updatedAt: String!
   }
 
@@ -229,4 +459,32 @@ export default gql`
 
   " Result of an email alias mutation: the alias or an error "
   union EmailIngestionAliasResult = EmailIngestionAlias | CommonError
+
+  " Tags every charge created from incoming mail whose From address is senderEmail "
+  type EmailIngestionSenderTagRule {
+    id: UUID!
+    " The business the rule belongs to "
+    ownerId: UUID!
+    " The sender address, normalized: lower-cased, without a +suffix "
+    senderEmail: String!
+    " The tag applied to the charge "
+    tag: Tag!
+    " Whether the rule applies to newly ingested mail "
+    isActive: Boolean!
+    createdAt: String!
+    updatedAt: String!
+  }
+
+  " Input for adding a sender tag rule "
+  input CreateEmailIngestionSenderTagRuleInput {
+    " The From address to match (whoever sent or forwarded the email to the ingest alias) "
+    senderEmail: String!
+    " The tag to apply; must belong to the business "
+    tagId: UUID!
+    " The business the rule belongs to "
+    businessId: UUID!
+  }
+
+  " Result of a sender tag rule mutation: the rule or an error "
+  union EmailIngestionSenderTagRuleResult = EmailIngestionSenderTagRule | CommonError
 `;

@@ -17,8 +17,11 @@ COPY packages/etherscan-scraper/package.json ./packages/etherscan-scraper/
 COPY packages/gmail-listener/package.json ./packages/gmail-listener/
 COPY packages/green-invoice-graphql/package.json ./packages/green-invoice-graphql/
 COPY packages/hashavshevet-mesh/package.json ./packages/hashavshevet-mesh/
+COPY packages/israeli-payroll/package.json ./packages/israeli-payroll/
+COPY packages/israeli-payroll-forms/package.json ./packages/israeli-payroll-forms/
 COPY packages/israeli-vat-scraper/package.json ./packages/israeli-vat-scraper/
 COPY packages/kraken-scraper/package.json ./packages/kraken-scraper/
+COPY packages/masav-generator/package.json ./packages/masav-generator/
 COPY packages/migrations/package.json ./packages/migrations/
 COPY packages/mcp-server/package.json ./packages/mcp-server/
 COPY packages/modern-poalim-scraper/package.json ./packages/modern-poalim-scraper/
@@ -30,6 +33,7 @@ COPY packages/scraper-local-app/package.json ./packages/scraper-local-app/
 COPY packages/server/package.json ./packages/server/
 COPY packages/shaam-uniform-format-generator/package.json ./packages/shaam-uniform-format-generator/
 COPY packages/shaam6111-generator/package.json ./packages/shaam6111-generator/
+COPY packages/yoga-plugin-agent-api/package.json ./packages/yoga-plugin-agent-api/
 RUN yarn install --immutable
 
 # Copy the rest of the source code

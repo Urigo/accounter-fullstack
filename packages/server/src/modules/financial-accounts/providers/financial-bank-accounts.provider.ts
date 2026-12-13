@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -10,6 +12,9 @@ import type {
   IGetAllFinancialBankAccountsQuery,
   IGetAllFinancialBankAccountsResult,
   IGetFinancialBankAccountsByIdsQuery,
+  IGetOwnedBankAccountsByIdsQuery,
+  IGetOwnedBankAccountsQuery,
+  IGetOwnedBankAccountsResult,
   IInsertBankAccountsParams,
   IInsertBankAccountsQuery,
   IUpdateBankAccountParams,
@@ -58,6 +63,23 @@ const getAllFinancialBankAccounts = sql<IGetAllFinancialBankAccountsQuery>`
     mymail_entitlement_switch,
     product_label
   FROM accounter_schema.financial_bank_accounts;`;
+
+/**
+ * A bank account with its owner, its number and its bank and branch: what tells one account from
+ * another. The bank, branch and number alone do not, once a read scope spans several businesses
+ * (a user with access to more than one, or an "all businesses" read): two of them can each have an
+ * account with the same three.
+ */
+const getOwnedBankAccounts = sql<IGetOwnedBankAccountsQuery>`
+  SELECT fa.id, fa.owner_id, fa.account_number, fba.bank_number, fba.branch_number
+  FROM accounter_schema.financial_accounts fa
+  JOIN accounter_schema.financial_bank_accounts fba ON fba.id = fa.id;`;
+
+const getOwnedBankAccountsByIds = sql<IGetOwnedBankAccountsByIdsQuery>`
+  SELECT fa.id, fa.owner_id, fa.account_number, fba.bank_number, fba.branch_number
+  FROM accounter_schema.financial_accounts fa
+  JOIN accounter_schema.financial_bank_accounts fba ON fba.id = fa.id
+  WHERE fa.id IN $$accountIds;`;
 
 const updateBankAccount = sql<IUpdateBankAccountQuery>`
   UPDATE accounter_schema.financial_bank_accounts
@@ -226,6 +248,33 @@ export class FinancialBankAccountsProvider {
     return result;
   }
 
+  private async batchOwnedBankAccountsByIds(accountIds: readonly string[]) {
+    const accounts = await getOwnedBankAccountsByIds.run({ accountIds }, this.db);
+    return accountIds.map(id => accounts.find(account => account.id === id));
+  }
+
+  /** A bank account with its owner, number, bank and branch; undefined for any other account. */
+  public getOwnedBankAccountByIdLoader = new DataLoader((accountIds: readonly string[]) =>
+    this.batchOwnedBankAccountsByIds(accountIds),
+  );
+
+  private allOwnedBankAccountsCache: Promise<IGetOwnedBankAccountsResult[]> | null = null;
+  /**
+   * Every bank account the request can read, each with its owner — see `getOwnedBankAccounts`
+   * for why a lookup by bank, branch and number has to key by owner too. Cached per request.
+   */
+  public getAllOwnedBankAccounts() {
+    this.allOwnedBankAccountsCache ??= getOwnedBankAccounts
+      .run(undefined, this.db)
+      .then(accounts => {
+        for (const account of accounts) {
+          this.getOwnedBankAccountByIdLoader.prime(account.id, account);
+        }
+        return accounts;
+      });
+    return this.allOwnedBankAccountsCache;
+  }
+
   public async updateBankAccount(params: IUpdateBankAccountParams) {
     const updatedAccounts = await updateBankAccount.run(params, this.db);
     const updatedAccount = updatedAccounts[0];
@@ -242,22 +291,27 @@ export class FinancialBankAccountsProvider {
     return deleteBankAccount.run(params, this.db);
   }
 
-  public async insertBankAccounts(params: IInsertBankAccountsParams) {
+  public async insertBankAccounts(params: IInsertBankAccountsParams, client?: PoolClient) {
     this.allFinancialBankAccountsCache = null;
+    this.allOwnedBankAccountsCache = null;
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const bankAccountsWithOwnerId = params.bankAccounts.map(account =>
       reassureOwnerIdExists(account, ownerId),
     );
-    return insertBankAccounts.run({ bankAccounts: bankAccountsWithOwnerId }, this.db);
+    return insertBankAccounts.run({ bankAccounts: bankAccountsWithOwnerId }, client ?? this.db);
   }
 
   public invalidateById(bankAccountId: string) {
     this.getFinancialBankAccountByIdLoader.clear(bankAccountId);
+    this.getOwnedBankAccountByIdLoader.clear(bankAccountId);
     this.allFinancialBankAccountsCache = null;
+    this.allOwnedBankAccountsCache = null;
   }
 
   public clearCache() {
     this.getFinancialBankAccountByIdLoader.clearAll();
+    this.getOwnedBankAccountByIdLoader.clearAll();
     this.allFinancialBankAccountsCache = null;
+    this.allOwnedBankAccountsCache = null;
   }
 }

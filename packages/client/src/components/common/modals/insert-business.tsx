@@ -53,11 +53,10 @@ import {
 import { useAllCountries } from '@/hooks/use-get-countries.js';
 import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
-import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import { UserContext } from '@/providers/user-provider.js';
 import type { InsertNewBusinessInput, Pcn874RecordType } from '../../../gql/graphql.js';
 import { useInsertBusiness } from '../../../hooks/use-insert-business.js';
-import { ComboBox, MultiSelect, NumberInput } from '../index.js';
+import { ComboBox, IrsCodeSelect, MultiSelect, TaxCategorySelect } from '../index.js';
 
 // Zod schema for the business form
 const businessFormSchema = z
@@ -507,7 +506,6 @@ function DefaultsSection({ form }: SectionProps) {
     fetching: fetchingSortCodes,
     sortCodes,
   } = useGetSortCodes({ ownerId: userContext?.context.adminBusinessId });
-  const { selectableTaxCategories, fetching: fetchingTaxCategories } = useGetTaxCategories();
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
   const { setValue, control } = form;
@@ -565,12 +563,10 @@ function DefaultsSection({ form }: SectionProps) {
             <FormItem>
               <FormLabel>Tax Category</FormLabel>
               <FormControl>
-                <ComboBox
-                  data={selectableTaxCategories}
-                  disabled={fetchingTaxCategories}
+                <TaxCategorySelect
                   value={field.value}
-                  onChange={field.onChange}
-                  placeholder="Scroll to see all options"
+                  // The schema takes `undefined`, not `null`, for "no tax category".
+                  onChange={value => field.onChange(value ?? undefined)}
                   formPart
                 />
               </FormControl>
@@ -611,11 +607,13 @@ function DefaultsSection({ form }: SectionProps) {
             <FormItem>
               <FormLabel>IRS Code</FormLabel>
               <FormControl>
-                <NumberInput
-                  value={field.value ?? undefined}
-                  onValueChange={value => field.onChange(value ?? null)}
-                  hideControls
-                  decimalScale={0}
+                <IrsCodeSelect
+                  value={field.value}
+                  // The schema takes `undefined`, not `null`, for "no IRS code".
+                  onChange={value => field.onChange(value ?? undefined)}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                  formPart
                 />
               </FormControl>
               <FormMessage />

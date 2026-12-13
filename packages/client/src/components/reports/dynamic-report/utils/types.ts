@@ -1,3 +1,4 @@
+import type { FinancialEntityTypename } from '../../../../router/routes.js';
 import { rollup } from './rollup.js';
 
 export type NodeType = 'sort-code-branch' | 'synthetic-branch' | 'financial-entity';
@@ -9,6 +10,11 @@ export type CustomData = {
   sortCode?: number | null;
   isOpen: boolean;
   entityType?: 'business' | 'person';
+  /**
+   * The entity's GraphQL type, read with its value, so its name can link to the right page (a tax
+   * category has its own). Absent on branches and on hidden leaves. Runtime-only — never serialized.
+   */
+  entityTypename?: FinancialEntityTypename;
   /**
    * Entity leaf kept in the tree but not rendered, because the entity has no ledger activity in
    * the selected period. Carrying it means a save can't silently prune it from the template.

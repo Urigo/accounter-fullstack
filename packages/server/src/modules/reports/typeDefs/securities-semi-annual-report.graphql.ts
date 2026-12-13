@@ -2,13 +2,15 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " A company's semi-annual report on its securities income (Income Tax Ordinance s.91(d)): sales turnover, capital gains, dividends, interest, the tax on them and the advance due "
+    " A company's semi-annual report on its securities income (Income Tax Ordinance s.91(d)): sales turnover, capital gains, dividends, interest, the tax on them and the advance due. Computed on each call, in the company's local currency, from the securities executions of the half (by trade date) and the ledger records on the securities tax categories (by invoice date); nothing is saved. Read issues before relying on the figures "
     securitiesSemiAnnualReport(
+      " the tax year, from 2000 up to the current year "
       year: Int!
+      " the half of the year to report "
       half: YearHalf!
-      " Capital losses carried forward from prior tax years, as of 1 January of the year, in ILS "
+      " Capital losses carried forward from prior tax years, as of 1 January of the year, in ILS; a non-negative amount, 0 when omitted "
       priorYearsLosses: Float
-      " The company to report for; the request's business when omitted "
+      " The company to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
     ): SecuritiesSemiAnnualReport!
       @requiresAuth
@@ -25,13 +27,17 @@ export default gql`
 
   " A kind of income a security pays "
   enum SecuritiesIncomeKind {
+    " a dividend a security paid "
     DIVIDEND
+    " interest a security paid, such as a bond coupon "
     INTEREST
   }
 
   " Where the issuer of a security resides, relative to the owner "
   enum SecuritiesIncomeLocality {
+    " the issuer resides in the owner's country "
     LOCAL
+    " the issuer resides abroad "
     FOREIGN
   }
 
@@ -56,9 +62,12 @@ export default gql`
     id: ID!
     " The company the report is for "
     owner: AdminBusiness!
+    " the tax year "
     year: Int!
     half: YearHalf!
+    " first day of the half: 1 January or 1 July "
     fromDate: TimelessDate!
+    " last day of the half: 30 June or 31 December "
     toDate: TimelessDate!
     " The day the report and the advance are due "
     dueDate: TimelessDate!
@@ -147,7 +156,9 @@ export default gql`
     id: ID!
     " The security business the execution belongs to, if its Poalim key resolves to one "
     securityBusinessId: UUID
+    " the day of the sale or redemption; it decides the half "
     tradeDate: TimelessDate!
+    " SELL or REDEMPTION "
     tradeType: SecurityTradeType!
     " The security, as the bank names it "
     security: String!
@@ -157,7 +168,9 @@ export default gql`
     consideration: FinancialAmount!
     " The FIFO cost in ILS, each lot at the rate of its purchase date; null when it cannot be worked out "
     cost: FinancialAmount
+    " The nominal gain in ILS: the consideration less the FIFO cost; null when the cost cannot be worked out "
     nominalGain: FinancialAmount
+    " The exempt inflationary part of the gain (s.88), in ILS; null when the gain cannot be worked out "
     inflationaryAmount: FinancialAmount
     " The real capital gain, or the (nominal) capital loss when negative "
     realGain: FinancialAmount
@@ -172,8 +185,11 @@ export default gql`
     id: ID!
     kind: SecuritiesIncomeKind!
     locality: SecuritiesIncomeLocality!
+    " The gross income of the bucket, before any tax withheld "
     gross: FinancialIntAmount!
+    " Foreign tax withheld at source on it "
     foreignTaxWithheld: FinancialIntAmount!
+    " Israeli tax withheld at source on it "
     israeliTaxWithheld: FinancialIntAmount!
     " Whether a company is taxed on it (local dividends are exempt) "
     taxable: Boolean!
@@ -181,6 +197,7 @@ export default gql`
     capitalLossOffset: FinancialIntAmount!
     " The securities expenses deducted from it "
     expensesDeducted: FinancialIntAmount!
+    " The Israeli tax on it, before the foreign tax credit; null when no corporate tax rate is set "
     tax: FinancialIntAmount
     " The foreign tax credited against its tax, capped at that tax "
     foreignTaxCredit: FinancialIntAmount
@@ -190,33 +207,45 @@ export default gql`
   type SecuritiesSemiAnnualIncomeItem {
     " The ledger record id "
     id: ID!
+    " The kind and locality of the securities income tax category the record is booked on "
     kind: SecuritiesIncomeKind!
     locality: SecuritiesIncomeLocality!
+    " The charge the ledger record belongs to "
     chargeId: UUID!
+    " The ledger record's invoice date; it decides the half "
     date: TimelessDate!
     " The security, as the bank names it, when the record's execution is known "
     security: String
+    " The ledger record's description "
     description: String
     " The gross income, in ILS; negative on a reversal "
     gross: FinancialAmount!
+    " Foreign tax withheld at source on the record's income, in ILS "
     foreignTaxWithheld: FinancialAmount!
+    " Israeli tax withheld at source on the record's income, in ILS "
     israeliTaxWithheld: FinancialAmount!
   }
 
   " A securities expense tax category and what the ledger booked on it in the half "
   type SecuritiesSemiAnnualExpense {
     id: ID!
+    " The role the tax category plays in the securities settings: the fees or the financial consultancy "
     key: SecuritiesTaxCategoryKey!
     taxCategoryId: UUID!
+    " The tax category's name; the role's default label when the category is not found "
     name: String!
+    " What the ledger booked on the category in the half (by invoice date), in whole shekels "
     amount: FinancialIntAmount!
   }
 
   " Something the semi-annual report could not work out, or may have missed "
   type SecuritiesSemiAnnualIssue {
     id: ID!
+    " What is missing or uncertain, as text for a person to read "
     message: String!
+    " The securities execution the issue is about, when it is about one "
     executionId: UUID
+    " The charge the issue is about, when it is about one "
     chargeId: UUID
     " A securities tax category the report needs and the securities settings lack "
     missingTaxCategory: SecuritiesTaxCategoryKey

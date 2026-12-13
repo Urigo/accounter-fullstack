@@ -2,7 +2,11 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    depreciationReport(filters: DepreciationReportFilter): DepreciationReportResult!
+    " Depreciation report (דוח פחת) of the request's business for one tax year: every depreciated asset by depreciation category, with its cost, the year's additions, disposals and cost refunds, the depreciation claimed for the year and accumulated, and the remaining value, plus category totals and a grand total. Amounts are whole shekels in the local currency; a foreign-currency asset is converted. The same figures laid out as Tax Authority form 1342 are in form1342; use depreciationReportXlsx for the Excel file "
+    depreciationReport(
+      " required in practice, although nullable: without it the query fails with No filters provided "
+      filters: DepreciationReportFilter
+    ): DepreciationReportResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
     " the depreciation report as Tax Authority form 1342 (יא), in an Excel workbook "
@@ -24,15 +28,20 @@ export default gql`
 
   " input variables for depreciationReport "
   input DepreciationReportFilter {
+    " the tax year, from 2000 up to five years after the current year; otherwise the query fails with Invalid year provided "
     year: Int!
+    " only builds the IDs of the result: it does not choose the business. The report always holds the assets of the request's business, so omit it "
     financialEntityId: UUID
   }
 
   " depreciation report result; assets in categories that are not depreciated (0%) are left out "
   type DepreciationReportResult {
     id: ID!
+    " every depreciated category (rate above 0), by rate, highest first, then by name; a category with no asset on the books in the year comes with empty records "
     categories: [DepreciationReportCategory!]!
+    " the grand total of all categories "
     summary: DepreciationReportSummaryRecord!
+    " the tax year reported "
     year: Int!
     " the report laid out as Tax Authority form 1342 (יא), the one model its print view and XLSX export render from "
     form1342: DepreciationForm1342!
@@ -234,15 +243,20 @@ export default gql`
   " Depreciation report category group "
   type DepreciationReportCategory {
     id: ID!
+    " the depreciation category and its statutory rate "
     category: DepreciationCategory!
+    " the category's assets, by purchase date, then activation date. An asset fully sold, written off or refunded before the year is left out "
     records: [DepreciationReportRecord!]!
+    " the category's totals "
     summary: DepreciationReportSummaryRecord!
   }
 
-  " Depreciation report record core fields "
+  " Depreciation report record core fields: the amounts an asset row and a total row share, in whole shekels. The optional amounts are null when 0 "
   interface DepreciationCoreRecord {
     id: ID!
+    " cost at the start of the report year; null when 0, as for an asset activated during the year "
     originalCost: Int
+    " cost added during the report year: the cost of assets activated in it; null when 0 "
     reportYearDelta: Int
     " cost removed by sales and write-offs during the report year "
     reportYearDisposedCost: Int
@@ -250,7 +264,9 @@ export default gql`
     reportYearRefundedCost: Int
     " closing cost: originalCost + reportYearDelta - reportYearDisposedCost - reportYearRefundedCost "
     totalDepreciableCosts: Int!
+    " depreciation expense claimed for the report year "
     reportYearClaimedDepreciation: Int!
+    " depreciation accumulated up to the start of the report year "
     pastYearsAccumulatedDepreciation: Int!
     " accumulated depreciation removed with the parts sold or written off during the report year "
     reportYearDisposedDepreciation: Int
@@ -258,6 +274,7 @@ export default gql`
     reportYearDepreciationCorrection: Int
     " closing accumulated depreciation, net of disposals and depreciation corrections "
     totalDepreciation: Int!
+    " depreciated cost at the end of the report year: totalDepreciableCosts minus totalDepreciation "
     netValue: Int!
     " proceeds of the report year's sales "
     reportYearDisposalProceeds: Int
@@ -265,10 +282,12 @@ export default gql`
     reportYearDisposalGainLoss: Int
   }
 
-  " Depreciation report summary record "
+  " Depreciation report summary record: the totals of one category or of the whole report, rounded from the unrounded sums "
   type DepreciationReportSummaryRecord implements DepreciationCoreRecord {
     id: ID!
+    " cost at the start of the report year; null when 0, as for an asset activated during the year "
     originalCost: Int
+    " cost added during the report year: the cost of assets activated in it; null when 0 "
     reportYearDelta: Int
     " cost removed by sales and write-offs during the report year "
     reportYearDisposedCost: Int
@@ -276,7 +295,9 @@ export default gql`
     reportYearRefundedCost: Int
     " closing cost: originalCost + reportYearDelta - reportYearDisposedCost - reportYearRefundedCost "
     totalDepreciableCosts: Int!
+    " depreciation expense claimed for the report year "
     reportYearClaimedDepreciation: Int!
+    " depreciation accumulated up to the start of the report year "
     pastYearsAccumulatedDepreciation: Int!
     " accumulated depreciation removed with the parts sold or written off during the report year "
     reportYearDisposedDepreciation: Int
@@ -284,6 +305,7 @@ export default gql`
     reportYearDepreciationCorrection: Int
     " closing accumulated depreciation, net of disposals and depreciation corrections "
     totalDepreciation: Int!
+    " depreciated cost at the end of the report year: totalDepreciableCosts minus totalDepreciation "
     netValue: Int!
     " proceeds of the report year's sales "
     reportYearDisposalProceeds: Int
@@ -291,27 +313,47 @@ export default gql`
     reportYearDisposalGainLoss: Int
   }
 
-  " Depreciation report record "
+  " Depreciation report record: one asset (a depreciation record) in the report year "
   type DepreciationReportRecord implements DepreciationCoreRecord {
+    " the depreciation record's ID "
     id: ID!
+    " the charge the asset was bought with "
     chargeId: UUID!
+    " the charge's user description "
     description: String
+    " the earliest debit date of the charge's transactions; the activation date when the charge has none "
     purchaseDate: TimelessDate!
+    " the depreciation record's activation date "
     activationDate: TimelessDate
+    " cost at the start of the report year; null when 0, as for an asset activated during the year "
     originalCost: Int
+    " cost added during the report year: the asset's cost when it was activated in it; null when 0 "
     reportYearDelta: Int
+    " cost removed by sales and write-offs during the report year "
     reportYearDisposedCost: Int
+    " cost removed by cost refunds during the report year "
     reportYearRefundedCost: Int
+    " closing cost: originalCost + reportYearDelta - reportYearDisposedCost - reportYearRefundedCost "
     totalDepreciableCosts: Int!
+    " the category's yearly rate, in percent (33 is 33%) "
     statutoryDepreciationRate: Float!
+    " the effective rate claimed for the year, in percent: lower than the statutory rate for a partial year or when little cost is left to depreciate "
     claimedDepreciationRate: Float
+    " depreciation expense claimed for the report year "
     reportYearClaimedDepreciation: Int!
+    " depreciation accumulated up to the start of the report year "
     pastYearsAccumulatedDepreciation: Int!
+    " accumulated depreciation removed with the parts sold or written off during the report year "
     reportYearDisposedDepreciation: Int
+    " accumulated depreciation reversed by the report year's cost refunds: the depreciation correction, booked as ordinary income "
     reportYearDepreciationCorrection: Int
+    " closing accumulated depreciation, net of disposals and depreciation corrections "
     totalDepreciation: Int!
+    " depreciated cost at the end of the report year: totalDepreciableCosts minus totalDepreciation "
     netValue: Int!
+    " proceeds of the report year's sales "
     reportYearDisposalProceeds: Int
+    " gain (positive) or loss (negative) on the report year's sales and write-offs "
     reportYearDisposalGainLoss: Int
     " date of the sale or write-off that removed the last of the asset's cost, if it is fully disposed of "
     disposalDate: TimelessDate

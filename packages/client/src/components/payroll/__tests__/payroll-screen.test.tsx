@@ -1,0 +1,276 @@
+// @vitest-environment happy-dom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  PayrollMonthPreviewDocument,
+  PayrollMonthRunDocument,
+  PayrollRunStatus,
+} from '../../../gql/graphql.js';
+import type { PayrollRole } from '../../../hooks/use-payroll-role.js';
+import { PayrollScreen } from '../payroll-run/index.js';
+import { payslipFixture, totalsFixture } from './fixtures.js';
+
+const { useQueryMock, roleState } = vi.hoisted(() => ({
+  useQueryMock: vi.fn(),
+  roleState: { current: null as unknown as PayrollRole },
+}));
+
+vi.mock('urql', () => ({
+  useQuery: useQueryMock,
+  useClient: () => ({ query: vi.fn() }),
+}));
+
+vi.mock('../../../hooks/use-payroll-role.js', () => ({
+  usePayrollRole: () => roleState.current,
+}));
+
+vi.mock('../../../hooks/use-download-payroll-form.js', () => ({
+  useDownloadPayrollForm: () => ({ downloading: false, downloadForm: vi.fn() }),
+}));
+
+vi.mock('../../../hooks/use-payroll-run-mutations.js', () => {
+  const hook = () => ({ fetching: false, execute: vi.fn(async () => true) });
+  return {
+    useCreatePayrollRun: hook,
+    useSubmitPayrollRunForReview: hook,
+    useApprovePayrollRun: hook,
+    useCommentOnPayrollRun: hook,
+    useFinalizePayrollRun: hook,
+    useGeneratePayrollRunFiles: () => ({ fetching: false, execute: vi.fn(async () => null) }),
+  };
+});
+
+vi.mock('../../../hooks/use-payroll-employer-settings.js', () => ({
+  useUpdatePayrollEmployerSettings: () => ({ fetching: false, execute: vi.fn(async () => true) }),
+}));
+
+// Its charge picker queries the server; the screen only has to offer it.
+vi.mock('../payroll-run/finalize-dialog.js', () => ({ FinalizeRunDialog: () => null }));
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+  true;
+
+const OWNER: PayrollRole = { role: 'business_owner', isOwner: true, canReview: true, isEmployee: false };
+const ACCOUNTANT: PayrollRole = {
+  role: 'accountant',
+  isOwner: false,
+  canReview: true,
+  isEmployee: false,
+};
+
+const payslips = [
+  payslipFixture({
+    id: 'p1',
+    workerId: 'w1',
+    name: 'Noa Example',
+    gross: 20_000,
+    reimbursements: 250,
+    voluntaryDeductions: 100,
+  }),
+  payslipFixture({ id: 'p2', workerId: 'w2', name: 'Avi Sample', gross: 25_000 }),
+];
+
+function runFixture(status: PayrollRunStatus) {
+  return {
+    id: 'run-1',
+    month: '2026-11',
+    status,
+    rulesVersion: '2026.1',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    approvedAt: null,
+    finalizedAt: null,
+    totals: totalsFixture,
+    payslips,
+    skippedWorkers: [{ worker: { id: 'w3', name: 'Dana Testing' }, reason: 'No terms for this month' }],
+    comments: [],
+    // Noa earned 18,000 last month: a notable change. Avi has no previous month: new.
+    previousMonthDiff: [
+      { workerId: 'w1', previousGross: 18_000, previousNet: 13_000, previousEmployerCost: 23_000 },
+    ],
+    charge: null,
+    files: [],
+  };
+}
+
+function mockQueries(run: ReturnType<typeof runFixture> | null): void {
+  useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
+    if (query === PayrollMonthRunDocument) {
+      return [{ data: { payrollRun: run }, fetching: false }, vi.fn()];
+    }
+    if (query === PayrollMonthPreviewDocument) {
+      return [
+        {
+          data: {
+            payrollPreview: {
+              ...runFixture(PayrollRunStatus.Draft),
+              unapprovedInputs: [
+                {
+                  id: 'i1',
+                  status: 'SUBMITTED',
+                  vacationDays: 2,
+                  sickDays: 0,
+                  reserveDays: 0,
+                  worker: { id: 'w2', name: 'Avi Sample' },
+                },
+              ],
+            },
+          },
+          fetching: false,
+        },
+        vi.fn(),
+      ];
+    }
+    return [{ data: undefined, fetching: false }, vi.fn()];
+  });
+}
+
+describe('Payroll screen', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    useQueryMock.mockReset();
+  });
+
+  async function render(): Promise<void> {
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/payroll/2026-11']}>
+          <Routes>
+            <Route path="/payroll/:month" element={<PayrollScreen />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+  }
+
+  const buttons = (): string[] =>
+    [...container.querySelectorAll('[data-testid="run-actions"] button')].map(
+      button => button.textContent?.trim() ?? '',
+    );
+
+  it('shows each employee with the month totals, Form 102 and the warnings', async () => {
+    roleState.current = OWNER;
+    mockQueries(runFixture(PayrollRunStatus.Draft));
+    await render();
+
+    const rows = container.querySelectorAll('[data-testid="payroll-row"]');
+    expect(rows).toHaveLength(2);
+    expect(container.textContent).toContain('Noa Example');
+    expect(container.textContent).toContain('Avi Sample');
+    // A change over 5% against last month stands out; a worker with no last month is new.
+    expect(container.querySelectorAll('[data-testid="notable-change"]')).toHaveLength(1);
+    expect(container.textContent).toContain('New');
+    expect(container.querySelector('[data-testid="form-102"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="skipped-workers"]')?.textContent).toContain(
+      'No terms for this month',
+    );
+    expect(container.querySelector('[data-testid="unapproved-inputs"]')?.textContent).toContain(
+      'Avi Sample',
+    );
+  });
+
+  it('opens an employee’s payslip from the row', async () => {
+    roleState.current = OWNER;
+    mockQueries(runFixture(PayrollRunStatus.Draft));
+    await render();
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Show the payslip of Noa Example"]',
+    );
+    await act(async () => toggle?.click());
+    expect(container.textContent).toContain('Base salary');
+    // Net 14,300, plus 250 reimbursed, less 100 deducted at the worker's request.
+    expect(container.querySelector('[data-testid="payslip-net-to-pay"]')?.textContent).toContain(
+      '14,450',
+    );
+    expect(container.textContent).toContain('Reimbursements');
+    expect(container.textContent).toContain('Voluntary deductions');
+  });
+
+  it('offers the payroll settings to the owner and the accountant, and nobody else', async () => {
+    const settingsButton = (): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll('button')].find(
+        button => button.textContent?.trim() === 'Payroll settings',
+      );
+    roleState.current = OWNER;
+    mockQueries(runFixture(PayrollRunStatus.Draft));
+    await render();
+    expect(settingsButton()).toBeDefined();
+
+    roleState.current = ACCOUNTANT;
+    await render();
+    expect(settingsButton()).toBeDefined();
+
+    roleState.current = { role: 'employee', isOwner: false, canReview: false, isEmployee: true };
+    await render();
+    expect(settingsButton()).toBeUndefined();
+  });
+
+  it('lets only the owner generate the files of a finalized run', async () => {
+    const generateButton = (): HTMLButtonElement | undefined =>
+      [...container.querySelectorAll('button')].find(
+        button => button.textContent?.trim() === 'Generate files',
+      );
+    roleState.current = OWNER;
+    mockQueries(runFixture(PayrollRunStatus.Draft));
+    await render();
+    expect(generateButton()).toBeUndefined();
+
+    mockQueries(runFixture(PayrollRunStatus.Finalized));
+    await render();
+    expect(generateButton()).toBeDefined();
+
+    roleState.current = ACCOUNTANT;
+    await render();
+    expect(generateButton()).toBeUndefined();
+  });
+
+  it('offers the owner the whole lifecycle of a draft', async () => {
+    roleState.current = OWNER;
+    mockQueries(runFixture(PayrollRunStatus.Draft));
+    await render();
+    expect(buttons()).toEqual(['Recalculate', 'Send for review', 'Approve']);
+  });
+
+  it('lets the accountant approve a run in review, but not recalculate or finalize it', async () => {
+    roleState.current = ACCOUNTANT;
+    mockQueries(runFixture(PayrollRunStatus.InReview));
+    await render();
+    expect(buttons()).toEqual(['Approve']);
+    expect(container.querySelector('[data-testid="run-actions"]')?.textContent).not.toContain(
+      'Finalize',
+    );
+  });
+
+  it('leaves finalizing an approved run to the owner', async () => {
+    roleState.current = ACCOUNTANT;
+    mockQueries(runFixture(PayrollRunStatus.Approved));
+    await render();
+    expect(buttons()).toEqual([]);
+    expect(container.textContent).toContain('the owner finalizes it');
+
+    roleState.current = OWNER;
+    await render();
+    expect(buttons()).toContain('Finalize to salary charge');
+  });
+
+  it('shows the preview and a create button when the month has no run', async () => {
+    roleState.current = OWNER;
+    mockQueries(null);
+    await render();
+    expect(buttons()).toEqual(['Create run']);
+    expect(container.querySelectorAll('[data-testid="payroll-row"]')).toHaveLength(2);
+  });
+});

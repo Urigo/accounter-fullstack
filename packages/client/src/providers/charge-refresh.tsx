@@ -22,7 +22,7 @@ import {
 // mutated ids can refresh whichever of them happen to be on screen. Ids that aren't rendered are
 // silently skipped, so callers never need to know what the table is currently showing.
 
-interface ChargeRefreshContextValue {
+export interface ChargeRefreshContextValue {
   /** Publishes a charge's refresh handler. Returns the matching unregister. */
   register: (chargeId: string, refresh: () => void) => () => void;
   /** Refreshes every one of these charges that is currently rendered; unknown ids are ignored. */
@@ -98,4 +98,23 @@ export function useRegisterChargeRefresh(chargeId: string, refresh: () => void):
  */
 export function useRefreshCharges(): (chargeIds: string[]) => void {
   return useContext(ChargeRefreshContext).refreshCharges;
+}
+
+/**
+ * The charge-refresh registry the caller renders in, to hand to something rendered elsewhere: a
+ * follow-up reviewed from the header still refreshes the rows of the table it was offered from.
+ */
+export function useChargeRefreshScope(): ChargeRefreshContextValue {
+  return useContext(ChargeRefreshContext);
+}
+
+/** Renders `children` against a registry taken earlier with `useChargeRefreshScope`. */
+export function ChargeRefreshScope({
+  scope,
+  children,
+}: {
+  scope: ChargeRefreshContextValue;
+  children: ReactNode;
+}): ReactElement {
+  return <ChargeRefreshContext.Provider value={scope}>{children}</ChargeRefreshContext.Provider>;
 }

@@ -36,7 +36,8 @@ export function ChargesBatchTagsDialog({
   onOpenChange,
   onDone,
 }: Props): ReactElement {
-  const { selectableTags, fetching: fetchingTags } = useGetTags();
+  // The dialog stays mounted with the table, closed: load the tags once it is opened.
+  const { selectableTags, fetching: fetchingTags } = useGetTags({ pause: !open });
   const { fetching, batchUpdateChargesTags } = useBatchUpdateChargesTags();
   const [mode, setMode] = useState<Mode>('add');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);

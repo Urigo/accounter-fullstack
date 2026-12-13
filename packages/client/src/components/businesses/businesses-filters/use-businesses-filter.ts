@@ -1,10 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useUrlFilterState } from '@/hooks/use-url-filter-state.js';
-import {
-  BUSINESSES_FILTER_PARAM,
-  businessesPageFilterSchema,
-  type BusinessesPageFilter,
-} from './schema.js';
+import { BUSINESSES_FILTER_PARAM } from './constants.js';
+import { businessesPageFilterSchema, type BusinessesPageFilter } from './schema.js';
 
 /**
  * The businesses page filter, persisted in the `businessesFilters` URL parameter so a filtered

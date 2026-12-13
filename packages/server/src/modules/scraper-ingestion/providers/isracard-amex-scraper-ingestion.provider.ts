@@ -9,6 +9,7 @@ import type {
   ScraperUploadResult,
 } from '../../../__generated__/types.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isracardAmexLooksUpCard } from '../helpers/account-setup.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import { validateIsracardAmexTransactions } from '../helpers/validators.helper.js';
 import type {
@@ -23,6 +24,7 @@ import type {
   IUploadIsracardTransactionsQuery,
   IUploadIsracardTransactionsResult,
 } from '../types.js';
+import { ScraperAccountSetupProvider } from './account-setup.provider.js';
 
 const fetchIsracardByCards = sql<IFetchIsracardByCardsQuery>`
   SELECT
@@ -75,6 +77,7 @@ const fetchIsracardByCards = sql<IFetchIsracardByCardsQuery>`
     esb_services_call
   FROM accounter_schema.isracard_creditcard_transactions
   WHERE card = ANY($cards!)
+    AND (full_payment_date IS NULL OR full_payment_date = ANY($paymentDates!))
 `;
 
 const uploadIsracardTransactions = sql<IUploadIsracardTransactionsQuery>`
@@ -256,6 +259,7 @@ const fetchAmexByCards = sql<IFetchAmexByCardsQuery>`
     esb_services_call
   FROM accounter_schema.amex_creditcard_transactions
   WHERE card = ANY($cards!)
+    AND (full_payment_date IS NULL OR full_payment_date = ANY($paymentDates!))
 `;
 
 const uploadAmexTransactions = sql<IUploadAmexTransactionsQuery>`
@@ -525,7 +529,26 @@ function toInsertedTransactionSummary(
   global: true,
 })
 export class IsracardAmexScraperIngestionProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private accountSetup: ScraperAccountSetupProvider,
+  ) {}
+
+  /**
+   * The triggers look the card up by `card::TEXT`, but only for rows that are not summary rows
+   * (totals, a zero card fee), which they store without a transaction.
+   */
+  private async assertCardsSetUp(
+    source: string,
+    validated: ReturnType<typeof validateIsracardAmexTransactions>,
+  ): Promise<void> {
+    await this.accountSetup.assertAccountsSetUp(
+      { source, kind: 'card' },
+      validated
+        .filter(t => isracardAmexLooksUpCard(t))
+        .map(t => ({ number: t.card == null ? null : String(t.card) })),
+    );
+  }
 
   async uploadIsracardTransactions(
     transactions: readonly IsracardTransactionInput[],
@@ -540,11 +563,17 @@ export class IsracardAmexScraperIngestionProvider {
       };
 
     const validated = validateIsracardAmexTransactions(transactions);
+    await this.assertCardsSetUp('Isracard', validated);
 
     const cards = [
       ...new Set(validated.map(t => t.card).filter((c): c is number => Number.isFinite(c))),
     ];
-    const existing = await fetchIsracardByCards.run({ cards: [...cards] }, this.db);
+    // Only the billing dates this upload carries: a stored row of another date can't share its key,
+    // and a card's whole history is thousands of rows read again for every month uploaded.
+    const paymentDates = [
+      ...new Set(validated.map(t => t.fullPaymentDate).filter((d): d is string => !!d)),
+    ];
+    const existing = await fetchIsracardByCards.run({ cards: [...cards], paymentDates }, this.db);
     const existingByKey = new Map(existing.map(row => [isracardAmexConflictKey(row), row]));
 
     const result: IUploadIsracardTransactionsResult[] = await uploadIsracardTransactions.run(
@@ -608,11 +637,17 @@ export class IsracardAmexScraperIngestionProvider {
       };
 
     const validated = validateIsracardAmexTransactions(transactions);
+    await this.assertCardsSetUp('Amex', validated);
 
     const cards = [
       ...new Set(validated.map(t => t.card).filter((c): c is number => Number.isFinite(c))),
     ];
-    const existing = await fetchAmexByCards.run({ cards: [...cards] }, this.db);
+    // Only the billing dates this upload carries: a stored row of another date can't share its key,
+    // and a card's whole history is thousands of rows read again for every month uploaded.
+    const paymentDates = [
+      ...new Set(validated.map(t => t.fullPaymentDate).filter((d): d is string => !!d)),
+    ];
+    const existing = await fetchAmexByCards.run({ cards: [...cards], paymentDates }, this.db);
     const existingByKey = new Map(existing.map(row => [isracardAmexConflictKey(row), row]));
 
     const result: IUploadAmexTransactionsResult[] = await uploadAmexTransactions.run(

@@ -2,9 +2,12 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Find potential matches for a single unmatched charge "
-    findChargeMatches(chargeId: UUID!): ChargeMatchesResult! @requiresAuth
-    " Paginated queue of unmatched charges awaiting match review, each carrying its scored match suggestions "
+    " Find potential matches for a single unmatched charge: up to 5 charges it could be merged with, highest confidence first. An unmatched charge has bank / card transactions and no receipt-type document, or accounting documents (invoices, receipts) and no transactions; the suggestions are charges of the other kind. Candidates are the COMMON and BUSINESS_TRIP charges of the request's primary business dated within 12 months before or after the charge. Fails when the charge is not found, is already matched, or has neither transactions nor accounting documents. To accept a suggestion call mergeCharges. "
+    findChargeMatches(
+      " The unmatched charge to find matches for "
+      chargeId: UUID!
+    ): ChargeMatchesResult! @requiresAuth
+    " Paginated queue of unmatched charges awaiting match review, each carrying its scored match suggestions. An unmatched charge has bank / card transactions and no receipt-type document, or accounting documents (invoices, receipts) and no transactions. Only COMMON and BUSINESS_TRIP charges of the request's primary business are queued, newest first by default. To accept a suggestion call mergeCharges. "
     chargesAwaitingMatchQueue(
       " Maximum number of base charges to return per page "
       limit: Int = 20
@@ -16,7 +19,7 @@ export default gql`
       fromDate: TimelessDate
       " Include only charges with main date occurred on or before this date "
       toDate: TimelessDate
-      " Include only base charges of this kind (document-based or transaction-based) "
+      " Include only base charges of this kind (document-based or transaction-based). Omitted: both kinds "
       mode: ChargeMatchQueueMode
       " Ordering of the queue "
       sortBy: ChargeMatchQueueSortBy = BY_DATE
@@ -26,7 +29,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Automatically match all unmatched charges above the confidence threshold "
+    " Automatically match all unmatched charges above the confidence threshold: every unmatched charge of the request's primary business that has exactly one match candidate with confidence 0.95 or more is merged with it. Covers charges with any date in the last year and takes no arguments, so it cannot be limited to some charges. The merged-away charge of each pair is deleted. Charges with several high-confidence candidates are skipped and listed. To review suggestions one by one use chargesAwaitingMatchQueue or findChargeMatches, then mergeCharges. "
     autoMatchCharges: AutoMatchChargesResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -34,9 +37,9 @@ export default gql`
 
   " Kind of base charge to include in the awaiting-match queue "
   enum ChargeMatchQueueMode {
-    " Base charges built from documents (e.g. invoices from email ingestion) "
+    " Base charges built from documents: accounting documents and no transactions (e.g. invoices from email ingestion) "
     DOC_BASE
-    " Base charges built from transactions (e.g. bank feed scraper) "
+    " Base charges built from transactions: bank / card transactions and no receipt-type document (e.g. bank feed scraper) "
     TRANSACTION_BASE
   }
 
@@ -76,6 +79,7 @@ export default gql`
   type ChargeMatch {
     " UUID of the matched charge "
     chargeId: UUID!
+    " The suggested charge to merge with "
     charge: Charge!
     " Confidence score between 0.00 and 1.00 "
     confidenceScore: Float!
@@ -85,7 +89,7 @@ export default gql`
   type AutoMatchChargesResult {
     " Total number of charges that were successfully matched and merged "
     totalMatches: Int!
-    " Array of charges that were merged, with their confidence scores "
+    " One entry per merge: the charge that was kept, with the confidence score that triggered the merge "
     mergedCharges: [MergedCharge!]!
     " Array of charge UUIDs that had multiple high-confidence matches and were skipped "
     skippedCharges: [UUID!]!
@@ -93,9 +97,9 @@ export default gql`
     errors: [String!]!
   }
 
-  " A charge that was successfully merged during auto-match "
+  " One merge made by auto-match "
   type MergedCharge {
-    " UUID of the deleted/merged-away charge "
+    " UUID of the charge that was kept. The other charge of the pair was merged into it and deleted; its id is not returned "
     chargeId: UUID!
     " Confidence score that triggered the merge "
     confidenceScore: Float!

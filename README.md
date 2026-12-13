@@ -90,7 +90,7 @@ yarn scrape
 > Prefer the [`@accounter/scraper-app`](packages/scraper-app/README.md) web app going forward:
 >
 > ```sh
-> yarn workspace @accounter/scraper-app dev:server
+> yarn scraper:dev
 > ```
 
 9. Generate businesses by visiting http://localhost:4000/graphql
@@ -116,6 +116,31 @@ mutation {
 }
 ```
 
+## Local tenant without Auth0
+
+`yarn local:tenant` creates a tenant in a local database that is ready to receive a scrape: the
+business with its admin context (the same one `yarn seed:admin-context` creates), an owner user and
+the owner's membership, a scraper-role API key, and the full countries table. It prints the ids, the
+API key (once: only its hash is stored), and the commands that start the server and the client with
+dev auth as that owner, so neither Auth0 nor a super-admin is needed.
+
+```sh
+docker compose -f docker/docker-compose.dev.yml up -d db
+POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=accounter POSTGRES_USER=postgres \
+  POSTGRES_PASSWORD=postgres POSTGRES_SSL=0 yarn workspace @accounter-helper/migrations migration:run
+yarn local:tenant --name "Acme Ltd"
+```
+
+- The connection comes from the `POSTGRES_*` variables of the command and defaults to the docker
+  compose database; the repo `.env` is not used for it. A host that is not local is refused, and
+  nothing overrides that.
+- Running it again with the same `--name` reports the existing tenant. The API key cannot be shown
+  again; `--rotate-api-key` revokes it and prints a new one.
+- The server honours the printed `X-Dev-Auth` header only when it is started with
+  `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
+- It creates no bank accounts or credit cards; add those as in step 7 of
+  [Getting started](#getting-started) or through the app.
+
 ## Authentication
 
 Accounter uses Auth0 for user authentication. See:
@@ -134,6 +159,23 @@ DB table — not through the app.
   tenants, security model
 - [Super-Admin Plan](docs/super-user/plan.md) — roadmap for cross-tenant access and global client
   listing
+- [Onboarding a new user](docs/onboarding/README.md) — the whole path from creating the tenant to
+  categorised charges, per-bank notes, and what to watch for (also packaged for coding agents as the
+  `onboard-user` skill)
+
+## AI assistants
+
+AI agents work through the same GraphQL API as the web app, behind a small MCP server.
+
+- [Connect Accounter to your AI assistant](docs/agent-api/connect-your-ai-assistant.md) — for users:
+  adding the connector to Claude, Cursor and the other assistants, what it can do, and what keeps
+  the books safe
+- [The schema is the agent API](docs/agent-api/README.md) — the design, what it costs, and how to
+  use it in another GraphQL server
+- [`@accounter/yoga-plugin-agent-api`](packages/yoga-plugin-agent-api/README.md) — the generic
+  GraphQL Yoga plugins it is built from
+- [Monthly payroll in Israel](plugins/israeli-payroll/README.md) — an installable agent skill for
+  paying salaries, pension funds and Bituach Leumi after the payroll accountant's monthly report
 
 ## Testing
 
@@ -143,6 +185,17 @@ The test suite is organized into three projects for efficiency:
 - **Integration tests** (`yarn test:integration`): DB-backed tests. They need a local PostgreSQL and
   bring their own database
 - **Demo seed E2E** (`yarn test:demo-seed`): Full seed-and-validate pipeline (slow, ~10-30s)
+- **Client browser E2E** (`yarn test:e2e`): Playwright against a production client build, the real
+  server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
+  and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
+
+### Replaying a change over a whole database
+
+`yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every
+charge's ledger under two versions of the code, on throwaway clones of a local database, and reports
+what the head would change: ledgers that generate or fail, records and account totals that move,
+missing-info reasons, and where the charge page and the All Charges filter disagree. See
+[docs/operations/ledger-replay.md](docs/operations/ledger-replay.md).
 
 ### Running Tests
 
@@ -155,6 +208,9 @@ yarn test:integration
 
 # Demo seed E2E (requires a local Postgres + ALLOW_DEMO_SEED=1)
 ALLOW_DEMO_SEED=1 yarn test:demo-seed
+
+# Client browser E2E (requires a local Postgres and the server built)
+yarn test:e2e
 ```
 
 ### Prerequisites for Integration/Demo Tests
@@ -187,6 +243,19 @@ stops being true.
 See [`packages/server/README.md`](packages/server/README.md) for detailed test harness
 documentation.
 
+## PostgreSQL version
+
+Production runs **PostgreSQL 18** (Azure Database for PostgreSQL, Flexible Server). Code and
+migrations may rely on what Postgres 18 offers, such as SQL-standard function bodies
+(`BEGIN ATOMIC`).
+
+Every Postgres the repo starts runs the same major version: the dev database
+(`docker/docker-compose.dev.yml`), the service containers in `.github/workflows/` and the client
+image of `scripts/fetch-prod-db.sh`. `scripts/__tests__/postgres-version.test.ts` holds the major
+version and fails if any of them names another. When production moves to a new major version, update
+that constant and every image in the same PR, and see the note in
+[Getting started](#getting-started) about the local data directory.
+
 ## Database safety
 
 The root `.env` must only ever point at a local database. Keep the credentials of a deployed
@@ -199,6 +268,8 @@ The tooling also checks its target, as a second line of defence. The checks are 
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | DB-backed tests, the vitest global setup, `yarn seed:production` | Refused, unless `ALLOW_REMOTE_DB=1` is set for that one command.                                   |
 | `yarn test:demo-seed`                                            | Refused. Nothing overrides it.                                                                     |
+| `yarn test:e2e`                                                  | Refused. Nothing overrides it. It also only runs against a database named `*_e2e`.                 |
+| `yarn local:tenant`                                              | Refused. Nothing overrides it.                                                                     |
 | `yarn seed:staging-demo`                                         | Refused, unless `ALLOW_REMOTE_DB=1` is set for that one command and it is a demo database (below). |
 | `migration:run`                                                  | Warns and proceeds, because deploys run it. Refused with `ENFORCE_LOCAL_DB=1`.                     |
 | `yarn generate`                                                  | Not checked. It only reads.                                                                        |
@@ -242,8 +313,8 @@ error until the line is removed.
 
 ### Claude Code sessions
 
-`.claude/settings.json` adds three things for agent sessions in this repo, so that an agent is never
-what points a command at a deployed database:
+`.claude/settings.json` adds four things for agent sessions in this repo, so that an agent is never
+what points a command at a deployed database, or reads production's data:
 
 - `ENFORCE_LOCAL_DB=1` is set in the session's environment.
 - Env files cannot be read or edited. The templates can. Inside the session's own folder that is
@@ -256,6 +327,10 @@ what points a command at a deployed database:
 - A command that sets `ALLOW_REMOTE_DB`, `ALLOW_DEMO_SEED` or `ALLOW_DEMO_SEED_DATABASE` waits for a
   person to confirm it (`.claude/hooks/ask-before-db-opt-in.mjs`). Where nobody can be asked, as in
   `claude -p` or `dontAsk` mode, it is refused instead.
+- A command that names a local copy of production (`accounter_prod_*`, made by `yarn db:fetch-prod`;
+  see [the guide](docs/operations/prod-db-local-copy.md)) is denied
+  (`.claude/hooks/deny-prod-copy-access.mjs`), apart from dropping one copy on its own. Copies hold
+  real customer and bank data, and what a session reads goes into its conversation.
 
 They load when a session starts, so a session that was already open keeps its earlier settings.
 

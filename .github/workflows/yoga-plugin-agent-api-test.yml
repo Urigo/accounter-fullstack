@@ -1,0 +1,46 @@
+name: Yoga Agent API Plugin Tests
+
+on:
+  push:
+    paths:
+      - 'packages/yoga-plugin-agent-api/**'
+      - '.github/workflows/yoga-plugin-agent-api-test.yml'
+  pull_request:
+    paths:
+      - 'packages/yoga-plugin-agent-api/**'
+      - '.github/workflows/yoga-plugin-agent-api-test.yml'
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [22.x, 24.x, 26.x]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'yarn'
+
+      - name: Install dependencies
+        run: |
+          yarn install --immutable
+
+      - name: Typecheck
+        run: |
+          yarn workspace @accounter/yoga-plugin-agent-api typecheck
+
+      - name: Build
+        run: |
+          yarn workspace @accounter/yoga-plugin-agent-api build
+
+      - name: Run tests
+        run: |
+          yarn workspace @accounter/yoga-plugin-agent-api test

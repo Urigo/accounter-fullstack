@@ -33,7 +33,16 @@ vi.mock('@tanstack/react-table', async () => {
 });
 
 vi.mock('../../common/modals/edit-tax-category.js', () => ({
-  EditTaxCategory: () => null,
+  /** A button standing in for the modal's save, which reports through `onAdd` */
+  EditTaxCategory: ({
+    taxCategoryId,
+    onAdd,
+  }: {
+    taxCategoryId: string;
+    onAdd?: (taxCategoryId: string) => void;
+  }): ReactElement => (
+    <button type="button" data-testid="edit-tax-category" onClick={() => onAdd?.(taxCategoryId)} />
+  ),
 }));
 
 vi.mock('../../common/index.js', async () => {
@@ -166,6 +175,15 @@ describe('TaxCategories screen', () => {
     expect(container.textContent).toContain('Page 1 of 2');
   });
 
+  it('links each name to the tax category page', () => {
+    act(() => root.render(<Harness />));
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href="/tax-categories/tax-category-0"]');
+
+    expect(link).not.toBeNull();
+    expect(link!.textContent).toBe('Tax Category 0');
+  });
+
   it('expands a row into links to the businesses it is the default for', () => {
     act(() => root.render(<Harness />));
 
@@ -180,6 +198,15 @@ describe('TaxCategories screen', () => {
     const link = container.querySelector<HTMLAnchorElement>('a[href="/businesses/business-0"]');
     expect(link).not.toBeNull();
     expect(link!.textContent).toBe('Business 0');
+  });
+
+  it('reloads the list after a tax category is saved from its edit modal', () => {
+    act(() => root.render(<Harness />));
+    expect(refetchMock).not.toHaveBeenCalled();
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="edit-tax-category"]')!.click());
+
+    expect(refetchMock).toHaveBeenCalledOnce();
   });
 
   it('offers no expander for a tax category no business defaults to', () => {

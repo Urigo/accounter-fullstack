@@ -1,4 +1,4 @@
-import { ElementHandle, Page } from 'puppeteer';
+import { errors, type Locator, type Page } from 'playwright';
 import type { Logger } from './types.js';
 
 export const sleep = (ms: number): Promise<void> => {
@@ -7,22 +7,32 @@ export const sleep = (ms: number): Promise<void> => {
 
 export const waitAndClick = async (page: Page, selector: string, logger: Logger): Promise<void> => {
   const button = await waitForSelectorPlus(page, selector, logger);
-  if (!button) {
-    logger.error(`Error finding button by selector ${selector}`);
-    return;
-  }
   await button.click();
-  return;
 };
 
+/**
+ * Wait for the selector to be attached to the DOM. If that times out, reload the page once and wait
+ * again (the VAT site is flaky); any other error is rethrown as is. Rejects if the element is still
+ * missing after the reload.
+ *
+ * Resolves to the first match, as Puppeteer's `waitForSelector` did: Playwright locators are strict
+ * and throw on several matches, and the live markup of some selectors here is unverified.
+ */
 export const waitForSelectorPlus = async (
   page: Page,
   selector: string,
   logger: Logger,
-): Promise<ElementHandle<Element> | null> => {
-  return page.waitForSelector(selector).catch(async () => {
+): Promise<Locator> => {
+  const locator = page.locator(selector).first();
+  try {
+    await locator.waitFor({ state: 'attached' });
+  } catch (e) {
+    if (!(e instanceof errors.TimeoutError)) {
+      throw e;
+    }
     logger.debug(`Activating safety net for selector ${selector}`);
-    await page.reload({ waitUntil: ['networkidle0', 'domcontentloaded'] });
-    return page.waitForSelector(selector);
-  });
+    await page.reload({ waitUntil: 'networkidle' });
+    await locator.waitFor({ state: 'attached' });
+  }
+  return locator;
 };

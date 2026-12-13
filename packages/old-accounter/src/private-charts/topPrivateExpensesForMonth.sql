@@ -17,7 +17,7 @@ CREATE OR REPLACE FUNCTION top_private_expenses_for_month (month_input VARCHAR) 
 SELECT ABS(SUM(event_amount_in_usd_with_vat_if_exists)::numeric(9, 2)),
        personal_category
 FROM formatted_merged_tables
-WHERE (account_number = 9217 OR account_number = 410915 or account_number = 6264)
+WHERE (account_number = 1004 OR account_number = 100003 or account_number = 1005)
   AND personal_category != 'creditcard'
 --   AND event_amount < 0
   AND event_date >= date_trunc('month', month_input::date)
@@ -42,7 +42,7 @@ SELECT event_amount_in_usd_with_vat_if_exists,
        bank_description
 FROM formatted_merged_tables
 WHERE personal_category = personal_category_input
-  and (account_number = 9217 OR account_number = 410915 or account_number = 6264)
+  and (account_number = 1004 OR account_number = 100003 or account_number = 1005)
   AND personal_category != 'creditcard'
 --   AND event_amount < 0
   AND event_date >= date_trunc('month', month_input::date)
@@ -106,7 +106,7 @@ FROM
   formatted_merged_tables
 WHERE
   event_amount > 0
-  AND account_number = 61066
+  AND account_number = 100002
   AND event_date >= '2020-07-01'::date
   AND financial_entity != 'VAT'
   AND financial_entity != 'Isracard'

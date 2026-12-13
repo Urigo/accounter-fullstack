@@ -77,6 +77,27 @@ describe('myMemberships resolver', () => {
     ]);
   });
 
+  it("builds each id from the membership's own user id, not the scoped request user", async () => {
+    // One Auth0 subject with a different local user id per business; the request is scoped to
+    // business-2, so the auth context's user is the business-2 one.
+    const getAuthContext = vi.fn().mockResolvedValue({
+      authType: 'jwt',
+      user: { userId: 'user-2' },
+      tenant: { businessId: 'business-2', roleId: 'accountant' },
+      memberships: [
+        { businessId: 'business-1', roleId: 'business_owner', userId: 'user-1' },
+        { businessId: 'business-2', roleId: 'accountant', userId: 'user-2' },
+      ],
+    });
+
+    const result = await myMembershipsResolver({}, {}, contextWith(getAuthContext), mockInfo);
+
+    expect(result.map(membership => membership.id)).toEqual([
+      'user-1:business-1',
+      'user-2:business-2',
+    ]);
+  });
+
   it('leaves a membership unnamed when its business row is unreadable, keeping the others', async () => {
     const getAuthContext = vi.fn().mockResolvedValue({
       authType: 'jwt',

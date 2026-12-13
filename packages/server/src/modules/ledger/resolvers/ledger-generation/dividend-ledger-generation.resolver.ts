@@ -1,9 +1,3 @@
-import type {
-  Maybe,
-  ResolverFn,
-  ResolversParentTypes,
-  ResolversTypes,
-} from '../../../../__generated__/types.js';
 import { DIVIDEND_WITHHOLDING_TAX_PERCENTAGE } from '../../../../shared/constants.js';
 import type { LedgerProto, StrictLedgerProto } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
@@ -25,13 +19,13 @@ import {
   validateTransactionRequiredVariables,
 } from '../../helpers/utils.helper.js';
 import { BalanceCancellationProvider } from '../../providers/balance-cancellation.provider.js';
+import type { LedgerGenerator } from '../../types.js';
 
-export const generateLedgerRecordsForDividend: ResolverFn<
-  Maybe<ResolversTypes['GeneratedLedgerRecords']>,
-  ResolversParentTypes['Charge'],
-  GraphQLModules.Context,
-  { insertLedgerRecordsIfNotExists: boolean }
-> = async (charge, { insertLedgerRecordsIfNotExists }, { injector }) => {
+export const generateLedgerRecordsForDividend: LedgerGenerator = async (
+  charge,
+  { insertLedgerRecordsIfNotExists },
+  { injector },
+) => {
   const { defaultLocalCurrency, dividends } = await injector
     .get(AdminContextProvider)
     .getVerifiedAdminContext();

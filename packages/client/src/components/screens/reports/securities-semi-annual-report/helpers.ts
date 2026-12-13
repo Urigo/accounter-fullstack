@@ -7,6 +7,11 @@ import {
   YearHalf,
 } from '../../../../gql/graphql.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import {
+  FALLBACK_MIN_YEAR,
+  includeYears,
+  listYearsLatestFirst,
+} from '../../../../hooks/use-business-year-range.js';
 
 /** URL query parameter the report's filter is persisted under */
 export const SECURITIES_SEMI_ANNUAL_PARAM = 'securitiesSemiAnnual';
@@ -39,12 +44,21 @@ export function defaultSemiAnnualFilter(today: Date = new Date()): SemiAnnualFil
     : { year: year - 1, half: YearHalf.H2 };
 }
 
-/** The years the picker offers: from the current one back */
-export function selectableYears(today: Date = new Date(), count = 8): number[] {
+/**
+ * The years the picker offers, latest first: from the current one back to the business's first
+ * year (`useBusinessYearRange`), never before {@link MIN_REPORT_YEAR}. The selected year stays
+ * listed even outside that range, so the select never renders blank.
+ */
+export function selectableYears(
+  today: Date = new Date(),
+  {
+    firstYear = FALLBACK_MIN_YEAR,
+    selectedYear,
+  }: { firstYear?: number; selectedYear?: number } = {},
+): number[] {
   const current = today.getFullYear();
-  return Array.from({ length: count }, (_, index) => current - index).filter(
-    year => year >= MIN_REPORT_YEAR,
-  );
+  const minYear = Math.min(Math.max(firstYear, MIN_REPORT_YEAR), current);
+  return listYearsLatestFirst(includeYears({ minYear, maxYear: current }, [selectedYear]));
 }
 
 /** The PDF's default name: the browser names a printed page after its title */
