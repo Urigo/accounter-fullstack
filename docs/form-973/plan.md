@@ -351,6 +351,21 @@ from it in generic terms. Every fixture uses an invented company with round, mad
 - Whether the Part F total should reconcile with the taxable income before or after offsetting
   carried-forward losses. It reconciles with the taxable income before the offset, as 1214 and 6111
   read it.
+- Worker kinds and the salary source for Part E rows 31 and 33 (see knowledge.md, Part E):
+  1. Do consultants and foreign contractors ever count as employees in Israel in Part E? Field 13's
+     footnote mentions full-time contractor workers; does it carry over to Part E?
+  2. Is a controlling shareholder (בעל שליטה) on payroll an employee for rows 31 and 33?
+  3. Are workers abroad employed through a provider (Deel and the like) out of rows 31 and 33, and
+     do they belong in the group rows 32 and 34?
+  4. What decides "in Israel": the employer entity, the worker's residency, or where the work is
+     done?
+  5. Is the employment period whole months, or the days employed in the joining and leaving months?
+     Does a month of unpaid leave inside employment count as employed?
+  6. Are hourly workers weighted by hours worked against a full-time month, or by the contract job
+     percentage?
+  7. Which payments make up the employer cost of rows 33 and 34: recovery, vacation redemption,
+     travel and holiday gifts in; expense reimbursements and notional values out; reserve-duty pay
+     that is refunded to the employer in or out?
 
 ## 12. Review log
 

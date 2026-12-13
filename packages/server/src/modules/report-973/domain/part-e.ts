@@ -48,6 +48,15 @@ export type PartEYearSlot = (typeof PART_E_YEAR_SLOTS)[number];
 export interface PartEYearCoverage {
   year: number;
   monthsCovered: number | null;
+  /**
+   * Salary rows of the year that rows (31) and (33) left out because the worker's kind is not an
+   * Israeli employee: the number of rows, and of distinct workers. Absent when nothing was left out.
+   * `unclassifiedWorkers` is the number of distinct workers with no worker record, which were
+   * counted as Israeli employees (legacy rows).
+   */
+  excluded?: { rows: number; workers: number; unclassifiedWorkers?: number };
+  /** Distinct controlling shareholders (בעל שליטה) whose rows are counted in the year. */
+  controllingShareholders?: number;
 }
 
 /**
@@ -294,32 +303,58 @@ export function buildPartE(input: PartEInput): PartEResult {
   };
   for (const slot of PART_E_YEAR_SLOTS) {
     const coverage = input.coverage?.[slot];
-    const months = coverage?.monthsCovered;
     const affected = booksCells[slot];
-    if (
-      coverage === null ||
-      coverage === undefined ||
-      typeof months !== 'number' ||
-      !Number.isInteger(months) ||
-      months < 1 ||
-      months > 11 ||
-      affected.length === 0
-    ) {
+    if (coverage === null || coverage === undefined || affected.length === 0) {
       continue;
     }
     const rowLabels = affected.map(found => PART_E_ROW_LABELS[found.row]).join(', ');
-    // The profile has no Israel tax-year figure to enter, only the two-year average of the baseline.
-    const remedy =
-      slot === 'taxYear'
-        ? 'check the payroll import, or override the cell if the months without records are genuine'
-        : "check the payroll import, or enter the two-year average in the profile's Part E baseline (or override the cell)";
-    issues.push(
-      issue(
-        '973.partE.partialYear',
-        `Salary records cover ${months} of 12 months of ${coverage.year} (the ${slotNames[slot]}), so the figures computed from them may be understated: ${rowLabels}. Please ${remedy}.`,
-        affected[0]!.id,
-      ),
-    );
+    const months = coverage.monthsCovered;
+    if (typeof months === 'number' && Number.isInteger(months) && months >= 1 && months <= 11) {
+      // The profile has no Israel tax-year figure to enter, only the two-year average of the baseline.
+      const remedy =
+        slot === 'taxYear'
+          ? "check that each month's payroll run is finalized, or that its salary records were imported, or override the cell if the months without records are genuine"
+          : "check that each month's payroll run is finalized, or that its salary records were imported, or enter the two-year average in the profile's Part E baseline (or override the cell)";
+      issues.push(
+        issue(
+          '973.partE.partialYear',
+          `Salary records cover ${months} of 12 months of ${coverage.year} (the ${slotNames[slot]}), so the figures computed from them may be understated: ${rowLabels}. Please ${remedy}.`,
+          affected[0]!.id,
+        ),
+      );
+    }
+    const { excluded, controllingShareholders } = coverage;
+    const left = excluded !== undefined && excluded.rows > 0 ? excluded : undefined;
+    const unclassified = excluded?.unclassifiedWorkers ?? 0;
+    if (left !== undefined || unclassified > 0) {
+      const parts: string[] = [];
+      if (left !== undefined) {
+        parts.push(
+          `${left.rows} salary ${left.rows === 1 ? 'row' : 'rows'} of ${left.workers} ${left.workers === 1 ? 'worker' : 'workers'} whose kind is not Israeli employee ${left.rows === 1 ? 'was' : 'were'} left out of ${rowLabels} for ${coverage.year} (the ${slotNames[slot]})`,
+        );
+      }
+      if (unclassified > 0) {
+        parts.push(
+          `${unclassified} ${unclassified === 1 ? 'worker has' : 'workers have'} no worker record, so ${unclassified === 1 ? 'its' : 'their'} salary rows of ${coverage.year} (the ${slotNames[slot]}) were counted as Israeli employees`,
+        );
+      }
+      issues.push(
+        issue(
+          '973.partE.workersExcluded',
+          `${parts.join('; ')}. Please check the workers' kinds, or override the cell if the figure is wrong.`,
+          affected[0]!.id,
+        ),
+      );
+    }
+    if (typeof controllingShareholders === 'number' && controllingShareholders > 0) {
+      issues.push(
+        issue(
+          '973.partE.controllingShareholdersIncluded',
+          `${controllingShareholders} controlling ${controllingShareholders === 1 ? 'shareholder is' : 'shareholders are'} included in ${rowLabels} for ${coverage.year} (the ${slotNames[slot]}), pending the accountant's decision on whether they count.`,
+          affected[0]!.id,
+        ),
+      );
+    }
   }
 
   // The group includes Israel: rows (32) and (34) cannot be below rows (31) and (33).

@@ -10,6 +10,7 @@ import {
 import {
   employerCostTotal,
   monthsWithSalaryRecords,
+  salaryMonthYear,
   weightedHeadcount,
   type EmployerCostRecord,
   type HeadcountRecord,
@@ -63,8 +64,42 @@ import { mapReport973ProfileRow } from './report-973-profile.helper.js';
  * The two pure functions are unit-tested with synthetic data.
  */
 
-/** A salary record, with the columns headcount and employer cost read. */
-export type Report973SalaryRow = HeadcountRecord & EmployerCostRecord;
+/**
+ * A salary record, with the columns headcount and employer cost read, and the worker facts the
+ * loader joins from `employees`. The worker facts are null (or absent) when the salary row has no
+ * employees record.
+ */
+export type Report973SalaryRow = HeadcountRecord &
+  EmployerCostRecord & {
+    employee_id?: string | null;
+    employment_type?: string | null;
+    controlling_shareholder?: boolean | null;
+  };
+
+/** The only worker kind rows 31 and 33 count (`employees.employment_type`). */
+const ISRAELI_EMPLOYEE = 'ISRAELI_EMPLOYEE';
+
+/**
+ * A row with no employees record (the loader's LEFT JOIN gives `null`) is a legacy row, counted as
+ * an Israeli employee and reported. A row without the field at all carries no worker facts and is
+ * counted without a report.
+ */
+function isUnclassified(row: Report973SalaryRow): boolean {
+  return row.employment_type === null;
+}
+
+function isIsraeliEmployeeRow(row: Report973SalaryRow): boolean {
+  return (
+    row.employment_type === null ||
+    row.employment_type === undefined ||
+    row.employment_type === ISRAELI_EMPLOYEE
+  );
+}
+
+/** Distinct workers of `rows`; rows with no worker id count as one anonymous worker. */
+function distinctWorkers(rows: readonly Report973SalaryRow[]): number {
+  return new Set(rows.map(row => row.employee_id ?? '')).size;
+}
 
 /** What the books gave: the taxable income of the tax report (workflow step 13), or why not. */
 export type Report973BooksOutcome =
@@ -251,7 +286,8 @@ function typed(value: number | undefined): PartEMeasure {
 /**
  * The four Part E rows:
  *
- * - Israel rows (31, 33) come from the salaries: the weighted headcount and the employer cost of
+ * - Israel rows (31, 33) come from the salaries of Israeli employees (`employment_type`
+ *   `ISRAELI_EMPLOYEE`, or no employees record: a legacy row): the weighted headcount and the employer cost of
  *   the two baseline years and of the tax year. A year with no salary records is `null` (the books
  *   do not cover it). The profile's baseline (INPUT) takes precedence over the two book years when
  *   it has a value for the row.
@@ -261,12 +297,13 @@ function typed(value: number | undefined): PartEMeasure {
 function partERows(
   year: number,
   firstBenefitYear: number | null,
-  rows: readonly Report973SalaryRow[],
+  allRows: readonly Report973SalaryRow[],
   baseline: Report973PartEBaselineData,
   groupFigures: Report973ProfileProto['groupFigures'],
 ): PartEMeasures {
   const [year1, year2] =
     firstBenefitYear === null ? [null, null] : partEBaselineYears(firstBenefitYear);
+  const rows = allRows.filter(isIsraeliEmployeeRow);
   const books = (measure: typeof weightedHeadcount | typeof employerCostTotal) => ({
     baselineYear1: year1 === null ? null : measure(rows, year1),
     baselineYear2: year2 === null ? null : measure(rows, year2),
@@ -292,6 +329,10 @@ function partERows(
  * `973.partE.partialYear` warning. It is counted from the same rows as the Part E figures
  * (`partERows`), so the warning describes the records the figures came from.
  *
+ * - Months are counted over Israeli employees only, like the figures; the rows of other worker
+ *   kinds are reported as `excluded`, and the controlling shareholders among the counted rows as
+ *   `controllingShareholders`. A row with no employees record counts as an Israeli employee and is
+ *   reported as `unclassifiedWorkers`.
  * - The two baseline slots are left out when there is no baseline year pair (no first benefit
  *   year), like their figures.
  * - No salary records at all gives no coverage rather than zeros: nothing was read, so nothing is
@@ -301,15 +342,38 @@ function partERows(
 function partECoverage(
   year: number,
   firstBenefitYear: number | null,
-  rows: readonly Report973SalaryRow[],
+  allRows: readonly Report973SalaryRow[],
 ): PartECoverage | undefined {
-  if (rows.length === 0) {
+  if (allRows.length === 0) {
     return undefined;
   }
-  const slot = (slotYear: number) => ({
-    year: slotYear,
-    monthsCovered: monthsWithSalaryRecords(rows, slotYear),
-  });
+  const rows = allRows.filter(isIsraeliEmployeeRow);
+  const slot = (slotYear: number) => {
+    const yearRows = (list: readonly Report973SalaryRow[]) =>
+      list.filter(row => salaryMonthYear(row.month) === slotYear);
+    const excludedRows = yearRows(allRows.filter(row => !isIsraeliEmployeeRow(row)));
+    const countedRows = yearRows(rows);
+    const unclassified = countedRows.filter(isUnclassified);
+    const shareholders = countedRows.filter(row => row.controlling_shareholder === true);
+    return {
+      year: slotYear,
+      monthsCovered: monthsWithSalaryRecords(rows, slotYear),
+      ...(excludedRows.length === 0 && unclassified.length === 0
+        ? {}
+        : {
+            excluded: {
+              rows: excludedRows.length,
+              workers: distinctWorkers(excludedRows),
+              ...(unclassified.length === 0
+                ? {}
+                : { unclassifiedWorkers: distinctWorkers(unclassified) }),
+            },
+          }),
+      ...(shareholders.length === 0
+        ? {}
+        : { controllingShareholders: distinctWorkers(shareholders) }),
+    };
+  };
   const baselineYears = firstBenefitYear === null ? null : partEBaselineYears(firstBenefitYear);
   return {
     ...(baselineYears === null

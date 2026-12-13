@@ -380,7 +380,7 @@ describe('Part E partial-year coverage', () => {
     expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2018');
     expect(found[0]!.message).toContain('understated');
     expect(found[0]!.message).toContain(
-      "check the payroll import, or enter the two-year average in the profile's Part E baseline (or override the cell)",
+      "check that each month's payroll run is finalized, or that its salary records were imported, or enter the two-year average in the profile's Part E baseline (or override the cell)",
     );
     // Every row with a computed value of the slot is named, in one issue.
     expect(found[0]!.message).toContain('מספר עובדים בישראל');
@@ -399,7 +399,7 @@ describe('Part E partial-year coverage', () => {
     expect(found[0]).toMatchObject({ path: 'E.r31.year' });
     expect(found[0]!.message).toContain('Salary records cover 6 of 12 months of 2021');
     expect(found[0]!.message).toContain(
-      'check the payroll import, or override the cell if the months without records are genuine',
+      "check that each month's payroll run is finalized, or that its salary records were imported, or override the cell if the months without records are genuine",
     );
     expect(found[0]!.message).not.toContain('profile');
   });
@@ -482,5 +482,122 @@ describe('Part E partial-year coverage', () => {
     expect(buildWith({ taxYear: 5.5 })).toEqual([]);
     expect(buildWith({ taxYear: -3 })).toEqual([]);
     expect(buildWith({ taxYear: 13 })).toEqual([]);
+  });
+});
+
+describe('Part E worker kinds', () => {
+  const typed = { value: 20, source: 'INPUT' } as const;
+  const build = (
+    coverage: Parameters<typeof buildPartE>[0]['coverage'],
+    rows: Parameters<typeof partEInput>[0] = {},
+    overrides = {},
+  ) => buildPartE({ ...partEInput(rows), coverage, overrides }).issues;
+  const only = (issues: ReturnType<typeof build>, ruleId: string) =>
+    issues.filter(found => found.ruleId === ruleId);
+
+  it('warns about excluded rows, naming the count, the workers, the rows and the year', () => {
+    const found = only(
+      build({ taxYear: { year: 2021, monthsCovered: 12, excluded: { rows: 12, workers: 1 } } }),
+      '973.partE.workersExcluded',
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'WARNING', part: 'E', path: 'E.r31.year' });
+    expect(found[0]!.message).toContain(
+      '12 salary rows of 1 worker whose kind is not Israeli employee were left out of',
+    );
+    expect(found[0]!.message).toContain('2021');
+    expect(found[0]!.message).toContain('מספר עובדים בישראל');
+  });
+
+  it('warns once per slot, and for a baseline year points at the baseline cell', () => {
+    const found = only(
+      build({
+        baselineYear1: { year: 2018, monthsCovered: 12, excluded: { rows: 1, workers: 1 } },
+        baselineYear2: { year: 2019, monthsCovered: 12, excluded: { rows: 3, workers: 2 } },
+        taxYear: { year: 2021, monthsCovered: 12, excluded: { rows: 5, workers: 2 } },
+      }),
+      '973.partE.workersExcluded',
+    );
+    expect(found.map(issue => issue.path)).toEqual(['E.r31.baseline', 'E.r31.baseline', 'E.r31.year']);
+    expect(found[0]!.message).toContain('1 salary row of 1 worker whose kind is not Israeli employee was left out');
+    expect(found[1]!.message).toContain('3 salary rows of 2 workers');
+  });
+
+  it('also reports workers with no worker record that were counted as Israeli employees', () => {
+    const found = only(
+      build({
+        taxYear: {
+          year: 2021,
+          monthsCovered: 12,
+          excluded: { rows: 0, workers: 0, unclassifiedWorkers: 2 },
+        },
+      }),
+      '973.partE.workersExcluded',
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]!.message).toContain('2 workers have no worker record');
+    expect(found[0]!.message).not.toContain('left out');
+  });
+
+  it('is silent when the slot has no books figure in use', () => {
+    const coverage = {
+      taxYear: { year: 2021, monthsCovered: 12, excluded: { rows: 12, workers: 1 }, controllingShareholders: 1 },
+    };
+    // a typed tax year in the Israel rows, group rows are typed too
+    const rows = {
+      31: { baselineYear1: 10, baselineYear2: 12, taxYear: typed },
+      32: { baselineYear1: 15, baselineYear2: 17, taxYear: typed },
+      33: { baselineYear1: 1_000_000, baselineYear2: 1_200_000, taxYear: typed },
+      34: { baselineYear1: 1_500_000, baselineYear2: 1_700_000, taxYear: typed },
+    };
+    const issues = build(coverage, rows);
+    expect(only(issues, '973.partE.workersExcluded')).toEqual([]);
+    expect(only(issues, '973.partE.controllingShareholdersIncluded')).toEqual([]);
+    // an override of the cell supersedes the books figure as well
+    const overridden = build(coverage, {}, { 'E.r31.year': 5, 'E.r32.year': 6, 'E.r33.year': 7, 'E.r34.year': 8 });
+    expect(only(overridden, '973.partE.workersExcluded')).toEqual([]);
+  });
+
+  it('is silent when the profile baseline supersedes the baseline years', () => {
+    const rows = {
+      31: { baseline: 11, baselineYear1: 10, baselineYear2: 12, taxYear: 20 },
+      32: { baseline: 16, baselineYear1: 15, baselineYear2: 17, taxYear: 30 },
+      33: { baseline: 1_100_000, baselineYear1: 1_000_000, baselineYear2: 1_200_000, taxYear: 2_000_000 },
+      34: { baseline: 1_600_000, baselineYear1: 1_500_000, baselineYear2: 1_700_000, taxYear: 3_000_000 },
+    };
+    const issues = build(
+      {
+        baselineYear1: { year: 2018, monthsCovered: 12, excluded: { rows: 2, workers: 1 }, controllingShareholders: 1 },
+      },
+      rows,
+    );
+    expect(only(issues, '973.partE.workersExcluded')).toEqual([]);
+    expect(only(issues, '973.partE.controllingShareholdersIncluded')).toEqual([]);
+  });
+
+  it('raises the information about controlling shareholders, with the count and the year', () => {
+    const found = only(
+      build({ taxYear: { year: 2021, monthsCovered: 12, controllingShareholders: 2 } }),
+      '973.partE.controllingShareholdersIncluded',
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'INFO', part: 'E', path: 'E.r31.year' });
+    expect(found[0]!.message).toContain('2 controlling shareholders are included');
+    expect(found[0]!.message).toContain('2021');
+    expect(found[0]!.message).toContain("pending the accountant's decision");
+  });
+
+  it('raises neither rule when nothing was excluded and there are no controlling shareholders', () => {
+    const issues = build({ taxYear: { year: 2021, monthsCovered: 12, excluded: { rows: 0, workers: 0 } } });
+    expect(only(issues, '973.partE.workersExcluded')).toEqual([]);
+    expect(only(issues, '973.partE.controllingShareholdersIncluded')).toEqual([]);
+  });
+
+  it('keeps the partial-year warning independent of the worker rules', () => {
+    const issues = build({
+      taxYear: { year: 2021, monthsCovered: 6, excluded: { rows: 6, workers: 1 } },
+    });
+    expect(only(issues, '973.partE.partialYear')).toHaveLength(1);
+    expect(only(issues, '973.partE.workersExcluded')).toHaveLength(1);
   });
 });
