@@ -35,6 +35,19 @@ export function partialResultOf(error: unknown): ScraperUploadResult | undefined
     : undefined;
 }
 
+/**
+ * Puts `result`, what a task stored before `error` ended it, on `error` unless it carries one
+ * already, and returns `error` to rethrow. For a task that uploads without a stream (a browser
+ * that closed after the accounts uploaded, say); the error keeps its own name and message, so the
+ * task row says what went wrong.
+ */
+export function withPartialResult<E>(error: E, result: ScraperUploadResult): E {
+  if (error instanceof Error && !partialResultOf(error)) {
+    (error as Error & { partialResult?: ScraperUploadResult }).partialResult = result;
+  }
+  return error;
+}
+
 export function emptyUploadResult(): ScraperUploadResult {
   return {
     inserted: 0,

@@ -26,6 +26,12 @@ export class UploadError extends Error {
   /** The accounts the server refused the upload for because they aren't set up in Accounter. */
   readonly missingAccounts?: MissingAccounts;
 
+  /** The server's error code (`extensions.code` of its first error that has one), if it sent one. */
+  readonly code?: string;
+
+  /** The server's own message, without the operation name: what it refused, and why. */
+  readonly serverMessage?: string;
+
   /**
    * What the task uploaded before it failed, when some of its uploads went through: the run's
    * totals and history count those rows, which are in Accounter.
@@ -36,10 +42,17 @@ export class UploadError extends Error {
     message: string,
     /** Supporting lines (error code, server hint, affected table); no payload data. */
     readonly details?: string,
-    options?: { cause?: unknown; missingAccounts?: MissingAccounts },
+    options?: {
+      cause?: unknown;
+      missingAccounts?: MissingAccounts;
+      code?: string;
+      serverMessage?: string;
+    },
   ) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     if (options?.missingAccounts) this.missingAccounts = options.missingAccounts;
+    if (options?.code) this.code = options.code;
+    if (options?.serverMessage) this.serverMessage = options.serverMessage;
   }
 }
 
@@ -136,9 +149,13 @@ function describeClientError(error: ClientError, operation: string): UploadError
 
   const message = errors.map(e => e.message).join('; ');
   const details = new Set<string>();
+  let code: string | undefined;
   for (const e of errors) {
     const ext = (e.extensions ?? {}) as ServerErrorExtensions;
-    if (typeof ext.code === 'string') details.add(`Code: ${ext.code}`);
+    if (typeof ext.code === 'string') {
+      details.add(`Code: ${ext.code}`);
+      code ??= ext.code;
+    }
     if (typeof ext.hint === 'string') details.add(`Hint: ${ext.hint}`);
     if (typeof ext.table === 'string') details.add(`Table: ${ext.table}`);
     if (typeof ext.constraint === 'string') details.add(`Constraint: ${ext.constraint}`);
@@ -149,7 +166,7 @@ function describeClientError(error: ClientError, operation: string): UploadError
     // The server already prefixes its own messages with the operation name.
     message.startsWith(operation) ? message : `${operation} failed: ${message}`,
     details.size > 0 ? [...details].join('\n') : undefined,
-    missingAccounts ? { missingAccounts } : undefined,
+    { ...(missingAccounts && { missingAccounts }), ...(code && { code }), serverMessage: message },
   );
 }
 
