@@ -65,7 +65,9 @@ past month can be recalculated exactly as it was:
 3. **Finalize**: the approved run is stored (`payroll_runs`, `payslips`), and its numbers are
    written to `salaries` rows for the month's salary charge. That replaces the spreadsheet upload;
    the ledger keeps working unchanged. The MASAV salary file and Bituach Leumi / tax payment amounts
-   come from the same run.
+   come from the same run. The ledger's salary expense and the payslip's `employer_cost` differ
+   legitimately by expense reimbursements: payroll counts them, and a `salaries` row cannot hold
+   them.
 
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.

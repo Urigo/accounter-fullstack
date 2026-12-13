@@ -73,6 +73,11 @@ function amount(value: NumericField): number {
  * not an extra cost: they are withheld from the gross salary, which is already counted. Zkufot
  * (employee benefits that the ledger books to both an expense and an income category) are not
  * part of the cost.
+ *
+ * Payroll's counterpart is `employerCost` in `israeli-payroll/src/payslip.ts`. The two agree
+ * except for expense reimbursements: payroll counts them in the employer cost, but a salary row
+ * has no column for them, so they are not here. `employer-cost-payroll-parity.test.ts` keeps the
+ * two definitions tied together.
  */
 export function employerCostBreakdownOfSalaryRecord(
   row: EmployerCostRecord,
