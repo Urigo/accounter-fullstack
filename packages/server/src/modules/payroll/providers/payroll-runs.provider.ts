@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
@@ -360,6 +361,115 @@ export class PayrollRunsProvider {
           userId: params.caller.userId,
           chargeId: params.chargeId,
         },
+        client,
+      );
+      return updated;
+    });
+    this.clearCache();
+    return run;
+  }
+
+  /**
+   * Finalizes a month's payroll onto a salary charge without a person moving the run through
+   * review: the caller has already checked that the payslips pay exactly what the charge paid.
+   * With `calculated`, the month's run (created when there is none) takes these payslips; a run
+   * that is not finalized is replaced. Without it, the month's run must be APPROVED and keeps its
+   * own payslips. One transaction, with the run row locked: a run finalized meanwhile fails it.
+   */
+  public async finalizeAutomatically(params: {
+    ownerId: string;
+    month: string;
+    chargeId: string;
+    calculated: {
+      rulesVersion: string;
+      totals: StoredRunTotals;
+      payslips: PayslipResult[];
+    } | null;
+    comment: string;
+    buildSalaryRecords: (payslips: PayslipRow[]) => SalaryRecordFromPayslip[];
+  }): Promise<PayrollRunRow> {
+    const { ownerId, month } = params;
+    const run = await this.db.transaction(async client => {
+      let current: PayrollRunRow;
+      if (params.calculated) {
+        const [stored] = await upsertDraftPayrollRun.run(
+          {
+            ownerId,
+            month,
+            userId: null,
+            rulesVersion: params.calculated.rulesVersion,
+            totals: JSON.stringify(params.calculated.totals),
+          },
+          client,
+        );
+        if (!stored) {
+          throw new GraphQLError(`The payroll of ${month} is already finalized`, {
+            extensions: { code: 'PAYROLL_MONTH_FINALIZED' },
+          });
+        }
+        current = await this.lockRun(client, ownerId, month);
+        await deleteRunPayslips.run({ runId: current.id, ownerId }, client);
+        await insertRunPayslips.run(
+          {
+            ownerId,
+            runId: current.id,
+            userId: null,
+            payslips: JSON.stringify(
+              params.calculated.payslips.map(payslip => ({
+                employee_id: payslip.workerId,
+                month: payslip.month,
+                gross: payslip.gross,
+                net: payslip.net,
+                employer_cost: payslip.employerCost,
+                result: payslip,
+                ytd: payslip.ytd,
+              })),
+            ),
+          },
+          client,
+        );
+      } else {
+        current = await this.lockRun(client, ownerId, month);
+        if (current.status !== 'APPROVED') {
+          throw new GraphQLError(`The payroll run of ${month} is ${current.status}, not APPROVED`, {
+            extensions: { code: 'PAYROLL_RUN_INVALID_STATUS' },
+          });
+        }
+      }
+      const payslips = await getPayslipsByRunIds.run({ runIds: [current.id], ownerId }, client);
+      if (!payslips.length) {
+        throw new GraphQLError('The payroll run has no payslips', {
+          extensions: { code: 'PAYROLL_RUN_EMPTY' },
+        });
+      }
+      try {
+        await this.salariesProvider.insertSalaryRecords(
+          { salaryRecords: params.buildSalaryRecords(payslips) },
+          client,
+        );
+      } catch (error) {
+        throw translateSalaryInsertError(error);
+      }
+      await setPayrollRunStatus.run(
+        {
+          runId: current.id,
+          ownerId,
+          status: 'FINALIZED',
+          userId: null,
+          chargeId: params.chargeId,
+        },
+        client,
+      );
+      const comment: StoredRunComment = {
+        id: randomUUID(),
+        authorUserId: null,
+        authorRole: 'SYSTEM',
+        workerId: null,
+        text: params.comment,
+        createdAt: new Date().toISOString(),
+      };
+      const [updated] = await addPayrollRunComment.run(
+        { ownerId, month, comment: JSON.stringify([comment]) },
         client,
       );
       return updated;
