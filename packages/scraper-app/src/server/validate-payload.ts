@@ -1,7 +1,6 @@
 import { z, ZodError } from 'zod';
 import type {
-  HapoalimForeignTransactionsBusiness,
-  HapoalimForeignTransactionsPersonal,
+  HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
   HapoalimForeignTransferOrders,
   HapoalimILSTransactions,
@@ -45,7 +44,7 @@ export type PayloadType =
 
 type PayloadMap = {
   'poalim-ils': HapoalimILSTransactions;
-  'poalim-foreign': HapoalimForeignTransactionsPersonal | HapoalimForeignTransactionsBusiness;
+  'poalim-foreign': HapoalimForeignTransactions;
   'poalim-swift': SwiftTransactions;
   'poalim-transfer-orders': HapoalimForeignTransferOrders;
   'poalim-transfer-beneficiaries': HapoalimForeignTransferBeneficiaries;

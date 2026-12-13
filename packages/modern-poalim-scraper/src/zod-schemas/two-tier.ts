@@ -29,21 +29,82 @@ function formatPath(path: readonly PropertyKey[]): string {
 /** How many lines a list of issues is cut to, so a warning stays readable and bounded. */
 export const MAX_ISSUE_LINES = 50;
 
+/** The value at `path` in `root`, or undefined when there is none. */
+function valueAt(root: unknown, path: readonly PropertyKey[]): unknown {
+  let value = root;
+  for (const key of path) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = (value as Record<PropertyKey, unknown>)[key];
+  }
+  return value;
+}
+
+/**
+ * Field names whose values are never shown: they identify an account, a person or a security, or
+ * they hold an amount, a date or a rate. A second guard: a closed-set field normally has neither.
+ */
+const HIDDEN_FIELD =
+  /account|branch|name|isin|security|symbol|beneficiar|iban|swiftbank|amount|balance|limit|date|rate|value|sum|price/i;
+
+/**
+ * Names of the fields whose received value may be shown: codes, switches, indications and types,
+ * by the bank's own naming (`eventActivityTypeCode`, `commentExistenceSwitch`, Hebrew `kod…`), and
+ * the few enum fields named otherwise. A schema may pin any field to a literal, an amount
+ * included (a foreign statement's balances are `0`), so the issue's code alone does not make a
+ * field a code.
+ */
+const CODE_FIELD = /(Code|Switch|Indication|Type)$|^kod[A-Z]/;
+const ENUM_FIELDS = new Set(['Source', 'Status', 'severity', 'source']);
+
+/** A value that reads as a code: a small integer, a boolean or a short token (`'1C'`, `':56A:'`). */
+function codeValue(value: unknown): string | undefined {
+  if (typeof value === 'boolean') return String(value);
+  if (typeof value === 'number') {
+    return Number.isInteger(value) && Math.abs(value) < 10_000 ? String(value) : undefined;
+  }
+  if (typeof value === 'string' && /^[\w:-]{1,8}$/.test(value) && !/\d{5}/.test(value)) {
+    return JSON.stringify(value);
+  }
+  return undefined;
+}
+
+/**
+ * The received value of a closed-set field (a code or an enum: a literal, an enum or a union of
+ * them), to show next to zod's own message, which does not say what came instead. It is shown only
+ * when the field is named as a code (`CODE_FIELD`, `ENUM_FIELDS`) and not as anything that must
+ * stay hidden (`HIDDEN_FIELD`), and the value reads as a code (`codeValue`). Never free text, an
+ * amount, a date, or the value of a field that identifies an account, a person or a security.
+ */
+function receivedCode(issue: z.core.$ZodIssue, root: unknown): string | undefined {
+  if (issue.code !== 'invalid_value' && issue.code !== 'invalid_union') return undefined;
+  // A message of our own already says what came, or chose not to
+  if (!/^Invalid (input|option)/.test(issue.message)) return undefined;
+  const field = issue.path.at(-1);
+  if (typeof field !== 'string') return undefined;
+  if (!CODE_FIELD.test(field) && !ENUM_FIELDS.has(field)) return undefined;
+  if (HIDDEN_FIELD.test(field)) return undefined;
+  return codeValue(valueAt(root, issue.path));
+}
+
 /**
  * One readable line per issue, `path: message`. An unknown key is named in the path itself
  * (`Entry[3].NewField: unrecognized key`), one line per key. `prefix` is put in front of every
- * path, for issues of a part parsed on its own.
+ * path, for issues of a part parsed on its own. With `root`, the value that was parsed (the part,
+ * when there is a prefix), a closed-set field's line also says what was received, when that is a
+ * code that is safe to show: `eventActivityTypeCode: Invalid input (got 3)`.
  */
 export function issueLines(
   issues: readonly z.core.$ZodIssue[],
   prefix: readonly PropertyKey[] = [],
+  root?: unknown,
 ): string[] {
   return issues.flatMap(issue => {
     const path = [...prefix, ...issue.path];
     if (issue.code === 'unrecognized_keys') {
       return issue.keys.map(key => `${formatPath([...path, key])}: unrecognized key`);
     }
-    return [`${formatPath(path)}: ${issue.message}`];
+    const received = root === undefined ? undefined : receivedCode(issue, root);
+    return [`${formatPath(path)}: ${issue.message}${received ? ` (got ${received})` : ''}`];
   });
 }
 
@@ -141,8 +202,8 @@ export function parseTwoTier<TCore>(
 ): TwoTierParse<TCore> {
   const strictResult = strict.safeParse(raw);
   const coreResult = core.safeParse(raw);
-  const strictLines = strictResult.success ? [] : issueLines(strictResult.error.issues);
-  const coreLines = coreResult.success ? [] : issueLines(coreResult.error.issues);
+  const strictLines = strictResult.success ? [] : issueLines(strictResult.error.issues, [], raw);
+  const coreLines = coreResult.success ? [] : issueLines(coreResult.error.issues, [], raw);
   return {
     data: coreResult.success ? coreResult.data : null,
     isValid: strictResult.success && coreResult.success,
