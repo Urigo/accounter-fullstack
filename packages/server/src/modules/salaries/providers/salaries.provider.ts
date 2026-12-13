@@ -385,7 +385,8 @@ export class SalariesProvider {
    * the write's transaction and holds a share lock on the run rows until it ends.
    */
   private async assertMonthsNotFinalized(
-    changes: ReadonlyArray<{ ownerId: string; month: string | null | undefined }>,
+    // pgtyped types an optional parameter as `T | null | void`
+    changes: ReadonlyArray<{ ownerId: string; month: string | null | undefined | void }>,
     client: PoolClient,
   ) {
     const monthsByOwner = new Map<string, Set<string>>();

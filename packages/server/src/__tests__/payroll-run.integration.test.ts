@@ -826,6 +826,8 @@ describe('a salary charge paid outside Accounter', () => {
       `query { payrollRun(month: "2026-04") { status } }`,
     );
     expect(run.payrollRun).toBeNull();
+  });
+});
 
 describe('the salary records of a finalized month', () => {
   type Outcome = { __typename: string; message?: string };
