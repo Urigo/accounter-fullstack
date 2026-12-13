@@ -17,6 +17,13 @@ import { useApiMutation } from './use-api-mutation.js';
         numberValue
         textValue
       }
+      rndClassificationOverrides {
+        chargeId
+        taxCategoryId
+        row
+        location
+        qualifying
+      }
     }
   }
 `;
@@ -27,6 +34,14 @@ export type SavedReport973Profile = {
     cellId: string;
     numberValue?: number | null;
     textValue?: string | null;
+  }[];
+  /** Part D's classification overrides as stored; the whole list of the year */
+  rndClassificationOverrides?: readonly {
+    chargeId: string;
+    taxCategoryId: string;
+    row?: number | null;
+    location?: string | null;
+    qualifying?: boolean | null;
   }[];
 };
 

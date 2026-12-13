@@ -271,6 +271,59 @@ describe('Form973Report', () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('saves a classification override into the year’s list and shows the report again', async () => {
+    const group = {
+      id: 'g1',
+      counterpartyId: 'vendor-1',
+      counterpartyName: 'ספק בדיקה',
+      taxCategoryId: 'cat-1',
+      taxCategoryName: 'מחקר ופיתוח',
+      sortCode: 920,
+      amount: 1000,
+      row: 23,
+      location: 'ISRAEL',
+      qualifying: true,
+      source: 'OVERRIDE',
+      overrideYear: 2022,
+      chargeIds: ['c1'],
+    };
+    answer(
+      reportResult(
+        sheetData({ cells: pfeAreaACells(), rows: PTE_ROWS, tech: { classification: [group] } }) as unknown as Record<string, unknown>,
+      ),
+      {
+        data: {
+          report973Profile: {
+            ...PROFILE,
+            rndClassificationOverrides: [
+              { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21, location: null, qualifying: null },
+            ],
+          },
+        },
+      },
+    );
+    const el = await render(<Form973Report />);
+    expect(byTestId(el, 'override-year').textContent).toBe('set in 2022');
+    await click(byTestId(el, 'edit-classification'));
+    await click(byTestId(document.body, 'reset-override'));
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    const [variables, what] = updateMock.mock.calls[0] as [
+      { year: number; input: Record<string, unknown> },
+      string,
+    ];
+    expect(variables.year).toBe(2024);
+    // the whole list of the year: the entry it already had, and the reset of the group
+    expect(variables.input).toEqual({
+      rndClassificationOverrides: [
+        { chargeId: 'c9', taxCategoryId: 'cat-2', row: 21 },
+        { chargeId: 'c1', taxCategoryId: 'cat-1' },
+      ],
+    });
+    expect(what).toContain('reset');
+    expect(reloadReportMock).toHaveBeenCalled();
+    expect(reloadProfileMock).toHaveBeenCalled();
+  });
+
   it('replaces a missing or invalid ?year= with the resolved year, and leaves a valid one alone', async () => {
     const fallback = new Date().getFullYear() - 1;
     answer(reportResult());

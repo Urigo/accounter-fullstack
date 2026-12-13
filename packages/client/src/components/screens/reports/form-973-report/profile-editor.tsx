@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import type { Report973ProfileInput } from '../../../../gql/graphql.js';
-import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -14,6 +13,14 @@ import {
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
 import type { CellOverrideValue } from './helpers.js';
+import { PartDInputsEditor } from './part-d-inputs-editor.js';
+import {
+  partDInputsChanged,
+  partDInputsToDraft,
+  partDInputsToInput,
+  type EffectivePartDInputs,
+  type StoredPartDInputs,
+} from './part-d-inputs.js';
 import {
   draftToInput,
   hasChanges,
@@ -22,50 +29,8 @@ import {
   type ProfileBlockKey,
   type ProfileData,
   type ProfileField,
-  type Tri,
 } from './profile-forms.js';
-
-const TRI_OPTIONS: readonly { value: Tri; label: string }[] = [
-  { value: '', label: 'Not set' },
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
-];
-
-function TriControl({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: Tri) => void;
-}): ReactElement {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-    >
-      {TRI_OPTIONS.map(option => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-            value === option.value
-              ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
-              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { TriControl } from './tri-control.js';
 
 function FieldControl({
   id,
@@ -116,7 +81,9 @@ export type InheritedBaseline = {
 
 type FormProps = {
   /** The stored profile of the year */
-  profile: ProfileData;
+  profile: ProfileData & { partDInputs?: StoredPartDInputs };
+  /** The Part D inputs in force for the year, each with the year it comes from */
+  effectivePartDInputs?: EffectivePartDInputs | null;
   /**
    * The Part E baseline in force, when it comes from an earlier year's profile (this year has none
    * of its own). Its figures fill the baseline section, so that editing one of them and saving
@@ -193,6 +160,7 @@ function StaleOverrides({
  */
 export function ProfileEditorForm({
   profile,
+  effectivePartDInputs,
   effectiveBaseline,
   year,
   saving,
@@ -214,6 +182,11 @@ export function ProfileEditorForm({
   );
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Part D's inputs are inherited member by member, so they have an editor of their own
+  const initialPartD = useMemo(() => partDInputsToDraft(profile.partDInputs), [profile]);
+  const [partD, setPartD] = useState(initialPartD);
+  const [partDErrors, setPartDErrors] = useState<Record<string, string>>({});
+  const partDChanged = partDInputsChanged(partD, initialPartD);
 
   const setField = (block: ProfileBlockKey, field: string, value: string) => {
     setDraft(current => ({ ...current, [block]: { ...current[block], [field]: value } }));
@@ -228,16 +201,23 @@ export function ProfileEditorForm({
   if (parsed.ok && inheriting && parsed.input.partEBaseline === null) {
     delete parsed.input.partEBaseline;
   }
-  const dirty = !parsed.ok || hasChanges(parsed.input);
+  const dirty = !parsed.ok || hasChanges(parsed.input) || partDChanged;
 
   const submit = () => {
-    if (!parsed.ok) {
-      setErrors(parsed.errors);
+    const partDResult = partDChanged ? partDInputsToInput(partD) : null;
+    if (!parsed.ok || (partDResult && !partDResult.ok)) {
+      setErrors(parsed.ok ? {} : parsed.errors);
+      setPartDErrors(partDResult && !partDResult.ok ? partDResult.errors : {});
       return;
     }
     setErrors({});
-    if (hasChanges(parsed.input)) {
-      onSave(parsed.input);
+    setPartDErrors({});
+    const input: Report973ProfileInput = { ...parsed.input };
+    if (partDResult?.ok) {
+      input.partDInputs = partDResult.input;
+    }
+    if (hasChanges(input)) {
+      onSave(input);
     }
   };
 
@@ -283,6 +263,30 @@ export function ProfileEditorForm({
           </div>
         </fieldset>
       ))}
+      <fieldset
+        disabled={saving}
+        className="space-y-3 border-t pt-4"
+        data-testid="block-partDInputs"
+      >
+        <legend className="font-semibold">Part D inputs</legend>
+        <p className="text-sm text-muted-foreground">
+          R&amp;D that the books cannot tell. Part D counts the R&amp;D of every year since the
+          asset’s development began, so each answer applies to the years after this one until a
+          later year states its own.
+        </p>
+        <PartDInputsEditor
+          year={year}
+          draft={partD}
+          onChange={next => {
+            setPartD(next);
+            setPartDErrors({});
+          }}
+          errors={partDErrors}
+          effective={effectivePartDInputs}
+          storesOwnUnrelated={profile.partDInputs?.unrelatedAbroadQualifying != null}
+          storesOwnAcquisitions={profile.partDInputs?.knowledgeAcquisitions != null}
+        />
+      </fieldset>
       {staleOverrides.length > 0 && onRemoveOverride && (
         <StaleOverrides overrides={staleOverrides} saving={saving} onRemove={onRemoveOverride} />
       )}
@@ -301,7 +305,13 @@ export function ProfileEditorForm({
 type DialogProps = {
   year: number;
   /** Null while the profile loads */
-  profile: (ProfileData & { effectivePartEBaseline?: InheritedBaseline | null }) | null;
+  profile:
+    | (ProfileData & {
+        effectivePartEBaseline?: InheritedBaseline | null;
+        partDInputs?: StoredPartDInputs;
+        effectivePartDInputs?: EffectivePartDInputs | null;
+      })
+    | null;
   saving: boolean;
   /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
   onSave: (input: Report973ProfileInput) => Promise<boolean>;
@@ -343,6 +353,7 @@ export function ProfileEditorDialog({
         {profile && (
           <ProfileEditorForm
             profile={profile}
+            effectivePartDInputs={profile.effectivePartDInputs}
             effectiveBaseline={inherited}
             year={year}
             saving={saving}

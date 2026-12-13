@@ -36,7 +36,6 @@ import {
   formatCount,
   formatPartEValue,
   hasValue,
-  isChecked,
   isChosen,
   isPartFCellCrossed,
   isPartFCellRegimeExcluded,
@@ -58,6 +57,8 @@ import {
   type Form973View,
   type PartFRow,
 } from './helpers.js';
+import { EligibilityPanel, PartB, PartC, PartD } from './parts-bcd-sheet.js';
+import { BoxOption, NBSP, Value } from './sheet-cells.js';
 
 // The only place the screen reads `Report973`: the cells are read by `buildForm973View`, and this
 // fragment is all that changes with the server's schema. (It lives in a .tsx file, where the
@@ -85,6 +86,7 @@ import {
     id
     year
     version
+    ...Form973PartsBcd
     applicableParts {
       id
       part
@@ -128,28 +130,6 @@ import {
     }
   }
 `;
-
-const NBSP = <>&nbsp;</>;
-
-/** A value of the form, with the on-screen marking of where it came from and the override click */
-function Value({
-  cell,
-  className,
-  children,
-}: {
-  cell: CellView;
-  className?: string;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <span className={cn('relative inline-block', className)}>
-      {children}
-      <span className="print:hidden">
-        <CellMarker cell={cell} />
-      </span>
-    </span>
-  );
-}
 
 /** A text value filled in on its line (an empty line when the form has no value to print) */
 function ValueLine({
@@ -206,15 +186,6 @@ function ChoiceBoxes({ cell }: { cell: CellView }): ReactElement {
           <CheckBox checked={isChosen(cell, option)} /> {option}
         </span>
       ))}
-    </Value>
-  );
-}
-
-/** The box of a checkbox cell with its caption */
-function BoxOption({ cell, label }: { cell: CellView; label: string }): ReactElement {
-  return (
-    <Value cell={cell} className="flex items-center gap-1">
-      <CheckBox checked={isChecked(cell)} /> {label}
     </Value>
   );
 }
@@ -496,6 +467,40 @@ type Props = {
 export function Form973Sheet({ data, issues }: Props): ReactElement {
   const view = useMemo(() => buildForm973View(data, issues), [data, issues]);
   const manualParts = manualPartsOf(view);
+  // a part the report computes shows its figures; one that applies but is not computed is a box
+  const computed = {
+    B: view.partStatus('B') === 'AVAILABLE' && view.partB !== null,
+    C: view.partStatus('C') === 'AVAILABLE' && view.partC !== null,
+    D: view.partStatus('D') === 'AVAILABLE' && view.partD !== null,
+  };
+  const technological = computed.B || computed.C || computed.D;
+  const later = (part: 'B' | 'C' | 'D'): ReactElement | null => {
+    if (part === 'B' && computed.B && view.partB) {
+      return (
+        <>
+          <PartB view={view} partB={view.partB} />
+          <EligibilityPanel partB={view.partB} />
+        </>
+      );
+    }
+    if (part === 'C' && computed.C) {
+      return <PartC view={view} />;
+    }
+    if (part === 'D' && computed.D) {
+      return <PartD view={view} />;
+    }
+    return manualParts.includes(part) ? <ManualPart part={part} /> : null;
+  };
+  const manualNote =
+    manualParts.length > 0 ? (
+      <p
+        className="mb-3 rounded border border-dashed border-gray-400 px-2 py-1 text-xs text-gray-600 print:hidden"
+        data-testid="later-parts-note"
+      >
+        Parts {manualParts.join(', ')} are not computed yet. They print as empty boxes to fill in by
+        hand.
+      </p>
+    ) : null;
 
   return (
     <div data-testid="form-973-sheets" className="flex flex-col">
@@ -529,24 +534,19 @@ export function Form973Sheet({ data, issues }: Props): ReactElement {
           {FORM_973_TERMS_NOTE}
         </p>
         <PartA view={view} />
-        {manualParts.map(part => (
-          <ManualPart key={part} part={part} />
-        ))}
-        {manualParts.length > 0 && (
-          <p
-            className="mb-3 rounded border border-dashed border-gray-400 px-2 py-1 text-xs text-gray-600 print:hidden"
-            data-testid="later-parts-note"
-          >
-            Parts {manualParts.join(', ')} are not computed yet. They print as empty boxes to fill
-            in by hand.
-          </p>
-        )}
-        <PartE view={view} />
+        {/* with Parts B to D computed the form needs the room: B and C here, D, E and F after */}
+        {later('B')}
+        {later('C')}
+        {!technological && later('D')}
+        {manualNote}
+        {!technological && <PartE view={view} />}
         <p data-testid="footnote-1" className="mt-2 text-[10px]">
           {FORM_973_FOOTNOTE}
         </p>
       </FormSheet>
       <FormSheet testId="form-973-sheet-2" className="form-973" breakBefore>
+        {technological && later('D')}
+        {technological && <PartE view={view} />}
         <PartF view={view} />
         <Declaration view={view} />
       </FormSheet>

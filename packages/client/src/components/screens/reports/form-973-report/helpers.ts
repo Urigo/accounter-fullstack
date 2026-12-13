@@ -1,6 +1,8 @@
 import {
   Form973CellFragmentDoc,
+  Form973PartsBcdFragmentDoc,
   Form973SheetFragmentDoc,
+  type Form973PartsBcdFragment as BcdFragment,
   type Report973CellOverrideInput,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
@@ -11,6 +13,18 @@ import {
 } from '../../../../hooks/use-business-year-range.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index.js';
+import {
+  isPartDTotalCell,
+  PART_D_RATIO_CELL,
+  PART_D_RATIO_RANGE,
+  partBColumnToken,
+  type ActiveAssetView,
+  type ClassificationRowView,
+  type EligibilityView,
+  type PartBColumnView,
+  type PartBRowView,
+  type PartDView,
+} from './parts-bcd.js';
 
 /**
  * Everything the form 973 screen knows about the server's report lives here: the form's layout
@@ -74,9 +88,20 @@ export const FORM_973_TAX_YEAR_LEAD = 'לשנת המס';
 export const FORM_973_TAX_YEAR_TAIL = '(להלן ״שנת המס״)';
 export const FORM_973_TERMS_NOTE =
   'לכל מונח בטופס זה תהא המשמעות הנודעת לו בחוק לעידוד השקעות הון, התשי״ט - 1959 (להלן: ״החוק״) ובתקנות לעידוד השקעות הון (הכנסה טכנולוגית מועדפת ורווח הון למפעל טכנולוגי) התשע״ז - 2017 (להלן: ״התקנות״)';
-export const FORM_973_PART_TITLES = { A: 'חלק א', E: 'חלק ה', F: 'חלק ו' } as const;
+export const FORM_973_PART_TITLES = {
+  A: 'חלק א',
+  B: 'חלק ב',
+  C: 'חלק ג',
+  D: 'חלק ד',
+  E: 'חלק ה',
+  F: 'חלק ו',
+} as const;
 /** Parts of a technological enterprise the report does not compute: printed empty, filled by hand */
-export const FORM_973_MANUAL_PART_TITLES = { B: 'חלק ב', C: 'חלק ג', D: 'חלק ד' } as const;
+export const FORM_973_MANUAL_PART_TITLES = {
+  B: FORM_973_PART_TITLES.B,
+  C: FORM_973_PART_TITLES.C,
+  D: FORM_973_PART_TITLES.D,
+} as const;
 export const MANUAL_BOX_LABEL = 'ימולא ידנית';
 export const DECLARATION_TITLE = 'הצהרה';
 export const DECLARATION_TEXT =
@@ -231,7 +256,23 @@ export type Form973View = {
   partFColumnLabel: (column: PartFColumn) => string;
   /** The year of the profile Part E's baseline comes from; null when there is none */
   partEBaselineSourceYear: number | null;
+  /** The company the report is for (to link to its business page); null when the report omits it */
+  ownerId: string | null;
+  /** Part B's grid and the eligibility verdict; null unless the company is a technological one */
+  partB: PartBView | null;
+  /** Part C's assets; null when the report has no Part C cells (the part does not apply) */
+  partC: PartCView | null;
+  /** Part D's figures and classification table; null when the report has no Part D cells */
+  partD: PartDView | null;
 };
+
+export type PartBView = {
+  columns: readonly PartBColumnView[];
+  rows: readonly PartBRowView[];
+  eligibility: EligibilityView;
+};
+
+export type PartCView = { assets: readonly ActiveAssetView[] };
 
 /**
  * Whether the sheet crosses this Part F cell out: the paper form crosses out the cells outside its
@@ -292,7 +333,18 @@ export function buildForm973View(
   const report = getFragmentData(Form973SheetFragmentDoc, data);
   const cells = new Map<string, CellView>();
   const issuesOf = (cellId: string): CellIssue[] => issues.filter(issue => issue.path === cellId);
-  for (const list of [report.partA, report.partE.cells, report.partF.cells, report.declaration]) {
+  // Parts B to D are optional for the sheet (a preferred enterprise has none; a test may omit them)
+  const bcd = getFragmentData(Form973PartsBcdFragmentDoc, report);
+  const lists = [
+    report.partA,
+    bcd.partB?.cells ?? [],
+    bcd.partC?.cells ?? [],
+    bcd.partD?.cells ?? [],
+    report.partE.cells,
+    report.partF.cells,
+    report.declaration,
+  ];
+  for (const list of lists) {
     for (const item of list) {
       const cell = getFragmentData(Form973CellFragmentDoc, item);
       cells.set(cell.cellId, {
@@ -332,6 +384,76 @@ export function buildForm973View(
     partFColumnLabel: column =>
       columnLabels.get(column) ?? PART_F_COLUMNS.find(item => item.column === column)!.label,
     partEBaselineSourceYear: report.partE.effectiveBaselineSourceYear ?? null,
+    ownerId: bcd.owner?.id ?? null,
+    partB: buildPartBView(bcd.partB),
+    partC: bcd.partC && bcd.partC.cells.length > 0 ? buildPartCView(bcd.partC) : null,
+    partD: bcd.partD && bcd.partD.cells.length > 0 ? buildPartDView(bcd.partD) : null,
+  };
+}
+
+function buildPartBView(partB: BcdFragment['partB']): PartBView | null {
+  if (!partB) {
+    return null;
+  }
+  return {
+    columns: partB.columns.map(item => ({
+      column: partBColumnToken(item.column),
+      label: item.label,
+      year: item.year ?? null,
+    })),
+    rows: partB.rows.map(item => ({
+      row: item.row,
+      label: item.label,
+      formColumns: item.formColumns.map(partBColumnToken),
+      cellIds: item.cellIds,
+    })),
+    eligibility: {
+      status: partB.eligibility.status,
+      eligibleBy: partB.eligibility.eligibleBy,
+      tests: partB.eligibility.tests.map(item => ({
+        test: item.test,
+        status: item.status,
+        detail: item.detail,
+      })),
+    } as EligibilityView,
+  };
+}
+
+function buildPartCView(partC: NonNullable<BcdFragment['partC']>): PartCView {
+  return {
+    assets: partC.activeAssets.map(asset => ({
+      id: asset.id,
+      kind: asset.kind,
+      description: asset.description,
+      fromYear: asset.fromYear ?? null,
+      toYear: asset.toYear ?? null,
+      productGroup: asset.productGroup ?? null,
+    })),
+  };
+}
+
+function buildPartDView(partD: NonNullable<BcdFragment['partD']>): PartDView {
+  return {
+    crossedCellIds: new Set(partD.crossedCellIds),
+    nexusRatio: partD.nexusRatio ?? null,
+    qualifyingRd: partD.qualifyingRd ?? null,
+    totalRd: partD.totalRd ?? null,
+    startDate: partD.startDate ?? null,
+    classification: partD.classification.map((item): ClassificationRowView => ({
+      id: item.id,
+      counterpartyId: item.counterpartyId ?? null,
+      counterpartyName: item.counterpartyName ?? null,
+      taxCategoryId: item.taxCategoryId,
+      taxCategoryName: item.taxCategoryName ?? null,
+      sortCode: item.sortCode,
+      amount: item.amount,
+      row: item.row,
+      location: item.location,
+      qualifying: item.qualifying,
+      source: item.source,
+      overrideYear: item.overrideYear ?? null,
+      chargeIds: item.chargeIds,
+    })),
   };
 }
 
@@ -402,14 +524,15 @@ export function sourceNote(cell: CellView): string | null {
 
 /**
  * A cell the page lets a person override. The title's year, the hand-signed cells, the Part F
- * totals (the sum of their column, always computed) and the declaration (edited in the profile
- * editor) are not.
+ * totals and the Part D total columns (the sum of the cells next to them, always computed) and the
+ * declaration (edited in the profile editor) are not.
  */
 export function isCellEditable(cell: CellView): boolean {
   return (
     cell.kind !== 'MANUAL' &&
     cell.cellId !== 'A.taxYear' &&
     !cell.cellId.startsWith('F.total.') &&
+    !isPartDTotalCell(cell.cellId) &&
     !cell.cellId.startsWith('DECLARATION.')
   );
 }
@@ -480,7 +603,11 @@ export function overrideDraftFor(cell: CellView, saved?: CellOverrideValue): str
   switch (cell.kind) {
     case 'NUMBER':
     case 'PERCENT': {
-      return cell.numberValue === null ? '' : String(cell.numberValue);
+      // a cell that prints a text option (Part B's "מעל 75") starts from that text
+      if (cell.numberValue === null) {
+        return cell.textValue ?? '';
+      }
+      return String(cell.numberValue);
     }
     case 'DATE': {
       return cell.textValue === null ? '' : displayDateToIso(cell.textValue);
@@ -498,18 +625,46 @@ export type OverrideParse =
   | { ok: true; value: { numberValue: number } | { textValue: string } }
   | { ok: false; error: string };
 
-/** What a person typed into the override editor, as the override to save, or why it cannot be */
-export function parseOverrideDraft(kind: CellKind, text: string): OverrideParse {
+/** The range a number override may take, where the server limits it */
+export type OverrideRange = { min: number; max: number };
+
+/** The range the server accepts for a cell's override (the nexus ratio is a percentage), if any */
+export function overrideRangeOf(cellId: string): OverrideRange | undefined {
+  return cellId === PART_D_RATIO_CELL ? PART_D_RATIO_RANGE : undefined;
+}
+
+/**
+ * What a person typed into the override editor, as the override to save, or why it cannot be. A
+ * number or percent cell may print one of its `options` instead of a number (Part B rows 12 and
+ * 15): that text is saved as a text override, as the server takes it. A `range` limits a number.
+ */
+export function parseOverrideDraft(
+  kind: CellKind,
+  text: string,
+  { options = [], range }: { options?: readonly string[]; range?: OverrideRange } = {},
+): OverrideParse {
   const trimmed = text.trim();
   switch (kind) {
     case 'NUMBER':
     case 'PERCENT': {
+      if (options.includes(trimmed)) {
+        return { ok: true, value: { textValue: trimmed } };
+      }
       const parsedNumber = parseOptionalNumber(trimmed);
       if (parsedNumber === null) {
-        return { ok: false, error: 'Enter a number, or clear the override' };
+        return {
+          ok: false,
+          error:
+            options.length > 0
+              ? 'Enter a number or pick the text, or clear the override'
+              : 'Enter a number, or clear the override',
+        };
       }
       if (parsedNumber === undefined) {
         return { ok: false, error: 'Enter a plain number, like 1234.5' };
+      }
+      if (range && (parsedNumber < range.min || parsedNumber > range.max)) {
+        return { ok: false, error: `Enter a number from ${range.min} to ${range.max}` };
       }
       return { ok: true, value: { numberValue: parsedNumber } };
     }
