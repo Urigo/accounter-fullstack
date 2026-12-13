@@ -66,7 +66,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
     ) => {
       try {
         if (!transactionId) {
-          throw new GraphQLError(`Expense ID is required`);
+          throw new GraphQLError(`Transaction ID is required`);
         }
 
         const businessTripExpense = await injector
@@ -79,6 +79,20 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           );
         }
 
+        // The match row needs an amount. Without one, match the whole transaction, as
+        // categorizeBusinessTripExpense does.
+        if (amount == null) {
+          // The loader rejects for an unknown id
+          const transaction = await injector
+            .get(TransactionsProvider)
+            .transactionByIdLoader.load(transactionId)
+            .catch(() => null);
+          if (!transaction || transaction instanceof Error) {
+            throw new GraphQLError(`Transaction with id ${transactionId} not found`);
+          }
+          amount = Number(transaction.amount);
+        }
+
         await injector
           .get(BusinessTripExpensesTransactionsMatchProvider)
           .insertBusinessTripExpenseMatch({
@@ -89,8 +103,11 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
 
         return businessTripExpense.id!;
       } catch (e) {
-        console.error(`Error updating business trip expense's category`, e);
-        throw new GraphQLError("Error updating charge's business trip");
+        console.error(`Error matching a transaction to a business trip expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
+        throw new GraphQLError('Error matching the transaction to the business trip expense');
       }
     },
     updateBusinessTripFlightsExpense: async (_, { fields }, { injector }) => {
