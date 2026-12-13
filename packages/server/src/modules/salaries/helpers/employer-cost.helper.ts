@@ -251,6 +251,10 @@ export function employerCostTotal(
 export function monthsWithSalaryRecords(rows: readonly { month: string }[], year: number): number {
   const months = new Set<number>();
   for (const row of rowsOfYear(rows, year)) {
+    // A month number outside 01-12 (`2024-00`, `2024-13`) is skipped on purpose, so the count never
+    // exceeds 12. `weightedHeadcount` and `employerCostTotal` still count such a record, since
+    // `rowsOfYear` checks the year only. The `month` column never holds one, so the difference is
+    // harmless.
     const monthNumber = Number(row.month.slice(5, 7));
     if (monthNumber >= 1 && monthNumber <= 12) {
       months.add(monthNumber);

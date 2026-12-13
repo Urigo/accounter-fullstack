@@ -9,4 +9,6 @@ the ledger and form 973 share one definition. The same helper adds the weighted 
 (`weightedHeadcount`, which skips settlement-only payslips), `employerCostTotal` (both return `null`
 for a year with no salary rows) and a per-year grouping (`byYear`) over salary rows, and
 `SalariesProvider.getSalaryRecordsByEmployerAndYears` loads one employer's salary rows for a set of
-years. Nothing in the GraphQL schema or the generated ledger changes.
+years. `monthsWithSalaryRecords` counts the distinct months of a year that have a salary record,
+for the partial-year check of form 973 Part E. Nothing in the GraphQL schema or the generated
+ledger changes.
