@@ -52,6 +52,7 @@ import {
   type RunWorker,
 } from '../helpers/payroll-forms.js';
 import {
+  classifyAuditedMonths,
   recordedPayslipOfSalaryRow,
   salaryRowAsWorkerMonth,
 } from '../helpers/salary-history-audit.helper.js';
@@ -290,14 +291,15 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       const salaries = injector.get(SalariesProvider);
 
       const history: AuditHistoryEntry[] = [];
-      const checkedMonths: string[] = [];
+      const auditedPerMonth = new Map<string, number>();
       const seenWorkers = new Set<string>();
       const addMonth = async (
         month: YearMonth,
         workerId: string,
         recorded: AuditHistoryEntry['recorded'],
         salaryRow: SalaryHistoryRow | null,
-      ) => {
+      ): Promise<void> => {
+        // a row of a worker that is not the owner's, or one the engine cannot build, is not audited
         const worker = await workers.load(workerId);
         if (!worker) {
           return;
@@ -319,6 +321,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         if (!built.ok) {
           return;
         }
+        auditedPerMonth.set(month, (auditedPerMonth.get(month) ?? 0) + 1);
         const workerMonth = salaryRow
           ? salaryRowAsWorkerMonth(built.workerMonth, salaryRow)
           : built.workerMonth;
@@ -341,7 +344,6 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
       for (const month of months) {
         const run = await runs.getPayrollRunByMonth(ownerId, month);
         if (run?.status === 'FINALIZED') {
-          checkedMonths.push(month);
           const rows = await runs.payslipsByRunLoader(ownerId).load(run.id);
           for (const row of rows) {
             await addMonth(month, row.employee_id, recordedPayslipOf(payslipOfRow(row)), null);
@@ -349,15 +351,12 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
           continue;
         }
         // a month not paid through a payroll run: its salary records, as imported or entered
-        const records = await salaries.getSalaryRecordsByMonthLoader.load(month);
-        if (records.length === 0) {
-          continue;
-        }
-        checkedMonths.push(month);
+        const records = await salaries.getSalaryRecordsByMonthLoader.load({ ownerId, month });
         for (const record of records) {
           await addMonth(month, record.employee_id, recordedPayslipOfSalaryRow(record), record);
         }
       }
+      const { checkedMonths, uncheckedMonths } = classifyAuditedMonths(months, auditedPerMonth);
       const findings = history.length ? auditHistory(history) : [];
       return {
         ownerId,
@@ -365,6 +364,7 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         toMonth: to,
         rulesVersion: PAYROLL_RULES_VERSION,
         checkedMonths,
+        uncheckedMonths,
         findings: findings.map((finding, index) => ({
           ...finding,
           id: `${finding.workerId}:${finding.month}:${finding.code}:${index}`,

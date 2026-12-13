@@ -79,6 +79,7 @@ export class PayrollCalculationProvider {
    * Bituach Leumi additional payment may be spread over.
    */
   private async salaryHistory(
+    ownerId: string,
     month: YearMonth,
   ): Promise<(SalaryHistoryRow & { employee_id: string })[]> {
     const from = addMonths(month, -11);
@@ -86,7 +87,7 @@ export class PayrollCalculationProvider {
     if (to < from) {
       return [];
     }
-    return this.salariesProvider.getSalaryRecordsByDates({ fromDate: from, toDate: to });
+    return this.salariesProvider.getSalaryRecordsByDates({ ownerId, fromDate: from, toDate: to });
   }
 
   /**
@@ -100,7 +101,7 @@ export class PayrollCalculationProvider {
     workers?: ReadonlyMap<string, EngineWorkerMonth>,
   ): Promise<Map<string, YtdState>> {
     const [salaryRows, payslipLists] = await Promise.all([
-      this.salaryHistory(month),
+      this.salaryHistory(ownerId, month),
       Promise.all(
         workerIds.map(id => this.runsProvider.finalizedPayslipsByWorkerLoader(ownerId).load(id)),
       ),

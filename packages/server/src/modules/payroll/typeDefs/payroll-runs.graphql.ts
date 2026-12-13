@@ -436,8 +436,10 @@ export default gql`
     fromMonth: String!
     toMonth: String!
     rulesVersion: String!
-    " months (YYYY-MM) that had stored payslips to check "
+    " months (YYYY-MM) in which at least one payslip or salary record of the business's workers was audited "
     checkedMonths: [String!]!
+    " months (YYYY-MM) of the range in which nothing was audited: no payslips or salary records of the business's workers, or none the audit could rebuild "
+    uncheckedMonths: [String!]!
     findings: [PayrollAuditFinding!]!
   }
 

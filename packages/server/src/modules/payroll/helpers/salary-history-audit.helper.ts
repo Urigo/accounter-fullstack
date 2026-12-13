@@ -2,6 +2,24 @@ import type { RecordedPayslip } from '@accounter/israeli-payroll';
 import type { EngineWorkerMonth, PayComponent } from './payroll-engine.js';
 import type { SalaryHistoryRow } from './ytd-state.helper.js';
 
+/**
+ * Splits the audited range into the months in which something was audited and the months in which
+ * nothing was. `auditedPerMonth` counts, per month, the payslips and salary records of the owner's
+ * workers that went into the audit: a month with stored rows that all belong to other businesses,
+ * or that the audit could not rebuild, was not checked.
+ */
+export function classifyAuditedMonths(
+  months: readonly string[],
+  auditedPerMonth: ReadonlyMap<string, number>,
+): { checkedMonths: string[]; uncheckedMonths: string[] } {
+  const checkedMonths: string[] = [];
+  const uncheckedMonths: string[] = [];
+  for (const month of months) {
+    ((auditedPerMonth.get(month) ?? 0) > 0 ? checkedMonths : uncheckedMonths).push(month);
+  }
+  return { checkedMonths, uncheckedMonths };
+}
+
 type Numeric = string | number | null | undefined;
 
 const num = (value: Numeric): number => {

@@ -58,7 +58,7 @@ export async function calculateVacationReserveAmount(injector: Injector, year: n
 
   const salariesPromise = injector
     .get(SalariesProvider)
-    .getSalaryRecordsByDates({ fromDate: '2000-01', toDate: `${year}-12` });
+    .getSalaryRecordsByDates({ ownerId, fromDate: '2000-01', toDate: `${year}-12` });
   const employeesPromise = injector
     .get(EmployeesProvider)
     .getEmployeesByEmployerLoader.load(ownerId);

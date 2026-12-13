@@ -47,9 +47,10 @@ export const salariesResolvers: SalariesModule.Resolvers &
       const fromDateMonth = fromDate.slice(0, 7);
       const toDateMonth = toDate.slice(0, 7);
       try {
+        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         const salaryRecords = await injector
           .get(SalariesProvider)
-          .getSalaryRecordsByDates({ fromDate: fromDateMonth, toDate: toDateMonth });
+          .getSalaryRecordsByDates({ ownerId, fromDate: fromDateMonth, toDate: toDateMonth });
         return salaryRecords
           .filter(record => !employeeIDs || employeeIDs.includes(record.employee_id))
           .sort((a, b) => a.month.localeCompare(b.month));

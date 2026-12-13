@@ -12,8 +12,8 @@ import type {
   IGetSalaryRecordsByChargeIdsQuery,
   IGetSalaryRecordsByDatesParams,
   IGetSalaryRecordsByDatesQuery,
+  IGetSalaryRecordsByDatesResult,
   IGetSalaryRecordsByEmployerAndYearsQuery,
-  IGetSalaryRecordsByMonthQuery,
   IInsertSalaryRecordsParams,
   IInsertSalaryRecordsQuery,
   IUpdateSalaryRecordParams,
@@ -21,19 +21,17 @@ import type {
   stringArray,
 } from '../types.js';
 
+type SalaryMonthKey = { ownerId: string; month: string };
+
 const getAllSalaryRecords = sql<IGetAllSalaryRecordsQuery>`
     SELECT *
     FROM accounter_schema.salaries;`;
 
-const getSalaryRecordsByMonth = sql<IGetSalaryRecordsByMonthQuery>`
-    SELECT *
-    FROM accounter_schema.salaries
-    WHERE month = $month;`;
-
 const getSalaryRecordsByDates = sql<IGetSalaryRecordsByDatesQuery>`
     SELECT *
     FROM accounter_schema.salaries
-    WHERE month >= $fromDate
+    WHERE owner_id = $ownerId!
+      AND month >= $fromDate
       AND month <= $toDate;`;
 
 const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
@@ -289,22 +287,35 @@ export class SalariesProvider {
     private adminContextProvider: AdminContextProvider,
   ) {}
 
-  private async batchSalaryRecordsByMonths(months: readonly string[]) {
-    if (months.length === 1) {
-      return [await getSalaryRecordsByMonth.run({ month: months[0] }, this.db)];
+  private async batchSalaryRecordsByMonths(keys: readonly SalaryMonthKey[]) {
+    // the loader is keyed by owner and month: group by owner, and read each owner's span once
+    const byOwner = new Map<string, string[]>();
+    for (const { ownerId, month } of keys) {
+      byOwner.set(ownerId, [...(byOwner.get(ownerId) ?? []), month]);
     }
-    const sortedMonths = [...months].sort();
-    const salaries = await getSalaryRecordsByDates.run(
-      { fromDate: sortedMonths[0], toDate: sortedMonths[sortedMonths.length - 1] },
-      this.db,
+    const recordsByOwner = new Map<string, IGetSalaryRecordsByDatesResult[]>();
+    for (const [ownerId, months] of byOwner) {
+      const sortedMonths = [...months].sort();
+      recordsByOwner.set(
+        ownerId,
+        await getSalaryRecordsByDates.run(
+          { ownerId, fromDate: sortedMonths[0], toDate: sortedMonths[sortedMonths.length - 1] },
+          this.db,
+        ),
+      );
+    }
+    return keys.map(({ ownerId, month }) =>
+      (recordsByOwner.get(ownerId) ?? []).filter(record => record.month === month),
     );
-    return months.map(month => salaries.filter(record => record.month === month));
   }
 
-  public getSalaryRecordsByMonthLoader = new DataLoader((months: readonly string[]) =>
-    this.batchSalaryRecordsByMonths(months),
+  /** Salary records of one month of one owner; load with `{ ownerId, month }`. */
+  public getSalaryRecordsByMonthLoader = new DataLoader(
+    (keys: readonly SalaryMonthKey[]) => this.batchSalaryRecordsByMonths(keys),
+    { cacheKeyFn: ({ ownerId, month }) => `${ownerId}:${month}` },
   );
 
+  /** Salary records of `ownerId` between two months (`YYYY-MM`), inclusive. */
   public getSalaryRecordsByDates(params: IGetSalaryRecordsByDatesParams) {
     return getSalaryRecordsByDates.run(params, this.db);
   }
