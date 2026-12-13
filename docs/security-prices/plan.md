@@ -434,8 +434,19 @@ step found, and merged last. All seven are on main.
 - **One split detector** for cost basis (#5545) and valuation (decision 6), with reverse splits.
 - **Tel Aviv or foreign from the holdings snapshot.** The snapshot's `Source` (`TA` or `FN`) is a
   more direct signal than the reference row's `is_foreign` flag.
-- **The year-end fair value charge** keeps its own hand-entered prices. It could default to the
-  stored price.
+- **The year-end fair value charge** (#5483) falls back on the stored price when no price was
+  entered for 31/12, if that price is at most 14 days older. A price entered by hand wins. For funds
+  this leaves two things:
+  - the bank's year-end statement can value a fund at an earlier NAV than the stored 31/12 one. That
+    is a reconciling item for the auditor
+    ([the year-end holdings statement](mytrade-api.md#the-banks-year-end-holdings-statement));
+  - a fund's newest NAV on 31/12 can be more than 14 days old, since NAVs come weeks late. It then
+    needs a price entered by hand, unless the window is widened for `LAST_KNOWN` fund prices.
+- **Series roll-ups and cost basis.** A private fund's series rolled into its lead series is a
+  transfer out at price 0 and a transfer in of the same units
+  ([retired keys](mytrade-api.md#markettablepage-last-known-price-currency-and-divider)). Cost basis
+  from executions gives the new key's units no known cost, while the bank carries the old key's cost
+  over. Such a pair should carry the cost over too.
 - **A foreign split the bank does not rewrite.** Decision 6 assumes the bank rewrites the history of
   every foreign split. A split it left alone, with prices stored from before it, would match no
   restatement and be multiplied wrongly. A live run over a real split will show whether that

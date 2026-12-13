@@ -186,9 +186,19 @@ GET market/table/page?securities=99000001,99000002&fields=LastKnownRate,LastKnow
 - **`ItemType`** was `"Equity"` for bonds as well. It can't be used to classify.
 - **Batch size:** the web app sends many keys in one request. The scraper uses 50.
 - **Funds with late prices:** non-traded and private funds can show a month-end price weeks after
-  the month ended. That is their normal publishing cycle, not a stale feed.
+  the month ended. That is their normal publishing cycle, not a stale feed. A month-end NAV has been
+  seen as the latest price six weeks after its month ended. The table dates it to the month end, so
+  a scrape in, say, February can carry a 31/12 price the bank did not yet have early in January (see
+  [the year-end holdings statement](#the-banks-year-end-holdings-statement)).
 - **Retired keys:** private funds may issue new keys over time and retire old ones. A retired key
-  simply stops getting prices.
+  simply stops getting prices; its last known price stays at its final NAV. A series rolled into the
+  fund's lead series shows up in the executions as a pair on one day, both filed under "payments and
+  corporate actions":
+  - a transfer out (`העברה לחובת הפקדון`) of every unit of the old key, at price 0;
+  - a transfer in (`העברה לזכות הפקדון`) of the same number of units under the lead series' key,
+    with a trade price but no value.
+
+  The holdings snapshot carries the old key's average cost over to the new key.
 
 ## `account/view`: the bank's own holdings
 
@@ -226,6 +236,30 @@ plus `AccountPosition.Balance[]`, one row per holding.
   `[]` means no holdings.
 - The price here has no date of its own. For a fund it can be weeks old; its date is the market
   table's `LastKnownRateDate`.
+- **Units can be rounded to two decimals.** A fund subscription buys a fractional number of units,
+  and the bank books it to 2 decimals. Its `AveragePriceVL` is the booked units × the price, so it
+  can be a little below the amount actually paid. The cost basis from the executions uses the amount
+  paid, so the two costs, and the gains on them, differ by that little.
+
+## The bank's year-end holdings statement
+
+The bank's printed statement of every holding on a date ("ריכוז יתרות כולל מפורט לתאריך") is what an
+auditor reconciles the year-end values with. Checked against the stored prices:
+
+- **Value in shekels** = units × price, rounded to the cent, × the exchange rate of the date. The
+  rate is the Bank of Israel representative rate (the bank's own rate for a currency without one,
+  per the statement's footnote). It is the same rate the server converts at.
+- **An exchange-traded holding's price** is the close of the date, so its value matches a valuation
+  at the stored close to the agora.
+- **A fund's price** is the last NAV the bank had on the day the statement was printed, not the NAV
+  of the date. A statement for 31/12 printed early in January values a non-traded fund at an earlier
+  month-end NAV, while the market table later dates the December NAV to 31/12. The statement and a
+  valuation at the stored 31/12 price then differ by that month's change in NAV.
+- **To find the price the bank used,** divide the statement value by the units and the rate. A
+  fund's NAVs carry three decimals, and the result lands on one to the agora.
+
+The difference is a reconciling item, not an error on either side: the stored price is the fund's
+value on the date, and the statement shows what the bank knew when it printed it.
 
 ## The currency divider and the value formula
 
