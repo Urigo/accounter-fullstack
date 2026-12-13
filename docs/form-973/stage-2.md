@@ -81,9 +81,17 @@ As built (PR 11), beyond the list above:
   `headcount`, each `null` when not known), `rdEmployees`, `firstActivityYear` and the field 3 / 4
   facts; `buildForm973` takes it as the optional `partB` input and reads the facts from the final
   Part A cells. A company with no technological regime has Part B crossed out.
-- Two more rules: `973.partB.zeroBase` (WARNING: a zero denominator in row 12, row 15, or the base
-  year of rows 16 and 17) and `973.partB.impossibleValue` (ERROR: a negative headcount, or more R&D
-  employees than employees).
+- More rules: `973.partB.zeroBase` (WARNING: a zero or negative denominator in row 12, row 15, or
+  the base year of rows 16 and 17), `973.partB.impossibleValue` (ERROR: a negative headcount, or
+  more R&D employees than employees), `973.partB.shortAveragePeriod` (INFO),
+  `973.partB.eligibilityUndetermined` (WARNING) and `973.partB.overrideNotApplied` (INFO: Part B
+  overrides were given but Part B was not built).
+- A company established within Y-3..Y-1 (`firstActivityYear`) is judged over its active years only
+  (section 51כד(1)): the averages of rows 10 and 11, row 12 and "מעל 75" skip the years before it,
+  which are not missing years; the growth alternatives need the minimum in each of Y-3..Y, so they
+  fail (not unknown) when the company was not active in Y-3.
+- Field 3 "הוגשה בקשה" (a pending request) makes the approval test `UNKNOWN`: the verdict is
+  `UNDETERMINED`, never `NOT_ELIGIBLE`, until it is decided.
 - Eligibility is `ELIGIBLE`, `NOT_ELIGIBLE` or `UNDETERMINED`. A blank figure makes a test
   `UNKNOWN`, never failed, so `973.partB.notEligible` is raised only when no way to qualify can hold
   with the figures given; the blank figures are reported by `973.partB.missingYear`.

@@ -399,7 +399,24 @@ describe('the verdict', () => {
   it('is undetermined, with no verdict issue, while a blank figure could still qualify', () => {
     const result = flat({ rdEmployees: null });
     expect(result.eligibility?.status).toBe('UNDETERMINED');
-    expect(ruleIds(result)).toEqual(['973.partB.missingYear']);
+    // no eligible / not-eligible verdict issue, only the warning that says what is unknown
+    expect(ruleIds(result)).toEqual(['973.partB.missingYear', '973.partB.eligibilityUndetermined']);
+  });
+
+  it('lists the unknown tests and what would settle them in the undetermined warning', () => {
+    const result = flat({ rdEmployees: null });
+    const found = result.issues.find(issue => issue.ruleId === '973.partB.eligibilityUndetermined');
+    expect(found).toMatchObject({ severity: 'WARNING', part: 'B' });
+    expect(found!.message).toContain('R&D employees');
+    expect(found!.message).not.toContain('Innovation Authority approval (field 3)');
+    // the approval is a known "no" here, so it is not listed as unknown
+    expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('FAILS');
+  });
+
+  it('does not raise the undetermined warning for a settled verdict', () => {
+    expect(ruleIds(buildPartB(partBInput()))).not.toContain('973.partB.eligibilityUndetermined');
+    expect(ruleIds(flat())).not.toContain('973.partB.eligibilityUndetermined');
+    expect(ruleIds(flat())).toContain('973.partB.notEligible');
   });
 
   it('is undetermined, not eligible, when only the approval is missing and figures are blank', () => {
@@ -413,6 +430,67 @@ describe('the verdict', () => {
     const result = buildPartB(partBInput({ regimes: [PFE] }));
     expect(result.eligibility).toBeNull();
     expect(result.issues).toEqual([]);
+  });
+});
+
+describe('a pending Innovation Authority approval (field 3 "הוגשה בקשה")', () => {
+  const PENDING: EligibilityFacts = { ...NO_FACTS, innovationAuthorityApprovalPending: true };
+
+  it('makes the approval test unknown, with a message saying it is pending', () => {
+    const result = flat({ facts: PENDING });
+    expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('UNKNOWN');
+    expect(result.eligibility!.tests.INNOVATION_AUTHORITY_APPROVAL.detail).toContain('pending');
+  });
+
+  it('gives an undetermined verdict, not "not eligible", when the other tests fail', () => {
+    // the flat company passes the R&D test only: without a pending request it is not eligible
+    expect(flat().eligibility?.status).toBe('NOT_ELIGIBLE');
+    const result = flat({ facts: PENDING });
+    expect(result.eligibility?.status).toBe('UNDETERMINED');
+    expect(ruleIds(result)).toContain('973.partB.eligibilityUndetermined');
+    expect(ruleIds(result)).not.toContain('973.partB.notEligible');
+    const found = result.issues.find(issue => issue.ruleId === '973.partB.eligibilityUndetermined');
+    expect(found!.message).toContain('Innovation Authority approval');
+    expect(found!.message).toContain('pending');
+  });
+
+  it('gives an undetermined verdict even when the R&D test fails', () => {
+    const result = flat({
+      facts: PENDING,
+      years: partBYears({
+        revenue: Array.from({ length: 5 }, () => 12_000_000),
+        rdExpenses: Array.from({ length: 4 }, () => 120_000),
+        headcount: Array.from({ length: 5 }, () => 60),
+      }),
+    });
+    expect(statuses(result).RD_RATIO).toBe('FAILS');
+    expect(result.eligibility?.status).toBe('UNDETERMINED');
+  });
+
+  it('does not change an eligible verdict', () => {
+    const result = buildPartB(partBInput({ facts: PENDING }));
+    expect(result.eligibility?.status).toBe('ELIGIBLE');
+    expect(result.eligibility?.eligibleBy).not.toContain('INNOVATION_AUTHORITY_APPROVAL');
+  });
+
+  it('is overridden by a received approval', () => {
+    const result = flat({ facts: { ...PENDING, innovationAuthorityApproval: true } });
+    expect(statuses(result).INNOVATION_AUTHORITY_APPROVAL).toBe('HOLDS');
+    expect(result.eligibility?.status).toBe('ELIGIBLE');
+  });
+
+  it('is read from field 3 of Part A: only "a request was submitted"', () => {
+    const read = (approval: Parameters<typeof partAInput>[0] extends infer P ? P : never) =>
+      eligibilityFactsFromPartA(buildPartA(partAInput({ regimes: [PTE], ...approval })).cells);
+    expect(
+      read({ approval: { status: 'REQUESTED', authority: 'INNOVATION_AUTHORITY' } })
+        .innovationAuthorityApprovalPending,
+    ).toBe(true);
+    for (const status of ['NONE', 'RECEIVED', null] as const) {
+      expect(
+        read({ approval: { status, authority: null } }).innovationAuthorityApprovalPending,
+      ).toBeFalsy();
+    }
   });
 });
 

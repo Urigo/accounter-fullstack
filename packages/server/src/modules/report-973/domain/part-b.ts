@@ -23,10 +23,16 @@ import {
   type PartBYearColumn,
 } from './types.js';
 
-/** Row 12 prints "מעל 75" when the R&D expenses exceed this (NIS) in each of the three years. */
+/**
+ * Row 12 prints "מעל 75" when the R&D expenses exceed this (NIS) in each of the years: section
+ * 51כד(1), "עלו על 75 מיליון שקלים חדשים בשנה", more than, so strictly `>`.
+ */
 export const RD_OVER_75_THRESHOLD = 75_000_000;
 
-/** Row 15 prints "מעל 200" when the enterprise has at least this many R&D employees. */
+/**
+ * Row 15 prints "מעל 200" when the enterprise has at least this many R&D employees: section
+ * 51כד(2)(א), "200 עובדים כאמור או יותר", so `>=`.
+ */
 export const RD_EMPLOYEES_OVER_200_THRESHOLD = 200;
 
 /**
@@ -183,6 +189,11 @@ const AVERAGE_YEARS = [
   'yMinus1',
 ] as const satisfies readonly PartBYearColumn[];
 
+/** A number for a message: at most two decimals, thousands separated. */
+function formatNumber(value: number): string {
+  return Number(value.toFixed(2)).toLocaleString('en-US');
+}
+
 function yearNameOf(taxYear: number, column: PartBYearColumn): string {
   const offset = PART_B_YEAR_OFFSETS[column];
   return `${taxYear + offset} (${offset === 0 ? 'the tax year' : `tax year ${offset}`})`;
@@ -202,16 +213,19 @@ function yearNameOf(taxYear: number, column: PartBYearColumn): string {
  *   figure is a blank cell, never 0 (`973.partB.missingYear`, one issue per year, with the remedy:
  *   override the cell).
  * - **Averages** (rows 10 and 11) are over the three years before the tax year. One blank year
- *   leaves the average blank.
+ *   leaves the average blank. An enterprise established within those three years is averaged over
+ *   the years from its establishment (`firstActivityYear`; section 51כד(1)), with
+ *   `973.partB.shortAveragePeriod` (INFO); a year before it is not a missing year and raises no
+ *   `973.partB.missingYear`.
  * - **Row 12** = average R&D / average revenue, as a percent with one decimal; the text "מעל 75"
- *   when the R&D expenses exceed NIS 75M in each of the three years. **Row 15** = R&D employees /
- *   employees of the tax year; the text "מעל 200" from 200 R&D employees. A zero denominator leaves
- *   the rate blank with `973.partB.zeroBase`.
+ *   when the R&D expenses exceed NIS 75M in each of the (active) years. **Row 15** = R&D employees /
+ *   employees of the tax year; the text "מעל 200" from 200 R&D employees. A zero or negative
+ *   denominator leaves the rate blank with `973.partB.zeroBase`.
  * - **Rows 16 and 17** (growth) use a fixed base: for each of Y-3, Y-2 and Y-1,
  *   `value(N) / value(base) − 100%`, where the base is Y-4, or the first year of activity when
  *   that is later (a year before the base has no growth). The average is the mean of the three
  *   rates. They are printed even where the minimum headcount or revenue is not met: the minimum only
- *   decides eligibility. A zero base leaves the rates blank with `973.partB.zeroBase`; a blank base is a
+ *   decides eligibility. A zero or negative base leaves the rates blank with `973.partB.zeroBase`; a blank base is a
  *   missing year.
  * - **Overrides** replace a cell; the cells derived from it are recomputed from the override (an
  *   overridden revenue changes the average, row 12 and the growth), and `computedValue` of a
@@ -257,33 +271,56 @@ export function buildPartB(input: PartBInput): PartBResult {
   }
   const rdEmployees = inputSlot(partBCellId(14, 'year'), input.rdEmployees, 1, overrides);
 
-  // Averages of rows 10 and 11 over the three years before the tax year.
+  // Averages of rows 10 and 11 over the years before the tax year that the enterprise was active
+  // in (section 51כד(1): an enterprise established within the three years is judged over the
+  // period from its establishment). A year before activity is not a missing year.
+  const firstYear = finiteOrNull(input.firstActivityYear);
+  const isActive = (column: PartBYearColumn) => firstYear === null || yearOf(column) >= firstYear;
+  const activeYears = AVERAGE_YEARS.filter(column => isActive(column));
+  const averageOver = (exacts: (column: (typeof AVERAGE_YEARS)[number]) => Num): Num =>
+    activeYears.length === 0 ? null : meanOf(activeYears.map(column => exacts(column)));
   const revenueAverage = derivedSlot(
     partBCellId(10, 'avg'),
-    meanOf(AVERAGE_YEARS.map(column => revenue[column].exact)),
+    averageOver(column => revenue[column].exact),
     0,
     overrides,
   );
   const rdAverage = derivedSlot(
     partBCellId(11, 'avg'),
-    meanOf(AVERAGE_YEARS.map(column => rdExpenses[column].exact)),
+    averageOver(column => rdExpenses[column].exact),
     0,
     overrides,
   );
+  if (firstYear !== null && firstYear > taxYear - 3) {
+    const period = activeYears.map(column => yearOf(column));
+    issues.push(
+      issue(
+        '973.partB.shortAveragePeriod',
+        period.length === 0
+          ? `The enterprise started in ${firstYear}, so there is no year before the tax year to average: the averages of rows 10 and 11 and the R&D rate of row 12 are blank (section 51כד(1) judges an enterprise established within the three years over the period since its establishment).`
+          : `The enterprise started in ${firstYear}, within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover ${period.join(', ')} only (section 51כד(1)). The years before ${firstYear} are not missing years.`,
+        partBCellId(12, 'avg'),
+      ),
+    );
+  }
 
   // Row 12: the R&D rate, or "מעל 75".
   const rdRateId = partBCellId(12, 'avg');
-  const rdYears = AVERAGE_YEARS.map(column => rdExpenses[column].exact);
+  // "מעל 75": the R&D expenses exceed NIS 75M in each of the active years (strictly more).
+  const rdYears = activeYears.map(column => rdExpenses[column].exact);
   let rdRateComputed: number | string | null = null;
-  if (rdYears.every(value => value !== null && value > RD_OVER_75_THRESHOLD)) {
+  if (
+    rdYears.length > 0 &&
+    rdYears.every(value => value !== null && value > RD_OVER_75_THRESHOLD)
+  ) {
     rdRateComputed = PART_B_OVER_75;
   } else if (rdAverage.exact !== null && revenueAverage.exact !== null) {
-    if (revenueAverage.exact === 0) {
+    if (revenueAverage.exact <= 0) {
       if (overrideOf(overrides, rdRateId, PART_B_OVER_75) === undefined) {
         issues.push(
           issue(
             '973.partB.zeroBase',
-            `${PART_B_ROW_LABELS[12]}: the average revenue (row 10) is 0, so the rate is undefined and left blank.`,
+            `${PART_B_ROW_LABELS[12]}: the average revenue (row 10) is ${revenueAverage.exact === 0 ? '0' : `negative (${formatNumber(revenueAverage.exact)})`}, so the rate is undefined and left blank.`,
             rdRateId,
           ),
         );
@@ -300,12 +337,12 @@ export function buildPartB(input: PartBInput): PartBResult {
   if (rdEmployees.exact !== null && rdEmployees.exact >= RD_EMPLOYEES_OVER_200_THRESHOLD) {
     rdEmployeeRateComputed = PART_B_OVER_200;
   } else if (rdEmployees.exact !== null && headcount.year.exact !== null) {
-    if (headcount.year.exact === 0) {
+    if (headcount.year.exact <= 0) {
       if (overrideOf(overrides, rdEmployeeRateId, PART_B_OVER_200) === undefined) {
         issues.push(
           issue(
             '973.partB.zeroBase',
-            `${PART_B_ROW_LABELS[15]}: the headcount of the tax year (row 13) is 0, so the rate is undefined and left blank.`,
+            `${PART_B_ROW_LABELS[15]}: the headcount of the tax year (row 13) is ${headcount.year.exact === 0 ? '0' : 'negative'}, so the rate is undefined and left blank.`,
             rdEmployeeRateId,
           ),
         );
@@ -335,7 +372,7 @@ export function buildPartB(input: PartBInput): PartBResult {
       let computed: Num = null;
       // A year before the base has no growth; a blank year or base is a missing year, not a rate.
       if (base !== null && yearOf(column) >= baseYear && level !== null) {
-        if (base === 0) {
+        if (base <= 0) {
           zeroBaseUsed ||= overrideOf(overrides, id) === undefined;
         } else {
           computed = (level * 100) / base - 100;
@@ -349,7 +386,7 @@ export function buildPartB(input: PartBInput): PartBResult {
       issues.push(
         issue(
           '973.partB.zeroBase',
-          `${PART_B_ROW_LABELS[row]}: the base year ${baseYear} has ${row === 16 ? 'a headcount' : 'revenue'} of 0, so the growth rates are undefined and left blank.`,
+          `${PART_B_ROW_LABELS[row]}: the base year ${baseYear} has ${row === 16 ? 'a headcount' : 'revenue'} of ${base === 0 ? '0' : `${formatNumber(base!)}, which is negative`}, so the growth rates are undefined and left blank.`,
           partBCellId(row, 'avg'),
         ),
       );
@@ -383,6 +420,10 @@ export function buildPartB(input: PartBInput): PartBResult {
 
   // Missing years: one issue per year naming the cells that are blank.
   for (const column of PART_B_YEAR_COLUMNS) {
+    // A year before the enterprise started is not a year the books fail to cover.
+    if (!isActive(column)) {
+      continue;
+    }
     const blank: { name: string; id: string }[] = [];
     if (revenue[column].exact === null) {
       blank.push({ name: 'revenue (row 10)', id: partBCellId(10, column) });
@@ -399,14 +440,10 @@ export function buildPartB(input: PartBInput): PartBResult {
     if (blank.length === 0) {
       continue;
     }
-    const beforeActivity =
-      input.firstActivityYear !== null && yearOf(column) < input.firstActivityYear
-        ? ` The year is before the first activity year (${input.firstActivityYear}): the blank is expected if the company did not exist, and the figures that need it stay blank too.`
-        : '';
     issues.push(
       issue(
         '973.partB.missingYear',
-        `Part B has no figure for ${yearNameOf(taxYear, column)}: ${blank.map(found => found.name).join(', ')}. The books or the payroll do not cover it, so the cells are blank, not 0. Override ${blank.map(found => found.id).join(', ')} with the figures if they are known.${beforeActivity}`,
+        `Part B has no figure for ${yearNameOf(taxYear, column)}: ${blank.map(found => found.name).join(', ')}. The books or the payroll do not cover it, so the cells are blank, not 0. Override ${blank.map(found => found.id).join(', ')} with the figures if they are known.`,
         blank[0]!.id,
       ),
     );
@@ -464,6 +501,7 @@ export function buildPartB(input: PartBInput): PartBResult {
   const eligibility = evaluateEligibility({
     measures: {
       taxYear,
+      firstActivityYear: firstYear,
       rdRate: rdRate.exact,
       rdEmployeeRate: rdEmployeeRate.exact,
       revenue: (['yMinus3', 'yMinus2', 'yMinus1', 'year'] as const).map(

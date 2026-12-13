@@ -1,4 +1,6 @@
+import { finiteOrNull } from './cells.js';
 import {
+  CHOICE_REQUESTED,
   CHOICE_YES,
   PART_A_CELLS,
   PART_B_OVER_75,
@@ -8,6 +10,17 @@ import {
 import { APPROVAL_AUTHORITY_LABELS } from './part-a.js';
 import { issue, type Form973Issue } from './rules.js';
 import type { Form973Cell } from './types.js';
+
+/*
+ * The thresholds are those of the definition "מפעל טכנולוגי מועדף" in section 51כד of the Law for
+ * the Encouragement of Capital Investments (docs/form-973/knowledge.md §3, "Part B"), and every one
+ * is checked as the statute words it:
+ *
+ * - R&D rate: "בשיעור של 7% לפחות" (at least, `>=`);
+ * - R&D employees: "20% או יותר" and "200 עובדים ... או יותר" (`>=`, both);
+ * - growth: "25% או יותר", with turnover "10 מיליון ש״ח או יותר" and "50 עובדים לפחות" (`>=`);
+ * - the R&D alternative of NIS 75 million: "עלו על 75 מיליון" (more than, so `>`, in Part B).
+ */
 
 /** The R&D test: average R&D expenses over average revenue, in percent (row 12). */
 export const RD_RATIO_MINIMUM_PERCENT = 7;
@@ -66,8 +79,9 @@ export interface EligibilityTest {
 /**
  * - `ELIGIBLE`: the R&D test and an alternative hold, or the Innovation Authority approval is held;
  * - `NOT_ELIGIBLE`: neither way can hold with the figures given;
- * - `UNDETERMINED`: no way holds yet and a blank figure could still change that (the blank figures
- *   are reported by `973.partB.missingYear` and `973.partB.zeroBase`).
+ * - `UNDETERMINED`: no way holds yet and a blank figure, or a pending approval, could still change
+ *   that (reported by `973.partB.eligibilityUndetermined`, and the blank figures by
+ *   `973.partB.missingYear` and `973.partB.zeroBase`).
  */
 export type EligibilityStatus = 'ELIGIBLE' | 'NOT_ELIGIBLE' | 'UNDETERMINED';
 
@@ -77,6 +91,12 @@ export interface EligibilityFacts {
   ventureCapital: boolean;
   /** Field 3 shows an approval received, from the Innovation Authority. */
   innovationAuthorityApproval: boolean;
+  /**
+   * Field 3 shows "הוגשה בקשה": an approval was requested and is pending. The statute counts an
+   * approval only once the authority "אישרה"; until then the approval test is `UNKNOWN`, not failed.
+   * Absent means false.
+   */
+  innovationAuthorityApprovalPending?: boolean;
 }
 
 /**
@@ -86,6 +106,12 @@ export interface EligibilityFacts {
  */
 export interface EligibilityMeasures {
   taxYear: number;
+  /**
+   * The first year of activity (the year the enterprise was established), or absent / `null` when
+   * not known. The growth alternatives need the minimum revenue or headcount in Y and in each of
+   * Y-3 to Y-1, so an enterprise that was not active in Y-3 fails them (section 51כד(2)(ג), (ד)).
+   */
+  firstActivityYear?: number | null;
   /** Row 12, average: the rate, or the text "מעל 75". */
   rdRate: number | string | null;
   /** Row 15, tax year: the rate, or the text "מעל 200". */
@@ -126,6 +152,18 @@ export const ELIGIBILITY_TEST_LABELS: Readonly<Record<EligibilityTestId, string>
   REVENUE_GROWTH: 'revenue growth (rows 10 and 17)',
   HEADCOUNT_GROWTH: 'headcount growth (rows 13 and 16)',
   INNOVATION_AUTHORITY_APPROVAL: 'Innovation Authority approval (field 3)',
+};
+
+/** What would settle a test that is `UNKNOWN`, for the undetermined warning. */
+const RESOLUTION_HINTS: Readonly<Record<EligibilityTestId, string>> = {
+  RD_RATIO:
+    'to resolve: give the blank revenue or R&D figures of the years of row 12, or override row 12',
+  RD_EMPLOYEES: 'to resolve: give the number of R&D employees, or override row 15',
+  VENTURE_CAPITAL: 'to resolve: answer field 4',
+  REVENUE_GROWTH: 'to resolve: give the blank revenue figures, or override rows 10 and 17',
+  HEADCOUNT_GROWTH: 'to resolve: give the blank headcounts, or override rows 13 and 16',
+  INNOVATION_AUTHORITY_APPROVAL:
+    'to resolve: once the authority approves, set field 3 to received from the Innovation Authority',
 };
 
 /** A number for a message: at most two decimals, thousands separated. */
@@ -174,12 +212,19 @@ function growthTest(
   average: number | null,
   level: { name: string; minimum: number; format: (value: number) => string },
   growthName: string,
+  firstActivityYear: number | null,
 ): EligibilityTest {
   const failures: string[] = [];
   const blanks: string[] = [];
   for (const [index, value] of levels.entries()) {
     const year = taxYear - 3 + index;
-    if (value === null) {
+    if (firstActivityYear !== null && year < firstActivityYear) {
+      // The minimum applies to Y and to each of the three years before it: a younger enterprise
+      // cannot meet it, whatever it earned since.
+      failures.push(
+        `the enterprise was not active in ${year} (it started in ${firstActivityYear}), and the minimum ${level.name} applies to each of ${taxYear - 3} to ${taxYear}`,
+      );
+    } else if (value === null) {
       blanks.push(`the ${level.name} of ${year} is blank`);
     } else if (value < level.minimum - EPSILON) {
       failures.push(
@@ -218,16 +263,20 @@ function growthTest(
  *   Y-3 to Y; average headcount growth of at least 25% with at least 50 employees in each of Y-3
  *   to Y. The thresholds are met at exactly the limit.
  * - **Approval**: an approval from the Innovation Authority (field 3) makes the enterprise eligible
- *   without the tests.
+ *   without the tests. A request still pending makes this test `UNKNOWN`.
+ * - **Young enterprise**: the growth alternatives need the minimum revenue or headcount in Y and in
+ *   each of Y-3 to Y-1, so an enterprise not active in Y-3 (`firstActivityYear`) fails them.
  *
  * The result lists every test with its status. A blank figure makes a test `UNKNOWN`, never
  * failed: the enterprise is `NOT_ELIGIBLE` only when no way to qualify can hold with what is
- * known. The issues are `973.partB.eligibleBy` (INFO, the ways that hold) or `973.partB.notEligible`
- * (WARNING, what failed); a blank figure is reported by Part B itself.
+ * known. The issues are `973.partB.eligibleBy` (INFO, the ways that hold), `973.partB.notEligible`
+ * (WARNING, what failed) or `973.partB.eligibilityUndetermined` (WARNING, the tests that are
+ * unknown and what would settle them).
  */
 export function evaluateEligibility(input: EligibilityInput): EligibilityResult {
   const { measures, facts } = input;
   const money = (value: number) => `NIS ${formatNumber(value)}`;
+  const firstActivityYear = finiteOrNull(measures.firstActivityYear);
 
   const tests: Record<EligibilityTestId, EligibilityTest> = {
     RD_RATIO: rateTest(
@@ -254,6 +303,7 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
       measures.revenueGrowthAverage,
       { name: 'revenue', minimum: GROWTH_MINIMUM_REVENUE, format: money },
       'revenue growth',
+      firstActivityYear,
     ),
     HEADCOUNT_GROWTH: growthTest(
       'HEADCOUNT_GROWTH',
@@ -266,6 +316,7 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
         format: value => `${formatNumber(value)} employees`,
       },
       'headcount growth',
+      firstActivityYear,
     ),
     INNOVATION_AUTHORITY_APPROVAL: facts.innovationAuthorityApproval
       ? test(
@@ -273,11 +324,17 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
           'HOLDS',
           'field 3 shows an approval from the Innovation Authority',
         )
-      : test(
-          'INNOVATION_AUTHORITY_APPROVAL',
-          'FAILS',
-          'field 3 shows no approval from the Innovation Authority',
-        ),
+      : facts.innovationAuthorityApprovalPending === true
+        ? test(
+            'INNOVATION_AUTHORITY_APPROVAL',
+            'UNKNOWN',
+            'field 3 shows an approval request that is still pending',
+          )
+        : test(
+            'INNOVATION_AUTHORITY_APPROVAL',
+            'FAILS',
+            'field 3 shows no approval from the Innovation Authority',
+          ),
   };
 
   const rdHolds = tests.RD_RATIO.status === 'HOLDS';
@@ -297,8 +354,9 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
   if (approved || byTests) {
     status = 'ELIGIBLE';
   } else if (
-    tests.RD_RATIO.status === 'FAILS' ||
-    ELIGIBILITY_ALTERNATIVES.every(id => tests[id].status === 'FAILS')
+    tests.INNOVATION_AUTHORITY_APPROVAL.status === 'FAILS' &&
+    (tests.RD_RATIO.status === 'FAILS' ||
+      ELIGIBILITY_ALTERNATIVES.every(id => tests[id].status === 'FAILS'))
   ) {
     status = 'NOT_ELIGIBLE';
   } else {
@@ -320,6 +378,19 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
       issue(
         '973.partB.eligibleBy',
         `The enterprise meets the technological enterprise definition by ${ways.join(' and by ')}.`,
+        path,
+      ),
+    );
+  } else if (status === 'UNDETERMINED') {
+    const unknown = (
+      ['RD_RATIO', ...ELIGIBILITY_ALTERNATIVES, 'INNOVATION_AUTHORITY_APPROVAL'] as const
+    )
+      .filter(id => tests[id].status === 'UNKNOWN')
+      .map(id => `${ELIGIBILITY_TEST_LABELS[id]}: ${tests[id].detail} (${RESOLUTION_HINTS[id]})`);
+    issues.push(
+      issue(
+        '973.partB.eligibilityUndetermined',
+        `Eligibility as a technological enterprise cannot be decided yet: no way to qualify holds, and a figure is missing for ${unknown.length === 1 ? 'one test' : 'some tests'}. Undetermined: ${unknown.join('; ')}.`,
         path,
       ),
     );
@@ -352,12 +423,14 @@ export function evaluateEligibility(input: EligibilityInput): EligibilityResult 
 
 /**
  * The two Part A answers the eligibility tests use, read from the final Part A cells (after
- * overrides): field 4 is "כן", and field 3 shows an approval received from the Innovation Authority.
+ * overrides): field 4 is "כן", and field 3 shows an approval received from the Innovation Authority
+ * (field 3 "הוגשה בקשה" is a pending approval, `innovationAuthorityApprovalPending`).
  */
 export function eligibilityFactsFromPartA(partACells: readonly Form973Cell[]): EligibilityFacts {
   const value = (id: string) => partACells.find(cell => cell.id === id)?.value ?? null;
   return {
     ventureCapital: value(PART_A_CELLS.vcStatus) === CHOICE_YES,
+    innovationAuthorityApprovalPending: value(PART_A_CELLS.approvalStatus) === CHOICE_REQUESTED,
     innovationAuthorityApproval:
       value(PART_A_CELLS.approvalStatus) === CHOICE_YES &&
       value(PART_A_CELLS.approvalAuthority) === APPROVAL_AUTHORITY_LABELS.INNOVATION_AUTHORITY,

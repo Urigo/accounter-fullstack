@@ -1,4 +1,5 @@
 import {
+  buildForm973,
   buildPartA,
   buildPartB,
   buildPartE,
@@ -10,6 +11,7 @@ import {
   checkOverrides,
   validatePartF,
   type Form973DevelopmentArea,
+  type Form973Input,
   type Form973Issue,
   type Form973RegimeFamily,
   type PartAInput,
@@ -43,6 +45,22 @@ export interface RuleCase {
 
 const partA = (overrides: Partial<PartAInput>) => buildPartA(partAInput(overrides)).issues;
 const partB = (overrides: Partial<PartBInput> = {}) => buildPartB(partBInput(overrides)).issues;
+/** The whole form for an invented enterprise, built from the part fixtures. */
+const formIssues = (overrides: Partial<Form973Input>) => {
+  const { taxYear, regimes, area, ...partAFigures } = partAInput();
+  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates } = partFInput();
+  void regimes;
+  return buildForm973({
+    taxYear,
+    regimes: [PTE],
+    area,
+    partA: partAFigures,
+    partE: partEInput().rows,
+    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
+    declaration: { signerName: 'דנה דוגמה', signerRole: 'מנהלת כספים', signedOn: '2025-07-01' },
+    ...overrides,
+  }).issues;
+};
 const partE = (rows: Parameters<typeof partEInput>[0]) => buildPartE(partEInput(rows)).issues;
 const partF = (overrides: Partial<PartFInput>) => buildPartF(partFInput(overrides)).issues;
 const validateF = (
@@ -163,6 +181,18 @@ export const RULE_CASES: Readonly<Record<RuleId, RuleCase>> = {
   '973.partB.eligibleBy': {
     pass: () => buildPartB(flatPartBInput()).issues,
     fail: () => partB(),
+  },
+  '973.partB.shortAveragePeriod': {
+    pass: () => partB(),
+    fail: () => partB({ firstActivityYear: 2022 }),
+  },
+  '973.partB.eligibilityUndetermined': {
+    pass: () => partB(),
+    fail: () => buildPartB(flatPartBInput({ rdEmployees: null })).issues,
+  },
+  '973.partB.overrideNotApplied': {
+    pass: () => formIssues({ regimes: [PTE], overrides: {} }),
+    fail: () => formIssues({ regimes: [PTE], overrides: { 'B.r10.avg': 5_000_000 } }),
   },
   '973.partE.valueMissing': {
     pass: () => partE({}),

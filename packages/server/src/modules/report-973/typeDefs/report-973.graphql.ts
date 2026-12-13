@@ -120,7 +120,7 @@ export default gql`
     " The form's footnote number, when the label carries one "
     footnote: Int
     kind: Report973CellKind!
-    " The Hebrew labels of a CHOICE cell "
+    " The Hebrew labels of a CHOICE cell. On a NUMBER or PERCENT cell it lists the texts the cell may print instead of a number (Part B: row 12 may show מעל 75, row 15 may show מעל 200); an override of such a cell is a number or one of these texts "
     options: [String!]
     " The unit of a number the form does not print in its label (NIS_BILLIONS) "
     unit: String

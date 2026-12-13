@@ -17,7 +17,7 @@ import {
   type PartFReconciliation,
 } from './part-f.js';
 import { applicableParts, regimeIssues, type Form973Applicability } from './regime.js';
-import type { Form973Issue } from './rules.js';
+import { issue, type Form973Issue } from './rules.js';
 import type {
   Form973AreaInput,
   Form973Cell,
@@ -190,6 +190,24 @@ export function buildForm973(input: Form973Input): Form973 {
   if (partB?.applicable) {
     applicability = { ...applicability, parts: { ...applicability.parts, B: 'AVAILABLE' } };
   }
+  // An override of a Part B cell has nothing to act on when Part B was not built: say so.
+  const partBIssues: Form973Issue[] = [...(partB?.issues ?? [])];
+  const unusedPartBOverrides = partB?.applicable
+    ? []
+    : Object.keys(overrides).filter(id => id.startsWith('B.'));
+  if (unusedPartBOverrides.length > 0) {
+    const reason =
+      input.partB === undefined || input.partB === null
+        ? 'no Part B figures were given'
+        : 'the enterprise has no technological regime';
+    partBIssues.push(
+      issue(
+        '973.partB.overrideNotApplied',
+        `${unusedPartBOverrides.length} override${unusedPartBOverrides.length === 1 ? '' : 's'} of Part B cells (${unusedPartBOverrides.join(', ')}) had no effect: Part B was not computed, because ${reason}.`,
+        unusedPartBOverrides[0],
+      ),
+    );
+  }
   const partE = buildPartE({
     rows: input.partE,
     ...(input.partECoverage === undefined ? {} : { coverage: input.partECoverage }),
@@ -224,7 +242,7 @@ export function buildForm973(input: Form973Input): Form973 {
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);
   issues.push(
     ...partA.issues,
-    ...(partB?.issues ?? []),
+    ...partBIssues,
     ...partE.issues,
     ...partF.issues,
     ...(reconciliation?.issues ?? []),

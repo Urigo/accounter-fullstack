@@ -381,6 +381,39 @@ describe('buildForm973 with Part B', () => {
     expect(form.issues.filter(found => found.part === 'B')).toEqual([]);
   });
 
+  describe('overrides of Part B cells when Part B is not built', () => {
+    const overrides = { 'B.r10.avg': 5_000_000 };
+
+    it('says so when no Part B figures were given', () => {
+      const form = buildForm973(input({ regimes: [PTE], overrides }));
+      const found = form.issues.filter(issue => issue.ruleId === '973.partB.overrideNotApplied');
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'INFO', part: 'B', path: 'B.r10.avg' });
+      expect(found[0]!.message).toContain('no Part B figures');
+    });
+
+    it('says so for an enterprise with no technological regime, whatever figures are given', () => {
+      const form = buildForm973(technological({ regimes: [PFE], overrides }));
+      const found = form.issues.filter(issue => issue.ruleId === '973.partB.overrideNotApplied');
+      expect(found).toHaveLength(1);
+      expect(found[0]!.message).toContain('no technological regime');
+    });
+
+    it('says nothing when Part B is built, or when no Part B cell is overridden', () => {
+      const ruleIds = (form: ReturnType<typeof buildForm973>) =>
+        form.issues.map(issue => issue.ruleId);
+      expect(ruleIds(buildForm973(technological({ overrides })))).not.toContain(
+        '973.partB.overrideNotApplied',
+      );
+      expect(ruleIds(buildForm973(input({ regimes: [PFE] })))).not.toContain(
+        '973.partB.overrideNotApplied',
+      );
+      expect(
+        ruleIds(buildForm973(input({ regimes: [PFE], overrides: { 'A.companyName': 'שם אחר' } }))),
+      ).not.toContain('973.partB.overrideNotApplied');
+    });
+  });
+
   it('builds nothing for a year without a layout', () => {
     const form = buildForm973(technological({ taxYear: 2010 }));
     expect(form.parts.B).toEqual([]);

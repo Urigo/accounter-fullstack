@@ -226,6 +226,53 @@ describe('profitAndLossReport', () => {
     expect(figures(result.report).researchAndDevelopmentExpenses).toBe(-2000);
   });
 
+  it('counts both sides of one record when both are profit and loss entities', async () => {
+    // debit research and development, credit revenue: one record moves two lines
+    const { result } = await run(2024, [], [record('2024-01-15', 'rnd', 'revenue', 500)]);
+    expect(figures(result.report)).toMatchObject({
+      revenue: 500,
+      researchAndDevelopmentExpenses: -500,
+      grossProfit: 500,
+      operatingProfit: 0,
+      netProfit: 0,
+    });
+    const revenue = result.report.revenue as unknown as {
+      records: { records: { ledgerRecords: { id: string }[] }[] }[];
+    };
+    const rnd = result.report.researchAndDevelopmentExpenses as unknown as typeof revenue;
+    // the same ledger record is behind both lines
+    expect(revenue.records[0].records[0].ledgerRecords.map(found => found.id)).toEqual(
+      rnd.records[0].records[0].ledgerRecords.map(found => found.id),
+    );
+  });
+
+  it('leaves out an entity that is not in the entities map, and reports it', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { result } = await run(
+        2024,
+        [],
+        [
+          record('2024-01-15', 'bank', 'revenue', 700),
+          record('2024-02-15', 'ghost', 'bank', 300), // an expense of an unknown entity
+          record('2024-03-15', 'ghost', 'revenue', 100), // its known side still counts
+        ],
+      );
+      expect(figures(result.report)).toMatchObject({
+        revenue: 800,
+        costOfSales: 0,
+        researchAndDevelopmentExpenses: 0,
+        marketingExpenses: 0,
+        managementAndGeneralExpenses: 0,
+        netProfit: 800,
+      });
+      expect(error).toHaveBeenCalledWith('No sort code for financial entity ghost');
+      expect(error).toHaveBeenCalledTimes(2);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
   it('rejects a year before 2000', async () => {
     await expect(run(1999, [])).rejects.toThrow('Invalid year');
   });

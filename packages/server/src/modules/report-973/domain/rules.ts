@@ -160,7 +160,7 @@ export const RULES = [
     severity: 'WARNING',
     part: 'B',
     description:
-      'A Part B rate has a zero denominator: row 12 with an average revenue of 0, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0. The rate is undefined and left blank.',
+      'A Part B rate has a zero or negative denominator: row 12 with an average revenue of 0 or less, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0 or less. The rate is undefined and left blank.',
   },
   {
     id: '973.partB.impossibleValue',
@@ -182,6 +182,27 @@ export const RULES = [
     part: 'B',
     description:
       'The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.',
+  },
+  {
+    id: '973.partB.shortAveragePeriod',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.',
+  },
+  {
+    id: '973.partB.eligibilityUndetermined',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.',
+  },
+  {
+    id: '973.partB.overrideNotApplied',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.',
   },
   {
     id: '973.partE.valueMissing',

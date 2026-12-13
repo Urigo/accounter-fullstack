@@ -13,3 +13,7 @@ loader does not supply them yet, so the form is unchanged for now. A Part B rate
 override that is a number or its text. The profit and loss lines of a list of years now come from one
 pure function, `profitLossByYears`, used by the P&L report and by `loadAnnualTaxData` (no change in
 what they return).
+An enterprise established within the three years before the tax year is judged over its active years
+(section 51כד(1)); a pending Innovation Authority request (field 3) gives an undetermined verdict,
+with the new `973.partB.eligibilityUndetermined` warning, rather than "not eligible"; and a Part B
+override with no Part B to apply it to is reported by `973.partB.overrideNotApplied`.

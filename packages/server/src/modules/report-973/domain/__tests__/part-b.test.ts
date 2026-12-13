@@ -226,23 +226,6 @@ describe('rows 16 and 17: growth against a fixed base', () => {
     expect(valueOf(result, 'B.r16.avg')).toBe(20);
   });
 
-  it('leaves the years before a later base blank, and so the average', () => {
-    // active from 2022 (Y-2): Y-3 is before the base
-    const result = build({
-      firstActivityYear: 2022,
-      years: partBYears({
-        revenue: [null, null, 12_000_000, 14_000_000, 16_000_000],
-        rdExpenses: [null, null, 1_500_000, 1_800_000],
-        headcount: [null, null, 60, 70, 80],
-      }),
-    });
-    expect(valueOf(result, 'B.r17.yMinus3')).toBeNull();
-    expect(valueOf(result, 'B.r17.yMinus2')).toBe(0);
-    expect(valueOf(result, 'B.r17.yMinus1')).toBeCloseTo(16.7, 5);
-    expect(valueOf(result, 'B.r17.avg')).toBeNull();
-    expect(valueOf(result, 'B.r16.avg')).toBeNull();
-  });
-
   it('prints the rates even when the headcount or revenue minimum is not met', () => {
     const result = build({
       years: partBYears({
@@ -546,20 +529,6 @@ describe('years the books do not cover', () => {
     expect(issuesOf(build({ years }), '973.partB.missingYear')).toEqual([]);
   });
 
-  it('says when the blank year is before the first year of activity', () => {
-    const result = build({
-      firstActivityYear: 2021,
-      years: partBYears({
-        revenue: [null, 10_000_000, 12_000_000, 14_000_000, 16_000_000],
-        rdExpenses: [null, 1_200_000, 1_500_000, 1_800_000],
-        headcount: [null, 50, 60, 70, 80],
-      }),
-    });
-    const [warning] = issuesOf(result, '973.partB.missingYear');
-    expect(warning!.message).toContain('2020');
-    expect(warning!.message).toContain('before the first activity year (2021)');
-  });
-
   it('blanks everything for a company with no books at all, without a zero', () => {
     const result = build({
       years: {},
@@ -579,6 +548,144 @@ describe('years the books do not cover', () => {
     const result = build({ years });
     expect(valueOf(result, 'B.r10.yMinus3')).toBeNull();
     expect(issuesOf(result, '973.partB.missingYear')).toHaveLength(1);
+  });
+});
+
+/*
+ * An enterprise established within the three years before the tax year (section 51כד(1) of the Law
+ * for the Encouragement of Capital Investments, "מפעל טכנולוגי מועדף"): "ואם המפעל הוקם במהלך שלוש
+ * שנות המס האמורות – האמור בפסקה זו התקיים לגבי הוצאות המחקר והפיתוח שלו בתקופה שממועד הקמתו". The R&D
+ * test is judged over the period since establishment, so the averages of rows 10 and 11 and row 12
+ * run over the active years only, and a year before establishment is not a missing year. The
+ * growth alternatives (paragraph 2(ג), (ד)) need the minimum turnover and headcount in the tax year
+ * and in each of the three years before it, so an enterprise not active in Y-3 cannot meet them.
+ */
+describe('an enterprise established within the three years before the tax year', () => {
+  /** Established in `first`: no figures before it (the books do not go back that far). */
+  const youngFrom = (first: number, overrides: Partial<PartBInput> = {}) => {
+    const all = {
+      revenue: [8_000_000, 10_000_000, 12_000_000, 14_000_000, 16_000_000],
+      rdExpenses: [1_000_000, 1_200_000, 1_500_000, 1_800_000],
+      headcount: [40, 50, 60, 70, 80],
+    };
+    const keep = <T>(values: readonly T[]) =>
+      values.map((value, index) => (2020 + index < first ? null : value));
+    return build({
+      firstActivityYear: first,
+      years: partBYears({
+        revenue: keep(all.revenue),
+        rdExpenses: keep(all.rdExpenses),
+        headcount: keep(all.headcount),
+      }),
+      ...overrides,
+    });
+  };
+
+  it('averages over the years from the establishment, with an information issue', () => {
+    const result = youngFrom(2022);
+    // 2022 and 2023: revenue (12 + 14) / 2, R&D (1.5 + 1.8) / 2
+    expect(valueOf(result, 'B.r10.avg')).toBe(13_000_000);
+    expect(valueOf(result, 'B.r11.avg')).toBe(1_650_000);
+    expect(valueOf(result, 'B.r12.avg')).toBe(12.7);
+    const [info] = issuesOf(result, '973.partB.shortAveragePeriod');
+    expect(info).toMatchObject({ severity: 'INFO', part: 'B', path: 'B.r12.avg' });
+    expect(info!.message).toContain('2022, 2023 only');
+    expect(info!.message).toContain('not missing years');
+  });
+
+  it('averages over a single year when established in the year before the tax year', () => {
+    const result = youngFrom(2023);
+    expect(valueOf(result, 'B.r10.avg')).toBe(14_000_000);
+    expect(valueOf(result, 'B.r11.avg')).toBe(1_800_000);
+    expect(valueOf(result, 'B.r12.avg')).toBe(12.9);
+    expect(issuesOf(result, '973.partB.shortAveragePeriod')[0]!.message).toContain('2023 only');
+  });
+
+  it('leaves the averages blank when there is no year before the tax year to average', () => {
+    const result = youngFrom(2024);
+    expect(valueOf(result, 'B.r10.avg')).toBeNull();
+    expect(valueOf(result, 'B.r11.avg')).toBeNull();
+    expect(valueOf(result, 'B.r12.avg')).toBeNull();
+    expect(issuesOf(result, '973.partB.shortAveragePeriod')[0]!.message).toContain('no year');
+    expect(result.eligibility?.tests.RD_RATIO.status).toBe('UNKNOWN');
+  });
+
+  it('does not report the years before the establishment as missing', () => {
+    for (const first of [2021, 2022, 2023, 2024]) {
+      expect(issuesOf(youngFrom(first), '973.partB.missingYear'), String(first)).toEqual([]);
+    }
+  });
+
+  it('still reports a missing year inside the period of activity', () => {
+    const result = youngFrom(2022, {
+      years: partBYears({
+        revenue: [null, null, 12_000_000, null, 16_000_000],
+        rdExpenses: [null, null, 1_500_000, 1_800_000],
+        headcount: [null, null, 60, 70, 80],
+      }),
+    });
+    const [warning] = issuesOf(result, '973.partB.missingYear');
+    expect(warning!.message).toContain('2023');
+    expect(warning!.message).toContain('revenue (row 10)');
+    expect(valueOf(result, 'B.r10.avg')).toBeNull();
+    expect(valueOf(result, 'B.r12.avg')).toBeNull();
+  });
+
+  it('raises no information issue when established in Y-3 or earlier', () => {
+    for (const first of [2015, 2020, 2021]) {
+      expect(issuesOf(youngFrom(first), '973.partB.shortAveragePeriod')).toEqual([]);
+    }
+    expect(issuesOf(build({ firstActivityYear: null }), '973.partB.shortAveragePeriod')).toEqual([]);
+    // established in Y-3: the three years are all active
+    expect(valueOf(youngFrom(2021), 'B.r10.avg')).toBe(12_000_000);
+  });
+
+  it('judges "מעל 75" over the active years: strictly more than NIS 75M in each of them', () => {
+    const rich = (rd2022: number, rd2023: number) =>
+      youngFrom(2022, {
+        years: partBYears({
+          revenue: [null, null, 12e9, 14e9, 16e9],
+          rdExpenses: [null, null, rd2022, rd2023],
+          headcount: [null, null, 60, 70, 80],
+        }),
+      });
+    expect(valueOf(rich(80e6, 90e6), 'B.r12.avg')).toBe(PART_B_OVER_75);
+    expect(valueOf(rich(75e6, 90e6), 'B.r12.avg')).toBe(0.6);
+    expect(valueOf(rich(80e6, 75_000_001), 'B.r12.avg')).toBe(PART_B_OVER_75);
+  });
+
+  it('fails the growth alternatives when not active in Y-3, whatever the other figures are', () => {
+    for (const first of [2022, 2023, 2024]) {
+      const { tests } = youngFrom(first).eligibility!;
+      expect(tests.REVENUE_GROWTH.status, String(first)).toBe('FAILS');
+      expect(tests.HEADCOUNT_GROWTH.status, String(first)).toBe('FAILS');
+      expect(tests.REVENUE_GROWTH.detail).toContain('not active in 2021');
+    }
+    // not UNKNOWN even with no figures at all
+    const blank = buildPartB(partBInput({ years: {}, firstActivityYear: 2022 }));
+    expect(blank.eligibility?.tests.REVENUE_GROWTH.status).toBe('FAILS');
+  });
+
+  it('does not fail the growth alternatives for inactivity when active since Y-3', () => {
+    const { tests } = youngFrom(2021).eligibility!;
+    expect(tests.REVENUE_GROWTH.detail).not.toContain('not active');
+    expect(tests.HEADCOUNT_GROWTH.detail).not.toContain('not active');
+  });
+
+  it('is judged on the R&D test over the active years, and eligible through another alternative', () => {
+    const result = youngFrom(2022);
+    expect(result.eligibility?.tests.RD_RATIO.status).toBe('HOLDS');
+    expect(result.eligibility?.status).toBe('ELIGIBLE');
+    expect(result.eligibility?.eligibleBy).toEqual(['RD_RATIO', 'RD_EMPLOYEES']);
+  });
+
+  it('prints the growth rates against the fixed base as before (blank before the base)', () => {
+    const result = youngFrom(2022);
+    expect(valueOf(result, 'B.r17.yMinus3')).toBeNull();
+    expect(valueOf(result, 'B.r17.yMinus2')).toBe(0);
+    expect(valueOf(result, 'B.r17.yMinus1')).toBeCloseTo(16.7, 5);
+    expect(valueOf(result, 'B.r17.avg')).toBeNull();
+    expect(valueOf(result, 'B.r16.avg')).toBeNull();
   });
 });
 
@@ -621,6 +728,40 @@ describe('zero denominators', () => {
     });
     expect(issuesOf(result, '973.partB.zeroBase')).toEqual([]);
     expect(valueOf(result, 'B.r12.avg')).toBe(9);
+  });
+});
+
+describe('negative denominators', () => {
+  it('leaves row 12 blank, with a warning, when the average revenue is negative', () => {
+    const result = build({
+      years: partBYears({
+        revenue: [8_000_000, -1_000_000, -2_000_000, -3_000_000, 16_000_000],
+        rdExpenses: [1_000_000, 1_200_000, 1_500_000, 1_800_000],
+        headcount: [40, 50, 60, 70, 80],
+      }),
+    });
+    expect(valueOf(result, 'B.r10.avg')).toBe(-2_000_000);
+    expect(valueOf(result, 'B.r12.avg')).toBeNull();
+    const [warning] = issuesOf(result, '973.partB.zeroBase');
+    expect(warning).toMatchObject({ path: 'B.r12.avg' });
+    expect(warning!.message).toContain('negative');
+  });
+
+  it('leaves growth blank, with a warning, when the base year is negative', () => {
+    const result = build({
+      years: partBYears({
+        revenue: [-8_000_000, 10_000_000, 12_000_000, 14_000_000, 16_000_000],
+        rdExpenses: [1_000_000, 1_200_000, 1_500_000, 1_800_000],
+        headcount: [40, 50, 60, 70, 80],
+      }),
+    });
+    for (const id of ['B.r17.yMinus3', 'B.r17.yMinus2', 'B.r17.yMinus1', 'B.r17.avg']) {
+      expect(valueOf(result, id), id).toBeNull();
+    }
+    const [warning] = issuesOf(result, '973.partB.zeroBase');
+    expect(warning).toMatchObject({ severity: 'WARNING', path: 'B.r17.avg' });
+    expect(warning!.message).toContain('negative');
+    expect(valueOf(result, 'B.r16.avg')).toBe(50);
   });
 });
 
