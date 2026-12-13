@@ -300,9 +300,12 @@ The server now syncs BOI rates itself: `BoiExchangeRatesClient` (`app-providers`
 longer fetches rates, `uploadCurrencyRates` is deprecated, and `FiatExchangeProvider` is now
 Operation-scoped, so synced rates are visible to the next request.
 
-Rates are stored one row per date and currency in `fiat_exchange_rates` (#5502): the sync keeps
-every daily `RER_<CCY>_ILS` series BOI publishes, back to 1948, and a trigger keeps replaced or
-deleted rates in `fiat_exchange_rate_revisions`. `exchange_rates` is a writable compatibility view.
+Rates are stored one row per date and currency in `fiat_exchange_rates` (#5502), so a new currency
+needs no migration, and a trigger keeps replaced or deleted rates in `fiat_exchange_rate_revisions`.
+`exchange_rates` is a writable compatibility view.
+
+The sync keeps every daily `RER_<CCY>_ILS` series BOI publishes, back to 1948, not only the seven
+currencies `exchange_rates` had columns for.
 
 ## Risks
 
