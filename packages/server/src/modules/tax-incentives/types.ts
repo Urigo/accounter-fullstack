@@ -45,7 +45,11 @@ export interface TaxIncentiveRegimeProto {
 
 /** The approval of the enterprise as form 973 field 3 reports it. */
 export interface TaxIncentiveApprovalProto {
-  status: TaxIncentiveApprovalStatus;
+  /**
+   * `null` when the answer is open: a form 973 regime that could hold a better answer records no
+   * status yet, and no `RECEIVED` one settles the field (see `deriveApproval`).
+   */
+  status: TaxIncentiveApprovalStatus | null;
   authority: TaxIncentiveApprovalAuthority | null;
   date: TimelessDateString | null;
 }

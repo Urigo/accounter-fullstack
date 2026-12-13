@@ -497,6 +497,59 @@ describe('taxIncentivesForYear', () => {
       ).toBe('REQUESTED');
     });
 
+    describe('with a regime whose status is not recorded', () => {
+      const preferredNone = regime({ regime: 'PREFERRED_ENTERPRISE', approvalStatus: 'NONE' });
+      const preferredRequested = regime({
+        regime: 'PREFERRED_ENTERPRISE',
+        approvalStatus: 'REQUESTED',
+      });
+      const technologyUnknown = regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' });
+
+      it('leaves the status open when the winner is NONE', () => {
+        expect(taxIncentivesForYear([preferredNone, technologyUnknown], 2024).approval).toEqual({
+          status: null,
+          authority: null,
+          date: null,
+        });
+      });
+
+      it('leaves the status open when the winner is REQUESTED', () => {
+        expect(taxIncentivesForYear([technologyUnknown, preferredRequested], 2024).approval).toEqual(
+          { status: null, authority: null, date: null },
+        );
+      });
+
+      it('keeps RECEIVED: an approval received is definitive', () => {
+        expect(taxIncentivesForYear([approved(), technologyUnknown], 2024).approval).toEqual({
+          status: 'RECEIVED',
+          authority: 'INVESTMENT_AUTHORITY',
+          date: '2021-03-04',
+        });
+      });
+
+      it('is unchanged when every active form 973 regime is recorded', () => {
+        const technologyNone = regime({
+          regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+          approvalStatus: 'NONE',
+        });
+        expect(taxIncentivesForYear([preferredNone, technologyNone], 2024).approval?.status).toBe(
+          'NONE',
+        );
+        expect(
+          taxIncentivesForYear([preferredRequested, technologyNone], 2024).approval?.status,
+        ).toBe('REQUESTED');
+      });
+
+      it('ignores unrecorded regimes that are inactive or outside the form 973 family', () => {
+        const rows = [
+          preferredNone,
+          regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE', fromYear: 2015, toYear: 2019 }),
+          regime({ regime: 'APPROVED_ENTERPRISE' }),
+        ];
+        expect(taxIncentivesForYear(rows, 2024).approval?.status).toBe('NONE');
+      });
+    });
+
     it('falls back field by field among the regimes with the winning status', () => {
       const rows = [
         // first in regime order, received, but with no authority or date recorded yet

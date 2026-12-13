@@ -201,8 +201,14 @@ const APPROVAL_STATUS_PRECEDENCE: readonly TaxIncentiveApprovalStatus[] = [
  * preferred and a technology one), so the most affirmative status wins: `RECEIVED` over
  * `REQUESTED` over `NONE`. Among the regimes with the winning status, the authority and the date
  * are each the first non-null one in regime order, so a later row's data is not lost because an
- * earlier row left it empty (they may come from different rows). A regime that is not recorded (`null` status) says
- * nothing; with none recorded the result is `null`.
+ * earlier row left it empty (they may come from different rows). With no status recorded at all the
+ * result is `null`.
+ *
+ * A regime that is not recorded (`null` status) is an open question, not a "no": the migration
+ * leaves every existing row there. `RECEIVED` is definitive whatever the other regimes say, but when
+ * the winner is `REQUESTED` or `NONE` and an active form 973 regime is still not recorded, that
+ * regime may hold an approval, so the status is `null` (with no authority or date) and form 973
+ * leaves field 3 blank and warns instead of printing a computed "no".
  *
  * TO CONFIRM WITH THE ACCOUNTANT: that "the most affirmative status wins" is how the form is
  * filled when two regimes of one company disagree.
@@ -210,10 +216,15 @@ const APPROVAL_STATUS_PRECEDENCE: readonly TaxIncentiveApprovalStatus[] = [
 function deriveApproval(
   active: readonly TaxIncentiveRegimeProto[],
 ): TaxIncentiveApprovalProto | null {
-  const candidates = active.filter(r => isForm973Regime(r) && r.approvalStatus !== null);
+  const form973 = active.filter(isForm973Regime);
+  const candidates = form973.filter(r => r.approvalStatus !== null);
+  const someNotRecorded = candidates.length < form973.length;
   for (const status of APPROVAL_STATUS_PRECEDENCE) {
     const winners = candidates.filter(r => r.approvalStatus === status);
     if (winners.length > 0) {
+      if (status !== 'RECEIVED' && someNotRecorded) {
+        return { status: null, authority: null, date: null };
+      }
       return {
         status,
         authority: winners.find(r => r.approvalAuthority !== null)?.approvalAuthority ?? null,

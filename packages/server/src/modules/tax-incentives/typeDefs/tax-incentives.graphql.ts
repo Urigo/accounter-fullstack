@@ -167,7 +167,8 @@ export default gql`
 
   " The approval of an enterprise as form 973 field 3 reports it "
   type TaxIncentiveApproval {
-    status: TaxIncentiveApprovalStatus!
+    " The approval status; null while it is open: the best recorded status is REQUESTED or NONE and another active form 973 regime is not recorded, so it may hold an approval "
+    status: TaxIncentiveApprovalStatus
     authority: TaxIncentiveApprovalAuthority
     date: TimelessDate
   }
@@ -193,7 +194,7 @@ export default gql`
     developmentArea: DevelopmentArea
     " Area A share (percent) of the active regime the development area is read from; set only for a DISTRIBUTED area "
     areaAShare: Float
-    " The approval form 973 field 3 reports: RECEIVED wins over REQUESTED, which wins over NONE, among the active form 973 regimes that record one; null when none does "
+    " The approval form 973 field 3 reports: RECEIVED wins over REQUESTED, which wins over NONE, among the active form 973 regimes that record one (its status is null when the winner is not RECEIVED and another active regime is not recorded); null when none is recorded "
     approval: TaxIncentiveApproval
     " Default of form 1214 field 849: any regime is active "
     claimsCapitalInvestmentLawBenefits: Boolean!

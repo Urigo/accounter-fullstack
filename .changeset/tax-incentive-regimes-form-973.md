@@ -13,3 +13,6 @@ statutory rates list both the area A and the other-area rate of a distributed en
 carries `DISTRIBUTED` in its header, and its printed sheet ticks both development area boxes for it.
 The admin "Tax incentives" section edits the new fields (the share is shown for a distributed
 enterprise, the authority and date for a received approval). Nothing computes form 973 yet.
+A regime whose approval status is not recorded (every existing row, until someone fills it in) is an
+open question, not a "no": when the best recorded status is `REQUESTED` or `NONE` and another active
+form 973 regime is not recorded, the derived approval has a `null` status. `RECEIVED` still wins.
