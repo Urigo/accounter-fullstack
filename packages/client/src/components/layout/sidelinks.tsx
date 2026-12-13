@@ -9,6 +9,7 @@ import {
   Bot,
   Briefcase,
   Calculator,
+  CalendarCheck,
   CandlestickChart,
   ChartColumnDecreasing,
   ChartLine,
@@ -152,6 +153,12 @@ export const sidelinks: SideLink[] = [
         href: ROUTES.SECURITIES,
         icon: <CandlestickChart size={18} />,
       },
+      {
+        title: 'Securities Year-End Prices',
+        label: '',
+        href: ROUTES.SECURITIES_YEAR_END_PRICES(),
+        icon: <CalendarCheck size={18} />,
+      },
     ],
   },
   {
@@ -238,6 +245,12 @@ export const sidelinks: SideLink[] = [
         title: 'Form 901A Report',
         label: '',
         href: ROUTES.REPORTS.FORM_901A(),
+        icon: <FileText size={18} />,
+      },
+      {
+        title: 'Form 973 Report',
+        label: '',
+        href: ROUTES.REPORTS.FORM_973(),
         icon: <FileText size={18} />,
       },
       {

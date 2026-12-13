@@ -212,6 +212,13 @@ describe('headerBoxes', () => {
       other: false,
     });
   });
+
+  it('ticks both development area boxes for a distributed enterprise', () => {
+    const status = { form908Status: Report901aForm908Status.Missing };
+    expect(
+      headerBoxes({ ...status, developmentArea: DevelopmentArea.Distributed }).developmentArea,
+    ).toEqual({ areaA: true, other: true });
+  });
 });
 
 describe('issues', () => {

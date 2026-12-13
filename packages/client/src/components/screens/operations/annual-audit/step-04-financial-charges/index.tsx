@@ -9,6 +9,7 @@ import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditStepStatus,
   AnnualFinancialChargesDocument,
+  type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { Badge } from '../../../../ui/badge.js';
@@ -41,6 +42,10 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
       bankDepositsRevaluationCharge {
         id
       }
+      securitiesFairValueCharge {
+        id
+      }
+      securitiesFairValueChargeRequired
     }
   }
 `;
@@ -56,13 +61,18 @@ type ChargeKey =
   | 'depreciationCharge'
   | 'recoveryReserveCharge'
   | 'vacationReserveCharge'
-  | 'bankDepositsRevaluationCharge';
+  | 'bankDepositsRevaluationCharge'
+  | 'securitiesFairValueCharge';
 
 interface ChargeItem {
   key: ChargeKey;
   label: string;
   generateType: FinancialChargeEnum;
-  required: boolean;
+  /**
+   * Whether the year's step needs the charge: always, never, or as the year's charges answer
+   * (a securities fair value charge is needed once the business set up its tax categories)
+   */
+  required: boolean | ((charges: AnnualFinancialChargesQuery['annualFinancialCharges']) => boolean);
 }
 
 const CHARGE_ITEMS: ChargeItem[] = [
@@ -77,6 +87,12 @@ const CHARGE_ITEMS: ChargeItem[] = [
     label: 'Tax Expenses Charge',
     generateType: FinancialChargeEnum.TaxExpenses,
     required: true,
+  },
+  {
+    key: 'securitiesFairValueCharge',
+    label: 'Securities Fair Value Charge (31/12, reversed on 1/1)',
+    generateType: FinancialChargeEnum.SecuritiesFairValue,
+    required: charges => charges.securitiesFairValueChargeRequired,
   },
   {
     key: 'bankDepositsRevaluationCharge',
@@ -155,6 +171,8 @@ export function Step04FinancialCharges(props: Step04Props) {
       const chargeId = result?.[item.key]?.id;
       return {
         ...item,
+        required:
+          typeof item.required === 'function' ? !!result && item.required(result) : item.required,
         chargeId,
         exists: !!chargeId,
       };

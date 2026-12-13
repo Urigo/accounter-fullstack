@@ -144,7 +144,7 @@ export const workersResolvers: PayrollModule.Resolvers = {
       );
       const salaryRows = await injector
         .get(SalariesProvider)
-        .getSalaryRecordsByDates({ fromDate: `${year}-01`, toDate: `${year}-12` });
+        .getSalaryRecordsByDates({ ownerId, fromDate: `${year}-01`, toDate: `${year}-12` });
       const runs = injector.get(PayrollRunsProvider);
       const facts = injector.get(EmployeeFactsProvider);
       const now = currentMonth();

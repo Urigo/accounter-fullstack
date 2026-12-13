@@ -11,6 +11,8 @@
  * exercised without a bank session — see `__tests__`.
  */
 
+import { executionsListReadable } from '../zod-schemas/hapoalim-securities-transactions-schema.js';
+
 /**
  * Backstop on the paging loop. A cursor page can hold anything from one execution to
  * a few hundred, so this is not a record budget — it only catches a cursor that never
@@ -83,8 +85,9 @@ export type FetchAllExecutionsResult<TPage extends RawExecutionsPage> = {
   rounds: number;
   /**
    * Set when paging stopped with a cursor still open and no error payload to blame —
-   * a cursor that stopped advancing, the round cap, or a round that came back with
-   * nothing. Already logged; carried for callers.
+   * a cursor that stopped advancing, the round cap, a round that came back with
+   * nothing, or a later round whose execution list could not be read. Already logged;
+   * carried for callers.
    */
   truncated?: string | undefined;
 };
@@ -95,8 +98,9 @@ export type FetchAllExecutionsResult<TPage extends RawExecutionsPage> = {
  *
  * The date window is fixed: every round asks for the same `fromDate`/`toDate` and only
  * the cursor moves. Stops on a null cursor (the window is exhausted), on a page that
- * could not be read (an error payload lands in `failedPage`, a null response in
- * `truncated`), on a cursor that repeats itself, and at
+ * could not be read (an error payload lands in `failedPage`; a null response, or a later
+ * page whose execution list cannot be read, in `truncated`), on a cursor that repeats
+ * itself, and at
  * {@link MYTRADE_EXECUTIONS_MAX_ROUNDS} rounds. Every outcome other than the null
  * cursor leaves a reason in `failedPage` or `truncated`: a caller that ignores both
  * cannot tell a complete window from a partial one.
@@ -149,6 +153,18 @@ export async function fetchAllExecutions<TPage extends RawExecutionsPage>({
     // on: after a good first page it would otherwise look like a finished walk.
     if (isErrorPage(page)) {
       failedPage = page;
+      break;
+    }
+
+    // A later page whose list cannot be read (not a list, or renamed) is not an empty page: the
+    // window is cut short there, and said so. The first page is checked by the caller, which
+    // gives no data at all for it.
+    if (round > 1 && !executionsListReadable(page.Account)) {
+      truncated =
+        `Securities executions for ${label} stopped after round ${round - 1}: the executions of ` +
+        `round ${round} could not be read, as their list is not a list or was renamed ` +
+        `(stopped at ${executions.length} executions).`;
+      warn(truncated);
       break;
     }
 

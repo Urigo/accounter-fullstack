@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ClientMessage,
   MissingAccounts,
+  RestatementEntry,
+  RestatementKind,
   RunCompleteMessage,
 } from '../../shared/ws-protocol.js';
 import { ServerMessageSchema } from '../../shared/ws-protocol.js';
@@ -77,7 +79,11 @@ export type AccountStep = {
   securitiesInfo?: TxnTypeState;
   securitiesTransactions?: TxnTypeState;
   depositTaxEvents?: TxnTypeState;
+  securityBalances?: TxnTypeState;
 };
+
+/** A warning of a step of the source as a whole (a steps-table row), see `task-step-warning`. */
+export type StepWarning = { step: string; message: string };
 
 export type TaskState = {
   status: TaskStatus;
@@ -98,12 +104,15 @@ export type TaskState = {
   pendingAccounts?: string[];
   blockedAccounts?: string[];
   otpSourceId?: string;
-  /** While `restatements-pending`: stored transactions the bank restated, awaiting the user. */
-  pendingRestatements?: ChangedTransaction[];
+  /** While `restatements-pending`: what the bank restated, awaiting the user. */
+  pendingRestatements?: RestatementEntry[];
+  /** While `restatements-pending`: transactions, or securities' price histories. */
+  restatementsKind?: RestatementKind;
   insertedTransactions?: InsertedTransactionSummary[];
   changedTransactions?: ChangedTransaction[];
   accountSteps?: AccountStep[];
   monthSteps?: MonthStep[];
+  stepWarnings?: StepWarning[];
 };
 
 export type RunStatus = 'idle' | 'running' | 'complete';
@@ -210,7 +219,7 @@ export function useRunSocket(): UseRunSocketResult {
             break;
           case 'task-error': {
             // The steps stay: the accounts that did upload before the error are still shown.
-            const { accountSteps, monthSteps } = get(msg.sourceId);
+            const { accountSteps, monthSteps, stepWarnings } = get(msg.sourceId);
             next.set(msg.sourceId, {
               status: 'error',
               error: msg.message,
@@ -219,6 +228,7 @@ export function useRunSocket(): UseRunSocketResult {
               missingAccounts: msg.missingAccounts,
               accountSteps,
               monthSteps,
+              stepWarnings,
             });
             break;
           }
@@ -250,6 +260,7 @@ export function useRunSocket(): UseRunSocketResult {
               ...get(msg.sourceId),
               status: 'restatements-pending',
               pendingRestatements: msg.restatements,
+              restatementsKind: msg.kind ?? 'transactions',
             });
             break;
           case 'task-restatements-resolved':
@@ -257,6 +268,7 @@ export function useRunSocket(): UseRunSocketResult {
               ...get(msg.sourceId),
               status: 'running',
               pendingRestatements: undefined,
+              restatementsKind: undefined,
             });
             break;
           case 'otp-required':
@@ -412,6 +424,17 @@ export function useRunSocket(): UseRunSocketResult {
             next.set(msg.sourceId, {
               ...state,
               accountSteps: updateAccountStep(updated, msg.accountId, { ...step, ...txnPatch }),
+            });
+            break;
+          }
+          case 'task-step-warning': {
+            const state = get(msg.sourceId);
+            next.set(msg.sourceId, {
+              ...state,
+              stepWarnings: [
+                ...(state.stepWarnings ?? []),
+                { step: msg.step, message: msg.message },
+              ],
             });
             break;
           }

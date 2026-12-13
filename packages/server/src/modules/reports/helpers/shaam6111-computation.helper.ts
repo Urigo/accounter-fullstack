@@ -470,6 +470,11 @@ export type Shaam6111TaxAdjustmentInputs = {
   reserves: number;
   /** Non-deductible linkage and financing expenses. */
   nontaxableLinkage: number;
+  /**
+   * The unrealized securities fair value result taken out of taxable income: a gain as a negative
+   * amount (a deduction), a loss as a positive one. Optional: 0 when absent.
+   */
+  securitiesFairValue?: number;
   /** Taxable income at the company's own (possibly preferred) rate. */
   taxableIncome: number;
   /** Whether the company's rate differs from the regular corporate tax rate. */
@@ -481,8 +486,9 @@ export type Shaam6111TaxAdjustmentInputs = {
  * uses, spread over the form's lines:
  * - 110 הוצאות עודפות: fines, non-deductible gifts, excess travel and salary expenses
  * - 150 עלייה/ירידה בהפרשה לחופשה והבראה: the year's change in those provisions
- * - 190 / 200 הוצאות / הכנסות אחרות לתיאום: the net section 20A R&D timing difference and
- *   non-deductible linkage expenses (an addition goes to 190, a deduction to 200)
+ * - 190 / 200 הוצאות / הכנסות אחרות לתיאום: the net section 20A R&D timing difference,
+ *   non-deductible linkage expenses and the unrealized securities fair value result (an addition
+ *   goes to 190, a deduction to 200)
  * - 100 = 6666 when that only differs from the books by rounding; the difference joins 190 / 200
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
@@ -496,7 +502,8 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   let otherAdjustments =
     inputs.researchAndDevelopmentAddBack +
     inputs.researchAndDevelopmentForTax +
-    inputs.nontaxableLinkage;
+    inputs.nontaxableLinkage +
+    (inputs.securitiesFairValue ?? 0);
   // 110 can't be negative: a net refund of excess expenses is a deduction like any other
   if (excessExpenses < 0) {
     otherAdjustments += excessExpenses;

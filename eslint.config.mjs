@@ -243,6 +243,7 @@ export default [
               'MergedCharge',
               'MissingExchangeRate',
               'MissingFinancialAccountTaxCategory',
+              'MissingSecurityPrices',
               'NewDocumentInfo',
               'PageInfo',
               'PaginatedCharges',
@@ -280,6 +281,14 @@ export default [
               'Report1214RelatedCompany',
               'Report1214SpecialYear',
               'Report1214Validation',
+              'Report973CellOverride',
+              'Report973CompetitiveEnterprise',
+              'Report973Declaration',
+              'Report973EffectivePartEBaseline',
+              'Report973GroupFigures',
+              'Report973PartEBaseline',
+              'Report973PartFInputs',
+              'Report973Regulation10',
               'ReportCommentary',
               'ReportCommentaryRecord',
               'ReportCommentarySubRecord',
@@ -287,6 +296,7 @@ export default [
               'ScraperAccountsSetUp',
               'ScraperMissingAccount',
               'ScraperUploadResult',
+              'SecuritiesYearEndPrices',
               'Shaam6111Header',
               'Shaam6111ReportEntry',
               'Shaam6111Validation',
@@ -297,6 +307,7 @@ export default [
               'SuggestionsEmailListenerConfig',
               'SwiftTransferStatus',
               'TaxAdvancesRate',
+              'TaxIncentiveApproval',
               'TransactionSuggestions',
               'TransferOrderCounterpartyAssigned',
               'UncategorizedTransaction',
@@ -439,6 +450,43 @@ export default [
               group: ['**/db.provider*', '**/app-providers/db.provider*'],
               message:
                 'Providers must inject TenantAwareDBClient for RLS enforcement. Only migrations, scripts, and explicitly exempt global/auth providers can access DBProvider directly.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The form 973 domain core is pure TypeScript: types, calculators, rules and the form layout,
+    // with no database, dependency injection or GraphQL. The server module maps its data onto it.
+    // Keeping it free of providers is what makes it unit-testable without a database and reusable
+    // by later stages. `report-973/domain/__tests__/purity.test.ts` checks the same from the
+    // source text, since ESLint does not lint `__tests__`.
+    files: ['packages/server/src/modules/report-973/domain/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'graphql-modules',
+              message:
+                'The form 973 domain is pure: no dependency injection. Inject providers in the module and pass plain data in.',
+            },
+            {
+              name: 'pg',
+              message: 'The form 973 domain is pure: no database access. Pass plain data in.',
+            },
+          ],
+          patterns: [
+            {
+              group: ['@pgtyped/*'],
+              message: 'The form 973 domain is pure: no database access or generated SQL types.',
+            },
+            {
+              group: ['**/providers', '**/providers/**', '**/*.provider', '**/*.provider.js'],
+              message:
+                'The form 973 domain must not import providers: the module calls the domain, never the reverse.',
             },
           ],
         },

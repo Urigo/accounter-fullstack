@@ -680,6 +680,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
             missingFinancialAccountTaxCategories,
+            missingSecurityPrices: generated.missingSecurityPrices ?? null,
           };
         }
 
@@ -699,6 +700,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
           missingFinancialAccountTaxCategories,
+          missingSecurityPrices: generated.missingSecurityPrices ?? null,
         };
       } catch (err) {
         console.error(err);

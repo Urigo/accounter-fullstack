@@ -48,7 +48,7 @@ export function FormComponent(): ReactElement {
 
 ## Error & Loading States
 
-Loading states use the animated Accounter abacus, from `../../components/ui/accounter-spinner.js`.
+Loading states use the animated Accounter abacus, from `src/components/ui/accounter-spinner.tsx`.
 Both variants take the surrounding text colour and stand still under `prefers-reduced-motion`. Pick
 by the shape of the slot:
 
@@ -57,11 +57,11 @@ by the shape of the slot:
   that ratio).
 - Roughly square — a whole route, a dialog, a card: `<AccounterSpinner />` (the full abacus, resized
   with `size-*`).
-- Inline, inside a button or a table cell: `<Spinner />` from `../../components/ui/spinner.js` — the
+- Inline, inside a button or a table cell: `<Spinner />` from `src/components/ui/spinner.tsx` — the
   abacus is unreadable below ~40px.
 
 Errors: `<Alert variant="destructive">` with `AlertTitle` and `AlertDescription` from
-`../../components/ui/alert.js`.
+`src/components/ui/alert.tsx`.
 
 ## GraphQL Integration
 

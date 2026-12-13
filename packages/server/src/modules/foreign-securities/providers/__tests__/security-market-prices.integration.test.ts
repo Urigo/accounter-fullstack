@@ -52,16 +52,17 @@ let ownerExecutions: SecurityExecutionRow[];
  * The security business's identifiers, reference rows and executions are stubbed: those
  * providers have suites of their own, and this one is about the price reads.
  */
-function createProvider() {
+const DEFAULT_IDENTIFIERS = [
+  { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_A, owner_id: TEST_OWNER_ID },
+  { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_B, owner_id: TEST_OWNER_ID },
+  { identifier_type: 'ISIN', identifier_value: 'XX0000000001', owner_id: TEST_OWNER_ID },
+];
+
+function createProvider(identifiers = DEFAULT_IDENTIFIERS) {
   const dbClient = new TenantAwareDBClient(new DBProvider(pool), createMockAuthContextProvider());
   const securityBusinessesProvider = {
     getIdentifiersByBusinessIdLoader: {
-      load: () =>
-        Promise.resolve([
-          { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_A, owner_id: TEST_OWNER_ID },
-          { identifier_type: 'POALIM_SECURITY_KEY', identifier_value: KEY_B, owner_id: TEST_OWNER_ID },
-          { identifier_type: 'ISIN', identifier_value: 'XX0000000001', owner_id: TEST_OWNER_ID },
-        ]),
+      load: () => Promise.resolve(identifiers),
     },
   } as unknown as SecurityBusinessesProvider;
   const foreignSecuritiesProvider = {
@@ -564,6 +565,53 @@ describe('getMarketPriceHistory', () => {
       ['2026-06-01', KEY_B, 1],
       ['2026-06-15', KEY_A, 1],
     ]);
+  });
+});
+
+describe('getMarketPriceGap', () => {
+  it('finds the earliest price of any key after the date, not on it', async () => {
+    await storePrice({ securityKey: KEY_A, date: '2026-03-01', closePrice: 100 });
+    await storePrice({ securityKey: KEY_A, date: '2026-04-01', closePrice: 101 });
+    await storePrice({
+      securityKey: KEY_B,
+      date: '2026-03-20',
+      closePrice: 9000,
+      source: 'LAST_KNOWN',
+    });
+    const provider = createProvider();
+
+    expect(await provider.getMarketPriceGap(SECURITY_BUSINESS, '2026-03-01')).toEqual({
+      hasPoalimKey: true,
+      firstPriceAfter: { date: '2026-03-20', source: 'LAST_KNOWN' },
+    });
+    expect(await provider.getMarketPriceGap(SECURITY_BUSINESS, '2026-02-28')).toEqual({
+      hasPoalimKey: true,
+      firstPriceAfter: { date: '2026-03-01', source: 'HISTORY' },
+    });
+    expect(await provider.getMarketPriceGap(SECURITY_BUSINESS, '2026-04-01')).toEqual({
+      hasPoalimKey: true,
+      firstPriceAfter: null,
+    });
+  });
+
+  it("reads only the owner's own prices", async () => {
+    await storePrice({ ownerId: OTHER_OWNER_ID, date: '2026-03-01', closePrice: 100 });
+    const provider = createProvider();
+
+    expect(await provider.getMarketPriceGap(SECURITY_BUSINESS, '2026-01-01')).toEqual({
+      hasPoalimKey: true,
+      firstPriceAfter: null,
+    });
+  });
+
+  it('says so when the security has no Poalim key', async () => {
+    await storePrice({ date: '2026-03-01', closePrice: 100 });
+    const provider = createProvider(DEFAULT_IDENTIFIERS.filter(row => row.identifier_type === 'ISIN'));
+
+    expect(await provider.getMarketPriceGap(SECURITY_BUSINESS, '2026-01-01')).toEqual({
+      hasPoalimKey: false,
+      firstPriceAfter: null,
+    });
   });
 });
 

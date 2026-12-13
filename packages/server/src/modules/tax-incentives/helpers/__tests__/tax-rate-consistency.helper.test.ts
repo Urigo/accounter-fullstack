@@ -13,12 +13,16 @@ function incentives(...rows: Array<Partial<TaxIncentiveRegimeProto>>) {
       regime: 'PREFERRED_ENTERPRISE',
       isIndustrial: false,
       developmentArea: null,
+      areaAShare: null,
       fromYear: 2020,
       toYear: null,
       electionYear: null,
       form908FiledOn: null,
       noticeDate: null,
       taxRulingReference: null,
+      approvalStatus: null,
+      approvalAuthority: null,
+      approvalDate: null,
       ...row,
     })),
     YEAR,
@@ -98,6 +102,35 @@ describe('checkTaxRateConsistency', () => {
     expect(preferred.message).not.toContain('technology income');
     const [mixed] = check(23, 23, {}, { regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' });
     expect(mixed.message).not.toContain('technology income');
+  });
+
+  describe('a distributed enterprise', () => {
+    const distributed = {
+      regime: 'PREFERRED_ENTERPRISE',
+      developmentArea: 'DISTRIBUTED',
+      areaAShare: 30,
+    } as const;
+
+    it('accepts either of its two statutory rates', () => {
+      expect(check(16, 23, distributed)).toEqual([]);
+      expect(check(7.5, 23, distributed)).toEqual([]);
+    });
+
+    it('accepts a blended rate between them, as for any reduced rate', () => {
+      expect(check(13.5, 23, distributed)).toEqual([]);
+    });
+
+    it('names both statutory rates when the regular rate is used', () => {
+      const [finding] = check(23, 23, distributed);
+      expect(finding.ruleId).toBe(TAX_RATE_CONSISTENCY_RULES.regimeWithRegularRate);
+      expect(finding.message).toContain('statutory rate 7.5% / 16%');
+    });
+
+    it('does not count as a missing regime', () => {
+      expect(check(16, 23, distributed).map(f => f.ruleId)).not.toContain(
+        TAX_RATE_CONSISTENCY_RULES.reducedRateWithoutRegime,
+      );
+    });
   });
 
   describe('a rate above the regular rate', () => {

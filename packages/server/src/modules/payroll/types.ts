@@ -103,6 +103,7 @@ export interface PayrollAuditProto {
   toMonth: string;
   rulesVersion: string;
   checkedMonths: string[];
+  uncheckedMonths: string[];
   findings: PayrollAuditFindingProto[];
 }
 

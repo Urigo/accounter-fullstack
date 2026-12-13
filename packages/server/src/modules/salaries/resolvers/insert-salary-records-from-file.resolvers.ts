@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import xlsx from 'node-xlsx';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { isFinalizedMonthsError } from '../helpers/finalized-month-lock.helper.js';
 import { EmployeesProvider } from '../providers/employees.provider.js';
 import { FundsProvider } from '../providers/funds.provider.js';
 import { SalariesProvider } from '../providers/salaries.provider.js';
@@ -121,6 +122,9 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
 
       const rawSalaryMonth = salaryRawData[1][3];
       const salaryMonth = getFormattedSalaryMonth(rawSalaryMonth);
+
+      // Refuse the whole file before anything is created when its month is locked
+      await injector.get(SalariesProvider).assertSalaryMonthsEditable([salaryMonth]);
 
       const salaryData = validateGenericSalaryData(salaryRawData);
 
@@ -259,11 +263,17 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         .get(SalariesProvider)
         .insertSalaryRecords({ salaryRecords })
         .catch(e => {
+          if (isFinalizedMonthsError(e)) {
+            throw e;
+          }
           console.error(e);
           throw new SalaryError('Failed to insert salary records from file');
         });
       return true;
     } catch (e) {
+      if (isFinalizedMonthsError(e)) {
+        throw e;
+      }
       if (e instanceof SalaryError) {
         throw new GraphQLError(e.message);
       }

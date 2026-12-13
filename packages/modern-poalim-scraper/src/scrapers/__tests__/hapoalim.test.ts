@@ -9,6 +9,7 @@ vi.mock('../../utils/playwright-browser.js', () => ({
 }));
 
 import { openScraperTab } from '../../utils/playwright-browser.js';
+import { MytradePageClosedError, MytradeSessionTimeoutError } from '../../utils/fetch.js';
 import { hapoalim } from '../hapoalim.js';
 
 const BIZ = 'https://biz2.bankhapoalim.co.il';
@@ -43,10 +44,12 @@ const cookies = [{ name: 'XSRF-TOKEN', value: 'poalim-token', domain: '.bankhapo
  * A fake mytrade tab (a page of the same context). `goto` makes the SPA issue its first API call,
  * carrying the session headers, unless `emitSession` is false. `evaluate` stands in for the
  * in-page `fetch` and answers with `response`, or with what `respond` returns for the request's
- * URL when it is given.
+ * URL when it is given. `closeAfterGoto` lets the page load reach DOMContentLoaded with no API call
+ * and then closes the tab, as a browser that goes away during the SPA's boot does.
  */
 function fakeTab({
   emitSession = true,
+  closeAfterGoto = false,
   gotoError = undefined as Error | undefined,
   evaluateError = undefined as Error | undefined,
   response = { Account: { Execution: [], PageState: null } } as unknown,
@@ -55,6 +58,12 @@ function fakeTab({
   const listeners = { request: new Set<(request: unknown) => void>(), close: new Set<() => void>() };
   let url = 'about:blank';
   let closed = false;
+  const closeNow = () => {
+    closed = true;
+    for (const listener of [...listeners.close]) {
+      listener();
+    }
+  };
   const tab = {
     isClosed: () => closed,
     on: vi.fn((event: 'request' | 'close', listener: (arg?: unknown) => void) => {
@@ -71,6 +80,11 @@ function fakeTab({
       url = target;
       if (gotoError) {
         throw gotoError;
+      }
+      if (closeAfterGoto) {
+        // After the load has resolved: only the session capture is still waiting.
+        void Promise.resolve().then(closeNow);
+        return null;
       }
       if (emitSession) {
         for (const listener of [...listeners.request]) {
@@ -89,10 +103,7 @@ function fakeTab({
       return respond ? respond((arg as { url: string }).url) : response;
     }),
     close: vi.fn(async () => {
-      closed = true;
-      for (const listener of [...listeners.close]) {
-        listener();
-      }
+      closeNow();
     }),
   };
   return tab;
@@ -892,6 +903,99 @@ describe('hapoalim: data calls', () => {
   });
 });
 
+describe('hapoalim: two-tier REST getters', () => {
+  const login = async (dataResponse: unknown) => {
+    const { page } = fakePage({ dataResponse });
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+      validateSchema: true,
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    return scraper;
+  };
+
+  it('returns no data for the unreachable error body of the ILS statement, describing it', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    await expect(scraper.getILSTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data for the unreachable error body of the foreign statement, keeping its history note', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data and readable lines for an ILS statement the core cannot read', async () => {
+    const scraper = await login({ transactions: 'none' });
+
+    const result = await scraper.getILSTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toContain(
+      'transactions: Invalid input: expected array, received string',
+    );
+  });
+  it('returns the unreachable error body of transfer orders and beneficiaries as no data', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+    const unreachable = {
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    };
+
+    await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual(unreachable);
+    await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('returns no data for a foreign statement with no content, saying so', async () => {
+    const scraper = await login(null);
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['the bank returned no content'],
+    });
+  });
+
+  it('returns readable lines when the foreign deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getForeignDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(Array.isArray(result.errors)).toBe(true);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+
+  it('returns readable lines when the deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+});
+
 describe('hapoalim: mytrade securities', () => {
   const login = async (fake: ReturnType<typeof fakePage>, options = {}) => {
     const scraper = await hapoalim(fake.page, credentials, {
@@ -1044,6 +1148,48 @@ describe('hapoalim: mytrade securities', () => {
     warn.mockRestore();
   });
 
+  it.each(['getSecuritiesInfo', 'getSecuritiesTransactions'] as const)(
+    '%s fails at once, as a closed target, when the tab closes during the boot, and does not retry it',
+    async getter => {
+      const tab = fakeTab({ closeAfterGoto: true });
+      const fake = fakePage({ tabs: [tab, fakeTab()] });
+      const scraper = await login(fake);
+      // After the login, whose fake waits use real timers. No time is advanced: the call has to
+      // settle on the close, not at the capture's 30-second timeout.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const tracker = trackUnhandledRejections();
+
+      const error = await scraper[getter](account).catch((e: unknown) => e);
+
+      // In Playwright's words, so the scraper-app stops the scrape as for any closed browser.
+      expect(error).toBeInstanceOf(MytradePageClosedError);
+      expect((error as Error).message).toMatch(new RegExp(`^${CLOSED}: `));
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(tab.off).toHaveBeenCalledWith('request', expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+      // The tracker waits on real timers.
+      vi.useRealTimers();
+      await tracker.expectNone();
+    },
+  );
+
+  it('fails a boot that timed out with the tabs still open as an ordinary error, not a closed target', async () => {
+    const tabs = [fakeTab({ emitSession: false }), fakeTab({ emitSession: false })];
+    const fake = fakePage({ tabs: [...tabs] });
+    const scraper = await login(fake);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = scraper.getSecuritiesInfo(account).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const error = await result;
+
+    expect(error).toBeInstanceOf(MytradeSessionTimeoutError);
+    expect(error).not.toBeInstanceOf(MytradePageClosedError);
+    expect((error as Error).message).not.toContain(CLOSED);
+    warn.mockRestore();
+  });
+
   it('does not retry a page load that fails', async () => {
     const tab = fakeTab({ gotoError: new Error('net::ERR_CONNECTION_RESET'), emitSession: false });
     const fake = fakePage({ tabs: [tab] });
@@ -1162,6 +1308,59 @@ describe('hapoalim: mytrade securities', () => {
         errors: ['Poalim mytrade error (SomeException): demo'],
       });
     });
+  });
+
+  it('returns no data for an error page of the executions, describing it', async () => {
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    await expect(scraper.getSecuritiesTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Poalim mytrade error (SomeException): demo'],
+    });
+  });
+
+  it('returns no data for executions missing a required field, in readable lines', async () => {
+    const execution = { Security: '99000001', TradeDate: '2026-01-05T00:00:00.0000000+02:00' };
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Account: { Execution: [execution], PageState: null } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.some(line => line.includes('TradeType: '))).toBe(true);
+    expect(result.errors?.some(line => /(\w+): \1: /.test(line))).toBe(false);
+  });
+
+  it.each([
+    ['renamed', { Executions: [], PageState: null }],
+    ['not a list', { Execution: { Row: {} }, PageState: null }],
+  ])(
+    'returns no data, rather than an empty list, when the execution list is %s',
+    async (_label, firstAccount) => {
+      const fake = fakePage({ tabs: [fakeTab({ response: { Account: firstAccount } })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesTransactions(account);
+
+      expect(result.data).toBeNull();
+      expect(result.isValid).toBe(false);
+    },
+  );
+
+  it('reads a first page with nothing but its cursor as no activity', async () => {
+    const fake = fakePage({ tabs: [fakeTab({ response: { Account: { PageState: null } } })] });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result).toMatchObject({ data: { Account: { Execution: [] } }, isValid: true });
   });
 
   it('GETs every page of executions on one tab', async () => {

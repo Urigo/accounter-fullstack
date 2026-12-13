@@ -61,7 +61,7 @@ gateway.
 - `src/gql/` is **generated** by `graphql-codegen` (root `yarn generate:graphql`) and git-ignored.
   Never edit it by hand. `server-client.ts` imports its operation types from `./gql/index.js`.
 - After changing the server's email-ingestion typeDefs or the mutation documents in
-  `graphql/mutations.ts`, re-run `yarn generate:graphql`.
+  `src/graphql/mutations.ts`, re-run `yarn generate:graphql`.
 
 ## Contract parity with the server
 

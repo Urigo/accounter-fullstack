@@ -8,6 +8,10 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import {
+  attachPayrollToCharge,
+  incomeTaxCarryOfCharge,
+} from '../../../payroll/helpers/charge-payroll.helper.js';
 import { EmployeesProvider } from '../../../salaries/providers/employees.provider.js';
 import { FundsProvider } from '../../../salaries/providers/funds.provider.js';
 import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
@@ -42,6 +46,14 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
   _info,
 ) => {
   const { injector } = context;
+  // A salary charge with no salary records gets its month's payroll when that payroll pays
+  // exactly what the charge paid (see attachPayrollToCharge); otherwise it stays as it is.
+  const ownRecords = await injector
+    .get(SalariesProvider)
+    .getSalaryRecordsByChargeIdLoader.load(charge.id);
+  if (!ownRecords.length && (await attachPayrollToCharge(injector, charge))) {
+    injector.get(SalariesProvider).clearCache();
+  }
   const { allBusinessIds } = await getChargeBusinesses(charge.id, injector);
   if (allBusinessIds.length === 1) {
     // for one business, use the default ledger generation
@@ -502,6 +514,20 @@ export const generateLedgerRecordsForSalary: LedgerGenerator = async (
     const allowedUnbalancedBusinesses = new Set(
       unbalancedBusinesses.map(({ business_id }) => business_id),
     );
+    // Income tax paid every two months: the tax authority is left owed the month's tax by a
+    // charge that pays none, and paid the previous month's too by the charge that pays both.
+    const taxDeductionsBusinessId = adminContext.salaries.taxDeductionsBusinessId;
+    const taxBalance = taxDeductionsBusinessId
+      ? [...ledgerBalance.values()].find(({ entityId }) => entityId === taxDeductionsBusinessId)
+          ?.amount
+      : undefined;
+    if (taxDeductionsBusinessId && taxBalance && Math.abs(taxBalance) >= 0.005) {
+      const { deferred, carried } = await incomeTaxCarryOfCharge(injector, chargeId);
+      const carry = deferred || carried;
+      if (carry && Math.abs(Math.abs(taxBalance) - carry) <= 1) {
+        allowedUnbalancedBusinesses.add(taxDeductionsBusinessId);
+      }
+    }
     const ledgerBalanceInfo = await getLedgerBalanceInfo(
       injector,
       ledgerBalance,
