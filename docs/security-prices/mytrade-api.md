@@ -246,20 +246,27 @@ plus `AccountPosition.Balance[]`, one row per holding.
 The bank's printed statement of every holding on a date ("ריכוז יתרות כולל מפורט לתאריך") is what an
 auditor reconciles the year-end values with. Checked against the stored prices:
 
-- **Value in shekels** = units × price, rounded to the cent, × the exchange rate of the date. The
-  rate is the Bank of Israel representative rate (the bank's own rate for a currency without one,
-  per the statement's footnote). It is the same rate the server converts at.
+- **Value in shekels** = units × price × the exchange rate of the date. The rate is the Bank of
+  Israel representative rate (the bank's own rate for a currency without one, per the statement's
+  footnote). It is the same rate the server converts at.
 - **An exchange-traded holding's price** is the close of the date, so its value matches a valuation
   at the stored close to the agora.
-- **A fund's price** is the last NAV the bank had on the day the statement was printed, not the NAV
-  of the date. A statement for 31/12 printed early in January values a non-traded fund at an earlier
-  month-end NAV, while the market table later dates the December NAV to 31/12. The statement and a
-  valuation at the stored 31/12 price then differ by that month's change in NAV.
-- **To find the price the bank used,** divide the statement value by the units and the rate. A
-  fund's NAVs carry three decimals, and the result lands on one to the agora.
+- **The rounding is not known.** The bank seems to hold prices with more decimals than it shows. No
+  single rule (rounding once, or rounding the value in the security's currency to the cent first)
+  reproduced two funds' statement values from their prices at the precision the bank displays.
+- **A fund's price can be earlier than the date.** A statement for 31/12 printed early in January
+  valued a non-traded fund below the NAV the market table later dated to 31/12. That fits the bank
+  using the last NAV it had on the print date, since fund NAVs arrive weeks late. The statement and
+  a valuation at the stored 31/12 price then differ by the NAV's change in between.
+- **A fund the statement values can still have no stored price.** Its market-table row can lack a
+  last known price, and the scraper skips such a row without a warning. The holdings snapshot's
+  `LastRate` is then the only figure the bank gives, and only for the day of the scrape.
+- **To find the price the bank used,** divide the statement value by the units and the rate. The
+  result is the price to about four decimals, not necessarily the NAV as the bank displays it.
 
-The difference is a reconciling item, not an error on either side: the stored price is the fund's
-value on the date, and the statement shows what the bank knew when it printed it.
+A difference from a fund's stored 31/12 price is a reconciling item, not an error on either side:
+the stored price is the fund's value on the date, and the statement shows what the bank had when it
+printed it.
 
 ## The currency divider and the value formula
 
