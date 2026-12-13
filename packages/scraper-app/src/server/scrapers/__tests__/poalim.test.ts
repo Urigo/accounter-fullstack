@@ -559,18 +559,22 @@ describe('scrapePoalim — a statement fetch that fails', () => {
     expect(second.swift).toEqual(VALID_SWIFT_DATA);
   });
 
-  it.each(['getILSTransactions', 'getForeignTransactions', 'getForeignSwiftTransactions'])(
-    'still fails the scrape when the browser is gone during %s',
-    async getter => {
-      const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
-        name: 'TargetClosedError',
-      });
+  it.each([
+    ['getILSTransactions', CREDS],
+    ['getForeignTransactions', CREDS],
+    ['getForeignSwiftTransactions', CREDS],
+    ['getForeignTransferOrders', CREDS],
+    ['getForeignTransferBeneficiaries', CREDS],
+    ['getDepositsTaxCollection', { ...CREDS, options: { fetchDepositsTaxEvents: true } }],
+  ])('still fails the scrape when the browser is gone during %s', async (getter, creds) => {
+    const gone = Object.assign(new Error('Target page, context or browser has been closed'), {
+      name: 'TargetClosedError',
+    });
 
-      await expect(runWith({ [getter]: vi.fn().mockRejectedValue(gone) })).rejects.toThrow(
-        'has been closed',
-      );
-    },
-  );
+    await expect(
+      runWith({ [getter]: vi.fn().mockRejectedValue(gone) }, creds as typeof CREDS),
+    ).rejects.toThrow('has been closed');
+  });
 });
 
 describe("scrapePoalim — an account's endpoints, read at the same time", () => {
@@ -628,6 +632,93 @@ describe("scrapePoalim — an account's endpoints, read at the same time", () =>
 
     await expect(promise).rejects.toThrow('has been closed');
     expect(foreignSettled).toBe(true);
+  });
+
+  it('throws the error of the first endpoint, in endpoint order, when several fail', async () => {
+    const closed = (what: string) =>
+      Object.assign(new Error(`${what}: Target page, context or browser has been closed`), {
+        name: 'TargetClosedError',
+      });
+
+    await expect(
+      runWith({
+        getILSTransactions: vi.fn().mockImplementation(() => later(null).then(() => {
+          throw closed('ILS');
+        })),
+        getForeignSwiftTransactions: vi.fn().mockRejectedValue(closed('SWIFT')),
+      }),
+    ).rejects.toThrow(/^ILS: /);
+  });
+
+  // Synthetic fixtures only — never lifted from a real bank capture.
+  const order = (orderNumber: number) => ({
+    orderNumber,
+    beneficiaryEnglishName: 'Example Supplier GmbH',
+    referenceNumber: 'EXAMPLE SUPPLIER 1',
+    eventAmount: 1000,
+    currencySwiftCode: 'EUR',
+    foreignTradeEventStatusCode: '06',
+    foreignTradeEventStatusDesc: null,
+    foreignTradeTransferEssenceDescription: null,
+    foreignTradeBankId: null,
+    formattedLastUpdatingDateTime: null,
+  });
+  const ordersOf = (...numbers: number[]) => ({
+    getForeignTransferOrders: vi.fn().mockResolvedValue({
+      data: { transfersStatus: numbers.map(order) },
+      isValid: true,
+      errors: null,
+    }),
+    getForeignTransferBeneficiaries: vi
+      .fn()
+      .mockResolvedValue({ data: { beneficiariesData: [] }, isValid: true, errors: null }),
+  });
+
+  it("fails the scrape when the browser is gone during a transfer order's details", async () => {
+    await expect(
+      runWith({ ...ordersOf(101), getForeignTransferOrder: vi.fn().mockRejectedValue(gone()) }),
+    ).rejects.toThrow('has been closed');
+  });
+
+  it('fails the scrape for a closed browser in an order detail, even after a plain failure', async () => {
+    const getForeignTransferOrder = vi.fn().mockImplementation(async (_ref, orderNumber: number) => {
+      if (orderNumber === 101) throw new Error('HTTP 500');
+      if (orderNumber === 103) throw gone();
+      return { data: null, isValid: false, errors: ['orderDetailsData: Invalid input'] };
+    });
+
+    await expect(
+      runWith({ ...ordersOf(101, 102, 103), getForeignTransferOrder }),
+    ).rejects.toThrow('has been closed');
+  });
+
+  it('waits for the other SWIFT details before failing the scrape for a closed browser', async () => {
+    let slowSettled = false;
+    const item = (id: string) => ({
+      startDate: 20_260_101,
+      swiftStatusCode: '0Y',
+      amount: 100,
+      currencyCodeCatenatedKey: '19',
+      chargePartyName: 'EXAMPLE PAYER',
+      referenceNumber: 'REF0000000001',
+      transferCatenatedId: id,
+      dataOriginCode: 1,
+      documentTypeCode: 1,
+    });
+    const promise = runWith({
+      getForeignSwiftTransactions: vi
+        .fn()
+        .mockResolvedValue({ data: { swiftsList: [item('0001'), item('0002')] }, isValid: true }),
+      getForeignSwiftTransaction: vi.fn().mockImplementation(async (_ref, id: string) => {
+        if (id === '0001') throw gone();
+        const result = await later({ data: null, isValid: false, errors: ['x: Invalid input'] });
+        slowSettled = true;
+        return result;
+      }),
+    });
+
+    await expect(promise).rejects.toThrow('has been closed');
+    expect(slowSettled).toBe(true);
   });
 
   it('names the first unreadable SWIFT transfer in list order, whichever answers first', async () => {

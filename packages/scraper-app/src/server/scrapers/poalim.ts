@@ -601,8 +601,14 @@ export async function scrapePoalim(
                 : Promise.resolve(null),
             );
             // A detail fetch that failed fails the orders' fetch, as it did when they were read
-            // one after another; every other detail request has settled by now.
-            const failedFetch = fetched.find(outcome => outcome.status === 'rejected');
+            // one after another; every other detail request has settled by now. A browser that
+            // is gone comes first, wherever it is in the list, so it is never taken for a plain
+            // failure and turned into a warning.
+            const rejected = fetched.filter(
+              (outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected',
+            );
+            const failedFetch =
+              rejected.find(outcome => isBrowserGone(outcome.reason)) ?? rejected[0];
             if (failedFetch) throw failedFetch.reason;
             const orders: DecoratedTransferOrders['orders'] = [];
             const failedDetails: number[] = [];
