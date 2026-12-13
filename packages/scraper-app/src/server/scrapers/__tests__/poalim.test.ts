@@ -44,6 +44,17 @@ vi.mock('../../vault-store.js', () => ({
   }),
 }));
 
+// The scraper's own error classes, real ones: the module above is mocked down to `init`.
+const { MytradePageClosedError, MytradeSessionTimeoutError } = await vi.importActual<
+  typeof import('@accounter/modern-poalim-scraper')
+>('@accounter/modern-poalim-scraper');
+
+/** What the scraper throws when the mytrade tab, or its browser, closes during the SPA's boot. */
+const mytradeBootPageClosed = () =>
+  new MytradePageClosedError(
+    'Target page, context or browser has been closed: the mytrade page closed before it issued an API request.',
+  );
+
 async function getInitMock() {
   const mod = await import('@accounter/modern-poalim-scraper');
   return mod.init as ReturnType<typeof vi.fn>;
@@ -373,8 +384,23 @@ describe('scrapePoalim — securities info', () => {
     ],
     ['a plain error with its message', new Error('Target page, context or browser has been closed')],
     ['the browser closed by close()', new Error('The shared browser was closed by close()')],
+    ['the mytrade tab closed during its boot', mytradeBootPageClosed()],
   ])('still fails the scrape when the browser is gone (%s)', async (_label, error) => {
     await expect(run(error)).rejects.toThrow(error.message);
+  });
+
+  it('only warns when the mytrade boot timed out with the browser still open', async () => {
+    const error = new MytradeSessionTimeoutError(
+      'Timed out waiting for the mytrade SPA to issue an API request; no session header captured.',
+    );
+    const result = await run(error);
+
+    expect(result).toHaveLength(1);
+    expect(result[0].securitiesInfo).toBeNull();
+    expect(result[0].securitiesInfoWarning).toBe(
+      `Poalim securities info could not be fetched for account 600-100000 and was NOT uploaded: ${error.message}`,
+    );
+    expect(result[0].ils).not.toBeNull();
   });
 
   it('has no warning when the response was empty', async () => {
@@ -1350,6 +1376,11 @@ describe('scrapePoalim — securities transactions', () => {
       name: 'TargetClosedError',
     });
     await expect(run(gone)).rejects.toThrow('has been closed');
+  });
+
+  it('still fails the scrape when the mytrade tab closes during its boot', async () => {
+    const closed = mytradeBootPageClosed();
+    await expect(run(closed)).rejects.toThrow(closed.message);
   });
 
   it('skips a response that could not be read, says it was NOT uploaded, and goes on', async () => {

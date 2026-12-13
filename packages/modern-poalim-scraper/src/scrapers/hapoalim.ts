@@ -185,7 +185,8 @@ const GOTO_TIMEOUT_MS = 60_000;
 /**
  * How many tabs a mytrade call boots the SPA in before it gives up. Now and then the SPA loads but
  * makes no API call within the capture's wait, in a run whose earlier boots worked, so a boot
- * that timed out gets one more try in a fresh tab. Other failures are not retried.
+ * that timed out gets one more try in a fresh tab. Other failures are not retried, a tab or
+ * browser that closed during the boot (`MytradePageClosedError`) among them.
  */
 const MYTRADE_BOOT_ATTEMPTS = 2;
 
@@ -478,8 +479,9 @@ export async function hapoalim(
    * has to be listened for before navigating (see captureMytradeSession). Booting costs a tab and
    * a page load, so a caller that makes many calls makes them all inside one `work`.
    *
-   * Only the boot is retried, in a fresh tab, and only when the SPA made no API call in time. A
-   * failure inside `work` is never retried.
+   * Only the boot is retried, in a fresh tab, and only when the SPA made no API call in time. A tab
+   * or browser that closes during the boot is not (it rejects with `MytradePageClosedError`), nor
+   * is a failure inside `work`.
    */
   async function withMytradeSession<T>(work: (call: MytradeCall) => Promise<T>): Promise<T> {
     const session = await openMytradeSession();

@@ -8,6 +8,8 @@ import {
   fetchPoalimXSRFWithinPage,
   fetchPostWithinPage,
   getXsrfToken,
+  MytradePageClosedError,
+  MytradeSessionTimeoutError,
 } from '../fetch.js';
 
 // A scraper's context holds the cookies of every site it visited (the mytrade tab shares it), so
@@ -150,6 +152,12 @@ describe('captureMytradeSession', () => {
     expect(listenerCount()).toBe(2);
     await expect(timedOut).rejects.toThrow(/Timed out/);
     expect(listenerCount()).toBe(0);
+    // A slow SPA, with the page still open, is an ordinary failure: nothing in it says a target
+    // closed, so a caller does not take it for a browser that is gone.
+    const error = await timedOut.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MytradeSessionTimeoutError);
+    expect(error).not.toBeInstanceOf(MytradePageClosedError);
+    expect((error as Error).message).not.toMatch(/has been closed/);
   });
 
   it('rejects at once, not at its timeout, when the page closes first', async () => {
@@ -160,6 +168,18 @@ describe('captureMytradeSession', () => {
 
     await expect(captured).rejects.toThrow(/closed before/);
     expect(listenerCount()).toBe(0);
+  });
+
+  it("reports a closed page as a closed target, in Playwright's words", async () => {
+    const { page, close } = emitterPage();
+    const captured = captureMytradeSession(page, 60_000);
+
+    close();
+
+    const error = await captured.catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MytradePageClosedError);
+    expect(error).not.toBeInstanceOf(MytradeSessionTimeoutError);
+    expect((error as Error).message).toMatch(/^Target page, context or browser has been closed: /);
   });
 });
 
