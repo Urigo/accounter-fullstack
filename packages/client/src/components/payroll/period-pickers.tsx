@@ -1,13 +1,43 @@
 import type { ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import {
-  addMonths,
-  formatMonth,
-  isPayrollMonth,
-  type PayrollMonth,
-} from '../../helpers/payroll.js';
+import { addMonths, toPayrollMonth, type PayrollMonth } from '../../helpers/payroll.js';
+import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { Button } from '../ui/button.js';
-import { Input } from '../ui/input.js';
+
+type PayrollMonthInputProps = {
+  month: PayrollMonth;
+  onChange: (month: PayrollMonth) => void;
+  label?: string;
+  id?: string;
+  className?: string;
+};
+
+/**
+ * A month picked from a grid, the app's common month input. Not a native month input: typing a
+ * year there reports each partial value ("0002") as a month, which moved the screen mid-typing.
+ */
+export function PayrollMonthInput({
+  month,
+  onChange,
+  label,
+  id,
+  className = 'w-40',
+}: PayrollMonthInputProps): ReactElement {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return (
+    <MonthPickerInput
+      id={id}
+      label={label}
+      className={className}
+      value={new Date(year, monthNumber - 1, 1)}
+      onChange={date => {
+        if (date) {
+          onChange(toPayrollMonth(date));
+        }
+      }}
+    />
+  );
+}
 
 type MonthPickerProps = {
   month: PayrollMonth;
@@ -18,7 +48,7 @@ type MonthPickerProps = {
 /** A month with previous / next steps, the way payroll is worked through. */
 export function MonthStepper({ month, onChange, label = 'Month' }: MonthPickerProps): ReactElement {
   return (
-    <div className="flex items-center gap-1">
+    <div role="group" aria-label={label} className="flex items-center gap-1">
       <Button
         variant="outline"
         size="icon"
@@ -28,18 +58,7 @@ export function MonthStepper({ month, onChange, label = 'Month' }: MonthPickerPr
       >
         <ChevronLeft className="size-4" />
       </Button>
-      <Input
-        type="month"
-        aria-label={label}
-        title={formatMonth(month)}
-        className="h-8 w-40"
-        value={month}
-        onChange={event => {
-          if (isPayrollMonth(event.target.value)) {
-            onChange(event.target.value);
-          }
-        }}
-      />
+      <PayrollMonthInput month={month} onChange={onChange} />
       <Button
         variant="outline"
         size="icon"
