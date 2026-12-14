@@ -1,5 +1,6 @@
 import type { Report973ProfileInput } from '../../../../gql/graphql.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
+import type { LabelKey, Message } from './i18n.js';
 
 /**
  * The form 973 profile as the editor holds it while a person types (every field a string) and the
@@ -21,92 +22,84 @@ export type ProfileBlockKey =
   | 'declaration'
   | 'partFInputs';
 
-export type ProfileField = { name: string; label: string; kind: FieldKind; hint?: string };
+/** A field of a block; its label and hint are keys of the editor's labels (`i18n.ts`) */
+export type ProfileField = { name: string; label: LabelKey; kind: FieldKind; hint?: LabelKey };
 
 export type ProfileBlock = {
   key: ProfileBlockKey;
-  title: string;
-  description: string;
+  title: LabelKey;
+  description: LabelKey;
   fields: readonly ProfileField[];
 };
 
 export const PROFILE_BLOCKS: readonly ProfileBlock[] = [
   {
     key: 'groupFigures',
-    title: 'Group figures',
-    description:
-      'Group revenue (field 6) and the whole group’s employees and salaries (Part E rows 32 and 34).',
+    title: 'groupFiguresTitle',
+    description: 'groupFiguresDescription',
     fields: [
       {
         name: 'groupRevenueBillions',
-        label: 'Group revenue (NIS billions)',
+        label: 'groupRevenueBillions',
         kind: 'number',
-        hint: '10 or more makes a special preferred technological enterprise',
+        hint: 'groupRevenueBillionsHint',
       },
-      { name: 'groupEmployees', label: 'Group employees', kind: 'number' },
-      { name: 'groupSalaries', label: 'Group salaries (NIS)', kind: 'number' },
+      { name: 'groupEmployees', label: 'groupEmployees', kind: 'number' },
+      { name: 'groupSalaries', label: 'groupSalaries', kind: 'number' },
     ],
   },
   {
     key: 'partEBaseline',
-    title: 'Part E baseline',
-    description:
-      'The two-year average before the first benefit year, a fixed fact. A year without its own baseline uses the latest earlier one.',
+    title: 'partEBaselineTitle',
+    description: 'partEBaselineDescription',
     fields: [
-      { name: 'israelEmployees', label: 'Employees in Israel', kind: 'number' },
-      { name: 'groupEmployees', label: 'Employees in the group', kind: 'number' },
-      { name: 'israelSalaries', label: 'Salaries in Israel (NIS)', kind: 'number' },
-      { name: 'groupSalaries', label: 'Salaries in the group (NIS)', kind: 'number' },
+      { name: 'israelEmployees', label: 'baselineIsraelEmployees', kind: 'number' },
+      { name: 'groupEmployees', label: 'baselineGroupEmployees', kind: 'number' },
+      { name: 'israelSalaries', label: 'baselineIsraelSalaries', kind: 'number' },
+      { name: 'groupSalaries', label: 'baselineGroupSalaries', kind: 'number' },
     ],
   },
   {
     key: 'competitiveEnterprise',
-    title: 'Competitive enterprise (field 5)',
-    description:
-      'Tick one at most: the report raises an issue when both are yes. The direct answer replaces the one derived from the 901א tests.',
+    title: 'competitiveEnterpriseTitle',
+    description: 'competitiveEnterpriseDescription',
     fields: [
-      { name: 'indirect', label: 'Indirect competitive enterprise', kind: 'tri' },
-      {
-        name: 'directOverride',
-        label: 'Direct competitive enterprise (replaces the derived one)',
-        kind: 'tri',
-      },
+      { name: 'indirect', label: 'indirectCompetitive', kind: 'tri' },
+      { name: 'directOverride', label: 'directCompetitiveOverride', kind: 'tri' },
     ],
   },
   {
     key: 'regulation10',
-    title: 'Regulation 10 (field 7)',
-    description: 'The transitional provision, which applied only to tax years up to 2021.',
-    fields: [{ name: 'applied', label: 'Regulation 10 applied', kind: 'tri' }],
+    title: 'regulation10Title',
+    description: 'regulation10Description',
+    fields: [{ name: 'applied', label: 'regulation10Applied', kind: 'tri' }],
   },
   {
     key: 'declaration',
-    title: 'Declaration',
-    description:
-      'Who signs the declaration, and the date. The signature and the stamp are by hand.',
+    title: 'declarationTitle',
+    description: 'declarationDescription',
     fields: [
-      { name: 'signerName', label: 'Name', kind: 'text' },
-      { name: 'signerRole', label: 'Role', kind: 'text' },
-      { name: 'signedOn', label: 'Date', kind: 'date' },
+      { name: 'signerName', label: 'signerName', kind: 'text' },
+      { name: 'signerRole', label: 'signerRole', kind: 'text' },
+      { name: 'signedOn', label: 'signedOn', kind: 'date' },
     ],
   },
   {
     key: 'partFInputs',
-    title: 'Part F attribution (technological enterprise)',
-    description:
-      'Income attributed to production (row 36) and to marketing (row 37), in NIS. Each reduces the income that row 35 takes the nexus ratio of. This year only: nothing is inherited from earlier years. Leave empty for none.',
+    title: 'partFInputsTitle',
+    description: 'partFInputsDescription',
     fields: [
       {
         name: 'productionAttribution',
-        label: 'Attributed to production (row 36)',
+        label: 'productionAttribution',
         kind: 'number',
-        hint: 'Direct production costs plus 10%, or a transfer-pricing figure. Not the cost of sales',
+        hint: 'productionAttributionHint',
       },
       {
         name: 'marketingAttribution',
-        label: 'Attributed to marketing (row 37)',
+        label: 'marketingAttribution',
         kind: 'number',
-        hint: 'A transfer-pricing figure; empty when none',
+        hint: 'marketingAttributionHint',
       },
     ],
   },
@@ -147,20 +140,20 @@ export function profileToDraft(profile: ProfileData | null | undefined): Profile
 }
 
 export type DraftResult =
-  { ok: true; input: Report973ProfileInput } | { ok: false; errors: Record<string, string> };
+  { ok: true; input: Report973ProfileInput } | { ok: false; errors: Record<string, Message> };
 
 type FieldValue = number | boolean | string | null;
 
-function parseField(field: ProfileField, text: string): { value: FieldValue } | { error: string } {
+function parseField(field: ProfileField, text: string): { value: FieldValue } | { error: Message } {
   const trimmed = text.trim();
   switch (field.kind) {
     case 'number': {
       const parsedNumber = parseOptionalNumber(trimmed);
       if (parsedNumber === undefined) {
-        return { error: 'Enter a plain number, like 1234.5' };
+        return { error: { key: 'errorPlainNumber' } };
       }
       if (parsedNumber !== null && parsedNumber < 0) {
-        return { error: 'Must not be negative' };
+        return { error: { key: 'errorNegative' } };
       }
       return { value: parsedNumber };
     }
@@ -171,7 +164,9 @@ function parseField(field: ProfileField, text: string): { value: FieldValue } | 
       if (trimmed === '') {
         return { value: null };
       }
-      return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? { value: trimmed } : { error: 'Pick a date' };
+      return /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+        ? { value: trimmed }
+        : { error: { key: 'errorPickDate' } };
     }
     default: {
       return { value: trimmed === '' ? null : trimmed };
@@ -181,11 +176,11 @@ function parseField(field: ProfileField, text: string): { value: FieldValue } | 
 
 /**
  * The mutation input for the edits: only the blocks that differ from `initial`. Returns the
- * errors by `block.field` when a field cannot be saved, and an empty input when nothing changed.
+ * errors by `block.field` (labels, translated when shown) when a field cannot be saved, and an empty input when nothing changed.
  */
 export function draftToInput(draft: ProfileDraft, initial: ProfileDraft): DraftResult {
   const input: Record<string, Record<string, FieldValue> | null> = {};
-  const errors: Record<string, string> = {};
+  const errors: Record<string, Message> = {};
 
   for (const block of PROFILE_BLOCKS) {
     const unchanged = block.fields.every(

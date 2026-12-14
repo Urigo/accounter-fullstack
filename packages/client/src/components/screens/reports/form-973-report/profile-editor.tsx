@@ -12,7 +12,15 @@ import {
 } from '../../../ui/dialog.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
+import { ReportLangToggle } from '../depreciation-report/report-lang-toggle.js';
 import type { CellOverrideValue } from './helpers.js';
+import {
+  translateMessage,
+  useProfileLabels,
+  type Message,
+  type ReportLang,
+  type TranslateFn,
+} from './i18n.js';
 import { PartDInputsEditor } from './part-d-inputs-editor.js';
 import {
   partDInputsChanged,
@@ -38,19 +46,22 @@ function FieldControl({
   value,
   error,
   onChange,
+  lang,
 }: {
   id: string;
   field: ProfileField;
   value: string;
   error?: string;
   onChange: (value: string) => void;
+  lang: ReportLang;
 }): ReactElement {
+  const t = useProfileLabels(lang);
   return (
     <div className="space-y-1.5" data-testid={`field-${id}`}>
-      <Label htmlFor={id}>{field.label}</Label>
+      <Label htmlFor={id}>{t(field.label)}</Label>
       {field.kind === 'tri' ? (
         <div>
-          <TriControl label={field.label} value={value} onChange={onChange} />
+          <TriControl label={t(field.label)} value={value} onChange={onChange} lang={lang} />
         </div>
       ) : (
         <Input
@@ -63,7 +74,7 @@ function FieldControl({
           onChange={event => onChange(event.target.value)}
         />
       )}
-      {field.hint && !error && <p className="text-xs text-muted-foreground">{field.hint}</p>}
+      {field.hint && !error && <p className="text-xs text-muted-foreground">{t(field.hint)}</p>}
       {error && (
         <p role="alert" className="text-xs text-red-600">
           {error}
@@ -98,6 +109,8 @@ type FormProps = {
   /** Overrides saved under an ID the form no longer has, each with a way to remove it */
   staleOverrides?: readonly CellOverrideValue[];
   onRemoveOverride?: (cellId: string) => void;
+  /** The language of the labels (English when absent) */
+  lang?: ReportLang;
 };
 
 /** The overrides that match no cell of the form: nothing on the sheet shows or clears them */
@@ -105,22 +118,21 @@ function StaleOverrides({
   overrides,
   saving,
   onRemove,
+  t,
 }: {
   overrides: readonly CellOverrideValue[];
   saving: boolean;
   onRemove: (cellId: string) => void;
+  t: TranslateFn;
 }): ReactElement {
   return (
     <fieldset
       className="space-y-2 border-t pt-4"
       data-testid="stale-overrides"
-      aria-label="Overrides that match no cell"
+      aria-label={t('staleOverridesTitle')}
     >
-      <legend className="font-semibold">Overrides that match no cell</legend>
-      <p className="text-sm text-muted-foreground">
-        These were saved under a cell ID the form does not have, so they change nothing. Remove
-        them.
-      </p>
+      <legend className="font-semibold">{t('staleOverridesTitle')}</legend>
+      <p className="text-sm text-muted-foreground">{t('staleOverridesDescription')}</p>
       <ul className="space-y-1">
         {overrides.map(override => (
           <li
@@ -136,10 +148,10 @@ function StaleOverrides({
               variant="outline"
               size="sm"
               disabled={saving}
-              aria-label={`Remove override ${override.cellId}`}
+              aria-label={t('removeOverride', { cellId: override.cellId })}
               onClick={() => onRemove(override.cellId)}
             >
-              Remove
+              {t('remove')}
             </Button>
           </li>
         ))}
@@ -173,7 +185,9 @@ export function ProfileEditorForm({
   onCancel,
   staleOverrides = [],
   onRemoveOverride,
+  lang = 'en',
 }: FormProps): ReactElement {
+  const t = useProfileLabels(lang);
   // an inheriting year starts from the inherited figures: a baseline is saved as a whole block, so
   // a draft that began empty would store only the figures typed and lose the inherited rest
   const initial = useMemo(
@@ -186,11 +200,12 @@ export function ProfileEditorForm({
     [profile, effectiveBaseline],
   );
   const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // errors are kept as labels, so that switching the language translates the ones on screen
+  const [errors, setErrors] = useState<Record<string, Message>>({});
   // Part D's inputs are inherited member by member, so they have an editor of their own
   const initialPartD = useMemo(() => partDInputsToDraft(profile.partDInputs), [profile]);
   const [partD, setPartD] = useState(initialPartD);
-  const [partDErrors, setPartDErrors] = useState<Record<string, string>>({});
+  const [partDErrors, setPartDErrors] = useState<Record<string, Message>>({});
   const partDChanged = partDInputsChanged(partD, initialPartD);
 
   const setField = (block: ProfileBlockKey, field: string, value: string) => {
@@ -228,7 +243,7 @@ export function ProfileEditorForm({
 
   return (
     <form
-      aria-label={`Form 973 profile ${year}`}
+      aria-label={t('formLabel', { year })}
       data-testid="profile-editor-form"
       onSubmit={event => {
         event.preventDefault();
@@ -243,28 +258,28 @@ export function ProfileEditorForm({
           className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0"
           data-testid={`block-${block.key}`}
         >
-          <legend className="font-semibold">{block.title}</legend>
-          <p className="text-sm text-muted-foreground">{block.description}</p>
+          <legend className="font-semibold">{t(block.title)}</legend>
+          <p className="text-sm text-muted-foreground">{t(block.description)}</p>
           {block.key === 'partEBaseline' && effectiveBaseline && (
             <p className="text-sm text-amber-700" data-testid="effective-baseline">
-              This year has no baseline of its own. The figures below are inherited from{' '}
-              {effectiveBaseline.sourceYear} and follow any change made there. Saving this section
-              stores all four figures for {year}, and for the years after it that inherit, in place
-              of the {effectiveBaseline.sourceYear} ones. To stop inheriting, clear the baseline in{' '}
-              {effectiveBaseline.sourceYear}.
+              {t('inheritedBaseline', { sourceYear: effectiveBaseline.sourceYear, year })}
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {block.fields.map(field => (
-              <FieldControl
-                key={field.name}
-                id={`${block.key}.${field.name}`}
-                field={field}
-                value={draft[block.key][field.name] ?? ''}
-                error={errors[`${block.key}.${field.name}`]}
-                onChange={value => setField(block.key, field.name, value)}
-              />
-            ))}
+            {block.fields.map(field => {
+              const error = errors[`${block.key}.${field.name}`];
+              return (
+                <FieldControl
+                  key={field.name}
+                  id={`${block.key}.${field.name}`}
+                  field={field}
+                  value={draft[block.key][field.name] ?? ''}
+                  error={error ? translateMessage(lang, error) : undefined}
+                  onChange={value => setField(block.key, field.name, value)}
+                  lang={lang}
+                />
+              );
+            })}
           </div>
         </fieldset>
       ))}
@@ -273,12 +288,8 @@ export function ProfileEditorForm({
         className="space-y-3 border-t pt-4"
         data-testid="block-partDInputs"
       >
-        <legend className="font-semibold">Part D inputs</legend>
-        <p className="text-sm text-muted-foreground">
-          R&amp;D that the books cannot tell. Part D counts the R&amp;D of every year since the
-          asset’s development began, so each answer applies to the years after this one until a
-          later year states its own.
-        </p>
+        <legend className="font-semibold">{t('partDInputsTitle')}</legend>
+        <p className="text-sm text-muted-foreground">{t('partDInputsDescription')}</p>
         <PartDInputsEditor
           year={year}
           draft={partD}
@@ -290,17 +301,23 @@ export function ProfileEditorForm({
           effective={effectivePartDInputs}
           storesOwnUnrelated={profile.partDInputs?.unrelatedAbroadQualifying != null}
           storesOwnAcquisitions={profile.partDInputs?.knowledgeAcquisitions != null}
+          lang={lang}
         />
       </fieldset>
       {staleOverrides.length > 0 && onRemoveOverride && (
-        <StaleOverrides overrides={staleOverrides} saving={saving} onRemove={onRemoveOverride} />
+        <StaleOverrides
+          overrides={staleOverrides}
+          saving={saving}
+          onRemove={onRemoveOverride}
+          t={t}
+        />
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
-          Cancel
+          {t('cancel')}
         </Button>
         <Button type="submit" disabled={saving || !dirty}>
-          Save profile
+          {t('saveProfile')}
         </Button>
       </div>
     </form>
@@ -324,7 +341,11 @@ type DialogProps = {
   onRemoveOverride?: (cellId: string) => Promise<boolean>;
 };
 
-/** The button on the page that opens the profile editor. On screen only */
+/**
+ * The button on the page that opens the profile editor. On screen only. The editor has an EN | עב
+ * switch of its own: the report page is in English, and the language picked here is kept while
+ * the page is open, the next time the editor opens too.
+ */
 export function ProfileEditorDialog({
   year,
   profile,
@@ -334,6 +355,8 @@ export function ProfileEditorDialog({
   onRemoveOverride,
 }: DialogProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const [lang, setLang] = useState<ReportLang>('en');
+  const t = useProfileLabels(lang);
   const effective = profile?.effectivePartEBaseline;
   // only worth a note when this year inherits the baseline of an earlier one
   const inherited =
@@ -347,13 +370,18 @@ export function ProfileEditorDialog({
           Form 973 profile
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Form 973 profile, {year}</DialogTitle>
-          <DialogDescription>
-            What the books cannot supply. Each block you change is saved whole; blocks you leave
-            alone are kept.
-          </DialogDescription>
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+        dir={lang === 'he' ? 'rtl' : undefined}
+        lang={lang === 'he' ? 'he' : undefined}
+      >
+        <DialogHeader className="sm:text-start">
+          {/* clear of the close button, at the top end corner */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pe-6">
+            <DialogTitle>{t('dialogTitle', { year })}</DialogTitle>
+            <ReportLangToggle lang={lang} setLang={setLang} label={t('languageToggle')} />
+          </div>
+          <DialogDescription>{t('dialogDescription')}</DialogDescription>
         </DialogHeader>
         {profile && (
           <ProfileEditorForm
@@ -364,6 +392,7 @@ export function ProfileEditorDialog({
             saving={saving}
             staleOverrides={staleOverrides}
             onRemoveOverride={onRemoveOverride}
+            lang={lang}
             onCancel={() => setOpen(false)}
             onSave={async input => {
               if (await onSave(input)) {

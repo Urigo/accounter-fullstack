@@ -1,5 +1,6 @@
 import type { Report973PartDInputsInput } from '../../../../gql/graphql.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
+import type { Message } from './i18n.js';
 import type { Tri } from './profile-forms.js';
 
 /**
@@ -130,7 +131,7 @@ export function partDInputsChanged(draft: PartDInputsDraft, initial: PartDInputs
 
 export type PartDInputsResult =
   | { ok: true; input: Report973PartDInputsInput | null }
-  | { ok: false; errors: Record<string, string> };
+  | { ok: false; errors: Record<string, Message> };
 
 /** The key of an error of row `index`: `acquisitions.2.year` */
 export const acquisitionErrorKey = (index: number, field: string): string =>
@@ -142,7 +143,7 @@ export const acquisitionErrorKey = (index: number, field: string): string =>
  * amount that is not negative.
  */
 export function partDInputsToInput(draft: PartDInputsDraft): PartDInputsResult {
-  const errors: Record<string, string> = {};
+  const errors: Record<string, Message> = {};
   const input: Report973PartDInputsInput = {};
 
   if (draft.unrelatedAbroad !== '') {
@@ -153,9 +154,12 @@ export function partDInputsToInput(draft: PartDInputsDraft): PartDInputsResult {
     input.knowledgeAcquisitions = [];
   } else if (draft.acquisitionsMode === 'list') {
     if (draft.acquisitions.length === 0) {
-      errors.acquisitions = 'Add an acquisition, or choose "None from this year on"';
+      errors.acquisitions = { key: 'errorAddAcquisition' };
     } else if (draft.acquisitions.length > MAX_ACQUISITIONS) {
-      errors.acquisitions = `At most ${MAX_ACQUISITIONS} acquisitions`;
+      errors.acquisitions = {
+        key: 'errorTooManyAcquisitions',
+        params: { max: MAX_ACQUISITIONS },
+      };
     }
     input.knowledgeAcquisitions = draft.acquisitions.map((row, index) => {
       const year = Number(row.year.trim());
@@ -165,14 +169,16 @@ export function partDInputsToInput(draft: PartDInputsDraft): PartDInputsResult {
         year < MIN_ACQUISITION_YEAR ||
         year > MAX_ACQUISITION_YEAR
       ) {
-        errors[acquisitionErrorKey(index, 'year')] =
-          `A year from ${MIN_ACQUISITION_YEAR} to ${MAX_ACQUISITION_YEAR}`;
+        errors[acquisitionErrorKey(index, 'year')] = {
+          key: 'errorAcquisitionYear',
+          params: { min: MIN_ACQUISITION_YEAR, max: MAX_ACQUISITION_YEAR },
+        };
       }
       const amount = parseOptionalNumber(row.amount.trim());
       if (amount === undefined || amount === null) {
-        errors[acquisitionErrorKey(index, 'amount')] = 'Enter a plain number, like 1234.5';
+        errors[acquisitionErrorKey(index, 'amount')] = { key: 'errorPlainNumber' };
       } else if (amount < 0) {
-        errors[acquisitionErrorKey(index, 'amount')] = 'Must not be negative';
+        errors[acquisitionErrorKey(index, 'amount')] = { key: 'errorNegative' };
       }
       const description = row.description.trim();
       return {
@@ -192,24 +198,32 @@ export function partDInputsToInput(draft: PartDInputsDraft): PartDInputsResult {
 }
 
 /** What the unrelated-abroad answer in force says, for the editor's note */
-export function unrelatedAbroadNote(effective: EffectivePartDInputs | null | undefined): string {
+export function unrelatedAbroadNote(effective: EffectivePartDInputs | null | undefined): Message {
   const value = effective?.unrelatedAbroadQualifying;
   if (value == null) {
-    return 'No year up to this one states it: R&D by an unrelated party abroad counts as qualifying (the default).';
+    return { key: 'unrelatedAbroadDefault' };
   }
   const year = effective?.unrelatedAbroadQualifyingYear;
-  return `In force: ${value ? 'yes' : 'no'}${year == null ? '' : `, from ${year}`}.`;
+  if (year == null) {
+    return { key: value ? 'unrelatedAbroadInForceYesNoYear' : 'unrelatedAbroadInForceNoNoYear' };
+  }
+  return {
+    key: value ? 'unrelatedAbroadInForceYes' : 'unrelatedAbroadInForceNo',
+    params: { year },
+  };
 }
 
 /** What the list in force says, for the editor's note */
-export function acquisitionsNote(effective: EffectivePartDInputs | null | undefined): string {
+export function acquisitionsNote(effective: EffectivePartDInputs | null | undefined): Message {
   const list = effective?.knowledgeAcquisitions ?? [];
   const year = effective?.knowledgeAcquisitionsYear;
   if (year == null) {
-    return 'No year up to this one lists acquisitions.';
+    return { key: 'acquisitionsNoYear' };
   }
   if (list.length === 0) {
-    return `In force: no acquisitions, from ${year}.`;
+    return { key: 'acquisitionsInForceNone', params: { year } };
   }
-  return `In force: ${list.length === 1 ? '1 acquisition' : `${list.length} acquisitions`}, from ${year}.`;
+  return list.length === 1
+    ? { key: 'acquisitionsInForceOne', params: { year } }
+    : { key: 'acquisitionsInForceMany', params: { count: list.length, year } };
 }
