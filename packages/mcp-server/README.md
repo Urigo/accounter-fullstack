@@ -366,15 +366,16 @@ scope, because it _is_ the scope.
   none mapped) — every business visible to the caller, not just their memberships — optionally
   filtered by name, active / client / admin status, tax category (`taxCategoryIds`,
   `withoutTaxCategory`), sort code (`sortCodes`, `withoutSortCode`), country (ISO alpha-3
-  `countries`), or `memberBusinessIds`, and paginated with `limit` + 1-based `page` (forwarded as
-  the upstream `limit`/`page` args; the response echoes `pagination`). Same deterministic sort +
-  cap. Every filter is forwarded in the upstream `allBusinesses(filters:)` input, applied before
-  paging, so counts and paging describe the filtered directory; the schema-contract suite fails if
-  `BusinessFilter` gains a field the tool doesn't expose. The upstream name match also covers Hebrew
-  names, so the stricter English-name `nameContains` check is re-applied within the fetched page,
-  and a page can come back short when it drops rows. Use `accounter_list_business_memberships`
-  instead for just the caller's own memberships and roles, and `accounter_list_clients` to enumerate
-  clients with their emails and integrations rather than paging this directory for them.
+  `countries`), use in a year's ledger (`usedInYear`), or `memberBusinessIds`, and paginated with
+  `limit` + 1-based `page` (forwarded as the upstream `limit`/`page` args; the response echoes
+  `pagination`). Same deterministic sort + cap. Every filter is forwarded in the upstream
+  `allBusinesses(filters:)` input, applied before paging, so counts and paging describe the filtered
+  directory; the schema-contract suite fails if `BusinessFilter` gains a field the tool doesn't
+  expose. The upstream name match also covers Hebrew names, so the stricter English-name
+  `nameContains` check is re-applied within the fetched page, and a page can come back short when it
+  drops rows. Use `accounter_list_business_memberships` instead for just the caller's own
+  memberships and roles, and `accounter_list_clients` to enumerate clients with their emails and
+  integrations rather than paging this directory for them.
 - **`accounter_get_business_details`** — the **details stored on businesses**, by id: name and
   Hebrew name, `governmentId` (tax / company number), country, address (`street`, `city`,
   `zipCode`), contact `emails`, `phoneNumber` and `website` — the Contact tab in the app. Works for

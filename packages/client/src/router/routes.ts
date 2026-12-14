@@ -13,6 +13,7 @@ import { editAccountSearch } from '@/components/financial-accounts/account-link-
 import type { DynamicReportFiltersType } from '@/components/reports/dynamic-report/index.js';
 import type { TrialBalanceReportFilters } from '@/components/reports/trial-balance-report/trial-balance-report-filters.js';
 import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/reports/depreciation-report/depreciation-report-filters-utils.js';
+import { TAX_CATEGORIES_USED_IN_YEAR_PARAM } from '@/components/tax-categories/table-state.js';
 import type { ChargeFilter, DepreciationReportFilter } from '@/gql/graphql.js';
 import { isObjectEmpty } from '@/helpers/form.js';
 
@@ -391,6 +392,9 @@ export const ROUTES = {
   TAX_CATEGORIES: {
     ROOT: '/tax-categories',
     ALL: '/tax-categories',
+    /** The directory narrowed to the tax categories in a ledger record of `year` */
+    USED_IN_YEAR: (year: number) =>
+      `/tax-categories?${new URLSearchParams({ [TAX_CATEGORIES_USED_IN_YEAR_PARAM]: String(year) })}`,
     DETAIL: (taxCategoryId: string, tab?: TaxCategoryTab) =>
       `/tax-categories/${taxCategoryId}${tab ? `?tab=${tab}` : ''}`,
     DETAIL_LEDGER: (taxCategoryId: string) => `/tax-categories/${taxCategoryId}/ledger`,

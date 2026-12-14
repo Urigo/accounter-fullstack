@@ -18,6 +18,7 @@ const ACME = '00000000-0000-0000-0000-00000000bf10';
 const BETA = '00000000-0000-0000-0000-00000000bf11';
 const GAMMA = '00000000-0000-0000-0000-00000000bf12';
 const DELTA = '00000000-0000-0000-0000-00000000bf13';
+const CHARGE_ID = '00000000-0000-0000-0000-00000000bf20';
 const SORT_CODE_SUPPLIERS = 9101;
 const SORT_CODE_CUSTOMERS = 9102;
 
@@ -133,6 +134,8 @@ async function matchingNames(filters: BusinessesFiltersParams): Promise<string[]
 
 async function cleanUp() {
   const ids = [...SEEDED_IDS];
+  await pool.query('DELETE FROM accounter_schema.ledger_records WHERE charge_id = $1', [CHARGE_ID]);
+  await pool.query('DELETE FROM accounter_schema.charges WHERE id = $1', [CHARGE_ID]);
   await pool.query(
     'DELETE FROM accounter_schema.business_tax_category_match WHERE business_id = ANY($1)',
     [ids],
@@ -224,6 +227,29 @@ beforeAll(async () => {
         [business.id, OWNER_ID],
       );
     }
+  }
+
+  // Ledger records for the usedInYear filter: Acme and Beta (as a second entity) in 2025, Gamma
+  // on the last day of 2024 and Delta on the first day of 2026, just outside it.
+  await pool.query(
+    `INSERT INTO accounter_schema.charges (id, owner_id, user_description) VALUES ($1, $2, $3)`,
+    [CHARGE_ID, OWNER_ID, 'businesses-filters-test-charge'],
+  );
+  for (const [invoiceDate, debitEntity1, debitEntity2, creditEntity1] of [
+    ['2025-06-01', ACME, null, TAX_CATEGORY_A],
+    ['2025-12-31', TAX_CATEGORY_A, BETA, TAX_CATEGORY_B],
+    ['2024-12-31', GAMMA, null, TAX_CATEGORY_A],
+    ['2026-01-01', TAX_CATEGORY_B, null, DELTA],
+  ] as const) {
+    await pool.query(
+      `INSERT INTO accounter_schema.ledger_records (
+         owner_id, charge_id, currency, invoice_date, value_date,
+         debit_entity1, debit_local_amount1, debit_entity2, debit_local_amount2,
+         credit_entity1, credit_local_amount1
+       )
+       VALUES ($1, $2, 'ILS', $3, $3, $4, 100, $5, 100, $6, 100)`,
+      [OWNER_ID, CHARGE_ID, invoiceDate, debitEntity1, debitEntity2, creditEntity1],
+    );
   }
 });
 
@@ -333,6 +359,25 @@ describe('BusinessesProvider.getBusinessesByFilters', () => {
     ]);
   });
 
+  describe('used in year', () => {
+    it('matches businesses in a ledger record of the year, as any debit or credit entity', async () => {
+      expect(await matchingNames({ usedInYear: 2025 })).toEqual(['Acme Ltd', 'Beta Supplies']);
+    });
+
+    it('goes by the calendar year of the invoice date, both ends included', async () => {
+      expect(await matchingNames({ usedInYear: 2024 })).toEqual(['Gamma 100% Pure']);
+      expect(await matchingNames({ usedInYear: 2026 })).toEqual(['Delta_Co']);
+    });
+
+    it('matches nothing in a year without ledger records', async () => {
+      expect(await matchingNames({ usedInYear: 2023 })).toEqual([]);
+    });
+
+    it('treats a null year as unset', async () => {
+      expect(await matchingNames({ usedInYear: null })).toEqual(ALL_NAMES);
+    });
+  });
+
   it('ANDs different filters together', async () => {
     expect(
       await matchingNames({
@@ -342,5 +387,6 @@ describe('BusinessesProvider.getBusinessesByFilters', () => {
         withoutTaxCategory: true,
       }),
     ).toEqual(['Delta_Co']);
+    expect(await matchingNames({ usedInYear: 2025, isActive: true })).toEqual(['Acme Ltd']);
   });
 });

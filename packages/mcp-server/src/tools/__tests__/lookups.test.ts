@@ -352,7 +352,7 @@ describe('listBusinessesTool', () => {
     }
   });
 
-  it('forwards the category, sort code, country and admin filters upstream', async () => {
+  it('forwards the category, sort code, country, year and admin filters upstream', async () => {
     let sentInit: RequestInit | undefined;
     const capturing = clientReturning({ allBusinesses: { nodes: [] } }, init => (sentInit = init));
     await runTool(listBusinessesTool, capturing, authContext(['b1']), {
@@ -362,6 +362,7 @@ describe('listBusinessesTool', () => {
       sortCodes: [100, 200],
       withoutSortCode: false,
       countries: ['isr', 'USA'],
+      usedInYear: 2025,
     });
 
     const { variables } = JSON.parse(sentInit!.body as string) as {
@@ -375,6 +376,7 @@ describe('listBusinessesTool', () => {
       withoutSortCode: false,
       // Passed through as given: upstream matches country codes case-insensitively.
       countries: ['isr', 'USA'],
+      usedInYear: 2025,
     });
   });
 
@@ -397,7 +399,18 @@ describe('listBusinessesTool', () => {
       sortCodes: null,
       withoutSortCode: null,
       countries: null,
+      usedInYear: null,
     });
+  });
+
+  it('rejects a usedInYear that is not a calendar year', async () => {
+    for (const usedInYear of [0, 2025.5, 10_000]) {
+      const result = await runTool(listBusinessesTool, client(), authContext(['b1']), {
+        usedInYear,
+      });
+      expect(result.isError).toBe(true);
+      expect((result.structuredContent as { code: string }).code).toBe('VALIDATION_ERROR');
+    }
   });
 
   it('rejects a country that is not an alpha-3 code', async () => {

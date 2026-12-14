@@ -14,6 +14,7 @@ import { useGetTaxCategories } from '../../../hooks/use-get-tax-categories.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { areFiltersEqual, normalizeFilter } from '../../../router/routes.js';
 import type { NegatableMultiSelectOption } from '../../common/inputs/negatable-multi-select.js';
+import { UsedInYearSelect } from '../../common/inputs/used-in-year-select.js';
 import { Button } from '../../ui/button.js';
 import { DialogDescription, DialogHeader, DialogTitle } from '../../ui/dialog.js';
 import {
@@ -94,6 +95,35 @@ function UnusedOnlyField({
               checked={checked}
               onCheckedChange={(next): void => field.onChange(next || undefined)}
             />
+          </FormControl>
+        </FormItem>
+      )}
+    />
+  );
+}
+
+function UsedInYearField({
+  control,
+}: {
+  control: Control<BusinessesFilterFormValues>;
+}): ReactElement {
+  // Rendered from `useWatch` so Clear all visibly resets it — see MultiSelectField.
+  const year = useWatch({ control, name: 'usedInYear' });
+
+  return (
+    <FormField
+      control={control}
+      name="usedInYear"
+      render={({ field }): ReactElement => (
+        <FormItem className="flex flex-row items-center justify-between gap-4 rounded-lg border px-3 py-2">
+          <div className="space-y-0.5">
+            <FormLabel className="font-normal">Used in year</FormLabel>
+            <FormDescription className="text-xs">
+              In the ledger of the year, by invoice date.
+            </FormDescription>
+          </div>
+          <FormControl>
+            <UsedInYearSelect value={year} onChange={field.onChange} className="w-32" />
           </FormControl>
         </FormItem>
       )}
@@ -206,6 +236,7 @@ export function BusinessesFiltersForm({
           </FilterGroup>
 
           <FilterGroup title="Usage">
+            <UsedInYearField control={control} />
             <UnusedOnlyField control={control} />
           </FilterGroup>
         </div>

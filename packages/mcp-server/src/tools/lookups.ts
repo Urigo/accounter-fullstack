@@ -440,6 +440,16 @@ export const listBusinessesInput = z.object({
       'Return only businesses located in one of these countries, as ISO 3166-1 alpha-3 codes ' +
         '(e.g. `ISR`, `USA`), in any case.',
     ),
+  usedInYear: z
+    .number()
+    .int()
+    .min(1)
+    .max(9999)
+    .optional()
+    .describe(
+      'Return only businesses used in this calendar year: a debit or credit entity of a ledger ' +
+        'record whose invoice date falls in the year, as the yearly reports count it.',
+    ),
   limit,
   // `allBusinesses(page:)` is the third upstream argument, and pinning it to the
   // first page made the directory unwalkable past `limit` rows with no way to
@@ -572,6 +582,7 @@ async function listBusinessesHandler(
           sortCodes: input.sortCodes ?? null,
           withoutSortCode: input.withoutSortCode ?? null,
           countries: input.countries ?? null,
+          usedInYear: input.usedInYear ?? null,
         },
       },
     },
@@ -634,7 +645,7 @@ const DIRECTORY_SCOPE_DESCRIPTION_SUFFIX =
 export const listBusinessesTool: ToolDefinition<typeof listBusinessesInput> = {
   name: LIST_BUSINESSES_TOOL_NAME,
   description:
-    'List the full business directory — every business visible to you, not just the ones you are a member of — optionally filtered by name, active, client or admin status, tax category, sort code, or country (each applied before paging), with `limit`/`page` pagination over the name-ordered directory. Each row is `{ id, name, ownerId, isActive, isClient, taxCategory }`, where `taxCategory` is the `{ id, name }` of the tax category the business is matched to, or `null` when no tax category is mapped to it. For your own memberships and roles use `accounter_list_business_memberships`; for client emails and integrations use `accounter_list_clients`, whose ids are these same business ids. Read-only. ' +
+    'List the full business directory — every business visible to you, not just the ones you are a member of — optionally filtered by name, active, client or admin status, tax category, sort code, country, or ledger use in a given year (each applied before paging), with `limit`/`page` pagination over the name-ordered directory. Each row is `{ id, name, ownerId, isActive, isClient, taxCategory }`, where `taxCategory` is the `{ id, name }` of the tax category the business is matched to, or `null` when no tax category is mapped to it. For your own memberships and roles use `accounter_list_business_memberships`; for client emails and integrations use `accounter_list_clients`, whose ids are these same business ids. Read-only. ' +
     resultEnvelopeDescription('businesses') +
     ' ' +
     DIRECTORY_SCOPE_DESCRIPTION_SUFFIX,

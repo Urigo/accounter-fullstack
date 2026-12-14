@@ -3,6 +3,7 @@ import {
   DEFAULT_PAGE_SIZE,
   DEFAULT_TAX_CATEGORIES_TABLE_STATE,
   parseTaxCategoriesTableState,
+  parseUsedInYear,
   taxCategoriesTableStateToSearchParams,
 } from '../table-state.js';
 
@@ -102,4 +103,19 @@ describe('taxCategoriesTableStateToSearchParams', () => {
     const params = new URLSearchParams(taxCategoriesTableStateToSearchParams(state));
     expect(parseTaxCategoriesTableState(params)).toStrictEqual(state);
   });
+});
+
+describe('parseUsedInYear', () => {
+  const parseYear = (query: string) => parseUsedInYear(new URLSearchParams(query));
+
+  it('reads a calendar year', () => {
+    expect(parseYear('usedInYear=2025')).toBe(2025);
+  });
+
+  it.each(['', 'usedInYear=', 'usedInYear=0', 'usedInYear=-1', 'usedInYear=2025.5', 'usedInYear=abc', 'usedInYear=12345'])(
+    'reads %s as no filter',
+    query => {
+      expect(parseYear(query)).toBeUndefined();
+    },
+  );
 });

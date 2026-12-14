@@ -28,10 +28,13 @@ vi.mock('../../step-base.js', () => ({
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
 
+import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
+import { businessesPageFilterSchema } from '@/components/businesses/businesses-filters/schema.js';
+import { decodeFilters } from '@/router/routes.js';
 import { Step05aValidateCodes } from '../index.js';
 
 describe('Step05aValidateCodes', () => {
-  it('links to the tax categories and businesses screens and can be marked done', async () => {
+  it('links to the tax categories and businesses used in the year, and can be marked done', async () => {
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
@@ -53,10 +56,17 @@ describe('Step05aValidateCodes', () => {
     );
 
     const links = Array.from(container.querySelectorAll('a'));
-    expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['Review Tax Categories', '/tax-categories'],
-      ['Review Businesses', '/businesses'],
+    expect(links.map(link => link.textContent)).toEqual([
+      'Review Tax Categories',
+      'Review Businesses',
     ]);
+    const [taxCategoriesHref, businessesHref] = links.map(link => link.getAttribute('href') ?? '');
+    expect(taxCategoriesHref).toBe('/tax-categories?usedInYear=2025');
+    const businessesUrl = new URL(businessesHref, 'http://localhost');
+    expect(businessesUrl.pathname).toBe('/businesses');
+    expect(
+      decodeFilters(businessesUrl.searchParams.get(BUSINESSES_FILTER_PARAM), businessesPageFilterSchema),
+    ).toEqual({ usedInYear: 2025 });
     for (const link of links) {
       expect(link.getAttribute('target')).toBe('_blank');
     }

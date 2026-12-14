@@ -3,7 +3,10 @@ import { gql } from 'graphql-modules';
 export default gql`
   extend type Query {
     " All tax categories (bookkeeping accounts: revenue, expense, VAT, reserves) of the businesses in scope. Not paginated and in no particular order; entries without a name are left out. "
-    taxCategories: [TaxCategory!]! @requiresAuth
+    taxCategories(
+      " only the tax categories used in this calendar year: a debit or credit entity of a ledger record whose invoice date falls in the year, as the yearly reports count it. Omit for all "
+      usedInYear: Int
+    ): [TaxCategory!]! @requiresAuth
     " One tax category by id. Errors with code NOT_FOUND when it does not exist or is not visible to the caller. "
     taxCategory(id: UUID!): TaxCategory! @requiresAuth
     " The default tax category of a business: the account its charges post to unless a charge sets its own. Null when the business has none. "
