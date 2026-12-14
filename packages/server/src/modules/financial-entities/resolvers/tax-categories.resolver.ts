@@ -1,6 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { hasFinancialEntitiesCoreProperties } from '../helpers/financial-entities.helper.js';
 import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
@@ -55,6 +54,9 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
             ...fields,
             financialEntityId: taxCategoryId,
             irsCode: fields.irsCode ?? null,
+            // An explicit `null` drops the category's own IRS code: it then follows its sort
+            // code's default. An omitted field keeps the stored one.
+            clearIrsCode: fields.irsCode === null,
             // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
             isActive: fields.isActive ?? null,
           });
@@ -93,15 +95,6 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
       try {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-        let irsCode = fields.irsCode ?? null;
-        if (!irsCode && fields.sortCode) {
-          const sortCode = await injector
-            .get(SortCodesProvider)
-            .getSortCodesByIdLoader.load({ key: fields.sortCode, ownerId });
-          if (sortCode?.default_irs_code) {
-            irsCode = sortCode.default_irs_code;
-          }
-        }
         const [financialEntity] = await injector
           .get(FinancialEntitiesProvider)
           .insertFinancialEntity({
@@ -109,7 +102,9 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
             name: fields.name,
             sortCode: fields.sortCode,
             type: 'tax_category',
-            irsCode,
+            // Without an IRS code of its own, the category follows its sort code's default IRS
+            // code: copying the default in would make it an override that overrides nothing.
+            irsCode: fields.irsCode ?? null,
             isActive: fields.isActive ?? true,
           })
           .catch((e: Error) => {

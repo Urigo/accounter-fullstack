@@ -11,6 +11,7 @@ import { rankOptions } from '../../lib/command-search.js';
 import {
   formatIrsCode,
   getIrsCodeName,
+  getIrsCodeSource,
   getIrsCodeOptions,
   isIrsSummaryCode,
 } from '../irs-codes.js';
@@ -125,5 +126,28 @@ describe('formatIrsCode', () => {
   it('keeps a code outside the lists visible as `Unknown (code)`', () => {
     expect(getIrsCodeName(123)).toBeUndefined();
     expect(formatIrsCode(123)).toBe('Unknown (123)');
+  });
+});
+
+describe('getIrsCodeSource', () => {
+  it("is derived when the entity has no IRS code and its sort code has a default", () => {
+    expect(getIrsCodeSource(null, 2400)).toBe('derived');
+    expect(getIrsCodeSource(undefined, 2400)).toBe('derived');
+    expect(getIrsCodeSource('', 2400)).toBe('derived');
+  });
+
+  it("is redundant when the entity's IRS code equals its sort code's default", () => {
+    expect(getIrsCodeSource(2400, 2400)).toBe('redundant');
+    expect(getIrsCodeSource('2400', 2400)).toBe('redundant');
+  });
+
+  it("is an override when the entity's IRS code differs, or the sort code has no default", () => {
+    expect(getIrsCodeSource(2300, 2400)).toBe('override');
+    expect(getIrsCodeSource(2300, null)).toBe('override');
+  });
+
+  it('is none when there is neither', () => {
+    expect(getIrsCodeSource(null, null)).toBe('none');
+    expect(getIrsCodeSource(undefined, undefined)).toBe('none');
   });
 });

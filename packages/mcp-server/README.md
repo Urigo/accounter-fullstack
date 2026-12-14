@@ -521,7 +521,7 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   businesses and financial accounts are booked to. Mirrors `InsertTaxCategoryInput` (`name`,
   `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `revalueAtYearEnd`, `isActive`): the Tax
   Categories page's fields plus `hashavshevetName`. The owner is the write target. With a `sortCode`
-  and no `irsCode`, upstream fills the IRS code from the sort code's default. Upstream
+  and no `irsCode`, the category stores no IRS code and follows the sort code's default. Upstream
   `insertTaxCategory` is not atomic (financial entity first, tax-category row second) and does not
   refuse a duplicate name, so the tool reads the owner's tax categories first and refuses an exact
   (case-insensitive) match with the existing id.

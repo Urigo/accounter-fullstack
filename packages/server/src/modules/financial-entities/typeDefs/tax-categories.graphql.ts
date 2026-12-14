@@ -84,7 +84,7 @@ export default gql`
     " the owning business whose books this tax category belongs to "
     ownerId: UUID
     name: String!
-    " tax-authority reporting code the tax category rolls up into for statutory annual filings; null when not set "
+    " tax-authority reporting code the tax category rolls up into for statutory annual filings, when it overrides its sort code's default (sortCode.defaultIrsCode). Null when it has none of its own: the reports then use its sort code's default IRS code, which is the common case "
     irsCode: Int
     createdAt: DateTime!
     updatedAt: DateTime!
@@ -99,7 +99,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, so a field cannot be cleared here. Returns the tax category after the update, or CommonError; the two underlying writes are not one transaction. "
+    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, apart from irsCode: null clears it, so the category follows its sort code's default IRS code. Returns the tax category after the update, or CommonError; the two underlying writes are not one transaction. "
     updateTaxCategory(
       taxCategoryId: UUID!
       fields: UpdateTaxCategoryInput!
@@ -117,12 +117,12 @@ export default gql`
   " result of updateTaxCategory: the updated tax category, or CommonError with the reason it failed "
   union UpdateTaxCategoryResponse = TaxCategory | CommonError
 
-  " input for updateTaxCategory. An omitted or null field keeps its stored value "
+  " input for updateTaxCategory. An omitted or null field keeps its stored value, apart from irsCode "
   input UpdateTaxCategoryInput {
     name: String
     " key of the sort code (chart-of-accounts group) the tax category is reported under "
     sortCode: Int
-    " tax-authority reporting code for statutory annual filings "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default. Null clears it, so the category follows its sort code's default; omitted keeps it "
     irsCode: Int
     " false marks the tax category as no longer in use "
     isActive: Boolean
@@ -140,7 +140,7 @@ export default gql`
     name: String!
     " key of the sort code (chart-of-accounts group) the tax category is reported under "
     sortCode: Int
-    " tax-authority reporting code for statutory annual filings. Defaults to the default IRS code of sortCode when omitted "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the category follows the default IRS code of its sortCode "
     irsCode: Int
     " name of this account in the Hashavshevet accounting software. Stored only: no field returns it "
     hashavshevetName: String
