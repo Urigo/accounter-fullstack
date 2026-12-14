@@ -49,7 +49,7 @@ export default gql`
       " when consent was given; defaults to now "
       consentedAt: DateTime
     ): Worker! @requiresAuth @requiresRole(role: "business_owner")
-    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record "
+    " Invite a worker to sign in and see their own payroll (role employee). On acceptance the new login is linked to the worker record. Nothing is emailed: the payload holds the link to give them. When the email already signs in to this business, the worker is linked to that login at once and no invitation is made "
     inviteEmployee(workerId: UUID!, email: String!): InviteEmployeePayload!
       @requiresAuth
       @requiresRole(role: "business_owner")
@@ -353,8 +353,8 @@ export default gql`
   " result of inviteEmployee " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a mutation payload
   type InviteEmployeePayload {
     worker: Worker!
-    " the invitation, with its one-time token for the link "
-    invitation: InvitationPayload!
+    " the invitation, with its one-time token for the link /accept-invitation/<token>. Accounter does not email it: give the link to the worker. Null when the email already signs in to this business: the worker was then linked to that login directly (worker.hasLogin) "
+    invitation: InvitationPayload
   }
 
   " a payroll worker to add "

@@ -4,6 +4,7 @@ import { useForm } from 'react-hook-form';
 import { useQuery } from 'urql';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { InvitationLink } from '@/components/common/invitation-link.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
@@ -175,6 +176,8 @@ export function InvitationsTab(): ReactElement {
 
 function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElement {
   const [open, setOpen] = useState(false);
+  // the invitation just created, whose link is shown once
+  const [created, setCreated] = useState<{ token: string; email: string } | null>(null);
   const { createInvitation, fetching } = useCreateInvitation();
 
   const form = useForm<FormValues>({
@@ -187,7 +190,7 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
       const result = await createInvitation(values);
       if (result) {
         onInvited();
-        setOpen(false);
+        setCreated({ token: result.token, email: result.email });
         form.reset();
       }
     },
@@ -199,6 +202,7 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
       setOpen(next);
       if (!next) {
         form.reset();
+        setCreated(null);
       }
     },
     [form],
@@ -213,59 +217,77 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
         </Button>
       </DialogTrigger>
       <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Invite User</DialogTitle>
-          <DialogDescription>
-            Send an invitation to join this business with the selected role.
-          </DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4">
-            <FormField
-              control={form.control}
-              name="email"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Email</FormLabel>
-                  <FormControl>
-                    <Input type="email" placeholder="user@example.com" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="roleId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Role</FormLabel>
-                  <Select onValueChange={field.onChange} value={field.value}>
-                    <FormControl>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select a role" />
-                      </SelectTrigger>
-                    </FormControl>
-                    <SelectContent>
-                      {INVITABLE_ROLES.map(role => (
-                        <SelectItem key={role.value} value={role.value}>
-                          {role.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+        {created ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Send this invitation link</DialogTitle>
+              <DialogDescription>The invitation was created.</DialogDescription>
+            </DialogHeader>
+            <InvitationLink token={created.token} email={created.email} />
             <DialogFooter>
-              <Button type="submit" disabled={fetching}>
-                {fetching && <Loader2 className="size-4 animate-spin" />}
-                Send Invitation
+              <Button type="button" onClick={() => handleOpenChange(false)}>
+                Done
               </Button>
             </DialogFooter>
-          </form>
-        </Form>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Invite User</DialogTitle>
+              <DialogDescription>
+                Create an invitation to join this business with the selected role. You get a link to
+                send.
+              </DialogDescription>
+            </DialogHeader>
+            <Form {...form}>
+              <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col gap-4">
+                <FormField
+                  control={form.control}
+                  name="email"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Email</FormLabel>
+                      <FormControl>
+                        <Input type="email" placeholder="user@example.com" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="roleId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Role</FormLabel>
+                      <Select onValueChange={field.onChange} value={field.value}>
+                        <FormControl>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select a role" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          {INVITABLE_ROLES.map(role => (
+                            <SelectItem key={role.value} value={role.value}>
+                              {role.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <DialogFooter>
+                  <Button type="submit" disabled={fetching}>
+                    {fetching && <Loader2 className="size-4 animate-spin" />}
+                    Create Invitation
+                  </Button>
+                </DialogFooter>
+              </form>
+            </Form>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

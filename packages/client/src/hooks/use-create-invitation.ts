@@ -11,6 +11,7 @@ import { useApiMutation } from './use-api-mutation.js';
       email
       roleId
       expiresAt
+      token
     }
   }
 `;
@@ -36,7 +37,7 @@ export const useCreateInvitation = (): UseCreateInvitation => {
     loadingMessage: 'Creating invitation',
     errorMessage: MESSAGE,
     select: data => data.createInvitation,
-    successToast: { description: 'Invitation sent successfully' },
+    successToast: { description: 'Invitation created: copy the link and send it' },
     // Surface the specific server message (e.g. "An active invitation already
     // exists for this user") so the user understands why it failed.
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),

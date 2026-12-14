@@ -126,7 +126,7 @@ export interface MyPayrollProto {
 
 export interface InviteEmployeePayloadProto {
   worker: WorkerRow;
-  invitation: InvitationPayload;
+  invitation: InvitationPayload | null;
 }
 
 /** GraphQL `SalaryReimbursement` parent: a `salary_reimbursements` row. */

@@ -98,6 +98,7 @@ import { useApiMutation } from './use-api-mutation.js';
         id
         email
         expiresAt
+        token
       }
     }
   }
@@ -193,16 +194,35 @@ export function useRecordPayslipConsent(): Mutation<RecordPayslipConsentMutation
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useInviteEmployee(): Mutation<InviteEmployeeMutationVariables> {
+/** What an invitation came to: a link to give the worker, or a login linked at once. */
+export type InviteEmployeeOutcome =
+  { kind: 'invitation'; token: string; email: string } | { kind: 'linked' };
+
+export function useInviteEmployee(): {
+  fetching: boolean;
+  execute: (variables: InviteEmployeeMutationVariables) => Promise<InviteEmployeeOutcome | void>;
+} {
   const { fetching, execute } = useApiMutation({
     document: InviteEmployeeDocument,
-    // Sends an invitation email: an accidental double click must not send two.
+    // Creates an invitation (or links a login): a double click must not make two.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `inviteEmployee-${variables.workerId}`,
-    loadingMessage: 'Sending invitation',
+    loadingMessage: 'Creating invitation',
     errorMessage: 'Error inviting employee',
-    select: ok,
-    successToast: (_, variables) => ({ description: `Invitation sent to ${variables.email}` }),
+    select: (data): InviteEmployeeOutcome =>
+      data.inviteEmployee.invitation
+        ? {
+            kind: 'invitation',
+            token: data.inviteEmployee.invitation.token,
+            email: data.inviteEmployee.invitation.email,
+          }
+        : { kind: 'linked' },
+    successToast: (outcome, variables) => ({
+      description:
+        outcome.kind === 'linked'
+          ? `Linked to the existing login of ${variables.email}`
+          : `Invitation created for ${variables.email}: copy the link and send it to them`,
+    }),
   });
-  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+  return { fetching, execute };
 }

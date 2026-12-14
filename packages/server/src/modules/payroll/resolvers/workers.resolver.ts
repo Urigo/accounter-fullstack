@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { createInvitationForCurrentBusiness } from '../../auth/helpers/create-invitation.helper.js';
+import { findMemberUserIdByEmail } from '../../auth/helpers/member-by-email.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
@@ -477,10 +478,23 @@ export const workersResolvers: PayrollModule.Resolvers = {
           extensions: { code: 'WORKER_ALREADY_LINKED' },
         });
       }
+      const workers = injector.get(PayrollWorkersProvider);
+      // Someone who already signs in to this business (the owner adding themself as a worker,
+      // say) cannot accept an invitation to it: link their login now instead.
+      const memberUserId = await findMemberUserIdByEmail(injector, ownerId, email);
+      if (memberUserId) {
+        const linked = await workers.getWorkerByUserId(ownerId, memberUserId);
+        if (linked) {
+          throw new GraphQLError(
+            `This login is already linked to the worker ${workerName(linked)}`,
+            { extensions: { code: 'WORKER_LOGIN_TAKEN' } },
+          );
+        }
+        await workers.linkWorkerToUser(ownerId, workerId, memberUserId);
+        return { worker: await requireWorker(injector, workerId), invitation: null };
+      }
       const invitation = await createInvitationForCurrentBusiness(injector, email, 'employee');
-      await injector
-        .get(PayrollWorkersProvider)
-        .setWorkerInvitation(ownerId, workerId, String(invitation.id));
+      await workers.setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },
   },
