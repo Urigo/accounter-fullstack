@@ -23,7 +23,7 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *
  * - The owner is the business the request is scoped to (the write target), not an input.
  * - With a `sortCode` and no `irsCode`, the IRS code is filled from the sort code's default.
- * - `isActive` defaults to true, `taxExcluded` to false.
+ * - `isActive` defaults to true, `taxExcluded` and `revalueAtYearEnd` to false.
  * - It is not transactional: the financial entity is inserted first and the tax-category row
  *   second, and a failure on the second leaves the first behind. Upstream does not refuse a
  *   name the owner already has, so the tool reads the owner's tax categories first and refuses
@@ -66,6 +66,14 @@ const createTaxCategoryInput = z.object({
     .describe(
       'True to exclude ledger records of this category from tax calculations. Defaults to false.',
     ),
+  revalueAtYearEnd: z
+    .boolean()
+    .optional()
+    .describe(
+      'True to have the year-end exchange revaluation charge revalue this category’s ' +
+        'foreign-currency balance, as it does the financial accounts’ tax categories (for ' +
+        'credits or deposits held with a supplier in foreign currency). Defaults to false.',
+    ),
   isActive: z.boolean().optional().describe('Defaults to true.'),
 });
 type CreateTaxCategoryInput = z.infer<typeof createTaxCategoryInput>;
@@ -105,6 +113,7 @@ function taxCategoryFieldsOf(input: CreateTaxCategoryInput): Record<string, unkn
     'irsCode',
     'hashavshevetName',
     'taxExcluded',
+    'revalueAtYearEnd',
     'isActive',
   ] as const) {
     if (input[key] !== undefined) fields[key] = input[key];
@@ -179,7 +188,8 @@ export const createTaxCategoryTool: ToolDefinition<typeof createTaxCategoryInput
     'are booked to. A new financial account needs one per currency before ' +
     '`accounter_create_financial_account` can be called. Takes a `name` plus the optional ' +
     'fields the Tax Categories page offers — `sortCode`, `irsCode`, `taxExcluded` (default ' +
-    'false), `isActive` (default true) — and `hashavshevetName`. With a `sortCode` and no ' +
+    'false), `revalueAtYearEnd` (default false), `isActive` (default true) — and ' +
+    '`hashavshevetName`. With a `sortCode` and no ' +
     '`irsCode`, the IRS code comes from the sort code’s default. A name the business already ' +
     'has is refused with the existing id, so a retry cannot create a duplicate. If upstream ' +
     'reports an error, look the name up with `accounter_list_tax_categories` before calling ' +

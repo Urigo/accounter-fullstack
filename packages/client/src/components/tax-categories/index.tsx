@@ -28,6 +28,7 @@ import { Button } from '../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 import { IrsCode } from './cells/irs-code.js';
 import { Name } from './cells/name.js';
+import { RevalueAtYearEnd } from './cells/revalue-at-year-end.js';
 import { SortCode } from './cells/sort-code.js';
 import { TaxExcluded } from './cells/tax-excluded.js';
 import {
@@ -51,6 +52,7 @@ import { TaxCategoryBusinesses } from './tax-category-businesses.js';
       }
       irsCode
       taxExcluded
+      revalueAtYearEnd
       businesses {
         id
         name
@@ -143,6 +145,23 @@ const createColumns = (
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
           Tax Excluded
+          <ArrowUpDown />
+        </Button>
+      );
+    },
+  },
+  {
+    id: 'revalueAtYearEnd',
+    accessorKey: 'revalueAtYearEnd',
+    cell: ({ row }) => <RevalueAtYearEnd data={row.original} />,
+    header: ({ column }) => {
+      return (
+        <Button
+          variant="ghost"
+          title="Revalued to the year-end exchange rate by the exchange revaluation charge"
+          onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
+        >
+          Year-end Revaluation
           <ArrowUpDown />
         </Button>
       );
