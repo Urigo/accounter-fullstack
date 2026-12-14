@@ -14,6 +14,7 @@ import type {
   IGetFinancialAccountsByAccountIDsQuery,
   IGetFinancialAccountsByAccountNumbersQuery,
   IGetFinancialAccountsByOwnerIdsQuery,
+  IGetLastImportedAtByAccountIdsQuery,
   IGetLatestAccountBalancesParams,
   IGetLatestAccountBalancesQuery,
   IInsertFinancialAccountsParams,
@@ -40,6 +41,16 @@ WHERE id IN $$accountIDs;`;
 const getAllFinancialAccounts = sql<IGetAllFinancialAccountsQuery>`
     SELECT id, account_number, account_name, private_business, owner, type
     FROM accounter_schema.financial_accounts;`;
+
+/**
+ * The newest insertion time of each account's transactions. Read through RLS like every other
+ * transactions query, so an account outside the request's scope gets nothing.
+ */
+const getLastImportedAtByAccountIds = sql<IGetLastImportedAtByAccountIdsQuery>`
+    SELECT account_id AS "account_id!", MAX(created_at) AS "last_imported_at!"
+    FROM accounter_schema.transactions
+    WHERE account_id IN $$accountIds
+    GROUP BY account_id;`;
 
 const updateFinancialAccount = sql<IUpdateFinancialAccountQuery>`
       UPDATE accounter_schema.financial_accounts
@@ -219,6 +230,17 @@ export class FinancialAccountsProvider {
 
   public getFinancialAccountByAccountIDLoader = new DataLoader((keys: readonly string[]) =>
     this.batchFinancialAccountsByAccountIDs(keys),
+  );
+
+  private async batchLastImportedAtByAccountIds(accountIds: readonly string[]) {
+    const rows = await getLastImportedAtByAccountIds.run({ accountIds }, this.db);
+    const byAccount = new Map(rows.map(row => [row.account_id, row.last_imported_at]));
+    return accountIds.map(id => byAccount.get(id) ?? null);
+  }
+
+  /** When the newest transaction of an account was imported; null for an account with none. */
+  public getLastImportedAtByAccountIdLoader = new DataLoader((keys: readonly string[]) =>
+    this.batchLastImportedAtByAccountIds(keys),
   );
 
   private allFinancialAccountsCache: Promise<IGetAllFinancialAccountsResult[]> | null = null;

@@ -21,6 +21,8 @@ export const commonFinancialAccountFields: FinancialAccountsModule.FinancialAcco
   type: DbAccount => DbAccount.type,
   number: DbAccount => DbAccount.account_number,
   privateOrBusiness: DbAccount => getPrivateOrBusinessType(DbAccount.private_business),
+  lastImportedAt: (DbAccount, _, { injector }) =>
+    injector.get(FinancialAccountsProvider).getLastImportedAtByAccountIdLoader.load(DbAccount.id),
   accountTaxCategories: async (DbAccount, _, { injector }) => {
     const taxCategories = await injector
       .get(TaxCategoriesProvider)
