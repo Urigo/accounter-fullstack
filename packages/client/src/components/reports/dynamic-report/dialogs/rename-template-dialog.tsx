@@ -75,23 +75,35 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
             <DialogTitle>Rename Template</DialogTitle>
             <DialogDescription>Enter a new name for this template.</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="template-rename-input">Name</Label>
-            <Input
-              id="template-rename-input"
-              value={templateRenameValue}
-              onChange={e => setTemplateRenameValue(e.target.value)}
-              className="mt-2"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplateRenameDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleRenameTemplateSubmit} disabled={!templateRenameValue.trim()}>
-              Save
-            </Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={e => {
+              e.preventDefault();
+              void handleRenameTemplateSubmit();
+            }}
+          >
+            <div className="py-4">
+              <Label htmlFor="template-rename-input">Name</Label>
+              <Input
+                id="template-rename-input"
+                value={templateRenameValue}
+                onChange={e => setTemplateRenameValue(e.target.value)}
+                className="mt-2"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTemplateRenameDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!templateRenameValue.trim()}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     );
