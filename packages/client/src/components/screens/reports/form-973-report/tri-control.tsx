@@ -1,23 +1,29 @@
 import type { ReactElement } from 'react';
 import { cn } from '../../../../lib/utils.js';
+import { t, type LabelKey, type ReportLang } from './i18n.js';
 import type { Tri } from './profile-forms.js';
 
-/** A yes / no / not-set answer as three buttons; `unsetLabel` names the third ("Inherit", say) */
+/**
+ * A yes / no / not-set answer as three buttons, labelled in `lang`; `unsetLabel` names the third
+ * ("Inherit", say)
+ */
 export function TriControl({
   label,
   value,
   onChange,
-  unsetLabel = 'Not set',
+  unsetLabel = 'notSet',
+  lang = 'en',
 }: {
   label: string;
   value: string;
   onChange: (value: Tri) => void;
-  unsetLabel?: string;
+  unsetLabel?: LabelKey;
+  lang?: ReportLang;
 }): ReactElement {
   const options: readonly { value: Tri; label: string }[] = [
-    { value: '', label: unsetLabel },
-    { value: 'yes', label: 'Yes' },
-    { value: 'no', label: 'No' },
+    { value: '', label: t(lang, unsetLabel) },
+    { value: 'yes', label: t(lang, 'yes') },
+    { value: 'no', label: t(lang, 'no') },
   ];
   return (
     <div

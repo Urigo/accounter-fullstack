@@ -116,9 +116,9 @@ describe('draftToInput', () => {
     expect(draftToInput(draft, initial)).toEqual({
       ok: false,
       errors: {
-        'groupFigures.groupEmployees': 'Enter a plain number, like 1234.5',
-        'partEBaseline.israelSalaries': 'Must not be negative',
-        'declaration.signedOn': 'Pick a date',
+        'groupFigures.groupEmployees': { key: 'errorPlainNumber' },
+        'partEBaseline.israelSalaries': { key: 'errorNegative' },
+        'declaration.signedOn': { key: 'errorPickDate' },
       },
     });
   });

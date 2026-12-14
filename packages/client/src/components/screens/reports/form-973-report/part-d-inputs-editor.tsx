@@ -13,6 +13,13 @@ import {
   SelectValue,
 } from '../../../ui/select.js';
 import {
+  translateMessage,
+  useProfileLabels,
+  type LabelKey,
+  type Message,
+  type ReportLang,
+} from './i18n.js';
+import {
   acquisitionErrorKey,
   acquisitionsNote,
   acquisitionToDraft,
@@ -30,10 +37,10 @@ import {
 import type { Tri } from './profile-forms.js';
 import { TriControl } from './tri-control.js';
 
-const MODES: readonly { mode: AcquisitionsMode; label: string }[] = [
-  { mode: 'inherit', label: 'Inherit' },
-  { mode: 'none', label: 'None from this year on' },
-  { mode: 'list', label: 'List' },
+const MODES: readonly { mode: AcquisitionsMode; label: LabelKey }[] = [
+  { mode: 'inherit', label: 'inherit' },
+  { mode: 'none', label: 'modeNone' },
+  { mode: 'list', label: 'modeList' },
 ];
 
 type Props = {
@@ -41,12 +48,14 @@ type Props = {
   draft: PartDInputsDraft;
   onChange: (draft: PartDInputsDraft) => void;
   /** Errors by `unrelatedAbroad`, `acquisitions` and `acquisitions.<row>.<field>` */
-  errors: Record<string, string>;
+  errors: Record<string, Message>;
   /** The inputs in force for the year, with the year of each member */
   effective?: EffectivePartDInputs | null;
   /** Whether this year's profile stores the member itself (the inherited one is then not in force) */
   storesOwnUnrelated: boolean;
   storesOwnAcquisitions: boolean;
+  /** The language of the labels (English when absent) */
+  lang?: ReportLang;
 };
 
 /**
@@ -63,7 +72,11 @@ export function PartDInputsEditor({
   effective,
   storesOwnUnrelated,
   storesOwnAcquisitions,
+  lang = 'en',
 }: Props): ReactElement {
+  const t = useProfileLabels(lang);
+  const errorText = (key: string): string | undefined =>
+    errors[key] ? translateMessage(lang, errors[key]) : undefined;
   const set = (patch: Partial<PartDInputsDraft>) => onChange({ ...draft, ...patch });
   const setRow = (index: number, patch: Partial<AcquisitionDraft>) =>
     set({
@@ -76,11 +89,12 @@ export function PartDInputsEditor({
   return (
     <div className="space-y-5" data-testid="part-d-inputs">
       <div className="space-y-1.5" data-testid="field-partDInputs.unrelatedAbroad">
-        <Label>R&amp;D by an unrelated party abroad is qualifying</Label>
+        <Label>{t('unrelatedAbroad')}</Label>
         <div>
           <TriControl
-            label="R&D by an unrelated party abroad is qualifying"
-            unsetLabel="Inherit"
+            label={t('unrelatedAbroad')}
+            unsetLabel="inherit"
+            lang={lang}
             value={draft.unrelatedAbroad}
             onChange={(value: Tri) => set({ unrelatedAbroad: value })}
           />
@@ -88,21 +102,18 @@ export function PartDInputsEditor({
         <p className="text-xs text-muted-foreground" data-testid="unrelated-abroad-note">
           {draft.unrelatedAbroad === ''
             ? storesOwnUnrelated
-              ? `Saving as Inherit removes ${year}’s answer: an earlier year’s applies again, or the default (yes).`
-              : unrelatedAbroadNote(effective)
-            : `Saved for ${year} and for the years after it that inherit.`}
+              ? t('unrelatedAbroadRemoves', { year })
+              : translateMessage(lang, unrelatedAbroadNote(effective))
+            : t('savedForYear', { year })}
         </p>
       </div>
 
       <div className="space-y-2" data-testid="field-partDInputs.acquisitions">
-        <Label>Knowledge acquisitions (row 21)</Label>
-        <p className="text-xs text-muted-foreground">
-          Acquisitions that were capitalised, so are not in the R&amp;D ledger. The list is kept as
-          a whole: a year that saves one replaces the earlier year’s list from then on.
-        </p>
+        <Label>{t('knowledgeAcquisitionsRow')}</Label>
+        <p className="text-xs text-muted-foreground">{t('knowledgeAcquisitionsHint')}</p>
         <div
           role="radiogroup"
-          aria-label="Knowledge acquisitions"
+          aria-label={t('knowledgeAcquisitions')}
           className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
         >
           {MODES.map(({ mode, label }) => (
@@ -127,7 +138,7 @@ export function PartDInputsEditor({
                   : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
               )}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -135,13 +146,13 @@ export function PartDInputsEditor({
         {draft.acquisitionsMode === 'inherit' && (
           <p className="text-xs text-muted-foreground" data-testid="acquisitions-note">
             {storesOwnAcquisitions
-              ? `Saving as Inherit removes ${year}’s list: the latest earlier year’s list applies again.`
-              : acquisitionsNote(effective)}
+              ? t('acquisitionsRemoves', { year })
+              : translateMessage(lang, acquisitionsNote(effective))}
           </p>
         )}
         {draft.acquisitionsMode === 'none' && (
           <p className="text-xs text-muted-foreground" data-testid="acquisitions-note">
-            No acquisitions from {year} on. An earlier year’s list stops applying.
+            {t('acquisitionsNoneFrom', { year })}
           </p>
         )}
 
@@ -149,7 +160,7 @@ export function PartDInputsEditor({
           <div className="space-y-3" data-testid="acquisitions-list">
             {errors.acquisitions && (
               <p role="alert" className="text-xs text-red-600">
-                {errors.acquisitions}
+                {errorText('acquisitions')}
               </p>
             )}
             {!storesOwnAcquisitions && inheritedList.length > 0 && (
@@ -157,11 +168,9 @@ export function PartDInputsEditor({
                 className="text-xs text-muted-foreground"
                 data-testid="acquisitions-prefilled-note"
               >
-                The list starts as the one in force
                 {effective?.knowledgeAcquisitionsYear
-                  ? ` (from ${effective.knowledgeAcquisitionsYear})`
-                  : ''}
-                : edit it, or start empty.
+                  ? t('acquisitionsPrefilled', { year: effective.knowledgeAcquisitionsYear })
+                  : t('acquisitionsPrefilledNoYear')}
               </p>
             )}
             {draft.acquisitions.map((row, index) => (
@@ -172,10 +181,10 @@ export function PartDInputsEditor({
                 data-testid={`acquisition-${index}`}
               >
                 <legend className="px-1 text-xs text-muted-foreground">
-                  Acquisition {index + 1}
+                  {t('acquisitionN', { n: index + 1 })}
                 </legend>
                 <div className="space-y-1 sm:col-span-6">
-                  <Label htmlFor={`acq-${index}-description`}>Description</Label>
+                  <Label htmlFor={`acq-${index}-description`}>{t('acquisitionDescription')}</Label>
                   <Input
                     id={`acq-${index}-description`}
                     dir="auto"
@@ -184,24 +193,27 @@ export function PartDInputsEditor({
                   />
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor={`acq-${index}-year`}>Year of acquisition</Label>
+                  <Label htmlFor={`acq-${index}-year`}>{t('acquisitionYear')}</Label>
                   <Input
                     id={`acq-${index}-year`}
                     inputMode="numeric"
                     dir="ltr"
-                    placeholder={`${MIN_ACQUISITION_YEAR} to ${MAX_ACQUISITION_YEAR}`}
+                    placeholder={t('acquisitionYearPlaceholder', {
+                      min: MIN_ACQUISITION_YEAR,
+                      max: MAX_ACQUISITION_YEAR,
+                    })}
                     aria-invalid={errors[acquisitionErrorKey(index, 'year')] ? true : undefined}
                     value={row.year}
                     onChange={event => setRow(index, { year: event.target.value })}
                   />
                   {errors[acquisitionErrorKey(index, 'year')] && (
                     <p role="alert" className="text-xs text-red-600">
-                      {errors[acquisitionErrorKey(index, 'year')]}
+                      {errorText(acquisitionErrorKey(index, 'year'))}
                     </p>
                   )}
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor={`acq-${index}-amount`}>Amount (NIS)</Label>
+                  <Label htmlFor={`acq-${index}-amount`}>{t('acquisitionAmount')}</Label>
                   <Input
                     id={`acq-${index}-amount`}
                     inputMode="decimal"
@@ -212,12 +224,12 @@ export function PartDInputsEditor({
                   />
                   {errors[acquisitionErrorKey(index, 'amount')] && (
                     <p role="alert" className="text-xs text-red-600">
-                      {errors[acquisitionErrorKey(index, 'amount')]}
+                      {errorText(acquisitionErrorKey(index, 'amount'))}
                     </p>
                   )}
                 </div>
                 <div className="space-y-1 sm:col-span-2">
-                  <Label htmlFor={`acq-${index}-location`}>Seller’s R&amp;D done</Label>
+                  <Label htmlFor={`acq-${index}-location`}>{t('acquisitionLocation')}</Label>
                   <Select
                     value={row.location}
                     onValueChange={value =>
@@ -228,8 +240,8 @@ export function PartDInputsEditor({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ISRAEL">In Israel</SelectItem>
-                      <SelectItem value="ABROAD">Abroad</SelectItem>
+                      <SelectItem value="ISRAEL">{t('inIsrael')}</SelectItem>
+                      <SelectItem value="ABROAD">{t('abroad')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -239,22 +251,20 @@ export function PartDInputsEditor({
                     checked={row.qualifying}
                     onCheckedChange={checked => setRow(index, { qualifying: checked === true })}
                   />
-                  <Label htmlFor={`acq-${index}-qualifying`}>
-                    Qualifying (regulation 4 or 7 applies)
-                  </Label>
+                  <Label htmlFor={`acq-${index}-qualifying`}>{t('acquisitionQualifying')}</Label>
                 </div>
                 <div className="flex justify-end sm:col-span-2">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    aria-label={`Remove acquisition ${index + 1}`}
+                    aria-label={t('removeAcquisition', { n: index + 1 })}
                     onClick={() =>
                       set({ acquisitions: draft.acquisitions.filter((_, at) => at !== index) })
                     }
                   >
                     <Trash2 className="size-4" />
-                    Remove
+                    {t('remove')}
                   </Button>
                 </div>
               </fieldset>
@@ -268,7 +278,7 @@ export function PartDInputsEditor({
                 onClick={() => set({ acquisitions: [...draft.acquisitions, emptyAcquisition()] })}
               >
                 <Plus className="size-4" />
-                Add acquisition
+                {t('addAcquisition')}
               </Button>
               <Button
                 type="button"
@@ -277,7 +287,7 @@ export function PartDInputsEditor({
                 data-testid="start-empty-acquisitions"
                 onClick={() => set({ acquisitions: [emptyAcquisition()] })}
               >
-                Start empty
+                {t('startEmpty')}
               </Button>
               {inheritedList.length > 0 && !storesOwnAcquisitions && (
                 <Button
@@ -287,7 +297,7 @@ export function PartDInputsEditor({
                   data-testid="copy-inherited-acquisitions"
                   onClick={() => set({ acquisitions: inheritedList.map(acquisitionToDraft) })}
                 >
-                  Copy the list in force ({effective?.knowledgeAcquisitionsYear})
+                  {t('copyInForce', { year: effective?.knowledgeAcquisitionsYear ?? '' })}
                 </Button>
               )}
             </div>

@@ -7,6 +7,7 @@ import {
   partDInputsToInput,
   type PartDInputsDraft,
 } from '../part-d-inputs.js';
+import { translateMessage } from '../i18n.js';
 
 const ACQUISITION = {
   description: 'רכישת ידע לדוגמה',
@@ -84,7 +85,9 @@ describe('partDInputsToInput', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       for (let index = 0; index < rows.length; index++) {
-        expect(result.errors[acquisitionErrorKey(index, 'year')]).toContain('1959');
+        expect(translateMessage('en', result.errors[acquisitionErrorKey(index, 'year')])).toBe(
+          'A year from 1959 to 2100',
+        );
       }
     }
     const negative = partDInputsToInput({
@@ -92,13 +95,16 @@ describe('partDInputsToInput', () => {
       acquisitionsMode: 'list',
       acquisitions: [{ ...emptyAcquisition(), year: '2020', amount: '-5' }],
     });
-    expect(negative).toMatchObject({ ok: false, errors: { [acquisitionErrorKey(0, 'amount')]: 'Must not be negative' } });
+    expect(negative).toMatchObject({ ok: false, errors: { [acquisitionErrorKey(0, 'amount')]: { key: 'errorNegative' } } });
   });
 
   it('needs an acquisition in list mode', () => {
-    expect(
-      partDInputsToInput({ unrelatedAbroad: '', acquisitionsMode: 'list', acquisitions: [] }),
-    ).toMatchObject({ ok: false, errors: { acquisitions: expect.stringContaining('None from this year on') } });
+    const result = partDInputsToInput({ unrelatedAbroad: '', acquisitionsMode: 'list', acquisitions: [] });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(translateMessage('en', result.errors.acquisitions)).toContain('None from this year on');
+      expect(translateMessage('he', result.errors.acquisitions)).toContain('אין, משנה זו ואילך');
+    }
   });
 });
 
