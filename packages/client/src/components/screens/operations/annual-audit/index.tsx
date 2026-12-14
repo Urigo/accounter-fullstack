@@ -1,5 +1,15 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Calculator, Download, Eye, FileText, Lock, Settings, Upload, Users } from 'lucide-react';
+import {
+  Calculator,
+  Download,
+  Eye,
+  FileText,
+  ListChecks,
+  Lock,
+  Settings,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
@@ -18,6 +28,7 @@ import { Step02LedgerChanges } from './step-02-ledger-changes/index.js';
 import { Step03OpeningBalance } from './step-03-opening-balance/index.js';
 import { Step04FinancialCharges } from './step-04-financial-charges/index.js';
 import { Step05MainProcess } from './step-05-main-process/index.js';
+import { Step05aValidateCodes } from './step-05a-validate-codes/index.js';
 import { Step08LedgerLock } from './step-08-ledger-lock/index.js';
 import { Step09SaveTemplate } from './step-09-save-template/index.js';
 import { Step10ExportTrialBalance } from './step-10-export-trial-balance/index.js';
@@ -97,7 +108,7 @@ export const AnnualAuditFlow = (): ReactNode => {
     year,
   });
 
-  const totalSteps = 21;
+  const totalSteps = 22;
 
   // Track step statuses to avoid double counting
   const stepStatusesRef = useRef<Map<string, StepStatus>>(new Map());
@@ -249,6 +260,19 @@ export const AnnualAuditFlow = (): ReactNode => {
               refetchManualData={refetchManualData}
               year={year}
               adminBusinessId={adminBusinessId}
+            />
+
+            {/* Step 5a - Sort codes and IRS codes. A letter id, so the saved statuses of the
+                steps after it keep their ids */}
+            <Step05aValidateCodes
+              id="5a"
+              title="Validate Tax Categories & Business Codes"
+              description="Ensure every tax category and business has the correct sort code and IRS code"
+              icon={<ListChecks className="h-4 w-4" />}
+              year={year}
+              adminBusinessId={adminBusinessId}
+              onStatusChange={handleStatusChange}
+              manualData={data?.annualAuditStepStatuses}
             />
 
             {/* Steps 6 - Shareholders Data */}

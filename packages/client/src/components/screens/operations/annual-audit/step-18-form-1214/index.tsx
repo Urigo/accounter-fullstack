@@ -18,8 +18,7 @@ export function Step18Form1214({ adminBusinessId, year, ...props }: Step18Props)
       adminBusinessId={adminBusinessId}
       year={year}
       description="Fix the validation issues and download the 1214 file for SHAAM"
-      linkLabel="Open 1214 Report"
-      linkHref={form1214Href}
+      links={[{ label: 'Open 1214 Report', href: form1214Href }]}
     />
   );
 }

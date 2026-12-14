@@ -4,20 +4,24 @@ import { useAnnualAuditStep } from '../../../../hooks/use-annual-audit-step.js';
 import { Button } from '../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps } from './step-base.js';
 
+export interface StepLink {
+  label: string;
+  href: string;
+}
+
 interface StepWithLinkProps extends BaseStepProps {
   stepId: string;
   adminBusinessId?: string;
   year: number;
-  linkLabel: string;
-  linkHref: string;
+  /** The screens to review for this step, each opened in a new tab */
+  links: StepLink[];
 }
 
 export function StepWithLink({
   stepId,
   adminBusinessId,
   year,
-  linkLabel,
-  linkHref,
+  links,
   ...props
 }: StepWithLinkProps): ReactElement {
   const { status, saving, fetchingStatus, handleMarkDone, handleUnmark } = useAnnualAuditStep({
@@ -33,13 +37,15 @@ export function StepWithLink({
     <BaseStepCard {...props} status={status}>
       {adminBusinessId && !fetchingStatus && (
         <div className="px-6 pb-4">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" asChild>
-              <a href={linkHref} target="_blank" rel="noreferrer">
-                <ExternalLink size={16} className="mr-1.5" />
-                {linkLabel}
-              </a>
-            </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            {links.map(link => (
+              <Button key={link.href} variant="outline" size="sm" asChild>
+                <a href={link.href} target="_blank" rel="noreferrer">
+                  <ExternalLink size={16} className="mr-1.5" />
+                  {link.label}
+                </a>
+              </Button>
+            ))}
             {status === 'completed' ? (
               <Button variant="ghost" size="sm" disabled={saving} onClick={handleUnmark}>
                 Unmark
