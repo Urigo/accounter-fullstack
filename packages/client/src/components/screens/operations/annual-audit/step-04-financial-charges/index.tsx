@@ -8,6 +8,7 @@ import {
 import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditStepStatus,
+  AnnualFinancialChargesContextDocument,
   AnnualFinancialChargesDocument,
   type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
@@ -18,6 +19,12 @@ import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import {
+  CHARGE_EXPLANATIONS,
+  ChargeExplanationSection,
+  getRevaluedTaxCategories,
+  type ExplainedChargeKey,
+} from './charge-explanations.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -55,14 +62,7 @@ interface Step04Props extends BaseStepProps {
   adminBusinessId?: string;
 }
 
-type ChargeKey =
-  | 'revaluationCharge'
-  | 'taxExpensesCharge'
-  | 'depreciationCharge'
-  | 'recoveryReserveCharge'
-  | 'vacationReserveCharge'
-  | 'bankDepositsRevaluationCharge'
-  | 'securitiesFairValueCharge';
+type ChargeKey = ExplainedChargeKey;
 
 interface ChargeItem {
   key: ChargeKey;
@@ -73,14 +73,6 @@ interface ChargeItem {
    * (a securities fair value charge is needed once the business set up its tax categories)
    */
   required: boolean | ((charges: AnnualFinancialChargesQuery['annualFinancialCharges']) => boolean);
-  /** What the charge books, in one sentence */
-  description: string;
-  /**
-   * How the server computes the charge's ledger, step by step. Mirrors the ledger generators in
-   * `packages/server/src/modules/ledger/resolvers/ledger-generation/financial-ledger-generation/`:
-   * keep the two in step when the logic changes
-   */
-  logic: string[];
 }
 
 const CHARGE_ITEMS: ChargeItem[] = [
@@ -89,97 +81,42 @@ const CHARGE_ITEMS: ChargeItem[] = [
     label: 'Revaluation Charge',
     generateType: FinancialChargeEnum.Revaluation,
     required: true,
-    description:
-      'Revalues foreign-currency balances to the exchange rate of 31/12, booking the exchange differences as financing income or expense.',
-    logic: [
-      'Covers every financial account held in a foreign currency, and every tax category marked "revalue at year end" (in each foreign currency it holds a balance in).',
-      "Takes each one's cumulative ledger balance up to 31/12, in local currency and in the foreign currency. Earlier years' revaluations are part of that balance, so only this year's change is booked.",
-      'The gap between the carried local balance and the foreign balance at the 31/12 rate is booked between the account and the exchange revaluation tax category. Gaps below half an agora are skipped.',
-      'An account currency with no exchange rate on 31/12 fails the charge; a currency held only by a revalued tax category is reported on that category and skipped.',
-    ],
   },
   {
     key: 'taxExpensesCharge',
     label: 'Tax Expenses Charge',
     generateType: FinancialChargeEnum.TaxExpenses,
     required: true,
-    description:
-      "Books the year's current corporate income tax expense, owed to the tax authority.",
-    logic: [
-      "Starts from the year's profit before tax, as in the profit and loss report.",
-      'Adds back what is not deductible: fines, untaxable gifts, excess business trip and salary expenses, reserves (sort code 931), non-taxable linkage differences and the unrealized securities fair value gain or loss.',
-      "Replaces the year's R&D expenses with a third of the R&D expenses of this year and the two before it (R&D is deducted over three years).",
-      "Taxes sort code 991 income (such as capital gains on fixed assets) at the regular rate and the rest at the year's tax rate, the preferred rate under a tax incentive regime.",
-      'Debits the tax expenses tax category and credits the tax authority on 31/12. A loss year books no tax: the loss is carried forward.',
-    ],
   },
   {
     key: 'securitiesFairValueCharge',
     label: 'Securities Fair Value Charge',
     generateType: FinancialChargeEnum.SecuritiesFairValue,
     required: charges => charges.securitiesFairValueChargeRequired,
-    description:
-      'Measures marketable securities at their fair value on 31/12 for the annual reports, and reverses the entries on 1/1 of the next year.',
-    logic: [
-      'Covers each Marketable (tradable) security held on 31/12. Long-term investments are not revalued.',
-      "Compares the holding's year-end value with its FIFO cost. The price is the one set on the year-end prices screen, else the bank's market price on or before 31/12.",
-      'Books the unrealized gain or loss between the fair value adjustment tax category and the fair value gain or loss tax category.',
-      'Reverses every entry on 1/1, so later calculations keep working on cost. The gain or loss is left out of taxable income: securities are taxed when sold.',
-      'Required once the fair value adjustment tax category is set in the securities settings.',
-    ],
   },
   {
     key: 'bankDepositsRevaluationCharge',
     label: 'Bank Deposits Revaluation Charge',
     generateType: FinancialChargeEnum.BankDeposits,
     required: false,
-    description:
-      'Revalues the principal of foreign-currency bank deposits to the 31/12 exchange rate.',
-    logic: [
-      "Covers each of the business's bank deposits held in a foreign currency.",
-      'Uses the timeline the deposit charges are booked with: the carried principal is revalued from its last event, or the previous year end, to the 31/12 rate.',
-      'Books the difference between the bank deposits business and the exchange revaluation tax category: the deposit is debited when its value rose and credited when it fell.',
-      'A deposit whose timeline cannot be built is reported and skipped; the others are still revalued.',
-    ],
   },
   {
     key: 'depreciationCharge',
     label: 'Depreciation Charge',
     generateType: FinancialChargeEnum.Depreciation,
     required: false,
-    description: "Books the year's depreciation of fixed assets, split by department.",
-    logic: [
-      "Computes each depreciation record's depreciation for the year from its cost, its category's rate and its disposals. Assets that are fully depreciated, disposed of or in a 0% category add nothing.",
-      'Debits the R&D, general and management, and marketing depreciation expenses tax categories with their totals, and credits the accumulated depreciation tax category with the sum, on 31/12.',
-      "Also books the year's write-offs and other disposals that have no charge of their own.",
-    ],
   },
   {
     key: 'recoveryReserveCharge',
     label: 'Recovery Reserve Charge',
     generateType: FinancialChargeEnum.RecoveryReserve,
     required: false,
-    description:
-      "Adjusts the provision for employees' recovery pay (dmei havra'a) earned but not yet paid.",
-    logic: [
-      'Covers employees still employed after 31/12.',
-      'Every monthly salary record earns a twelfth of the yearly recovery days for the seniority (5 days in the first year, rising to 10 from the 20th), times the job percentage (or hours over average monthly hours), times the recovery day value in force.',
-      'Subtracts the recovery pay already paid on the payslips, giving the reserve owed at year end.',
-      'Books only the change from the reserve already in the ledger before 31/12: an increase debits recovery reserve expenses and credits the reserve, a decrease does the reverse.',
-    ],
   },
   {
     key: 'vacationReserveCharge',
     label: 'Vacation Reserve Charge',
     generateType: FinancialChargeEnum.VacationReserve,
     required: false,
-    description: "Adjusts the provision for employees' unused vacation days.",
-    logic: [
-      'Covers employees still employed after 31/12.',
-      'Counts the vacation days earned by seniority at 31/12 (12 a year for the first 5 years, 17 for years 6 to 8, 23 from the 9th) together with the vacation day balances on the payslips.',
-      "Scales them by the employee's average job percentage, and values them at the daily salary: the last month's base salary and global overtime (or hourly rate times average monthly hours), over average monthly work days.",
-      'Books only the change from the reserve already in the ledger before 31/12: an increase debits vacation reserve expenses and credits the reserve, a decrease does the reverse.',
-    ],
   },
 ];
 
@@ -198,6 +135,27 @@ export function Step04FinancialCharges(props: Step04Props) {
       year: yearEndDate,
     },
   });
+
+  // the tax categories and businesses the charges book to, for their explanations. A query of its
+  // own: a role that fails to load must not block the step's status
+  const [{ data: contextData }] = useQuery({
+    query: AnnualFinancialChargesContextDocument,
+    variables: { ownerId: adminBusinessId },
+    pause: !adminBusinessId,
+  });
+
+  const explanationContext = useMemo(
+    () =>
+      adminBusinessId
+        ? {
+            ownerId: adminBusinessId,
+            year,
+            adminContext: contextData?.adminContext,
+            revaluedTaxCategories: getRevaluedTaxCategories(contextData, adminBusinessId),
+          }
+        : undefined,
+    [adminBusinessId, contextData, year],
+  );
 
   const persistedStepRecord = useMemo(() => {
     if (!Array.isArray(props.manualData)) return undefined;
@@ -361,14 +319,11 @@ export function Step04FinancialCharges(props: Step04Props) {
                       )}
                     </div>
 
-                    <div className="pl-6 space-y-1">
-                      <p className="text-sm text-muted-foreground">{item.description}</p>
-                      <ul className="list-disc pl-4 space-y-0.5 text-xs text-muted-foreground">
-                        {item.logic.map(step => (
-                          <li key={step}>{step}</li>
-                        ))}
-                      </ul>
-                    </div>
+                    {explanationContext && (
+                      <ChargeExplanationSection
+                        explanation={CHARGE_EXPLANATIONS[item.key](explanationContext)}
+                      />
+                    )}
                   </div>
                 ))}
               </div>
