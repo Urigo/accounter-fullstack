@@ -31,10 +31,12 @@ const EXEMPT_DEALER = randomUUID(); // VAT-less
 const SETTLES_WITH_RECEIPT = randomUUID();
 const NO_INVOICES = randomUUID(); // no invoices required
 const VAT_AUTHORITY = randomUUID(); // the admin context's VAT business
+const CARD_ISSUER = randomUUID(); // the admin context's card issuer business (Isracard)
 const TAX_CATEGORY = randomUUID(); // every tax category of the admin context but one
 const GENERAL_FEES = randomUUID(); // the admin context's general fee tax category
 const ACCOUNT_A = randomUUID();
 const ACCOUNT_B = randomUUID();
+const CARD_ACCOUNT = randomUUID(); // a credit card a bank debit can be linked to
 const TAG = randomUUID();
 const FUND_ALPHA = randomUUID(); // a traded security
 const FUND_BETA = randomUUID(); // another one
@@ -69,6 +71,8 @@ type ChargeSpec = {
   miscExpense?: boolean;
   /** Stored ledger records, in local currency: [debit entity, credit entity, amount]. */
   ledger?: [string, string, number][];
+  /** The first transaction is a bank debit with a stored link to a card statement. */
+  cardLink?: boolean;
 };
 
 const invoice = (overrides: Partial<DocumentSpec> = {}): DocumentSpec => ({
@@ -307,6 +311,48 @@ const CHARGES = {
     ],
     documents: [],
   }),
+  // a bank debit linked to its card statement is a card debit, whatever its counterparty: it needs
+  // no documents, and with none, no tax category either (the ledger books it against the card)
+  linkedCardDebit: complete({
+    taxCategoryId: null,
+    documents: [],
+    cardLink: true,
+  }),
+  // ...but it still needs its counterparty
+  linkedCardDebitWithoutCounterparty: complete({
+    expected: [Counterparty, Transactions],
+    taxCategoryId: null,
+    transactions: [{ businessId: null }],
+    documents: [],
+    cardLink: true,
+  }),
+  // ...and with an invoice, a tax category
+  linkedCardDebitWithInvoice: complete({
+    expected: [TaxCategory],
+    taxCategoryId: null,
+    cardLink: true,
+  }),
+  // a debit to the card issuer is a card debit without a link too, but needs a tax category
+  unlinkedIssuerCardDebit: complete({
+    expected: [TaxCategory],
+    taxCategoryId: null,
+    transactions: [{ businessId: CARD_ISSUER }],
+    documents: [],
+  }),
+  // a stored type other than card wins over the link: no waiver
+  linkedDebitOnCommonCharge: complete({
+    expected: [Documents, Vat, TaxCategory],
+    type: 'COMMON',
+    taxCategoryId: null,
+    documents: [],
+    cardLink: true,
+  }),
+  // the same debit without the link is a common charge
+  unlinkedCardDebit: complete({
+    expected: [Documents, Vat, TaxCategory],
+    taxCategoryId: null,
+    documents: [],
+  }),
   // a stock distribution: an execution and nothing else
   bookedExecution: complete({
     type: 'FOREIGN_SECURITIES',
@@ -326,6 +372,7 @@ const chargeIds = Object.fromEntries(CHARGE_NAMES.map(name => [name, randomUUID(
 >;
 const chargeNamesById = new Map(CHARGE_NAMES.map(name => [chargeIds[name], name]));
 const rawTransactionIds: string[] = [];
+let cardStatementDay = 0;
 
 function authContextProvider(): AuthContextProvider {
   return {
@@ -383,6 +430,7 @@ async function seed() {
     [SETTLES_WITH_RECEIPT, 'Receipt Settler', { can_settle_with_receipt: true }],
     [NO_INVOICES, 'No Invoices', { no_invoices_required: true }],
     [VAT_AUTHORITY, 'VAT Authority', {}],
+    [CARD_ISSUER, 'Card Issuer', {}],
   ] as const) {
     await insertEntity(id, name, 'business');
     const flags = columns as Record<string, string | boolean>;
@@ -434,16 +482,21 @@ async function seed() {
        balance_cancellation_tax_category_id, development_foreign_tax_category_id,
        development_local_tax_category_id, expenses_to_pay_tax_category_id,
        expenses_in_advance_tax_category_id, income_to_collect_tax_category_id,
-       salary_excess_expenses_tax_category_id
+       salary_excess_expenses_tax_category_id, isracard_business_id
      )
-     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4)`,
-    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY],
+     VALUES ($1, $1, 'ISR', $2, $2, $2, $3, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4, $4,
+             $5)`,
+    [OWNER, VAT_AUTHORITY, GENERAL_FEES, TAX_CATEGORY, CARD_ISSUER],
   );
-  for (const id of [ACCOUNT_A, ACCOUNT_B]) {
+  for (const [id, type] of [
+    [ACCOUNT_A, 'BANK_ACCOUNT'],
+    [ACCOUNT_B, 'BANK_ACCOUNT'],
+    [CARD_ACCOUNT, 'CREDIT_CARD'],
+  ] as const) {
     await pool.query(
       `INSERT INTO accounter_schema.financial_accounts (id, account_number, type, owner_id)
-       VALUES ($1, $2, 'BANK_ACCOUNT', $3)`,
-      [id, `mi-${id.slice(0, 8)}`, OWNER],
+       VALUES ($1, $2, $3, $4)`,
+      [id, `mi-${id.slice(0, 8)}`, type, OWNER],
     );
   }
   await pool.query('INSERT INTO accounter_schema.tags (id, name, owner_id) VALUES ($1, $2, $3)', [
@@ -474,7 +527,8 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
     ],
   );
 
-  for (const tx of spec.transactions ?? []) {
+  for (const [index, tx] of (spec.transactions ?? []).entries()) {
+    const transactionId = randomUUID();
     const originKey = randomUUID();
     const {
       rows: [raw],
@@ -492,7 +546,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
        VALUES ($1, $2, $3, $4, $5, 'TEST', $6, 'ILS', '2024-05-01', '2024-05-02', $9, 0, $7,
                false, 1, $8)`,
       [
-        randomUUID(),
+        transactionId,
         tx.accountId ?? ACCOUNT_A,
         chargeId,
         raw!.id,
@@ -503,6 +557,16 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
         tx.amount ?? -1170,
       ],
     );
+    if (spec.cardLink && index === 0) {
+      await pool.query(
+        `INSERT INTO accounter_schema.creditcard_statement_links (
+           owner_id, bank_transaction_id, card_account_id, currency, debit_date, link_method
+         )
+         VALUES ($1, $2, $3, 'ILS', $4, 'MANUAL')`,
+        // a statement is settled once: each link gets its own statement date
+        [OWNER, transactionId, CARD_ACCOUNT, `2024-05-${String(++cardStatementDay).padStart(2, '0')}`],
+      );
+    }
   }
 
   for (const doc of spec.documents ?? []) {
@@ -578,6 +642,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
 
 async function cleanUp() {
   for (const table of [
+    'creditcard_statement_links',
     'charge_tags',
     'charges_securities_executions',
     'poalim_securities_transactions',
@@ -689,7 +754,7 @@ describe('ChargesProvider.getChargesByFilters — missing info', () => {
   });
 
   it('keeps the charges missing any of the reasons asked for', async () => {
-    expect(await matching([Vat])).toEqual(['bare', 'zeroVat']);
+    expect(await matching([Vat])).toEqual(['bare', 'linkedDebitOnCommonCharge', 'unlinkedCardDebit', 'zeroVat']);
     expect(await matching([Description, Tags])).toEqual(['bare', 'blankDescription', 'untagged']);
   });
 

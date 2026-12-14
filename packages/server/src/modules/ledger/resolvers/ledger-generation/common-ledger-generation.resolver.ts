@@ -24,9 +24,9 @@ import {
   getExchangeDates,
   isRefundCharge,
   isZeroAmountDocument,
+  ledgerEntriesFromMainTransaction,
   ledgerEntryFromBalanceCancellation,
   ledgerEntryFromDocument,
-  ledgerEntryFromMainTransaction,
 } from '../../helpers/common-charge-ledger.helper.js';
 import { handleCrossYearLedgerEntries } from '../../helpers/cross-year-ledger.helper.js';
 import {
@@ -241,7 +241,8 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
 
       // for each transaction, create a ledger record
       const mainTransactionsPromises = mainTransactions.map(async transaction => {
-        const ledgerEntry = await ledgerEntryFromMainTransaction(
+        // one entry, or one per card statement a bank debit is linked to
+        const ledgerEntries = await ledgerEntriesFromMainTransaction(
           transaction,
           injector,
           chargeId,
@@ -256,14 +257,16 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
           }
         });
 
-        if (!ledgerEntry) {
+        if (!ledgerEntries) {
           return;
         }
 
-        financialAccountLedgerEntries.push(ledgerEntry);
-        updateLedgerBalance(ledgerEntry);
-        dates.add(exchangeRatePointKey(ledgerEntry));
-        currencies.add(ledgerEntry.currency);
+        for (const ledgerEntry of ledgerEntries) {
+          financialAccountLedgerEntries.push(ledgerEntry);
+          updateLedgerBalance(ledgerEntry);
+          dates.add(exchangeRatePointKey(ledgerEntry));
+          currencies.add(ledgerEntry.currency);
+        }
       });
 
       // create a ledger record for fee transactions

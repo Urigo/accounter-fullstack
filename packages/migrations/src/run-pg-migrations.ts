@@ -221,6 +221,7 @@ import migration_2026_10_25T12_00_00_provider_credentials_business_id from './ac
 import migration_2026_11_14T12_00_00_rls_scope_otsar_hahayal_tables from './actions/2026-11-14T12-00-00.rls-scope-otsar-hahayal-tables.js';
 import migration_2026_11_18T12_00_00_poalim_swift_document_type_code from './actions/2026-11-18T12-00-00.poalim-swift-document-type-code.js';
 import migration_2026_11_19T12_00_00_creditcard_statement_links from './actions/2026-11-19T12-00-00.creditcard-statement-links.js';
+import migration_2026_11_19T13_00_00_creditcard_legacy_links from './actions/2026-11-19T13-00-00.creditcard-legacy-links.js';
 import migration_2026_11_22T12_00_00_add_poalim_deposit_tax_events_table from './actions/2026-11-22T12-00-00.add-poalim-deposit-tax-events-table.js';
 import migration_2026_11_22T13_00_00_bank_deposit_withholding_tax_category from './actions/2026-11-22T13-00-00.bank-deposit-withholding-tax-category.js';
 import migration_2026_11_22T14_00_00_depreciation_disposals from './actions/2026-11-22T14-00-00.depreciation-disposals.js';
@@ -272,6 +273,7 @@ import migration_2026_12_18T15_00_00_form_973_part_d_classification from './acti
 import migration_2026_12_18T16_00_00_salary_reimbursements from './actions/2026-12-18T16-00-00.salary-reimbursements.js';
 import migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions from './actions/2026-12-18T17-00-00.salary-reserve-duty-and-deductions.js';
 import migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end from './actions/2026-12-18T23-00-00.tax-category-revalue-at-year-end.js';
+import migration_2026_12_19T12_00_00_charges_missing_info_card_links from './actions/2026-12-19T12-00-00.charges-missing-info-card-links.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -548,6 +550,8 @@ export const MIGRATIONS = [
   migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions,
   migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end,
   migration_2026_11_19T12_00_00_creditcard_statement_links,
+  migration_2026_11_19T13_00_00_creditcard_legacy_links,
+  migration_2026_12_19T12_00_00_charges_missing_info_card_links,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;
