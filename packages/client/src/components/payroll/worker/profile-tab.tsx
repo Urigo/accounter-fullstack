@@ -8,6 +8,7 @@ import {
   toTimelessDate,
 } from '../../../helpers/payroll.js';
 import { useUpdateWorker } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -95,6 +96,11 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
     setSavedFrom(worker);
     setForm(toForm(worker));
   }
+  // Plain strings and booleans: comparing the serialized forms is exact
+  useUnsavedChangesGuard(
+    canEdit && JSON.stringify(form) !== JSON.stringify(toForm(worker)),
+    "You have unsaved changes in the worker's profile. Discard them and leave?",
+  );
   const { fetching, execute } = useUpdateWorker();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));

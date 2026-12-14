@@ -38,6 +38,7 @@ import {
   type MakeBoolean,
   type TimelessDateString,
 } from '@/helpers/index.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
@@ -216,6 +217,10 @@ export function AdminBusinessSection({ data, refetchBusiness }: Props): React.Re
     resolver: zodResolver(adminBusinessFormSchema),
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    'You have unsaved changes in the admin settings. Discard them and leave?',
+  );
 
   const onSubmit = async (data: AdminBusinessFormValues) => {
     if (!admin) {

@@ -22,6 +22,7 @@ import {
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateSecuritiesContext } from '@/hooks/use-update-securities-context.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
@@ -180,6 +181,10 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
       : edits.taxCategories[key];
 
   const changedInput = toChangedInput(stored, edits);
+  useUnsavedChangesGuard(
+    changedInput !== null,
+    'You have unsaved changes in the securities settings. Discard them and leave?',
+  );
   const isChanged = (field: keyof SecuritiesContextInput, key?: SecuritiesTaxCategoryKey) =>
     field === 'taxCategories'
       ? !!changedInput?.taxCategories?.some(entry => entry.key === key)

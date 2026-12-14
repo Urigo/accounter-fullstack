@@ -52,6 +52,7 @@ import {
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useDeleteTaxIncentiveRegime } from '@/hooks/use-delete-tax-incentive-regime.js';
 import { useInsertTaxIncentiveRegime } from '@/hooks/use-insert-tax-incentive-regime.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
@@ -341,6 +342,10 @@ function VentureCapitalYear({
   const parsed = value.trim() === '' ? null : Number(value);
   const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1900 && parsed <= 2100);
   const changed = parsed !== year;
+  useUnsavedChangesGuard(
+    changed,
+    'You have an unsaved venture capital investment year. Discard it and leave?',
+  );
 
   const onSave = async () => {
     if (!valid || !changed) {

@@ -12,6 +12,7 @@ import {
   toTimelessDate,
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeFundAccount } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -223,6 +224,11 @@ function FundForm({
     (kind === PayrollFundKind.Pension ? fundsData?.allPensionFunds : fundsData?.allTrainingFunds) ??
     [];
   const [form, setForm] = useState<FormState>(() => fromVersion(kind, base));
+  // Plain data, compared with what the form opened with: comparing the serialized forms is exact
+  useUnsavedChangesGuard(
+    JSON.stringify(form) !== JSON.stringify(fromVersion(kind, base)),
+    'You have an unsaved new fund account version. Discard it and leave?',
+  );
   const { fetching, execute } = useAddEmployeeFundAccount();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
