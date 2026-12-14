@@ -16,6 +16,7 @@ import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
 import { handleUrqlError } from './urql-error-handler.js';
+import { deferAbortFetch } from './urql-fetch.js';
 
 export type TokenCacheMode = 'on' | 'off';
 
@@ -385,6 +386,9 @@ export function getUrqlClient(): Client {
     // urql's default sends queries as GET with the query and variables in the URL, so every new
     // page or filter was a new URL and paid a preflight round trip of its own.
     preferGetMethod: false,
+    // Aborts a request a task after urql does, so ending a deferred query mid-stream logs no
+    // uncaught AbortError. See `urql-fetch.ts`.
+    fetch: deferAbortFetch(),
     exchanges: [
       // Dev only, and first so it observes every operation and result. Tree-shaken
       // from production builds by the constant condition.
