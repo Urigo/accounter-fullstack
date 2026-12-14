@@ -47,6 +47,8 @@ const CHARGE_ID = makeUUID('charge', 'shaam6111-charge');
 /** A valid company number (51…) and withholding file number (9…), check digits included */
 const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
+/** The header's business description comes from the year's form 1214 profile */
+const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
 
 const entityId = (name: string) => makeUUID('tax-category', `shaam6111-${name}`);
 const ENTITIES = {
@@ -82,6 +84,7 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
         header {
           taxYear
           withholdingTaxFileNumber
+          businessDescription
           profitLossEntryCount
           taxAdjustmentEntryCount
           balanceSheetEntryCount
@@ -147,6 +150,7 @@ type Shaam6111Response = {
         profitLossEntryCount: number;
         taxAdjustmentEntryCount: number;
         balanceSheetEntryCount: number;
+        businessDescription: string | null;
       };
       profitAndLoss: Entry[];
       taxAdjustment: Entry[];
@@ -226,6 +230,10 @@ async function removeFixture() {
       CHARGE_ID,
     ]);
     await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [CHARGE_ID]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1 AND year = 2025`,
+      [ADMIN_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
       Object.keys(ENTITIES).map(name => entityId(name)),
     ]);
@@ -269,6 +277,11 @@ async function seedFixture() {
     await client.query(
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
       [CHARGE_ID, ADMIN_ID, '6111 books'],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
+       VALUES ($1, 2025, $2)`,
+      [ADMIN_ID, JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION })],
     );
     for (const { key, name, defaultIrsCode } of SORT_CODES) {
       await client.query(
@@ -414,11 +427,13 @@ describe('SHAAM 6111 report', () => {
     });
     const { data, validation } = shaam6111;
 
-    expect(validation.issues).toEqual([]);
+    // INFO only: the shared admin context may have no dividend category (585)
+    expect(validation.issues.filter(issue => issue.severity !== 'INFO')).toEqual([]);
     expect(validation.isValid).toBe(true);
     expect(data.individualOrCompany).toBe('COMPANY');
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);
+    expect(data.header.businessDescription).toBe(BUSINESS_DESCRIPTION);
 
     // P&L: only 2025
     expect(amountOf(data.profitAndLoss, 1040)).toBe(100_000);
@@ -427,12 +442,14 @@ describe('SHAAM 6111 report', () => {
     expect(amountOf(data.profitAndLoss, 6666)).toBe(38_000);
     expect(amountOf(data.profitAndLoss, 5610)).toBe(9000);
 
-    // Tax adjustment: gifts are added back as excess expenses
+    // Tax adjustment: gifts are added back with the other additions (190)
     expect(amountOf(data.taxAdjustment, 100)).toBe(38_000);
-    expect(amountOf(data.taxAdjustment, 110)).toBe(2000);
+    expect(amountOf(data.taxAdjustment, 110)).toBe(0);
+    expect(amountOf(data.taxAdjustment, 190)).toBe(2000);
     expect(amountOf(data.taxAdjustment, 370)).toBe(2000);
     expect(amountOf(data.taxAdjustment, 400)).toBe(40_000);
     expect(amountOf(data.taxAdjustment, 500)).toBe(40_000);
+    expect(amountOf(data.taxAdjustment, 585) ?? 0).toBe(0);
 
     // Balance sheet: cumulative, with the bank on its sort code's default IRS code (7110)
     expect(amountOf(data.balanceSheet, 7110)).toBe(100_000 - 60_000 - 2000);
