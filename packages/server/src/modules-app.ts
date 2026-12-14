@@ -12,6 +12,7 @@ import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { DeelClientProvider } from './modules/app-providers/deel/deel-client.provider.js';
+import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { GoogleDriveProvider } from './modules/app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from './modules/app-providers/green-invoice-client.js';
 import { GreenInvoiceTokenCacheProvider } from './modules/app-providers/green-invoice-token-cache.js';
@@ -136,6 +137,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceClientProvider,
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
+      EodhdClient,
       CbsPriceIndexClient,
       BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,

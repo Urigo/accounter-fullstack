@@ -276,6 +276,7 @@ import migration_2026_12_19T10_00_00_deferred_tax_tax_categories from './actions
 import migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items from './actions/2026-12-20T10-00-00.index-owner-id-on-discussed-items.js';
 import migration_2026_12_20T10_01_00_discussion_tables from './actions/2026-12-20T10-01-00.discussion-tables.js';
 import migration_2026_12_20T10_02_00_rls_discussion_tables from './actions/2026-12-20T10-02-00.rls-discussion-tables.js';
+import migration_2026_12_20T11_00_00_security_eod_prices from './actions/2026-12-20T11-00-00.security-eod-prices.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -556,6 +557,7 @@ export const MIGRATIONS = [
   migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items,
   migration_2026_12_20T10_01_00_discussion_tables,
   migration_2026_12_20T10_02_00_rls_discussion_tables,
+  migration_2026_12_20T11_00_00_security_eod_prices,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

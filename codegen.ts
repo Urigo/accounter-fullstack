@@ -240,6 +240,9 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#SecurityYearEndHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
+          SecurityEodPrice: '../modules/foreign-securities/types.js#SecurityEodPriceProto',
+          SecurityEodPricesSyncResult:
+            '../modules/foreign-securities/types.js#SecurityEodPricesSyncResultProto',
           SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:
