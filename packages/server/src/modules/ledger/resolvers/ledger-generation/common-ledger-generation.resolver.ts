@@ -17,6 +17,7 @@ import { DepreciationDisposalsProvider } from '../../../depreciation/providers/d
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { SalaryReimbursementsProvider } from '../../../payroll/providers/salary-reimbursements.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { currency } from '../../../transactions/types.js';
 import {
@@ -420,6 +421,12 @@ export const generateLedgerRecordsForCommonCharge: LedgerGenerator = async (
     const allowedUnbalancedBusinesses = new Set(
       unbalancedBusinesses.map(({ business_id }) => business_id),
     );
+    // an employee's expense refunded with a salary stays owed here: the salary charge pays it
+    for (const { employee_id } of await injector
+      .get(SalaryReimbursementsProvider)
+      .getByReimbursedChargeId(charge.id)) {
+      allowedUnbalancedBusinesses.add(employee_id);
+    }
 
     // a charge settled without bank rows (fees paid from prepaid credits, say) is paid by its misc
     // expenses: they stand in for the transactions when balancing currencies and dating the

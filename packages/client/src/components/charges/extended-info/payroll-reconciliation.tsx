@@ -17,6 +17,7 @@ import { RunStatusBadge } from '../../payroll/status-badges.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Badge } from '../../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
+import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -199,7 +200,7 @@ export function ReconciliationTable({
 
 /** The payroll run behind a salary charge, and the reconciliation of its payments. */
 export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactElement | null {
-  const [{ data, fetching, error }] = useQuery({
+  const [{ data, fetching, error }, refetch] = useQuery({
     query: SalaryChargePayrollDocument,
     variables: { chargeId },
   });
@@ -249,6 +250,10 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
       ) : (
         <CalculatedPayroll calculated={calculated} />
       )}
+      <SalaryChargeReimbursements
+        chargeId={chargeId}
+        onChanged={() => refetch({ requestPolicy: 'network-only' })}
+      />
     </div>
   );
 }

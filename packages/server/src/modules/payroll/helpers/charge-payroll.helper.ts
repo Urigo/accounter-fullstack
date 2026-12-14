@@ -14,6 +14,7 @@ import {
   payslipOfRow,
   type PayrollRunRow,
 } from '../providers/payroll-runs.provider.js';
+import { SalaryReimbursementsProvider } from '../providers/salary-reimbursements.provider.js';
 import { PayrollWorkersProvider } from '../providers/workers.provider.js';
 import {
   payslipToSalaryRecord,
@@ -152,6 +153,25 @@ async function carriedIncomeTax(
   return unpaidIncomeTax({ salaryRows: previousRows, transactions, taxDeductionsBusinessId });
 }
 
+/**
+ * The expenses a salary charge refunded with its transfers, per employee, in the local currency
+ * (see `salary_reimbursements`).
+ */
+export async function refundsOfCharge(
+  injector: Injector,
+  chargeId: string,
+): Promise<Map<string, number>> {
+  const rows = await injector.get(SalaryReimbursementsProvider).getBySalaryChargeId(chargeId);
+  const refunds = new Map<string, number>();
+  for (const row of rows) {
+    refunds.set(
+      row.employee_id,
+      Math.round(((refunds.get(row.employee_id) ?? 0) + Number(row.amount)) * 100) / 100,
+    );
+  }
+  return refunds;
+}
+
 async function reconcile(
   injector: Injector,
   ownerId: string,
@@ -179,12 +199,19 @@ export async function reconcileChargePayroll(
   injector: Injector,
   charge: ChargeRow,
 ): Promise<Reconciliation> {
-  const [salaryRows, transactions] = await Promise.all([
+  const [salaryRows, transactions, refunds] = await Promise.all([
     injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
     injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(charge.id),
+    refundsOfCharge(injector, charge.id),
   ]);
   const month = (salaryRows[0]?.month as YearMonth | undefined) ?? null;
-  return reconcile(injector, charge.owner_id, month, salaryRows, transactions);
+  return reconcile(
+    injector,
+    charge.owner_id,
+    month,
+    salaryRows.map(row => ({ ...row, net_adjustment: refunds.get(row.employee_id) ?? 0 })),
+    transactions,
+  );
 }
 
 /**
@@ -254,6 +281,8 @@ export interface ChargePayrollCalculation {
   attach: {
     calculated: { rulesVersion: string; payslips: PayslipResult[]; totals: object } | null;
     records: SalaryRecordFromPayslip[];
+    /** each worker's refund lines on the payslip, for workers with any */
+    payslipRefunds: Array<{ employeeId: string; amount: number }>;
   } | null;
 }
 
@@ -349,11 +378,24 @@ export async function calculateChargePayroll(
     throw error;
   }
 
+  // what is transferred besides the net salary: the refunds recorded on the charge, else the
+  // payslip's own refund lines; less the payslip's voluntary deductions
+  const refunds = await refundsOfCharge(injector, charge.id);
+  const adjustments = new Map(
+    payslips.map(payslip => [
+      payslip.workerId,
+      (refunds.get(payslip.workerId) ?? payslip.reimbursements ?? 0) -
+        (payslip.voluntaryDeductions ?? 0),
+    ]),
+  );
   const reconciliation = await reconcile(
     injector,
     ownerId,
     month,
-    records.map(salaryRecordAsReconciliationRow),
+    records.map(record => ({
+      ...salaryRecordAsReconciliationRow(record),
+      net_adjustment: adjustments.get(record.employeeId) ?? 0,
+    })),
     transactions,
   );
   return {
@@ -364,7 +406,13 @@ export async function calculateChargePayroll(
       ? null
       : `The ${source === 'APPROVED_RUN' ? 'approved' : 'calculated'} payroll of ${month} does not pay what the charge paid`,
     reconciliation,
-    attach: { calculated, records },
+    attach: {
+      calculated,
+      records,
+      payslipRefunds: payslips
+        .filter(payslip => (payslip.reimbursements ?? 0) > 0)
+        .map(payslip => ({ employeeId: payslip.workerId, amount: payslip.reimbursements })),
+    },
   };
 }
 
@@ -431,6 +479,47 @@ export async function attachPayrollToCharge(
     throw error;
   }
   injector.get(SalariesProvider).clearCache();
+  await linkPayslipRefunds(injector, charge, result.attach.payslipRefunds);
   await degradeChargesAccountantApproval(injector, [charge.id]);
   return true;
+}
+
+/**
+ * Records the refund lines of attached payslips as refunds of the employees' open expenses, for
+ * an employee whose open expenses come to the refund (within a shekel) and who has no refund
+ * recorded on the charge yet. Anything else is left for a person to link on the charge.
+ */
+async function linkPayslipRefunds(
+  injector: Injector,
+  charge: ChargeRow,
+  payslipRefunds: ReadonlyArray<{ employeeId: string; amount: number }>,
+): Promise<void> {
+  if (!payslipRefunds.length) {
+    return;
+  }
+  const provider = injector.get(SalaryReimbursementsProvider);
+  const recorded = new Set(
+    (await provider.getBySalaryChargeId(charge.id)).map(row => row.employee_id),
+  );
+  const pending = payslipRefunds.filter(({ employeeId }) => !recorded.has(employeeId));
+  const open = await provider.getOpenEmployeeExpenses(
+    charge.owner_id,
+    pending.map(({ employeeId }) => employeeId),
+  );
+  for (const { employeeId, amount } of pending) {
+    const expenses = open.filter(row => row.employee_id === employeeId);
+    const owed = expenses.reduce((sum, row) => sum + Number(row.open_amount), 0);
+    if (!expenses.length || Math.abs(owed - amount) > 1) {
+      continue;
+    }
+    for (const expense of expenses) {
+      await provider.upsert({
+        ownerId: charge.owner_id,
+        salaryChargeId: charge.id,
+        employeeId,
+        reimbursedChargeId: expense.charge_id!,
+        amount: Math.round(Number(expense.open_amount) * 100) / 100,
+      });
+    }
+  }
 }
