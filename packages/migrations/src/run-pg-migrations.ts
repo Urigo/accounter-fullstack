@@ -270,6 +270,7 @@ import migration_2026_12_18T14_00_00_form_973_part_b_inputs from './actions/2026
 import migration_2026_12_18T15_00_00_form_973_part_d_classification from './actions/2026-12-18T15-00-00.form-973-part-d-classification.js';
 import migration_2026_12_18T16_00_00_salary_reimbursements from './actions/2026-12-18T16-00-00.salary-reimbursements.js';
 import migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions from './actions/2026-12-18T17-00-00.salary-reserve-duty-and-deductions.js';
+import migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end from './actions/2026-12-18T23-00-00.tax-category-revalue-at-year-end.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -544,6 +545,7 @@ export const MIGRATIONS = [
   migration_2026_12_18T15_00_00_form_973_part_d_classification,
   migration_2026_12_18T16_00_00_salary_reimbursements,
   migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions,
+  migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

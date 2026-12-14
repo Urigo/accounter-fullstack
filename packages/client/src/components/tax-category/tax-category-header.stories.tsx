@@ -10,6 +10,7 @@ const taxCategory = {
   createdAt: new Date(2022, 0, 10),
   isActive: true,
   taxExcluded: false,
+  revalueAtYearEnd: false,
   irsCode: 2300,
   sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
 };

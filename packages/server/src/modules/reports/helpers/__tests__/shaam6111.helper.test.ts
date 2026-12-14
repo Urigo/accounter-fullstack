@@ -123,7 +123,7 @@ describe('SHAAM 6111 report validation', () => {
     expect(parsed.profitAndLoss.find(e => e.code === 5000)?.amount).toBe(100);
     expect(parsed.profitAndLoss.find(e => e.code === 6666)?.amount).toBe(1700);
     expect(parsed.taxAdjustment.find(e => e.code === 500)?.amount).toBe(1900);
-    expect(parsed.taxAdjustment.find(e => e.code === 110)?.amount).toBe(200);
+    expect(parsed.taxAdjustment.find(e => e.code === 190)?.amount).toBe(200);
   });
 
   it('reports an unbalanced balance sheet and diagnostics as blocking issues', () => {

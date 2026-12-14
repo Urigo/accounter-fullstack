@@ -36,6 +36,7 @@ const storedTaxCategory = {
   sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
   irsCode: 2300,
   taxExcluded: false,
+  revalueAtYearEnd: false,
   isActive: true,
 };
 

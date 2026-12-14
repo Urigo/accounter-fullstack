@@ -137,6 +137,15 @@ describe('TaxCategoriesProvider.getTaxCategoriesUsedInYear', () => {
     expect(await usedNames(2024)).toEqual(['Used-in-year expenses']);
   });
 
+  it('returns the same columns as the unfiltered list', async () => {
+    // TaxCategory.revalueAtYearEnd is non-null, so the filtered rows must carry it too
+    const [revenue] = (await createProvider().getTaxCategoriesUsedInYear(2025)).filter(
+      taxCategory => taxCategory.id === REVENUE,
+    );
+    expect(revenue?.revalue_at_year_end).toBe(false);
+    expect(revenue?.tax_excluded).toBe(false);
+  });
+
   it('returns none in a year without ledger records', async () => {
     expect(await usedNames(2026)).toEqual([]);
   });

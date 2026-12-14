@@ -20,7 +20,13 @@ export const DEFAULT_TAX_CATEGORIES_TABLE_STATE: TaxCategoriesTableState = {
 };
 
 /** Column ids that can be sorted — the table's own sortable columns. */
-const SORTABLE_COLUMN_IDS = new Set(['name', 'sortCode', 'irsCode', 'taxExcluded']);
+const SORTABLE_COLUMN_IDS = new Set([
+  'name',
+  'sortCode',
+  'irsCode',
+  'taxExcluded',
+  'revalueAtYearEnd',
+]);
 
 /**
  * URL query param holding the "used in year" filter: only the tax categories in a ledger record of

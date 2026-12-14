@@ -77,6 +77,7 @@ type Overrides = Partial<{
   sortCode: { id: string; key: number; name: string } | null;
   irsCode: number | null;
   taxExcluded: boolean;
+  revalueAtYearEnd: boolean;
   isActive: boolean;
   createdAt: Date;
   businesses: { id: string; name: string }[];
@@ -92,6 +93,7 @@ function taxCategory(overrides: Overrides = {}) {
       sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
       irsCode: 2300,
       taxExcluded: false,
+      revalueAtYearEnd: false,
       isActive: true,
       createdAt: new Date(2022, 0, 10),
       businesses: [
@@ -177,6 +179,14 @@ describe('TaxCategoryPage', () => {
 
       render({ taxExcluded: false });
       expect(badges()).not.toContain('Tax excluded');
+    });
+
+    it('shows the Revalued at year-end badge only for a category revalued at year-end', () => {
+      render({ revalueAtYearEnd: true });
+      expect(badges()).toEqual(['Tax category', 'Active', 'Revalued at year-end']);
+
+      render({ revalueAtYearEnd: false });
+      expect(badges()).not.toContain('Revalued at year-end');
     });
 
     it('shows the sort code as key — name, the IRS code and the creation month', () => {

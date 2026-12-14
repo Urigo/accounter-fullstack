@@ -17,6 +17,7 @@ import {
     createdAt
     isActive
     taxExcluded
+    revalueAtYearEnd
     irsCode
     sortCode {
       id
@@ -54,6 +55,8 @@ export function TaxCategoryHeader({ data }: Props): ReactElement {
     activeStatusBadge(taxCategory.isActive),
   ];
   if (taxCategory.taxExcluded) badges.push({ label: 'Tax excluded', variant: 'outline' });
+  if (taxCategory.revalueAtYearEnd)
+    badges.push({ label: 'Revalued at year-end', variant: 'outline' });
 
   return (
     <EntityPageHeader

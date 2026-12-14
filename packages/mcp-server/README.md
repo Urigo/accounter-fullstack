@@ -519,12 +519,12 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   `accounter_get_contracts` before retrying.
 - **`accounter_create_tax_category`** — create a **tax category**, the ledger account charges,
   businesses and financial accounts are booked to. Mirrors `InsertTaxCategoryInput` (`name`,
-  `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `isActive`): the Tax Categories page's
-  fields plus `hashavshevetName`. The owner is the write target. With a `sortCode` and no `irsCode`,
-  upstream fills the IRS code from the sort code's default. Upstream `insertTaxCategory` is not
-  atomic (financial entity first, tax-category row second) and does not refuse a duplicate name, so
-  the tool reads the owner's tax categories first and refuses an exact (case-insensitive) match with
-  the existing id.
+  `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `revalueAtYearEnd`, `isActive`): the Tax
+  Categories page's fields plus `hashavshevetName`. The owner is the write target. With a `sortCode`
+  and no `irsCode`, upstream fills the IRS code from the sort code's default. Upstream
+  `insertTaxCategory` is not atomic (financial entity first, tax-category row second) and does not
+  refuse a duplicate name, so the tool reads the owner's tax categories first and refuses an exact
+  (case-insensitive) match with the existing id.
 - **`accounter_create_financial_account`** — create a **financial account** (bank account, credit
   card, crypto wallet, deposit or securities account), the account a scraper's rows attach to by its
   number. Mirrors `CreateFinancialAccountInput` as the UI's "Add financial account" dialog fills it:

@@ -65,6 +65,7 @@ const taxCategories = Array.from({ length: 45 }, (_, index) => ({
   sortCode: { id: `sort-code-${index}`, key: index, name: `Sort Code ${index}` },
   irsCode: index,
   taxExcluded: index % 2 === 0,
+  revalueAtYearEnd: false,
   // Every third category is some business's default; the rest have nothing to expand.
   businesses:
     index % 3 === 0

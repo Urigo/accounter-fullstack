@@ -13,7 +13,7 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
   extend type Mutation {
-    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. It does not check for an existing revaluation charge, so a second call creates a second charge. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. A ledger generation failure is not reported: the charge is still created and returned, so check its ledger. "
+    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. It does not check for an existing revaluation charge, so a second call creates a second charge. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. A ledger generation failure is not reported: the charge is still created and returned, so check its ledger. "
     generateRevaluationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -131,7 +131,7 @@ export default gql`
   type FinancialChargesGenerationResult {
     " synthetic id built from the requested date; not a charge id "
     id: ID!
-    " exchange revaluation of foreign-currency accounts; create with generateRevaluationCharge "
+    " exchange revaluation of foreign-currency accounts and of the tax categories marked revalueAtYearEnd; create with generateRevaluationCharge "
     revaluationCharge: FinancialCharge
     " tax expenses of the year; create with generateTaxExpensesCharge "
     taxExpensesCharge: FinancialCharge

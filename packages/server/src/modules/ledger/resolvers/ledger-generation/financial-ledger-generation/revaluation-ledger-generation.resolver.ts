@@ -9,6 +9,12 @@ import { TaxCategoriesProvider } from '../../../../financial-entities/providers/
 import { businessTransactionsSumFromLedgerRecords } from '../../../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
+import {
+  describeRevaluedCurrencies,
+  getHeldForeignCurrencies,
+  getMultiCurrencyRevaluation,
+  isRevaluationToBook,
+} from '../../../helpers/multi-currency-revaluation.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
 import type { LedgerGenerator } from '../../../types.js';
 
@@ -41,15 +47,11 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
 
     const revaluationDate = matches[0] as TimelessDateString;
 
-    const foreignAccountsPromise = injector
-      .get(TaxCategoriesProvider)
-      .taxCategoryByFinancialAccountOwnerIdsLoader.load(charge.owner_id);
-
-    const [accountTaxCategories] = await Promise.all([foreignAccountsPromise]);
-
-    if (accountTaxCategories.length === 0) {
-      throw new Error('No accounts found');
-    }
+    const taxCategoriesProvider = injector.get(TaxCategoriesProvider);
+    const [accountTaxCategories, flaggedTaxCategories] = await Promise.all([
+      taxCategoriesProvider.taxCategoryByFinancialAccountOwnerIdsLoader.load(charge.owner_id),
+      taxCategoriesProvider.revaluedTaxCategoriesByOwnerIdLoader.load(charge.owner_id),
+    ]);
 
     const {
       defaultLocalCurrency,
@@ -62,21 +64,27 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       ({ currency }) => currency !== defaultLocalCurrency,
     );
 
-    if (foreignAccounts.length === 0) {
-      throw new Error('No foreign accounts found');
-    }
-
-    const currencies = new Set<Currency>(
-      foreignAccounts.map(({ currency }) => currency as Currency),
+    // Tax categories flagged to be revalued at year-end, other than the accounts' own: those are
+    // revalued as accounts, in the currency of their account
+    const accountTaxCategoryIds = new Set(accountTaxCategories.map(({ id }) => id));
+    const revaluedTaxCategories = flaggedTaxCategories.filter(
+      ({ id }) => !accountTaxCategoryIds.has(id),
     );
 
+    if (foreignAccounts.length === 0 && revaluedTaxCategories.length === 0) {
+      throw new Error('No foreign accounts or tax categories to revalue found');
+    }
+
     const cumulativeDate = revaluationDate;
-    const accountsCumulativeBalancePromise = businessTransactionsSumFromLedgerRecords(
+    const accountsCumulativeBalanceData = await businessTransactionsSumFromLedgerRecords(
       {},
       {
         filters: {
           ownerIds: [charge.owner_id],
-          businessIDs: foreignAccounts.map(account => account.id),
+          businessIDs: [
+            ...foreignAccounts.map(account => account.id),
+            ...revaluedTaxCategories.map(taxCategory => taxCategory.id),
+          ],
           toDate: cumulativeDate,
           includeRevaluation: false,
         },
@@ -84,16 +92,6 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       context,
       info,
     );
-    const exchangeRates = new Map<Currency, number>();
-    const [accountsCumulativeBalanceData] = await Promise.all([
-      accountsCumulativeBalancePromise,
-      ...Array.from(currencies).map(async currency => {
-        const rates = await injector
-          .get(ExchangeProvider)
-          .getExchangeRates(currency, defaultLocalCurrency, revaluationDate);
-        exchangeRates.set(currency, rates);
-      }),
-    ]);
 
     if (!accountsCumulativeBalanceData || 'message' in accountsCumulativeBalanceData) {
       throw new GraphQLError('Failed to get accounts transaction-based balance');
@@ -102,18 +100,83 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
     const accountsCumulativeBalance = await Promise.all(
       accountsCumulativeBalanceData.businessTransactionsSum,
     );
+    const revaluedTaxCategoriesBalance = revaluedTaxCategories.map(taxCategory => ({
+      taxCategory,
+      sums: accountsCumulativeBalance.find(balance => balance.businessId === taxCategory.id),
+    }));
+
+    // the rates of the accounts' currencies and of every currency a revalued tax category holds
+    const accountCurrencies = new Set<Currency>(
+      foreignAccounts.map(({ currency }) => currency as Currency),
+    );
+    const currencies = new Set<Currency>(accountCurrencies);
+    for (const { sums } of revaluedTaxCategoriesBalance) {
+      if (sums) {
+        for (const currency of getHeldForeignCurrencies(sums, defaultLocalCurrency)) {
+          currencies.add(currency);
+        }
+      }
+    }
+    const exchangeRates = new Map<Currency, number>();
+    await Promise.all(
+      Array.from(currencies).map(async currency => {
+        try {
+          const rates = await injector
+            .get(ExchangeProvider)
+            .getExchangeRates(currency, defaultLocalCurrency, revaluationDate);
+          exchangeRates.set(currency, rates);
+        } catch (e) {
+          // an account's currency must have a rate, as before; a currency only a revalued tax
+          // category holds is reported on that category, so it does not block the others
+          if (accountCurrencies.has(currency)) {
+            throw e;
+          }
+        }
+      }),
+    );
 
     const errors: Set<string> = new Set();
     const entriesPromises: Promise<void>[] = [];
     const ledgerEntries: LedgerProto[] = [];
 
-    const foreignAccountsLedger = foreignAccounts.map(async account => {
+    const revaluationEntry = (
+      entityId: string,
+      revaluationDiff: number,
+      description: string,
+      currencyRate?: number,
+    ): LedgerProto => {
+      const isCreditorCounterparty = revaluationDiff < 0;
+      return {
+        id: EMPTY_UUID,
+        invoiceDate: revaluationDate,
+        valueDate: revaluationDate,
+        currency: defaultLocalCurrency,
+        isCreditorCounterparty,
+        ...(isCreditorCounterparty
+          ? {
+              creditAccountID1: entityId,
+              debitAccountID1: exchangeRevaluationTaxCategoryId,
+            }
+          : {
+              creditAccountID1: exchangeRevaluationTaxCategoryId,
+              debitAccountID1: entityId,
+            }),
+        localCurrencyCreditAmount1: Math.abs(revaluationDiff),
+        localCurrencyDebitAmount1: Math.abs(revaluationDiff),
+        description,
+        ownerId: charge.owner_id,
+        chargeId: charge.id,
+        currencyRate,
+      };
+    };
+
+    for (const account of foreignAccounts) {
       const rate = exchangeRates.get(formatCurrency(account.currency));
       if (!rate) {
         errors.add(
           `No exchange rate found for date ${revaluationDate}, currency "${account.currency}"`,
         );
-        return;
+        continue;
       }
       const cumulativeSums = accountsCumulativeBalance.find(
         balance => balance.businessId === account.id,
@@ -123,7 +186,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
         (cumulativeSums[account.currency].total === 0 &&
           cumulativeSums[defaultLocalCurrency].total === 0)
       ) {
-        return;
+        continue;
       }
       const cumulativeLocalBalance = cumulativeSums[defaultLocalCurrency].total;
       const cumulativeForeignBalance = cumulativeSums[account.currency].total;
@@ -131,37 +194,47 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       const revaluationDiff = cumulativeLocalBalance - cumulativeForeignBalance * rate;
 
       if (Math.abs(revaluationDiff) < 0.005) {
-        return;
+        continue;
       }
 
-      const isCreditorCounterparty = revaluationDiff < 0;
+      ledgerEntries.push(
+        revaluationEntry(
+          account.id,
+          revaluationDiff,
+          `${REVALUATION_LEDGER_DESCRIPTION} "${account.name}"`,
+          rate,
+        ),
+      );
+    }
 
-      const ledgerEntry: LedgerProto = {
-        id: EMPTY_UUID,
-        invoiceDate: revaluationDate,
-        valueDate: revaluationDate,
-        currency: defaultLocalCurrency,
-        isCreditorCounterparty,
-        ...(isCreditorCounterparty
-          ? {
-              creditAccountID1: account.id,
-              debitAccountID1: exchangeRevaluationTaxCategoryId,
-            }
-          : {
-              creditAccountID1: exchangeRevaluationTaxCategoryId,
-              debitAccountID1: account.id,
-            }),
-        localCurrencyCreditAmount1: Math.abs(revaluationDiff),
-        localCurrencyDebitAmount1: Math.abs(revaluationDiff),
-        description: `${REVALUATION_LEDGER_DESCRIPTION} "${account.name}"`,
-        ownerId: charge.owner_id,
-        chargeId: charge.id,
-        currencyRate: rate,
-      };
-
-      ledgerEntries.push(ledgerEntry);
-    });
-    entriesPromises.push(...foreignAccountsLedger);
+    // tax categories flagged to be revalued: their balance may be held in several currencies
+    for (const { taxCategory, sums } of revaluedTaxCategoriesBalance) {
+      if (!sums) {
+        continue;
+      }
+      const { diff, currencies, missingRates } = getMultiCurrencyRevaluation(
+        sums,
+        defaultLocalCurrency,
+        exchangeRates,
+      );
+      if (missingRates.length) {
+        errors.add(
+          `No exchange rate found for date ${revaluationDate}, currencies ${missingRates.map(currency => `"${currency}"`).join(', ')}: "${taxCategory.name}" not revalued`,
+        );
+        continue;
+      }
+      if (!isRevaluationToBook(diff)) {
+        continue;
+      }
+      ledgerEntries.push(
+        revaluationEntry(
+          taxCategory.id,
+          diff,
+          `${REVALUATION_LEDGER_DESCRIPTION} "${taxCategory.name}" (${describeRevaluedCurrencies(currencies)})`,
+          currencies.length === 1 ? currencies[0].rate : undefined,
+        ),
+      );
+    }
 
     // generate ledger from misc expenses
     const expensesLedgerPromise = generateMiscExpensesLedger(charge, injector).then(entries => {

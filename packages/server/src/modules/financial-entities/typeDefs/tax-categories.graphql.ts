@@ -92,6 +92,8 @@ export default gql`
     isActive: Boolean!
     " whether ledger records of this category are excluded from tax calculations "
     taxExcluded: Boolean!
+    " whether the year-end exchange revaluation charge (generateRevaluationCharge) revalues this category's foreign-currency balance to the exchange rate of the revaluation date, as it does the accounts' tax categories. For balances held with a supplier in foreign currency, such as credits and deposits "
+    revalueAtYearEnd: Boolean!
     " businesses this tax category is the default for "
     businesses: [Business!]!
   }
@@ -129,6 +131,8 @@ export default gql`
     hashavshevetName: String
     " true excludes the ledger records of this category from tax calculations "
     taxExcluded: Boolean
+    " true has the year-end exchange revaluation charge revalue this category's foreign-currency balance; takes effect when that charge's ledger is generated again "
+    revalueAtYearEnd: Boolean
   }
 
   " input for insertTaxCategory "
@@ -142,6 +146,8 @@ export default gql`
     hashavshevetName: String
     " true excludes the ledger records of this category from tax calculations. Default false "
     taxExcluded: Boolean
+    " true has the year-end exchange revaluation charge revalue this category's foreign-currency balance. Default false "
+    revalueAtYearEnd: Boolean
     " default true "
     isActive: Boolean
   }
