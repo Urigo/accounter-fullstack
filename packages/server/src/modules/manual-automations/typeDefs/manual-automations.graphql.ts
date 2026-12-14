@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Mutation {
-    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
+    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, fill missing credit card debit dates, link bank debits of credit card bills to the card statements they pay, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
     " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
     ignoreBusinessAddressSuggestion(
@@ -32,6 +32,7 @@ export default gql`
     | ForeignFeeTransactionFlagged
     | ChargesMergedByReference
     | CreditcardDebitDateFilled
+    | CreditcardStatementsLinked
     | DeelChargeSynced
     | TransferOrderCounterpartyAssigned
     | BusinessDetailsFilledFromTransferOrder
@@ -53,6 +54,8 @@ export default gql`
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
+    " link each unlinked bank debit to the card statement(s) it pays when the card is identified or the amount matches without doubt; also links the history the first time it runs "
+    LINK_CREDITCARD_STATEMENTS
     " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS
     " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "
@@ -117,6 +120,16 @@ export default gql`
     transaction: Transaction!
     " the debit date that was set as the transaction's debit date override "
     debitDate: TimelessDate!
+  }
+
+  " a bank card debit the manual automations linked to the card statement(s) it settles "
+  type CreditcardStatementsLinked {
+    " the bank debit that was linked "
+    bankTransaction: Transaction!
+    " how it was matched: the card identified in the bank row (REFERENCE) or the amount (AMOUNT) "
+    method: CreditCardStatementLinkMethod!
+    " the card statements it was linked to "
+    statements: [CreditCardStatement!]!
   }
 
   " a charge that got Deel invoices when the manual automations pulled Deel documents "
