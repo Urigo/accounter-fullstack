@@ -8,7 +8,6 @@ import type { TimelessDateString } from '../../helpers/dates.js';
 import {
   addMonths,
   formatIls,
-  isPayrollMonth,
   splitMonth,
   toPayrollMonth,
   type PayrollMonth,
@@ -18,11 +17,10 @@ import { decodeFilters, encodeFilters, normalizeFilter } from '../../router/rout
 import { EditSalaryRecordModal, InsertSalaryRecordModal } from '../common/index.js';
 import { NegatableMultiSelect } from '../common/inputs/negatable-multi-select.js';
 import { PageLayout } from '../layout/page-layout.js';
+import { PayrollMonthInput } from '../payroll/period-pickers.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
-import { Input } from '../ui/input.js';
-import { Label } from '../ui/label.js';
 import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-month-table.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -238,34 +236,20 @@ export const Salaries = (): ReactElement => {
       }
     >
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="salaries-from">From</Label>
-          <Input
-            id="salaries-from"
-            type="month"
-            className="w-40"
-            value={fromMonth}
-            onChange={event => {
-              if (isPayrollMonth(event.target.value)) {
-                setFilter({ ...filter, fromDate: `${event.target.value}-01` });
-              }
-            }}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="salaries-to">To</Label>
-          <Input
-            id="salaries-to"
-            type="month"
-            className="w-40"
-            value={toMonth}
-            onChange={event => {
-              if (isPayrollMonth(event.target.value)) {
-                setFilter({ ...filter, toDate: lastDayOf(event.target.value) });
-              }
-            }}
-          />
-        </div>
+        <PayrollMonthInput
+          id="salaries-from"
+          label="From"
+          month={fromMonth}
+          onChange={month =>
+            setFilter({ ...filter, fromDate: `${month}-01` as TimelessDateString })
+          }
+        />
+        <PayrollMonthInput
+          id="salaries-to"
+          label="To"
+          month={toMonth}
+          onChange={month => setFilter({ ...filter, toDate: lastDayOf(month) })}
+        />
         <div className="flex min-w-72 flex-col gap-1.5">
           <span id="salaries-employees-label" className="text-sm font-medium">
             Employees

@@ -20,10 +20,9 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
 import { Checkbox } from '../../ui/checkbox.js';
-import { Input } from '../../ui/input.js';
-import { Label } from '../../ui/label.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
+import { PayrollMonthInput } from '../period-pickers.js';
 import { SeverityBadge } from '../status-badges.js';
 import { Form126Card } from './form-126-card.js';
 
@@ -174,30 +173,18 @@ export function PayrollAuditScreen(): ReactElement {
       description="Stored payroll history re-checked against the rules: minimum wage, mandatory pension, credit points, Bituach Leumi bands, cumulative tax and year totals."
     >
       <div className="flex flex-wrap items-end gap-4">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="audit-from">From</Label>
-          <Input
-            id="audit-from"
-            type="month"
-            className="w-40"
-            value={fromMonth}
-            onChange={event =>
-              isPayrollMonth(event.target.value) && setParam('from', event.target.value)
-            }
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="audit-to">To</Label>
-          <Input
-            id="audit-to"
-            type="month"
-            className="w-40"
-            value={toMonth}
-            onChange={event =>
-              isPayrollMonth(event.target.value) && setParam('to', event.target.value)
-            }
-          />
-        </div>
+        <PayrollMonthInput
+          id="audit-from"
+          label="From"
+          month={fromMonth}
+          onChange={month => setParam('from', month)}
+        />
+        <PayrollMonthInput
+          id="audit-to"
+          label="To"
+          month={toMonth}
+          onChange={month => setParam('to', month)}
+        />
         <fieldset className="flex items-center gap-4 pb-2">
           <legend className="sr-only">Severity</legend>
           {SEVERITIES.map(severity => (
