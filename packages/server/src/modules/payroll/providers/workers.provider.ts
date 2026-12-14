@@ -173,6 +173,12 @@ export class PayrollWorkersProvider {
     return this.getWorkerByUserId(ownerId, userId);
   }
 
+  /** Links a worker to the login of an existing member of the business. */
+  public async linkWorkerToUser(ownerId: string, workerId: string, userId: string) {
+    await linkWorkerUser.run({ ownerId, userId, workerId }, this.db);
+    this.clearCache();
+  }
+
   public async setWorkerInvitation(ownerId: string, workerId: string, invitationId: string) {
     await setWorkerInvitation.run({ ownerId, workerId, invitationId }, this.db);
     this.clearCache();

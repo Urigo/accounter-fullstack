@@ -6,8 +6,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CountryCode } from '@/helpers/countries.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useBootstrapNewClient } from '@/hooks/use-bootstrap-new-client.js';
-import { ROUTES } from '@/router/routes.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
+import { invitationLinkFor } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -63,10 +63,7 @@ export type CreatedTenant = {
   invitationLink: string;
 };
 
-/** The link the owner opens to accept: the same route the invitee screen is served on. */
-export function invitationLinkFor(token: string, origin = window.location.origin): string {
-  return `${origin}${ROUTES.ACCEPT_INVITATION(encodeURIComponent(token))}`;
-}
+export { invitationLinkFor };
 
 type CreateTenantFormProps = {
   /** Called once a tenant was created, e.g. to read the tenant list again. */

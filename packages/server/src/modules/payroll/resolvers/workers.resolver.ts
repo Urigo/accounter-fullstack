@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { createInvitationForCurrentBusiness } from '../../auth/helpers/create-invitation.helper.js';
+import { findMemberUserIdByEmail } from '../../auth/helpers/member-by-email.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
@@ -92,6 +93,17 @@ function employedInYear(worker: WorkerRow, year: number) {
     monthOfDate(worker.start_work_date) <= `${year}-12` &&
     (!worker.end_work_date || monthOfDate(worker.end_work_date) >= `${year}-01`)
   );
+}
+
+/** The worker, unless it already has a login. */
+async function requireUnlinkedWorker(injector: Injector, workerId: string): Promise<WorkerRow> {
+  const worker = await requireWorker(injector, workerId);
+  if (worker.user_id) {
+    throw new GraphQLError('This worker already has a login', {
+      extensions: { code: 'WORKER_ALREADY_LINKED' },
+    });
+  }
+  return worker;
 }
 
 export const workersResolvers: PayrollModule.Resolvers = {
@@ -471,16 +483,33 @@ export const workersResolvers: PayrollModule.Resolvers = {
     },
     inviteEmployee: async (_, { workerId, email }, { injector }) => {
       const { ownerId } = await ownerOnly(injector);
-      const worker = await requireWorker(injector, workerId);
-      if (worker.user_id) {
-        throw new GraphQLError('This worker already has a login', {
-          extensions: { code: 'WORKER_ALREADY_LINKED' },
-        });
-      }
+      await requireUnlinkedWorker(injector, workerId);
       const invitation = await createInvitationForCurrentBusiness(injector, email, 'employee');
       await injector
         .get(PayrollWorkersProvider)
         .setWorkerInvitation(ownerId, workerId, String(invitation.id));
+      return { worker: await requireWorker(injector, workerId), invitation };
+    },
+    setUpWorkerSelfService: async (_, { workerId, email }, { injector }) => {
+      const { ownerId } = await ownerOnly(injector);
+      await requireUnlinkedWorker(injector, workerId);
+      const workers = injector.get(PayrollWorkersProvider);
+      // Someone who already signs in to this business (the owner adding themself as a worker,
+      // say) cannot accept an invitation to it: link their login now instead.
+      const memberUserId = await findMemberUserIdByEmail(injector, ownerId, email);
+      if (memberUserId) {
+        const linked = await workers.getWorkerByUserId(ownerId, memberUserId);
+        if (linked) {
+          throw new GraphQLError(
+            `This login is already linked to the worker ${workerName(linked)}`,
+            { extensions: { code: 'WORKER_LOGIN_TAKEN' } },
+          );
+        }
+        await workers.linkWorkerToUser(ownerId, workerId, memberUserId);
+        return { worker: await requireWorker(injector, workerId), invitation: null };
+      }
+      const invitation = await createInvitationForCurrentBusiness(injector, email, 'employee');
+      await workers.setWorkerInvitation(ownerId, workerId, String(invitation.id));
       return { worker: await requireWorker(injector, workerId), invitation };
     },
   },

@@ -10,6 +10,7 @@ import {
   useInviteEmployee,
   useRecordPayslipConsent,
 } from '../../../hooks/use-payroll-worker-mutations.js';
+import { InvitationLink } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -48,6 +49,8 @@ type Props = {
 export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElement | null {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState(worker.email ?? '');
+  // the link of the invitation just created; shown once, since the server keeps only its hash
+  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
   const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
   const { fetching: inviting, execute: invite } = useInviteEmployee();
   const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
@@ -64,6 +67,7 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
           variant="outline"
           onClick={() => {
             setEmail(worker.email ?? '');
+            setInvitation(null);
             setInviteOpen(true);
           }}
         >
@@ -158,42 +162,64 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
 
       <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
         <DialogContent>
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={async event => {
-              event.preventDefault();
-              if (await invite({ workerId: worker.id, email: email.trim() })) {
-                setInviteOpen(false);
-                onChange();
-              }
-            }}
-          >
-            <DialogHeader>
-              <DialogTitle>Invite {worker.name} to self-service</DialogTitle>
-              <DialogDescription>
-                They will sign in with the employee role and see only their own payslips, forms and
-                month inputs.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-email">Email</Label>
-              <Input
-                id="invite-email"
-                type="email"
-                value={email}
-                onChange={event => setEmail(event.target.value)}
-                required
-              />
+          {invitation ? (
+            <div className="flex flex-col gap-4">
+              <DialogHeader>
+                <DialogTitle>Send {worker.name} this link</DialogTitle>
+                <DialogDescription>The invitation was created.</DialogDescription>
+              </DialogHeader>
+              <InvitationLink token={invitation.token} email={invitation.email} />
+              <DialogFooter>
+                <Button type="button" onClick={() => setInviteOpen(false)}>
+                  Done
+                </Button>
+              </DialogFooter>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={inviting || !email.trim()}>
-                Send invitation
-              </Button>
-            </DialogFooter>
-          </form>
+          ) : (
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={async event => {
+                event.preventDefault();
+                const outcome = await invite({ workerId: worker.id, email: email.trim() });
+                if (!outcome) {
+                  return;
+                }
+                onChange();
+                if (outcome.kind === 'invitation') {
+                  setInvitation({ token: outcome.token, email: outcome.email });
+                } else {
+                  setInviteOpen(false);
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>Invite {worker.name} to self-service</DialogTitle>
+                <DialogDescription>
+                  They will sign in with the employee role and see only their own payslips, forms
+                  and month inputs. You get a link to send them; if this email already signs in to
+                  this business, the worker is linked to that login instead.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="invite-email">Email</Label>
+                <Input
+                  id="invite-email"
+                  type="email"
+                  value={email}
+                  onChange={event => setEmail(event.target.value)}
+                  required
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={inviting || !email.trim()}>
+                  Create invitation
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

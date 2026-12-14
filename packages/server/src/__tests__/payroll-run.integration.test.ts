@@ -1051,6 +1051,10 @@ describe('requests that declare an agent client', () => {
     ['finalizePayrollRun', `finalizePayrollRun(month: "${MONTH}", chargeId: "${CHARGE_ID}") { id }`],
     ['updatePayrollEmployerSettings', `updatePayrollEmployerSettings(input: {}) { deductionFileNumber }`],
     ['inviteEmployee', `inviteEmployee(workerId: "${WORKER_A}", email: "a@example.com") { worker { id } }`],
+    [
+      'setUpWorkerSelfService',
+      `setUpWorkerSelfService(workerId: "${WORKER_A}", email: "a@example.com") { worker { id } }`,
+    ],
   ])('are refused %s, which stays with a person', async (field, selection) => {
     const result = await asAgent(`mutation { ${selection} }`);
 

@@ -3,15 +3,15 @@ import {
   AddEmployeeTaxProfileDocument,
   AddEmployeeTermsDocument,
   CreateWorkerDocument,
-  InviteEmployeeDocument,
   RecordPayslipConsentDocument,
+  SetUpWorkerSelfServiceDocument,
   UpdateWorkerDocument,
   type AddEmployeeFundAccountMutationVariables,
   type AddEmployeeTaxProfileMutationVariables,
   type AddEmployeeTermsMutationVariables,
   type CreateWorkerMutationVariables,
-  type InviteEmployeeMutationVariables,
   type RecordPayslipConsentMutationVariables,
+  type SetUpWorkerSelfServiceMutationVariables,
   type UpdateWorkerMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
@@ -87,8 +87,8 @@ import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  mutation InviteEmployee($workerId: UUID!, $email: String!) {
-    inviteEmployee(workerId: $workerId, email: $email) {
+  mutation SetUpWorkerSelfService($workerId: UUID!, $email: String!) {
+    setUpWorkerSelfService(workerId: $workerId, email: $email) {
       worker {
         id
         invitationPending
@@ -98,6 +98,7 @@ import { useApiMutation } from './use-api-mutation.js';
         id
         email
         expiresAt
+        token
       }
     }
   }
@@ -193,16 +194,37 @@ export function useRecordPayslipConsent(): Mutation<RecordPayslipConsentMutation
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
 
-export function useInviteEmployee(): Mutation<InviteEmployeeMutationVariables> {
+/** What an invitation came to: a link to give the worker, or a login linked at once. */
+export type InviteEmployeeOutcome =
+  { kind: 'invitation'; token: string; email: string } | { kind: 'linked' };
+
+export function useInviteEmployee(): {
+  fetching: boolean;
+  execute: (
+    variables: SetUpWorkerSelfServiceMutationVariables,
+  ) => Promise<InviteEmployeeOutcome | void>;
+} {
   const { fetching, execute } = useApiMutation({
-    document: InviteEmployeeDocument,
-    // Sends an invitation email: an accidental double click must not send two.
+    document: SetUpWorkerSelfServiceDocument,
+    // Creates an invitation (or links a login): a double click must not make two.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `inviteEmployee-${variables.workerId}`,
-    loadingMessage: 'Sending invitation',
+    loadingMessage: 'Creating invitation',
     errorMessage: 'Error inviting employee',
-    select: ok,
-    successToast: (_, variables) => ({ description: `Invitation sent to ${variables.email}` }),
+    select: (data): InviteEmployeeOutcome =>
+      data.setUpWorkerSelfService.invitation
+        ? {
+            kind: 'invitation',
+            token: data.setUpWorkerSelfService.invitation.token,
+            email: data.setUpWorkerSelfService.invitation.email,
+          }
+        : { kind: 'linked' },
+    successToast: (outcome, variables) => ({
+      description:
+        outcome.kind === 'linked'
+          ? `Linked to the existing login of ${variables.email}`
+          : `Invitation created for ${variables.email}: copy the link and send it to them`,
+    }),
   });
-  return { fetching, execute: async variables => (await execute(variables)) ?? false };
+  return { fetching, execute };
 }

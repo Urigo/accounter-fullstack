@@ -129,6 +129,11 @@ export interface InviteEmployeePayloadProto {
   invitation: InvitationPayload;
 }
 
+export interface WorkerSelfServicePayloadProto {
+  worker: WorkerRow;
+  invitation: InvitationPayload | null;
+}
+
 /** GraphQL `SalaryReimbursement` parent: a `salary_reimbursements` row. */
 export type SalaryReimbursementProto = SalaryReimbursementRow;
 /** GraphQL `SalaryReimbursementSuggestion` parent: an expense charge still owing an employee. */
