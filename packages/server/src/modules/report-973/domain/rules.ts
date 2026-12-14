@@ -379,6 +379,27 @@ export const RULES = [
     description:
       'The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.',
   },
+  {
+    id: '973.partC.noAsset',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.',
+  },
+  {
+    id: '973.partC.multipleAssets',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.',
+  },
+  {
+    id: '973.partC.developmentNotStarted',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.',
+  },
 ] as const satisfies readonly RuleMeta[];
 
 /** A stable rule ID, e.g. `973.partF.disallowedCell`. */

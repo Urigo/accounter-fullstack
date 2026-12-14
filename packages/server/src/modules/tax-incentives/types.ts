@@ -1,4 +1,5 @@
 import type {
+  BenefitedIntangibleAssetKind,
   DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
@@ -8,8 +9,12 @@ import type { TimelessDateString } from '../../shared/types/index.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/tax-incentives.types.js';
+// both generated files declare it: name the one that wins
+export type { NumberOrString } from './__generated__/tax-incentives.types.js';
+export type * from './__generated__/benefited-intangible-assets.types.js';
 
 export type {
+  BenefitedIntangibleAssetKind,
   DevelopmentArea,
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
@@ -109,4 +114,28 @@ export interface TaxIncentivesDerivation {
 export interface TaxIncentivesForYearProto extends TaxIncentivesDerivation {
   ownerId: string;
   year: number;
+}
+
+/**
+ * GraphQL `BenefitedIntangibleAsset` parent: a `benefited_intangible_assets` row in camelCase,
+ * with the amounts as numbers and the dates as `YYYY-MM-DD` text. Form 973 Parts C and D read it.
+ */
+export interface BenefitedIntangibleAssetProto {
+  id: string;
+  ownerId: string;
+  kind: BenefitedIntangibleAssetKind;
+  description: string;
+  /** Where Part D's cumulative R&D starts. */
+  developmentStartDate: TimelessDateString;
+  fromYear: number;
+  /** `null` = still in force. */
+  toYear: number | null;
+  /** The regulation 5 product group (election) the asset belongs to; `null` = no election. */
+  productGroup: string | null;
+  /** NIS; 0 = no opening balance. */
+  openingQualifyingRd: number;
+  /** NIS; 0 = no opening balance. Not below `openingQualifyingRd`. */
+  openingTotalRd: number;
+  /** The opening balance covers R&D up to and including this year; `null` = no opening balance. */
+  openingAsOfYear: number | null;
 }

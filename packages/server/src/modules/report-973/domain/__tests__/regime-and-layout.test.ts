@@ -89,12 +89,12 @@ describe('applicableParts', () => {
     ['PTE', [PTE]],
     ['SPTE', [SPTE]],
     ['PFE + PTE', [PFE, PTE]],
-  ])('%s files every part; B, C, D and rows 35, 37 are present but not yet computed', (_n, f) => {
+  ])('%s files every part; B, D and rows 35, 37 are present but not yet computed', (_n, f) => {
     const result = applicableParts(f);
     expect(result.parts).toEqual({
       A: 'AVAILABLE',
       B: 'NOT_YET_COMPUTED',
-      C: 'NOT_YET_COMPUTED',
+      C: 'AVAILABLE',
       D: 'NOT_YET_COMPUTED',
       E: 'AVAILABLE',
       F: 'AVAILABLE',

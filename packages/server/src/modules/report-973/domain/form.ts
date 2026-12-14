@@ -9,6 +9,7 @@ import {
 } from './form-layout.js';
 import { buildPartA, type PartAInput } from './part-a.js';
 import { buildPartB, type PartBInput, type PartBValues } from './part-b.js';
+import { buildPartC, type BenefitedIntangibleAsset } from './part-c.js';
 import { buildPartE, type PartECoverage, type PartEInput, type PartERowValues } from './part-e.js';
 import {
   buildPartF,
@@ -62,6 +63,11 @@ export interface Form973Input {
    * active the rates are unused (no row 36 default is placed), so `null`s are fine.
    */
   partF: Pick<PartFInput, 'taxableIncomeAmount' | 'specialTaxableIncomeAmount' | 'statutoryRates'>;
+  /**
+   * Part C: every benefited intangible asset of the owner, whatever its years (the part picks the
+   * ones active in the tax year). Optional: a missing `partC` is no assets.
+   */
+  partC?: { assets: readonly BenefitedIntangibleAsset[] };
   declaration: DeclarationInput;
   /** Cell overrides by cell ID, as stored in the profile. Checked by `checkOverrides`. */
   overrides?: Form973CellOverrides;
@@ -101,6 +107,8 @@ export interface Form973 {
     A: Form973Cell[];
     /** Empty unless Part B was computed (`partB` input, technological regime). */
     B: Form973Cell[];
+    /** Empty when Part C does not apply (no technological regime). */
+    C: Form973Cell[];
     E: Form973Cell[];
     F: Form973Cell[];
     DECLARATION: Form973Cell[];
@@ -112,6 +120,8 @@ export interface Form973 {
    * computed (no `partB` input, no technological regime, or no layout for the year).
    */
   partB: { values: PartBValues; eligibility: EligibilityResult } | null;
+  /** The assets active in the tax year that Part C describes; empty when it does not apply. */
+  activeAssets: readonly BenefitedIntangibleAsset[];
   /** The Part E figures after overrides, by row. */
   partE: Readonly<Record<PartERow, PartERowValues>> | null;
   /** The Part F figures after overrides. */
@@ -129,8 +139,8 @@ export interface Form973 {
 }
 
 /**
- * Builds form 973 (Parts A, E, F rows 36 and 38, the declaration, and Part B when its figures are
- * given) from one input.
+ * Builds form 973 (Parts A, C, E, F rows 36 and 38, the declaration, and Part B when its figures
+ * are given) from one input.
  *
  * It resolves the layout of the tax year (an unknown year gives `version: null`, no cells and a
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
@@ -139,8 +149,9 @@ export interface Form973 {
  * fills row 36; not done at all, with no issue, when the books' income is `null`). An override of a field 2 box reaches Part F's area checks and default split.
  * Issues come in that order. Part B (stage 2) is built from the optional `partB` input, after
  * Part A, because its eligibility tests read fields 3 and 4 of the final Part A cells; its issues
- * follow Part A's. Parts C and D and rows 35 and 37 are listed in `applicableParts` as not yet
- * computed for a technological enterprise, and so is Part B when no `partB` input was given.
+ * follow Part A's, and Part C's follow Part B's. Part D and rows 35 and 37 are listed in
+ * `applicableParts` as not yet computed for a technological enterprise, and so is Part B when no
+ * `partB` input was given.
  */
 export function buildForm973(input: Form973Input): Form973 {
   let applicability = applicableParts(input.regimes);
@@ -153,9 +164,10 @@ export function buildForm973(input: Form973Input): Form973 {
       taxYear: input.taxYear,
       version: null,
       applicableParts: applicability,
-      parts: { A: [], B: [], E: [], F: [], DECLARATION: [] },
+      parts: { A: [], B: [], C: [], E: [], F: [], DECLARATION: [] },
       cells: [],
       partB: null,
+      activeAssets: [],
       partE: null,
       partF: null,
       reconciliation: null,
@@ -208,6 +220,12 @@ export function buildForm973(input: Form973Input): Form973 {
       ),
     );
   }
+  const partC = buildPartC({
+    taxYear: input.taxYear,
+    regimes: input.regimes,
+    assets: input.partC?.assets ?? [],
+    overrides,
+  });
   const partE = buildPartE({
     rows: input.partE,
     ...(input.partECoverage === undefined ? {} : { coverage: input.partECoverage }),
@@ -243,6 +261,7 @@ export function buildForm973(input: Form973Input): Form973 {
   issues.push(
     ...partA.issues,
     ...partBIssues,
+    ...partC.issues,
     ...partE.issues,
     ...partF.issues,
     ...(reconciliation?.issues ?? []),
@@ -255,6 +274,7 @@ export function buildForm973(input: Form973Input): Form973 {
     parts: {
       A: partA.cells,
       B: partB?.cells ?? [],
+      C: partC.cells,
       E: partE.cells,
       F: partF.cells,
       DECLARATION: declaration,
@@ -262,6 +282,7 @@ export function buildForm973(input: Form973Input): Form973 {
     cells: [
       ...partA.cells,
       ...(partB?.cells ?? []),
+      ...partC.cells,
       ...partE.cells,
       ...partF.cells,
       ...declaration,
@@ -270,6 +291,7 @@ export function buildForm973(input: Form973Input): Form973 {
       partB?.applicable && partB.values && partB.eligibility
         ? { values: partB.values, eligibility: partB.eligibility }
         : null,
+    activeAssets: partC.activeAssets,
     partE: partE.values,
     partF: { amounts: partF.amounts, totals: partF.totals, grandTotal: partF.grandTotal },
     reconciliation,

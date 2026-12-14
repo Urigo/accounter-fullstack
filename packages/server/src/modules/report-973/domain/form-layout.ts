@@ -2,10 +2,12 @@ import { issue, type Form973Issue } from './rules.js';
 import {
   PART_B_COLUMNS,
   PART_B_ROWS,
+  PART_C_KINDS,
   PART_E_COLUMNS,
   PART_E_ROWS,
   PART_F_COLUMNS,
   PART_F_ROWS,
+  type BenefitedAssetKind,
   type Form973Part,
   type PartBCellId,
   type PartBColumn,
@@ -130,6 +132,27 @@ export function partFCellId(row: PartFRow, column: PartFColumn): PartFCellId {
 export function partFTotalCellId(column: PartFColumn): `F.total.${PartFColumn}` {
   return `F.total.${column}`;
 }
+
+/** The Part C box key used in cell IDs: `PLANT_BREEDERS_RIGHT` is `plantBreedersRight`. */
+const PART_C_KEYS: Readonly<Record<BenefitedAssetKind, string>> = {
+  PATENT: 'patent',
+  SOFTWARE: 'software',
+  PLANT_BREEDERS_RIGHT: 'plantBreedersRight',
+  OTHER_KNOWHOW: 'otherKnowhow',
+};
+
+/** The ID of the checkbox of a Part C box: `C.f18.software`. */
+export function partCBoxCellId(kind: BenefitedAssetKind): string {
+  return `C.f18.${PART_C_KEYS[kind]}`;
+}
+
+/** The ID of the description text of a Part C box: `C.f18.software.description`. */
+export function partCDescriptionCellId(kind: BenefitedAssetKind): string {
+  return `C.f18.${PART_C_KEYS[kind]}.description`;
+}
+
+/** The footnote the form attaches to field 18, the benefited intangible asset. */
+export const PART_C_FOOTNOTE = 18;
 
 /** The declaration cell IDs. */
 export const DECLARATION_CELLS = {
@@ -279,6 +302,17 @@ export const PART_F_COLUMN_RATES: Readonly<Record<PartFColumn, number | null>> =
   corp: null,
 };
 
+/** Part C box labels, as the form prints them. */
+export const PART_C_BOX_LABELS: Readonly<Record<BenefitedAssetKind, string>> = {
+  PATENT: 'זכות לפי חוק הפטנטים',
+  SOFTWARE: 'תוכנת מחשב',
+  PLANT_BREEDERS_RIGHT: 'זכות לפי חוק זכות מטפחים',
+  OTHER_KNOWHOW: 'ידע אחר',
+};
+
+/** The label of the free text next to each Part C box. */
+export const PART_C_DESCRIPTION_LABEL = 'תיאור הנכס / המוצר / קבוצת המוצרים';
+
 /** Part titles, as the form prints them. */
 export const PART_TITLES: Readonly<Record<Form973Part, string>> = {
   A: 'חלק א',
@@ -310,7 +344,7 @@ export interface Form973Layout {
   partBFootnote: number;
   partEHeading: string;
   partFHeading: string;
-  /** The cells of Parts A, B, E, F and the declaration. Parts C and D are added with stage 2. */
+  /** The cells of Parts A, B, C, E, F and the declaration. Part D is added with stage 2. */
   cells: readonly CellDefinition[];
 }
 
@@ -458,6 +492,25 @@ const PART_F_DEFINITIONS: readonly CellDefinition[] = [
   })),
 ];
 
+const PART_C_DEFINITIONS: readonly CellDefinition[] = PART_C_KINDS.flatMap(
+  (kind): CellDefinition[] => [
+    {
+      id: partCBoxCellId(kind),
+      part: 'C',
+      label: PART_C_BOX_LABELS[kind],
+      footnote: PART_C_FOOTNOTE,
+      kind: 'checkbox',
+    },
+    {
+      id: partCDescriptionCellId(kind),
+      part: 'C',
+      label: `${PART_C_BOX_LABELS[kind]}: ${PART_C_DESCRIPTION_LABEL}`,
+      footnote: PART_C_FOOTNOTE,
+      kind: 'text',
+    },
+  ],
+);
+
 const DECLARATION_DEFINITIONS: readonly CellDefinition[] = [
   { id: DECLARATION_CELLS.date, part: 'DECLARATION', label: 'תאריך', kind: 'date' },
   { id: DECLARATION_CELLS.name, part: 'DECLARATION', label: 'שם', kind: 'text' },
@@ -481,6 +534,7 @@ export const FORM_LAYOUT_2021_10: Form973Layout = {
     ...PART_B_DEFINITIONS,
     ...PART_E_DEFINITIONS,
     ...PART_F_DEFINITIONS,
+    ...PART_C_DEFINITIONS,
     ...DECLARATION_DEFINITIONS,
   ],
 };

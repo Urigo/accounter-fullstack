@@ -193,3 +193,22 @@ export type PartFAmounts = Partial<Record<PartFRow, Partial<Record<PartFColumn, 
 
 /** A Part F cell ID: `F.r36.c7_5`. */
 export type PartFCellId = `F.r${PartFRow}.${PartFColumn}`;
+
+// ---------------------------------------------------------------------------------------------
+// Part C vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The four boxes of Part C (field 18), by the kind of benefited intangible asset that ticks them:
+ * a right under the Patents Law, computer software, a right under the Plant Breeders' Rights Law,
+ * and other know-how. The names are the database enum's.
+ */
+export type BenefitedAssetKind = 'PATENT' | 'SOFTWARE' | 'PLANT_BREEDERS_RIGHT' | 'OTHER_KNOWHOW';
+
+/** The Part C boxes in the order the form prints them. */
+export const PART_C_KINDS: readonly BenefitedAssetKind[] = [
+  'PATENT',
+  'SOFTWARE',
+  'PLANT_BREEDERS_RIGHT',
+  'OTHER_KNOWHOW',
+];

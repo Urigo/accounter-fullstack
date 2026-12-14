@@ -30,10 +30,12 @@ import {
   type HeadcountRecord,
 } from '../../salaries/helpers/employer-cost.helper.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import { mapBenefitedIntangibleAssetRow } from '../../tax-incentives/helpers/benefited-intangible-asset-row.helper.js';
 import { loadForm901aCompetitiveness } from '../../tax-incentives/helpers/form-901a-sources.helper.js';
 import { statutoryTaxRateOf } from '../../tax-incentives/helpers/tax-incentive-rates.js';
 import { mapTaxIncentiveRegimeRow } from '../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentives.helper.js';
+import { BenefitedIntangibleAssetsProvider } from '../../tax-incentives/providers/benefited-intangible-assets.provider.js';
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
 import {
@@ -46,6 +48,7 @@ import {
   PART_F_ROWS,
   partEBaselineYears,
   regimeFamilies,
+  type BenefitedIntangibleAsset,
   type Form973,
   type Form973Input,
   type Form973Issue,
@@ -203,7 +206,17 @@ export interface Report973Data {
   /** The books' figures of Part B (revenue, R&D, how the salary is booked). */
   partBBooks: Report973PartBBooksOutcome;
   competitiveness: Report973CompetitivenessOutcome;
+  /**
+   * The owner's benefited intangible assets (Part C), whatever their years. Empty when
+   * {@link assetsLoad} says the load failed.
+   */
+  assets: readonly BenefitedIntangibleAsset[];
+  /** Whether `assets` could be read; absent means loaded. */
+  assetsLoad?: Report973AssetsOutcome;
 }
+
+/** What loading the benefited intangible assets gave. */
+export type Report973AssetsOutcome = { status: 'LOADED' } | { status: 'FAILED'; reason: string };
 
 // ---------------------------------------------------------------------------------------------
 // Issues of the loading step
@@ -238,6 +251,12 @@ export const REPORT_973_LOAD_RULES = {
     part: 'A',
     description:
       'The form 901א competitiveness test could not be computed: field 5 ("ישיר") is left to the profile.',
+  },
+  '973.assets.unavailable': {
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'The benefited intangible assets could not be read: Part C lists none and Part D has no asset to measure, so the part is incomplete until they load.',
   },
 } as const satisfies Record<
   string,
@@ -313,6 +332,17 @@ function competitivenessIssues(outcome: Report973CompetitivenessOutcome): Report
         loadIssue(
           '973.competitiveness.unavailable',
           `The form 901א competitiveness test could not be computed (${outcome.reason}).`,
+        ),
+      ]
+    : [];
+}
+
+function assetsIssues(outcome: Report973AssetsOutcome | undefined): Report973Issue[] {
+  return outcome?.status === 'FAILED'
+    ? [
+        loadIssue(
+          '973.assets.unavailable',
+          `The benefited intangible assets could not be read (${outcome.reason}): Part C and Part D are incomplete.`,
         ),
       ]
     : [];
@@ -621,6 +651,8 @@ export function buildPartBInput(
  * - **Part F**: the books' `taxableIncomeAmount` and the sort code 991 income. Without the books
  *   (skipped or failed) both are `null`: the domain places no default and does not reconcile, and
  *   the loading issue says why.
+ * - **Part C**: the owner's benefited intangible assets, all of them: the domain picks the ones
+ *   active in the tax year.
  * - **Declaration and overrides**: the profile's.
  */
 export function buildReport973Input(data: Report973Data): Form973Input {
@@ -672,6 +704,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       specialTaxableIncomeAmount: books?.specialTaxableIncomeAmount ?? null,
       statutoryRates: statutoryRatesOf(incentives, year),
     },
+    partC: { assets: data.assets },
     declaration: {
       signerName: profile.declaration.signerName ?? null,
       signerRole: profile.declaration.signerRole ?? null,
@@ -731,7 +764,11 @@ export function assembleReport973(data: Report973Data): Report973Result {
       ...booksIssues(data.books),
       ...partBBooksIssues(data.partBBooks),
       ...competitivenessIssues(data.competitiveness),
-      ...formIssues,
+      ...assetsIssues(data.assetsLoad),
+      // with the assets unread, "no asset is active" would be a false claim
+      ...(data.assetsLoad?.status === 'FAILED'
+        ? formIssues.filter(found => found.ruleId !== '973.partC.noAsset')
+        : formIssues),
     ]),
   };
 }
@@ -1050,6 +1087,22 @@ export async function loadReport973Data(
       }
     },
   );
+  const assetsPromise = injector
+    .get(BenefitedIntangibleAssetsProvider)
+    .getAssetsByOwnerIdLoader.load(ownerId)
+    .then(
+      (rows): Pick<Report973Data, 'assets' | 'assetsLoad'> => ({
+        assets: rows.map(mapBenefitedIntangibleAssetRow),
+        assetsLoad: { status: 'LOADED' },
+      }),
+      (error): Pick<Report973Data, 'assets' | 'assetsLoad'> => {
+        console.error(`The benefited intangible assets for the form 973 of ${year} failed:`, error);
+        return {
+          assets: [],
+          assetsLoad: { status: 'FAILED', reason: failureReason(error, 'see the server log') },
+        };
+      },
+    );
 
   const [
     incentives,
@@ -1061,6 +1114,7 @@ export async function loadReport973Data(
     partBBooks,
     competitiveness,
     vcInvestmentYear,
+    loadedAssets,
   ] = await Promise.all([
     incentivesPromise,
     loadCompanyIdentity(injector, ownerId, year),
@@ -1074,6 +1128,7 @@ export async function loadReport973Data(
       .get(AdminBusinessesProvider)
       .getAdminBusinessByIdLoader.load(ownerId)
       .then(admin => admin?.vc_investment_year ?? null),
+    assetsPromise,
   ]);
 
   return {
@@ -1087,6 +1142,7 @@ export async function loadReport973Data(
     books,
     partBBooks,
     competitiveness,
+    ...loadedAssets,
   };
 }
 
