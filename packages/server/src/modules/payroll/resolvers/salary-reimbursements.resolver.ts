@@ -6,7 +6,13 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { EmployeesProvider } from '../../salaries/providers/employees.provider.js';
+import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
+import {
+  calculateChargePayroll,
+  reconcileChargePayroll,
+} from '../helpers/charge-payroll.helper.js';
 import { canReviewPayroll, forbidden } from '../helpers/payroll-access.helper.js';
+import { narrowReimbursementSuggestions } from '../helpers/reimbursement-suggestions.helper.js';
 import { PayrollAccessProvider } from '../providers/payroll-access.provider.js';
 import { SalaryReimbursementsProvider } from '../providers/salary-reimbursements.provider.js';
 import type { PayrollModule } from '../types.js';
@@ -143,9 +149,34 @@ export const salaryReimbursementsResolvers: PayrollModule.Resolvers = {
         throw forbidden('Only the business owner or its accountant can see payroll');
       }
       const employeeIds = await employeeIdsOf(injector, charge.owner_id);
-      return injector
-        .get(SalaryReimbursementsProvider)
-        .getOpenEmployeeExpenses(charge.owner_id, employeeIds);
+      const [candidates, salaryRows] = await Promise.all([
+        injector
+          .get(SalaryReimbursementsProvider)
+          .getOpenEmployeeExpenses(charge.owner_id, employeeIds),
+        injector.get(SalariesProvider).getSalaryRecordsByChargeIdLoader.load(charge.id),
+      ]);
+      if (!candidates.length) {
+        return [];
+      }
+      // what the charge paid beyond the nets: against its records, or, without records, against
+      // the payroll its month calculates to
+      const employees = new Set(employeeIds);
+      if (salaryRows.length) {
+        const reconciliation = await reconcileChargePayroll(injector, charge);
+        return narrowReimbursementSuggestions({
+          candidates,
+          lines: reconciliation.lines,
+          employeeIds: employees,
+          salaryMonth: salaryRows[0].month.slice(0, 7),
+        });
+      }
+      const calculated = await calculateChargePayroll(injector, charge);
+      return narrowReimbursementSuggestions({
+        candidates,
+        lines: calculated.reconciliation?.lines ?? null,
+        employeeIds: employees,
+        salaryMonth: calculated.month,
+      });
     },
   },
   SalaryReimbursement: {

@@ -189,7 +189,9 @@ export interface PayslipComponents {
   recovery: number;
   vacationPayout: number;
   travel: number;
-  /** every other paid component (differences, commissions, allowances, reserve-duty pay) */
+  /** reserve-duty pay (Hebrew: תגמולי מילואים) */
+  reserveDuty: number;
+  /** every other paid component (differences, commissions, allowances) */
   other: number;
 }
 
@@ -343,6 +345,7 @@ const COMPONENT_OF_CODE: Readonly<Record<string, keyof PayslipComponents>> = {
   CONVALESCENCE: 'recovery',
   VACATION_REDEMPTION: 'vacationPayout',
   TRAVEL: 'travel',
+  RESERVE_DUTY_PAY: 'reserveDuty',
 };
 
 export const REIMBURSEMENT_CODE = 'REIMBURSEMENT';
@@ -372,6 +375,7 @@ export function componentsOf(earnings: readonly PayslipLine[]): PayslipComponent
     recovery: 0,
     vacationPayout: 0,
     travel: 0,
+    reserveDuty: 0,
     other: 0,
   };
   for (const line of earnings) {
@@ -749,9 +753,9 @@ export function mapPayslipResult(params: {
   ) => list.map(line => ({ ...line, quantity: line.quantity ?? null, rate: line.rate ?? null }));
 
   const warnings = [...(params.warnings ?? []), ...engine.warnings.map(warning => warning.message)];
-  if (engine.reimbursements || engine.voluntaryDeductions) {
+  if (engine.reimbursements) {
     warnings.push(
-      `Net to pay ${engine.netToPay} differs from the net salary ${engine.netSalary} by reimbursements (${engine.reimbursements}) and voluntary deductions (${engine.voluntaryDeductions}). The salary records hold the net salary: book these separately`,
+      `Net to pay ${engine.netToPay} includes expense refunds of ${engine.reimbursements}. The salary records hold the net salary: link the refunded expenses on the salary charge`,
     );
   }
 

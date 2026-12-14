@@ -271,6 +271,36 @@ describe('reconcileSalaryCharge with refunds paid with the salary', () => {
   });
 });
 
+describe('reconcileSalaryCharge with voluntary deductions', () => {
+  const payments = [
+    { amount: '-2050', business_id: PENSION_FUND },
+    { amount: '-900', business_id: SOCIAL_SECURITY },
+    { amount: '-1000', business_id: TAX_AUTHORITY },
+  ];
+
+  it('expects the net salary less an advance repaid from it', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), voluntary_deductions: '2000' }],
+      transactions: [{ amount: '-7000', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(true);
+    expect(result.lines.find(line => line.kind === 'NET_SALARY')).toMatchObject({
+      expected: 7000,
+      paid: 7000,
+    });
+  });
+
+  it('nets a deduction and a refund of the same month', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), voluntary_deductions: '1000', net_adjustment: 239 }],
+      transactions: [{ amount: '-8239', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(true);
+  });
+});
+
 describe('unpaidIncomeTax', () => {
   const rows = [{ tax_amount: '1000' }, { tax_amount: '661' }];
 

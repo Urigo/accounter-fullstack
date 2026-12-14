@@ -36,9 +36,11 @@ export interface ReconciliationSalaryRow {
   training_fund_employer_amount: Numeric;
   pension_fund_id: string | null;
   training_fund_id: string | null;
+  /** deducted from the net to settle a debt of the employee (an advance repaid); not transferred */
+  voluntary_deductions?: Numeric;
   /**
-   * paid to the employee with the salary but not salary: expenses refunded (positive) less
-   * voluntary deductions paid elsewhere (negative). The transfer is the net salary plus this
+   * paid to the employee with the salary but not salary: the expenses refunded with it. The
+   * transfer is the net salary less the voluntary deductions plus this
    */
   net_adjustment?: Numeric;
 }
@@ -134,7 +136,9 @@ export function reconcileSalaryCharge(params: ReconcileSalaryChargeParams): Reco
     add(
       'NET_SALARY',
       row.employee_id,
-      num(row.direct_payment_amount) + num(row.net_adjustment ?? 0),
+      num(row.direct_payment_amount) -
+        num(row.voluntary_deductions ?? 0) +
+        num(row.net_adjustment ?? 0),
     );
     add(
       'PENSION_FUND',

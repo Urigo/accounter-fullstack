@@ -123,6 +123,7 @@ export function salaryRecordAsReconciliationRow(
     training_fund_employer_amount: record.trainingFundEmployerAmount,
     pension_fund_id: record.pensionFundId,
     training_fund_id: record.trainingFundId,
+    voluntary_deductions: record.voluntaryDeductions,
   };
 }
 
@@ -379,13 +380,12 @@ export async function calculateChargePayroll(
   }
 
   // what is transferred besides the net salary: the refunds recorded on the charge, else the
-  // payslip's own refund lines; less the payslip's voluntary deductions
+  // payslip's own refund lines (the records carry the voluntary deductions themselves)
   const refunds = await refundsOfCharge(injector, charge.id);
   const adjustments = new Map(
     payslips.map(payslip => [
       payslip.workerId,
-      (refunds.get(payslip.workerId) ?? payslip.reimbursements ?? 0) -
-        (payslip.voluntaryDeductions ?? 0),
+      refunds.get(payslip.workerId) ?? payslip.reimbursements ?? 0,
     ]),
   );
   const reconciliation = await reconcile(
