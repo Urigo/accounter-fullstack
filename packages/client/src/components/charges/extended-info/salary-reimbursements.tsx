@@ -135,7 +135,7 @@ export function SalaryChargeReimbursements({
     const key = `${suggestion.employee.id}|${suggestion.charge.id}`;
     const typed = amounts[key]?.trim();
     const amount = typed ? Number(typed) : null;
-    if (amount != null && !(amount > 0)) {
+    if (amount != null && (!Number.isFinite(amount) || amount <= 0)) {
       toast.error('The refund must be a positive amount');
       return;
     }

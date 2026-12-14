@@ -92,9 +92,9 @@ export const salaryReimbursementsResolvers: PayrollModule.Resolvers = {
         const open = await injector
           .get(SalaryReimbursementsProvider)
           .getOpenEmployeeExpenses(ownerId, [employeeId]);
-        const [existing] = (
+        const existing = (
           await injector.get(SalaryReimbursementsProvider).getBySalaryChargeId(salaryChargeId)
-        ).filter(
+        ).find(
           row => row.employee_id === employeeId && row.reimbursed_charge_id === reimbursedChargeId,
         );
         const owed = open.find(row => row.charge_id === reimbursedChargeId)?.open_amount ?? 0;
@@ -105,7 +105,7 @@ export const salaryReimbursementsResolvers: PayrollModule.Resolvers = {
           );
         }
       }
-      if (!(refund > 0)) {
+      if (!Number.isFinite(refund) || refund <= 0) {
         throw badInput('The refund must be positive');
       }
 
