@@ -6,6 +6,7 @@ import {
   type UpdateTaxCategoryInput,
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateTaxCategory } from '../../../hooks/use-update-tax-category.js';
 import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
@@ -57,7 +58,11 @@ export function TaxCategoryForm({
     defaultValues: storedValues,
     values: storedValues,
   });
-  const { handleSubmit } = useFormManager;
+  const { handleSubmit, formState } = useFormManager;
+  useUnsavedChangesGuard(
+    formState.isDirty,
+    'You have unsaved changes in the tax category. Discard them and leave?',
+  );
   const [fetching, setFetching] = useState(false);
 
   const { userContext } = useContext(UserContext);

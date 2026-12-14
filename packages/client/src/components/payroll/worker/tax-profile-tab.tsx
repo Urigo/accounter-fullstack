@@ -16,6 +16,7 @@ import {
   toTimelessDate,
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTaxProfile } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -399,6 +400,11 @@ function TaxProfileForm({
   onSaved: () => void;
 }): ReactElement {
   const [form, setForm] = useState<FormState>(() => fromProfile(year, base));
+  // Plain data, compared with what the form opened with: comparing the serialized forms is exact
+  useUnsavedChangesGuard(
+    JSON.stringify(form) !== JSON.stringify(fromProfile(year, base)),
+    'You have an unsaved new tax profile. Discard it and leave?',
+  );
   const { fetching, execute } = useAddEmployeeTaxProfile();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));

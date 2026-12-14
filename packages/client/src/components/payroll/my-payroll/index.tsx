@@ -13,6 +13,7 @@ import {
   useGiveMyPayslipConsent,
   useSubmitMyMonthInputs,
 } from '../../../hooks/use-payroll-self-service.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -268,6 +269,15 @@ function SubmitDaysCard({
   const { fetching, submitMyMonthInputs } = useSubmitMyMonthInputs();
   // The open month is the one not finalized yet; with no open month there is nothing to report.
   const closed = !month;
+  // What is on the card and not submitted: compared with what was last submitted for the month
+  useUnsavedChangesGuard(
+    !closed &&
+      (vacationDays !== String(current?.vacationDays ?? 0) ||
+        sickDays !== String(current?.sickDays ?? 0) ||
+        reserveDays !== String(current?.reserveDays ?? 0) ||
+        note !== (current?.employeeNote ?? '')),
+    'You have days you have not submitted. Discard them and leave?',
+  );
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
     event.preventDefault();

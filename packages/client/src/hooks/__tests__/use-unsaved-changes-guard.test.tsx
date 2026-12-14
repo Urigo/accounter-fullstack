@@ -2,6 +2,7 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { UnsavedChangesBlocker } from '../../components/layout/unsaved-changes-blocker.js';
 import { useUnsavedChangesGuard } from '../use-unsaved-changes-guard.js';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -33,6 +34,7 @@ async function renderForms(first: boolean, second: boolean): Promise<void> {
         path: PAGE,
         element: (
           <>
+            <UnsavedChangesBlocker />
             <Form unsaved={first} message="first" />
             <Form unsaved={second} message="second" />
           </>
@@ -48,7 +50,15 @@ async function renderForms(first: boolean, second: boolean): Promise<void> {
 async function renderPage(unsaved: boolean | (() => boolean)): Promise<void> {
   router = createMemoryRouter(
     [
-      { path: PAGE, element: <Page unsaved={unsaved} /> },
+      {
+        path: PAGE,
+        element: (
+          <>
+            <UnsavedChangesBlocker />
+            <Page unsaved={unsaved} />
+          </>
+        ),
+      },
       { path: '/other', element: <p>other page</p> },
     ],
     { initialEntries: [PAGE] },
@@ -112,6 +122,32 @@ describe('useUnsavedChangesGuard', () => {
     await navigate(`${PAGE}?from=2025-01-01`);
     expect(confirmMock).not.toHaveBeenCalled();
     expect(router.state.location.search).toBe('?from=2025-01-01');
+  });
+
+  it('asks before switching tabs, which unmounts the tab and its form', async () => {
+    router = createMemoryRouter(
+      [
+        {
+          path: PAGE,
+          element: (
+            <>
+              <UnsavedChangesBlocker />
+              <Page unsaved />
+            </>
+          ),
+        },
+      ],
+      { initialEntries: [`${PAGE}?tab=contact&year=2025`] },
+    );
+    await act(async () => root.render(<RouterProvider router={router} />));
+    confirmMock.mockReturnValue(false);
+    await navigate(`${PAGE}?tab=config&year=2025`);
+    expect(confirmMock).toHaveBeenCalledExactlyOnceWith(MESSAGE);
+    expect(router.state.location.search).toBe('?tab=contact&year=2025');
+
+    await navigate(`${PAGE}?tab=contact&year=2024`);
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+    expect(router.state.location.search).toBe('?tab=contact&year=2024');
   });
 
   it('reads a function at the moment of leaving', async () => {
