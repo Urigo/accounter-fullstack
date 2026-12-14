@@ -24,6 +24,7 @@ import type { TimelessDateString } from '../../../helpers/dates.js';
 import { useCaptureDynamicReportBaseline } from '../../../hooks/use-capture-dynamic-report-baseline.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dynamic-report-template-name.js';
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
 import { UserContext } from '../../../providers/user-provider.js';
@@ -329,6 +330,12 @@ export function DynamicReport() {
   );
   const hasStagedApprovals = approvalOverrides.size > 0;
   const hasUnsavedChanges = isDirty || hasStagedApprovals;
+  // Leaving the page, reloading it or closing the tab would drop them: ask first. Period, owner and
+  // baseline changes stay on the page and ask through guardScopeChange below
+  useUnsavedChangesGuard(
+    hasUnsavedChanges,
+    'You have unsaved changes in the dynamic report. Discard them and leave?',
+  );
   // A period, owner or baseline change waiting on the discard prompt. Wrapped in an object because
   // useState would call a bare function as an updater.
   const [pendingScopeChange, setPendingScopeChange] = useState<{ apply: () => void } | null>(null);

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useBlocker, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, type CombinedError } from 'urql';
 import {
   Form1214ReportScreenDocument,
   Form1214SupportedYearsDocument,
 } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
+import { useUnsavedChangesGuard } from '../../../../hooks/use-unsaved-changes-guard.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -119,32 +120,12 @@ export function Form1214Report(): ReactElement {
 
   const { setDirty, hasDirtySections } = useForm1214DirtySections();
 
-  // Leaving the page loses unsaved edits too. In-app navigation away (a link, back, forward) asks
-  // first; a `?year=` change on this page is the year select's own question below
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      currentLocation.pathname !== nextLocation.pathname && hasDirtySections(),
+  // Leaving the page loses unsaved edits too: ask first. A `?year=` change on this page is the year
+  // select's own question below
+  useUnsavedChangesGuard(
+    hasDirtySections,
+    'You have unsaved changes in the 1214 report. Discard them and leave?',
   );
-  useEffect(() => {
-    if (blocker.state !== 'blocked') {
-      return;
-    }
-    if (window.confirm('You have unsaved changes in the 1214 report. Discard them and leave?')) {
-      blocker.proceed();
-    } else {
-      blocker.reset();
-    }
-  }, [blocker]);
-  // A reload or closing the tab gets the browser's own prompt
-  useEffect(() => {
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (hasDirtySections()) {
-        event.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [hasDirtySections]);
 
   // A year picked by hand starts at the top of the page: the section anchor is dropped. Switching
   // unmounts the sections, so unsaved edits would be lost: ask first
