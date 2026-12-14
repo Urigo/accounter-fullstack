@@ -4,11 +4,17 @@ import type {
   Report973CellOverrideInput,
   Report973CompetitiveEnterpriseInput,
   Report973DeclarationInput,
+  Report973EffectivePartDInputs,
   Report973GroupFiguresInput,
+  Report973KnowledgeAcquisition,
+  Report973PartDInputs,
+  Report973PartDInputsInput,
   Report973PartEBaselineInput,
   Report973PartFInputsInput,
   Report973ProfileInput,
   Report973Regulation10Input,
+  Report973RndClassificationOverride,
+  Report973RndClassificationOverrideInput,
 } from '../../../__generated__/types.js';
 import { currentTenantYear } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -17,11 +23,16 @@ import type {
   Report973CellOverrideData,
   Report973CompetitiveEnterpriseData,
   Report973DeclarationData,
+  Report973EffectivePartDProfile,
+  Report973EffectiveRndClassificationOverride,
   Report973GroupFiguresData,
+  Report973KnowledgeAcquisitionData,
+  Report973PartDInputsData,
   Report973PartEBaselineData,
   Report973PartFInputsData,
   Report973ProfileProto,
   Report973Regulation10Data,
+  Report973RndClassificationOverrideData,
 } from '../types.js';
 
 /** The first tax year of the technological-enterprise regime; the table's CHECK starts here too. */
@@ -30,6 +41,13 @@ export const MIN_REPORT_973_YEAR = 2017;
 export const MAX_CELL_OVERRIDES = 200;
 /** Longest free text stored (signer, role, a text override). */
 export const MAX_PROFILE_TEXT_LENGTH = 200;
+/** Most R&D classification overrides one profile stores (the table's CHECK repeats it). */
+export const MAX_RND_CLASSIFICATION_OVERRIDES = 500;
+/** The year bounds of a knowledge acquisition: those of the benefited asset columns. */
+const MIN_ACQUISITION_YEAR = 1959;
+const MAX_ACQUISITION_YEAR = 2100;
+/** Most row 21 knowledge acquisitions one profile stores. */
+export const MAX_KNOWLEDGE_ACQUISITIONS = 50;
 /** Longest cell id stored. */
 export const MAX_CELL_ID_LENGTH = 100;
 /** Largest amount stored: a sanity bound that keeps JSON numbers exact enough. */
@@ -165,6 +183,91 @@ export function normalizePartFInputs(input: Report973PartFInputsInput): Report97
   });
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The Part D inputs: the `unrelatedAbroadQualifying` setting, and the row 21 acquisitions that were
+ * capitalised and so are not in the R&D ledger (at most 50; each with a non-negative amount, a
+ * year, a place and the regulation 4 / 7 answer). A member left out is not stored: it inherits the
+ * latest earlier year's. `knowledgeAcquisitions: []` is stored and means none from this year on.
+ */
+export function normalizePartDInputs(input: Report973PartDInputsInput): Report973PartDInputsData {
+  const acquisitions = input.knowledgeAcquisitions ?? undefined;
+  if (acquisitions && acquisitions.length > MAX_KNOWLEDGE_ACQUISITIONS) {
+    throw badUserInput(
+      `partDInputs.knowledgeAcquisitions exceeds the size limit of ${MAX_KNOWLEDGE_ACQUISITIONS} items (got ${acquisitions.length})`,
+    );
+  }
+  return compact({
+    unrelatedAbroadQualifying: normalizeBoolean(input.unrelatedAbroadQualifying),
+    knowledgeAcquisitions: acquisitions?.map((row, index) => {
+      const path = `Knowledge acquisition ${index + 1}`;
+      const amount = normalizeAmount(row.amount, `${path}: the amount`);
+      if (amount === undefined) {
+        throw badUserInput(`${path}: the amount is required`);
+      }
+      if (
+        !Number.isInteger(row.year) ||
+        row.year < MIN_ACQUISITION_YEAR ||
+        row.year > MAX_ACQUISITION_YEAR
+      ) {
+        throw badUserInput(
+          `${path}: the year must be a whole year from ${MIN_ACQUISITION_YEAR} to ${MAX_ACQUISITION_YEAR} (got ${row.year})`,
+        );
+      }
+      return compact({
+        description: normalizeText(row.description, `${path}: the description`),
+        amount,
+        year: row.year,
+        location: row.location,
+        qualifying: row.qualifying,
+      });
+    }),
+  });
+}
+
+/**
+ * R&D classification overrides, keyed by `(chargeId, taxCategoryId)`: each key once, both ids
+ * UUIDs, and a row from 20 to 24 when there is one. An entry with no row, location or qualifying is
+ * valid: it resets the key to the computed values from this year on (it replaces an earlier year's
+ * entry of the key as a whole). At most 500. The order of the list is kept.
+ */
+export function normalizeRndClassificationOverrides(
+  rows: ReadonlyArray<Report973RndClassificationOverrideInput>,
+): Report973RndClassificationOverrideData[] {
+  if (rows.length > MAX_RND_CLASSIFICATION_OVERRIDES) {
+    throw badUserInput(
+      `rndClassificationOverrides exceeds the size limit of ${MAX_RND_CLASSIFICATION_OVERRIDES} items (got ${rows.length})`,
+    );
+  }
+  const seen = new Set<string>();
+  return rows.map((row, index) => {
+    const path = `R&D classification override ${index + 1}`;
+    const chargeId = row.chargeId.trim();
+    const taxCategoryId = row.taxCategoryId.trim();
+    if (!UUID_PATTERN.test(chargeId) || !UUID_PATTERN.test(taxCategoryId)) {
+      throw badUserInput(`${path}: the charge id and the tax category id must be UUIDs`);
+    }
+    const key = `${chargeId}:${taxCategoryId}`;
+    if (seen.has(key)) {
+      throw badUserInput(
+        `${path}: the charge ${chargeId} appears more than once for its tax category`,
+      );
+    }
+    seen.add(key);
+    if (row.row != null && (!Number.isInteger(row.row) || row.row < 20 || row.row > 24)) {
+      throw badUserInput(`${path}: the row must be a whole number from 20 to 24 (got ${row.row})`);
+    }
+    return compact({
+      chargeId,
+      taxCategoryId,
+      row: row.row ?? undefined,
+      location: row.location ?? undefined,
+      qualifying: row.qualifying ?? undefined,
+    });
+  });
+}
+
 /**
  * Cell overrides: trimmed ids, each once, each with exactly one value (a finite number, or a
  * non-empty text). The ids are stored as given: whether a cell exists is for the domain layer to
@@ -231,6 +334,8 @@ export type Report973ProfilePatch = {
   declaration?: Report973DeclarationData;
   partFInputs?: Report973PartFInputsData;
   cellOverrides?: Report973CellOverrideData[];
+  partDInputs?: Report973PartDInputsData;
+  rndClassificationOverrides?: Report973RndClassificationOverrideData[];
 };
 
 /** Omitted keeps (`undefined`), `null` becomes `empty`, a value is normalized. */
@@ -261,6 +366,12 @@ export function normalizeReport973ProfileInput(
     declaration: block(input.declaration, {}, normalizeDeclaration),
     partFInputs: block(input.partFInputs, {}, normalizePartFInputs),
     cellOverrides: block(input.cellOverrides, [], normalizeCellOverrides),
+    partDInputs: block(input.partDInputs, {}, normalizePartDInputs),
+    rndClassificationOverrides: block(
+      input.rndClassificationOverrides,
+      [],
+      normalizeRndClassificationOverrides,
+    ),
   });
 }
 
@@ -270,6 +381,58 @@ function asObject<T extends object>(value: unknown): T {
 
 function asArray<T>(value: unknown): T[] {
   return (Array.isArray(value) ? value : []) as T[];
+}
+
+/** What the cumulative Part D read takes of a stored profile row. */
+export interface PartDProfileRow {
+  year: number;
+  partDInputs: unknown;
+  rndClassificationOverrides: unknown;
+}
+
+/**
+ * The Part D profile in force for `year`, from the stored rows of the years up to it (rows of later
+ * years are ignored; the order of `rows` does not matter).
+ *
+ * - **Inputs**, member by member (like the Part E baseline): `unrelatedAbroadQualifying` from the
+ *   latest year that stored a value; `knowledgeAcquisitions` from the latest year whose block has
+ *   the key, as a whole list. A stored `[]` is a list (none from that year on) and stops the
+ *   inheritance; a block without the key, or `{}`, inherits.
+ * - **Classification overrides**: every year's, merged per `(chargeId, taxCategoryId)`; the latest
+ *   year's entry replaces an earlier one for the same key as a whole entry (an entry that sets no
+ *   member resets the key to the computed values from its year on). Each carries its year.
+ */
+export function mergePartDProfiles(
+  rows: readonly PartDProfileRow[],
+  year: number,
+): Report973EffectivePartDProfile {
+  const sorted = rows.filter(row => row.year <= year).toSorted((a, b) => a.year - b.year);
+  const partDInputs: Report973PartDInputsData = {};
+  let unrelatedAbroadQualifyingYear: number | null = null;
+  let knowledgeAcquisitionsYear: number | null = null;
+  const byKey = new Map<string, Report973EffectiveRndClassificationOverride>();
+  for (const row of sorted) {
+    const inputs = asObject<Report973PartDInputsData>(row.partDInputs);
+    if (typeof inputs.unrelatedAbroadQualifying === 'boolean') {
+      partDInputs.unrelatedAbroadQualifying = inputs.unrelatedAbroadQualifying;
+      unrelatedAbroadQualifyingYear = row.year;
+    }
+    if (Array.isArray(inputs.knowledgeAcquisitions)) {
+      partDInputs.knowledgeAcquisitions = inputs.knowledgeAcquisitions;
+      knowledgeAcquisitionsYear = row.year;
+    }
+    for (const entry of asArray<Report973RndClassificationOverrideData>(
+      row.rndClassificationOverrides,
+    )) {
+      byKey.set(`${entry.chargeId}\u0000${entry.taxCategoryId}`, { ...entry, year: row.year });
+    }
+  }
+  return {
+    partDInputs,
+    unrelatedAbroadQualifyingYear,
+    knowledgeAcquisitionsYear,
+    rndClassificationOverrides: [...byKey.values()],
+  };
 }
 
 /** Maps a `report_973_profiles` row (or its absence) to the GraphQL `Report973Profile` parent. */
@@ -288,6 +451,8 @@ export function mapReport973ProfileRow(
     declaration: asObject(row?.declaration),
     partFInputs: asObject(row?.part_f_inputs),
     cellOverrides: asArray(row?.cell_overrides),
+    partDInputs: asObject(row?.part_d_inputs),
+    rndClassificationOverrides: asArray(row?.rnd_classification_overrides),
     updatedAt: row?.updated_at ?? null,
   };
 }
@@ -313,6 +478,67 @@ export function cellOverridesToGql(
     }
     return [];
   });
+}
+
+/** The stored acquisitions to GraphQL. */
+function knowledgeAcquisitionsToGql(
+  stored: ReadonlyArray<Report973KnowledgeAcquisitionData>,
+): Report973KnowledgeAcquisition[] {
+  return stored.map(row => ({
+    description: row.description ?? null,
+    amount: row.amount,
+    year: row.year,
+    location: row.location,
+    qualifying: row.qualifying,
+  }));
+}
+
+/**
+ * The Part D inputs stored on one year's profile to GraphQL; `null` when the block is empty. A
+ * member that is not stored is `null` (it inherits); a stored `[]` stays `[]` (none from this year
+ * on).
+ */
+export function partDInputsToGql(stored: Report973PartDInputsData): Report973PartDInputs | null {
+  const acquisitions = Array.isArray(stored.knowledgeAcquisitions)
+    ? stored.knowledgeAcquisitions
+    : null;
+  if (stored.unrelatedAbroadQualifying === undefined && acquisitions === null) {
+    return null;
+  }
+  return {
+    unrelatedAbroadQualifying: stored.unrelatedAbroadQualifying ?? null,
+    knowledgeAcquisitions: acquisitions === null ? null : knowledgeAcquisitionsToGql(acquisitions),
+  };
+}
+
+/**
+ * The Part D inputs in force for a year to GraphQL, with the year each member comes from. A member
+ * nothing stored up to the year has is `null` (acquisitions: `[]`) with a `null` year.
+ */
+export function effectivePartDInputsToGql(
+  effective: Report973EffectivePartDProfile,
+): Report973EffectivePartDInputs {
+  return {
+    unrelatedAbroadQualifying: effective.partDInputs.unrelatedAbroadQualifying ?? null,
+    unrelatedAbroadQualifyingYear: effective.unrelatedAbroadQualifyingYear,
+    knowledgeAcquisitions: knowledgeAcquisitionsToGql(
+      effective.partDInputs.knowledgeAcquisitions ?? [],
+    ),
+    knowledgeAcquisitionsYear: effective.knowledgeAcquisitionsYear,
+  };
+}
+
+/** The stored classification overrides to GraphQL; absent members are `null`. */
+export function rndClassificationOverridesToGql(
+  stored: ReadonlyArray<Report973RndClassificationOverrideData>,
+): Report973RndClassificationOverride[] {
+  return stored.map(row => ({
+    chargeId: row.chargeId,
+    taxCategoryId: row.taxCategoryId,
+    row: row.row ?? null,
+    location: row.location ?? null,
+    qualifying: row.qualifying ?? null,
+  }));
 }
 
 const PG_INSUFFICIENT_PRIVILEGE = '42501';

@@ -212,3 +212,63 @@ export const PART_C_KINDS: readonly BenefitedAssetKind[] = [
   'PLANT_BREEDERS_RIGHT',
   'OTHER_KNOWHOW',
 ];
+
+// ---------------------------------------------------------------------------------------------
+// Part D vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rows of Part D (R&D expenses and the nexus ratio): (20) direct, (21) knowledge acquisition,
+ * (22) related subcontractors, (23) unrelated subcontractors, (24) loaned employer, (25) total
+ * qualifying, (26) total, (27) the ratio.
+ */
+export type PartDRow = 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27;
+
+/** The rows of the six-column grid: 20 to 24 (the classified lines) and the total rows 25 and 26. */
+export type PartDGridRow = 20 | 21 | 22 | 23 | 24 | 25 | 26;
+
+/** The rows an R&D line can be classified under, 20 to 24. */
+export type PartDDetailRow = 20 | 21 | 22 | 23 | 24;
+
+export const PART_D_DETAIL_ROWS: readonly PartDDetailRow[] = [20, 21, 22, 23, 24];
+
+/** The six columns of the grid (rows 20 to 26): Israel, abroad and total, each qualifying and not. */
+export type PartDColumn =
+  | 'israelQualifying'
+  | 'israelNonQualifying'
+  | 'abroadQualifying'
+  | 'abroadNonQualifying'
+  | 'totalQualifying'
+  | 'totalNonQualifying';
+
+export const PART_D_COLUMNS: readonly PartDColumn[] = [
+  'israelQualifying',
+  'israelNonQualifying',
+  'abroadQualifying',
+  'abroadNonQualifying',
+  'totalQualifying',
+  'totalNonQualifying',
+];
+
+/**
+ * The columns of row 25 (total qualifying R&D): only the three qualifying ones carry values, the
+ * form leaves its non-qualifying cells empty (crossed).
+ */
+export const PART_D_ROW_25_COLUMNS: readonly PartDColumn[] = [
+  'israelQualifying',
+  'abroadQualifying',
+  'totalQualifying',
+];
+
+/** Where the R&D was done: the counterparty's country is Israel, or it is not. */
+export type PartDLocation = 'ISRAEL' | 'ABROAD';
+
+/**
+ * How a business is related to the owner (`businesses.related_party_relation`; no relation, the
+ * database NULL, is an unrelated party).
+ */
+export type RelatedPartyRelation =
+  'PARENT' | 'SUBSIDIARY' | 'SISTER_COMPANY' | 'CONTROLLING_SHAREHOLDER' | 'RELATIVE' | 'OTHER';
+
+/** The role of a business in the R&D of the owner (`businesses.rnd_role`; NULL is the default). */
+export type RndRole = 'DIRECT' | 'KNOWLEDGE_ACQUISITION' | 'SUBCONTRACTOR' | 'LOANED_EMPLOYER';

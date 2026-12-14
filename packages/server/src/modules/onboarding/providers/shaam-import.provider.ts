@@ -138,6 +138,8 @@ export class ShaamImportProvider {
             country,
             suggestions: null,
             pcn874RecordTypeOverride: null,
+            relatedPartyRelation: null,
+            rndRole: null,
           };
           await this.businessProvider.insertBusiness(business, client);
 

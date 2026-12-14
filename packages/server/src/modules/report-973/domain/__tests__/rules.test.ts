@@ -21,7 +21,14 @@ describe('RULES', () => {
   });
 
   it('prefixes a part rule with its part', () => {
-    const prefix = { A: 'partA', B: 'partB', C: 'partC', E: 'partE', F: 'partF' } as const;
+    const prefix = {
+      A: 'partA',
+      B: 'partB',
+      C: 'partC',
+      D: 'partD',
+      E: 'partE',
+      F: 'partF',
+    } as const;
     for (const rule of RULES) {
       if (rule.part !== null && rule.part in prefix) {
         expect(rule.id.split('.')[1]).toBe(prefix[rule.part as keyof typeof prefix]);

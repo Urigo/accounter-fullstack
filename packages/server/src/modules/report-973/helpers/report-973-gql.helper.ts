@@ -4,9 +4,11 @@ import type {
   Report973Cell,
   Report973PartBColumn,
   Report973PartC,
+  Report973PartDLocation,
   Report973PartFColumn,
   Report973PartStatus,
   Report973RegimeCode,
+  Report973RndClassificationSource,
 } from '../../../__generated__/types.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type {
@@ -24,6 +26,7 @@ import {
   PART_B_ROW_LABELS,
   PART_B_ROWS,
   PART_B_YEAR_OFFSETS,
+  PART_D_CROSSED_CELLS,
   PART_E_ROW_LABELS,
   PART_E_ROWS,
   PART_F_ALLOWED_COLUMNS,
@@ -279,6 +282,21 @@ export function mapReport973Result(
         // the domain keeps its own plain-string vocabulary; the values are the loader's
         kind: asset.kind as BenefitedIntangibleAssetKind,
         developmentStartDate: asset.developmentStartDate as TimelessDateString,
+      })),
+    },
+    partD: {
+      id: `${id}:part-d`,
+      cells: cells(form.parts.D),
+      crossedCellIds: form.partD ? [...PART_D_CROSSED_CELLS] : [],
+      nexusRatio: form.partD?.nexusRatio ?? null,
+      qualifyingRd: form.partD?.qualifyingRd ?? null,
+      totalRd: form.partD?.totalRd ?? null,
+      startDate: (form.partD?.startDate ?? null) as TimelessDateString | null,
+      classification: (form.partD?.classification ?? []).map(row => ({
+        ...row,
+        id: `${id}:part-d-row:${row.id}`,
+        location: row.location as Report973PartDLocation,
+        source: row.source as Report973RndClassificationSource,
       })),
     },
     partF: {

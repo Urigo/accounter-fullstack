@@ -2,6 +2,8 @@ import {
   CHECKBOX_CHECKED,
   CHECKBOX_UNCHECKED,
   PART_A_CELLS,
+  PART_D_RATIO_CELL,
+  partDCellId,
   partFTotalCellId,
   type CellDefinition,
 } from './form-layout.js';
@@ -64,15 +66,28 @@ function checkboxOverride(value: Form973CellValue): string | null {
   return null;
 }
 
+/** The total columns of Part D's grid (rows 20 to 26): each is Israel plus abroad. */
+const PART_D_TOTAL_CELLS: readonly string[] = ([20, 21, 22, 23, 24, 25, 26] as const).flatMap(row =>
+  (row === 25
+    ? (['totalQualifying'] as const)
+    : (['totalQualifying', 'totalNonQualifying'] as const)
+  ).map(column => partDCellId(row, column)),
+);
+
 /**
- * Cells whose value is not a decision of the profile, with why: the title follows the tax year, and
- * the Part F column totals are the sum of the cells above them (override a row instead).
+ * Cells whose value is not a decision of the profile, with why: the title follows the tax year, the
+ * Part F column totals are the sum of the cells above them (override a row instead), and so are the
+ * total columns of Part D (override the Israel or abroad cell).
  */
 const NON_OVERRIDABLE_CELLS: ReadonlyMap<string, string> = new Map([
   [PART_A_CELLS.taxYear, 'this cell is the form title and follows the tax year'],
   ...PART_F_COLUMNS.map((column): [string, string] => [
     partFTotalCellId(column),
     'a Part F total is computed from the cells above it; override a cell of a row instead',
+  ]),
+  ...PART_D_TOTAL_CELLS.map((id): [string, string] => [
+    id,
+    'a Part D total is the sum of the Israel and abroad cells next to it; override one of those instead',
   ]),
 ]);
 
@@ -100,8 +115,9 @@ function isoDateOverride(value: Form973CellValue): string | null {
  * - `973.override.invalidValue`: text on a number or percent cell (except a text the cell lists in
  *   its `options`, such as "מעל 75" in Part B row 12), a choice that is not one of the
  *   cell's options, a checkbox that is not ☑, ☐, `true` or `false`, a date that is not ISO
- *   `yyyy-mm-dd` text, or any override of `A.taxYear` (the title follows the tax year) or of a Part F
- *   total `F.total.<column>` (totals are computed).
+ *   `yyyy-mm-dd` text, a nexus ratio (`D.r27.total`) outside 0 to 100, or any override of
+ *   `A.taxYear` (the title follows the tax year), of a Part F total `F.total.<column>` or of a
+ *   Part D total column (totals are computed).
  *
  * `valid` holds only the overrides that passed, with a boolean-ish checkbox value normalised to
  * ☑ / ☐ and a date formatted as `dd/mm/yyyy` (`formatFormDate`). Callers pass `valid` to the part
@@ -152,6 +168,12 @@ export function checkOverrides(
           problem = definition.options
             ? `a number, or one of ${definition.options.join(' / ')}, is needed`
             : 'a number is needed';
+        } else if (
+          id === PART_D_RATIO_CELL &&
+          typeof value === 'number' &&
+          (value < 0 || value > 100)
+        ) {
+          problem = 'the nexus ratio is a percentage from 0 to 100';
         }
         break;
       }

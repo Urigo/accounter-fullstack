@@ -5,6 +5,8 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import type { AdminContext } from '../../admin-context/types.js';
 import { isActiveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import type { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
 import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import {
   loadAnnualTaxData,
@@ -57,6 +59,10 @@ import {
   type Form973Severity,
   type PartBInput,
   type PartBYearFigures,
+  type PartDCounterparty,
+  type PartDDetailRow,
+  type PartDInput,
+  type PartDLine,
   type PartECoverage,
   type PartEMeasure,
   type PartERow,
@@ -67,11 +73,13 @@ import {
 } from '../domain/index.js';
 import { Report973ProfileProvider } from '../providers/report-973-profile.provider.js';
 import type {
+  Report973EffectivePartDProfile,
   Report973EffectivePartEBaseline,
   Report973PartEBaselineData,
   Report973ProfileProto,
 } from '../types.js';
 import { mapReport973ProfileRow } from './report-973-profile.helper.js';
+import { extractRndLines } from './report-973-rnd-lines.helper.js';
 
 /**
  * The form 973 report of an owner and tax year, in two steps that keep the database out of the
@@ -213,7 +221,37 @@ export interface Report973Data {
   assets: readonly BenefitedIntangibleAsset[];
   /** Whether `assets` could be read; absent means loaded. */
   assetsLoad?: Report973AssetsOutcome;
+  /**
+   * The R&D lines of the books for Part D; absent means not loaded (the part is then not
+   * computed, as when the books are skipped).
+   */
+  partD?: Report973PartDLoad;
+  /**
+   * The Part D profile in force (cumulative over the years up to `year`); absent = the profile of
+   * the tax year alone.
+   */
+  partDProfile?: Report973EffectivePartDProfile;
 }
+
+/**
+ * What loading the R&D lines of the books (Part D) gave. `NOT_NEEDED`: no technological regime is
+ * active. `FAILED`: the lines, the counterparties or the cumulative profile could not be read.
+ */
+export type Report973PartDLoad =
+  | { status: 'NOT_NEEDED' }
+  | { status: 'FAILED'; reason: string }
+  | {
+      status: 'LOADED';
+      lines: readonly PartDLine[];
+      counterparties: readonly PartDCounterparty[];
+      /**
+       * The GAAP R&D by calendar year, from the first year of any asset through the tax year, as the
+       * profit and loss report's R&D line gives it.
+       */
+      gaapRndByYear: Readonly<Record<number, number>>;
+      /** The admin context's foreign-development tax category, `null` when not set. */
+      foreignDevelopmentTaxCategoryId: string | null;
+    };
 
 /** What loading the benefited intangible assets gave. */
 export type Report973AssetsOutcome = { status: 'LOADED' } | { status: 'FAILED'; reason: string };
@@ -251,6 +289,12 @@ export const REPORT_973_LOAD_RULES = {
     part: 'A',
     description:
       'The form 901א competitiveness test could not be computed: field 5 ("ישיר") is left to the profile.',
+  },
+  '973.partD.unavailable': {
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The R&D lines of the books, their counterparties or the Part D profile could not be read: Part D is not computed and has no nexus ratio.',
   },
   '973.assets.unavailable': {
     severity: 'WARNING',
@@ -332,6 +376,17 @@ function competitivenessIssues(outcome: Report973CompetitivenessOutcome): Report
         loadIssue(
           '973.competitiveness.unavailable',
           `The form 901א competitiveness test could not be computed (${outcome.reason}).`,
+        ),
+      ]
+    : [];
+}
+
+function partDIssues(outcome: Report973PartDLoad | undefined): Report973Issue[] {
+  return outcome?.status === 'FAILED'
+    ? [
+        loadIssue(
+          '973.partD.unavailable',
+          `The R&D of the books or the Part D profile could not be read (${outcome.reason}): Part D is not computed. Fill it with overrides.`,
         ),
       ]
     : [];
@@ -653,6 +708,8 @@ export function buildPartBInput(
  *   the loading issue says why.
  * - **Part C**: the owner's benefited intangible assets, all of them: the domain picks the ones
  *   active in the tax year.
+ * - **Part D**: the R&D lines, counterparties and GAAP R&D that `loadReport973Data` read, with the
+ *   profile's settings, row 21 acquisitions and classification overrides (`partDInputOf`).
  * - **Declaration and overrides**: the profile's.
  */
 export function buildReport973Input(data: Report973Data): Form973Input {
@@ -705,6 +762,7 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       statutoryRates: statutoryRatesOf(incentives, year),
     },
     partC: { assets: data.assets },
+    partD: partDInputOf(data),
     declaration: {
       signerName: profile.declaration.signerName ?? null,
       signerRole: profile.declaration.signerRole ?? null,
@@ -714,6 +772,48 @@ export function buildReport973Input(data: Report973Data): Form973Input {
       profile.cellOverrides.map(override => [override.cellId, override.value]),
     ),
   };
+}
+
+/**
+ * Part D's input: the loaded R&D lines (`null` lines when they could not be read, which the part
+ * reports) with the profile's settings, acquisitions and classification overrides. Those are the
+ * cumulative profile of `loadReport973Data` (`partDProfile`), or the tax year's own profile when
+ * it was not loaded. An acquisition without a whole year and an override with a row outside 20 to
+ * 24 (the API refuses both) are left out.
+ */
+function partDInputOf(data: Report973Data): Form973Input['partD'] {
+  const partDInputs = (data.partDProfile ?? data.profile).partDInputs;
+  const rndClassificationOverrides =
+    data.partDProfile?.rndClassificationOverrides ??
+    data.profile.rndClassificationOverrides.map(entry => ({ ...entry, year: data.year }));
+  const loaded = data.partD?.status === 'LOADED' ? data.partD : null;
+  const acquisitions = Array.isArray(partDInputs.knowledgeAcquisitions)
+    ? partDInputs.knowledgeAcquisitions.filter(entry => Number.isInteger(entry.year))
+    : [];
+  return {
+    lines: loaded?.lines ?? null,
+    counterparties: loaded?.counterparties ?? [],
+    ...(loaded
+      ? {
+          gaapRndByYear: loaded.gaapRndByYear,
+          foreignDevelopmentTaxCategoryId: loaded.foreignDevelopmentTaxCategoryId,
+        }
+      : {}),
+    ...(partDInputs.unrelatedAbroadQualifying === undefined
+      ? {}
+      : { unrelatedAbroadQualifying: partDInputs.unrelatedAbroadQualifying }),
+    knowledgeAcquisitions: acquisitions,
+    classificationOverrides: rndClassificationOverrides
+      .filter(entry => entry.row === undefined || (entry.row >= 20 && entry.row <= 24))
+      .map(entry => ({
+        chargeId: entry.chargeId,
+        taxCategoryId: entry.taxCategoryId,
+        row: (entry.row ?? null) as PartDDetailRow | null,
+        location: entry.location ?? null,
+        qualifying: entry.qualifying ?? null,
+        year: entry.year,
+      })),
+  } satisfies Omit<PartDInput, 'taxYear' | 'regimes' | 'assets' | 'overrides'>;
 }
 
 /** The built form, with the facts the GraphQL layer needs next to it. */
@@ -765,9 +865,13 @@ export function assembleReport973(data: Report973Data): Report973Result {
       ...partBBooksIssues(data.partBBooks),
       ...competitivenessIssues(data.competitiveness),
       ...assetsIssues(data.assetsLoad),
+      ...partDIssues(data.partD),
       // with the assets unread, "no asset is active" would be a false claim
       ...(data.assetsLoad?.status === 'FAILED'
-        ? formIssues.filter(found => found.ruleId !== '973.partC.noAsset')
+        ? formIssues.filter(
+            found =>
+              found.ruleId !== '973.partC.noAsset' && found.ruleId !== '973.partD.notComputed',
+          )
         : formIssues),
     ]),
   };
@@ -964,9 +1068,69 @@ export function partBBooksOf(
   return { years, salary: salaryBookingOf(ledger, year, options), workerNames };
 }
 
+/**
+ * The GAAP R&D of each of `years` (NIS, positive for an expense), the R&D line of the profit and
+ * loss report by `profitLossByYears`. It is read from the books by the profit and loss, not from
+ * the lines Part D extracts, so `973.partD.booksMismatch` compares two independent readings.
+ */
+export function gaapRndByYearOf(
+  ledger: Pick<PartBLedger, 'ledgerRecords' | 'financialEntitiesById'>,
+  years: readonly number[],
+): Record<number, number> {
+  const computed = profitLossByYears(ledger.ledgerRecords, ledger.financialEntitiesById, years);
+  return Object.fromEntries(
+    years.map(found => [
+      found,
+      // the P&L books expenses as negative amounts; `0 -` also turns -0 into 0
+      0 - (computed.get(found)?.amounts.researchAndDevelopmentExpenses.amount ?? 0),
+    ]),
+  );
+}
+
 /** Text for an issue: only a `GraphQLError`-like message is meant for users. */
 function failureReason(error: unknown, fallback: string): string {
   return error instanceof GraphQLError ? error.message : fallback;
+}
+
+/** What Part D reads of a business: its role, relation to the owner and country. */
+export function mapPartDCounterparty(
+  business: Pick<
+    IGetBusinessesByIdsResult,
+    'id' | 'name' | 'rnd_role' | 'related_party_relation' | 'country'
+  >,
+): PartDCounterparty {
+  return {
+    id: business.id,
+    name: business.name,
+    rndRole: business.rnd_role,
+    relation: business.related_party_relation,
+    country: business.country,
+  };
+}
+
+/**
+ * The businesses on the other side of the R&D lines. An id that is no business (a tax category on
+ * both sides of a record, say) is left out, and the line gets the defaults. A failed read throws:
+ * the caller reports it, since classifying lines without their counterparties would put every
+ * subcontractor in the default row.
+ */
+async function loadPartDCounterparties(
+  injector: Injector,
+  lines: readonly PartDLine[],
+): Promise<PartDCounterparty[]> {
+  const ids = [
+    ...new Set(lines.flatMap(line => (line.counterpartyId ? [line.counterpartyId] : []))),
+  ];
+  if (ids.length === 0) {
+    return [];
+  }
+  const businesses = await injector.get(BusinessesProvider).getBusinessByIdLoader.loadMany(ids);
+  return businesses.flatMap(business => {
+    if (business instanceof Error) {
+      throw business;
+    }
+    return business ? [mapPartDCounterparty(business)] : [];
+  });
 }
 
 /**
@@ -1039,7 +1203,7 @@ export async function loadReport973Data(
   let ledgerPromise: Promise<OwnerLedger> | undefined;
   const ownerLedger = () => (ledgerPromise ??= loadOwnerLedger(injector, ownerId, year));
 
-  const booksPromise = withActiveOwnerBooks(
+  const rawBooksPromise = withActiveOwnerBooks(
     () => isActiveReportOwner(injector, ownerId),
     async () =>
       loadAnnualTaxData(
@@ -1050,7 +1214,8 @@ export async function loadReport973Data(
       ),
     // the owner check already ran: its own failures (FORBIDDEN included) propagate
     { noActiveBusiness: 'THROW', loadFailure: 'CAPTURE' },
-  ).then((outcome): Report973BooksOutcome => {
+  );
+  const booksPromise = rawBooksPromise.then((outcome): Report973BooksOutcome => {
     switch (outcome.status) {
       case 'LOADED': {
         const { taxableIncomeAmount, specialTaxableIncome } = outcome.data.taxAmounts;
@@ -1104,6 +1269,60 @@ export async function loadReport973Data(
       },
     );
 
+  // Part D reads the R&D lines from the owner's ledger Part B reads (from the start of the books
+  // through the end of the year), so a technological enterprise's ledger is read once. Like Part B
+  // it does not need the session-scoped tax computation.
+  // the cumulative Part D profile; a failed read is kept, not thrown, so the report can say so
+  // (`973.partD.unavailable`) instead of failing
+  const partDProfilePromise = injector
+    .get(Report973ProfileProvider)
+    .getPartDProfile(ownerId, year)
+    .then(
+      (profile): { profile: Report973EffectivePartDProfile } | { error: unknown } => ({ profile }),
+      (error: unknown) => ({ error }),
+    );
+  const partDPromise = Promise.all([incentivesPromise, assetsPromise, partDProfilePromise]).then(
+    async ([incentives, loadedAssets, partDProfileOutcome]): Promise<Report973PartDLoad> => {
+      if (!isTechnology(incentives)) {
+        return { status: 'NOT_NEEDED' };
+      }
+      if ('error' in partDProfileOutcome) {
+        console.error(
+          `The Part D profile for the form 973 of ${year} failed:`,
+          partDProfileOutcome.error,
+        );
+        return {
+          status: 'FAILED',
+          reason: failureReason(partDProfileOutcome.error, 'see the server log'),
+        };
+      }
+      try {
+        const ledger = await ownerLedger();
+        const lines = extractRndLines(ledger.ledgerRecords, ledger.financialEntitiesById);
+        const [counterparties, adminContext] = await Promise.all([
+          loadPartDCounterparties(injector, lines),
+          injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
+        ]);
+        const firstYear = Math.min(
+          year,
+          ...loadedAssets.assets.map(asset => Number(asset.developmentStartDate.slice(0, 4))),
+        );
+        const years = Array.from({ length: year - firstYear + 1 }, (_, index) => firstYear + index);
+        return {
+          status: 'LOADED',
+          lines,
+          counterparties,
+          gaapRndByYear: gaapRndByYearOf(ledger, years),
+          foreignDevelopmentTaxCategoryId:
+            adminContext?.general.taxCategories.developmentForeignTaxCategoryId ?? null,
+        };
+      } catch (error) {
+        console.error(`The R&D lines for the form 973 of ${year} failed:`, error);
+        return { status: 'FAILED', reason: failureReason(error, 'see the server log') };
+      }
+    },
+  );
+
   const [
     incentives,
     identity,
@@ -1115,6 +1334,8 @@ export async function loadReport973Data(
     competitiveness,
     vcInvestmentYear,
     loadedAssets,
+    partD,
+    partDProfileOutcome,
   ] = await Promise.all([
     incentivesPromise,
     loadCompanyIdentity(injector, ownerId, year),
@@ -1129,7 +1350,10 @@ export async function loadReport973Data(
       .getAdminBusinessByIdLoader.load(ownerId)
       .then(admin => admin?.vc_investment_year ?? null),
     assetsPromise,
+    partDPromise,
+    partDProfilePromise,
   ]);
+  const partDProfile = 'profile' in partDProfileOutcome ? partDProfileOutcome.profile : undefined;
 
   return {
     year,
@@ -1143,6 +1367,8 @@ export async function loadReport973Data(
     partBBooks,
     competitiveness,
     ...loadedAssets,
+    partD,
+    partDProfile,
   };
 }
 

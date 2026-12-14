@@ -3,6 +3,8 @@ import {
   PART_B_COLUMNS,
   PART_B_ROWS,
   PART_C_KINDS,
+  PART_D_COLUMNS,
+  PART_D_ROW_25_COLUMNS,
   PART_E_COLUMNS,
   PART_E_ROWS,
   PART_F_COLUMNS,
@@ -13,6 +15,9 @@ import {
   type PartBColumn,
   type PartBRow,
   type PartBYearColumn,
+  type PartDColumn,
+  type PartDGridRow,
+  type PartDRow,
   type PartECellId,
   type PartEColumn,
   type PartERow,
@@ -511,6 +516,76 @@ const PART_C_DEFINITIONS: readonly CellDefinition[] = PART_C_KINDS.flatMap(
   ],
 );
 
+// ---------------------------------------------------------------------------------------------
+// Part D (stage 2, PR 14)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The ID of a Part D cell of the six-column grid (rows 20 to 26): `D.r22.abroadQualifying`,
+ * `D.r26.totalNonQualifying`. The footnote of every Part D cell is its row number, as in Part E and
+ * F. Row 25 has the three qualifying columns only (`PART_D_ROW_25_COLUMNS`).
+ */
+export function partDCellId(row: PartDGridRow, column: PartDColumn): string {
+  return `D.r${row}.${column}`;
+}
+
+/** The ID of the nexus ratio, row 27, which the form fills in one merged cell over both total columns. */
+export const PART_D_RATIO_CELL = 'D.r27.total';
+
+/**
+ * Cells of Part D that the form crosses out and that the layout therefore does not have: the
+ * non-qualifying cells of row 25, and the Israel and abroad cells of row 27 (its one cell spans the
+ * total columns). A renderer draws them crossed, as for Part F.
+ */
+export const PART_D_CROSSED_CELLS: readonly string[] = [
+  'D.r25.israelNonQualifying',
+  'D.r25.abroadNonQualifying',
+  'D.r25.totalNonQualifying',
+  'D.r27.israel',
+  'D.r27.abroad',
+];
+
+/** Part D row labels, as the form prints them. */
+export const PART_D_ROW_LABELS: Readonly<Record<PartDRow, string>> = {
+  20: 'הוצאו במישרין על-ידי המפעל',
+  21: 'רכישת ידע',
+  22: 'קבלני משנה קשורים',
+  23: 'קבלני משנה לא קשורים',
+  24: 'מעסיק משאיל',
+  25: 'סה״כ הוצאות מו״פ מוכרות',
+  26: 'סה״כ הוצאות מו״פ',
+  27: 'יחס הוצאות מו״פ',
+};
+
+/** Part D column labels: the place of the R&D, then whether it is qualifying (מוכרות). */
+export const PART_D_COLUMN_LABELS: Readonly<Record<PartDColumn, string>> = {
+  israelQualifying: 'בישראל: מוכרות',
+  israelNonQualifying: 'בישראל: לא מוכרות',
+  abroadQualifying: 'מחוץ לישראל: מוכרות',
+  abroadNonQualifying: 'מחוץ לישראל: לא מוכרות',
+  totalQualifying: 'סה״כ: מוכרות',
+  totalNonQualifying: 'סה״כ: לא מוכרות',
+};
+
+const PART_D_DEFINITIONS: readonly CellDefinition[] = [
+  ...([20, 21, 22, 23, 24, 25, 26] as const).flatMap(row =>
+    (row === 25 ? PART_D_ROW_25_COLUMNS : PART_D_COLUMNS).map((column): CellDefinition => ({
+      id: partDCellId(row, column),
+      part: 'D',
+      label: `${PART_D_ROW_LABELS[row]}: ${PART_D_COLUMN_LABELS[column]}`,
+      footnote: row,
+      kind: 'number',
+    })),
+  ),
+  {
+    id: PART_D_RATIO_CELL,
+    part: 'D',
+    label: PART_D_ROW_LABELS[27],
+    footnote: 27,
+    kind: 'percent',
+  },
+];
+
 const DECLARATION_DEFINITIONS: readonly CellDefinition[] = [
   { id: DECLARATION_CELLS.date, part: 'DECLARATION', label: 'תאריך', kind: 'date' },
   { id: DECLARATION_CELLS.name, part: 'DECLARATION', label: 'שם', kind: 'text' },
@@ -535,6 +610,7 @@ export const FORM_LAYOUT_2021_10: Form973Layout = {
     ...PART_E_DEFINITIONS,
     ...PART_F_DEFINITIONS,
     ...PART_C_DEFINITIONS,
+    ...PART_D_DEFINITIONS,
     ...DECLARATION_DEFINITIONS,
   ],
 };

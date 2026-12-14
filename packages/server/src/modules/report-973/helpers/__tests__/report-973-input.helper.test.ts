@@ -9,6 +9,8 @@ import {
   assembleReport973,
   buildPartBInput,
   buildReport973Input,
+  gaapRndByYearOf,
+  mapPartDCounterparty,
   partBBooksOf,
   REPORT_973_LOAD_RULES,
   sortReport973Issues,
@@ -17,6 +19,7 @@ import {
   type Report973Result,
   type Report973SalaryRow,
 } from '../report-973-input.helper.js';
+import { PART_D_CROSSED_CELLS } from '../../domain/index.js';
 import { mapCell, mapReport973Result } from '../report-973-gql.helper.js';
 import type { Report973ProfileProto } from '../../types.js';
 
@@ -795,6 +798,22 @@ describe('partBBooksOf', () => {
     return { ledgerRecords, ledgerByYear, financialEntitiesById };
   };
 
+  describe('gaapRndByYearOf', () => {
+    it("gives the profit and loss report's R&D line per year as a positive expense", () => {
+      const ledger = ledgerOf([
+        record('2022-12-31', 'bank', 'rd', 100),
+        record('2023-02-01', 'bank', 'rd2', 40),
+        record('2023-03-01', 'rd', 'bank', 10),
+        // not R&D: revenue and an administrative expense
+        record('2023-04-01', 'revenue', 'bank', 500),
+        record('2023-05-01', 'bank', 'admin', 70),
+        // a year outside the ones asked for
+        record('2021-01-01', 'bank', 'rd', 5),
+      ]);
+      expect(gaapRndByYearOf(ledger, [2022, 2023, 2024])).toEqual({ 2022: 100, 2023: 30, 2024: 0 });
+    });
+  });
+
   const SALARIES = {
     salaryExpensesTaxCategoryId: 'salaryAdmin',
     zkufotExpensesTaxCategoryId: null,
@@ -1295,6 +1314,181 @@ describe('assembleReport973', () => {
     ).toMatchObject({ severity: 'WARNING', part: 'C' });
   });
 
+  describe('Part D', () => {
+    const technology = [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })];
+    const asset = {
+      id: 'asset-1',
+      kind: 'SOFTWARE' as const,
+      description: 'Example platform',
+      developmentStartDate: '2022-01-01',
+      fromYear: 2022,
+      toYear: null,
+      productGroup: null,
+      openingQualifyingRd: 0,
+      openingTotalRd: 0,
+      openingAsOfYear: null,
+    };
+    const line = {
+      chargeId: 'charge-1',
+      taxCategoryId: 'tc-dev',
+      taxCategoryName: 'Development',
+      sortCode: 920,
+      counterpartyId: null,
+      date: '2023-05-01',
+      amount: 1000,
+    };
+    const loaded = (lines = [line]) =>
+      ({
+        status: 'LOADED' as const,
+        lines,
+        counterparties: [],
+        gaapRndByYear: { 2022: 0, 2023: 1000, 2024: 0 },
+        foreignDevelopmentTaxCategoryId: null,
+      }) satisfies Report973Data['partD'];
+    const base = () => ({
+      regimes: technology,
+      competitiveness: { status: 'NOT_NEEDED' } as const,
+      assets: [asset],
+    });
+
+    it('computes the nexus ratio from the loaded lines', () => {
+      const result = assembleReport973(data({ ...base(), partD: loaded() }));
+      expect(result.form.partD).toMatchObject({ qualifyingRd: 1000, totalRd: 1000, nexusRatio: 1 });
+      expect(ruleIds(result).filter(id => id.startsWith('973.partD.'))).not.toContain(
+        '973.partD.notComputed',
+      );
+    });
+
+    it('hands the profile settings, acquisitions and overrides to Part D', () => {
+      const CATEGORY = '00000000-0000-4000-8000-0000000000d1';
+      const input = buildReport973Input(
+        data({
+          ...base(),
+          partD: loaded(),
+          profile: profile({
+            partDInputs: {
+              unrelatedAbroadQualifying: false,
+              knowledgeAcquisitions: [
+                { amount: 500, year: 2023, location: 'ISRAEL', qualifying: true },
+              ],
+            },
+            rndClassificationOverrides: [
+              { chargeId: 'charge-1', taxCategoryId: CATEGORY, row: 22 },
+              { chargeId: 'charge-2', taxCategoryId: CATEGORY, row: 30 },
+            ],
+          }),
+        }),
+      );
+      expect(input.partD).toMatchObject({
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [{ amount: 500 }],
+        classificationOverrides: [{ chargeId: 'charge-1', taxCategoryId: CATEGORY, row: 22 }],
+      });
+      expect(input.partD?.lines).toHaveLength(1);
+    });
+
+    it('reads the cumulative Part D profile, and the foreign tax category of the admin context', () => {
+      const input = buildReport973Input(
+        data({
+          ...base(),
+          partD: { ...loaded(), foreignDevelopmentTaxCategoryId: 'tc-foreign' },
+          // the tax year's own profile has nothing: the cumulative one decides
+          partDProfile: {
+            partDInputs: {
+              unrelatedAbroadQualifying: false,
+              knowledgeAcquisitions: [
+                { amount: 70, year: 2023, location: 'ABROAD', qualifying: false },
+              ],
+            },
+            unrelatedAbroadQualifyingYear: 2023,
+            knowledgeAcquisitionsYear: 2023,
+            rndClassificationOverrides: [
+              { chargeId: 'charge-9', taxCategoryId: 'tc-dev', qualifying: false, year: 2023 },
+            ],
+          },
+        }),
+      );
+      expect(input.partD).toMatchObject({
+        foreignDevelopmentTaxCategoryId: 'tc-foreign',
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [{ amount: 70, year: 2023 }],
+        classificationOverrides: [{ chargeId: 'charge-9', year: 2023 }],
+      });
+    });
+
+    it('leaves out a stored acquisition that has no year', () => {
+      const input = buildReport973Input(
+        data({
+          ...base(),
+          partD: loaded(),
+          profile: profile({
+            partDInputs: {
+              knowledgeAcquisitions: [
+                { amount: 1, location: 'ISRAEL', qualifying: true } as never,
+                { amount: 2, year: 2023, location: 'ISRAEL', qualifying: true },
+              ],
+            },
+          }),
+        }),
+      );
+      expect(input.partD?.knowledgeAcquisitions).toHaveLength(1);
+    });
+
+    it('does not compute Part D without the lines, and says why only when they failed', () => {
+      const skipped = assembleReport973(data({ ...base(), partD: { status: 'NOT_NEEDED' } }));
+      expect(skipped.form.partD).toMatchObject({ nexusRatio: null });
+      expect(ruleIds(skipped)).toContain('973.partD.notComputed');
+      expect(ruleIds(skipped)).not.toContain('973.partD.unavailable');
+
+      const failed = assembleReport973(
+        data({ ...base(), partD: { status: 'FAILED', reason: 'see the server log' } }),
+      );
+      expect(ruleIds(failed)).toContain('973.partD.unavailable');
+      expect(failed.issues.find(found => found.ruleId === '973.partD.unavailable')).toMatchObject({
+        severity: 'WARNING',
+        part: 'D',
+      });
+    });
+
+    it('raises nothing more about Part D when the assets could not be read', () => {
+      const result = assembleReport973(
+        data({
+          ...base(),
+          assets: [],
+          assetsLoad: { status: 'FAILED', reason: 'see the server log' },
+          partD: loaded(),
+        }),
+      );
+      expect(ruleIds(result)).toContain('973.assets.unavailable');
+      expect(ruleIds(result)).not.toContain('973.partD.notComputed');
+      expect(ruleIds(result)).not.toContain('973.partC.noAsset');
+    });
+
+    it('has no Part D for a preferred enterprise', () => {
+      const result = assembleReport973(data({ partD: { status: 'NOT_NEEDED' } }));
+      expect(result.form.parts.D).toEqual([]);
+      expect(ruleIds(result).filter(id => id.startsWith('973.partD.'))).toEqual([]);
+    });
+
+    it('maps a business to what Part D reads of it', () => {
+      expect(
+        mapPartDCounterparty({
+          id: 'b1',
+          name: 'Acme Labs Ltd',
+          rnd_role: 'SUBCONTRACTOR',
+          related_party_relation: 'SISTER_COMPANY',
+          country: 'USA',
+        }),
+      ).toEqual({
+        id: 'b1',
+        name: 'Acme Labs Ltd',
+        rndRole: 'SUBCONTRACTOR',
+        relation: 'SISTER_COMPANY',
+        country: 'USA',
+      });
+    });
+  });
+
   it('gives a preferred enterprise no Part C cells and no Part C issue', () => {
     const result = assembleReport973(data());
     expect(result.form.parts.C).toEqual([]);
@@ -1586,6 +1780,63 @@ describe('mapReport973Result', () => {
     expect(report.booksStatus).toBe('LOADED');
     expect(report.applicableParts.find(found => found.part === 'B')?.status).toBe('NOT_APPLICABLE');
     expect(report.partFRows.find(found => found.row === 36)?.status).toBe('AVAILABLE');
+  });
+
+  it('maps Part D: cells, ratio, crossed cells and the classification with ids', () => {
+    const mapped = mapReport973Result(
+      assembleReport973(
+        data({
+          regimes: [regime({ regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE' })],
+          competitiveness: { status: 'NOT_NEEDED' },
+          assets: [
+            {
+              id: 'asset-1',
+              kind: 'SOFTWARE',
+              description: 'Example platform',
+              developmentStartDate: '2022-01-01',
+              fromYear: 2022,
+              toYear: null,
+              productGroup: null,
+              openingQualifyingRd: 0,
+              openingTotalRd: 0,
+              openingAsOfYear: null,
+            },
+          ],
+          partD: {
+            status: 'LOADED',
+            lines: [
+              {
+                chargeId: 'charge-1',
+                taxCategoryId: 'tc-dev',
+                taxCategoryName: 'Development',
+                sortCode: 920,
+                counterpartyId: null,
+                date: '2023-05-01',
+                amount: 1000,
+              },
+            ],
+            counterparties: [],
+            gaapRndByYear: { 2022: 0, 2023: 1000, 2024: 0 },
+            foreignDevelopmentTaxCategoryId: null,
+          },
+        }),
+      ),
+      { ownerId: OWNER, year: YEAR },
+    );
+    expect(mapped.partD.id).toBe(`form-973:${OWNER}:${YEAR}:part-d`);
+    expect(mapped.partD.nexusRatio).toBe(1);
+    expect(mapped.partD.crossedCellIds).toEqual(PART_D_CROSSED_CELLS);
+    expect(mapped.partD.crossedCellIds).toContain('D.r27.israel');
+    expect(mapped.partD.cells.find(found => found.cellId === 'D.r20.totalQualifying')).toMatchObject({
+      numberValue: 1000,
+    });
+    expect(mapped.partD.classification).toMatchObject([
+      { row: 20, location: 'ISRAEL', qualifying: true, source: 'DEFAULT', chargeIds: ['charge-1'] },
+    ]);
+    expect(mapped.partD.classification[0]?.id).toContain(`form-973:${OWNER}:${YEAR}:part-d-row:`);
+
+    const preferred = mapReport973Result(assembleReport973(data()), { ownerId: OWNER, year: YEAR });
+    expect(preferred.partD).toMatchObject({ cells: [], crossedCellIds: [], nexusRatio: null });
   });
 
   it('maps Part C: its cells and the active assets, with the owner', () => {

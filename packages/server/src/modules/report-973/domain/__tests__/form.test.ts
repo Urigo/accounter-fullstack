@@ -19,6 +19,16 @@ import {
   SPTE,
 } from './fixtures.js';
 
+const RND_LINE = {
+  chargeId: 'charge-1',
+  taxCategoryId: 'tc-development',
+  taxCategoryName: 'פיתוח',
+  sortCode: 920,
+  counterpartyId: null,
+  date: '2023-03-15',
+  amount: 1000,
+};
+
 /** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
 function input(overrides: Partial<Form973Input> = {}): Form973Input {
   const { taxYear, regimes, area, ...partA } = partAInput();
@@ -33,6 +43,8 @@ function input(overrides: Partial<Form973Input> = {}): Form973Input {
     partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
     // one active asset, so a technological enterprise raises no Part C issue
     partC: { assets: [benefitedAsset()] },
+    // one R&D line, so a technological enterprise raises no Part D issue
+    partD: { lines: [RND_LINE] },
     declaration: { signerName: 'דנה דוגמה', signerRole: 'מנהלת כספים', signedOn: '2025-07-01' },
     ...overrides,
   };
@@ -320,6 +332,7 @@ describe('buildForm973', () => {
       );
       const technology = regimes.some(family => family.technology);
       expect(form.applicableParts.parts.B).toBe(technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE');
+      expect(form.applicableParts.parts.D).toBe(technology ? 'AVAILABLE' : 'NOT_APPLICABLE');
       expect(form.applicableParts.partFRows[35]).toBe(
         technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE',
       );
@@ -347,6 +360,7 @@ describe('buildForm973 with Part B', () => {
       ...form.parts.A,
       ...form.parts.B,
       ...form.parts.C,
+      ...form.parts.D,
       ...form.parts.E,
       ...form.parts.F,
       ...form.parts.DECLARATION,
@@ -515,5 +529,81 @@ describe('buildForm973 with Part B', () => {
     expect(form.issues.map(found => found.ruleId)).toEqual(
       expect.arrayContaining(['973.override.invalidValue', '973.override.unknownCell']),
     );
+  });
+});
+
+describe('buildForm973: Part D', () => {
+  it('builds Part D for a technological enterprise and exports the nexus ratio', () => {
+    const form = buildForm973(input({ regimes: [PTE] }));
+    expect(form.applicableParts.parts.D).toBe('AVAILABLE');
+    expect(form.parts.D).toHaveLength(40);
+    expect(form.cells.filter(cell => cell.id.startsWith('D.'))).toEqual(form.parts.D);
+    expect(form.partD).toMatchObject({ nexusRatio: 1, qualifyingRd: 1000, totalRd: 1000 });
+    expect(form.issues.map(found => found.ruleId)).not.toContain('973.partD.notComputed');
+  });
+
+  it('reports Part D as not computed when the loader gave no lines', () => {
+    const { partD, ...withoutBooks } = input({ regimes: [PTE] });
+    void partD;
+    const form = buildForm973(withoutBooks);
+    expect(form.partD?.nexusRatio).toBeNull();
+    expect(form.issues.map(found => found.ruleId)).toContain('973.partD.notComputed');
+  });
+
+  it('crosses out Part D for a preferred enterprise: no cells, no part, no issue', () => {
+    const form = buildForm973(input({ partD: { lines: [RND_LINE] } }));
+    expect(form.applicableParts.parts.D).toBe('NOT_APPLICABLE');
+    expect(form.parts.D).toEqual([]);
+    expect(form.partD).toBeNull();
+    expect(form.issues.map(found => found.ruleId).some(rule => rule.startsWith('973.partD'))).toBe(
+      false,
+    );
+  });
+
+  it('uses the cell overrides of the profile', () => {
+    const form = buildForm973(
+      input({
+        regimes: [PTE],
+        partD: { lines: [RND_LINE] },
+        overrides: { 'D.r21.israelNonQualifying': 1000 },
+      }),
+    );
+    expect(form.partD?.nexusRatio).toBeCloseTo(0.65, 10);
+  });
+
+  it('ignores an invalid override of a Part D cell', () => {
+    const form = buildForm973(
+      input({
+        regimes: [PTE],
+        partD: { lines: [RND_LINE] },
+        overrides: { 'D.r20.israelQualifying': 'lots' },
+      }),
+    );
+    expect(form.issues.map(found => found.ruleId)).toContain('973.override.invalidValue');
+    expect(form.partD?.totalRd).toBe(1000);
+  });
+
+  it('refuses an override of a Part D total column: it is the sum of its cells', () => {
+    const form = buildForm973(
+      input({ regimes: [PTE], partD: { lines: [RND_LINE] }, overrides: { 'D.r26.totalQualifying': 5 } }),
+    );
+    const found = form.issues.find(issue => issue.ruleId === '973.override.invalidValue');
+    expect(found?.path).toBe('D.r26.totalQualifying');
+    expect(form.partD?.totalRd).toBe(1000);
+  });
+
+  it.each([-1, 100.5, 300])('refuses a nexus ratio override of %s: it is a percentage from 0 to 100', value => {
+    const form = buildForm973(
+      input({ regimes: [PTE], partD: { lines: [RND_LINE] }, overrides: { 'D.r27.total': value } }),
+    );
+    expect(form.issues.map(found => found.ruleId)).toContain('973.override.invalidValue');
+    expect(form.partD?.nexusRatio).toBe(1);
+  });
+
+  it('accepts a nexus ratio override from 0 to 100', () => {
+    const form = buildForm973(
+      input({ regimes: [PTE], partD: { lines: [RND_LINE] }, overrides: { 'D.r27.total': 0 } }),
+    );
+    expect(form.partD?.nexusRatio).toBe(0);
   });
 });

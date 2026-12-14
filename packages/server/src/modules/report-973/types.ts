@@ -3,6 +3,7 @@ import type { TimelessDateString } from '../../shared/types/index.js';
 export type * from './__generated__/types.js';
 export type {
   IGetLatestReport973PartEBaselineQuery,
+  IGetReport973PartDProfilesUpToYearQuery,
   IGetReport973ProfilesByOwnerAndYearsQuery,
   IGetReport973ProfilesByOwnerAndYearsResult,
   IUpsertReport973ProfileQuery,
@@ -67,6 +68,64 @@ export interface Report973PartFInputsData {
   marketingAttribution?: number;
 }
 
+/** One capitalised knowledge acquisition of `part_d_inputs` (Part D row 21). */
+export interface Report973KnowledgeAcquisitionData {
+  description?: string;
+  /** NIS, not negative. */
+  amount: number;
+  /** The year of the acquisition: counted only when inside the period Part D counts. */
+  year: number;
+  location: 'ISRAEL' | 'ABROAD';
+  /** Whether regulation 4 or 7 makes the amount qualifying. */
+  qualifying: boolean;
+}
+
+/**
+ * `part_d_inputs`: the Part D settings and the acquisitions that are not in the R&D ledger. Each
+ * member is inherited on its own: a year that leaves a member out (the key is missing) uses the
+ * latest earlier year that has it. `{}` therefore inherits everything.
+ */
+export interface Report973PartDInputsData {
+  /** Whether R&D by an unrelated party abroad is qualifying; unset = inherit, else true. */
+  unrelatedAbroadQualifying?: boolean;
+  /**
+   * The whole list in force from this year on. A stored `[]` means "none from this year on"; a
+   * missing key means "inherit".
+   */
+  knowledgeAcquisitions?: Report973KnowledgeAcquisitionData[];
+}
+
+/** One entry of `rnd_classification_overrides`, keyed by `(chargeId, taxCategoryId)`. */
+export interface Report973RndClassificationOverrideData {
+  chargeId: string;
+  taxCategoryId: string;
+  /** 20 to 24. */
+  row?: number;
+  location?: 'ISRAEL' | 'ABROAD';
+  qualifying?: boolean;
+}
+
+/** An override in force for a year, with the profile year it was saved on. */
+export type Report973EffectiveRndClassificationOverride = Report973RndClassificationOverrideData & {
+  year: number;
+};
+
+/**
+ * The Part D profile in force for a tax year (cumulative, like the Part E baseline): each Part D
+ * input member from the latest profile up to the year that has it, and the classification
+ * overrides of every profile up to the year, merged per `(chargeId, taxCategoryId)` with the
+ * latest year's entry replacing an earlier one as a whole.
+ */
+export interface Report973EffectivePartDProfile {
+  /** The inputs in force; a member nothing stored up to the year has is left out. */
+  partDInputs: Report973PartDInputsData;
+  /** The year whose profile supplied `unrelatedAbroadQualifying`; `null` when none has it. */
+  unrelatedAbroadQualifyingYear: number | null;
+  /** The year whose profile supplied `knowledgeAcquisitions`; `null` when none has the key. */
+  knowledgeAcquisitionsYear: number | null;
+  rndClassificationOverrides: Report973EffectiveRndClassificationOverride[];
+}
+
 /** One entry of `cell_overrides`: a value typed over a computed cell of the form. */
 export interface Report973CellOverrideData {
   cellId: string;
@@ -87,6 +146,8 @@ export interface Report973ProfileProto {
   declaration: Report973DeclarationData;
   partFInputs: Report973PartFInputsData;
   cellOverrides: Report973CellOverrideData[];
+  partDInputs: Report973PartDInputsData;
+  rndClassificationOverrides: Report973RndClassificationOverrideData[];
   /** `null` when no row is stored yet. */
   updatedAt: Date | null;
 }

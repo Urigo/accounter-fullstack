@@ -10,6 +10,14 @@ import {
   mapReport973ProfileRow,
   MAX_CELL_OVERRIDES,
   normalizeCellOverrides,
+  normalizePartDInputs,
+  normalizeRndClassificationOverrides,
+  mergePartDProfiles,
+  effectivePartDInputsToGql,
+  partDInputsToGql,
+  rndClassificationOverridesToGql,
+  MAX_KNOWLEDGE_ACQUISITIONS,
+  MAX_RND_CLASSIFICATION_OVERRIDES,
   normalizeReport973ProfileInput,
   translateReport973ProfileWriteError,
 } from '../report-973-profile.helper.js';
@@ -192,6 +200,8 @@ describe('mapReport973ProfileRow', () => {
       declaration: {},
       partFInputs: {},
       cellOverrides: [],
+      partDInputs: {},
+      rndClassificationOverrides: [],
       updatedAt: null,
     });
   });
@@ -221,6 +231,8 @@ describe('mapReport973ProfileRow', () => {
       declaration: { signerName: 'Dana Example' },
       partFInputs: {},
       cellOverrides: [{ cellId: 'a', value: 1 }],
+      partDInputs: {},
+      rndClassificationOverrides: [],
       updatedAt,
     });
   });
@@ -281,5 +293,288 @@ describe('assertReport973Year', () => {
 describe('REPORT_973_ROLES', () => {
   it('matches the typeDefs directive', () => {
     expect(REPORT_973_ROLES).toEqual(['business_owner', 'accountant']);
+  });
+});
+
+describe('Part D profile blocks', () => {
+  const CHARGE = '00000000-0000-4000-8000-0000000000c1';
+  const CATEGORY = '00000000-0000-4000-8000-0000000000d1';
+
+  it('normalizePartDInputs keeps the setting and the acquisitions, trimmed', () => {
+    expect(
+      normalizePartDInputs({
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [
+          {
+            description: '  Licence  ',
+            amount: 1200,
+            year: 2022,
+            location: 'ABROAD',
+            qualifying: false,
+          },
+        ],
+      }),
+    ).toEqual({
+      unrelatedAbroadQualifying: false,
+      knowledgeAcquisitions: [
+        { description: 'Licence', amount: 1200, year: 2022, location: 'ABROAD', qualifying: false },
+      ],
+    });
+    expect(normalizePartDInputs({})).toEqual({});
+  });
+
+  it('normalizePartDInputs refuses a negative amount and too many acquisitions', () => {
+    badUserInput(() =>
+      normalizePartDInputs({
+        knowledgeAcquisitions: [{ amount: -1, year: 2022, location: 'ISRAEL', qualifying: true }],
+      }),
+    );
+    badUserInput(() =>
+      normalizePartDInputs({
+        knowledgeAcquisitions: Array.from({ length: MAX_KNOWLEDGE_ACQUISITIONS + 1 }, () => ({
+          amount: 1,
+          year: 2022,
+          location: 'ISRAEL' as const,
+          qualifying: true,
+        })),
+      }),
+    );
+  });
+
+  it.each([1958, 2101, 2022.5])('normalizePartDInputs refuses the acquisition year %s', year => {
+    badUserInput(() =>
+      normalizePartDInputs({
+        knowledgeAcquisitions: [{ amount: 1, year, location: 'ISRAEL', qualifying: true }],
+      }),
+    );
+  });
+
+  it.each([1959, 2017, 2100])('normalizePartDInputs accepts the acquisition year %s', year => {
+    expect(
+      normalizePartDInputs({
+        knowledgeAcquisitions: [{ amount: 1, year, location: 'ISRAEL', qualifying: true }],
+      }).knowledgeAcquisitions,
+    ).toHaveLength(1);
+  });
+
+  it('normalizePartDInputs stores an empty list, and leaves a member out when it is not given', () => {
+    expect(normalizePartDInputs({ knowledgeAcquisitions: [] })).toEqual({ knowledgeAcquisitions: [] });
+    expect(normalizePartDInputs({ unrelatedAbroadQualifying: false })).toEqual({
+      unrelatedAbroadQualifying: false,
+    });
+    expect(normalizePartDInputs({ unrelatedAbroadQualifying: null, knowledgeAcquisitions: null })).toEqual({});
+  });
+
+  describe('mergePartDProfiles', () => {
+    const acquisition = (amount: number, year = 2022) => ({
+      amount,
+      year,
+      location: 'ISRAEL' as const,
+      qualifying: true,
+    });
+    const rows = [
+      {
+        year: 2023,
+        partDInputs: { knowledgeAcquisitions: [acquisition(2)] },
+        rndClassificationOverrides: [
+          { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22 },
+          { chargeId: CATEGORY, taxCategoryId: CATEGORY, location: 'ABROAD' },
+        ],
+      },
+      {
+        year: 2021,
+        partDInputs: { unrelatedAbroadQualifying: false, knowledgeAcquisitions: [acquisition(1)] },
+        rndClassificationOverrides: [{ chargeId: CHARGE, taxCategoryId: CATEGORY, row: 21 }],
+      },
+      { year: 2025, partDInputs: {}, rndClassificationOverrides: [{ chargeId: 'later', taxCategoryId: 'x', row: 20 }] },
+    ];
+
+    it('takes each input member from the latest year up to the report year that stores it', () => {
+      const merged = mergePartDProfiles(rows, 2024);
+      // the 2023 block has no setting: the 2021 setting is inherited, the 2023 list replaces 2021's
+      expect(merged.partDInputs).toEqual({
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [acquisition(2)],
+      });
+      expect(merged.unrelatedAbroadQualifyingYear).toBe(2021);
+      expect(merged.knowledgeAcquisitionsYear).toBe(2023);
+      expect(mergePartDProfiles(rows, 2022).knowledgeAcquisitionsYear).toBe(2021);
+      expect(mergePartDProfiles(rows, 2020)).toEqual({
+        partDInputs: {},
+        unrelatedAbroadQualifyingYear: null,
+        knowledgeAcquisitionsYear: null,
+        rndClassificationOverrides: [],
+      });
+    });
+
+    it('keeps the earlier acquisitions when a later year saves only the setting', () => {
+      const rows2021To2024 = [
+        { year: 2021, partDInputs: { knowledgeAcquisitions: [acquisition(5, 2021)] }, rndClassificationOverrides: [] },
+        { year: 2025, partDInputs: { unrelatedAbroadQualifying: false }, rndClassificationOverrides: [] },
+      ];
+      const merged = mergePartDProfiles(rows2021To2024, 2025);
+      expect(merged.partDInputs).toEqual({
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [acquisition(5, 2021)],
+      });
+      expect(merged.unrelatedAbroadQualifyingYear).toBe(2025);
+      expect(merged.knowledgeAcquisitionsYear).toBe(2021);
+    });
+
+    it('inherits when the key is missing, whether the block is {} or has other members only', () => {
+      const merged = mergePartDProfiles(
+        [
+          { year: 2022, partDInputs: { knowledgeAcquisitions: [acquisition(3)] }, rndClassificationOverrides: [] },
+          { year: 2023, partDInputs: {}, rndClassificationOverrides: [] },
+          { year: 2024, partDInputs: { unrelatedAbroadQualifying: true }, rndClassificationOverrides: [] },
+        ],
+        2024,
+      );
+      expect(merged.partDInputs.knowledgeAcquisitions).toEqual([acquisition(3)]);
+      expect(merged.knowledgeAcquisitionsYear).toBe(2022);
+    });
+
+    it('merges overrides per charge and tax category, the latest year winning, years after ignored', () => {
+      const merged = mergePartDProfiles(rows, 2024);
+      expect(merged.rndClassificationOverrides).toEqual([
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22, year: 2023 },
+        { chargeId: CATEGORY, taxCategoryId: CATEGORY, location: 'ABROAD', year: 2023 },
+      ]);
+      expect(mergePartDProfiles(rows, 2022).rndClassificationOverrides).toEqual([
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 21, year: 2021 },
+      ]);
+    });
+
+    it('replaces an earlier entry of a key as a whole, a reset entry included', () => {
+      const merged = mergePartDProfiles(
+        [
+          {
+            year: 2022,
+            partDInputs: {},
+            rndClassificationOverrides: [
+              { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22, qualifying: false },
+              { chargeId: CATEGORY, taxCategoryId: CATEGORY, row: 21 },
+            ],
+          },
+          {
+            year: 2024,
+            partDInputs: {},
+            rndClassificationOverrides: [
+              // sets only the location: the 2022 row and qualifying are not kept
+              { chargeId: CHARGE, taxCategoryId: CATEGORY, location: 'ABROAD' },
+              // sets nothing: back to the computed values from 2024 on
+              { chargeId: CATEGORY, taxCategoryId: CATEGORY },
+            ],
+          },
+        ],
+        2024,
+      );
+      expect(merged.rndClassificationOverrides).toEqual([
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, location: 'ABROAD', year: 2024 },
+        { chargeId: CATEGORY, taxCategoryId: CATEGORY, year: 2024 },
+      ]);
+    });
+
+    it('lets a stored empty acquisition list stop the inheritance, and tolerates bad blocks', () => {
+      const stopped = mergePartDProfiles(
+        [...rows, { year: 2024, partDInputs: { knowledgeAcquisitions: [] }, rndClassificationOverrides: 'x' }],
+        2024,
+      );
+      expect(stopped.partDInputs).toEqual({
+        unrelatedAbroadQualifying: false,
+        knowledgeAcquisitions: [],
+      });
+      expect(stopped.knowledgeAcquisitionsYear).toBe(2024);
+      expect(stopped.rndClassificationOverrides).toHaveLength(2);
+    });
+  });
+
+  it('normalizeRndClassificationOverrides accepts an entry that sets nothing, as a reset', () => {
+    expect(
+      normalizeRndClassificationOverrides([{ chargeId: CHARGE, taxCategoryId: CATEGORY }]),
+    ).toEqual([{ chargeId: CHARGE, taxCategoryId: CATEGORY }]);
+  });
+
+  it('normalizeRndClassificationOverrides keeps valid keys in order', () => {
+    expect(
+      normalizeRndClassificationOverrides([
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22, qualifying: false },
+        { chargeId: CATEGORY, taxCategoryId: CATEGORY, location: 'ABROAD' },
+      ]),
+    ).toEqual([
+      { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22, qualifying: false },
+      { chargeId: CATEGORY, taxCategoryId: CATEGORY, location: 'ABROAD' },
+    ]);
+  });
+
+  it('normalizeRndClassificationOverrides refuses bad ids, rows and duplicates', () => {
+    badUserInput(() =>
+      normalizeRndClassificationOverrides([{ chargeId: 'x', taxCategoryId: CATEGORY, row: 21 }]),
+    );
+    badUserInput(() =>
+      normalizeRndClassificationOverrides([{ chargeId: CHARGE, taxCategoryId: CATEGORY, row: 25 }]),
+    );
+    badUserInput(() =>
+      normalizeRndClassificationOverrides([
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 21 },
+        { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 22 },
+      ]),
+    );
+    badUserInput(() =>
+      normalizeRndClassificationOverrides(
+        Array.from({ length: MAX_RND_CLASSIFICATION_OVERRIDES + 1 }, (_, index) => ({
+          chargeId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+          taxCategoryId: CATEGORY,
+          row: 20,
+        })),
+      ),
+    );
+  });
+
+  it('maps the stored blocks to GraphQL, with null for what is unset', () => {
+    expect(partDInputsToGql({})).toBeNull();
+    // not stored: null (inherits); stored empty: [] (none from this year on)
+    expect(partDInputsToGql({ unrelatedAbroadQualifying: false })).toEqual({
+      unrelatedAbroadQualifying: false,
+      knowledgeAcquisitions: null,
+    });
+    expect(partDInputsToGql({ knowledgeAcquisitions: [] })).toEqual({
+      unrelatedAbroadQualifying: null,
+      knowledgeAcquisitions: [],
+    });
+    expect(
+      rndClassificationOverridesToGql([{ chargeId: CHARGE, taxCategoryId: CATEGORY, row: 23 }]),
+    ).toEqual([
+      { chargeId: CHARGE, taxCategoryId: CATEGORY, row: 23, location: null, qualifying: null },
+    ]);
+    expect(rndClassificationOverridesToGql([{ chargeId: CHARGE, taxCategoryId: CATEGORY }])).toEqual([
+      { chargeId: CHARGE, taxCategoryId: CATEGORY, row: null, location: null, qualifying: null },
+    ]);
+  });
+
+  it('maps the inputs in force with the years they come from', () => {
+    const acquisition = { amount: 4, year: 2021, location: 'ABROAD' as const, qualifying: false };
+    expect(
+      effectivePartDInputsToGql(
+        mergePartDProfiles(
+          [
+            { year: 2022, partDInputs: { knowledgeAcquisitions: [acquisition] }, rndClassificationOverrides: [] },
+            { year: 2023, partDInputs: { unrelatedAbroadQualifying: false }, rndClassificationOverrides: [] },
+          ],
+          2024,
+        ),
+      ),
+    ).toEqual({
+      unrelatedAbroadQualifying: false,
+      unrelatedAbroadQualifyingYear: 2023,
+      knowledgeAcquisitions: [{ ...acquisition, description: null }],
+      knowledgeAcquisitionsYear: 2022,
+    });
+    expect(effectivePartDInputsToGql(mergePartDProfiles([], 2024))).toEqual({
+      unrelatedAbroadQualifying: null,
+      unrelatedAbroadQualifyingYear: null,
+      knowledgeAcquisitions: [],
+      knowledgeAcquisitionsYear: null,
+    });
   });
 });

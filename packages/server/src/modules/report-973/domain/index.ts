@@ -10,6 +10,7 @@ export * from './form.js';
 export * from './part-a.js';
 export * from './part-b.js';
 export * from './part-c.js';
+export * from './part-d.js';
 export * from './part-e.js';
 export * from './part-f.js';
 export * from './regime.js';

@@ -6,6 +6,9 @@ import {
   type PartBInput,
   type PartBYearFigures,
   type PartCInput,
+  type PartDCounterparty,
+  type PartDInput,
+  type PartDLine,
   type PartEInput,
   type PartFInput,
 } from '../index.js';
@@ -154,6 +157,41 @@ export function partCInput(overrides: Partial<PartCInput> = {}): PartCInput {
     taxYear: 2024,
     regimes: [PTE],
     assets: [benefitedAsset()],
+    ...overrides,
+  };
+}
+
+// ---- Part D (stage 2, PR 14)
+
+/** An R&D line of an invented company: direct R&D under sort code 920 in 2023, NIS 1,000. */
+export function rndLine(overrides: Partial<PartDLine> = {}): PartDLine {
+  return {
+    chargeId: 'charge-1',
+    taxCategoryId: 'tc-development',
+    taxCategoryName: 'פיתוח',
+    sortCode: 920,
+    counterpartyId: null,
+    date: '2023-03-15',
+    amount: 1000,
+    ...overrides,
+  };
+}
+
+/** A counterparty with no role, no relation and no country: every default applies. */
+export function counterparty(overrides: Partial<PartDCounterparty> & { id: string }): PartDCounterparty {
+  return { name: overrides.id, rndRole: null, relation: null, country: null, ...overrides };
+}
+
+/**
+ * Part D for a preferred technological enterprise in 2024 with the default software asset (R&D from
+ * 2019-06-01, active from 2022) and one direct line.
+ */
+export function partDInput(overrides: Partial<PartDInput> = {}): PartDInput {
+  return {
+    taxYear: 2024,
+    regimes: [PTE],
+    assets: [benefitedAsset()],
+    lines: [rndLine()],
     ...overrides,
   };
 }

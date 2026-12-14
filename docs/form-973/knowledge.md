@@ -218,10 +218,12 @@ carries Part D's inputs: the development start date and the opening balance of R
 **Opening balances are per asset.** The opening of an asset is the R&D spent on that asset alone
 before the books start, up to and including `opening_as_of_year` (not before the year its
 development started). When several assets share the same pre-books R&D, enter it on one asset only.
-Assets pooled under one `product_group` (labels compared trimmed and without regard to case) are one
-asset to Part D, which sums their openings. Part D then reads the company-wide R&D ledger from the
-year after the latest `opening_as_of_year` of the pool, and warns when pooled assets have different
-opening years.
+Part D pools **all** the assets active in the tax year into one calculation (the regulation 5
+product-group election only decides how Part C groups its boxes): it sums their openings (qualifying
+and total), starts counting at the earliest `development_start_date` of the pool, and reads the
+company-wide R&D ledger from the later of that date and the year after the latest
+`opening_as_of_year` of the pool. It warns (`973.partD.openingYearsDiffer`) when pooled assets have
+different opening years.
 
 ### Part D (חלק ד) — R&D expenses of the enterprise and the nexus ratio (19)
 
@@ -250,9 +252,80 @@ acquisition costs, royalties for a right of use, and R&D performed **outside Isr
 party** are in the denominator only. (R&D abroad by an unrelated party is not excluded by the
 regulation text; the classification is the accountant's call and the form leaves room for it.)
 
-**In Accounter.** The cumulative rows (26, and the qualifying part of 25) start from the asset's
-opening balance (`benefited_intangible_assets.opening_*`, per asset, see Part C above): the opening
-covers R&D up to and including `opening_as_of_year`, and the books' R&D counts from the year after.
+**In Accounter.** Part D is computed only for a technological enterprise, from the R&D lines of the
+ledger (`DEBIT - CREDIT` on sort codes 920 to 925, 930 and 931, from the pool start through the end
+of the tax year), plus the pooled opening balance and the row 21 acquisitions of the profile.
+
+- **Cells.** The form's grid has six columns: Israel / abroad / total, each qualifying /
+  non-qualifying. Rows 20 to 24 and row 26 use all six
+  (`D.r<row>.<israelQualifying|israelNonQualifying|abroadQualifying|abroadNonQualifying|totalQualifying|totalNonQualifying>`).
+  Row 26 is the column sum of rows 20 to 24 (with the opening balance in the Israel columns). Row 25
+  (total qualifying R&D) has values in the three qualifying columns only
+  (`D.r25.<israelQualifying|abroadQualifying|totalQualifying>`); its non-qualifying cells are
+  crossed out. The ratio of row 27 is one merged cell over both total columns (`D.r27.total`, in
+  percent); its Israel and abroad cells are crossed out. Amounts are whole shekels. A total column
+  is the sum of the Israel and abroad cells next to it and cannot be overridden; the totals, rows 25
+  and 26 and the ratio are recomputed from the cells after overrides. An override of the ratio must
+  be a percentage from 0 to 100.
+- **Classification: the role.** The role of a counterparty is its `rnd_role` (business setting).
+  Without one it follows the origin of the line: a line on the admin context's
+  `developmentForeignTaxCategoryId`, a counterparty whose country is not ISR, or sort code 924 is a
+  SUBCONTRACTOR; anything else is DIRECT. A salary line (sort code 930 or 931) stays DIRECT for a
+  counterparty abroad, so a worker abroad is row 20 abroad (unless the line is on the foreign
+  development tax category). Row: direct 20, knowledge acquisition 21, subcontractor 22 (the
+  counterparty has a `related_party_relation`) or 23 (it has none), loaned employer 24.
+- **Classification: the place.** The counterparty's country, for every row: a country other than ISR
+  is abroad, an unknown country is taken as Israel. A line on the foreign development tax category
+  is abroad even when the country says Israel or nothing (the category is the bookkeeper's explicit
+  statement; INFO `973.partD.foreignCategoryAbroad`), unless the counterparty has an explicit
+  `rndRole` or the charge has a place override. An explicit DIRECT role follows the country (the
+  company's own branch abroad); a line that is direct by default never has a foreign counterparty.
+  Note that `businesses.country` defaults to ISR, so a foreign vendor whose country nobody fixed
+  reads as Israeli unless its lines sit on the foreign development tax category: check the vendors
+  of the R&D categories before filing. `973.partD.directRelated` warns when row 20 holds R&D paid to
+  a business that has a relation to the owner and no explicit `rndRole` (direct R&D is the company's
+  own; an explicit role is the person's statement and is not second-guessed).
+- **Classification: qualifying.** Israel yes; row 21 no (the profile lists acquisitions whose
+  seller's R&D qualifies under regulations 4 and 7 separately); abroad related no; abroad unrelated
+  by the profile setting `unrelatedAbroadQualifying` (default qualifying, INFO
+  `973.partD.unrelatedAbroadAssumed`).
+- **Overrides and where to set what.** A vendor-wide change belongs on the business (`rndRole`,
+  `relatedPartyRelation`, its country): it applies to every line and every year. A profile override
+  keyed by `(charge, tax category)` replaces the row, the place and the qualifying status of the
+  lines of that charge and is for exceptions. The precedence is override, then the business, then
+  the default. The report returns the lines grouped by counterparty and tax category with how each
+  group was classified (`Report973PartD.classification`), which is what an override is built from.
+  An override that matches no counted line is reported (INFO `973.partD.unmatchedOverride`).
+- **Inputs are cumulative.** The R&D of earlier years counts in every later year, so the profile is
+  read cumulatively. Classification overrides come from every profile up to the report year, merged
+  per `(chargeId, taxCategoryId)`: the latest year's entry replaces an earlier one as a whole (a
+  later entry that sets only the place does not keep the earlier row), and an entry that sets no
+  member is valid and resets the key to the computed values from its year on. The classification
+  table reports the profile year of the override in force (`overrideYear`). The `partDInputs`
+  members are inherited one by one, as the Part E baseline is: `unrelatedAbroadQualifying` from the
+  latest profile up to the year that stores a value; `knowledgeAcquisitions` from the latest profile
+  whose block has the key, as a whole list. A stored empty list means none from that year on and
+  stops the inheritance; a missing key (or `{}`) inherits. `Report973Profile.effectivePartDInputs`
+  returns what is in force with the year each member comes from. Each acquisition has a year (1959
+  to 2100) and counts only when it is not before the year the counting starts and not after the
+  report year.
+- **Opening balance.** The pooled opening (up to and including `opening_as_of_year`) is added to
+  rows 25 and 26. It has no place of activity, so it goes in the Israel columns
+  (`973.partD.openingAssumedIsrael`); the books' R&D counts from the year after. `973.partD.poolGap`
+  warns when a pooled asset was developed before the date the books are read from and has no opening
+  balance to cover the years in between (for example an asset without an opening pooled with one
+  that has one); `973.partD.openingYearTooLate` warns when an opening is as of the tax year or
+  later.
+- **Negative cells.** A cell of rows 20 to 24 below 0 (refunds outweighing the expenses in it) is
+  reported (`973.partD.negativeCell`): classify a refund like the expense it reverses. After
+  overrides, row 25 total qualifying and the qualifying total of row 26 must agree
+  (`973.partD.qualifyingRowsDiffer`).
+- **Nexus ratio.** `min(1, 1.3 × row 25 total qualifying / row 26 total)` (the total being
+  qualifying plus non-qualifying) from the final cells, exported as a fraction from 0 to 1
+  (`Form973.partD.nexusRatio`, `Report973PartD.nexusRatio`), or `null` when the total is 0 or
+  unknown. When row 27 is overridden, the override divided by 100.
+- **Not covered.** Regulation 10 (the 2017 to 2021 transitional pooling with a four-year lookback)
+  is not implemented.
 
 **Nexus formula** (regulation 2):
 
@@ -397,8 +470,23 @@ and the nexus ratio to come) with its calculators.
 | `973.partC.noAsset`                         | WARNING  | C    | A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.                                                                                                                                                                                                             |
 | `973.partC.multipleAssets`                  | WARNING  | C    | More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.                                                                                                                                                                         |
 | `973.partC.developmentNotStarted`           | WARNING  | C    | A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.                                                                                                                                                                                                                                                 |
+| `973.partD.notComputed`                     | WARNING  | D    | Part D could not be computed for a technological enterprise: no benefited intangible asset is active in the tax year, its development start date is not a date, the books were not read, or the R&D counted totals 0 or less so the nexus ratio is undefined. The cells are blank; fill them with overrides.                                                                  |
+| `973.partD.booksMismatch`                   | WARNING  | D    | The R&D lines of the ledger that Part D counts (from the pool start through the tax year) differ from the GAAP R&D of the same years (the R&D line of the profit and loss report, sort codes 920 to 925, 930 and 931) by more than the tolerance, so a record was missed or counted twice, or part of the first year lies before the development start date.                  |
+| `973.partD.qualifyingAboveTotal`            | ERROR    | D    | Total qualifying R&D (row 25) is above total R&D (row 26): impossible data, usually a wrong override or a wrong opening balance.                                                                                                                                                                                                                                              |
+| `973.partD.ratioBelowOne`                   | INFO     | D    | The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.                                                                                                                                                                                                                                                                                 |
+| `973.partD.unrelatedAbroadAssumed`          | INFO     | D    | R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.                                                                                                                                    |
+| `973.partD.foreignCategoryAbroad`           | INFO     | D    | R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.                                                                                                                                                  |
+| `973.partD.loanedEmployer`                  | INFO     | D    | Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.                                                                                                                                             |
+| `973.partD.openingYearsDiffer`              | WARNING  | D    | The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).                                                                                                   |
+| `973.partD.openingAssumedIsrael`            | INFO     | D    | The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.                                                                                                                                                                                                                                             |
+| `973.partD.directRelated`                   | WARNING  | D    | Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner and no explicit R&D role. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.                                                                                    |
+| `973.partD.qualifyingRowsDiffer`            | WARNING  | D    | The total qualifying R&D of row 25 differs from the qualifying total of row 26, after overrides. Both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of a cell of one row was not made in the other; the ratio uses row 25 over row 26.                                                                                                 |
+| `973.partD.poolGap`                         | WARNING  | D    | A pooled asset was developed before the date the books are read from, and no opening balance covers the years in between, because another pooled asset has an opening balance as of a later year: the R&D of the gap is missing from Part D. Give the asset an opening balance as of the same year.                                                                           |
+| `973.partD.openingYearTooLate`              | WARNING  | D    | An asset has an opening balance as of the tax year or later: the books of the tax year are not counted, since the opening balance covers up to and including its year. Check the opening_as_of_year of the asset.                                                                                                                                                             |
+| `973.partD.negativeCell`                    | WARNING  | D    | A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.                                                                                                                                              |
+| `973.partD.unmatchedOverride`               | INFO     | D    | A classification override of the profile matches no R&D line counted by Part D (the charge is outside the counted period, has no line under that tax category, or was merged or deleted). It has no effect.                                                                                                                                                                   |
 
-The report builder (`report-973/helpers/report-973-input.helper.ts`) adds four rules about a source
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds five rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
 
 - `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
@@ -410,6 +498,8 @@ it could not read. They are not in `RULES`, because they say nothing about the f
   reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
+- `973.partD.unavailable` (WARNING, D): the R&D lines of the books, their counterparties or the Part
+  D profile could not be read. Part D is not computed and has no nexus ratio.
 - `973.assets.unavailable` (WARNING, C): the benefited intangible assets could not be read. Part C
   lists none and Part D has no asset to measure; `973.partC.noAsset` is not raised, since it would
   claim the business has no asset.
