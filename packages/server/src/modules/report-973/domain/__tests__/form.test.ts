@@ -32,7 +32,8 @@ const RND_LINE = {
 /** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
 function input(overrides: Partial<Form973Input> = {}): Form973Input {
   const { taxYear, regimes, area, ...partA } = partAInput();
-  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates } = partFInput();
+  const { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates, technologyRates } =
+    partFInput();
   void regimes;
   return {
     taxYear,
@@ -40,7 +41,7 @@ function input(overrides: Partial<Form973Input> = {}): Form973Input {
     area,
     partA,
     partE: partEInput().rows,
-    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates },
+    partF: { taxableIncomeAmount, specialTaxableIncomeAmount, statutoryRates, technologyRates },
     // one active asset, so a technological enterprise raises no Part C issue
     partC: { assets: [benefitedAsset()] },
     // one R&D line, so a technological enterprise raises no Part D issue
@@ -176,12 +177,7 @@ describe('buildForm973', () => {
       expect(form.partF?.amounts).toEqual({ 38: { corp: 100_000 } });
     });
 
-    it('is skipped for a technology regime and for a missing share', () => {
-      const technology = buildForm973(input({ regimes: [PTE] }));
-      expect(technology.issues.map(found => found.ruleId)).toEqual([
-        '973.partF.technologyRowsPending',
-        '973.partF.reconciliationSkipped',
-      ]);
+    it('is skipped for a missing share', () => {
       const noShare = buildForm973(input({ area: { area: 'DISTRIBUTED', areaAShare: null } }));
       expect(noShare.issues.map(found => found.ruleId)).toContain(
         '973.partF.reconciliationSkipped',
@@ -201,6 +197,95 @@ describe('buildForm973', () => {
 
     it('is not skipped when the default was placed', () => {
       expect(buildForm973(input()).reconciliation?.skipped).toBe(false);
+    });
+  });
+
+  describe('reconciliation of a technological default', () => {
+    // 1,000,000 outside 991 and 100,000 of 991 income; no Part D ratio unless a profile gives one
+    const technology = (extra: Partial<Form973Input> = {}) =>
+      input({
+        regimes: [PTE],
+        partD: { lines: [{ ...RND_LINE, sortCode: 920 }] },
+        ...extra,
+      });
+    const withoutRatio = (extra: Partial<Form973Input> = {}) =>
+      technology({ partC: { assets: [] }, ...extra });
+    const ruleIds = (form: ReturnType<typeof buildForm973>) => form.issues.map(found => found.ruleId);
+
+    it('without a nexus ratio is skipped until both row 35 and row 38 are overridden', () => {
+      const none = buildForm973(withoutRatio());
+      expect(none.partF?.amounts[35]).toBeUndefined();
+      expect(none.reconciliation?.skipped).toBe(true);
+      expect(ruleIds(none)).toEqual(
+        expect.arrayContaining(['973.partF.noNexusRatio', '973.partF.reconciliationSkipped']),
+      );
+      const onlyRow35 = buildForm973(withoutRatio({ overrides: { 'F.r35.c7_5': 900_000 } }));
+      expect(onlyRow35.reconciliation?.skipped).toBe(true);
+      const onlyRow38 = buildForm973(withoutRatio({ overrides: { 'F.r38.corp': 1_100_000 } }));
+      expect(onlyRow38.reconciliation?.skipped).toBe(true);
+      const both = buildForm973(
+        withoutRatio({ overrides: { 'F.r35.c7_5': 1_000_000, 'F.r38.corp': 100_000 } }),
+      );
+      expect(both.reconciliation?.skipped).toBe(false);
+      expect(ruleIds(both)).not.toContain('973.partF.reconciliationSkipped');
+      expect(ruleIds(both)).not.toContain('973.partF.totalMismatch');
+    });
+
+    it('in a loss year is re-enabled by an override of any row 35 to 38', () => {
+      const loss = (overrides?: Record<string, number>) =>
+        technology({
+          partF: { ...input().partF, taxableIncomeAmount: -50_000 },
+          ...(overrides ? { overrides } : {}),
+        });
+      expect(buildForm973(loss()).reconciliation?.skipped).toBe(true);
+      expect(buildForm973(loss({ 'F.r35.c7_5': -50_000 })).reconciliation?.skipped).toBe(false);
+      expect(buildForm973(loss({ 'F.r37.corp': 5 })).reconciliation?.skipped).toBe(false);
+      expect(buildForm973(loss({ 'F.r38.corp': 100_000 })).reconciliation?.skipped).toBe(false);
+    });
+
+    it('with attributions above the income is skipped, then re-enabled by an override', () => {
+      const above = (overrides?: Record<string, number>) =>
+        technology({
+          partF: { ...input().partF, productionAttribution: 2_000_000 },
+          ...(overrides ? { overrides } : {}),
+        });
+      const form = buildForm973(above());
+      expect(ruleIds(form)).toContain('973.partF.attributionExceedsIncome');
+      expect(form.reconciliation?.skipped).toBe(true);
+      expect(buildForm973(above({ 'F.r35.c7_5': 1_000_000 })).reconciliation?.skipped).toBe(false);
+    });
+
+    it('with two reasons needs every one covered', () => {
+      const both = (overrides?: Record<string, number>) =>
+        withoutRatio({
+          area: { area: 'DISTRIBUTED', areaAShare: null },
+          partF: { ...input().partF, productionAttribution: 50_000 },
+          regimes: [PFE, PTE],
+          ...(overrides ? { overrides } : {}),
+        });
+      const none = buildForm973(both());
+      expect(none.reconciliation?.skipped).toBe(true);
+      const skipped = none.issues.find(found => found.ruleId === '973.partF.reconciliationSkipped');
+      expect(skipped?.message).toContain('nexus ratio');
+      expect(skipped?.message).toContain('Area A share');
+      // rows 35 and 38 cover the missing ratio, and row 35 also covers the share
+      expect(
+        buildForm973(both({ 'F.r35.c12': 900_000, 'F.r38.corp': 200_000 })).reconciliation?.skipped,
+      ).toBe(false);
+      // row 36 only covers the share, not the ratio
+      expect(buildForm973(both({ 'F.r36.c16': 50_000 })).reconciliation?.skipped).toBe(true);
+    });
+
+    it('notes that an override of row 36 or 37 does not change the base of row 35', () => {
+      const plain = buildForm973(technology());
+      expect(ruleIds(plain)).not.toContain('973.partF.attributionOverridden');
+      const overridden = buildForm973(technology({ overrides: { 'F.r37.corp': 5_000 } }));
+      const note = overridden.issues.find(found => found.ruleId === '973.partF.attributionOverridden');
+      expect(note).toMatchObject({ severity: 'INFO', path: 'F.r37.corp' });
+      expect(overridden.partF?.amounts[35]).toEqual(plain.partF?.amounts[35]);
+      // a preferred enterprise has no attribution to speak of
+      const preferred = buildForm973(input({ overrides: { 'F.r36.c16': 5_000 } }));
+      expect(ruleIds(preferred)).not.toContain('973.partF.attributionOverridden');
     });
   });
 
@@ -228,10 +313,12 @@ describe('buildForm973', () => {
       expect(form.partF?.grandTotal).toBe(900_000);
     });
 
-    it('gives a technology regime only technologyRowsPending, not a reconciliation INFO', () => {
+    it('gives a technology regime no Part F issue and no reconciliation INFO', () => {
       const form = buildForm973(noBooks({ regimes: [PTE] }));
       expect(form.reconciliation).toBeNull();
-      expect(form.issues.map(found => found.ruleId)).toEqual(['973.partF.technologyRowsPending']);
+      expect(form.issues.map(found => found.ruleId).filter(id => id.startsWith('973.partF.'))).toEqual(
+        [],
+      );
     });
 
     it('does not reconcile when only the 991 income is unknown', () => {
@@ -333,13 +420,9 @@ describe('buildForm973', () => {
       const technology = regimes.some(family => family.technology);
       expect(form.applicableParts.parts.B).toBe(technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE');
       expect(form.applicableParts.parts.D).toBe(technology ? 'AVAILABLE' : 'NOT_APPLICABLE');
-      expect(form.applicableParts.partFRows[35]).toBe(
-        technology ? 'NOT_YET_COMPUTED' : 'NOT_APPLICABLE',
-      );
+      expect(form.applicableParts.partFRows[35]).toBe(technology ? 'AVAILABLE' : 'NOT_APPLICABLE');
+      expect(form.applicableParts.partFRows[37]).toBe(technology ? 'AVAILABLE' : 'NOT_APPLICABLE');
       expect(form.parts.E).toHaveLength(16);
-      expect(form.issues.map(found => found.ruleId).includes('973.partF.technologyRowsPending')).toBe(
-        technology,
-      );
     });
   });
 });

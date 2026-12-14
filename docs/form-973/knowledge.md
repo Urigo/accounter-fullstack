@@ -367,6 +367,46 @@ Columns: 5%, 6%, 7.5%, 8%, 12%, 16%, מס חברות (regular corporate rate, 23
 | (38) הכנסה חייבת אחרת                        | corp. only               | Everything else (finance income, rent, non-tech income, the non-nexus portion).                                                                                                                                                                                                                                                                                                                                                           |
 | סה"כ                                         | all                      | Column totals.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
+**Technological default in Accounter (stage 2).** For a company with a technological regime (PTE or
+SPTE) Part F is computed from the books' taxable income outside sort code 991, two inputs of the
+year's 973 profile and Part D's nexus ratio:
+
+```
+P    = production attribution (profile, row 36)     M = marketing attribution (profile, row 37)
+base = taxable income outside 991 − P − M
+row 35 = base × nexus ratio          (SPTE 6%; PTE 7.5% Area A, 12% elsewhere; a distributed
+                                      enterprise splits it by the Area A share)
+row 36 = P   (the preferred-rate column when a PFE / SPFE regime is active too, else מס חברות)
+row 37 = M   (מס חברות)
+row 38 = sort code 991 income + base × (1 − nexus ratio)   (מס חברות)
+```
+
+- **P and M are inputs, never derived.** A software company's cost of sales is not "production"
+  under regulation 6(a), so P is a figure the accountant enters (direct production costs + 10%, or a
+  transfer-pricing study), default none; M likewise (regulation 6(c)). They are annual amounts of
+  that year's profile and are **not inherited** from earlier years. The 10% threshold of row 37 is
+  not enforced.
+- **The ratio is Part D's final one**, after an override of `D.r27.total`. Without one (no asset, no
+  R&D, an unreadable ledger) there is no row 35 default: `973.partF.noNexusRatio`. P, M and the 991
+  income are still placed, and the reconciliation is skipped until row 35 is overridden. A loss year
+  places nothing in rows 35 to 37 (`973.partF.lossYear`); attributions above the income place
+  nothing either (`973.partF.attributionExceedsIncome`).
+- **Rounding.** Every amount is a whole shekel: base = rounded income − rounded P − rounded M, row
+  35 = round(base × ratio), and the non-nexus part is the remainder, so the rows add up to the
+  income exactly.
+- **Overrides.** Any cell can be overridden. An override of a Part F cell does not feed the other
+  Part F defaults (an overridden row 36 does not change row 35); an override of Part D's ratio does.
+- A company with a technological and a preferred regime at once gets the technological default; the
+  preferred income of row 36 is then only P, so the accountant moves the rest with overrides
+  (`973.partF.mixedPreferredAndTechnology`).
+- When P plus M equal the whole income, both are placed and nothing is left to split, so no nexus
+  ratio is needed.
+- **Reconciliation after a withheld default.** It is skipped with an INFO and re-enabled by
+  overrides: without a nexus ratio both row 35 and row 38 must be overridden; in a loss year or with
+  attributions above the income any cell of rows 35 to 38; for a missing Area A share or rate column
+  any of rows 35 to 37. When several reasons apply every one must be covered. An override of row 36
+  or 37 does not change the base of row 35 (`973.partF.attributionOverridden`).
+
 Cross-check: the total of Part F equals the company's total taxable income (1214) for the year. **To
 confirm with the accountant:** the report compares it with the taxable income before offsetting
 carried-forward losses (the figure 1214 and 6111 start from); should it be the income after the
@@ -460,12 +500,17 @@ and the nexus ratio to come) with its calculators.
 | `973.partF.areaMismatch`                    | ERROR    | F    | A rate column contradicts the place of activity (field 2): 5% and 7.5% are Area A rates, 8%, 12% and 16% are other-area rates, and both sets only fit a distributed enterprise.                                                                                                                                                                                               |
 | `973.partF.areaUnknown`                     | WARNING  | F    | An area-dependent rate column (5%, 7.5%, 8%, 12% or 16%) holds a value but the place of activity (field 2) is unanswered, so the column cannot be checked against it.                                                                                                                                                                                                         |
 | `973.partF.rateRegimeMismatch`              | WARNING  | F    | A rate column does not belong to any active regime for its row: row 35 takes the technological rates (7.5% and 12% PTE, 6% SPTE), row 36 the preferred rates (5% and 8% SPFE, 7.5% and 16% PFE) or מס חברות.                                                                                                                                                                  |
-| `973.partF.distributedShareMissing`         | WARNING  | F    | A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.                                                                                                                                                                     |
-| `973.partF.noRateColumn`                    | WARNING  | F    | The statutory rate of the regime is unknown or has no Part F column in the form version (for example a historical rate), so the row 36 amount was not placed.                                                                                                                                                                                                                 |
-| `973.partF.technologyRowsPending`           | INFO     | F    | A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.                                                                                                                                                                                                                             |
-| `973.partF.lossYear`                        | WARNING  | F    | The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36; the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.                                                                                                                                                                             |
+| `973.partF.distributedShareMissing`         | WARNING  | F    | A distributed enterprise has no Area A share, so the row 36 or row 35 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.                                                                                                                                                           |
+| `973.partF.noRateColumn`                    | WARNING  | F    | The statutory rate of the regime is unknown or has no Part F column in its row in the form version (for example a historical rate), so the row 36 or row 35 amount was not placed.                                                                                                                                                                                            |
+| `973.partF.noNexusRatio`                    | WARNING  | F    | A technological enterprise has no nexus ratio (Part D could not be computed), so row 35 and the non-nexus part of row 38 were not placed; the production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.                                                                                                           |
+| `973.partF.technologyDefaultPlaced`         | INFO     | F    | The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38). The attributions are profile inputs, never the cost of sales.     |
+| `973.partF.attributionExceedsIncome`        | WARNING  | F    | The production and marketing attributions of the profile add up to more than the taxable income outside sort code 991, so no default was placed in rows 35 to 37.                                                                                                                                                                                                             |
+| `973.partF.attributionIgnored`              | WARNING  | F    | The profile has a production or marketing attribution, but the enterprise is without a technological regime: rows 36 and 37 take no attribution, so it was ignored.                                                                                                                                                                                                           |
+| `973.partF.mixedPreferredAndTechnology`     | WARNING  | F    | A preferred and a technological regime are both active: the technological default applies, so row 36 holds only the production attribution. Move the preferred non-technological income from rows 35 and 38 into row 36 with overrides.                                                                                                                                       |
+| `973.partF.attributionOverridden`           | INFO     | F    | A technological enterprise overrides a cell of row 36 or 37, but the base of row 35 is computed from the production and marketing attributions of the profile, not from those cells: edit the attributions in the profile to change the base.                                                                                                                                 |
+| `973.partF.lossYear`                        | WARNING  | F    | The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36 (rows 35 to 37 for a technological enterprise); the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.                                                                                                                              |
 | `973.partF.defaultAssumesAllPreferred`      | INFO     | F    | The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.                                                                                                                                                                                    |
-| `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                                                                                                                                  |
+| `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the default was withheld on purpose (a loss year, no nexus ratio, attributions above the income, or a missing or invalid Area A share) and no override fills the gap.                                                                                                                                 |
 | `973.partF.totalMismatch`                   | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                                                                                                                                        |
 | `973.partC.noAsset`                         | WARNING  | C    | A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.                                                                                                                                                                                                             |
 | `973.partC.multipleAssets`                  | WARNING  | C    | More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.                                                                                                                                                                         |

@@ -92,12 +92,22 @@ export const PROFILE_BLOCKS: readonly ProfileBlock[] = [
   },
   {
     key: 'partFInputs',
-    title: 'Part F attribution',
+    title: 'Part F attribution (technological enterprise)',
     description:
-      'Income attributed to production and to marketing intangibles, from a transfer-pricing study (NIS).',
+      'Income attributed to production (row 36) and to marketing (row 37), in NIS. Each reduces the income that row 35 takes the nexus ratio of. This year only: nothing is inherited from earlier years. Leave empty for none.',
     fields: [
-      { name: 'productionAttribution', label: 'Attributed to production', kind: 'number' },
-      { name: 'marketingAttribution', label: 'Attributed to marketing', kind: 'number' },
+      {
+        name: 'productionAttribution',
+        label: 'Attributed to production (row 36)',
+        kind: 'number',
+        hint: 'Direct production costs plus 10%, or a transfer-pricing figure. Not the cost of sales',
+      },
+      {
+        name: 'marketingAttribution',
+        label: 'Attributed to marketing (row 37)',
+        kind: 'number',
+        hint: 'A transfer-pricing figure; empty when none',
+      },
     ],
   },
 ];

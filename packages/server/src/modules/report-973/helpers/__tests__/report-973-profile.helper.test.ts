@@ -110,6 +110,64 @@ describe('normalizeReport973ProfileInput', () => {
   });
 });
 
+describe('Part F attribution inputs (rows 36 and 37)', () => {
+  it('stores both amounts, a zero and fractions of a shekel as given', () => {
+    expect(
+      normalize({ partFInputs: { productionAttribution: 250_000.5, marketingAttribution: 0 } }),
+    ).toEqual({ partFInputs: { productionAttribution: 250_000.5, marketingAttribution: 0 } });
+  });
+
+  it('stores one amount without the other', () => {
+    expect(normalize({ partFInputs: { marketingAttribution: 80_000 } })).toEqual({
+      partFInputs: { marketingAttribution: 80_000 },
+    });
+  });
+
+  it('clears an amount that is null or omitted, and the block when both are', () => {
+    expect(
+      normalize({ partFInputs: { productionAttribution: null, marketingAttribution: 5 } }),
+    ).toEqual({ partFInputs: { marketingAttribution: 5 } });
+    expect(
+      normalize({ partFInputs: { productionAttribution: null, marketingAttribution: null } }),
+    ).toEqual({ partFInputs: {} });
+    expect(normalize({ partFInputs: null })).toEqual({ partFInputs: {} });
+  });
+
+  it('rejects a negative amount and one above the sanity bound, naming the field', () => {
+    expect(
+      badUserInput(() => normalize({ partFInputs: { productionAttribution: -0.01 } })).message,
+    ).toMatch(/partFInputs\.productionAttribution must be a number between 0 and/);
+    expect(
+      badUserInput(() => normalize({ partFInputs: { marketingAttribution: -1 } })).message,
+    ).toMatch(/partFInputs\.marketingAttribution/);
+    expect(
+      badUserInput(() => normalize({ partFInputs: { productionAttribution: 1e15 + 1 } })).message,
+    ).toMatch(/partFInputs\.productionAttribution/);
+    expect(
+      badUserInput(() => normalize({ partFInputs: { productionAttribution: Number.NaN } })).message,
+    ).toMatch(/partFInputs\.productionAttribution/);
+    expect(normalize({ partFInputs: { productionAttribution: 1e15 } })).toEqual({
+      partFInputs: { productionAttribution: 1e15 },
+    });
+  });
+
+  it('is per year: a profile row reads only its own amounts', () => {
+    const row = (year: number, inputs: object) =>
+      ({
+        owner_id: 'owner',
+        year,
+        part_f_inputs: inputs,
+      }) as unknown as IGetReport973ProfilesByOwnerAndYearsResult;
+    expect(
+      mapReport973ProfileRow(row(2023, { productionAttribution: 90_000 }), 'owner', 2023)
+        .partFInputs,
+    ).toEqual({ productionAttribution: 90_000 });
+    // the year without a stored profile has none: nothing is inherited from 2023
+    expect(mapReport973ProfileRow(null, 'owner', 2024).partFInputs).toEqual({});
+    expect(emptyToNull(mapReport973ProfileRow(null, 'owner', 2024).partFInputs)).toBeNull();
+  });
+});
+
 describe('normalizeCellOverrides', () => {
   it('trims ids, keeps the order and the value kinds', () => {
     expect(

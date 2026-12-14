@@ -15,10 +15,16 @@ import { buildPartE, type PartECoverage, type PartEInput, type PartERowValues } 
 import {
   buildPartF,
   reconcilePartFTotal,
+  type PartFDefaultWithheldReason,
   type PartFInput,
   type PartFReconciliation,
 } from './part-f.js';
-import { applicableParts, regimeIssues, type Form973Applicability } from './regime.js';
+import {
+  applicableParts,
+  hasTechnologyRegime,
+  regimeIssues,
+  type Form973Applicability,
+} from './regime.js';
 import { issue, type Form973Issue } from './rules.js';
 import type {
   Form973AreaInput,
@@ -62,8 +68,19 @@ export interface Form973Input {
    * the caller calls `statutoryTaxRateOf(regime, 'AREA_A', taxYear)` and
    * `statutoryTaxRateOf(regime, 'OTHER', taxYear)` once each. With only a technological regime
    * active the rates are unused (no row 36 default is placed), so `null`s are fine.
+   * `technologyRates` are the same for the active technological regime (SPTE wins over PTE), which
+   * pick the column of row 35. The production and marketing attributions are the profile's inputs
+   * (rows 36 and 37); the nexus ratio comes from Part D, built here.
    */
-  partF: Pick<PartFInput, 'taxableIncomeAmount' | 'specialTaxableIncomeAmount' | 'statutoryRates'>;
+  partF: Pick<
+    PartFInput,
+    | 'taxableIncomeAmount'
+    | 'specialTaxableIncomeAmount'
+    | 'statutoryRates'
+    | 'technologyRates'
+    | 'productionAttribution'
+    | 'marketingAttribution'
+  >;
   /**
    * Part C: every benefited intangible asset of the owner, whatever its years (the part picks the
    * ones active in the tax year). Optional: a missing `partC` is no assets.
@@ -133,7 +150,8 @@ export interface Form973 {
   activeAssets: readonly BenefitedIntangibleAsset[];
   /**
    * Part D after overrides; `null` when it does not apply or the year has no layout. `nexusRatio`
-   * (0 to 1) is what Part F rows 35 and 37 use; `null` when it cannot be computed.
+   * (0 to 1) is what Part F row 35 uses (row 37 is the marketing attribution, not ratio-based);
+   * `null` when it cannot be computed.
    */
   partD: {
     nexusRatio: number | null;
@@ -159,19 +177,21 @@ export interface Form973 {
 }
 
 /**
- * Builds form 973 (Parts A, C, D, E, F rows 36 and 38, the declaration, and Part B when its
- * figures are given) from one input.
+ * Builds form 973 (Parts A, C, D, E, F, the declaration, and Part B when its figures are given)
+ * from one input.
  *
  * It resolves the layout of the tax year (an unknown year gives `version: null`, no cells and a
  * `973.version.unknownYear` issue), reports the regime set, checks the overrides (invalid ones are
  * reported and ignored), builds each part with the valid overrides, and reconciles Part F with the
- * books (skipped with an INFO issue when the row 36 default was withheld on purpose and no override
- * fills row 36; not done at all, with no issue, when the books' income is `null`). An override of a field 2 box reaches Part F's area checks and default split.
+ * books (skipped with an INFO issue when the row 35 / 36 default was withheld on purpose and no
+ * override fills the gap; not done at all, with no issue, when the books' income is `null`). An
+ * override of a field 2 box reaches Part F's area checks and default split, and an override of
+ * Part D's ratio (`D.r27.total`) reaches row 35: Part D is built first and Part F uses its final
+ * `nexusRatio`.
  * Issues come in that order. Part B (stage 2) is built from the optional `partB` input, after
  * Part A, because its eligibility tests read fields 3 and 4 of the final Part A cells; its issues
- * follow Part A's, Part C's follow Part B's and Part D's follow Part C's. Rows 35 and 37 are listed
- * in `applicableParts` as not yet computed for a technological enterprise, and so is Part B when no
- * `partB` input was given.
+ * follow Part A's, Part C's follow Part B's and Part D's follow Part C's. Part B is listed in
+ * `applicableParts` as not yet computed when no `partB` input was given.
  */
 export function buildForm973(input: Form973Input): Form973 {
   let applicability = applicableParts(input.regimes);
@@ -262,18 +282,60 @@ export function buildForm973(input: Form973Input): Form973 {
   });
   const partF = buildPartF({
     ...input.partF,
+    nexusRatio: partD.applicable ? partD.nexusRatio : null,
     regimes: input.regimes,
     area: effectiveArea(input.area, partA.cells),
     overrides,
   });
   // Without books (a null taxable income or 991 income) there is nothing to reconcile with: no
-  // reconciliation and no issue, even when row 36 is overridden. Otherwise a row 36 default
-  // withheld on purpose makes the total differ from the books by design, and an override that
-  // fills row 36 re-enables the check.
+  // reconciliation and no issue, even when row 36 is overridden. Otherwise a default withheld on
+  // purpose makes the total differ from the books by design, and an override that fills the gap
+  // re-enables the check.
   const { taxableIncomeAmount, specialTaxableIncomeAmount } = input.partF;
-  const row36Overridden = partF.cells.some(
-    cell => cell.id.startsWith('F.r36.') && cell.source === 'OVERRIDE',
+  // Which overrides fill the gap a withheld default leaves, per reason: without a nexus ratio both
+  // row 35 and row 38 must be overridden (the message says so); in a loss year or with attributions
+  // above the income any cell of rows 35 to 38 counts; the other reasons concern rows 35 to 37.
+  // With several reasons every one must be covered.
+  const overriddenRows = new Set(
+    partF.cells
+      .filter(cell => cell.source === 'OVERRIDE')
+      .map(cell => /^F\.r(\d\d)\./.exec(cell.id)?.[1])
+      .filter((row): row is string => row !== undefined),
   );
+  const anyOf = (rows: readonly string[]) => rows.some(row => overriddenRows.has(row));
+  const reasonFilled = (reason: PartFDefaultWithheldReason): boolean => {
+    switch (reason) {
+      case 'NO_NEXUS_RATIO': {
+        return overriddenRows.has('35') && overriddenRows.has('38');
+      }
+      case 'LOSS_YEAR':
+      case 'ATTRIBUTION_EXCEEDS_INCOME': {
+        return anyOf(['35', '36', '37', '38']);
+      }
+      case 'NO_BOOKS': {
+        return false;
+      }
+      default: {
+        return anyOf(['35', '36', '37']);
+      }
+    }
+  };
+  const unfilledReasons = partF.defaultWithheldReasons.filter(reason => !reasonFilled(reason));
+  // Production and marketing attributions come from the profile; an override of their cells does
+  // not change the base of row 35, which the accountant may not expect.
+  const overriddenAttributionCell = partF.cells.find(
+    cell => /^F\.r3[67]\./.test(cell.id) && cell.source === 'OVERRIDE',
+  );
+  const attributionOverriddenIssues =
+    hasTechnologyRegime(input.regimes) && overriddenAttributionCell !== undefined
+      ? [
+          issue(
+            '973.partF.attributionOverridden',
+            `Row 36 or 37 is overridden (${overriddenAttributionCell.id}), but the base of row 35 is computed from the production and marketing attributions of the profile, not from these cells. To change the base, edit the attributions in the profile.`,
+            overriddenAttributionCell.id,
+          ),
+        ]
+      : [];
   const reconciliation =
     taxableIncomeAmount === null || specialTaxableIncomeAmount === null
       ? null
@@ -281,9 +343,7 @@ export function buildForm973(input: Form973Input): Form973 {
           partFTotal: partF.grandTotal,
           taxableIncomeAmount,
           specialTaxableIncomeAmount,
-          ...(partF.defaultWithheldReason === null || row36Overridden
-            ? {}
-            : { skipReason: partF.defaultWithheldReason }),
+          ...(unfilledReasons.length === 0 ? {} : { skipReasons: unfilledReasons }),
         });
   // The declaration cells are the profile's own answers: an override replaces them like any other.
   const declaration = applyOverrides(buildDeclaration(input.declaration), overrides);
@@ -294,6 +354,7 @@ export function buildForm973(input: Form973Input): Form973 {
     ...partD.issues,
     ...partE.issues,
     ...partF.issues,
+    ...attributionOverriddenIssues,
     ...(reconciliation?.issues ?? []),
   );
 
