@@ -171,6 +171,7 @@ const config: CodegenConfig = {
           IncomeExpenseChartMonthData: '../modules/charts/types.js#MonthDataProto',
           InternalTransferCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           InviteEmployeePayload: '../modules/payroll/types.js#InviteEmployeePayloadProto',
+          WorkerSelfServicePayload: '../modules/payroll/types.js#WorkerSelfServicePayloadProto',
           Invoice: '../modules/documents/types.js#IGetAllDocumentsResult',
           InvoiceReceipt: '../modules/documents/types.js#IGetAllDocumentsResult',
           IssuedDocumentInfo: '../modules/documents/types.js#IssuedDocumentInfoProto',

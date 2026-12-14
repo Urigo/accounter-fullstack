@@ -126,6 +126,11 @@ export interface MyPayrollProto {
 
 export interface InviteEmployeePayloadProto {
   worker: WorkerRow;
+  invitation: InvitationPayload;
+}
+
+export interface WorkerSelfServicePayloadProto {
+  worker: WorkerRow;
   invitation: InvitationPayload | null;
 }
 
