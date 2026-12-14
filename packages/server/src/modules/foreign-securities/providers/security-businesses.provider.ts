@@ -401,6 +401,8 @@ export class SecurityBusinessesProvider {
             isReceiptEnough: false,
             isDocumentsOptional: false,
             pcn874RecordTypeOverride: null,
+            relatedPartyRelation: null,
+            rndRole: null,
             // No phrases: a security must never win a description-based suggestion.
             suggestions: null,
           },

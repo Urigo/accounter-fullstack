@@ -92,7 +92,12 @@ export type PartStatus = 'AVAILABLE' | 'NOT_YET_COMPUTED' | 'NOT_APPLICABLE';
 
 export interface Form973Applicability {
   parts: Readonly<Record<Form973Part, PartStatus>>;
-  /** Part F rows 35 to 38 separately: stage 1 computes rows 36 and 38 only. */
+  /**
+   * Part F rows 35 to 38 separately: every row a regime files is computed (rows 35 and 37 for a
+   * technological enterprise, from stage 2). Part B (`parts.B`) is
+   * `AVAILABLE` once the form is built with Part B's figures (`buildForm973`'s `partB` input);
+   * `applicableParts` itself reports it as `NOT_YET_COMPUTED`.
+   */
   partFRows: Readonly<Record<PartFRow, PartStatus>>;
   /**
    * `true` when no 973 regime is active: the form is not required. The applicability then falls back
@@ -110,9 +115,10 @@ export interface Form973Applicability {
  *   technological enterprise, and Parts C and D are about the benefited intangible asset);
  * - PTE / SPTE: A to F, every Part F row.
  *
- * A company holding both kinds files the union. Stage 1 computes A, E, F rows 36 and 38 and takes
- * the declaration as typed; B, C, D and rows 35 and 37 are `NOT_YET_COMPUTED` for a technological
- * enterprise.
+ * A company holding both kinds files the union. A, E, F and the declaration are computed (rows 35
+ * and 37 for a technological enterprise); B is `NOT_YET_COMPUTED` here for a technological
+ * enterprise until `buildForm973` builds it. Parts C (the benefited intangible asset) and D (R&D
+ * and the nexus ratio) are `AVAILABLE` for one.
  */
 export function applicableParts(families: readonly Form973RegimeFamily[]): Form973Applicability {
   const technology = hasTechnologyRegime(families);
@@ -122,13 +128,18 @@ export function applicableParts(families: readonly Form973RegimeFamily[]): Form9
     parts: {
       A: 'AVAILABLE',
       B: stage2,
-      C: stage2,
-      D: stage2,
+      C: technology ? 'AVAILABLE' : 'NOT_APPLICABLE',
+      D: technology ? 'AVAILABLE' : 'NOT_APPLICABLE',
       E: 'AVAILABLE',
       F: 'AVAILABLE',
       DECLARATION: 'AVAILABLE',
     },
-    partFRows: { 35: stage2, 36: 'AVAILABLE', 37: stage2, 38: 'AVAILABLE' },
+    partFRows: {
+      35: technology ? 'AVAILABLE' : 'NOT_APPLICABLE',
+      36: 'AVAILABLE',
+      37: technology ? 'AVAILABLE' : 'NOT_APPLICABLE',
+      38: 'AVAILABLE',
+    },
     noRegime,
   };
 }

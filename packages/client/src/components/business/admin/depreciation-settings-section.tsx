@@ -18,6 +18,7 @@ import {
   type DepreciationSettingsSectionQuery,
 } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
@@ -153,6 +154,10 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
   );
 
   const changed = Object.keys(edits).length > 0;
+  useUnsavedChangesGuard(
+    changed,
+    'You have unsaved changes in the depreciation settings. Discard them and leave?',
+  );
 
   const onSave = async () => {
     const result = await updateDepreciationSettings({

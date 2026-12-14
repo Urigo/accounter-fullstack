@@ -255,6 +255,8 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
 
           // not currently in use:
           addedVacationDays: null,
+          reserveDutyPay: null,
+          voluntaryDeductions: null,
         };
         salaryRecords.push(record);
       }

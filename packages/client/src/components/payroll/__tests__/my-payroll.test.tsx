@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { PayrollMonthInputsStatus } from '../../../gql/graphql.js';
 import { renderWithRouter } from '../../../test-utils/render-with-router.js';
@@ -80,6 +81,53 @@ describe('My payroll', () => {
     const { act } = await import('react');
     await act(async () => button?.click());
     expect(consentMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the days card', () => {
+  async function type(input: HTMLInputElement, value: string): Promise<void> {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setValue.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  /** Whether leaving the page would ask: the browser's prompt is the guard's observable side */
+  function leavingAsks(): boolean {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  it('asks before days that were not submitted are lost, and not once they are', async () => {
+    mockMyPayroll(myPayroll(true));
+    const { container, rerender } = renderWithRouter(<MyPayroll />);
+    expect(leavingAsks()).toBe(false);
+
+    const vacation = container.querySelector<HTMLInputElement>('#my-vacation')!;
+    await type(vacation, '1.0');
+    await type(container.querySelector<HTMLInputElement>('#my-sick')!, '');
+    expect(leavingAsks()).toBe(true);
+
+    // The submit stores 1 and 0, and the page reads them again; the card keeps what was typed
+    const submitted = myPayroll(true);
+    mockMyPayroll({
+      ...submitted,
+      monthInputs: [
+        ...submitted.monthInputs,
+        {
+          ...submitted.monthInputs[0],
+          id: 'i2',
+          month: '2026-12',
+          status: PayrollMonthInputsStatus.Submitted,
+          vacationDays: 1,
+        },
+      ],
+    });
+    act(() => rerender(<MyPayroll />));
+    expect(vacation.value).toBe('1.0');
+    expect(leavingAsks()).toBe(false);
   });
 });
 

@@ -45,6 +45,8 @@ export const insertSalaryRecords: SalariesModule.MutationResolvers['insertSalary
       travelAndSubsistence: salaryRecord.travelAndSubsistence ?? null,
       vacationDaysBalance: salaryRecord.vacationDaysBalance ?? null,
       vacationTakeout: salaryRecord.vacationTakeout ?? null,
+      reserveDutyPay: salaryRecord.reserveDutyPay ?? null,
+      voluntaryDeductions: salaryRecord.voluntaryDeductions ?? null,
       workDays: salaryRecord.workDays ?? null,
       zkufot: salaryRecord.zkufot ?? null,
     }));

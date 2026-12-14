@@ -105,18 +105,91 @@ define what each row needs:
 | (16) שיעור הגידול בעובדים | ✗   | ✔   | ✔   | ✔   | ✗   | ✔   | (headcount in year N / headcount in Y-4, or in the first activity year if later) − 100%. Requires ≥ 50 employees in each of the 3 prior years and the tax year. Average must be **≥ 25%**. |
 | (17) שיעור הגידול בהכנסות | ✗   | ✔   | ✔   | ✔   | ✗   | ✔   | Same, on revenue. Requires revenue ≥ NIS 10M in each year. Average must be **≥ 25%**.                                                                                                      |
 
-Eligibility (s.51 definition of "חברה מועדפת" / "מפעל טכנולוגי", summarized):
+Eligibility (section 51כד of חוק לעידוד השקעות הון, "מפעל טכנולוגי", with the statute's wording):
 
-- R&D test: average R&D ≥ 7% of revenue, **or** R&D > NIS 75M in each year; **and**
-- one of: R&D employees ≥ 20% (or ≥ 200); VC investment ≥ NIS 8M (field 4); revenue growth ≥ 25%
-  average; headcount growth ≥ 25% average;
-- or an Innovation Authority approval (field 3).
+- R&D test, paragraph (1): "בשלוש השנים שקדמו לשנת המס … 7% לפחות בממוצע לשנה" of the revenue, "או
+  עלו על 75 מיליון ש״ח" in each of the years, "ואם המפעל הוקם במהלך שלוש שנות המס האמורות – … בתקופה
+  שממועד הקמתו". So the rate is **≥ 7%** (at least), and the "מעל 75" alternative is a **strict**
+  `>` NIS 75M, in **each** of the years. An enterprise established within the three years before the
+  tax year is judged over the period since its establishment: the averages of rows 10 and 11, row
+  12, and "each of the years" for "מעל 75" run over the years from the first activity year on, and a
+  year before it is not a missing year (information issue `973.partB.shortAveragePeriod`). The
+  printed growth rates (rows 16, 17) keep the fixed base below.
+- **and** one of, paragraph (2): (א) R&D employees "20% או יותר" of the employees, or "200 עובדים
+  כאמור או יותר" (**≥ 20%**, **≥ 200**); VC investment of at least NIS 8M (field 4); (ג) / (ד)
+  revenue growth, or headcount growth, "25% או יותר בממוצע", with revenue of "10 מיליון ש״ח או יותר"
+  and "50 עובדים לפחות" in the tax year **and in each of the three years before it** (**≥ 25%**, **≥
+  NIS 10M**, **≥ 50**). An enterprise not active in Y-3 therefore cannot meet either growth
+  alternative: the test fails (it is not unknown), whatever the figures of the other years;
+- or paragraph (3): the Innovation Authority "אישרה את קיום התנאים" (field 3). Field 3 showing a
+  request to the Innovation Authority that is still pending ("הוגשה בקשה"; the form prints the
+  authority only next to "כן", so it comes from the Part A input) makes the approval test unknown,
+  not failed. So does a request whose authority is not recorded (it may be the Innovation Authority;
+  the message says the authority is unknown). A request recorded to any other authority does not:
+  when nothing else holds the verdict is UNDETERMINED (`973.partB.eligibilityUndetermined`), never
+  NOT_ELIGIBLE.
 - Group revenue < NIS 10bn → PTE; ≥ NIS 10bn → SPTE (field 6).
+
+All thresholds are compared on the unrounded (or overridden) figures, with a 1e-9 epsilon: the
+printed 1-decimal rates are for display only.
+
+Amounts in Part B (rows 10, 11) are **whole NIS**, as on the reference form; rates and headcounts
+print with one decimal.
 
 Note the growth rates use a **fixed base**: footnotes 16/17 divide year N's figure by the figure of
 "the tax year four years before the current tax year" (Y-4), or the company's first year of activity
 if that is later. So the Y-3, Y-2 and Y-1 growth cells are each `value(N) / value(Y-4) − 100%`, and
 Part B needs revenue and headcount only for Y-4..Y.
+
+**Where Part B's figures come from (stage 2):**
+
+- **Revenue and R&D** (rows 10, 11) of Y-4..Y are the profit-and-loss lines of the owner's books
+  (`profitLossByYears`: revenue sort codes 800 / 810, GAAP R&D sort codes 920 to 925, 930, 931),
+  read from the owner's ledger on its own: they do not depend on the session-scoped tax computation,
+  so they are there when `973.books.skipped` / `973.books.failed` apply to Part F. When the ledger
+  cannot be read, rows 10 and 11 are blank and `973.partB.booksFailed` says so. **Coverage** starts
+  at the admin context's `initialAccounterYear` (the first year the books are complete): a migrated
+  business has its opening-balance charge in the year before it, so "the first ledger record" would
+  make that year a fake 0. Without an `initialAccounterYear` it starts at the first year holding a
+  record with a profit-and-loss sort code. An earlier year is blank, never 0; a covered year with
+  nothing in it is a real 0.
+- **Headcount** (row 13) is the weighted headcount of the salary rows, over the same rows as Part E
+  row 31 (Israeli employees, plus rows with no employees record). A year without salary records is
+  blank. In Part B's years (Y-4..Y) a legacy salary row with no employees record counts as an
+  Israeli employee, as in row 31, but `973.partE.workersExcluded` only reports Part E's own slots,
+  so nothing reports the legacy rows of the older years.
+- **R&D employees** (row 14). The statute counts the employees "אשר מלוא שכרם שולם ונרשם בדוחות
+  הכספיים שלה כהוצאות מחקר ופיתוח" (whose entire salary was paid and recorded in the financial
+  statements as R&D expenses): s.51כד, definition of "מפעל טכנולוגי מועדף", paragraph (2)(א). The
+  worker's `employees.rnd_employee` flag is the accountant's statement of exactly that; it is a flat
+  flag because row 14 asks for the tax year only. When no worker of the tax year states the flag,
+  the books can say it instead: the gross-salary lines of the tax year's own salary charges (the
+  debits to a tax category with an operating-expense sort code; not the employer-contribution,
+  zkufot and reserve categories, the exchange-rate and fee categories, or the payments to workers
+  and funds, which are debits of businesses) are classified by sort code, **all** under R&D sort
+  codes, **none**, or **partial**. All: every employee counts (INFO `973.partB.rdEmployeesDerived`).
+  None or partial: the cell is blank (WARNING `973.partB.rdEmployeesUnstated`); a partial split
+  cannot be called "all R&D" and is not judged by `973.partB.rdSalaryMismatch`, which compares the
+  two statements otherwise. Only the salary charges' own lines are seen: **year-end reclassification
+  charges outside the salary charges are not**. When the year's salary charges have no ledger
+  records, the salary expense category of the admin context stands in (what today's setting says,
+  not necessarily how the year was booked), and the messages say so; when the admin context cannot
+  be read nothing is said (the cell is blank with the unstated warning). When some workers state the
+  flag and others do not, the others count as not R&D and WARNING
+  `973.partB.rdEmployeesPartlyStated` names them.
+- **Partial years.** A year of Part B in which the company was incorporated after 1 January, or
+  whose salary records cover fewer than 12 months while it is the year the payroll starts in (the
+  first year with salary records, or a year up to the first activity year: a year-round company that
+  hired in March is not partial), gets INFO `973.partB.partialYear`. Nothing is scaled up to a full
+  year (no divisor is invented): the accountant overrides the cells. It matters most for the base
+  year of rows 16 and 17, whose growth rates it overstates.
+- **Field 4** is the year in `businesses_admin.vc_investment_year`, for the tax years from that year
+  on (the investment is cumulative and counts from the year it was made); a tax year before it is
+  "לא". The window after the investment is not limited (the form says the activity is unchanged
+  since): to confirm with the accountant. With investment in tranches, the year is the one in which
+  the cumulative amount reached NIS 8M. Clearing the year turns field 4 to "לא" for every year,
+  including earlier years that qualified: keep the year and use a per-year `A.f4` override instead.
+- **First year of activity** is the incorporation year (`businesses_admin.registration_date`).
 
 ### Part C (חלק ג) — the benefited intangible asset (18)
 
@@ -128,6 +201,29 @@ Checkboxes, each with a free-text description of the asset / product / product g
 - ☐ ידע אחר (Innovation Authority–approved know-how, or rights under other laws designated by order)
 
 Includes partially owned assets, a right of use, and assets whose registration has started.
+
+**In Accounter.** Each benefited asset is a row of `benefited_intangible_assets` (tax-incentives
+module, edited in the business's tax incentives section): its kind picks the box, the description is
+the box's text, and `from_year` / `to_year` say in which tax years it is the enterprise's benefited
+asset. Part C ticks the boxes of the assets active in the tax year and lists their descriptions (the
+assets of one `product_group`, the regulation 5 election, share one entry). The eight cells
+(`C.f18.<box>` and `C.f18.<box>.description`, boxes `patent`, `software`, `plantBreedersRight`,
+`otherKnowhow`) can all be overridden. A company with no technological regime has no Part C cells
+and no Part C issue. With more than one active asset that are not all under one product group, the
+form needs a per-asset annex, which is not produced yet (`973.partC.multipleAssets`). The same table
+carries Part D's inputs: the development start date and the opening balance of R&D
+(`opening_qualifying_rd`, `opening_total_rd`, covering R&D up to and including
+`opening_as_of_year`).
+
+**Opening balances are per asset.** The opening of an asset is the R&D spent on that asset alone
+before the books start, up to and including `opening_as_of_year` (not before the year its
+development started). When several assets share the same pre-books R&D, enter it on one asset only.
+Part D pools **all** the assets active in the tax year into one calculation (the regulation 5
+product-group election only decides how Part C groups its boxes): it sums their openings (qualifying
+and total), starts counting at the earliest `development_start_date` of the pool, and reads the
+company-wide R&D ledger from the later of that date and the year after the latest
+`opening_as_of_year` of the pool. It warns (`973.partD.openingYearsDiffer`) when pooled assets have
+different opening years.
 
 ### Part D (חלק ד) — R&D expenses of the enterprise and the nexus ratio (19)
 
@@ -155,6 +251,81 @@ enterprise or by unrelated subcontractors, and Israeli R&D of a seller under reg
 acquisition costs, royalties for a right of use, and R&D performed **outside Israel by a related
 party** are in the denominator only. (R&D abroad by an unrelated party is not excluded by the
 regulation text; the classification is the accountant's call and the form leaves room for it.)
+
+**In Accounter.** Part D is computed only for a technological enterprise, from the R&D lines of the
+ledger (`DEBIT - CREDIT` on sort codes 920 to 925, 930 and 931, from the pool start through the end
+of the tax year), plus the pooled opening balance and the row 21 acquisitions of the profile.
+
+- **Cells.** The form's grid has six columns: Israel / abroad / total, each qualifying /
+  non-qualifying. Rows 20 to 24 and row 26 use all six
+  (`D.r<row>.<israelQualifying|israelNonQualifying|abroadQualifying|abroadNonQualifying|totalQualifying|totalNonQualifying>`).
+  Row 26 is the column sum of rows 20 to 24 (with the opening balance in the Israel columns). Row 25
+  (total qualifying R&D) has values in the three qualifying columns only
+  (`D.r25.<israelQualifying|abroadQualifying|totalQualifying>`); its non-qualifying cells are
+  crossed out. The ratio of row 27 is one merged cell over both total columns (`D.r27.total`, in
+  percent); its Israel and abroad cells are crossed out. Amounts are whole shekels. A total column
+  is the sum of the Israel and abroad cells next to it and cannot be overridden; the totals, rows 25
+  and 26 and the ratio are recomputed from the cells after overrides. An override of the ratio must
+  be a percentage from 0 to 100.
+- **Classification: the role.** The role of a counterparty is its `rnd_role` (business setting).
+  Without one it follows the origin of the line: a line on the admin context's
+  `developmentForeignTaxCategoryId`, a counterparty whose country is not ISR, or sort code 924 is a
+  SUBCONTRACTOR; anything else is DIRECT. A salary line (sort code 930 or 931) stays DIRECT for a
+  counterparty abroad, so a worker abroad is row 20 abroad (unless the line is on the foreign
+  development tax category). Row: direct 20, knowledge acquisition 21, subcontractor 22 (the
+  counterparty has a `related_party_relation`) or 23 (it has none), loaned employer 24.
+- **Classification: the place.** The counterparty's country, for every row: a country other than ISR
+  is abroad, an unknown country is taken as Israel. A line on the foreign development tax category
+  is abroad even when the country says Israel or nothing (the category is the bookkeeper's explicit
+  statement; INFO `973.partD.foreignCategoryAbroad`), unless the counterparty has an explicit
+  `rndRole` or the charge has a place override. An explicit DIRECT role follows the country (the
+  company's own branch abroad); a line that is direct by default never has a foreign counterparty.
+  Note that `businesses.country` defaults to ISR, so a foreign vendor whose country nobody fixed
+  reads as Israeli unless its lines sit on the foreign development tax category: check the vendors
+  of the R&D categories before filing. `973.partD.directRelated` warns when row 20 holds R&D paid to
+  a business that has a relation to the owner and no explicit `rndRole` (direct R&D is the company's
+  own; an explicit role is the person's statement and is not second-guessed).
+- **Classification: qualifying.** Israel yes; row 21 no (the profile lists acquisitions whose
+  seller's R&D qualifies under regulations 4 and 7 separately); abroad related no; abroad unrelated
+  by the profile setting `unrelatedAbroadQualifying` (default qualifying, INFO
+  `973.partD.unrelatedAbroadAssumed`).
+- **Overrides and where to set what.** A vendor-wide change belongs on the business (`rndRole`,
+  `relatedPartyRelation`, its country): it applies to every line and every year. A profile override
+  keyed by `(charge, tax category)` replaces the row, the place and the qualifying status of the
+  lines of that charge and is for exceptions. The precedence is override, then the business, then
+  the default. The report returns the lines grouped by counterparty and tax category with how each
+  group was classified (`Report973PartD.classification`), which is what an override is built from.
+  An override that matches no counted line is reported (INFO `973.partD.unmatchedOverride`).
+- **Inputs are cumulative.** The R&D of earlier years counts in every later year, so the profile is
+  read cumulatively. Classification overrides come from every profile up to the report year, merged
+  per `(chargeId, taxCategoryId)`: the latest year's entry replaces an earlier one as a whole (a
+  later entry that sets only the place does not keep the earlier row), and an entry that sets no
+  member is valid and resets the key to the computed values from its year on. The classification
+  table reports the profile year of the override in force (`overrideYear`). The `partDInputs`
+  members are inherited one by one, as the Part E baseline is: `unrelatedAbroadQualifying` from the
+  latest profile up to the year that stores a value; `knowledgeAcquisitions` from the latest profile
+  whose block has the key, as a whole list. A stored empty list means none from that year on and
+  stops the inheritance; a missing key (or `{}`) inherits. `Report973Profile.effectivePartDInputs`
+  returns what is in force with the year each member comes from. Each acquisition has a year (1959
+  to 2100) and counts only when it is not before the year the counting starts and not after the
+  report year.
+- **Opening balance.** The pooled opening (up to and including `opening_as_of_year`) is added to
+  rows 25 and 26. It has no place of activity, so it goes in the Israel columns
+  (`973.partD.openingAssumedIsrael`); the books' R&D counts from the year after. `973.partD.poolGap`
+  warns when a pooled asset was developed before the date the books are read from and has no opening
+  balance to cover the years in between (for example an asset without an opening pooled with one
+  that has one); `973.partD.openingYearTooLate` warns when an opening is as of the tax year or
+  later.
+- **Negative cells.** A cell of rows 20 to 24 below 0 (refunds outweighing the expenses in it) is
+  reported (`973.partD.negativeCell`): classify a refund like the expense it reverses. After
+  overrides, row 25 total qualifying and the qualifying total of row 26 must agree
+  (`973.partD.qualifyingRowsDiffer`).
+- **Nexus ratio.** `min(1, 1.3 × row 25 total qualifying / row 26 total)` (the total being
+  qualifying plus non-qualifying) from the final cells, exported as a fraction from 0 to 1
+  (`Form973.partD.nexusRatio`, `Report973PartD.nexusRatio`), or `null` when the total is 0 or
+  unknown. When row 27 is overridden, the override divided by 100.
+- **Not covered.** Regulation 10 (the 2017 to 2021 transitional pooling with a four-year lookback)
+  is not implemented.
 
 **Nexus formula** (regulation 2):
 
@@ -195,6 +366,46 @@ Columns: 5%, 6%, 7.5%, 8%, 12%, 16%, מס חברות (regular corporate rate, 23
 | (37) הכנסה חייבת מנכס שיווקי                 | corp. only               | Income attributed to a marketing intangible under reg. 6(c) (TP study). May be skipped if it is under 10% of the technological income.                                                                                                                                                                                                                                                                                                    |
 | (38) הכנסה חייבת אחרת                        | corp. only               | Everything else (finance income, rent, non-tech income, the non-nexus portion).                                                                                                                                                                                                                                                                                                                                                           |
 | סה"כ                                         | all                      | Column totals.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+**Technological default in Accounter (stage 2).** For a company with a technological regime (PTE or
+SPTE) Part F is computed from the books' taxable income outside sort code 991, two inputs of the
+year's 973 profile and Part D's nexus ratio:
+
+```
+P    = production attribution (profile, row 36)     M = marketing attribution (profile, row 37)
+base = taxable income outside 991 − P − M
+row 35 = base × nexus ratio          (SPTE 6%; PTE 7.5% Area A, 12% elsewhere; a distributed
+                                      enterprise splits it by the Area A share)
+row 36 = P   (the preferred-rate column when a PFE / SPFE regime is active too, else מס חברות)
+row 37 = M   (מס חברות)
+row 38 = sort code 991 income + base × (1 − nexus ratio)   (מס חברות)
+```
+
+- **P and M are inputs, never derived.** A software company's cost of sales is not "production"
+  under regulation 6(a), so P is a figure the accountant enters (direct production costs + 10%, or a
+  transfer-pricing study), default none; M likewise (regulation 6(c)). They are annual amounts of
+  that year's profile and are **not inherited** from earlier years. The 10% threshold of row 37 is
+  not enforced.
+- **The ratio is Part D's final one**, after an override of `D.r27.total`. Without one (no asset, no
+  R&D, an unreadable ledger) there is no row 35 default: `973.partF.noNexusRatio`. P, M and the 991
+  income are still placed, and the reconciliation is skipped until row 35 is overridden. A loss year
+  places nothing in rows 35 to 37 (`973.partF.lossYear`); attributions above the income place
+  nothing either (`973.partF.attributionExceedsIncome`).
+- **Rounding.** Every amount is a whole shekel: base = rounded income − rounded P − rounded M, row
+  35 = round(base × ratio), and the non-nexus part is the remainder, so the rows add up to the
+  income exactly.
+- **Overrides.** Any cell can be overridden. An override of a Part F cell does not feed the other
+  Part F defaults (an overridden row 36 does not change row 35); an override of Part D's ratio does.
+- A company with a technological and a preferred regime at once gets the technological default; the
+  preferred income of row 36 is then only P, so the accountant moves the rest with overrides
+  (`973.partF.mixedPreferredAndTechnology`).
+- When P plus M equal the whole income, both are placed and nothing is left to split, so no nexus
+  ratio is needed.
+- **Reconciliation after a withheld default.** It is skipped with an INFO and re-enabled by
+  overrides: without a nexus ratio both row 35 and row 38 must be overridden; in a loss year or with
+  attributions above the income any cell of rows 35 to 38; for a missing Area A share or rate column
+  any of rows 35 to 37. When several reasons apply every one must be covered. An override of row 36
+  or 37 does not change the base of row 35 (`973.partF.attributionOverridden`).
 
 Cross-check: the total of Part F equals the company's total taxable income (1214) for the year. **To
 confirm with the accountant:** the report compares it with the taxable income before offsetting
@@ -240,8 +451,8 @@ and/or 5.
 Every rule the domain code (`packages/server/src/modules/report-973/domain/`) raises has a stable
 ID. The rule IDs, severities and parts live in `RULES` (`rules.ts`); this table is kept equal to it
 by `__tests__/rules.test.ts`, and each rule has a pass and a fail case in `RULE_CASES`. Stage 1
-covers Parts A, E and F and the form version; stage 2 adds its rules (Parts B to D, nexus) with its
-calculators.
+covers Parts A, E and F and the form version; stage 2 adds its rules (Part B so far; Parts C and D
+and the nexus ratio to come) with its calculators.
 
 | Rule ID                                     | Severity | Part | Description                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------- | -------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -263,6 +474,19 @@ calculators.
 | `973.partA.spteGroupRevenueThreshold`       | WARNING  | A    | Field 6 contradicts the group revenue threshold: an SPTE needs group revenue of at least NIS 10 billion, and a group at or above it is an SPTE.                                                                                                                                                                                                                               |
 | `973.partA.regulation10AfterTransition`     | ERROR    | A    | Field 7 (regulation 10, the transitional provision) shows "כן" for a tax year after 2021: it applied only to 2017 to 2021.                                                                                                                                                                                                                                                    |
 | `973.partA.regulation10Unanswered`          | WARNING  | A    | Field 7 (regulation 10) is unanswered for a tax year up to 2021, where it is a per-year answer.                                                                                                                                                                                                                                                                               |
+| `973.partB.missingYear`                     | WARNING  | B    | The books or the payroll give no figure for a year of Part B (revenue, R&D expenses, employees, or the R&D employees of the tax year): the cells are blank, never 0, and the rates that need them stay blank. Override the cells if the figures are known.                                                                                                                    |
+| `973.partB.zeroBase`                        | WARNING  | B    | A Part B rate has a zero or negative denominator: row 12 with an average revenue of 0 or less, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0 or less. The rate is undefined and left blank.                                                                                                          |
+| `973.partB.impossibleValue`                 | ERROR    | B    | A Part B headcount is negative, there are more R&D employees than employees in the tax year, or the first year of activity is after the tax year.                                                                                                                                                                                                                             |
+| `973.partB.notEligible`                     | WARNING  | B    | The enterprise does not meet the technological enterprise definition: the R&D test (row 12 of at least 7%, or "מעל 75") fails, or no alternative holds (R&D employees, venture capital, revenue growth, headcount growth), and there is no Innovation Authority approval in field 3. The message lists what failed.                                                           |
+| `973.partB.eligibleBy`                      | INFO     | B    | The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.                                                                                                                                                                                                             |
+| `973.partB.shortAveragePeriod`              | INFO     | B    | The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.                                                                                                                                     |
+| `973.partB.eligibilityUndetermined`         | WARNING  | B    | Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.                                                                                        |
+| `973.partB.overrideNotApplied`              | INFO     | B    | The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.                                                                                                                                                                                            |
+| `973.partB.rdEmployeesDerived`              | INFO     | B    | No worker states whether they are an R&D employee, and the whole gross salary of the year's salary charges is booked under R&D sort codes (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14. Reclassification charges outside the salary charges are not seen.                                                                                |
+| `973.partB.rdEmployeesPartlyStated`         | WARNING  | B    | The R&D flag is stated for some workers of the tax year but not for others; the unstated ones (counted and named in the message) are counted as not R&D employees in row 14.                                                                                                                                                                                                  |
+| `973.partB.partialYear`                     | INFO     | B    | A year of Part B may cover only part of a calendar year (incorporated during it, or fewer than 12 months of salary records). Nothing is scaled up; when it is the base of rows 16 and 17 those may be overstated.                                                                                                                                                             |
+| `973.partB.rdEmployeesUnstated`             | WARNING  | B    | The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the gross salary of the year's salary charges is not wholly under R&D sort codes (none of it, split, or the books could not say). The cell is blank until the workers are flagged or it is overridden.                                                                     |
+| `973.partB.rdSalaryMismatch`                | WARNING  | B    | The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary is not booked under R&D sort codes, or the whole salary is under R&D but fewer employees are R&D employees than the headcount. A split salary expense is not judged.                                                                                                    |
 | `973.partE.valueMissing`                    | WARNING  | E    | A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.                                                                                                                                                                                                                                                                          |
 | `973.partE.partialYear`                     | WARNING  | E    | The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated. A company that genuinely had no employees for some months keeps the warning until it overrides the cells. |
 | `973.partE.workersExcluded`                 | WARNING  | E    | Salary rows of workers whose kind is not Israeli employee (a consultant, a foreign contractor) were left out of rows 31 and 33 of a year whose books figure is used; or workers with no worker record were counted as Israeli employees. One issue per year slot, with the number of rows and of workers.                                                                     |
@@ -276,23 +500,54 @@ calculators.
 | `973.partF.areaMismatch`                    | ERROR    | F    | A rate column contradicts the place of activity (field 2): 5% and 7.5% are Area A rates, 8%, 12% and 16% are other-area rates, and both sets only fit a distributed enterprise.                                                                                                                                                                                               |
 | `973.partF.areaUnknown`                     | WARNING  | F    | An area-dependent rate column (5%, 7.5%, 8%, 12% or 16%) holds a value but the place of activity (field 2) is unanswered, so the column cannot be checked against it.                                                                                                                                                                                                         |
 | `973.partF.rateRegimeMismatch`              | WARNING  | F    | A rate column does not belong to any active regime for its row: row 35 takes the technological rates (7.5% and 12% PTE, 6% SPTE), row 36 the preferred rates (5% and 8% SPFE, 7.5% and 16% PFE) or מס חברות.                                                                                                                                                                  |
-| `973.partF.distributedShareMissing`         | WARNING  | F    | A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.                                                                                                                                                                     |
-| `973.partF.noRateColumn`                    | WARNING  | F    | The statutory rate of the regime is unknown or has no Part F column in the form version (for example a historical rate), so the row 36 amount was not placed.                                                                                                                                                                                                                 |
-| `973.partF.technologyRowsPending`           | INFO     | F    | A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.                                                                                                                                                                                                                             |
-| `973.partF.lossYear`                        | WARNING  | F    | The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36; the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.                                                                                                                                                                             |
+| `973.partF.distributedShareMissing`         | WARNING  | F    | A distributed enterprise has no Area A share, so the row 36 or row 35 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.                                                                                                                                                           |
+| `973.partF.noRateColumn`                    | WARNING  | F    | The statutory rate of the regime is unknown or has no Part F column in its row in the form version (for example a historical rate), so the row 36 or row 35 amount was not placed.                                                                                                                                                                                            |
+| `973.partF.noNexusRatio`                    | WARNING  | F    | A technological enterprise has no nexus ratio (Part D could not be computed), so row 35 and the non-nexus part of row 38 were not placed; the production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.                                                                                                           |
+| `973.partF.technologyDefaultPlaced`         | INFO     | F    | The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38). The attributions are profile inputs, never the cost of sales.     |
+| `973.partF.attributionExceedsIncome`        | WARNING  | F    | The production and marketing attributions of the profile add up to more than the taxable income outside sort code 991, so no default was placed in rows 35 to 37.                                                                                                                                                                                                             |
+| `973.partF.attributionIgnored`              | WARNING  | F    | The profile has a production or marketing attribution, but the enterprise is without a technological regime: rows 36 and 37 take no attribution, so it was ignored.                                                                                                                                                                                                           |
+| `973.partF.mixedPreferredAndTechnology`     | WARNING  | F    | A preferred and a technological regime are both active: the technological default applies, so row 36 holds only the production attribution. Move the preferred non-technological income from rows 35 and 38 into row 36 with overrides.                                                                                                                                       |
+| `973.partF.attributionOverridden`           | INFO     | F    | A technological enterprise overrides a cell of row 36 or 37, but the base of row 35 is computed from the production and marketing attributions of the profile, not from those cells: edit the attributions in the profile to change the base.                                                                                                                                 |
+| `973.partF.lossYear`                        | WARNING  | F    | The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36 (rows 35 to 37 for a technological enterprise); the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.                                                                                                                              |
 | `973.partF.defaultAssumesAllPreferred`      | INFO     | F    | The default split puts all taxable income outside sort code 991 in row 36 as preferred income; finance income, rent and capital gains belong in row 38 (footnote 38) and need an override.                                                                                                                                                                                    |
-| `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.                                                                                                                                                  |
+| `973.partF.reconciliationSkipped`           | INFO     | F    | The Part F total was not compared with the books taxable income because the default was withheld on purpose (a loss year, no nexus ratio, attributions above the income, or a missing or invalid Area A share) and no override fills the gap.                                                                                                                                 |
 | `973.partF.totalMismatch`                   | WARNING  | F    | The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.                                                                                                                                                                                                                                        |
+| `973.partC.noAsset`                         | WARNING  | C    | A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.                                                                                                                                                                                                             |
+| `973.partC.multipleAssets`                  | WARNING  | C    | More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.                                                                                                                                                                         |
+| `973.partC.developmentNotStarted`           | WARNING  | C    | A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.                                                                                                                                                                                                                                                 |
+| `973.partD.notComputed`                     | WARNING  | D    | Part D could not be computed for a technological enterprise: no benefited intangible asset is active in the tax year, its development start date is not a date, the books were not read, or the R&D counted totals 0 or less so the nexus ratio is undefined. The cells are blank; fill them with overrides.                                                                  |
+| `973.partD.booksMismatch`                   | WARNING  | D    | The R&D lines of the ledger that Part D counts (from the pool start through the tax year) differ from the GAAP R&D of the same years (the R&D line of the profit and loss report, sort codes 920 to 925, 930 and 931) by more than the tolerance, so a record was missed or counted twice, or part of the first year lies before the development start date.                  |
+| `973.partD.qualifyingAboveTotal`            | ERROR    | D    | Total qualifying R&D (row 25) is above total R&D (row 26): impossible data, usually a wrong override or a wrong opening balance.                                                                                                                                                                                                                                              |
+| `973.partD.ratioBelowOne`                   | INFO     | D    | The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.                                                                                                                                                                                                                                                                                 |
+| `973.partD.unrelatedAbroadAssumed`          | INFO     | D    | R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.                                                                                                                                    |
+| `973.partD.foreignCategoryAbroad`           | INFO     | D    | R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.                                                                                                                                                  |
+| `973.partD.loanedEmployer`                  | INFO     | D    | Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.                                                                                                                                             |
+| `973.partD.openingYearsDiffer`              | WARNING  | D    | The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).                                                                                                   |
+| `973.partD.openingAssumedIsrael`            | INFO     | D    | The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.                                                                                                                                                                                                                                             |
+| `973.partD.directRelated`                   | WARNING  | D    | Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner and no explicit R&D role. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.                                                                                    |
+| `973.partD.qualifyingRowsDiffer`            | WARNING  | D    | The total qualifying R&D of row 25 differs from the qualifying total of row 26, after overrides. Both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of a cell of one row was not made in the other; the ratio uses row 25 over row 26.                                                                                                 |
+| `973.partD.poolGap`                         | WARNING  | D    | A pooled asset was developed before the date the books are read from, and no opening balance covers the years in between, because another pooled asset has an opening balance as of a later year: the R&D of the gap is missing from Part D. Give the asset an opening balance as of the same year.                                                                           |
+| `973.partD.openingYearTooLate`              | WARNING  | D    | An asset has an opening balance as of the tax year or later: the books of the tax year are not counted, since the opening balance covers up to and including its year. Check the opening_as_of_year of the asset.                                                                                                                                                             |
+| `973.partD.negativeCell`                    | WARNING  | D    | A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.                                                                                                                                              |
+| `973.partD.unmatchedOverride`               | INFO     | D    | A classification override of the profile matches no R&D line counted by Part D (the charge is outside the counted period, has no line under that tax category, or was merged or deleted). It has no effect.                                                                                                                                                                   |
 
-The report builder (`report-973/helpers/report-973-input.helper.ts`) adds three rules about a source
+The report builder (`report-973/helpers/report-973-input.helper.ts`) adds five rules about a source
 it could not read. They are not in `RULES`, because they say nothing about the form's contents:
 
 - `973.books.skipped` (WARNING, F): the books were not read because the owner is not the active
   business. Part F has no default, there is no reconciliation and no other issue about the total.
 - `973.books.failed` (WARNING, F): the tax computation of the year failed. Part F has no default,
   there is no reconciliation and no other issue about the total.
+- `973.partB.booksFailed` (WARNING, B): Part B's revenue and R&D could not be read from the owner's
+  ledger. Rows 10 and 11 are blank (not 0) and the salary statement for row 14 is unknown. Part B
+  reads the ledger on its own, so `973.books.skipped` and `973.books.failed` do not affect it.
 - `973.competitiveness.unavailable` (INFO, A): the 901א competitiveness test could not be computed,
   so field 5 ("ישיר") is left to the profile.
+- `973.partD.unavailable` (WARNING, D): the R&D lines of the books, their counterparties or the Part
+  D profile could not be read. Part D is not computed and has no nexus ratio.
+- `973.assets.unavailable` (WARNING, C): the benefited intangible assets could not be read. Part C
+  lists none and Part D has no asset to measure; `973.partC.noAsset` is not raised, since it would
+  claim the business has no asset.
 
 ## 6. Context: 2026 developments
 

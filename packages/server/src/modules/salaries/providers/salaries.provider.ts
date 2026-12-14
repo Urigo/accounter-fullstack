@@ -55,7 +55,8 @@ const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
 const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYearsQuery>`
   SELECT s.*,
     e.employment_type,
-    e.controlling_shareholder
+    e.controlling_shareholder,
+    e.rnd_employee
   FROM accounter_schema.salaries s
   LEFT JOIN accounter_schema.employees e
     ON e.business_id = s.employee_id
@@ -101,6 +102,7 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     pension_employer_percentage,
     pension_fund_id,
     recovery,
+    reserve_duty_pay,
     sickness_days_balance,
     social_security_amount_employee,
     social_security_amount_employer,
@@ -113,6 +115,7 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     travel_and_subsistence,
     vacation_days_balance,
     vacation_takeout,
+    voluntary_deductions,
     work_days,
     zkufot)
   VALUES $$salaryRecords(
@@ -140,6 +143,7 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     pensionEmployerPercentage,
     pensionFundId,
     recovery,
+    reserveDutyPay,
     sicknessDaysBalance,
     socialSecurityAmountEmployee,
     socialSecurityAmountEmployer,
@@ -152,6 +156,7 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     travelAndSubsistence,
     vacationDaysBalance,
     vacationTakeout,
+    voluntaryDeductions,
     workDays,
     zkufot)
   RETURNING *;
@@ -287,6 +292,14 @@ const updateSalaryRecord = sql<IUpdateSalaryRecordQuery>`
     vacation_takeout = COALESCE(
       $vacationTakeout,
       vacation_takeout
+    ),
+    reserve_duty_pay = COALESCE(
+      $reserveDutyPay,
+      reserve_duty_pay
+    ),
+    voluntary_deductions = COALESCE(
+      $voluntaryDeductions,
+      voluntary_deductions
     ),
     work_days = COALESCE(
       $workDays,

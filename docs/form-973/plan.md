@@ -22,8 +22,8 @@ split into stages:
 - **Stage 1, Preferred Enterprise (PFE / SPFE):** Parts A, E and F (rows 36 and 38), and the
   declaration. These parts come from the regimes, the company identity, salaries and `taxAmounts`. A
   tenant that files 901א needs 973 in every benefit year too (1214 instructions).
-- **Stage 2, Technological Enterprise (PTE / SPTE):** Parts B, C and D, and rows 35 and 37. It
-  covers one benefited intangible asset, or several under a regulation 5 product-group election.
+- **Stage 2, Technological Enterprise (PTE / SPTE):** Parts B, C and D, and rows 35 to 37. It covers
+  one benefited intangible asset, or several under a regulation 5 product-group election.
 - **Later:**
   - the per-asset annex;
   - feeding the confirmed Part F split back into the tax report, 6111 and 1214 (§7);
@@ -150,7 +150,7 @@ about the company_ go in settings.
 | Group revenue (NIS bn), group employees and salaries, Part E baseline figures for years before the books | `report_973_profiles`                                                                                                                           | yes                | 1     |
 | VC investment ≥ NIS 8M                                                                                   | `businesses_admin.vc_investment_year`                                                                                                           | no                 | 2     |
 | Benefited intangible assets                                                                              | `benefited_intangible_assets` in `tax-incentives`, with an `opening_cumulative_rd` balance and its `as_of_year`                                 | lifetime           | 2     |
-| R&D employee                                                                                             | `employees.department`                                                                                                                          | effectively        | 2     |
+| R&D employee                                                                                             | `employees.rnd_employee` (flat flag: row 14 needs the tax year only)                                                                            | no                 | 2     |
 | Related party                                                                                            | `businesses.related_party_relation`; residency from `businesses.country`                                                                        | no                 | 2     |
 | Default R&D role of a counterparty                                                                       | nullable column on `businesses`                                                                                                                 | no                 | 2     |
 | Part F attribution inputs, signer, cell overrides, R&D classification overrides                          | `report_973_profiles`                                                                                                                           | yes                | 1–2   |
@@ -168,13 +168,13 @@ year and an asset table editor.
 
 | Part            | Stage | Source                                                                                                                                                      | Notes                                                                                                                                                                                                   |
 | --------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A               | 1     | `loadCompanyIdentity`; `taxIncentivesForYear` (fields 2, 3, 6; `required`); 901א competitiveness (field 5); profile                                         | Field 4 is "לא" until stage 2. Field 7 is "לא" for years ≥ 2022.                                                                                                                                        |
+| A               | 1     | `loadCompanyIdentity`; `taxIncentivesForYear` (fields 2, 3, 6; `required`); 901א competitiveness (field 5); profile                                         | Field 4 comes from `businesses_admin.vc_investment_year` (stage 2). Field 7 is "לא" for years ≥ 2022.                                                                                                   |
 | E               | 1     | Israel side: salaries with `employer = owner`, through the employer-cost and headcount helper. Group side and baseline for years before the books: profile. | The baseline is the 2 years before `firstBenefitYear`.                                                                                                                                                  |
 | F (rows 36, 38) | 1     | `taxAmounts` and `statutoryTaxRateOf`                                                                                                                       | The default for a PFE follows how the books already split the income: row 36 = `taxableIncomeAmount` in the regime's rate column, row 38 = 991 income at the regular rate. Each cell can be overridden. |
 | B               | 2     | `profitLossByYears` (`REVENUE_SORT_CODES`; GAAP R&D 920–925 / 930 / 931) for Y-4..Y; salaries headcount                                                     | R&D actually incurred, never the section 20A figures. Years before the books come from overrides.                                                                                                       |
 | C               | 2     | `benefited_intangible_assets`                                                                                                                               | —                                                                                                                                                                                                       |
 | D               | 2     | R&D ledger records classified by counterparty defaults and tax category                                                                                     | Overrides are keyed by `(charge_id, tax_category_id)`. Cumulative amount = opening balance + books after `as_of_year`.                                                                                  |
-| F (rows 35, 37) | 2     | `taxAmounts` × nexus ratio, minus the production attribution (cost of sales + 10%) and the marketing attribution                                            | `DISTRIBUTED` splits row 35 by `area_a_share`.                                                                                                                                                          |
+| F (rows 35, 37) | 2     | `taxAmounts` and Part D's nexus ratio; the production and marketing attributions are profile inputs (never derived from the cost of sales)                  | Row 35 = (income outside 991 − P − M) × ratio; the rest to row 38. `DISTRIBUTED` splits row 35 by `area_a_share`.                                                                                       |
 
 ### Reconciliation (read-only)
 
@@ -268,20 +268,26 @@ and below), and on `main` once the stack is merged.
      `id`. Part E rows and Part F column totals are also returned as figures. Every type has an
      `id`, so the `strict-id-in-types` rule needs no exception.
    - Field 4 (venture capital): the profile has no block for it, so the domain is told "none" and
-     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 adds the
-     source (`businesses_admin.vc_investment_year`).
+     the cells `A.f4.status` / `A.f4.year` can only be set with cell overrides. Stage 2 (PR 12) adds
+     the source (`businesses_admin.vc_investment_year`); a cell override still takes precedence.
 9. Client: report page, profile editor, print view, and extraction of the shared print kit from
    901א.
 10. Route, sidebar, and turning on the `FORM_973` audit link.
 
-**Stage 2 (Technological Enterprise):**
+**Stage 2 (Technological Enterprise):** the build specification is [stage-2.md](stage-2.md).
 
 11. `profitLossByYears`; domain Part B and eligibility.
-12. `businesses_admin.vc_investment_year` and `employees.department`; Part B in the query.
+12. `businesses_admin.vc_investment_year` and `employees.rnd_employee`; Part B in the query.
 13. `benefited_intangible_assets` in `tax-incentives` (table, GraphQL, editor); Part C.
+    - Table with `kind`, `description`, `development_start_date`, `from_year` / `to_year`,
+      `product_group`, and the Part D opening balance (`opening_qualifying_rd`, `opening_total_rd`,
+      `opening_as_of_year`); `AdminBusiness.benefitedIntangibleAssets` and the insert / update /
+      delete mutations (`@agent`, delete destructive); `Report973.partC` (cells and active assets).
 14. R&D classification extraction (behaviour preserved); `businesses.related_party_relation` and R&D
     role; Part D for one asset; nexus.
-15. Part F rows 35 and 37; client tabs for Parts B–D and the R&D classification table.
+15. Part F rows 35 to 37 (the technological default; the production and marketing attribution inputs
+    are active in the profile editor). The client tabs for Parts B–D and the R&D classification
+    table ship separately.
 
 **Later:**
 

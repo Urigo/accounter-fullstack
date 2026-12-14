@@ -55,7 +55,10 @@ const CHARGE_ID = makeUUID('charge', 'payroll-run-charge');
 /** salary charges of months paid outside Accounter: March as calculated, April paid short */
 const MARCH_CHARGE = makeUUID('charge', 'payroll-run-charge-march');
 const APRIL_CHARGE = makeUUID('charge', 'payroll-run-charge-april');
-const ALL_CHARGES = [CHARGE_ID, MARCH_CHARGE, APRIL_CHARGE];
+/** May's salary charge, which also refunds worker A an expense booked on EXPENSE_CHARGE */
+const MAY_CHARGE = makeUUID('charge', 'payroll-run-charge-may');
+const EXPENSE_CHARGE = makeUUID('charge', 'payroll-run-charge-expense');
+const ALL_CHARGES = [CHARGE_ID, MARCH_CHARGE, APRIL_CHARGE, MAY_CHARGE, EXPENSE_CHARGE];
 const BANK_ACCOUNT = makeUUID('financial-account', 'payroll-run-bank');
 
 const OWNER_USER = makeUUID('user', 'payroll-run-owner');
@@ -826,6 +829,106 @@ describe('a salary charge paid outside Accounter', () => {
       `query { payrollRun(month: "2026-04") { status } }`,
     );
     expect(run.payrollRun).toBeNull();
+  });
+
+  it('counts an expense refunded with the salary as paid to the employee', async () => {
+    const may = await preview('2026-05');
+    // worker A is transferred 300 more than the net salary: a refund of an expense they paid
+    await paidCharge(MAY_CHARGE, '2026-06-08', may, -300);
+    await withSuperuserClient(async client => {
+      await client.query(
+        `INSERT INTO ${qualifyTable('charges')} (id, owner_id, type, user_description)
+         VALUES ($1, $2, 'COMMON', 'Taxi paid by worker A')`,
+        [EXPENSE_CHARGE, OWNER_ID],
+      );
+      // the expense charge's ledger owes worker A the 300
+      await client.query(
+        `INSERT INTO ${qualifyTable('ledger_records')}
+           (owner_id, charge_id, currency, invoice_date, value_date, description,
+            debit_entity1, debit_local_amount1, credit_entity1, credit_local_amount1)
+         VALUES ($1, $2, 'ILS', '2026-05-10', '2026-05-10', 'Taxi', $1, 300, $3, 300)`,
+        [OWNER_ID, EXPENSE_CHARGE, WORKER_A],
+      );
+    });
+
+    type Refunds = {
+      charge: {
+        reimbursements: Array<{ id: string; employee: { id: string }; amount: { raw: number } }>;
+        reimbursementSuggestions: Array<{
+          employee: { id: string };
+          charge: { id: string };
+          owed: { raw: number };
+        }>;
+      };
+    };
+    const refunds = () =>
+      execute<Refunds>(
+        ACCOUNTANT_USER,
+        /* GraphQL */ `
+          query Refunds($chargeId: UUID!) {
+            charge(chargeId: $chargeId) {
+              ... on SalaryCharge {
+                reimbursements { id employee { id } amount { raw } }
+                reimbursementSuggestions { employee { id } charge { id } owed { raw } }
+              }
+            }
+          }
+        `,
+        { chargeId: MAY_CHARGE },
+      );
+
+    expect((await calculatedPayroll(MAY_CHARGE)).charge.calculatedPayroll.status).toBe('DIFFERS');
+    expect((await refunds()).charge.reimbursementSuggestions).toEqual([
+      { employee: { id: WORKER_A }, charge: { id: EXPENSE_CHARGE }, owed: { raw: 300 } },
+    ]);
+
+    await execute(
+      OWNER_USER,
+      /* GraphQL */ `
+        mutation Refund($salaryChargeId: UUID!, $employeeId: UUID!, $reimbursedChargeId: UUID!) {
+          reimburseExpenseWithSalary(
+            salaryChargeId: $salaryChargeId
+            employeeId: $employeeId
+            reimbursedChargeId: $reimbursedChargeId
+          ) { id }
+        }
+      `,
+      { salaryChargeId: MAY_CHARGE, employeeId: WORKER_A, reimbursedChargeId: EXPENSE_CHARGE },
+    );
+    const linked = await refunds();
+    expect(linked.charge.reimbursements).toEqual([
+      { id: expect.any(String), employee: { id: WORKER_A }, amount: { raw: 300 } },
+    ]);
+    expect(linked.charge.reimbursementSuggestions).toEqual([]);
+
+    // with the refund counted, the calculation pays what the charge paid and is attached
+    expect((await calculatedPayroll(MAY_CHARGE)).charge.calculatedPayroll).toMatchObject({
+      status: 'MATCHES',
+      reconciliation: { balanced: true },
+    });
+    await regenerate(MAY_CHARGE);
+    expect(await salaryRowsOf(MAY_CHARGE)).toHaveLength(may.length);
+
+    // the payroll check of the attached records counts the refund too
+    const reconciled = await execute<{ charge: { payrollReconciliation: { balanced: boolean } } }>(
+      ACCOUNTANT_USER,
+      /* GraphQL */ `
+        query Reconciled($chargeId: UUID!) {
+          charge(chargeId: $chargeId) {
+            ... on SalaryCharge { payrollReconciliation { balanced } }
+          }
+        }
+      `,
+      { chargeId: MAY_CHARGE },
+    );
+    expect(reconciled.charge.payrollReconciliation.balanced).toBe(true);
+
+    await execute(
+      OWNER_USER,
+      `mutation { removeSalaryReimbursement(id: "${linked.charge.reimbursements[0].id}") { id } }`,
+    );
+    expect((await refunds()).charge.reimbursements).toEqual([]);
+    expect((await refunds()).charge.reimbursementSuggestions).toHaveLength(1);
   });
 });
 

@@ -33,6 +33,7 @@ import { CountryCode } from '@/helpers/countries.js';
 import { dirtyFieldMarker, relevantDataPicker, type MakeBoolean } from '@/helpers/index.js';
 import { duplicateEmailError, hasNoDuplicateEmails } from '@/helpers/list-input-validation.js';
 import { useAllCountries } from '@/hooks/use-get-countries.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
 import { UserContext } from '@/providers/user-provider.js';
@@ -158,6 +159,10 @@ export function ContactInfoSection({ data, refetchBusiness }: Props) {
     resolver: zodResolver(contactInfoSchema),
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    'You have unsaved changes in the contact info. Discard them and leave?',
+  );
 
   // handle countries
   const { countries, fetching: fetchingCountries } = useAllCountries();

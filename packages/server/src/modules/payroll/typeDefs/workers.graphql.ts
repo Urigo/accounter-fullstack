@@ -158,6 +158,8 @@ export default gql`
     israelResident: Boolean
     " Hebrew: בעל שליטה; changes Bituach Leumi and severance rules "
     controllingShareholder: Boolean!
+    " whether the worker's entire salary is an R&D expense (form 973 Part B, R&D employees); null when not stated. A flat flag: the form asks for the tax year only "
+    rndEmployee: Boolean
     startDate: TimelessDate!
     " null while still employed "
     endDate: TimelessDate
@@ -398,6 +400,8 @@ export default gql`
     address: String
     israelResident: Boolean
     controllingShareholder: Boolean
+    " whether the worker's entire salary is an R&D expense (form 973 Part B row 14); once stated it can be changed but not cleared "
+    rndEmployee: Boolean
     startDate: TimelessDate
     endDate: TimelessDate
     provider: WorkerProvider

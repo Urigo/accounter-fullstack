@@ -328,4 +328,44 @@ describe('ProfileEditorDialog', () => {
     await click(buttonByText(own, 'Form 973 profile'));
     expect(document.body.querySelector('[data-testid="effective-baseline"]')).toBeNull();
   });
+
+  it('switches the editor to Hebrew, right to left, and keeps the language when it opens again', async () => {
+    const el = await dialog({ ...STORED, effectivePartEBaseline: INHERITED });
+    await click(buttonByText(el, 'Form 973 profile'));
+    const content = () => document.body.querySelector('[role="dialog"]') as HTMLElement;
+    expect(content().getAttribute('dir')).toBeNull();
+    expect(content().textContent).toContain('Form 973 profile, 2024');
+
+    await click(buttonByText(content(), 'עב'));
+    expect(content().getAttribute('dir')).toBe('rtl');
+    expect(content().getAttribute('lang')).toBe('he');
+    expect(content().textContent).toContain('פרופיל טופס 973 לשנת 2024');
+    const form = document.body.querySelector('[data-testid="profile-editor-form"]') as HTMLElement;
+    expect(byTestId(form, 'block-groupFigures').querySelector('legend')?.textContent).toBe(
+      'נתוני הקבוצה',
+    );
+    expect(byTestId(form, 'effective-baseline').textContent).toContain('עוברים בירושה מ-2022');
+    expect(
+      byTestId(form, 'field-competitiveEnterprise.indirect').querySelector('[aria-checked="true"]')
+        ?.textContent,
+    ).toBe('כן');
+    expect(buttonByText(form, 'שמירת הפרופיל').disabled).toBe(true);
+
+    // an error on screen follows the language
+    await typeInto(field(form, 'groupFigures.groupSalaries'), '-1');
+    await click(buttonByText(form, 'שמירת הפרופיל'));
+    expect(byTestId(form, 'field-groupFigures.groupSalaries').textContent).toContain(
+      'לא יכול להיות שלילי',
+    );
+    await click(buttonByText(content(), 'EN'));
+    expect(byTestId(form, 'field-groupFigures.groupSalaries').textContent).toContain(
+      'Must not be negative',
+    );
+
+    await click(buttonByText(content(), 'עב'));
+    await click(buttonByText(form, 'ביטול'));
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    await click(buttonByText(el, 'Form 973 profile'));
+    expect(content().getAttribute('dir')).toBe('rtl');
+  });
 });

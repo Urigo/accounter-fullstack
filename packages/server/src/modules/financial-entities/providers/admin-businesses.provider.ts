@@ -35,6 +35,8 @@ const getAllAdminBusinesses = sql<IGetAllAdminBusinessesQuery>`
       USING (id);`;
 
 // For the tax_* text columns, a NULL parameter keeps the stored value and an empty string clears it.
+// vc_investment_year can be cleared too, so a NULL there is a value: $setVcInvestmentYear says
+// whether to write it.
 const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     UPDATE accounter_schema.businesses_admin
     SET
@@ -73,6 +75,10 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     tax_representative_license = CASE
       WHEN $taxRepresentativeLicense::TEXT IS NULL THEN tax_representative_license
       ELSE NULLIF($taxRepresentativeLicense, '')
+    END,
+    vc_investment_year = CASE
+      WHEN $setVcInvestmentYear::BOOLEAN THEN $vcInvestmentYear::INTEGER
+      ELSE vc_investment_year
     END
     WHERE
       id = $id
@@ -127,11 +133,15 @@ export class AdminBusinessesProvider {
   }
 
   public async updateAdminBusiness(
-    params: IUpdateAdminBusinessesParams,
+    params: Omit<IUpdateAdminBusinessesParams, 'setVcInvestmentYear'>,
     client?: PoolClient,
   ): Promise<IUpdateAdminBusinessesResult> {
     const inputParams = adminBusinessUpdateSchema.parse(params);
-    const [result] = await updateAdminBusinesses.run(inputParams, client ?? this.db);
+    // undefined keeps the stored year; null (or a number) is written
+    const [result] = await updateAdminBusinesses.run(
+      { ...inputParams, setVcInvestmentYear: inputParams.vcInvestmentYear !== undefined },
+      client ?? this.db,
+    );
     this.clearCache();
     return result;
   }

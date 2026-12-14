@@ -194,6 +194,7 @@ describe('calculateWorkerMonth', () => {
       recovery: 0,
       vacationPayout: 0,
       travel: 300,
+      reserveDuty: 0,
       other: 400,
     });
     expect(payslip.gross).toBe(15_700);
@@ -237,7 +238,7 @@ describe('calculateWorkerMonth', () => {
     expect(payslip.gross).toBe(12_000);
     expect(payslip.components.base).toBe(12_000);
     expect(payslip.netToPay).toBeCloseTo(payslip.net + 250, 2);
-    expect(payslip.warnings.join(' ')).toContain('reimbursements (250)');
+    expect(payslip.warnings.join(' ')).toContain('expense refunds of 250');
   });
 
   it('includes the employer disability insurance in the employer pension deposit', () => {
@@ -362,6 +363,7 @@ describe('componentsOf', () => {
       recovery: 0,
       vacationPayout: 30,
       travel: 0,
+      reserveDuty: 0,
       other: 20,
     });
   });

@@ -223,6 +223,84 @@ describe('reconcileSalaryCharge', () => {
   });
 });
 
+describe('reconcileSalaryCharge with refunds paid with the salary', () => {
+  const payments = [
+    { amount: '-2050', business_id: PENSION_FUND },
+    { amount: '-900', business_id: SOCIAL_SECURITY },
+    { amount: '-1000', business_id: TAX_AUTHORITY },
+  ];
+
+  it('expects the net salary plus the refund in the transfer', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), net_adjustment: 239 }],
+      transactions: [{ amount: '-9239', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(true);
+    expect(result.lines.find(line => line.kind === 'NET_SALARY')).toMatchObject({
+      expected: 9239,
+      paid: 9239,
+    });
+  });
+
+  it('counts refunds in a salary batch', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      batchedEmployeesBusinessId: EMPLOYEES_BATCH,
+      salaryRows: [{ ...row(WORKER_A, 9000), net_adjustment: 239 }, row(WORKER_B, 7000)],
+      transactions: [
+        { amount: '-16239', business_id: EMPLOYEES_BATCH },
+        { amount: '-4100', business_id: PENSION_FUND },
+        { amount: '-1800', business_id: SOCIAL_SECURITY },
+        { amount: '-2000', business_id: TAX_AUTHORITY },
+      ],
+    });
+    expect(result.balanced).toBe(true);
+  });
+
+  it('flags a refund that was not transferred', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), net_adjustment: 239 }],
+      transactions: [{ amount: '-9000', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(false);
+    expect(result.mismatches).toEqual([
+      expect.objectContaining({ kind: 'NET_SALARY', expected: 9239, paid: 9000 }),
+    ]);
+  });
+});
+
+describe('reconcileSalaryCharge with voluntary deductions', () => {
+  const payments = [
+    { amount: '-2050', business_id: PENSION_FUND },
+    { amount: '-900', business_id: SOCIAL_SECURITY },
+    { amount: '-1000', business_id: TAX_AUTHORITY },
+  ];
+
+  it('expects the net salary less an advance repaid from it', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), voluntary_deductions: '2000' }],
+      transactions: [{ amount: '-7000', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(true);
+    expect(result.lines.find(line => line.kind === 'NET_SALARY')).toMatchObject({
+      expected: 7000,
+      paid: 7000,
+    });
+  });
+
+  it('nets a deduction and a refund of the same month', () => {
+    const result = reconcileSalaryCharge({
+      ...ids,
+      salaryRows: [{ ...row(WORKER_A, 9000), voluntary_deductions: '1000', net_adjustment: 239 }],
+      transactions: [{ amount: '-8239', business_id: WORKER_A }, ...payments],
+    });
+    expect(result.balanced).toBe(true);
+  });
+});
+
 describe('unpaidIncomeTax', () => {
   const rows = [{ tax_amount: '1000' }, { tax_amount: '661' }];
 

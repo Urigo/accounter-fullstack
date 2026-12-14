@@ -265,6 +265,11 @@ import migration_2026_12_17T12_00_00_payroll_employer_settings from './actions/2
 import migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973 from './actions/2026-12-18T10-00-00.tax-incentive-regimes-form-973.js';
 import migration_2026_12_18T11_00_00_report_973_profiles from './actions/2026-12-18T11-00-00.report-973-profiles.js';
 import migration_2026_12_18T12_00_00_security_prices from './actions/2026-12-18T12-00-00.security-prices.js';
+import migration_2026_12_18T13_00_00_benefited_intangible_assets from './actions/2026-12-18T13-00-00.benefited-intangible-assets.js';
+import migration_2026_12_18T14_00_00_form_973_part_b_inputs from './actions/2026-12-18T14-00-00.form-973-part-b-inputs.js';
+import migration_2026_12_18T15_00_00_form_973_part_d_classification from './actions/2026-12-18T15-00-00.form-973-part-d-classification.js';
+import migration_2026_12_18T16_00_00_salary_reimbursements from './actions/2026-12-18T16-00-00.salary-reimbursements.js';
+import migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions from './actions/2026-12-18T17-00-00.salary-reserve-duty-and-deductions.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -534,6 +539,11 @@ export const MIGRATIONS = [
   migration_2026_12_18T12_00_00_security_prices,
   migration_2026_12_18T10_00_00_tax_incentive_regimes_form_973,
   migration_2026_12_18T11_00_00_report_973_profiles,
+  migration_2026_12_18T13_00_00_benefited_intangible_assets,
+  migration_2026_12_18T14_00_00_form_973_part_b_inputs,
+  migration_2026_12_18T15_00_00_form_973_part_d_classification,
+  migration_2026_12_18T16_00_00_salary_reimbursements,
+  migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

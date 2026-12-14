@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { useSetAnnualAuditStepStatus } from '@/hooks/use-set-annual-audit-step-status.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { AnnualAuditStepStatus } from '../../../../gql/graphql.js';
 import { Button } from '../../../ui/button.js';
 import { Label } from '../../../ui/label.js';
@@ -52,14 +53,25 @@ export function ApprovalControl({
     initialStatus ?? AnnualAuditStepStatus.Pending,
   );
   const [notes, setNotes] = useState(initialNotes ?? '');
+  // What is stored: the props, or this control's own last save if the parent does not reload them
+  const [saved, setSaved] = useState({
+    status: initialStatus ?? AnnualAuditStepStatus.Pending,
+    notes: initialNotes ?? '',
+  });
   const { fetching, setStepStatus } = useSetAnnualAuditStepStatus();
+  useUnsavedChangesGuard(
+    selectedStatus !== saved.status || notes !== saved.notes,
+    'You have an unsaved accountant approval. Discard it and leave?',
+  );
 
   useEffect(() => {
     setSelectedStatus(initialStatus ?? AnnualAuditStepStatus.Pending);
+    setSaved(current => ({ ...current, status: initialStatus ?? AnnualAuditStepStatus.Pending }));
   }, [initialStatus]);
 
   useEffect(() => {
     setNotes(initialNotes ?? '');
+    setSaved(current => ({ ...current, notes: initialNotes ?? '' }));
   }, [initialNotes]);
 
   const handleSave = useCallback(async () => {
@@ -67,6 +79,7 @@ export function ApprovalControl({
       input: { ownerId, year, status: selectedStatus, notes: notes || null, stepId },
     });
     if (result) {
+      setSaved({ status: selectedStatus, notes });
       onSaved(gqlStatusToStepStatus(result.status));
     }
   }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved]);

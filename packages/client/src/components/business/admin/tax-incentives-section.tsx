@@ -52,8 +52,11 @@ import {
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useDeleteTaxIncentiveRegime } from '@/hooks/use-delete-tax-incentive-regime.js';
 import { useInsertTaxIncentiveRegime } from '@/hooks/use-insert-tax-incentive-regime.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
+import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
+import { BenefitedIntangibleAssetsCard } from './benefited-intangible-assets-section.js';
 import {
   APPROVAL_AUTHORITY_OPTIONS,
   APPROVAL_STATUS_OPTIONS,
@@ -74,6 +77,7 @@ import {
   query TaxIncentivesSection($adminBusinessId: UUID!) {
     adminBusiness(id: $adminBusinessId) {
       id
+      vcInvestmentYear
       taxIncentiveRegimes {
         id
         regime
@@ -104,12 +108,18 @@ type Props = {
   adminBusinessId: string;
 };
 
+type CardProps = Props & {
+  /** Whether the caller may change the admin business itself (the server allows its owner only) */
+  canEditBusiness: boolean;
+};
+
 /**
  * The business's tax incentive regimes (Law for the Encouragement of Capital Investments): which
  * regime it holds in which years. Form 1214, form 901a and form 973 derive their defaults from these
  * rows.
  * Shown only on the admin page of the single business in the active scope, and only to the roles
- * the server allows.
+ * the server allows. The business's benefited intangible assets (form 973 Parts C and D) sit in a
+ * card of their own below it, under the same conditions.
  */
 export function TaxIncentivesSection({ adminBusinessId }: Props): ReactElement | null {
   const { userContext } = useContext(UserContext);
@@ -125,13 +135,21 @@ export function TaxIncentivesSection({ adminBusinessId }: Props): ReactElement |
     return null;
   }
 
-  return <TaxIncentivesCard adminBusinessId={adminBusinessId} />;
+  return (
+    <>
+      <TaxIncentivesCard
+        adminBusinessId={adminBusinessId}
+        canEditBusiness={role === 'business_owner'}
+      />
+      <BenefitedIntangibleAssetsCard adminBusinessId={adminBusinessId} />
+    </>
+  );
 }
 
 /** The dialog's target: a new regime, or the one being edited. */
 type Editing = { kind: 'new' } | { kind: 'edit'; regime: Regime };
 
-function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
+function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): ReactElement {
   const [{ data, fetching, error }, refetch] = useQuery({
     query: TaxIncentivesSectionDocument,
     variables: { adminBusinessId },
@@ -176,6 +194,15 @@ function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {data && (
+          <VentureCapitalYear
+            key={data.adminBusiness.vcInvestmentYear ?? 'none'}
+            adminBusinessId={adminBusinessId}
+            year={data.adminBusiness.vcInvestmentYear ?? null}
+            canEdit={canEditBusiness}
+            onSaved={reload}
+          />
+        )}
         {fetching && !regimes && <AccounterSpinner className="size-12 self-center" />}
         {error && (
           <Alert variant="destructive">
@@ -289,6 +316,84 @@ function TaxIncentivesCard({ adminBusinessId }: Props): ReactElement {
         </AlertDialogContent>
       </AlertDialog>
     </Card>
+  );
+}
+
+type VentureCapitalYearProps = {
+  adminBusinessId: string;
+  /** The recorded year, or null when there is none */
+  year: number | null;
+  canEdit: boolean;
+  onSaved: () => void;
+};
+
+/**
+ * The year of the venture capital investment (form 973 field 4: at least NIS 8M, activity unchanged
+ * since). It counts for the tax years from that year on; leave it empty when there is none.
+ */
+function VentureCapitalYear({
+  adminBusinessId,
+  year,
+  canEdit,
+  onSaved,
+}: VentureCapitalYearProps): ReactElement {
+  const [value, setValue] = useState(year === null ? '' : String(year));
+  const { updateAdminBusiness, fetching } = useUpdateAdminBusiness();
+  const parsed = value.trim() === '' ? null : Number(value);
+  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1900 && parsed <= 2100);
+  const changed = parsed !== year;
+  useUnsavedChangesGuard(
+    changed,
+    'You have an unsaved venture capital investment year. Discard it and leave?',
+  );
+
+  const onSave = async () => {
+    if (!valid || !changed) {
+      return;
+    }
+    const saved = await updateAdminBusiness({
+      adminBusinessId,
+      fields: { vcInvestmentYear: parsed },
+    });
+    if (saved) {
+      onSaved();
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border p-3">
+      <Label htmlFor="vc-investment-year">Venture capital investment year</Label>
+      <p className="text-sm text-muted-foreground">
+        The year a venture capital fund completed an investment of at least NIS 8M in the business
+        (field 4 of form 973; one way to qualify as a technological enterprise). It counts for that
+        tax year and the ones after it. Leave empty when there is none.
+      </p>
+      <div className="flex items-center gap-2">
+        <Input
+          id="vc-investment-year"
+          type="number"
+          inputMode="numeric"
+          min={1900}
+          max={2100}
+          className="w-32"
+          value={value}
+          disabled={!canEdit || fetching}
+          aria-invalid={!valid}
+          onChange={event => setValue(event.target.value)}
+        />
+        {canEdit && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={!valid || !changed || fetching}
+            onClick={onSave}
+          >
+            Save
+          </Button>
+        )}
+      </div>
+      {!valid && <p className="text-sm text-destructive">Enter a year from 1900 to 2100.</p>}
+    </div>
   );
 }
 

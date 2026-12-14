@@ -215,6 +215,26 @@ describe('TaxCategoryForm', () => {
     const isMarkedDirty = (input: HTMLElement): boolean =>
       input.classList.contains('border-green-500');
 
+    /** Whether leaving the page would ask: the browser's prompt is the guard's observable side */
+    const leavingAsks = (): boolean => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it('asks before an edit is lost, and not once the page shows it as stored', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+      expect(leavingAsks()).toBe(false);
+
+      typeName('Travel');
+      expect(leavingAsks()).toBe(true);
+
+      await submit();
+      render({ name: 'Travel' });
+      expect(leavingAsks()).toBe(false);
+    });
+
     it('shows the new stored values and marks no field as dirty', async () => {
       updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
       render();

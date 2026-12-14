@@ -116,6 +116,8 @@ export const salariesResolvers: SalariesModule.Resolvers &
               travelAndSubsistence: salaryRecord.travelAndSubsistence ?? null,
               vacationDaysBalance: salaryRecord.vacationDaysBalance ?? null,
               vacationTakeout: salaryRecord.vacationTakeout ?? null,
+              reserveDutyPay: salaryRecord.reserveDutyPay ?? null,
+              voluntaryDeductions: salaryRecord.voluntaryDeductions ?? null,
               workDays: salaryRecord.workDays ?? null,
               zkufot: salaryRecord.zkufot ?? null,
             };
@@ -290,6 +292,14 @@ export const salariesResolvers: SalariesModule.Resolvers &
     vacationTakeout: async (DbSalary, _, { injector }) => {
       const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
       return formatFinancialAmount(DbSalary.vacation_takeout, defaultLocalCurrency);
+    },
+    reserveDutyPay: async (DbSalary, _, { injector }) => {
+      const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
+      return formatFinancialAmount(DbSalary.reserve_duty_pay, defaultLocalCurrency);
+    },
+    voluntaryDeductions: async (DbSalary, _, { injector }) => {
+      const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);
+      return formatFinancialAmount(DbSalary.voluntary_deductions, defaultLocalCurrency);
     },
     notionalExpense: async (DbSalary, _, { injector }) => {
       const defaultLocalCurrency = await salaryLocalCurrency(injector, DbSalary.owner_id);

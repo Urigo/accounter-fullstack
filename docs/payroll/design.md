@@ -72,6 +72,48 @@ past month can be recalculated exactly as it was:
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.
 
+### Expenses refunded with the salary
+
+An employee who paid an expense for the business out of pocket (a taxi on a business trip, say) is
+often refunded with the next salary (Hebrew: החזר הוצאות). The refund is not pay: it is not taxed or
+insured and is not in the gross; it only raises the transfer above the net salary. The accounting
+has two sides:
+
+- The charge of the expense books its invoices: the expense is debited and the employee credited.
+  The employee stays owed there.
+- The salary charge transfers the refund with the net salary. The employee is debited the refund on
+  top of the net salary, which closes what the expense charge left owed.
+
+`salary_reimbursements` links the two, per employee: a salary charge, an employee, the charge of the
+expense, and the amount refunded. The salary charge page lists the employees' expenses still owed by
+other charges (from their stored ledgers) and records one as "refunded here"; a payroll run whose
+payslip has refund lines links them when it is attached to its charge, if the employee's open
+expenses come to the refund. With the link:
+
+- the payroll check expects each employee's transfer to be the net salary plus the refunds;
+- the salary ledger splits a salary batch by those amounts, and lets the employee stay open by
+  exactly the refund (any other gap is reported);
+- the expense charge's ledger lets the employee stay open.
+
+The salary charge suggests an expense only where it fits: for an employee whom the charge paid more
+than the net salary and the refunds already linked, no larger than that extra, and from the year
+before the salary's month. A charge without salary records is compared with its month's calculated
+payroll instead.
+
+### Reserve duty pay and voluntary deductions
+
+Two lines of a payslip have columns of their own on a salary record:
+
+- `reserve_duty_pay` (Hebrew: תגמולי מילואים): pay for days of reserve duty. It is part of the gross
+  and of the salary expense; Bituach Leumi refunds the employer later, on a charge of its own.
+- `voluntary_deductions` (Hebrew: ניכויי רשות): deductions from the net that settle what the
+  employee owes the employer, such as an advance repaid. The record's net (`direct_payment_amount`)
+  is still the net salary; the payroll check expects the transfer to be the net less these
+  deductions. The ledger credits the employee the full net, so the smaller transfer leaves the
+  deduction to close the debit of the advance, which the advance's own charge booked.
+
+A payroll run's finalized payslips fill both columns.
+
 ## Reports to authorities and funds
 
 - **Uniform pension file** (ממשק אחיד, mandatory for every employer since 1 February 2025): the
@@ -111,6 +153,12 @@ below minimum, pension below the mandatory minimum, credit points that do not ma
 profile, missing training-fund excess, Bituach Leumi band misuse, tax that does not follow the
 cumulative method, year totals that do not match Form 106, and so on. The audit screen shows them
 per employee and month.
+
+Months not paid through a payroll run are checked from their salary records. Months with no records
+are listed as unchecked. A month whose records repeat the previous month's field for field is
+flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never corrected from its
+payslips. Fixed salaries can repeat for real, so the flag needs three or more employees, or a
+one-off amount (a gift, convalescence pay, days of vacation or sickness) that repeats too.
 
 ## Law changes
 

@@ -13,6 +13,7 @@ import { useApiMutation } from './use-api-mutation.js';
       taxAssessingOffice
       taxRepresentativeName
       taxRepresentativeLicense
+      vcInvestmentYear
     }
   }
 `;

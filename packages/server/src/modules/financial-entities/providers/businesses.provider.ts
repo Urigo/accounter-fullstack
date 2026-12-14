@@ -28,14 +28,14 @@ const getBusinessSuggestionData = sql<IGetBusinessSuggestionDataQuery>`
     WHERE suggestion_data IS NOT NULL;`;
 
 const getBusinessesByIds = sql<IGetBusinessesByIdsQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
     WHERE b.id IN $$ids;`;
 
 const getAllBusinesses = sql<IGetAllBusinessesQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
@@ -49,7 +49,7 @@ const getAllBusinesses = sql<IGetAllBusinessesQuery>`
 // credit entity of a ledger record whose invoice date falls in that calendar year, the date the
 // yearly reports go by.
 const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
@@ -106,7 +106,7 @@ const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
 // jsonb_typeof guard keeps jsonb_array_elements_text from throwing on a
 // malformed/legacy record whose `emails` is not a JSON array.
 const getBusinessByEmail = sql<IGetBusinessByEmailQuery>`
-    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code
+    SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
     INNER JOIN accounter_schema.financial_entities fe
       USING (id)
@@ -190,15 +190,23 @@ const updateBusiness = sql<IUpdateBusinessQuery>`
   pcn874_record_type_override = COALESCE(
     $pcn874RecordTypeOverride,
     pcn874_record_type_override
-  )
+  ),
+  related_party_relation = CASE
+    WHEN $setRelatedPartyRelation::boolean THEN $relatedPartyRelation::accounter_schema.related_party_relation
+    ELSE related_party_relation
+  END,
+  rnd_role = CASE
+    WHEN $setRndRole::boolean THEN $rndRole::accounter_schema.rnd_role
+    ELSE rnd_role
+  END
   WHERE
     id = $businessId
   RETURNING *;
 `;
 
 const insertBusinesses = sql<IInsertBusinessesQuery>`
-  INSERT INTO accounter_schema.businesses (id, hebrew_name, address, city, zip_code, email, website, phone_number, vat_number, exempt_dealer, suggestion_data, optional_vat, country, pcn874_record_type_override, can_settle_with_receipt, no_invoices_required, owner_id)
-  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId)
+  INSERT INTO accounter_schema.businesses (id, hebrew_name, address, city, zip_code, email, website, phone_number, vat_number, exempt_dealer, suggestion_data, optional_vat, country, pcn874_record_type_override, can_settle_with_receipt, no_invoices_required, owner_id, related_party_relation, rnd_role)
+  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId, relatedPartyRelation, rndRole)
   RETURNING *;`;
 
 const replaceBusinesses = sql<IReplaceBusinessesQuery>`

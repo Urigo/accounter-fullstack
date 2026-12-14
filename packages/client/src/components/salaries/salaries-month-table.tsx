@@ -46,6 +46,7 @@ export function salaryFigures(record: SalaryRecord): {
     raw(record.gift) +
     raw(record.recovery) +
     raw(record.vacationTakeout) +
+    raw(record.reserveDutyPay) +
     raw(record.travelAndSubsistence);
   const gross = base + overtime + otherPay;
   const pensionEmployer = raw(record.pensionEmployerAmount);
@@ -179,6 +180,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             ['Gift', row.gift],
             ['Recovery', row.recovery],
             ['Vacation pay-out', row.vacationTakeout],
+            ['Reserve duty', row.reserveDutyPay],
             ['Travel', row.travelAndSubsistence],
           ]
             .filter(([, amount]) => (amount as { raw: number } | null)?.raw)
@@ -201,7 +203,13 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       money('severance', 'Severance'),
       money('trainingFundEmployee', 'Employee', { title: row => row.trainingFund?.name ?? '' }),
       money('trainingFundEmployer', 'Employer'),
-      money('net', 'Net', { strong: true }),
+      money('net', 'Net', {
+        strong: true,
+        title: row =>
+          row.voluntaryDeductions?.raw
+            ? `Transferred less voluntary deductions of ${row.voluntaryDeductions.formatted}`
+            : '',
+      }),
       money('employerCost', 'Employer cost', { strong: true }),
       {
         id: 'actions',

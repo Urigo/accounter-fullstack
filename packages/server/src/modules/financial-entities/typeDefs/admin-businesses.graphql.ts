@@ -13,7 +13,7 @@ export default gql`
       @requiresAuth
       @requiresRole(role: "business_owner")
 
-    " Update the tax-authority registration details of an admin business: registration date, tax advances ids and rates, withholding tax ids, social security employer ids and the tax representative. Omitted fields keep their value; each list passed replaces the stored list. fields.name and fields.governmentId are ignored: change those with updateBusiness. Returns the admin business after the update. "
+    " Update the tax-authority registration details of an admin business: registration date, tax advances ids and rates, withholding tax ids, social security employer ids, the tax representative and the venture capital investment year of Form 973 field 4 (vcInvestmentYear: null clears it). Omitted fields keep their value; each list passed replaces the stored list. fields.name and fields.governmentId are ignored: change those with updateBusiness. Returns the admin business after the update. "
     updateAdminBusiness(
       " id of the admin business, which is its business id "
       businessId: UUID!
@@ -54,6 +54,8 @@ export default gql`
     taxRepresentativeName: String
     " Licence number (מ.ר.) of the CPA representing the business "
     taxRepresentativeLicense: String
+    " The year of the venture capital investment of form 973 field 4 (at least NIS 8M, activity unchanged since); null when none is recorded "
+    vcInvestmentYear: Int
   }
 
   " Represents an annual identifier for tax purposes. "
@@ -106,6 +108,8 @@ export default gql`
     taxRepresentativeName: String
     " Licence number (מ.ר.) of the CPA representing the business. Omit to keep, null or empty to clear "
     taxRepresentativeLicense: String
+    " The year of the venture capital investment of form 973 field 4 (1900 to 2100). Omit to keep, null to clear "
+    vcInvestmentYear: Int
   }
 
   " Input type representing an annual identifier for tax purposes. "

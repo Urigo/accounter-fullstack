@@ -15,6 +15,41 @@ import { updateSuggestions } from './businesses.helper.js';
 import { hasFinancialEntitiesCoreProperties } from './financial-entities.helper.js';
 
 /**
+ * The Part D columns of an update. The enums name "no value" (`UNRELATED`, `DEFAULT`), which the
+ * column stores as null, so each carries a flag that says the column is being set: the update
+ * keeps a column its flag does not set. The flags are `true` or null, never `false`, because
+ * `updateSingleBusiness` skips the update when every param is null.
+ */
+/** The `related_party_relation` column for a GraphQL relation: `UNRELATED`, null and omitted are NULL. */
+export function relationColumn(
+  value: UpdateBusinessInput['relatedPartyRelation'],
+): IUpdateBusinessParams['relatedPartyRelation'] {
+  return value == null || value === 'UNRELATED' ? null : value;
+}
+
+/** The `rnd_role` column for a GraphQL role: `DEFAULT`, null and omitted are NULL. */
+export function roleColumn(
+  value: UpdateBusinessInput['rndRole'],
+): IUpdateBusinessParams['rndRole'] {
+  return value == null || value === 'DEFAULT' ? null : value;
+}
+
+export function relatedPartyParams(
+  fields: Pick<UpdateBusinessInput, 'relatedPartyRelation' | 'rndRole'>,
+): Pick<
+  IUpdateBusinessParams,
+  'relatedPartyRelation' | 'rndRole' | 'setRelatedPartyRelation' | 'setRndRole'
+> {
+  const { relatedPartyRelation, rndRole } = fields;
+  return {
+    setRelatedPartyRelation: relatedPartyRelation == null ? null : true,
+    relatedPartyRelation: relationColumn(relatedPartyRelation),
+    setRndRole: rndRole == null ? null : true,
+    rndRole: roleColumn(rndRole),
+  };
+}
+
+/**
  * Update a single business' core financial-entity fields, business fields, suggestions and
  * tax-category match, then sync the green-invoice client. Throws on failure; returns the
  * refreshed business on success. Shared by the `updateBusiness` and `batchUpdateBusinesses`
@@ -62,6 +97,7 @@ export async function updateSingleBusiness(
     country: fields.country,
     suggestionData,
     pcn874RecordTypeOverride: fields.pcn874RecordType,
+    ...relatedPartyParams(fields),
   };
 
   if (Object.values(adjustedFields).some(field => field != null)) {

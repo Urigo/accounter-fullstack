@@ -81,4 +81,37 @@ describe('AdminBusinessSection', () => {
     );
     expect(refetchBusiness).toHaveBeenCalledTimes(1);
   });
+
+  it('asks before an edit is lost, and not once the reloaded business holds it', async () => {
+    /** Whether leaving the page would ask: the browser's prompt is the guard's observable side */
+    const leavingAsks = (): boolean => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const render = (data: typeof business) =>
+      act(async () =>
+        root.render(
+          <AdminBusinessSection
+            data={data as unknown as Parameters<typeof AdminBusinessSection>[0]['data']}
+          />,
+        ),
+      );
+    await render(business);
+    expect(leavingAsks()).toBe(false);
+
+    const office = container.querySelector<HTMLInputElement>('input[name="taxAssessingOffice"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        office,
+        'Tel Aviv 3',
+      );
+      office.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(leavingAsks()).toBe(true);
+
+    // What the page does after a save: it reads the business again, with the value stored
+    await render({ ...business, adminInfo: { ...business.adminInfo, taxAssessingOffice: 'Tel Aviv 3' } });
+    expect(leavingAsks()).toBe(false);
+  });
 });

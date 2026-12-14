@@ -4,7 +4,7 @@ import { gql } from 'graphql-modules';
 // which the resolver also uses to gate the caller's role in the requested business.
 export default gql`
   extend type Query {
-    " Form 973 (annual notice of a technological / preferred enterprise): Parts A, E and F (rows 36 and 38) and the declaration, computed from the regimes, the books, the salaries and the owner's form 973 profile. Read-only. A year the owner's regimes do not require it for is still computed, with required = false "
+    " Form 973 (annual notice of a technological / preferred enterprise): Parts A, B (technological enterprises), E and F (rows 36 and 38) and the declaration, computed from the regimes, the books, the salaries and the owner's form 973 profile. Read-only. A year the owner's regimes do not require it for is still computed, with required = false "
     report973(
       " The company to report for; the request's active business when omitted "
       ownerId: UUID
@@ -120,7 +120,7 @@ export default gql`
     " The form's footnote number, when the label carries one "
     footnote: Int
     kind: Report973CellKind!
-    " The Hebrew labels of a CHOICE cell "
+    " The Hebrew labels of a CHOICE cell. On a NUMBER or PERCENT cell it lists the texts the cell may print instead of a number (Part B: row 12 may show מעל 75, row 15 may show מעל 200); an override of such a cell is a number or one of these texts "
     options: [String!]
     " The unit of a number the form does not print in its label (NIS_BILLIONS) "
     unit: String
@@ -225,6 +225,105 @@ export default gql`
     skipped: Boolean!
   }
 
+  # --- Part B: eligibility of a technological enterprise (stage 2, PR 12) ---
+
+  " The columns of Part B, in the order the form prints them. In a cellId the column is camel case: yMinus4, yMinus3, yMinus2, yMinus1, year, avg (so B.r10.yMinus4 is revenue of the tax year minus 4, and B.r12.avg is the R&D rate) "
+  enum Report973PartBColumn {
+    Y_MINUS_4
+    Y_MINUS_3
+    Y_MINUS_2
+    Y_MINUS_1
+    " The tax year "
+    YEAR
+    " The average of the three years before the tax year (rows 10 and 11), or of the three growth rates (rows 16 and 17) "
+    AVG
+  }
+
+  " The tests of the technological enterprise definition "
+  enum Report973EligibilityTestId {
+    " Row 12 is at least 7%, or shows over 75 "
+    RD_RATIO
+    " Row 15 is at least 20%, or shows over 200 "
+    RD_EMPLOYEES
+    " Field 4 shows a venture capital investment "
+    VENTURE_CAPITAL
+    " The average revenue growth (row 17) is at least 25%, with revenue of at least NIS 10M in each of the tax year and the three before it "
+    REVENUE_GROWTH
+    " The average headcount growth (row 16) is at least 25%, with at least 50 employees in each of the tax year and the three before it "
+    HEADCOUNT_GROWTH
+    " Field 3 shows an approval from the Innovation Authority, which makes the enterprise eligible without the tests "
+    INNOVATION_AUTHORITY_APPROVAL
+  }
+
+  " What one eligibility test came to "
+  enum Report973EligibilityTestStatus {
+    HOLDS
+    FAILS
+    " A blank figure the test needs stands in the way: it is neither met nor failed "
+    UNKNOWN
+  }
+
+  " Whether the enterprise meets the technological enterprise definition "
+  enum Report973EligibilityStatus {
+    " The R&D test and an alternative hold, or the Innovation Authority approval is held "
+    ELIGIBLE
+    " No way to qualify can hold with the figures given "
+    NOT_ELIGIBLE
+    " No way holds yet and a blank figure could still change that "
+    UNDETERMINED
+  }
+
+  " A heading of Part B's grid: a year column or the average "
+  type Report973PartBColumnInfo {
+    id: ID!
+    column: Report973PartBColumn!
+    " The Hebrew heading, by distance from the tax year (e.g. שנת המס פחות 3) "
+    label: String!
+    " The calendar year of a year column; null for the average "
+    year: Int
+  }
+
+  " A row of Part B's grid (10 to 17). Cross out every cell of the row that is NOT in formColumns: the paper form has no such cell. Every cell of formColumns is in Report973PartB.cells, blank or not "
+  type Report973PartBRow {
+    id: ID!
+    row: Int!
+    label: String!
+    " The columns the form leaves open for the row, in print order "
+    formColumns: [Report973PartBColumn!]!
+    " The id of the cell of each column of formColumns (same order), e.g. B.r10.yMinus4: the cellId of its entry in Report973PartB.cells, and the key to override it "
+    cellIds: [String!]!
+  }
+
+  " One test of the definition, with the figures behind its status "
+  type Report973EligibilityTest {
+    id: ID!
+    test: Report973EligibilityTestId!
+    status: Report973EligibilityTestStatus!
+    " A sentence with the figures behind the status "
+    detail: String!
+  }
+
+  " Whether the enterprise meets the technological enterprise definition, from the figures of Part B after overrides and fields 3 and 4 "
+  type Report973Eligibility {
+    id: ID!
+    status: Report973EligibilityStatus!
+    " The tests that make the enterprise eligible; empty unless ELIGIBLE "
+    eligibleBy: [Report973EligibilityTestId!]!
+    " Every test, in the order of Report973EligibilityTestId "
+    tests: [Report973EligibilityTest!]!
+  }
+
+  " Part B, the eligibility tests of a technological enterprise (rows 10 to 17): the open cells, the grid they sit in and the result of the tests "
+  type Report973PartB {
+    id: ID!
+    " The headings of the grid "
+    columns: [Report973PartBColumnInfo!]!
+    rows: [Report973PartBRow!]!
+    " Every open cell of the grid in print order, blank or not (a blank has a null value and source COMPUTED). Years the books or the payroll do not cover are blank, never 0; the issues name them. Override a cell with its cellId (B.r<row>.<column>) "
+    cells: [Report973Cell!]!
+    eligibility: Report973Eligibility!
+  }
+
   " Annual notice of a technological / preferred enterprise (form 973) for one tax year. Amounts are in whole shekels "
   type Report973 {
     id: ID!
@@ -237,12 +336,14 @@ export default gql`
     regimeCodes: [Report973RegimeCode!]!
     " The form layout version (the template's date, e.g. 2021-10); null when the year has no supported layout (the cells are then empty and an ERROR issue says so) "
     version: String
-    " Which parts apply and are computed. Stage 1 computes A, E, F rows 36 and 38 and the declaration "
+    " Which parts apply and are computed. Stage 1 computes A, E, F rows 36 and 38 and the declaration; stage 2 adds B "
     applicableParts: [Report973PartApplicability!]!
     partFRows: [Report973PartFRowApplicability!]!
     header: Report973Header!
     " Part A: identity and status (fields 2 to 7) "
     partA: [Report973Cell!]!
+    " Part B, the eligibility tests; null unless the owner has a technological regime (PTE or SPTE) active in the year, or when the year has no layout "
+    partB: Report973PartB
     partE: Report973PartE!
     partF: Report973PartF!
     " The declaration: date, name and role are filled from the profile; the signature and the stamp are put on the printed form by hand "

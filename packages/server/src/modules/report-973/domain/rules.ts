@@ -10,7 +10,7 @@ interface RuleMeta {
 }
 
 /**
- * Every stage 1 validation rule of form 973, in catalogue order.
+ * Every validation rule of form 973, in catalogue order.
  *
  * A rule ID lives in three places, kept equal by tests (the discipline of `opcn1214-generator`):
  *
@@ -21,8 +21,8 @@ interface RuleMeta {
  *    run by `__tests__/rules.test.ts`).
  *
  * Severity lives only here: `issue()` reads it from the registry, so a rule never reports with a
- * severity other than the documented one. Stage 2 rules (Parts B to D, nexus) are added with their
- * calculators.
+ * severity other than the documented one. Stage 2 rules (Part B so far; Parts C and D and the nexus
+ * ratio to come) are added with their calculators.
  */
 export const RULES = [
   {
@@ -149,6 +149,98 @@ export const RULES = [
       'Field 7 (regulation 10) is unanswered for a tax year up to 2021, where it is a per-year answer.',
   },
   {
+    id: '973.partB.missingYear',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The books or the payroll give no figure for a year of Part B (revenue, R&D expenses, employees, or the R&D employees of the tax year): the cells are blank, never 0, and the rates that need them stay blank. Override the cells if the figures are known.',
+  },
+  {
+    id: '973.partB.zeroBase',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'A Part B rate has a zero or negative denominator: row 12 with an average revenue of 0 or less, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0 or less. The rate is undefined and left blank.',
+  },
+  {
+    id: '973.partB.impossibleValue',
+    severity: 'ERROR',
+    part: 'B',
+    description:
+      'A Part B headcount is negative, there are more R&D employees than employees in the tax year, or the first year of activity is after the tax year.',
+  },
+  {
+    id: '973.partB.notEligible',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The enterprise does not meet the technological enterprise definition: the R&D test (row 12 of at least 7%, or "מעל 75") fails, or no alternative holds (R&D employees, venture capital, revenue growth, headcount growth), and there is no Innovation Authority approval in field 3. The message lists what failed.',
+  },
+  {
+    id: '973.partB.eligibleBy',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.',
+  },
+  // Part B data (stage 2, PR 12): where row 14 comes from, and whether it fits the salary books.
+  {
+    id: '973.partB.rdEmployeesDerived',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      "No worker states whether they are an R&D employee, and the whole gross salary of the year's salary charges is booked under R&D sort codes (920 to 925, 930, 931), so every employee is counted as an R&D employee in row 14. Reclassification charges outside the salary charges are not seen.",
+  },
+  {
+    id: '973.partB.rdEmployeesPartlyStated',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The R&D flag is stated for some workers of the tax year but not for others. The workers with no stated flag are counted as not R&D employees in row 14.',
+  },
+  {
+    id: '973.partB.rdEmployeesUnstated',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      "The R&D employees of row 14 cannot be told: no worker states whether they are an R&D employee, and the gross salary of the year's salary charges is not wholly under R&D sort codes (none of it, split, or the books could not say). The cell is blank until the workers are flagged or it is overridden.",
+  },
+  {
+    id: '973.partB.rdSalaryMismatch',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'The R&D employees and the salary expense cannot both be right: there are R&D employees but the salary expense is not booked under R&D sort codes, or the whole salary expense is under R&D but fewer employees are R&D employees than the headcount. A split salary expense is not judged.',
+  },
+  {
+    id: '973.partB.partialYear',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'A year of Part B may cover only part of a calendar year: the company was incorporated during it (not on 1 January), or the salary records cover fewer than 12 months of it. Nothing is scaled up to a full year; when the year is the base of the growth rates of rows 16 and 17, those may be overstated.',
+  },
+  {
+    id: '973.partB.shortAveragePeriod',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.',
+  },
+  {
+    id: '973.partB.eligibilityUndetermined',
+    severity: 'WARNING',
+    part: 'B',
+    description:
+      'Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.',
+  },
+  {
+    id: '973.partB.overrideNotApplied',
+    severity: 'INFO',
+    part: 'B',
+    description:
+      'The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.',
+  },
+  {
     id: '973.partE.valueMissing',
     severity: 'WARNING',
     part: 'E',
@@ -243,28 +335,63 @@ export const RULES = [
     severity: 'WARNING',
     part: 'F',
     description:
-      'A distributed enterprise has no Area A share, so the row 36 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.',
+      'A distributed enterprise has no Area A share, so the row 36 or row 35 amount could not be split between the Area A and the other-area columns. An invalid share is reported by `973.partA.distributedShareInvalid`.',
   },
   {
     id: '973.partF.noRateColumn',
     severity: 'WARNING',
     part: 'F',
     description:
-      'The statutory rate of the regime is unknown or has no Part F column in the form version (for example a historical rate), so the row 36 amount was not placed.',
+      'The statutory rate of the regime is unknown or has no Part F column in its row in the form version (for example a historical rate), so the row 36 or row 35 amount was not placed.',
   },
   {
-    id: '973.partF.technologyRowsPending',
+    id: '973.partF.noNexusRatio',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'A technological enterprise has no nexus ratio (Part D could not be computed), so row 35 and the non-nexus part of row 38 were not placed; the production and marketing attributions are still placed. Fill Part D, override its row 27, or override rows 35 and 38.',
+  },
+  {
+    id: '973.partF.technologyDefaultPlaced',
     severity: 'INFO',
     part: 'F',
     description:
-      'A technological enterprise is active: rows 35 and 37 and the production attribution of row 36 are not computed yet, so no default split was made.',
+      'The technological default: row 35 is (taxable income outside sort code 991 less the production and marketing attributions) times the nexus ratio of Part D, the rest goes to row 38 at the regular rate. All the income is assumed technological (finance income, rent and capital gains belong in row 38). The attributions are profile inputs, never the cost of sales.',
+  },
+  {
+    id: '973.partF.attributionExceedsIncome',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The production and marketing attributions of the profile add up to more than the taxable income outside sort code 991, so no default was placed in rows 35 to 37.',
+  },
+  {
+    id: '973.partF.attributionIgnored',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'The profile has a production or marketing attribution, but the enterprise is without a technological regime: rows 36 and 37 take no attribution, so it was ignored.',
+  },
+  {
+    id: '973.partF.mixedPreferredAndTechnology',
+    severity: 'WARNING',
+    part: 'F',
+    description:
+      'A preferred and a technological regime are both active: the technological default applies, so row 36 holds only the production attribution. Move the preferred non-technological income from rows 35 and 38 into row 36 with overrides.',
+  },
+  {
+    id: '973.partF.attributionOverridden',
+    severity: 'INFO',
+    part: 'F',
+    description:
+      'A technological enterprise overrides a cell of row 36 or 37, but the base of row 35 is computed from the production and marketing attributions of the profile, not from those cells: edit the attributions in the profile to change the base.',
   },
   {
     id: '973.partF.lossYear',
     severity: 'WARNING',
     part: 'F',
     description:
-      'The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36; the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.',
+      'The books taxable income (outside sort code 991) is negative: a loss. No default was placed in row 36 (rows 35 to 37 for a technological enterprise); the loss is carried forward (1214 code 164) and the accountant decides the Part F figures.',
   },
   {
     id: '973.partF.defaultAssumesAllPreferred',
@@ -278,7 +405,7 @@ export const RULES = [
     severity: 'INFO',
     part: 'F',
     description:
-      'The Part F total was not compared with the books taxable income because the row 36 default was withheld on purpose (a loss year, a technological regime, or a missing or invalid Area A share) and no override fills row 36.',
+      'The Part F total was not compared with the books taxable income because the default was withheld on purpose (a loss year, no nexus ratio, attributions above the income, or a missing or invalid Area A share) and no override fills the gap.',
   },
   {
     id: '973.partF.totalMismatch',
@@ -286,6 +413,132 @@ export const RULES = [
     part: 'F',
     description:
       'The Part F total differs from the books taxable income (taxableIncomeAmount plus the sort code 991 income) by more than the tolerance.',
+  },
+  {
+    id: '973.partC.noAsset',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'A technological enterprise (PTE or SPTE) has no benefited intangible asset active in the tax year: no box of Part C is ticked and Part D has no asset to measure.',
+  },
+  {
+    id: '973.partC.multipleAssets',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'More than one benefited intangible asset is active in the tax year and they are not all under one product group (regulation 5 election): the form needs a per-asset annex, which is not produced yet.',
+  },
+  {
+    id: '973.partC.developmentNotStarted',
+    severity: 'WARNING',
+    part: 'C',
+    description:
+      'A benefited intangible asset active in the tax year has a development start date after that year: its dates are likely wrong.',
+  },
+  {
+    id: '973.partD.notComputed',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'Part D could not be computed for a technological enterprise: no benefited intangible asset is active in the tax year, its development start date is not a date, the books were not read, or the R&D counted totals 0 or less so the nexus ratio is undefined. The cells are blank; fill them with overrides.',
+  },
+  {
+    id: '973.partD.booksMismatch',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The R&D lines of the ledger that Part D counts (from the pool start through the tax year) differ from the GAAP R&D of the same years (the R&D line of the profit and loss report, sort codes 920 to 925, 930 and 931) by more than the tolerance, so a record was missed or counted twice, or part of the first year lies before the development start date.',
+  },
+  {
+    id: '973.partD.qualifyingAboveTotal',
+    severity: 'ERROR',
+    part: 'D',
+    description:
+      'Total qualifying R&D (row 25) is above total R&D (row 26): impossible data, usually a wrong override or a wrong opening balance.',
+  },
+  {
+    id: '973.partD.ratioBelowOne',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'The nexus ratio (row 27) is below 100%, so part of the technological income is not preferred.',
+  },
+  {
+    id: '973.partD.unrelatedAbroadAssumed',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D by unrelated parties abroad is in Part D and the profile setting unrelatedAbroadQualifying (default: qualifying) decided whether it is qualifying; the regulation does not exclude it and the accountant should confirm the treatment.',
+  },
+  {
+    id: '973.partD.foreignCategoryAbroad',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'R&D booked on the foreign development tax category is taken as performed abroad although the country of its counterparty is Israel or not set. Set the counterparty role, or override the place of the charge, to change it.',
+  },
+  {
+    id: '973.partD.loanedEmployer',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'Row 24 (loaned employer) holds R&D of a counterparty with the role LOANED_EMPLOYER at its full amount: the cost is the higher of 65% of the amount paid to the lending employer and the worker salary cost, which needs checking.',
+  },
+  {
+    id: '973.partD.openingYearsDiffer',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The pooled assets have opening balances as of different years: R&D between the earlier and the later opening year may be missing from Part D. Set the same opening_as_of_year on every pooled asset (moving the earlier balance forward with the R&D of the years between).',
+  },
+  {
+    id: '973.partD.openingAssumedIsrael',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'The opening balance of the assets has no place of activity: its qualifying and non-qualifying R&D were put in the Israel columns.',
+  },
+  {
+    id: '973.partD.directRelated',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'Row 20 (direct R&D) holds R&D paid to a business that has a relation to the owner and no explicit R&D role. Direct R&D is done by the company itself: if the business is a subcontractor, set its R&D role to SUBCONTRACTOR (a related one is row 22); if the relation is wrong, clear it.',
+  },
+  {
+    id: '973.partD.qualifyingRowsDiffer',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'The total qualifying R&D of row 25 differs from the qualifying total of row 26, after overrides. Both are the qualifying columns of rows 20 to 24 plus the opening balance, so an override of a cell of one row was not made in the other; the ratio uses row 25 over row 26.',
+  },
+  {
+    id: '973.partD.poolGap',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'A pooled asset was developed before the date the books are read from, and no opening balance covers the years in between, because another pooled asset has an opening balance as of a later year: the R&D of the gap is missing from Part D. Give the asset an opening balance as of the same year.',
+  },
+  {
+    id: '973.partD.openingYearTooLate',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'An asset has an opening balance as of the tax year or later: the books of the tax year are not counted, since the opening balance covers up to and including its year. Check the opening_as_of_year of the asset.',
+  },
+  {
+    id: '973.partD.negativeCell',
+    severity: 'WARNING',
+    part: 'D',
+    description:
+      'A cell of rows 20 to 24 is negative: refunds or credits to an R&D category outweigh the expenses in it. Check the classification of the lines (a refund should be classified like the expense it reverses) or override the cell.',
+  },
+  {
+    id: '973.partD.unmatchedOverride',
+    severity: 'INFO',
+    part: 'D',
+    description:
+      'A classification override of the profile matches no R&D line counted by Part D (the charge is outside the counted period, has no line under that tax category, or was merged or deleted). It has no effect.',
   },
 ] as const satisfies readonly RuleMeta[];
 

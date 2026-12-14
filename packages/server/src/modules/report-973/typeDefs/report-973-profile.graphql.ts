@@ -34,7 +34,7 @@ export default gql`
     regulation10: Report973Regulation10
     " The signer of the declaration; null when none is stored "
     declaration: Report973Declaration
-    " Part F: income attributed to production and marketing intangibles; null when none is stored "
+    " Part F attributions of a technological enterprise (rows 36 and 37), this year's own: they are not inherited from earlier years. Null when none is stored "
     partFInputs: Report973PartFInputs
     " Values typed over computed cells of the form, in the order they were saved "
     cellOverrides: [Report973CellOverride!]!
@@ -87,9 +87,11 @@ export default gql`
     signedOn: TimelessDate
   }
 
-  " Income attributed to production and marketing intangibles, from a transfer-pricing study "
+  " Income attributed to production and to marketing intangibles of a technological enterprise (PTE / SPTE). They reduce the income that Part F row 35 takes the nexus ratio of. Annual amounts of this year's profile, in NIS "
   type Report973PartFInputs {
+    " Part F row 36: direct production costs plus 10%, or a transfer-pricing figure (regulation 6(a)). Never derived from the cost of sales; none by default "
     productionAttribution: Float
+    " Part F row 37, corporate-tax column: a transfer-pricing figure (regulation 6(c)); none by default "
     marketingAttribution: Float
   }
 
@@ -146,7 +148,7 @@ export default gql`
     signedOn: TimelessDate
   }
 
-  " Attribution amounts; non-negative "
+  " Attribution amounts in NIS; non-negative. A null or omitted amount is none. Ignored for an enterprise with no technological regime "
   input Report973PartFInputsInput {
     productionAttribution: Float
     marketingAttribution: Float

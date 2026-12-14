@@ -3,9 +3,13 @@ import { resolveReport973Owner } from '../helpers/owner.helper.js';
 import {
   assertReport973Year,
   cellOverridesToGql,
+  effectivePartDInputsToGql,
+  effectiveRndClassificationOverridesToGql,
   emptyToNull,
   mapReport973ProfileRow,
   normalizeReport973ProfileInput,
+  partDInputsToGql,
+  rndClassificationOverridesToGql,
 } from '../helpers/report-973-profile.helper.js';
 import { Report973ProfileProvider } from '../providers/report-973-profile.provider.js';
 import type { Report_973Module } from '../types.js';
@@ -52,6 +56,17 @@ export const report973ProfileResolvers: Report_973Module.Resolvers = {
     declaration: profile => emptyToNull(profile.declaration),
     partFInputs: profile => emptyToNull(profile.partFInputs),
     cellOverrides: profile => cellOverridesToGql(profile.cellOverrides),
+    partDInputs: profile => partDInputsToGql(profile.partDInputs),
+    effectivePartDInputs: async (profile, _, { injector }) =>
+      effectivePartDInputsToGql(
+        await injector.get(Report973ProfileProvider).getPartDProfile(profile.ownerId, profile.year),
+      ),
+    effectiveRndClassificationOverrides: async (profile, _, { injector }) =>
+      effectiveRndClassificationOverridesToGql(
+        await injector.get(Report973ProfileProvider).getPartDProfile(profile.ownerId, profile.year),
+      ),
+    rndClassificationOverrides: profile =>
+      rndClassificationOverridesToGql(profile.rndClassificationOverrides),
     updatedAt: profile => profile.updatedAt,
   },
 };

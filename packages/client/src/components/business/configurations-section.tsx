@@ -51,6 +51,7 @@ import {
   phraseConflictError,
 } from '@/helpers/list-input-validation.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
+import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
@@ -222,6 +223,10 @@ export function ConfigurationsSection({ data, refetchBusiness }: Props) {
   const form = useForm<ConfigurationFormValues>({
     defaultValues: defaultFormValues,
   });
+  useUnsavedChangesGuard(
+    Object.keys(form.formState.dirtyFields).length > 0,
+    'You have unsaved changes in the configuration. Discard them and leave?',
+  );
 
   const onSubmit = async (values: Partial<ConfigurationFormValues>) => {
     if (!business || !userContext?.context.adminBusinessId) {

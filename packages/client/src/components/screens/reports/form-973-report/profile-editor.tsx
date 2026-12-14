@@ -1,7 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import type { Report973ProfileInput } from '../../../../gql/graphql.js';
-import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -13,7 +12,23 @@ import {
 } from '../../../ui/dialog.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
+import { ReportLangToggle } from '../depreciation-report/report-lang-toggle.js';
 import type { CellOverrideValue } from './helpers.js';
+import {
+  translateMessage,
+  useProfileLabels,
+  type Message,
+  type ReportLang,
+  type TranslateFn,
+} from './i18n.js';
+import { PartDInputsEditor } from './part-d-inputs-editor.js';
+import {
+  partDInputsChanged,
+  partDInputsToDraft,
+  partDInputsToInput,
+  type EffectivePartDInputs,
+  type StoredPartDInputs,
+} from './part-d-inputs.js';
 import {
   draftToInput,
   hasChanges,
@@ -22,50 +37,8 @@ import {
   type ProfileBlockKey,
   type ProfileData,
   type ProfileField,
-  type Tri,
 } from './profile-forms.js';
-
-const TRI_OPTIONS: readonly { value: Tri; label: string }[] = [
-  { value: '', label: 'Not set' },
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
-];
-
-function TriControl({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: Tri) => void;
-}): ReactElement {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-    >
-      {TRI_OPTIONS.map(option => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
-            value === option.value
-              ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
-              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+import { TriControl } from './tri-control.js';
 
 function FieldControl({
   id,
@@ -73,19 +46,22 @@ function FieldControl({
   value,
   error,
   onChange,
+  lang,
 }: {
   id: string;
   field: ProfileField;
   value: string;
   error?: string;
   onChange: (value: string) => void;
+  lang: ReportLang;
 }): ReactElement {
+  const t = useProfileLabels(lang);
   return (
     <div className="space-y-1.5" data-testid={`field-${id}`}>
-      <Label htmlFor={id}>{field.label}</Label>
+      <Label htmlFor={id}>{t(field.label)}</Label>
       {field.kind === 'tri' ? (
         <div>
-          <TriControl label={field.label} value={value} onChange={onChange} />
+          <TriControl label={t(field.label)} value={value} onChange={onChange} lang={lang} />
         </div>
       ) : (
         <Input
@@ -98,7 +74,7 @@ function FieldControl({
           onChange={event => onChange(event.target.value)}
         />
       )}
-      {field.hint && !error && <p className="text-xs text-muted-foreground">{field.hint}</p>}
+      {field.hint && !error && <p className="text-xs text-muted-foreground">{t(field.hint)}</p>}
       {error && (
         <p role="alert" className="text-xs text-red-600">
           {error}
@@ -116,7 +92,9 @@ export type InheritedBaseline = {
 
 type FormProps = {
   /** The stored profile of the year */
-  profile: ProfileData;
+  profile: ProfileData & { partDInputs?: StoredPartDInputs };
+  /** The Part D inputs in force for the year, each with the year it comes from */
+  effectivePartDInputs?: EffectivePartDInputs | null;
   /**
    * The Part E baseline in force, when it comes from an earlier year's profile (this year has none
    * of its own). Its figures fill the baseline section, so that editing one of them and saving
@@ -131,6 +109,8 @@ type FormProps = {
   /** Overrides saved under an ID the form no longer has, each with a way to remove it */
   staleOverrides?: readonly CellOverrideValue[];
   onRemoveOverride?: (cellId: string) => void;
+  /** The language of the labels (English when absent) */
+  lang?: ReportLang;
 };
 
 /** The overrides that match no cell of the form: nothing on the sheet shows or clears them */
@@ -138,22 +118,21 @@ function StaleOverrides({
   overrides,
   saving,
   onRemove,
+  t,
 }: {
   overrides: readonly CellOverrideValue[];
   saving: boolean;
   onRemove: (cellId: string) => void;
+  t: TranslateFn;
 }): ReactElement {
   return (
     <fieldset
       className="space-y-2 border-t pt-4"
       data-testid="stale-overrides"
-      aria-label="Overrides that match no cell"
+      aria-label={t('staleOverridesTitle')}
     >
-      <legend className="font-semibold">Overrides that match no cell</legend>
-      <p className="text-sm text-muted-foreground">
-        These were saved under a cell ID the form does not have, so they change nothing. Remove
-        them.
-      </p>
+      <legend className="font-semibold">{t('staleOverridesTitle')}</legend>
+      <p className="text-sm text-muted-foreground">{t('staleOverridesDescription')}</p>
       <ul className="space-y-1">
         {overrides.map(override => (
           <li
@@ -169,10 +148,10 @@ function StaleOverrides({
               variant="outline"
               size="sm"
               disabled={saving}
-              aria-label={`Remove override ${override.cellId}`}
+              aria-label={t('removeOverride', { cellId: override.cellId })}
               onClick={() => onRemove(override.cellId)}
             >
-              Remove
+              {t('remove')}
             </Button>
           </li>
         ))}
@@ -189,10 +168,16 @@ function StaleOverrides({
  * baseline shows the inherited figures in that block: leaving them alone sends nothing (the year
  * keeps following the source year), and editing any one of them sends all four for this year.
  * Emptying all four there is no change either: there is no own baseline to clear.
+ * The Part D inputs (whether R&D by an unrelated party abroad is qualifying, and the knowledge
+ * acquisitions of row 21) are one block too, but each member inherits on its own: "Inherit" leaves
+ * the member out, an empty acquisitions list means none from this year on, and a block with both
+ * members inheriting is sent as `null` (the year stores nothing). The classification overrides are
+ * edited in the table under the sheet, not here.
  * The per-cell overrides are edited on the sheet itself and are not touched here.
  */
 export function ProfileEditorForm({
   profile,
+  effectivePartDInputs,
   effectiveBaseline,
   year,
   saving,
@@ -200,7 +185,9 @@ export function ProfileEditorForm({
   onCancel,
   staleOverrides = [],
   onRemoveOverride,
+  lang = 'en',
 }: FormProps): ReactElement {
+  const t = useProfileLabels(lang);
   // an inheriting year starts from the inherited figures: a baseline is saved as a whole block, so
   // a draft that began empty would store only the figures typed and lose the inherited rest
   const initial = useMemo(
@@ -213,7 +200,13 @@ export function ProfileEditorForm({
     [profile, effectiveBaseline],
   );
   const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  // errors are kept as labels, so that switching the language translates the ones on screen
+  const [errors, setErrors] = useState<Record<string, Message>>({});
+  // Part D's inputs are inherited member by member, so they have an editor of their own
+  const initialPartD = useMemo(() => partDInputsToDraft(profile.partDInputs), [profile]);
+  const [partD, setPartD] = useState(initialPartD);
+  const [partDErrors, setPartDErrors] = useState<Record<string, Message>>({});
+  const partDChanged = partDInputsChanged(partD, initialPartD);
 
   const setField = (block: ProfileBlockKey, field: string, value: string) => {
     setDraft(current => ({ ...current, [block]: { ...current[block], [field]: value } }));
@@ -228,22 +221,29 @@ export function ProfileEditorForm({
   if (parsed.ok && inheriting && parsed.input.partEBaseline === null) {
     delete parsed.input.partEBaseline;
   }
-  const dirty = !parsed.ok || hasChanges(parsed.input);
+  const dirty = !parsed.ok || hasChanges(parsed.input) || partDChanged;
 
   const submit = () => {
-    if (!parsed.ok) {
-      setErrors(parsed.errors);
+    const partDResult = partDChanged ? partDInputsToInput(partD) : null;
+    if (!parsed.ok || (partDResult && !partDResult.ok)) {
+      setErrors(parsed.ok ? {} : parsed.errors);
+      setPartDErrors(partDResult && !partDResult.ok ? partDResult.errors : {});
       return;
     }
     setErrors({});
-    if (hasChanges(parsed.input)) {
-      onSave(parsed.input);
+    setPartDErrors({});
+    const input: Report973ProfileInput = { ...parsed.input };
+    if (partDResult?.ok) {
+      input.partDInputs = partDResult.input;
+    }
+    if (hasChanges(input)) {
+      onSave(input);
     }
   };
 
   return (
     <form
-      aria-label={`Form 973 profile ${year}`}
+      aria-label={t('formLabel', { year })}
       data-testid="profile-editor-form"
       onSubmit={event => {
         event.preventDefault();
@@ -258,40 +258,66 @@ export function ProfileEditorForm({
           className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0"
           data-testid={`block-${block.key}`}
         >
-          <legend className="font-semibold">{block.title}</legend>
-          <p className="text-sm text-muted-foreground">{block.description}</p>
+          <legend className="font-semibold">{t(block.title)}</legend>
+          <p className="text-sm text-muted-foreground">{t(block.description)}</p>
           {block.key === 'partEBaseline' && effectiveBaseline && (
             <p className="text-sm text-amber-700" data-testid="effective-baseline">
-              This year has no baseline of its own. The figures below are inherited from{' '}
-              {effectiveBaseline.sourceYear} and follow any change made there. Saving this section
-              stores all four figures for {year}, and for the years after it that inherit, in place
-              of the {effectiveBaseline.sourceYear} ones. To stop inheriting, clear the baseline in{' '}
-              {effectiveBaseline.sourceYear}.
+              {t('inheritedBaseline', { sourceYear: effectiveBaseline.sourceYear, year })}
             </p>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {block.fields.map(field => (
-              <FieldControl
-                key={field.name}
-                id={`${block.key}.${field.name}`}
-                field={field}
-                value={draft[block.key][field.name] ?? ''}
-                error={errors[`${block.key}.${field.name}`]}
-                onChange={value => setField(block.key, field.name, value)}
-              />
-            ))}
+            {block.fields.map(field => {
+              const error = errors[`${block.key}.${field.name}`];
+              return (
+                <FieldControl
+                  key={field.name}
+                  id={`${block.key}.${field.name}`}
+                  field={field}
+                  value={draft[block.key][field.name] ?? ''}
+                  error={error ? translateMessage(lang, error) : undefined}
+                  onChange={value => setField(block.key, field.name, value)}
+                  lang={lang}
+                />
+              );
+            })}
           </div>
         </fieldset>
       ))}
+      <fieldset
+        disabled={saving}
+        className="space-y-3 border-t pt-4"
+        data-testid="block-partDInputs"
+      >
+        <legend className="font-semibold">{t('partDInputsTitle')}</legend>
+        <p className="text-sm text-muted-foreground">{t('partDInputsDescription')}</p>
+        <PartDInputsEditor
+          year={year}
+          draft={partD}
+          onChange={next => {
+            setPartD(next);
+            setPartDErrors({});
+          }}
+          errors={partDErrors}
+          effective={effectivePartDInputs}
+          storesOwnUnrelated={profile.partDInputs?.unrelatedAbroadQualifying != null}
+          storesOwnAcquisitions={profile.partDInputs?.knowledgeAcquisitions != null}
+          lang={lang}
+        />
+      </fieldset>
       {staleOverrides.length > 0 && onRemoveOverride && (
-        <StaleOverrides overrides={staleOverrides} saving={saving} onRemove={onRemoveOverride} />
+        <StaleOverrides
+          overrides={staleOverrides}
+          saving={saving}
+          onRemove={onRemoveOverride}
+          t={t}
+        />
       )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel} disabled={saving}>
-          Cancel
+          {t('cancel')}
         </Button>
         <Button type="submit" disabled={saving || !dirty}>
-          Save profile
+          {t('saveProfile')}
         </Button>
       </div>
     </form>
@@ -301,7 +327,13 @@ export function ProfileEditorForm({
 type DialogProps = {
   year: number;
   /** Null while the profile loads */
-  profile: (ProfileData & { effectivePartEBaseline?: InheritedBaseline | null }) | null;
+  profile:
+    | (ProfileData & {
+        effectivePartEBaseline?: InheritedBaseline | null;
+        partDInputs?: StoredPartDInputs;
+        effectivePartDInputs?: EffectivePartDInputs | null;
+      })
+    | null;
   saving: boolean;
   /** Saves the blocks, resolving to whether it saved (the dialog closes then) */
   onSave: (input: Report973ProfileInput) => Promise<boolean>;
@@ -309,7 +341,11 @@ type DialogProps = {
   onRemoveOverride?: (cellId: string) => Promise<boolean>;
 };
 
-/** The button on the page that opens the profile editor. On screen only */
+/**
+ * The button on the page that opens the profile editor. On screen only. The editor has an EN | עב
+ * switch of its own: the report page is in English, and the language picked here is kept while
+ * the page is open, the next time the editor opens too.
+ */
 export function ProfileEditorDialog({
   year,
   profile,
@@ -319,6 +355,8 @@ export function ProfileEditorDialog({
   onRemoveOverride,
 }: DialogProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const [lang, setLang] = useState<ReportLang>('en');
+  const t = useProfileLabels(lang);
   const effective = profile?.effectivePartEBaseline;
   // only worth a note when this year inherits the baseline of an earlier one
   const inherited =
@@ -332,22 +370,29 @@ export function ProfileEditorDialog({
           Form 973 profile
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>Form 973 profile, {year}</DialogTitle>
-          <DialogDescription>
-            What the books cannot supply. Each block you change is saved whole; blocks you leave
-            alone are kept.
-          </DialogDescription>
+      <DialogContent
+        className="max-h-[90vh] overflow-y-auto sm:max-w-3xl"
+        dir={lang === 'he' ? 'rtl' : undefined}
+        lang={lang === 'he' ? 'he' : undefined}
+      >
+        <DialogHeader className="sm:text-start">
+          {/* clear of the close button, at the top end corner */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pe-6">
+            <DialogTitle>{t('dialogTitle', { year })}</DialogTitle>
+            <ReportLangToggle lang={lang} setLang={setLang} label={t('languageToggle')} />
+          </div>
+          <DialogDescription>{t('dialogDescription')}</DialogDescription>
         </DialogHeader>
         {profile && (
           <ProfileEditorForm
             profile={profile}
+            effectivePartDInputs={profile.effectivePartDInputs}
             effectiveBaseline={inherited}
             year={year}
             saving={saving}
             staleOverrides={staleOverrides}
             onRemoveOverride={onRemoveOverride}
+            lang={lang}
             onCancel={() => setOpen(false)}
             onSave={async input => {
               if (await onSave(input)) {

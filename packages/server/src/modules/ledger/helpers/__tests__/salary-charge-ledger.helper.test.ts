@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { AdminContext } from '../../../admin-context/types.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import type { IGetSalaryRecordsByChargeIdsResult } from '../../../salaries/types.js';
+import type { LedgerProto } from '../../../../shared/types/index.js';
 import {
   generateEntriesFromSalaryRecords,
   getMonthlyExpensesEntriesProto,
+  salaryRefundBalances,
+  salaryRefundBatchEntries,
 } from '../salary-charge-ledger.helper.js';
 
 /* All IDs and amounts below are made up. */
@@ -209,5 +212,69 @@ describe('getMonthlyExpensesEntriesProto', () => {
         salaries: {} as AdminContext['salaries'],
       }),
     ).toThrow('Missing salary tax categories');
+  });
+});
+
+describe('salaryRefundBatchEntries', () => {
+  const base = {
+    date: '2025-12-04' as const,
+    ownerId: OWNER,
+    chargeId: CHARGE,
+    currency: 'ILS' as never,
+  };
+
+  it('credits each refunded employee the refund, to split the batch by', () => {
+    const entries = salaryRefundBatchEntries({
+      ...base,
+      refunds: new Map([['employee-gil', 239]]),
+      ownTransferEntries: [],
+    });
+    expect(entries).toEqual([
+      expect.objectContaining({
+        creditAccountID1: 'employee-gil',
+        localCurrencyCreditAmount1: 239,
+        localCurrencyDebitAmount1: 239,
+      }),
+    ]);
+    expect(entries[0].debitAccountID1).toBeUndefined();
+  });
+
+  it('leaves out an employee paid by a transfer of their own', () => {
+    const ownTransfer = { debitAccountID1: 'employee-gil' } as LedgerProto;
+    expect(
+      salaryRefundBatchEntries({
+        ...base,
+        refunds: new Map([
+          ['employee-gil', 239],
+          ['employee-dana', 50],
+        ]),
+        ownTransferEntries: [ownTransfer],
+      }).map(entry => entry.creditAccountID1),
+    ).toEqual(['employee-dana']);
+  });
+});
+
+describe('salaryRefundBalances', () => {
+  it('allows an employee to stay open by exactly the refund', () => {
+    expect(
+      salaryRefundBalances(
+        new Map([['employee-gil', 239]]),
+        new Map([['employee-gil', { amount: -239 }]]),
+      ),
+    ).toEqual({ allowed: ['employee-gil'], errors: [] });
+  });
+
+  it('reports a gap that is not the refund', () => {
+    const result = salaryRefundBalances(
+      new Map([['employee-gil', 239]]),
+      new Map([['employee-gil', { amount: -240.3 }]]),
+    );
+    expect(result.allowed).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('paid 240.3 besides')]);
+  });
+
+  it('reports a refund that was not paid', () => {
+    const result = salaryRefundBalances(new Map([['employee-gil', 239]]), new Map());
+    expect(result.errors).toEqual([expect.stringContaining('come to 239')]);
   });
 });

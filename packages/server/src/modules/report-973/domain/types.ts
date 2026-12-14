@@ -104,6 +104,38 @@ export interface Form973Cell {
 export type Form973CellOverrides = Readonly<Record<string, Form973CellValue>>;
 
 // ---------------------------------------------------------------------------------------------
+// Part B vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rows of Part B (eligibility of a technological enterprise): (10) revenue, (11) R&D expenses,
+ * (12) the R&D rate, (13) employees, (14) R&D employees, (15) the R&D employee rate, (16) the
+ * headcount growth rate and (17) the revenue growth rate.
+ */
+export type PartBRow = 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+
+export const PART_B_ROWS: readonly PartBRow[] = [10, 11, 12, 13, 14, 15, 16, 17];
+
+/** The five year columns of Part B: the four tax years before the tax year, and the tax year. */
+export type PartBYearColumn = 'yMinus4' | 'yMinus3' | 'yMinus2' | 'yMinus1' | 'year';
+
+export const PART_B_YEAR_COLUMNS: readonly PartBYearColumn[] = [
+  'yMinus4',
+  'yMinus3',
+  'yMinus2',
+  'yMinus1',
+  'year',
+];
+
+/** The columns of Part B: the year columns and the average (of the three years before the tax year). */
+export type PartBColumn = PartBYearColumn | 'avg';
+
+export const PART_B_COLUMNS: readonly PartBColumn[] = [...PART_B_YEAR_COLUMNS, 'avg'];
+
+/** A Part B cell ID: `B.r12.avg`. */
+export type PartBCellId = `B.r${PartBRow}.${PartBColumn}`;
+
+// ---------------------------------------------------------------------------------------------
 // Part E vocabulary
 // ---------------------------------------------------------------------------------------------
 
@@ -161,3 +193,82 @@ export type PartFAmounts = Partial<Record<PartFRow, Partial<Record<PartFColumn, 
 
 /** A Part F cell ID: `F.r36.c7_5`. */
 export type PartFCellId = `F.r${PartFRow}.${PartFColumn}`;
+
+// ---------------------------------------------------------------------------------------------
+// Part C vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The four boxes of Part C (field 18), by the kind of benefited intangible asset that ticks them:
+ * a right under the Patents Law, computer software, a right under the Plant Breeders' Rights Law,
+ * and other know-how. The names are the database enum's.
+ */
+export type BenefitedAssetKind = 'PATENT' | 'SOFTWARE' | 'PLANT_BREEDERS_RIGHT' | 'OTHER_KNOWHOW';
+
+/** The Part C boxes in the order the form prints them. */
+export const PART_C_KINDS: readonly BenefitedAssetKind[] = [
+  'PATENT',
+  'SOFTWARE',
+  'PLANT_BREEDERS_RIGHT',
+  'OTHER_KNOWHOW',
+];
+
+// ---------------------------------------------------------------------------------------------
+// Part D vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rows of Part D (R&D expenses and the nexus ratio): (20) direct, (21) knowledge acquisition,
+ * (22) related subcontractors, (23) unrelated subcontractors, (24) loaned employer, (25) total
+ * qualifying, (26) total, (27) the ratio.
+ */
+export type PartDRow = 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27;
+
+/** The rows of the six-column grid: 20 to 24 (the classified lines) and the total rows 25 and 26. */
+export type PartDGridRow = 20 | 21 | 22 | 23 | 24 | 25 | 26;
+
+/** The rows an R&D line can be classified under, 20 to 24. */
+export type PartDDetailRow = 20 | 21 | 22 | 23 | 24;
+
+export const PART_D_DETAIL_ROWS: readonly PartDDetailRow[] = [20, 21, 22, 23, 24];
+
+/** The six columns of the grid (rows 20 to 26): Israel, abroad and total, each qualifying and not. */
+export type PartDColumn =
+  | 'israelQualifying'
+  | 'israelNonQualifying'
+  | 'abroadQualifying'
+  | 'abroadNonQualifying'
+  | 'totalQualifying'
+  | 'totalNonQualifying';
+
+export const PART_D_COLUMNS: readonly PartDColumn[] = [
+  'israelQualifying',
+  'israelNonQualifying',
+  'abroadQualifying',
+  'abroadNonQualifying',
+  'totalQualifying',
+  'totalNonQualifying',
+];
+
+/**
+ * The columns of row 25 (total qualifying R&D): only the three qualifying ones carry values, the
+ * form leaves its non-qualifying cells empty (crossed).
+ */
+export const PART_D_ROW_25_COLUMNS: readonly PartDColumn[] = [
+  'israelQualifying',
+  'abroadQualifying',
+  'totalQualifying',
+];
+
+/** Where the R&D was done: the counterparty's country is Israel, or it is not. */
+export type PartDLocation = 'ISRAEL' | 'ABROAD';
+
+/**
+ * How a business is related to the owner (`businesses.related_party_relation`; no relation, the
+ * database NULL, is an unrelated party).
+ */
+export type RelatedPartyRelation =
+  'PARENT' | 'SUBSIDIARY' | 'SISTER_COMPANY' | 'CONTROLLING_SHAREHOLDER' | 'RELATIVE' | 'OTHER';
+
+/** The role of a business in the R&D of the owner (`businesses.rnd_role`; NULL is the default). */
+export type RndRole = 'DIRECT' | 'KNOWLEDGE_ACQUISITION' | 'SUBCONTRACTOR' | 'LOANED_EMPLOYER';
