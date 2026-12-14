@@ -52,6 +52,17 @@ export function requestIdOf(request: Request | undefined): string {
   return id;
 }
 
+/**
+ * `createYoga`'s `requestId` option: Yoga (v6) tags its own logs with a request id and sends it back
+ * as `x-request-id`. It is told to use `requestIdOf`, so Yoga's lines carry the id of every other
+ * line of the request (the OTel trace id when there is one) instead of a second, unrelated one.
+ * `requestIdOf` already validates an inbound `X-Request-Id`, so Yoga's own header handling is off.
+ */
+export const yogaRequestIdOptions = {
+  trustHeader: false,
+  generateRequestId: ({ request }: { request: Request }) => requestIdOf(request),
+};
+
 /** The inbound `X-Correlation-Id`, which groups the requests of one multi-hop operation, if valid. */
 export function correlationIdOf(request: Request | undefined): string | null {
   return (request && headerId(request, CORRELATION_ID_HEADER)) ?? null;

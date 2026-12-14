@@ -4,7 +4,6 @@ import {
   stableCopy,
   type FetchFunction,
   type GraphQLResponse,
-  type GraphQLSingularResponse,
   type Variables,
 } from 'relay-runtime';
 import { toast } from 'sonner';
@@ -14,81 +13,27 @@ import {
   refreshAuth,
   resolveGraphQLUrl,
 } from '../providers/urql.js';
+import {
+  createIncrementalReader,
+  errorsOf,
+  INCREMENTAL_ACCEPT,
+  type GraphQLError,
+  type ResponsePart,
+} from './incremental-delivery.js';
 
 /**
  * Relay's network layer: one POST per operation to the same endpoint, with the same credentials
  * and business scope, as urql's (`providers/urql.tsx`).
  *
- * It differs from urql's fetch in one way that matters. Relay needs each `@defer`red part as the
- * server sent it, with its `path` and `label`, where urql merges the parts into one growing
- * result. So the multipart response is read here and handed over part by part.
+ * It differs from urql's fetch in one way that matters. Relay needs each `@defer`red fragment as
+ * a response of its own, with its `path` and `label`, where urql merges the parts into one growing
+ * result. So the multipart response is read here and handed over fragment by fragment
+ * (`incremental-delivery.ts` says how).
  */
-
-type GraphQLError = {
-  message: string;
-  path?: readonly (string | number)[];
-  extensions?: Record<string, unknown> | null;
-};
-
-/** One part of a response, in the shape of the GraphQL incremental delivery proposal. */
-export type ResponsePart = {
-  data?: Record<string, unknown> | null;
-  errors?: GraphQLError[];
-  extensions?: Record<string, unknown>;
-  hasNext?: boolean;
-  incremental?: {
-    data?: Record<string, unknown> | null;
-    path: (string | number)[];
-    label?: string;
-    errors?: GraphQLError[];
-  }[];
-};
 
 /** How often a query is sent again after the connection failed before anything arrived. */
 const NETWORK_RETRIES = 2;
 const RETRY_DELAY_MS = 1000;
-
-/**
- * Turns one part of the server's response into what Relay's executor takes: the first part as it
- * is, each deferred fragment as a response of its own with its `path` and `label`. The last one is
- * marked final, which is how Relay learns that nothing more is coming for the operation.
- */
-export function toRelayResponses(part: ResponsePart): GraphQLSingularResponse[] {
-  const responses: GraphQLSingularResponse[] = [];
-  if (part.data !== undefined || part.errors?.length) {
-    responses.push({
-      data: part.data ?? undefined,
-      errors: part.errors,
-      extensions: part.extensions,
-    } as GraphQLSingularResponse);
-  }
-  for (const patch of part.incremental ?? []) {
-    // A patch without data is a deferred fragment that failed; its errors are reported with the
-    // part, and Relay has nothing to write for it.
-    if (patch.data == null) {
-      continue;
-    }
-    responses.push({
-      data: patch.data,
-      path: patch.path,
-      label: patch.label,
-      errors: patch.errors,
-    } as GraphQLSingularResponse);
-  }
-  // `hasNext` is only present on a response that arrives in parts.
-  const last = responses.at(-1);
-  if (last && part.hasNext === false) {
-    (last as { extensions?: Record<string, unknown> }).extensions = {
-      ...last.extensions,
-      is_final: true,
-    };
-  }
-  return responses;
-}
-
-function errorsOf(part: ResponsePart): GraphQLError[] {
-  return [...(part.errors ?? []), ...(part.incremental ?? []).flatMap(patch => patch.errors ?? [])];
-}
 
 /** The same toast urql's error handler raises for a failed query (`providers/urql-error-handler.ts`). */
 function reportGraphQLErrors(errors: GraphQLError[], isMutation: boolean): void {
@@ -186,7 +131,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
         headers: {
           ...(await getAuthHeaders()),
           'content-type': 'application/json',
-          accept: 'multipart/mixed, application/json',
+          accept: INCREMENTAL_ACCEPT,
         },
         body: JSON.stringify({ operationName: request.name, query: request.text, variables }),
         signal: abort.signal,
@@ -200,6 +145,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
         let emitted = false;
         try {
           const response = await send();
+          const toRelayResponses = createIncrementalReader();
           let retry = false;
           for await (const part of readParts(response)) {
             const errors = errorsOf(part);
