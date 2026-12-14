@@ -7,6 +7,10 @@ import {
   type SecuritiesYearEndPricesScreenQuery,
 } from '../../../../gql/graphql.js';
 import { useSetSecuritiesYearEndPrices } from '../../../../hooks/use-set-securities-year-end-prices.js';
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChangesGuard,
+} from '../../../../hooks/use-unsaved-changes-guard.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { PageLayout } from '../../../layout/page-layout.js';
@@ -190,6 +194,10 @@ export function SecuritiesYearEndPrices(): ReactElement {
     [holdings],
   );
   const { changes, invalid } = useMemo(() => changedPrices(rows, drafts), [rows, drafts]);
+  useUnsavedChangesGuard(
+    changes.length > 0 || invalid.length > 0,
+    'You have unsaved year-end prices. Discard them and leave?',
+  );
   const missingCount = holdings.filter(
     holding => holding.currency && !holding.price && !usableBankPrice(holding),
   ).length;
@@ -239,9 +247,12 @@ export function SecuritiesYearEndPrices(): ReactElement {
             <Label>Year</Label>
             <Select
               value={String(year)}
-              onValueChange={value =>
-                navigate(ROUTES.SECURITIES_YEAR_END_PRICES(Number(value)), { replace: true })
-              }
+              onValueChange={value => {
+                // Another year drops the typed prices, and a search-param change is not blocked
+                if (confirmDiscardUnsavedChanges()) {
+                  navigate(ROUTES.SECURITIES_YEAR_END_PRICES(Number(value)), { replace: true });
+                }
+              }}
             >
               <SelectTrigger className="w-28" aria-label="Year">
                 <SelectValue />

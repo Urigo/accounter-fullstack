@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../../gql/graphql.js';
+import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
 import { SecuritiesYearEndPrices } from '../index.js';
 
 const { useQueryMock, setPricesMock } = vi.hoisted(() => ({
@@ -236,6 +237,50 @@ describe('SecuritiesYearEndPrices', () => {
       ],
     });
     expect(refetch).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('asks before leaving with typed prices, and not once they are saved', async () => {
+    const confirmMock = vi.fn<(message?: string) => boolean>().mockReturnValue(false);
+    // The test DOM has no `window.confirm`
+    Object.defineProperty(window, 'confirm', {
+      value: confirmMock,
+      configurable: true,
+      writable: true,
+    });
+    setPricesMock.mockResolvedValue(2025);
+    // The root layout mounts the blocker that asks for every guarded screen
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/securities/year-end-prices',
+          element: (
+            <>
+              <UnsavedChangesBlocker />
+              <SecuritiesYearEndPrices />
+            </>
+          ),
+        },
+        { path: '/other', element: <p>other page</p> },
+      ],
+      { initialEntries: ['/securities/year-end-prices?year=2025'] },
+    );
+    await act(async () => root.render(<RouterProvider router={router} />));
+
+    await type(priceInput('Unpriced Fund'), '55.5');
+    await act(async () => {
+      await router.navigate('/other');
+    });
+    expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+      'You have unsaved year-end prices. Discard them and leave?',
+    );
+    expect(router.state.location.pathname).toBe('/securities/year-end-prices');
+
+    await act(async () => saveButton().click());
+    await act(async () => {
+      await router.navigate('/other');
+    });
+    expect(confirmMock).toHaveBeenCalledOnce();
+    expect(router.state.location.pathname).toBe('/other');
   });
 
   it('holds the save back while a price is invalid', async () => {

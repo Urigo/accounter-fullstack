@@ -2,12 +2,14 @@ import type { ReactElement } from 'react';
 import { Outlet } from 'react-router-dom';
 import { DocumentTitle } from '../../components/layout/document-title.js';
 import { NavigationProgress } from '../../components/layout/navigation-progress.js';
+import { UnsavedChangesBlocker } from '../../components/layout/unsaved-changes-blocker.js';
 import { Toaster } from '../../components/ui/sonner.js';
 import { FollowUpsProvider, UrqlProvider, UserProvider } from '../../providers/index.js';
 
 /**
  * Root layout - wraps all routes
- * Provides all app-level providers and navigation progress indicator
+ * Provides all app-level providers, the navigation progress indicator and the one blocker that
+ * guards unsaved changes on every screen
  */
 export function RootLayout(): ReactElement {
   return (
@@ -18,6 +20,7 @@ export function RootLayout(): ReactElement {
           <FollowUpsProvider>
             <DocumentTitle />
             <NavigationProgress />
+            <UnsavedChangesBlocker />
             <Outlet />
           </FollowUpsProvider>
         </UserProvider>

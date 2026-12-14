@@ -10,6 +10,7 @@ import {
   parseOptionalNumber,
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -216,6 +217,11 @@ function TermsForm({
   onSaved: () => void;
 }): ReactElement {
   const [form, setForm] = useState<FormState>(() => fromVersion(base));
+  // Plain data, compared with what the form opened with: comparing the serialized forms is exact
+  useUnsavedChangesGuard(
+    JSON.stringify(form) !== JSON.stringify(fromVersion(base)),
+    'You have an unsaved new terms version. Discard it and leave?',
+  );
   const { fetching, execute } = useAddEmployeeTerms();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
     setForm(previous => ({ ...previous, [key]: value }));
