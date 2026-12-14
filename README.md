@@ -16,6 +16,9 @@ nvm use $(cat .node-version)
 yarn install
 ```
 
+This also installs a pre-commit hook that formats your staged files with Prettier when you commit;
+set `HUSKY=0` to skip it. See [Git hooks](#git-hooks).
+
 3. Create the `.env` files:
 
 ```sh
@@ -335,6 +338,24 @@ what points a command at a deployed database, or reads production's data:
 They load when a session starts, so a session that was already open keeps its earlier settings.
 
 ## Miscellaneous
+
+### Git hooks
+
+The root `postinstall` script runs [husky](https://typicode.github.io/husky/), which sets git's
+`core.hooksPath` to `.husky/_` (generated, and ignored by git). On each commit `.husky/pre-commit`
+runs `yarn pre-commit`: lint-staged runs Prettier over the staged files and stages the result.
+`HUSKY=0` skips the hook for one command or, in your shell profile, always.
+
+- Yarn runs `postinstall` when it first builds `node_modules`, not on every `yarn install`. In a
+  clone that already had `node_modules` before the hook existed, run `yarn husky` once.
+- Outside a git repository (a Docker build context without `.git`) husky does nothing, and the
+  install carries on.
+- Git worktrees: husky writes `core.hooksPath` to the config the worktrees share, and git resolves
+  the relative `.husky/_` inside each worktree. The hook runs in a worktree once `yarn install` (or
+  `yarn husky`) has run there; a worktree with no install has no `.husky/_` and commits without it.
+  A `core.hooksPath` in a worktree's own config (`git config --worktree`) overrides the shared one
+  and bypasses husky, so `HUSKY=0` does not skip the hook there. Remove it with
+  `git config --worktree --unset core.hooksPath`.
 
 ### Multiple Bank Branches
 
