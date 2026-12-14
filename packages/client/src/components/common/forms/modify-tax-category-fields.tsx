@@ -2,7 +2,14 @@ import { type ReactElement } from 'react';
 import { type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { Switch } from '../../ui/switch.js';
 import { IrsCodeSelect } from '../inputs/irs-code-select.js';
@@ -107,6 +114,25 @@ export function ModifyTaxCategoryFields({
           <FormItem className="flex flex-row items-center justify-between">
             <div className="space-y-0.5">
               <FormLabel>Tax excluded category</FormLabel>
+            </div>
+            <FormControl>
+              <Switch onCheckedChange={field.onChange} checked={!!field.value} />
+            </FormControl>
+          </FormItem>
+        )}
+      />
+
+      <FormField
+        control={control}
+        name="revalueAtYearEnd"
+        render={({ field }) => (
+          <FormItem className="flex flex-row items-center justify-between">
+            <div className="space-y-0.5">
+              <FormLabel>Revalue at year-end</FormLabel>
+              <FormDescription>
+                The year-end exchange revaluation charge revalues this category&apos;s
+                foreign-currency balance, as it does the accounts&apos;.
+              </FormDescription>
             </div>
             <FormControl>
               <Switch onCheckedChange={field.onChange} checked={!!field.value} />

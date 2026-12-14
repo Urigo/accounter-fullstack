@@ -43,6 +43,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
       const adjustedFields: IUpdateTaxCategoryParams = {
         hashavshevetName: fields.hashavshevetName,
         taxExcluded: fields.taxExcluded,
+        revalueAtYearEnd: fields.revalueAtYearEnd,
         taxCategoryId,
       };
       try {
@@ -56,7 +57,11 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           });
         }
 
-        if (fields.hashavshevetName || fields.taxExcluded != null) {
+        if (
+          fields.hashavshevetName ||
+          fields.taxExcluded != null ||
+          fields.revalueAtYearEnd != null
+        ) {
           await injector
             .get(TaxCategoriesProvider)
             .updateTaxCategory(adjustedFields)
@@ -118,6 +123,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           id: financialEntity.id,
           hashavshevetName: fields.hashavshevetName,
           taxExcluded: fields.taxExcluded ?? false,
+          revalueAtYearEnd: fields.revalueAtYearEnd ?? false,
         });
 
         return { ...financialEntity, ...taxCategory };
@@ -141,6 +147,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
     updatedAt: parent => parent.updated_at,
     isActive: parent => parent.is_active ?? true,
     taxExcluded: parent => !!parent.tax_excluded,
+    revalueAtYearEnd: parent => !!parent.revalue_at_year_end,
     businesses: async (parent, _, { injector }) => {
       const businessIds = await injector
         .get(TaxCategoriesProvider)

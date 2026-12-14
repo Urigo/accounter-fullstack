@@ -25,6 +25,7 @@ import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
     }
     irsCode
     taxExcluded
+    revalueAtYearEnd
     isActive
   }
 `;
@@ -49,6 +50,7 @@ export function TaxCategoryForm({
     name: taxCategory.name,
     irsCode: taxCategory.irsCode,
     taxExcluded: taxCategory.taxExcluded,
+    revalueAtYearEnd: taxCategory.revalueAtYearEnd,
     isActive: taxCategory.isActive,
   };
   // `values` re-seeds the form when the stored values change under it (a save, followed by the

@@ -55,6 +55,7 @@ const taxCategory = {
   sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
   irsCode: 2300,
   taxExcluded: false,
+  revalueAtYearEnd: false,
   isActive: true,
 };
 
@@ -145,6 +146,7 @@ describe('TaxCategoryForm', () => {
         sortCode: 880,
         irsCode: 2300,
         taxExcluded: true,
+        revalueAtYearEnd: false,
         isActive: false,
       },
     });
@@ -186,6 +188,25 @@ describe('TaxCategoryForm', () => {
     expect(updateTaxCategoryMock).toHaveBeenCalledWith({
       taxCategoryId: 'tax-category-1',
       fields: expect.objectContaining({ taxExcluded: true }),
+    });
+  });
+
+  it('opens with the year-end revaluation switch on when the category is revalued', () => {
+    render({ revalueAtYearEnd: true });
+
+    expect(switchOf('Revalue at year-end')?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('saves the year-end revaluation switch turned on', async () => {
+    updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+    render({ revalueAtYearEnd: false });
+
+    act(() => switchOf('Revalue at year-end')!.click());
+    await submit();
+
+    expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+      taxCategoryId: 'tax-category-1',
+      fields: expect.objectContaining({ revalueAtYearEnd: true }),
     });
   });
 
