@@ -68,6 +68,17 @@ const EXTRA_COLUMNS: Record<string, string[]> = {
   transactions_raw_list: ['poalim_ils_id'],
 };
 
+/**
+ * Tables nothing writes once a migration has run, by that migration's name: the seeder leaves them
+ * empty after it is applied, since a row first written then is a state no deploy meets.
+ * `user_context` was copied onto `businesses_admin` by the first, and is dropped by
+ * `2026-12-15T12-00-00.drop-user-context`, which refuses a context that was never copied. When the
+ * copy falls out of the tail, a row seeded after it would fail that check.
+ */
+const RETIRED_TABLES: Record<string, string> = {
+  user_context: '2026-12-14T12-00-00.admin-context-on-businesses-admin.sql',
+};
+
 function scratchUrl(user: string, password: string): string {
   return `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${testDbConfig.host}:${testDbConfig.port}/${SCRATCH_DB}`;
 }
@@ -338,13 +349,21 @@ function insertStatement(table: Table, attempt: 'required' | 'extra' | 'all'): s
  * call `get_current_business_id()`, and the rows only have to exist. Foreign keys are honoured by
  * taking their values from referenced rows, so tables fill in dependency order over a few passes.
  *
+ * Tables in `RETIRED_TABLES` are left empty once their migration is applied.
+ *
  * Returns the tables that are still empty, each with why its last insert failed.
  */
 async function seedEmptyTables(client: Client): Promise<Array<Table & { reason: string }>> {
   const tables = await readTables(client);
+  const applied = await client.query<{ name: string }>(
+    `SELECT name FROM accounter_schema.migration`,
+  );
+  const appliedNames = new Set(applied.rows.map(row => row.name));
+  const isRetired = (table: Table) =>
+    RETIRED_TABLES[table.name] !== undefined && appliedNames.has(RETIRED_TABLES[table.name]);
   await client.query(`SET session_replication_role = replica`);
   try {
-    let empty = tables.map(table => ({ ...table, reason: '' }));
+    let empty = tables.filter(table => !isRetired(table)).map(table => ({ ...table, reason: '' }));
     for (let pass = 0; pass < 10 && empty.length > 0; pass++) {
       const stillEmpty: typeof empty = [];
       for (const table of empty) {
