@@ -30,6 +30,7 @@ import { UnbalancedBusinessesProvider } from '../modules/ledger/providers/unbala
 import { MiscExpensesProvider } from '../modules/misc-expenses/providers/misc-expenses.provider.js';
 import { SalaryReimbursementsProvider } from '../modules/payroll/providers/salary-reimbursements.provider.js';
 import { ProviderCredentialsProvider } from '../modules/provider-credentials/providers/provider-credentials.provider.js';
+import { CreditCardStatementsProvider } from '../modules/transactions/providers/creditcard-statements.provider.js';
 import { TransactionsProvider } from '../modules/transactions/providers/transactions.provider.js';
 import { VatProvider } from '../modules/vat/providers/vat.provider.js';
 
@@ -213,6 +214,8 @@ export function createLedgerTestContext(options: {
       }
       case ChargeSpreadProvider:
         return new ChargeSpreadProvider(tenantAwareDB, adminContextProvider);
+      case CreditCardStatementsProvider:
+        return new CreditCardStatementsProvider(tenantAwareDB, adminContextProvider);
       case ProviderCredentialsProvider: {
         // Ledger generation only reads which business represents an integrated provider (Deel).
         // The ledger tests set up no integrations, so the default Deel business applies.
