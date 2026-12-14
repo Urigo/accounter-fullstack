@@ -154,3 +154,22 @@ describe('Step04FinancialCharges, securities fair value charge', () => {
     });
   });
 });
+
+describe('Step04FinancialCharges, charge descriptions', () => {
+  it.each([
+    ['Revaluation Charge', 'exchange revaluation tax category'],
+    ['Tax Expenses Charge', 'A loss year books no tax'],
+    ['Securities Fair Value Charge', 'Reverses every entry on 1/1'],
+    ['Bank Deposits Revaluation Charge', 'foreign-currency bank deposits'],
+    ['Depreciation Charge', 'accumulated depreciation tax category'],
+    ['Recovery Reserve Charge', 'recovery day value'],
+    ['Vacation Reserve Charge', 'unused vacation days'],
+  ])('explains the logic of the %s', (label, logic) => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    const row = rowOf(label);
+    expect(row.querySelectorAll('li').length).toBeGreaterThan(0);
+    expect(row.textContent).toContain(logic);
+  });
+});
