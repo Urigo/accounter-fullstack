@@ -11,13 +11,13 @@ import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import type { IGetAllSortCodesResult } from '../../sort-codes/types.js';
 import {
-  decorateLedgerRecords,
-  getProfitLossReportAmounts,
+  profitLossByYears,
   type DecoratedLedgerRecord,
+  type ProfitLossReportAmounts,
 } from './profit-and-loss.helper.js';
 import { calculateCumulativeRnDExpenses, calculateTaxAmounts } from './tax.helper.js';
 
-export type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
+export type { ProfitLossReportAmounts };
 export type TaxAmounts = Awaited<ReturnType<typeof calculateTaxAmounts>>;
 
 /** A business's books up to the end of a tax year, with the year's P&L and tax computation. */
@@ -94,25 +94,21 @@ export async function loadAnnualTaxData(
   }
 
   // Tax adjustments use the same computation as the tax report (annual workflow step 13). R&D is
-  // deducted over three years (section 20A), so it needs the two preceding years as well.
+  // deducted over three years (section 20A), so it needs the two preceding years as well. All
+  // three years are filled here, rather than relying on `calculateCumulativeRnDExpenses` caching
+  // the years it computes into the map it is given.
+  const yearsProfitLoss = profitLossByYears(ledgerRecords, financialEntitiesById, [
+    year - 2,
+    year - 1,
+    year,
+  ]);
   const decoratedLedgerByYear = new Map<number, DecoratedLedgerRecord[]>();
-  for (const rndYear of [year - 2, year - 1, year]) {
-    decoratedLedgerByYear.set(
-      rndYear,
-      decorateLedgerRecords(ledgerByYear.get(rndYear) ?? [], financialEntitiesById),
-    );
-  }
-  const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
-  // Fill all three years here, rather than relying on `calculateCumulativeRnDExpenses` caching the
-  // years it computes into the map it is given.
-  const profitLoss = getProfitLossReportAmounts(decoratedLedgerRecords);
   const profitLossByYear = new Map<number, ProfitLossReportAmounts>();
-  for (const [ledgerYear, decoratedRecords] of decoratedLedgerByYear) {
-    profitLossByYear.set(
-      ledgerYear,
-      ledgerYear === year ? profitLoss : getProfitLossReportAmounts(decoratedRecords),
-    );
+  for (const [ledgerYear, { decoratedLedgerRecords, amounts }] of yearsProfitLoss) {
+    decoratedLedgerByYear.set(ledgerYear, decoratedLedgerRecords);
+    profitLossByYear.set(ledgerYear, amounts);
   }
+  const { decoratedLedgerRecords, amounts: profitLoss } = yearsProfitLoss.get(year)!;
   const { profitBeforeTax, researchAndDevelopmentExpenses } = profitLoss;
   const researchAndDevelopmentAddBack = researchAndDevelopmentExpenses.amount * -1;
   const taxableCumulativeResearchAndDevelopment =

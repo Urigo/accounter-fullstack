@@ -6,7 +6,7 @@ import {
   type Form973Input,
   type Form973RegimeFamily,
 } from '../index.js';
-import { partAInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
+import { flatPartBInput, partAInput, partBInput, partEInput, partFInput, PFE, PTE, SPFE, SPTE } from './fixtures.js';
 
 /** A preferred enterprise outside Area A in 2024, built from the part fixtures. */
 function input(overrides: Partial<Form973Input> = {}): Form973Input {
@@ -315,5 +315,191 @@ describe('buildForm973', () => {
         technology,
       );
     });
+  });
+});
+
+describe('buildForm973 with Part B', () => {
+  /** A technological enterprise: the stage 1 input with Part B's figures. */
+  function technological(overrides: Partial<Form973Input> = {}): Form973Input {
+    const { taxYear: _taxYear, regimes: _regimes, facts: _facts, overrides: _o, ...partB } = partBInput();
+    void [_taxYear, _regimes, _facts, _o];
+    return input({ regimes: [PTE], partB, ...overrides });
+  }
+
+  it('builds Part B after Part A and marks it available', () => {
+    const form = buildForm973(technological());
+    expect(form.applicableParts.parts.B).toBe('AVAILABLE');
+    expect(form.parts.B).toHaveLength(27);
+    expect(form.cells).toEqual([
+      ...form.parts.A,
+      ...form.parts.B,
+      ...form.parts.E,
+      ...form.parts.F,
+      ...form.parts.DECLARATION,
+    ]);
+    expect(form.partB?.eligibility.status).toBe('ELIGIBLE');
+    expect(form.partB?.values[12]).toEqual({ avg: 12.5 });
+  });
+
+  it('puts the Part B issues after those of Part A and before those of Part E', () => {
+    const form = buildForm973(
+      technological({
+        area: { area: null },
+        partE: partEInput({ 31: { baselineYear1: 0, baselineYear2: 0, taxYear: 5 } }).rows,
+      }),
+    );
+    const ids = form.issues.map(found => found.ruleId);
+    expect(ids.indexOf('973.partA.areaUnanswered')).toBeLessThan(
+      ids.indexOf('973.partB.eligibleBy'),
+    );
+    expect(ids.indexOf('973.partB.eligibleBy')).toBeLessThan(ids.indexOf('973.partE.zeroBaseline'));
+  });
+
+  it('is the stage 1 form, with Part B not computed, when no Part B figures are given', () => {
+    const withoutPartB = buildForm973(input({ regimes: [PTE] }));
+    expect(withoutPartB.applicableParts.parts.B).toBe('NOT_YET_COMPUTED');
+    expect(withoutPartB.parts.B).toEqual([]);
+    expect(withoutPartB.partB).toBeNull();
+    expect(withoutPartB.cells.filter(found => found.id.startsWith('B.'))).toEqual([]);
+    expect(buildForm973(input({ regimes: [PTE], partB: null }))).toEqual(withoutPartB);
+    // the other parts are exactly what they are with Part B's figures
+    const withPartB = buildForm973(technological());
+    expect(withPartB.parts.A).toEqual(withoutPartB.parts.A);
+    expect(withPartB.parts.E).toEqual(withoutPartB.parts.E);
+    expect(withPartB.parts.F).toEqual(withoutPartB.parts.F);
+    expect(withPartB.issues.filter(found => found.part !== 'B')).toEqual(withoutPartB.issues);
+  });
+
+  it.each([
+    ['a preferred enterprise', [PFE]],
+    ['no regime', []],
+  ])('crosses Part B out for %s, whatever figures are given', (_name, regimes) => {
+    const form = buildForm973(technological({ regimes }));
+    expect(form.parts.B).toEqual([]);
+    expect(form.partB).toBeNull();
+    expect(form.applicableParts.parts.B).toBe('NOT_APPLICABLE');
+    expect(form.issues.filter(found => found.part === 'B')).toEqual([]);
+  });
+
+  describe('overrides of Part B cells when Part B is not built', () => {
+    const overrides = { 'B.r10.avg': 5_000_000 };
+
+    it('says so when no Part B figures were given', () => {
+      const form = buildForm973(input({ regimes: [PTE], overrides }));
+      const found = form.issues.filter(issue => issue.ruleId === '973.partB.overrideNotApplied');
+      expect(found).toHaveLength(1);
+      expect(found[0]).toMatchObject({ severity: 'INFO', part: 'B', path: 'B.r10.avg' });
+      expect(found[0]!.message).toContain('no Part B figures');
+    });
+
+    it('says so for an enterprise with no technological regime, whatever figures are given', () => {
+      const form = buildForm973(technological({ regimes: [PFE], overrides }));
+      const found = form.issues.filter(issue => issue.ruleId === '973.partB.overrideNotApplied');
+      expect(found).toHaveLength(1);
+      expect(found[0]!.message).toContain('no technological regime');
+    });
+
+    it('says nothing when Part B is built, or when no Part B cell is overridden', () => {
+      const ruleIds = (form: ReturnType<typeof buildForm973>) =>
+        form.issues.map(issue => issue.ruleId);
+      expect(ruleIds(buildForm973(technological({ overrides })))).not.toContain(
+        '973.partB.overrideNotApplied',
+      );
+      expect(ruleIds(buildForm973(input({ regimes: [PFE] })))).not.toContain(
+        '973.partB.overrideNotApplied',
+      );
+      expect(
+        ruleIds(buildForm973(input({ regimes: [PFE], overrides: { 'A.companyName': 'שם אחר' } }))),
+      ).not.toContain('973.partB.overrideNotApplied');
+    });
+  });
+
+  it('keeps the verdict open only for a request to the Innovation Authority or to an unrecorded authority', () => {
+    // the flat enterprise passes the R&D test only: no alternative holds, there is no approval
+    const { taxYear: _t, regimes: _r, facts: _f, overrides: _o, ...flat } = flatPartBInput();
+    void [_t, _r, _f, _o];
+    const base = technological({ partB: flat });
+    const requested = (authority: 'INNOVATION_AUTHORITY' | 'TAX_AUTHORITY') =>
+      buildForm973({
+        ...base,
+        partA: { ...base.partA, approval: { status: 'REQUESTED', authority } },
+      }).partB!.eligibility;
+    expect(requested('TAX_AUTHORITY').status).toBe('NOT_ELIGIBLE');
+    expect(requested('TAX_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe('FAILS');
+    expect(requested('INNOVATION_AUTHORITY').status).toBe('UNDETERMINED');
+    // an authority that is not recorded may be the Innovation Authority
+    const unrecorded = buildForm973({
+      ...base,
+      partA: { ...base.partA, approval: { status: 'REQUESTED', authority: null } },
+    }).partB!.eligibility;
+    expect(unrecorded.status).toBe('UNDETERMINED');
+    expect(unrecorded.tests.INNOVATION_AUTHORITY_APPROVAL.detail).toContain('not recorded');
+    expect(requested('INNOVATION_AUTHORITY').tests.INNOVATION_AUTHORITY_APPROVAL.status).toBe(
+      'UNKNOWN',
+    );
+  });
+
+  it('builds nothing for a year without a layout', () => {
+    const form = buildForm973(technological({ taxYear: 2010 }));
+    expect(form.parts.B).toEqual([]);
+    expect(form.partB).toBeNull();
+  });
+
+  it('reads fields 3 and 4 from the final Part A cells', () => {
+    const flatInput = technological();
+    const noAlternative = {
+      ...flatInput.partB!,
+      years: partBInput({
+        years: Object.fromEntries(
+          [2020, 2021, 2022, 2023, 2024].map(year => [
+            year,
+            { revenue: 12_000_000, rdExpenses: year < 2024 ? 1_200_000 : null, headcount: 60 },
+          ]),
+        ),
+        rdEmployees: 6,
+      }).years,
+      rdEmployees: 6,
+    };
+    const base = technological({ partB: noAlternative });
+    expect(buildForm973(base).partB?.eligibility.status).toBe('NOT_ELIGIBLE');
+    // the venture capital year of Part A is field 4
+    const vc = buildForm973({ ...base, partA: { ...base.partA, vcInvestmentYear: 2021 } });
+    expect(vc.partB?.eligibility.status).toBe('ELIGIBLE');
+    expect(vc.partB?.eligibility.eligibleBy).toEqual(['RD_RATIO', 'VENTURE_CAPITAL']);
+    // an override of the field 4 box counts, as the form prints it
+    const overridden = buildForm973({ ...base, overrides: { 'A.f4.status': 'כן' } });
+    expect(overridden.partB?.eligibility.status).toBe('ELIGIBLE');
+    // the Innovation Authority approval of field 3
+    const approved = buildForm973({
+      ...base,
+      partA: {
+        ...base.partA,
+        approval: { status: 'RECEIVED', authority: 'INNOVATION_AUTHORITY' },
+      },
+    });
+    expect(approved.partB?.eligibility.eligibleBy).toEqual(['INNOVATION_AUTHORITY_APPROVAL']);
+    const otherAuthority = buildForm973({
+      ...base,
+      partA: { ...base.partA, approval: { status: 'RECEIVED', authority: 'TAX_AUTHORITY' } },
+    });
+    expect(otherAuthority.partB?.eligibility.status).toBe('NOT_ELIGIBLE');
+  });
+
+  it('applies the overrides of the profile to Part B, and reports an invalid one', () => {
+    const form = buildForm973(
+      technological({
+        overrides: { 'B.r10.yMinus3': 11_000_000, 'B.r12.avg': 'not a rate', 'B.r11.year': 1 },
+      }),
+    );
+    expect(form.parts.B.find(cell => cell.id === 'B.r10.yMinus3')).toMatchObject({
+      value: 11_000_000,
+      source: 'OVERRIDE',
+    });
+    expect(form.parts.B.find(cell => cell.id === 'B.r12.avg')).toMatchObject({
+      source: 'COMPUTED',
+    });
+    expect(form.issues.map(found => found.ruleId)).toEqual(
+      expect.arrayContaining(['973.override.invalidValue', '973.override.unknownCell']),
+    );
   });
 });

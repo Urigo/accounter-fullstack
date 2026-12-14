@@ -105,13 +105,36 @@ define what each row needs:
 | (16) שיעור הגידול בעובדים | ✗   | ✔   | ✔   | ✔   | ✗   | ✔   | (headcount in year N / headcount in Y-4, or in the first activity year if later) − 100%. Requires ≥ 50 employees in each of the 3 prior years and the tax year. Average must be **≥ 25%**. |
 | (17) שיעור הגידול בהכנסות | ✗   | ✔   | ✔   | ✔   | ✗   | ✔   | Same, on revenue. Requires revenue ≥ NIS 10M in each year. Average must be **≥ 25%**.                                                                                                      |
 
-Eligibility (s.51 definition of "חברה מועדפת" / "מפעל טכנולוגי", summarized):
+Eligibility (section 51כד of חוק לעידוד השקעות הון, "מפעל טכנולוגי", with the statute's wording):
 
-- R&D test: average R&D ≥ 7% of revenue, **or** R&D > NIS 75M in each year; **and**
-- one of: R&D employees ≥ 20% (or ≥ 200); VC investment ≥ NIS 8M (field 4); revenue growth ≥ 25%
-  average; headcount growth ≥ 25% average;
-- or an Innovation Authority approval (field 3).
+- R&D test, paragraph (1): "בשלוש השנים שקדמו לשנת המס … 7% לפחות בממוצע לשנה" of the revenue, "או
+  עלו על 75 מיליון ש״ח" in each of the years, "ואם המפעל הוקם במהלך שלוש שנות המס האמורות – … בתקופה
+  שממועד הקמתו". So the rate is **≥ 7%** (at least), and the "מעל 75" alternative is a **strict**
+  `>` NIS 75M, in **each** of the years. An enterprise established within the three years before the
+  tax year is judged over the period since its establishment: the averages of rows 10 and 11, row
+  12, and "each of the years" for "מעל 75" run over the years from the first activity year on, and a
+  year before it is not a missing year (information issue `973.partB.shortAveragePeriod`). The
+  printed growth rates (rows 16, 17) keep the fixed base below.
+- **and** one of, paragraph (2): (א) R&D employees "20% או יותר" of the employees, or "200 עובדים
+  כאמור או יותר" (**≥ 20%**, **≥ 200**); VC investment of at least NIS 8M (field 4); (ג) / (ד)
+  revenue growth, or headcount growth, "25% או יותר בממוצע", with revenue of "10 מיליון ש״ח או יותר"
+  and "50 עובדים לפחות" in the tax year **and in each of the three years before it** (**≥ 25%**, **≥
+  NIS 10M**, **≥ 50**). An enterprise not active in Y-3 therefore cannot meet either growth
+  alternative: the test fails (it is not unknown), whatever the figures of the other years;
+- or paragraph (3): the Innovation Authority "אישרה את קיום התנאים" (field 3). Field 3 showing a
+  request to the Innovation Authority that is still pending ("הוגשה בקשה"; the form prints the
+  authority only next to "כן", so it comes from the Part A input) makes the approval test unknown,
+  not failed. So does a request whose authority is not recorded (it may be the Innovation Authority;
+  the message says the authority is unknown). A request recorded to any other authority does not:
+  when nothing else holds the verdict is UNDETERMINED (`973.partB.eligibilityUndetermined`), never
+  NOT_ELIGIBLE.
 - Group revenue < NIS 10bn → PTE; ≥ NIS 10bn → SPTE (field 6).
+
+All thresholds are compared on the unrounded (or overridden) figures, with a 1e-9 epsilon: the
+printed 1-decimal rates are for display only.
+
+Amounts in Part B (rows 10, 11) are **whole NIS**, as on the reference form; rates and headcounts
+print with one decimal.
 
 Note the growth rates use a **fixed base**: footnotes 16/17 divide year N's figure by the figure of
 "the tax year four years before the current tax year" (Y-4), or the company's first year of activity
@@ -240,8 +263,8 @@ and/or 5.
 Every rule the domain code (`packages/server/src/modules/report-973/domain/`) raises has a stable
 ID. The rule IDs, severities and parts live in `RULES` (`rules.ts`); this table is kept equal to it
 by `__tests__/rules.test.ts`, and each rule has a pass and a fail case in `RULE_CASES`. Stage 1
-covers Parts A, E and F and the form version; stage 2 adds its rules (Parts B to D, nexus) with its
-calculators.
+covers Parts A, E and F and the form version; stage 2 adds its rules (Part B so far; Parts C and D
+and the nexus ratio to come) with its calculators.
 
 | Rule ID                                     | Severity | Part | Description                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------------------------- | -------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -263,6 +286,14 @@ calculators.
 | `973.partA.spteGroupRevenueThreshold`       | WARNING  | A    | Field 6 contradicts the group revenue threshold: an SPTE needs group revenue of at least NIS 10 billion, and a group at or above it is an SPTE.                                                                                                                                                                                                                               |
 | `973.partA.regulation10AfterTransition`     | ERROR    | A    | Field 7 (regulation 10, the transitional provision) shows "כן" for a tax year after 2021: it applied only to 2017 to 2021.                                                                                                                                                                                                                                                    |
 | `973.partA.regulation10Unanswered`          | WARNING  | A    | Field 7 (regulation 10) is unanswered for a tax year up to 2021, where it is a per-year answer.                                                                                                                                                                                                                                                                               |
+| `973.partB.missingYear`                     | WARNING  | B    | The books or the payroll give no figure for a year of Part B (revenue, R&D expenses, employees, or the R&D employees of the tax year): the cells are blank, never 0, and the rates that need them stay blank. Override the cells if the figures are known.                                                                                                                    |
+| `973.partB.zeroBase`                        | WARNING  | B    | A Part B rate has a zero or negative denominator: row 12 with an average revenue of 0 or less, row 15 with no employees in the tax year, or rows 16 and 17 with a base year (Y-4, or the first year of activity) of 0 or less. The rate is undefined and left blank.                                                                                                          |
+| `973.partB.impossibleValue`                 | ERROR    | B    | A Part B headcount is negative, there are more R&D employees than employees in the tax year, or the first year of activity is after the tax year.                                                                                                                                                                                                                             |
+| `973.partB.notEligible`                     | WARNING  | B    | The enterprise does not meet the technological enterprise definition: the R&D test (row 12 of at least 7%, or "מעל 75") fails, or no alternative holds (R&D employees, venture capital, revenue growth, headcount growth), and there is no Innovation Authority approval in field 3. The message lists what failed.                                                           |
+| `973.partB.eligibleBy`                      | INFO     | B    | The enterprise meets the technological enterprise definition: by the Innovation Authority approval (field 3), or by the R&D test with the alternatives that hold.                                                                                                                                                                                                             |
+| `973.partB.shortAveragePeriod`              | INFO     | B    | The enterprise started within the three years before the tax year, so the averages of rows 10 and 11 and the R&D rate of row 12 cover only the years from its establishment (section 51כד(1)). The years before it are not missing years.                                                                                                                                     |
+| `973.partB.eligibilityUndetermined`         | WARNING  | B    | Eligibility as a technological enterprise cannot be decided: no way to qualify holds, and some test is unknown because a figure is blank or the Innovation Authority approval is still pending (field 3 "הוגשה בקשה"). The message lists the unknown tests and what would settle them.                                                                                        |
+| `973.partB.overrideNotApplied`              | INFO     | B    | The profile overrides cells of Part B, but Part B was not computed (no Part B figures were given, or the enterprise has no technological regime), so the overrides have no effect.                                                                                                                                                                                            |
 | `973.partE.valueMissing`                    | WARNING  | E    | A Part E input is missing (a baseline year or the tax year), so the cells derived from it are blank.                                                                                                                                                                                                                                                                          |
 | `973.partE.partialYear`                     | WARNING  | E    | The salary records behind a Part E year (a baseline year or the tax year) cover only 1 to 11 of its 12 months, and a figure computed from them is used (not a profile input, not superseded by the profile baseline or an override): the figure may be understated. A company that genuinely had no employees for some months keeps the warning until it overrides the cells. |
 | `973.partE.workersExcluded`                 | WARNING  | E    | Salary rows of workers whose kind is not Israeli employee (a consultant, a foreign contractor) were left out of rows 31 and 33 of a year whose books figure is used; or workers with no worker record were counted as Israeli employees. One issue per year slot, with the number of rows and of workers.                                                                     |

@@ -104,6 +104,38 @@ export interface Form973Cell {
 export type Form973CellOverrides = Readonly<Record<string, Form973CellValue>>;
 
 // ---------------------------------------------------------------------------------------------
+// Part B vocabulary
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The rows of Part B (eligibility of a technological enterprise): (10) revenue, (11) R&D expenses,
+ * (12) the R&D rate, (13) employees, (14) R&D employees, (15) the R&D employee rate, (16) the
+ * headcount growth rate and (17) the revenue growth rate.
+ */
+export type PartBRow = 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+
+export const PART_B_ROWS: readonly PartBRow[] = [10, 11, 12, 13, 14, 15, 16, 17];
+
+/** The five year columns of Part B: the four tax years before the tax year, and the tax year. */
+export type PartBYearColumn = 'yMinus4' | 'yMinus3' | 'yMinus2' | 'yMinus1' | 'year';
+
+export const PART_B_YEAR_COLUMNS: readonly PartBYearColumn[] = [
+  'yMinus4',
+  'yMinus3',
+  'yMinus2',
+  'yMinus1',
+  'year',
+];
+
+/** The columns of Part B: the year columns and the average (of the three years before the tax year). */
+export type PartBColumn = PartBYearColumn | 'avg';
+
+export const PART_B_COLUMNS: readonly PartBColumn[] = [...PART_B_YEAR_COLUMNS, 'avg'];
+
+/** A Part B cell ID: `B.r12.avg`. */
+export type PartBCellId = `B.r${PartBRow}.${PartBColumn}`;
+
+// ---------------------------------------------------------------------------------------------
 // Part E vocabulary
 // ---------------------------------------------------------------------------------------------
 

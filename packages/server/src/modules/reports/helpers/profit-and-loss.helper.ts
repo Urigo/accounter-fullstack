@@ -1,3 +1,4 @@
+import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import type { IGetFinancialEntitiesByIdsResult } from '../../financial-entities/types.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../ledger/types.js';
 import {
@@ -166,4 +167,50 @@ export function getProfitLossReportAmounts(decoratedLedgerRecords: DecoratedLedg
 
     profitBeforeTax,
   };
+}
+
+export type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
+
+/** The books of one calendar year: its decorated ledger records and the P&L lines computed from them. */
+export interface YearProfitLoss {
+  year: number;
+  /** The ledger records invoiced in the year, with the sort codes of their financial entities. */
+  decoratedLedgerRecords: DecoratedLedgerRecord[];
+  /** The P&L lines of the year (revenue, cost of sales, R&D, ...), as the P&L report shows them. */
+  amounts: ProfitLossReportAmounts;
+}
+
+/**
+ * The P&L lines of each of `years`, from one list of ledger records. Pure: it reads no provider, so
+ * the P&L report, the annual tax data and the form 973 Part B all get their per-year lines from the
+ * same computation.
+ *
+ * - A record belongs to the year of its invoice date; records of other years are ignored.
+ * - Every requested year gets an entry, with zero amounts when it has no records (the books do not
+ *   say whether such a year is covered: that is the caller's to know).
+ * - The result is in the order of `years`; a repeated year is computed once, at its first place.
+ * - Each year is decorated and summed on its own, so the result does not depend on which other
+ *   years are asked for.
+ */
+export function profitLossByYears(
+  ledgerRecords: readonly IGetLedgerRecordsByDatesResult[],
+  financialEntitiesById: Map<string, IGetFinancialEntitiesByIdsResult>,
+  years: readonly number[],
+): Map<number, YearProfitLoss> {
+  const recordsByYear = new Map<number, IGetLedgerRecordsByDatesResult[]>(
+    years.map(year => [year, []]),
+  );
+  for (const record of ledgerRecords) {
+    recordsByYear.get(getTimelessDateYear(record.invoice_date))?.push(record);
+  }
+  const result = new Map<number, YearProfitLoss>();
+  for (const [year, records] of recordsByYear) {
+    const decoratedLedgerRecords = decorateLedgerRecords(records, financialEntitiesById);
+    result.set(year, {
+      year,
+      decoratedLedgerRecords,
+      amounts: getProfitLossReportAmounts(decoratedLedgerRecords),
+    });
+  }
+  return result;
 }
