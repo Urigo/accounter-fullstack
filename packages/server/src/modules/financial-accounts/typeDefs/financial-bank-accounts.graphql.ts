@@ -11,6 +11,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
     " the external identifier of the bank account; same value as number "
     accountNumber: String!
     " number of the bank the account is held at "
