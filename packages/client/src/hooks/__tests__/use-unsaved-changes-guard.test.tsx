@@ -20,6 +20,31 @@ function Page({ unsaved }: { unsaved: boolean | (() => boolean) }): ReactElement
   return <p>report</p>;
 }
 
+function Form({ unsaved, message }: { unsaved: boolean; message: string }): ReactElement {
+  useUnsavedChangesGuard(unsaved, message);
+  return <form />;
+}
+
+/** Two guarded forms on one page, as a business's tabs are */
+async function renderForms(first: boolean, second: boolean): Promise<void> {
+  router = createMemoryRouter(
+    [
+      {
+        path: PAGE,
+        element: (
+          <>
+            <Form unsaved={first} message="first" />
+            <Form unsaved={second} message="second" />
+          </>
+        ),
+      },
+      { path: '/other', element: <p>other page</p> },
+    ],
+    { initialEntries: [PAGE] },
+  );
+  await act(async () => root.render(<RouterProvider router={router} />));
+}
+
 async function renderPage(unsaved: boolean | (() => boolean)): Promise<void> {
   router = createMemoryRouter(
     [
@@ -111,6 +136,25 @@ describe('useUnsavedChangesGuard', () => {
 
     await renderPage(false);
     expect(fireBeforeUnload().defaultPrevented).toBe(false);
+  });
+
+  it('guards a form that is not the last one mounted on the page', async () => {
+    // The router consults only its newest blocker, which here belongs to the clean form
+    await renderForms(true, false);
+    confirmMock.mockReturnValue(false);
+    await navigate('/other');
+    expect(confirmMock).toHaveBeenCalledExactlyOnceWith('first');
+    expect(router.state.location.pathname).toBe(PAGE);
+  });
+
+  it('asks once, generically, when several forms on the page are unsaved', async () => {
+    await renderForms(true, true);
+    confirmMock.mockReturnValue(true);
+    await navigate('/other');
+    expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+      'You have unsaved changes on this page. Discard them and leave?',
+    );
+    expect(router.state.location.pathname).toBe('/other');
   });
 
   it('stops asking once the page is gone', async () => {
