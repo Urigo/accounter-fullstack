@@ -249,9 +249,11 @@ export function SecuritiesYearEndPrices(): ReactElement {
               value={String(year)}
               onValueChange={value => {
                 // Another year drops the typed prices, and a search-param change is not blocked
-                if (confirmDiscardUnsavedChanges()) {
-                  navigate(ROUTES.SECURITIES_YEAR_END_PRICES(Number(value)), { replace: true });
-                }
+                void confirmDiscardUnsavedChanges().then(discard => {
+                  if (discard) {
+                    navigate(ROUTES.SECURITIES_YEAR_END_PRICES(Number(value)), { replace: true });
+                  }
+                });
               }}
             >
               <SelectTrigger className="w-28" aria-label="Year">
