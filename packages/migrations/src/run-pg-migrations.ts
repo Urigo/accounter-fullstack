@@ -272,6 +272,7 @@ import migration_2026_12_18T16_00_00_salary_reimbursements from './actions/2026-
 import migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions from './actions/2026-12-18T17-00-00.salary-reserve-duty-and-deductions.js';
 import migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end from './actions/2026-12-18T23-00-00.tax-category-revalue-at-year-end.js';
 import migration_2026_12_19T09_00_00_index_transactions_latest_import from './actions/2026-12-19T09-00-00.index-transactions-latest-import.js';
+import migration_2026_12_19T10_00_00_deferred_tax_tax_categories from './actions/2026-12-19T10-00-00.deferred-tax-tax-categories.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -548,6 +549,7 @@ export const MIGRATIONS = [
   migration_2026_12_18T17_00_00_salary_reserve_duty_and_deductions,
   migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end,
   migration_2026_12_19T09_00_00_index_transactions_latest_import,
+  migration_2026_12_19T10_00_00_deferred_tax_tax_categories,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

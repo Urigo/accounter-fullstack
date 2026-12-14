@@ -235,6 +235,43 @@ export function computeCurrentTax({
   };
 }
 
+/**
+ * Splits the year's tax between current tax and the deferred tax asset of carried tax losses.
+ *
+ * - A loss year (`annualTaxExpenseAmount` negative) books no current tax and creates a deferred tax
+ *   asset of the negative tax.
+ * - A profitable year uses the asset carried in from earlier years (`openingDeferredTaxAsset`), up
+ *   to the year's tax: the carried loss lowers the current tax by the amount used, and that amount
+ *   is booked as deferred tax expense instead, so the year's total tax expense stays the year's tax.
+ *
+ * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
+ * and the year that uses it is not adjusted for.
+ */
+export function computeDeferredTax({
+  annualTaxExpenseAmount,
+  openingDeferredTaxAsset,
+}: {
+  annualTaxExpenseAmount: number;
+  openingDeferredTaxAsset: number;
+}) {
+  if (annualTaxExpenseAmount < 0) {
+    return {
+      currentTaxExpense: 0,
+      deferredTaxAssetCreated: -annualTaxExpenseAmount,
+      deferredTaxAssetUtilized: 0,
+    };
+  }
+  const deferredTaxAssetUtilized = Math.min(
+    annualTaxExpenseAmount,
+    Math.max(0, openingDeferredTaxAsset),
+  );
+  return {
+    currentTaxExpense: annualTaxExpenseAmount - deferredTaxAssetUtilized,
+    deferredTaxAssetCreated: 0,
+    deferredTaxAssetUtilized,
+  };
+}
+
 export function calculateCumulativeRnDExpenses(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,

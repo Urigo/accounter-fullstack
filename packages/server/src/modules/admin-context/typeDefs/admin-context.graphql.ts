@@ -100,6 +100,8 @@ export default gql`
     propertyOutputVatTaxCategoryId: UUID
     taxBusinessId: UUID
     taxExpensesTaxCategoryId: UUID
+    deferredTaxAssetTaxCategoryId: UUID
+    deferredTaxExpensesTaxCategoryId: UUID
     socialSecurityBusinessId: UUID
     exchangeRateTaxCategoryId: UUID
     incomeExchangeRateTaxCategoryId: UUID
@@ -197,6 +199,10 @@ export default gql`
     taxBusiness: Business!
     " tax expenses are booked to this tax category "
     taxExpensesTaxCategory: TaxCategory!
+    " deferred taxes receivable (deferred tax asset), a balance sheet tax category under the debtors sort code. The year-end tax expenses charge debits it with the negative tax of a tax-loss year, and credits it in a later profitable year as the carried loss is used. Null when not configured; a loss year then fails with an error naming it "
+    deferredTaxAssetTaxCategory: TaxCategory
+    " deferred tax expenses, on the same sort code as the tax expenses: the profit and loss side of the deferred tax asset booked by the year-end tax expenses charge. Null when not configured "
+    deferredTaxExpensesTaxCategory: TaxCategory
     " the social security authority, as a business; used by salary ledger generation "
     socialSecurityBusiness: Business!
     " exchange-rate differences between a document and its payment are booked to this tax category, where ledger generation does not book them to the tax category of the document itself "

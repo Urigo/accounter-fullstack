@@ -22,6 +22,10 @@ export type AdminContext = {
     propertyOutputVatTaxCategoryId: string | null;
     taxBusinessId: string;
     taxExpensesTaxCategoryId: string;
+    /** deferred taxes receivable: the balance sheet side of the deferred tax asset of a tax loss */
+    deferredTaxAssetTaxCategoryId: string | null;
+    /** deferred tax expenses: the profit and loss side, on the sort code of the tax expenses */
+    deferredTaxExpensesTaxCategoryId: string | null;
     socialSecurityBusinessId: string;
     vatReportExcludedBusinessNames: string[];
   };
