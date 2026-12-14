@@ -21,6 +21,11 @@ import { ENVIRONMENT } from '../../shared/tokens.js';
 import type { Environment } from '../../shared/types/index.js';
 import { AdminContextProvider } from '../admin-context/providers/admin-context.provider.js';
 import { ProviderCredentialsProvider } from '../provider-credentials/providers/provider-credentials.provider.js';
+import {
+  createConcurrencyLimit,
+  GREEN_INVOICE_READ_CONCURRENCY,
+  retryOnRateLimit,
+} from './green-invoice-rate-limit.js';
 import { GreenInvoiceTokenCacheProvider } from './green-invoice-token-cache.js';
 
 const { log } = getLogger(import.meta.url);
@@ -37,6 +42,11 @@ export type ExpenseDraft = NonNullable<
 })
 export class GreenInvoiceClientProvider {
   private initPromise: Promise<Sdk> | null = null;
+  /**
+   * Shared by the by-id loaders, so a page that resolves one Green Invoice object per row sends a few
+   * requests at a time instead of the whole page at once (which Green Invoice answers with 429).
+   */
+  private readLimit = createConcurrencyLimit(GREEN_INVOICE_READ_CONCURRENCY);
 
   constructor(
     private adminContextProvider: AdminContextProvider,
@@ -246,26 +256,34 @@ export class GreenInvoiceClientProvider {
       .then(res => res.getDocumentsDownloadLinks);
   }
 
+  /**
+   * Fetches each id on its own, a few at a time, retrying when Green Invoice rate-limits the call. A
+   * failed id resolves to its own error, so one failure no longer fails every other id of the batch
+   * (a whole page of rows, when a list resolves one object per row).
+   */
   private async _batchLoadByIds<T extends { id?: string | null }>(
     ids: readonly string[],
     fetcher: (sdk: Sdk, id: string) => Promise<T | null | undefined>,
     primingFunction: (item: T) => void,
-  ): Promise<(T | null)[]> {
+  ): Promise<(T | null | Error)[]> {
     const sdk = await this.getSDK();
     const uniqueIds = Array.from(new Set(ids));
-    const items: (T | undefined)[] = await Promise.all(
-      uniqueIds.map(async id =>
-        fetcher(sdk, id).then(item => {
+    const results = new Map<string, T | null | Error>();
+    await Promise.all(
+      uniqueIds.map(async id => {
+        try {
+          const item = await this.readLimit(() => retryOnRateLimit(() => fetcher(sdk, id)));
           if (item?.id) {
             primingFunction(item);
           }
-          return item ?? undefined;
-        }),
-      ),
+          results.set(id, item ?? null);
+        } catch (error) {
+          results.set(id, error instanceof Error ? error : new Error(String(error)));
+        }
+      }),
     );
 
-    const itemsMap = new Map(items.filter((i): i is T => !!i).map(i => [i.id, i]));
-    return ids.map(id => itemsMap.get(id) ?? null);
+    return ids.map(id => results.get(id) ?? null);
   }
 
   private async batchDocumentsByIds(ids: readonly string[]) {

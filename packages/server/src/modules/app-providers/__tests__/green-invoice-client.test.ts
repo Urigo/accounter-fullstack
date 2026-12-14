@@ -231,3 +231,85 @@ describe('GreenInvoiceClientProvider failures', () => {
     expect(logLines(stdout)).toHaveLength(1);
   });
 });
+
+describe('GreenInvoiceClientProvider documentLoader', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function providerWithGetDocument(getDocument: (id: string) => Promise<unknown>) {
+    createGreenInvoiceSdkMock.mockReturnValue({
+      getDocument_query: vi.fn(async ({ id }: { id: string }) => ({
+        getDocument: await getDocument(id),
+      })),
+    } as never);
+    return new GreenInvoiceClientProvider(
+      {} as AdminContextProvider,
+      {} as Environment,
+      {
+        getGreenInvoiceCredentials: vi.fn(async () => ({ id: 'gi-id', secret: 's' })),
+      } as unknown as ProviderCredentialsProvider,
+      new GreenInvoiceTokenCacheProvider(),
+    );
+  }
+
+  function rateLimited() {
+    return new GraphQLError(
+      'Upstream HTTP Error: 429, Could not invoke operation GET /documents/{args.id}',
+      { extensions: { response: { status: 429, headers: { 'retry-after': '1' }, body: '' } } },
+    );
+  }
+
+  it('sends a page of document reads a few at a time, not all at once', async () => {
+    let active = 0;
+    let maxActive = 0;
+    const provider = providerWithGetDocument(async id => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      active -= 1;
+      return { id };
+    });
+    const ids = Array.from({ length: 20 }, (_, i) => `doc-${i}`);
+
+    const documents = await Promise.all(ids.map(id => provider.documentLoader.load(id)));
+
+    expect(documents.map(doc => doc?.id)).toEqual(ids);
+    expect(maxActive).toBeGreaterThan(1);
+    expect(maxActive).toBeLessThanOrEqual(4);
+  });
+
+  it('retries a rate-limited read instead of failing it', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const provider = providerWithGetDocument(async id => {
+      calls += 1;
+      if (calls === 1) {
+        throw rateLimited();
+      }
+      return { id };
+    });
+
+    const loaded = provider.documentLoader.load('doc-1');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    await expect(loaded).resolves.toEqual({ id: 'doc-1' });
+    expect(calls).toBe(2);
+  });
+
+  it('fails only the document whose read failed, not the rest of the batch', async () => {
+    const provider = providerWithGetDocument(async id => {
+      if (id === 'doc-2') {
+        throw new Error('Upstream HTTP Error: 404');
+      }
+      return { id };
+    });
+
+    const results = await Promise.allSettled(
+      ['doc-1', 'doc-2', 'doc-3'].map(id => provider.documentLoader.load(id)),
+    );
+
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+  });
+});
