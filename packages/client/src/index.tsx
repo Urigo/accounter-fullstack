@@ -8,7 +8,11 @@ import 'json-bigint-patch';
 import { ROUTES } from '@/router/routes.js';
 import { SessionExpiryDialog } from './components/session-expiry-dialog.js';
 import { createAuth0AccessTokenProvider } from './lib/auth0-token-provider.js';
+import { installStaleChunkReload } from './lib/stale-chunk-reload.js';
 import { setUrqlAccessTokenProvider } from './providers/urql.js';
+
+// A tab opened before a deploy reloads when it asks for a chunk the new build no longer has.
+installStaleChunkReload();
 
 const rootElement = document.getElementById('root');
 const root = createRoot(rootElement!);

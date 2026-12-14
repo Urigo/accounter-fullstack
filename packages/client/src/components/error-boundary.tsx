@@ -1,6 +1,7 @@
-import { type ReactElement } from 'react';
+import { useEffect, type ReactElement } from 'react';
 import { AlertCircle, Home, RefreshCw } from 'lucide-react';
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router-dom';
+import { isChunkLoadError, reloadForNewVersion } from '../lib/stale-chunk-reload.js';
 import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
@@ -21,6 +22,31 @@ interface ErrorBoundaryProps {
  */
 export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): ReactElement {
   const error = useRouteError();
+  const isStaleChunk = isChunkLoadError(error);
+
+  // A screen's chunk failed to load: almost always a tab opened before a deploy, asking for chunks
+  // the new build renamed. Loading the page again picks up the new build (once; see the helper).
+  useEffect(() => {
+    if (isStaleChunk) {
+      reloadForNewVersion();
+    }
+  }, [isStaleChunk, error]);
+
+  if (isStaleChunk) {
+    return (
+      <ErrorLayout
+        variant={variant}
+        icon={<RefreshCw className="h-16 w-16 text-blue-500" />}
+        title="New Version Available"
+        description="Accounter was updated since this page was opened. Reload to get the latest version."
+      >
+        <Button variant="default" onClick={() => window.location.reload()}>
+          <RefreshCw className="mr-2 h-4 w-4" />
+          Reload Page
+        </Button>
+      </ErrorLayout>
+    );
+  }
 
   // Handle route errors (404, 401, 500, etc.)
   if (isRouteErrorResponse(error)) {
