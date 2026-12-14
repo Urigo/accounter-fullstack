@@ -41,7 +41,9 @@ export class SecurityCapitalGainError extends Error {
  *   dates as the index: a company's split (an individual's foreign-currency securities take the
  *   exchange rate as the index instead, which is what the bank reports).
  *
- * Commissions are left out: the ledger books them as fees.
+ * Commissions are left out: the ledger books them as fees when they are paid, which the accountant
+ * confirmed — it only brings the expense forward from the disposal to the purchase. The bank adds
+ * the purchase commission to the cost instead; adding it here as well would deduct it twice.
  */
 export async function getSecurityCapitalGain(
   injector: Injector,

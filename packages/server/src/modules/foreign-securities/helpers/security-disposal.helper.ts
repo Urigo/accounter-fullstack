@@ -46,6 +46,8 @@ export type DisposalLotPnL = DisposalLotInput & {
 };
 
 export type DisposalPnL = {
+  /** The rate the proceeds are counted at */
+  saleRate: number;
   proceedsForeign: number;
   proceedsLocal: number;
   costForeign: number;
@@ -86,6 +88,7 @@ export function calculateDisposalPnL(params: {
   const costLocal = lots.reduce((sum, lot) => sum + lot.costLocal, 0);
   const proceedsLocal = proceedsForeign * saleRate;
   return {
+    saleRate,
     proceedsForeign,
     proceedsLocal,
     costForeign,
@@ -151,28 +154,112 @@ export type BankProfitLossMismatch = {
   field: 'NOMINAL' | 'RATE' | 'REAL';
   /** Our figure */
   ours: number;
+  /**
+   * Our figure with the commissions taken into account as the bank may (see
+   * `compareWithBankProfitLoss`); only when the disposal or its lots carry commissions
+   */
+  oursWithCommissions?: number;
   /** The bank's figure, in our sign convention */
   bank: number;
 };
+
+/** The commissions of a disposal and of the purchases of its lots, as the bank may count them */
+export type BankProfitLossCommissions = {
+  /** The disposal's own commission, in local currency */
+  disposalLocal: number;
+  /**
+   * Each lot's share of its purchase's commission, in the order of the disposal's lots: in local
+   * currency, and in the currency the lot was paid in (0 when not reported in it)
+   */
+  lots: readonly { local: number; foreign: number }[];
+};
+
+type ProfitLossFigures = { price: number; rate: number; local: number };
+
+/**
+ * How the commissions may enter the bank's figures:
+ * - NONE: they don't;
+ * - DEDUCTED: they come off the nominal PnL, leaving the rate PnL as it is;
+ * - CAPITALISED: the purchase commission is part of the lot's cost, so it is linked to the rate
+ *   like the cost is, and the disposal's commission comes off the proceeds.
+ */
+type CommissionTreatment = 'NONE' | 'DEDUCTED' | 'CAPITALISED';
+
+/**
+ * A disposal's figures, in total and lot by lot, under one treatment of its commissions. The
+ * price PnL is the local PnL less the rate PnL, so the three stay consistent whichever rate the
+ * bank converted the commissions at.
+ */
+function profitLossFigures(
+  pnl: Pick<DisposalPnL, 'saleRate' | 'ratePnL' | 'localPnL' | 'lots'>,
+  commissions: BankProfitLossCommissions | undefined,
+  treatment: CommissionTreatment,
+): { total: ProfitLossFigures; lots: ProfitLossFigures[] } {
+  const totalUnits = pnl.lots.reduce((sum, lot) => sum + lot.units, 0);
+  const lots = pnl.lots.map((lot, index) => {
+    if (treatment === 'NONE' || !commissions) {
+      return { price: lot.localPnL - lot.ratePnL, rate: lot.ratePnL, local: lot.localPnL };
+    }
+    const commission = commissions.lots[index];
+    const share = totalUnits > UNITS_EPSILON ? lot.units / totalUnits : 1 / pnl.lots.length;
+    const local = lot.localPnL - (commission?.local ?? 0) - commissions.disposalLocal * share;
+    const rate =
+      treatment === 'CAPITALISED'
+        ? (lot.costForeign + (commission?.foreign ?? 0)) * (pnl.saleRate - lot.rate)
+        : lot.ratePnL;
+    return { price: local - rate, rate, local };
+  });
+
+  let local = pnl.localPnL;
+  let rate = pnl.ratePnL;
+  if (treatment !== 'NONE' && commissions) {
+    local -=
+      commissions.disposalLocal +
+      commissions.lots.reduce((sum, commission) => sum + commission.local, 0);
+    if (treatment === 'CAPITALISED') {
+      rate = lots.reduce((sum, lot) => sum + lot.rate, 0);
+    }
+  }
+  return { total: { price: local - rate, rate, local }, lots };
+}
+
+/**
+ * The bank's linkage, lot by lot: the size of each lot's rate PnL, counting a lot only when its
+ * rate PnL goes the same way as its local PnL — a rate loss outweighed by a price gain counts for
+ * nothing. Inferred from the bank's figures, not from its documentation; on a disposal whose lots
+ * all go one way it is the size of the total rate PnL.
+ */
+function linkageByLot(lots: readonly ProfitLossFigures[]): number {
+  return lots.reduce((sum, lot) => (lot.rate * lot.local > 0 ? sum + Math.abs(lot.rate) : sum), 0);
+}
 
 /**
  * Where a disposal's PnL, worked out at the bank's own rates, disagrees with the bank's report:
  * - its nominal PnL in shekels is the local PnL;
  * - its linkage is the size of the rate PnL, C × (R_s − R_lot): the bank reports it without a sign,
- *   positive whether the rate rose or fell, so only the magnitudes are compared (its real PnL is
- *   its nominal one less the rate PnL either way);
- * - its real PnL is the individual's under s.88 (`lowerOfTwo`).
+ *   positive whether the rate rose or fell, so only the magnitudes are compared;
+ * - its real PnL is the individual's under s.88 (`lowerOfTwo`), which is its nominal PnL less its
+ *   signed rate PnL whenever the two go the same way; with the commissions capitalised, the bank
+ *   takes the nominal PnL less the signed rate PnL either way.
  *
- * Whether the bank deducts the trade's commissions is not known, so a figure that matches with them
- * deducted matches too. A security in the local currency is only checked on
- * the nominal PnL: its linkage and real PnL are the bank's CPI figures. Nothing is checked when the
- * bank reports no PnL at all.
+ * A figure agrees when any reading the bank is known to use matches it:
+ * - in total, or lot by lot: the bank works out the linkage and the real PnL of each FIFO lot and
+ *   adds them up (`linkageByLot`; the sum of each lot's `lowerOfTwo`), which only differs from the
+ *   totals when the lots go different ways;
+ * - with the commissions left out, deducted, or capitalised (`CommissionTreatment`). On a bond the
+ *   bank adds the purchase commission to the lot's cost and takes the redemption commission off the
+ *   proceeds, so its linkage is (C + commission) × (R_s − R_lot) and its real PnL is the
+ *   commissions. Whether every product is treated that way is not known, so the other readings stay.
+ *
+ * This is only a check: the ledger books the totals, and the commissions as fees. A security in the
+ * local currency is only checked on the nominal PnL: its linkage and real PnL are the bank's CPI
+ * figures. Nothing is checked when the bank reports no PnL at all.
  */
 export function compareWithBankProfitLoss(params: {
   execution: BankProfitLossExecution;
-  pnl: Pick<DisposalPnL, 'pricePnL' | 'ratePnL' | 'localPnL' | 'proceedsLocal'>;
-  /** The trade's commissions in the local currency */
-  commissionsLocal: number;
+  pnl: Pick<DisposalPnL, 'saleRate' | 'ratePnL' | 'localPnL' | 'proceedsLocal' | 'lots'>;
+  /** The commissions of the disposal and of its lots' purchases */
+  commissions?: BankProfitLossCommissions;
   isForeign: boolean;
 }): BankProfitLossMismatch[] {
   const { execution, pnl, isForeign } = params;
@@ -184,27 +271,81 @@ export function compareWithBankProfitLoss(params: {
     return [];
   }
 
+  const commissions = params.commissions;
+  const hasCommissions =
+    !!commissions &&
+    (commissions.disposalLocal !== 0 ||
+      commissions.lots.some(commission => commission.local !== 0 || commission.foreign !== 0));
+  const treatments: CommissionTreatment[] = hasCommissions
+    ? ['NONE', 'DEDUCTED', 'CAPITALISED']
+    : ['NONE'];
+  const readings = treatments.map(treatment => profitLossFigures(pnl, commissions, treatment));
+  const plain = readings[0]!;
+  const capitalised = hasCommissions ? readings[2] : undefined;
+
   const tolerance = Math.max(
     BANK_PNL_TOLERANCE.absolute,
     BANK_PNL_TOLERANCE.relative * Math.abs(pnl.proceedsLocal),
   );
-  const deductions = params.commissionsLocal ? [0, params.commissionsLocal] : [0];
-  const matches = (ours: (deduction: number) => number, bank: number) =>
-    deductions.some(deduction => Math.abs(ours(deduction) - bank) <= tolerance);
+  const matches = (candidates: number[], bank: number) =>
+    candidates.some(candidate => Math.abs(candidate - bank) <= tolerance);
+  const realByLot = (lots: readonly ProfitLossFigures[]) =>
+    lots.reduce((sum, lot) => sum + lowerOfTwo(lot.price, lot.local), 0);
 
   const mismatches: BankProfitLossMismatch[] = [];
-  if (nominal != null && !matches(deduction => pnl.localPnL - deduction, nominal)) {
-    mismatches.push({ field: 'NOMINAL', ours: pnl.localPnL, bank: nominal });
+  const mismatch = (
+    field: BankProfitLossMismatch['field'],
+    ours: number,
+    bank: number,
+    oursWithCommissions: number | undefined,
+  ) =>
+    mismatches.push(
+      oursWithCommissions == null
+        ? { field, ours, bank }
+        : { field, ours, oursWithCommissions, bank },
+    );
+
+  if (
+    nominal != null &&
+    !matches(
+      readings.map(({ total }) => total.local),
+      nominal,
+    )
+  ) {
+    mismatch('NOMINAL', plain.total.local, nominal, capitalised?.total.local);
   }
-  if (isForeign && linkage != null && !matches(() => Math.abs(pnl.ratePnL), Math.abs(linkage))) {
-    mismatches.push({ field: 'RATE', ours: pnl.ratePnL, bank: linkage });
+  if (
+    isForeign &&
+    linkage != null &&
+    !matches(
+      readings.flatMap(({ total, lots }) => [Math.abs(total.rate), linkageByLot(lots)]),
+      Math.abs(linkage),
+    )
+  ) {
+    mismatch('RATE', plain.total.rate, linkage, capitalised?.total.rate);
   }
   if (
     isForeign &&
     real != null &&
-    !matches(deduction => lowerOfTwo(pnl.pricePnL - deduction, pnl.localPnL - deduction), real)
+    !matches(
+      [
+        ...readings.flatMap(({ total, lots }) => [
+          lowerOfTwo(total.price, total.local),
+          realByLot(lots),
+        ]),
+        // with the commissions in the cost, the bank's real PnL is its nominal PnL less its signed
+        // linkage even when the two go different ways
+        ...(capitalised ? [capitalised.total.price] : []),
+      ],
+      real,
+    )
   ) {
-    mismatches.push({ field: 'REAL', ours: lowerOfTwo(pnl.pricePnL, pnl.localPnL), bank: real });
+    mismatch(
+      'REAL',
+      lowerOfTwo(plain.total.price, plain.total.local),
+      real,
+      capitalised ? realByLot(capitalised.lots) : undefined,
+    );
   }
   return mismatches;
 }
