@@ -57,6 +57,7 @@ import {
 } from '../helpers/payroll-forms.js';
 import {
   classifyAuditedMonths,
+  copiedSalaryMonthFindings,
   recordedPayslipOfSalaryRow,
   salaryRowAsWorkerMonth,
 } from '../helpers/salary-history-audit.helper.js';
@@ -338,6 +339,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
 
       const history: AuditHistoryEntry[] = [];
       const auditedPerMonth = new Map<string, number>();
+      const recordsByMonth = new Map<
+        string,
+        Awaited<ReturnType<typeof salaries.getSalaryRecordsByMonthLoader.load>>
+      >();
       const seenWorkers = new Set<string>();
       const addMonth = async (
         month: YearMonth,
@@ -398,12 +403,16 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         }
         // a month not paid through a payroll run: its salary records, as imported or entered
         const records = await salaries.getSalaryRecordsByMonthLoader.load({ ownerId, month });
+        recordsByMonth.set(month, records);
         for (const record of records) {
           await addMonth(month, record.employee_id, recordedPayslipOfSalaryRow(record), record);
         }
       }
       const { checkedMonths, uncheckedMonths } = classifyAuditedMonths(months, auditedPerMonth);
-      const findings = history.length ? auditHistory(history) : [];
+      const findings = [
+        ...(history.length ? auditHistory(history) : []),
+        ...copiedSalaryMonthFindings(months, recordsByMonth),
+      ];
       return {
         ownerId,
         fromMonth: from,

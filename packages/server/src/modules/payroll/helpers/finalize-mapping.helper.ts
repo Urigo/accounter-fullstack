@@ -20,6 +20,8 @@ export interface SalaryRecordFromPayslip {
   gift: number | null;
   recovery: number | null;
   vacationTakeout: number | null;
+  reserveDutyPay: number | null;
+  voluntaryDeductions: number | null;
   travelAndSubsistence: number | null;
   taxAmount: number | null;
   socialSecurityAmountEmployee: number | null;
@@ -68,7 +70,8 @@ const orNull = (value: number) => (value ? round2(value) : null);
  * The ledger needs a base salary, a pension fund when there are pension or severance amounts, and
  * a training fund when there are training fund amounts; it computes the net from the components,
  * so the components must add up to the payslip's gross. Pay that has no column of its own
- * (differences, commissions, allowances) goes into the base salary. A missing fund fails here,
+ * (differences, commissions, allowances) goes into the base salary. Voluntary deductions (an
+ * advance repaid) are kept on the record: the transfer is the net less them. A missing fund fails here,
  * before anything is written, rather than when the ledger is generated.
  */
 export function payslipToSalaryRecord(
@@ -99,6 +102,7 @@ export function payslipToSalaryRecord(
     components.recovery +
     components.vacationPayout +
     components.travel +
+    components.reserveDuty +
     components.other;
   if (Math.abs(componentsTotal - payslip.gross) > 0.01) {
     throw new GraphQLError(
@@ -137,6 +141,8 @@ export function payslipToSalaryRecord(
     gift: orNull(components.gift),
     recovery: orNull(components.recovery),
     vacationTakeout: orNull(components.vacationPayout),
+    reserveDutyPay: orNull(components.reserveDuty),
+    voluntaryDeductions: orNull(payslip.voluntaryDeductions ?? 0),
     travelAndSubsistence: orNull(components.travel),
     taxAmount: orNull(payslip.incomeTax),
     socialSecurityAmountEmployee: orNull(payslip.nationalInsuranceEmployee),

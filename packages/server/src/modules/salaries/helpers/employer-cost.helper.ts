@@ -18,6 +18,7 @@ export interface EmployerCostRecord {
   gift?: NumericField;
   recovery?: NumericField;
   vacation_takeout?: NumericField;
+  reserve_duty_pay?: NumericField;
   travel_and_subsistence?: NumericField;
   social_security_amount_employer?: NumericField;
   pension_employer_amount?: NumericField;
@@ -44,8 +45,8 @@ export interface HeadcountRecord {
 /** The parts of an employer's cost of one employee-month, as the salary ledger books them. */
 export interface EmployerCostBreakdown {
   /**
-   * Gross salary: base salary, global additional hours, bonus, gift, recovery, vacation takeout
-   * and travel and subsistence.
+   * Gross salary: base salary, global additional hours, bonus, gift, recovery, vacation takeout,
+   * reserve duty pay and travel and subsistence.
    */
   salaryExpense: number;
   /** Employer share of national insurance (ביטוח לאומי, חלק המעסיק). */
@@ -89,6 +90,7 @@ export function employerCostBreakdownOfSalaryRecord(
     amount(row.gift) +
     amount(row.recovery) +
     amount(row.vacation_takeout) +
+    amount(row.reserve_duty_pay) +
     amount(row.travel_and_subsistence);
 
   return {

@@ -94,6 +94,12 @@ import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
       vacationTakeout {
         raw
       }
+      reserveDutyPay {
+        raw
+      }
+      voluntaryDeductions {
+        raw
+      }
       workDays
       sicknessDays {
         balance
@@ -187,6 +193,8 @@ export const EditSalaryRecordModalContent = ({
     travelAndSubsistence: salaryRecord?.travelAndSubsistence?.raw,
     vacationDaysBalance: salaryRecord?.vacationDays?.balance,
     vacationTakeout: salaryRecord?.vacationTakeout?.raw,
+    reserveDutyPay: salaryRecord?.reserveDutyPay?.raw,
+    voluntaryDeductions: salaryRecord?.voluntaryDeductions?.raw,
     workDays: salaryRecord?.workDays,
     zkufot: salaryRecord?.notionalExpense?.raw,
   };

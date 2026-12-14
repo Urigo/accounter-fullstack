@@ -1,5 +1,5 @@
 import type { RecordedPayslip } from '@accounter/israeli-payroll';
-import type { EngineWorkerMonth, PayComponent } from './payroll-engine.js';
+import type { AuditFinding, EngineWorkerMonth, PayComponent } from './payroll-engine.js';
 import type { SalaryHistoryRow } from './ytd-state.helper.js';
 
 /**
@@ -70,6 +70,7 @@ export function salaryRowAsWorkerMonth(
         ...item('HOLIDAY_GIFT', num(row.gift)),
         ...item('CONVALESCENCE', num(row.recovery)),
         ...item('VACATION_REDEMPTION', num(row.vacation_takeout)),
+        ...item('RESERVE_DUTY_PAY', num(row.reserve_duty_pay)),
         ...item('TRAVEL', num(row.travel_and_subsistence)),
       ],
       benefitValues: [],
@@ -93,4 +94,100 @@ export function recordedPayslipOfSalaryRow(row: SalaryHistoryRow): RecordedPaysl
     trainingFundEmployee: num(row.training_fund_employee_amount),
     trainingFundEmployer: num(row.training_fund_employer_amount),
   };
+}
+
+/** A salary record as the copied-month check compares it. */
+export interface ComparedSalaryRow extends SalaryHistoryRow {
+  employee_id: string;
+  direct_payment_amount?: Numeric;
+  work_days?: Numeric;
+  reserve_duty_pay?: Numeric;
+  voluntary_deductions?: Numeric;
+}
+
+const COMPARED_FIELDS = [
+  'direct_payment_amount',
+  'base_salary',
+  'global_additional_hours',
+  'bonus',
+  'gift',
+  'recovery',
+  'vacation_takeout',
+  'reserve_duty_pay',
+  'travel_and_subsistence',
+  'voluntary_deductions',
+  'tax_amount',
+  'social_security_amount_employee',
+  'social_security_amount_employer',
+  'health_payment_amount',
+  'pension_employee_amount',
+  'pension_employer_amount',
+  'compensations_employer_amount',
+  'training_fund_employee_amount',
+  'training_fund_employer_amount',
+  'zkufot',
+  'work_days',
+  'vacation_days_balance',
+  'sickness_days_balance',
+] as const satisfies readonly (keyof ComparedSalaryRow)[];
+
+/** Amounts that seldom repeat from one month to the next: one of them repeating is a tell. */
+const ONE_OFF_FIELDS = [
+  'bonus',
+  'gift',
+  'recovery',
+  'vacation_takeout',
+  'reserve_duty_pay',
+  'voluntary_deductions',
+  'vacation_days_balance',
+  'sickness_days_balance',
+] as const satisfies readonly (keyof ComparedSalaryRow)[];
+
+/**
+ * Months whose salary records repeat the previous month's, field for field: a month entered by
+ * copying the one before and never corrected from its payslips. Every record of both months must
+ * match, for the same employees. Fixed salaries can repeat for real, so a month is flagged only
+ * when it has three or more employees, or when a one-off amount (a gift, convalescence pay, days
+ * of vacation or sickness) repeats too.
+ *
+ * `months` are the months to check, in order; `recordsByMonth` holds the records of each month
+ * that is not covered by a finalized payroll run.
+ */
+export function copiedSalaryMonthFindings(
+  months: readonly string[],
+  recordsByMonth: ReadonlyMap<string, readonly ComparedSalaryRow[]>,
+): AuditFinding[] {
+  const findings: AuditFinding[] = [];
+  for (let index = 1; index < months.length; index++) {
+    const month = months[index];
+    const previous = months[index - 1];
+    const current = recordsByMonth.get(month) ?? [];
+    const before = new Map(
+      (recordsByMonth.get(previous) ?? []).map(row => [row.employee_id, row] as const),
+    );
+    if (!current.length || current.length !== before.size) {
+      continue;
+    }
+    const identical = current.every(row => {
+      const other = before.get(row.employee_id);
+      return !!other && COMPARED_FIELDS.every(field => num(row[field]) === num(other[field]));
+    });
+    if (!identical) {
+      continue;
+    }
+    const oneOff = current.some(row => ONE_OFF_FIELDS.some(field => num(row[field]) !== 0));
+    if (current.length < 3 && !oneOff) {
+      continue;
+    }
+    for (const row of current) {
+      findings.push({
+        workerId: row.employee_id,
+        month: month as AuditFinding['month'],
+        code: 'SALARY_RECORDS_COPIED',
+        severity: 'WARNING',
+        message: `Every salary record of ${month} is identical to ${previous}: the month may have been copied from the one before instead of entered from its payslips`,
+      });
+    }
+  }
+  return findings;
 }

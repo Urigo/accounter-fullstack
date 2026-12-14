@@ -120,6 +120,10 @@ export default gql`
     vacationDaysBalance: Float
     " payout of unused vacation days, part of the gross salary "
     vacationTakeout: Float
+    " pay for days of reserve duty (Hebrew: תגמולי מילואים), part of the gross salary; Bituach Leumi refunds it to the employer "
+    reserveDutyPay: Float
+    " deductions from the net that settle a debt of the employee to the employer, such as an advance repaid (Hebrew: ניכויי רשות); the employee is transferred the net less these "
+    voluntaryDeductions: Float
     " days worked in the month "
     workDays: Float
     " notional (imputed) income: the taxable value of employer training fund and pension contributions, as a whole number (Hebrew: זקיפות) "
@@ -194,6 +198,10 @@ export default gql`
     vacationDaysBalance: Float
     " payout of unused vacation days, part of the gross salary "
     vacationTakeout: Float
+    " pay for days of reserve duty (Hebrew: תגמולי מילואים), part of the gross salary; Bituach Leumi refunds it to the employer "
+    reserveDutyPay: Float
+    " deductions from the net that settle a debt of the employee to the employer, such as an advance repaid (Hebrew: ניכויי רשות); the employee is transferred the net less these "
+    voluntaryDeductions: Float
     " days worked in the month "
     workDays: Float
     " notional (imputed) income: the taxable value of employer training fund and pension contributions, as a whole number "
@@ -284,6 +292,10 @@ export default gql`
     vacationDays: VacationDays
     " payout of unused vacation days "
     vacationTakeout: FinancialAmount
+    " pay for days of reserve duty (Hebrew: תגמולי מילואים), part of the gross salary "
+    reserveDutyPay: FinancialAmount
+    " deductions from the net that settle a debt of the employee, such as an advance repaid; the transfer is the net less these "
+    voluntaryDeductions: FinancialAmount
     " days worked in the month; null when not recorded "
     workDays: Float
     sicknessDays: SicknessDays

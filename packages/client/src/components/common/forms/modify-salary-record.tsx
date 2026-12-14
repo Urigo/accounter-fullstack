@@ -377,6 +377,42 @@ export const ModifySalaryRecord = ({
                 )}
               />
               <Controller
+                name="reserveDutyPay"
+                control={control}
+                defaultValue={defaultValues?.reserveDutyPay}
+                render={({ field, fieldState }): ReactElement => (
+                  <CurrencyInput
+                    {...field}
+                    value={field.value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Reserve Duty Pay"
+                    currencyCodeProps={{
+                      value: 'ILS',
+                      label: 'Currency',
+                      disabled: true,
+                    }}
+                  />
+                )}
+              />
+              <Controller
+                name="voluntaryDeductions"
+                control={control}
+                defaultValue={defaultValues?.voluntaryDeductions}
+                render={({ field, fieldState }): ReactElement => (
+                  <CurrencyInput
+                    {...field}
+                    value={field.value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Voluntary Deductions"
+                    currencyCodeProps={{
+                      value: 'ILS',
+                      label: 'Currency',
+                      disabled: true,
+                    }}
+                  />
+                )}
+              />
+              <Controller
                 name="directPaymentAmount"
                 control={control}
                 defaultValue={defaultValues?.directPaymentAmount}

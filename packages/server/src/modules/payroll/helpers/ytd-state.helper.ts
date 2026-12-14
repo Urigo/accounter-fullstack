@@ -19,6 +19,7 @@ export interface SalaryHistoryRow {
   gift: Numeric;
   recovery: Numeric;
   vacation_takeout: Numeric;
+  reserve_duty_pay?: Numeric;
   travel_and_subsistence: Numeric;
   tax_amount: Numeric;
   social_security_amount_employee: Numeric;
@@ -71,6 +72,7 @@ export function salaryRowGross(row: SalaryHistoryRow): number {
     num(row.gift) +
     num(row.recovery) +
     num(row.vacation_takeout) +
+    num(row.reserve_duty_pay) +
     num(row.travel_and_subsistence)
   );
 }

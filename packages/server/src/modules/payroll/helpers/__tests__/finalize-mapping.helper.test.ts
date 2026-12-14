@@ -49,6 +49,7 @@ function ledgerNet(row: ReturnType<typeof payslipToSalaryRecord>) {
     (row.gift ?? 0) +
     (row.recovery ?? 0) +
     (row.vacationTakeout ?? 0) +
+    (row.reserveDutyPay ?? 0) +
     (row.travelAndSubsistence ?? 0);
   return (
     gross -
@@ -149,5 +150,17 @@ describe('payslipToSalaryRecord', () => {
     expect(() =>
       payslipToSalaryRecord(payslip({ net: payslip().net - 100 }), context),
     ).toThrow(expect.objectContaining({ extensions: { code: 'PAYROLL_COMPONENTS_MISMATCH' } }));
+  });
+
+  it('keeps reserve duty pay and voluntary deductions in columns of their own', () => {
+    const withReserve = calculateWorkerMonth(
+      workerMonth({ inputs: { reserveDutyPay: 500 } }),
+      emptyYtdState(2026),
+    );
+    const row = payslipToSalaryRecord({ ...withReserve, voluntaryDeductions: 2000 }, context);
+    expect(row.reserveDutyPay).toBe(500);
+    expect(row.voluntaryDeductions).toBe(2000);
+    expect(row.baseSalary).toBe(withReserve.components.base);
+    expect(ledgerNet(row)).toBeCloseTo(withReserve.net, 2);
   });
 });

@@ -66,6 +66,14 @@ import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-mo
         formatted
         raw
       }
+      reserveDutyPay {
+        formatted
+        raw
+      }
+      voluntaryDeductions {
+        formatted
+        raw
+      }
       travelAndSubsistence {
         formatted
         raw
