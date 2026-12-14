@@ -63,12 +63,12 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Register a financial account (bank account, credit card, crypto wallet, deposit account or securities account) for a business, with its tax category per currency. A BANK_ACCOUNT needs bankAccountDetails.bankNumber and branchNumber, otherwise the call fails with code BAD_USER_INPUT. The account, its bank details and its tax categories are saved in one transaction. "
+    " Register a financial account (bank account, credit card, crypto wallet, deposit account or securities account) for a business, with its tax category per currency and, for a credit card, the bank account it is debited from. A BANK_ACCOUNT needs bankAccountDetails.bankNumber and branchNumber, otherwise the call fails with code BAD_USER_INPUT. The account, its bank details, its tax categories and a card's settlement account are saved in one transaction. "
     createFinancialAccount(input: CreateFinancialAccountInput!): FinancialAccount!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Update a financial account: number, holder, type, bank details and the tax category per currency. Omitted or null fields keep their value; fields.name is ignored, so an account cannot be renamed here. A non-empty fields.currencies replaces the per-currency tax categories: currencies not listed lose theirs. The steps are separate writes, not one transaction. "
+    " Update a financial account: number, holder, type, bank details, the tax category per currency and a credit card's settlement (debiting) bank account. Omitted or null fields keep their value; fields.name is ignored, so an account cannot be renamed here. A non-empty fields.currencies replaces the per-currency tax categories: currencies not listed lose theirs. The steps are separate writes, not one transaction. "
     updateFinancialAccount(id: UUID!, fields: UpdateFinancialAccountInput!): FinancialAccount!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -114,6 +114,8 @@ export default gql`
     number: String!
     " the stored card number, same value as number "
     fourDigits: String!
+    " the bank account the card is debited from, if configured "
+    settlementAccount: BankFinancialAccount
   }
 
   " represent a single crypto wallet "
@@ -167,6 +169,8 @@ export default gql`
     bankAccountDetails: BankAccountInsertInput
     " the tax category the account posts to, per currency "
     currencies: [FinancialAccountCurrencyInput!]
+    " credit cards only: the bank account (of the same owner) the card is debited from "
+    settlementAccountId: UUID
   }
 
   " input type for updating a financial account. Omitted or null fields keep their stored value "
@@ -183,6 +187,8 @@ export default gql`
     bankAccountDetails: BankAccountUpdateInput
     " when non-empty, the full list of per-currency tax categories: listed currencies are set and every other currency of the account loses its tax category. Empty or omitted changes nothing "
     currencies: [FinancialAccountCurrencyInput!]
+    " credit cards only: the bank account (of the same owner) the card is debited from. null clears it "
+    settlementAccountId: UUID
   }
 
   extend interface Transaction {

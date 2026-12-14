@@ -38,6 +38,7 @@ import {
   type FilledBusinessDetails,
   type FilledDebitDate,
   type FlaggedFee,
+  type LinkedStatements,
   type ManualAutomationsRunEvent,
   type MergedCharges,
 } from './manual-automations-events.js';
@@ -422,6 +423,55 @@ function BusinessDetailsOverridesTable({
   );
 }
 
+const LINK_METHOD_LABELS: Record<LinkedStatements['method'], string> = {
+  REFERENCE: 'Card reference',
+  AMOUNT: 'Amount',
+  MANUAL: 'Manual',
+};
+
+function LinkedStatementsTable({ links }: { links: LinkedStatements[] }): ReactElement {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Date</TableHead>
+          <TableHead>Bank account</TableHead>
+          <TableHead>Amount</TableHead>
+          <TableHead>Statements</TableHead>
+          <TableHead>Matched by</TableHead>
+          <TableHead>Charge</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {links.map(({ bankTransaction, statements, method }) => (
+          <TableRow key={bankTransaction.id}>
+            <TableCell>{formatDate(bankTransaction.eventDate)}</TableCell>
+            <TableCell>{bankTransaction.account.name}</TableCell>
+            <TableCell>{bankTransaction.amount.formatted}</TableCell>
+            <TableCell>
+              {statements.map(statement => (
+                <div key={statement.id}>
+                  {[
+                    statement.cardAccount.name,
+                    formatDate(statement.debitDate),
+                    statement.total.formatted,
+                  ].join(' · ')}
+                </div>
+              ))}
+            </TableCell>
+            <TableCell>
+              <Badge variant="outline">{LINK_METHOD_LABELS[method]}</Badge>
+            </TableCell>
+            <TableCell>
+              <ChargeLink chargeId={bankTransaction.chargeId}>Open</ChargeLink>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
 function TransactionsTable({
   rows,
   debitDateHeader,
@@ -466,7 +516,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, link card debits to their statements, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -504,6 +554,7 @@ export function ManualAutomationsView({
     filledBusinessDetails,
     businessDetailsOverrides,
     filledDebitDates,
+    linkedStatements,
     deelCharges,
     deelPaymentMerges,
   } = useMemo(() => groupAutomationEvents(events), [events]);
@@ -630,6 +681,13 @@ export function ManualAutomationsView({
             itemsCount={filledDebitDates.length}
           >
             <TransactionsTable rows={filledDebitDates} debitDateHeader="Debit date set" />
+          </StepCard>
+          <StepCard
+            title="Card debits linked to statements"
+            step={steps[ManualAutomationStep.LinkCreditcardStatements]}
+            itemsCount={linkedStatements.length}
+          >
+            <LinkedStatementsTable links={linkedStatements} />
           </StepCard>
           <StepCard
             title="Deel documents pulled"

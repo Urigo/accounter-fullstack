@@ -350,6 +350,70 @@ mutation mergeCharges(
   }
 }`,
   },
+  {
+    document: `
+"""
+Link a credit card bill's bank debit to the card statement(s) it pays, or confirm a computed
+match: a statement is a card account, a currency and a debit date (see
+CreditcardBankCharge.creditCardStatementSuggestions). One debit can pay several. Refused for a
+statement already linked to another debit. Flags the charge for accountant review again.
+"""
+mutation linkCreditCardStatements(
+  $bankTransactionId: UUID!
+  $statements: [CreditCardStatementKeyInput!]!
+) {
+  linkCreditCardStatements(bankTransactionId: $bankTransactionId, statements: $statements) {
+    __typename
+    ... on CreditCardStatementLinkSuccessfulResult {
+      charge {${CHARGE_ROW}
+      }
+    }
+    ... on CommonError { message }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Reject a computed match between a credit card bill's bank debit and card statements, without
+linking anything: they are not proposed or linked automatically for that debit again. Linking
+them with linkCreditCardStatements undoes it.
+"""
+mutation dismissCreditCardStatements(
+  $bankTransactionId: UUID!
+  $statements: [CreditCardStatementKeyInput!]!
+) {
+  dismissCreditCardStatements(bankTransactionId: $bankTransactionId, statements: $statements) {
+    __typename
+    ... on CreditCardStatementLinkSuccessfulResult {
+      charge {${CHARGE_ROW}
+      }
+    }
+    ... on CommonError { message }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Remove the stored link between a credit card bill's bank debit and one card statement; it is not
+proposed again for that debit. Destructive: the first call returns a preview and a confirmation
+token; nothing is saved until it is sent again with the token.
+"""
+mutation unlinkCreditCardStatement(
+  $bankTransactionId: UUID!
+  $statement: CreditCardStatementKeyInput!
+) {
+  unlinkCreditCardStatement(bankTransactionId: $bankTransactionId, statement: $statement) {
+    __typename
+    ... on CreditCardStatementLinkSuccessfulResult {
+      charge {${CHARGE_ROW}
+      }
+    }
+    ... on CommonError { message }
+  }
+}`,
+  },
 
   // ---------------------------------------------------------------------------------------------
   // Transactions
