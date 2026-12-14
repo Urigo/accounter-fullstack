@@ -79,7 +79,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
         />
         <div className="px-3 py-2">
           <div className="mt-3 space-y-1">
-            <Nav links={enhancedSidelinks} isCollapsed={isMinimized} closeNav={handleToggle} />
+            <Nav links={enhancedSidelinks} isCollapsed={isMinimized} />
           </div>
         </div>
       </nav>
