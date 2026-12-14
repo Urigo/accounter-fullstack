@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils.js';
 import { RowApprovalStatus, type RowApproval } from './approval-status.js';
 import { CommentIndicator, type RowComments } from './comment-indicator.js';
 import { DiffMarkers, type RowDiff } from './diff-markers.js';
+import { RowIrsCodeSlot, type RowIrsCode } from './irs-code-slot.js';
 import { formatCurrency } from './utils/types.js';
 
 /**
@@ -27,6 +28,12 @@ export type RowAnnotations = {
   comments?: RowComments;
   /** The row's accountant status. Report rows reserve a slot for it even when it is absent. */
   approval?: RowApproval;
+  /**
+   * The row's IRS code. Set on every row while the IRS codes layer is on (an empty one on ghost
+   * rows), so the slot is reserved on each of them and the codes line up as a column. Absent, the
+   * slot isn't rendered at all.
+   */
+  irsCode?: RowIrsCode;
 };
 
 interface RowTrailingProps {
@@ -46,7 +53,8 @@ interface RowTrailingProps {
 
 /**
  * The right-hand end of a tree row, shared by branch and leaf rows: diff markers, the amount, the
- * row's controls, then one fixed-width slot per layer: comments, then the approval status.
+ * row's controls, then one fixed-width slot per layer: comments, the approval status, then the IRS
+ * code.
  */
 export function RowTrailing({
   annotations,
@@ -93,6 +101,12 @@ export function RowTrailing({
       {withSlots && (
         <div className="w-7 shrink-0 flex items-center justify-center" data-row-slot="approval">
           {annotations.approval && <RowApprovalStatus approval={annotations.approval} />}
+        </div>
+      )}
+
+      {annotations.irsCode && (
+        <div className="w-56 shrink-0 flex items-center" data-row-slot="irs-code">
+          <RowIrsCodeSlot irsCode={annotations.irsCode} />
         </div>
       )}
     </div>

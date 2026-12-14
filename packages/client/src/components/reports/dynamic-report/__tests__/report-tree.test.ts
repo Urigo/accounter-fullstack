@@ -34,6 +34,7 @@ function bizSum(id: string, name: string, totalRaw: number): BusinessSum {
       __typename: 'LtdFinancialEntity',
       id,
       name,
+      irsCode: null,
       sortCode: null,
     },
     credit: { __typename: 'FinancialAmount', formatted: '', raw: 0 },

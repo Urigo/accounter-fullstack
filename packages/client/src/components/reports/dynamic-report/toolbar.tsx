@@ -55,6 +55,9 @@ interface ToolbarProps {
   ownerDisabled?: boolean;
   showZeroed: boolean;
   onShowZeroedChange: (show: boolean) => void;
+  /** The IRS codes layer: each row's IRS code, in a column of its own. Off by default. */
+  showIrsCodes: boolean;
+  onShowIrsCodesChange: (show: boolean) => void;
   /** The Needs review filter (spec R20); offered only with a template loaded. */
   reviewOnly: boolean;
   onReviewOnlyChange: (reviewOnly: boolean) => void;
@@ -115,6 +118,8 @@ export function Toolbar({
   ownerDisabled = false,
   showZeroed,
   onShowZeroedChange,
+  showIrsCodes,
+  onShowIrsCodesChange,
   reviewOnly,
   onReviewOnlyChange,
   editMode,
@@ -209,6 +214,17 @@ export function Toolbar({
           <Switch id="show-zeroed" checked={showZeroed} onCheckedChange={onShowZeroedChange} />
           <Label htmlFor="show-zeroed" className="text-sm cursor-pointer">
             Show zeroed accounts
+          </Label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Switch
+            id="show-irs-codes"
+            checked={showIrsCodes}
+            onCheckedChange={onShowIrsCodesChange}
+          />
+          <Label htmlFor="show-irs-codes" className="text-sm cursor-pointer">
+            IRS codes
           </Label>
         </div>
 
