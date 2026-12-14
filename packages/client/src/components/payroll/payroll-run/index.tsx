@@ -1,10 +1,11 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
-import { AlertTriangle, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Receipt, ShieldAlert } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import {
   PayrollMonthPreviewDocument,
   PayrollMonthRunDocument,
+  PayrollMonthSalaryChargesDocument,
   PayrollMonthTotalsFieldsFragmentDoc,
   PayrollRunStatus,
 } from '../../../gql/graphql.js';
@@ -57,6 +58,15 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
       healthInsurance
       incomeTax
       totalContributions
+    }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query PayrollMonthSalaryCharges($month: String!) {
+    payrollMonthSalaryCharges(month: $month) {
+      id
     }
   }
 `;
@@ -185,6 +195,12 @@ export function PayrollScreen(): ReactElement {
     pause: runResult.fetching || finalized,
   });
   const preview = finalized ? undefined : previewResult.data?.payrollPreview;
+  const [chargesResult] = useQuery({
+    query: PayrollMonthSalaryChargesDocument,
+    variables: { month },
+    pause: !canReview,
+  });
+  const salaryCharges = chargesResult.data?.payrollMonthSalaryCharges ?? [];
 
   const refresh = useCallback(() => {
     refetchRun({ requestPolicy: 'network-only' });
@@ -232,6 +248,16 @@ export function PayrollScreen(): ReactElement {
         <div className="flex items-center gap-3">
           <RunLifecycle status={run?.status ?? null} />
           {run && <RunStatusBadge status={run.status} />}
+          {salaryCharges.map((charge, index) => (
+            <Link
+              key={charge.id}
+              className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
+              to={ROUTES.CHARGES.DETAIL(charge.id)}
+            >
+              <Receipt className="size-4" />
+              {salaryCharges.length > 1 ? `Salary charge ${index + 1}` : 'Salary charge'}
+            </Link>
+          ))}
         </div>
         <RunActions
           month={month}

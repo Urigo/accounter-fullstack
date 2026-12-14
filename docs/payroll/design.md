@@ -160,6 +160,10 @@ profile, missing training-fund excess, Bituach Leumi band misuse, tax that does 
 cumulative method, year totals that do not match Form 106, and so on. The audit screen shows them
 per employee and month.
 
+Both the audit and the payroll month screen link to the salary charge of the month: the charge its
+salary records are on, or, while there are none, the salary charge its payments date to the month
+(`payrollMonthSalaryCharges`).
+
 Months not paid through a payroll run are checked from their salary records. Months with no records
 are listed as unchecked. A month whose records repeat the previous month's field for field is
 flagged (`SALARY_RECORDS_COPIED`): that usually means it was copied and never corrected from its

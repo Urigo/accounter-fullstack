@@ -49,6 +49,9 @@ import { Form126Card } from './form-126-card.js';
         message
         expected
         actual
+        salaryCharge {
+          id
+        }
       }
     }
   }
@@ -268,6 +271,7 @@ export function PayrollAuditScreen(): ReactElement {
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-36">Month</TableHead>
+                        <TableHead className="w-28">Charge</TableHead>
                         <TableHead className="w-24">Severity</TableHead>
                         <TableHead>Finding</TableHead>
                         <TableHead className="text-right">Expected</TableHead>
@@ -291,6 +295,16 @@ export function PayrollAuditScreen(): ReactElement {
                                     to={ROUTES.PAYROLL.MONTH(month)}
                                   >
                                     {formatMonth(month)}
+                                  </Link>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                {index === 0 && finding.salaryCharge && (
+                                  <Link
+                                    className="text-blue-700 hover:underline"
+                                    to={ROUTES.CHARGES.DETAIL(finding.salaryCharge.id)}
+                                  >
+                                    Salary charge
                                   </Link>
                                 )}
                               </TableCell>

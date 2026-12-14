@@ -16,6 +16,7 @@ import {
   monthsOutsidePayrollRunsWarning,
   monthsPaidOutsidePayrollRuns,
 } from '../helpers/form-coverage.helper.js';
+import { salaryChargesOfMonth } from '../helpers/month-salary-charges.helper.js';
 import {
   monthRange,
   parseYearMonth,
@@ -318,6 +319,10 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
         return [];
       }
       return injector.get(PayrollRunsProvider).filesByRunLoader(ownerId).load(run.id);
+    },
+    payrollMonthSalaryCharges: async (_, { month }, { injector }) => {
+      const { ownerId } = await reviewerOnly(injector);
+      return salaryChargesOfMonth(injector, ownerId, parseYearMonth(month));
     },
     payrollAudit: async (_, { fromMonth, toMonth }, { injector }): Promise<PayrollAuditProto> => {
       const { ownerId } = await reviewerOnly(injector);
@@ -918,6 +923,16 @@ export const payrollRunsResolvers: PayrollModule.Resolvers = {
   },
   PayrollAuditFinding: {
     worker: (finding, _, { injector }) => requireWorker(injector, finding.workerId),
+    salaryCharge: async (finding, _, { injector }) => {
+      const ownerId = await injector.get(PayrollAccessProvider).getOwnerId();
+      const records = await injector
+        .get(SalariesProvider)
+        .getSalaryRecordsByMonthLoader.load({ ownerId, month: finding.month as YearMonth });
+      const chargeId = records.find(record => record.employee_id === finding.workerId)?.charge_id;
+      return chargeId
+        ? ((await injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId)) ?? null)
+        : null;
+    },
   },
   PayrollReconciliationLine: {
     counterparty: async (line, _, { injector }) =>
