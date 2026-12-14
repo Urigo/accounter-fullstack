@@ -2,7 +2,8 @@
 // Node's own fetch types (Response, ReadableStream, AbortController), which are what urql uses in
 // a browser too.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createClient, fetchExchange, gql } from 'urql';
+import { parse } from 'graphql';
+import { createClient, fetchExchange } from 'urql';
 import { deferAbortFetch } from '../urql-fetch.js';
 
 /**
@@ -12,14 +13,9 @@ import { deferAbortFetch } from '../urql-fetch.js';
  */
 
 const encoder = new TextEncoder();
-const DEFERRED_QUERY = gql`
-  query Deferred {
-    a
-    ... @defer {
-      b
-    }
-  }
-`;
+// Parsed rather than tagged: the fake response below answers it, not the app's schema, so
+// `yarn graphql:validate` (which checks every tagged document in the client) must not see it.
+const DEFERRED_QUERY = parse('query Deferred { a ... @defer { b } }');
 
 /** A multipart response whose last part arrives, with its closing boundary still unread. */
 function multipartFetch(): { fetch: typeof fetch; signals: AbortSignal[] } {
