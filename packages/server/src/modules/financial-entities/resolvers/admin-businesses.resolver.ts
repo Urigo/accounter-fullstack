@@ -46,6 +46,7 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
           taxAssessingOffice: toClearableText(fields.taxAssessingOffice),
           taxRepresentativeName: toClearableText(fields.taxRepresentativeName),
           taxRepresentativeLicense: toClearableText(fields.taxRepresentativeLicense),
+          vcInvestmentYear: fields.vcInvestmentYear,
         });
 
         const updatedAdminBusiness = await injector
@@ -107,6 +108,7 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
     taxAssessingOffice: admin => admin.tax_assessing_office,
     taxRepresentativeName: admin => admin.tax_representative_name,
     taxRepresentativeLicense: admin => admin.tax_representative_license,
+    vcInvestmentYear: admin => admin.vc_investment_year,
   },
   LtdFinancialEntity: {
     adminInfo: async (parentBusiness, _, { injector }) => {

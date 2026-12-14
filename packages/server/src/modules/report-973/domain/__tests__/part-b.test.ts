@@ -13,6 +13,7 @@ import {
   type Form973Cell,
   type PartBInput,
   type PartBResult,
+  type PartBYearFigures,
 } from '../index.js';
 import { PFE, partBInput, partBYears, PTE, SPTE } from './fixtures.js';
 
@@ -952,5 +953,205 @@ describe('the figures behind the cells', () => {
     expect(result.values![14]).toEqual({ year: 20 });
     expect(result.values![15]).toEqual({ year: 25 });
     expect(result.values![16]).toMatchObject({ yMinus3: 0, yMinus1: 40 });
+  });
+});
+
+describe('the source of the R&D employees (row 14)', () => {
+  it('says nothing when the loader states no source', () => {
+    const result = build();
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesDerived');
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesUnstated');
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('informs when every employee is counted as R&D because the salary is booked to R&D', () => {
+    const result = build({
+      rdEmployees: 80,
+      rdEmployeesBasis: 'ALL_SALARY_IN_RD',
+      salaryInRd: true,
+    });
+    expect(issuesOf(result, '973.partB.rdEmployeesDerived')).toMatchObject([
+      { severity: 'INFO', path: 'B.r14.year' },
+    ]);
+    expect(valueOf(result, 'B.r14.year')).toBe(80);
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+
+  it('does not inform when an override replaced the derived figure', () => {
+    const result = build({
+      rdEmployees: 80,
+      rdEmployeesBasis: 'ALL_SALARY_IN_RD',
+      salaryInRd: true,
+      overrides: { 'B.r14.year': 30 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesDerived');
+  });
+
+  it('warns once, with its own rule, when the R&D employees are unstated', () => {
+    const result = build({ rdEmployees: null, rdEmployeesBasis: 'UNSTATED', salaryInRd: false });
+    expect(valueOf(result, 'B.r14.year')).toBeNull();
+    expect(issuesOf(result, '973.partB.rdEmployeesUnstated')).toMatchObject([
+      { severity: 'WARNING', path: 'B.r14.year' },
+    ]);
+    // the generic missing-year warning does not repeat it
+    expect(issuesOf(result, '973.partB.missingYear')).toEqual([]);
+  });
+
+  it('is quiet about unstated R&D employees when an override fills the cell', () => {
+    const result = build({
+      rdEmployees: null,
+      rdEmployeesBasis: 'UNSTATED',
+      salaryInRd: false,
+      overrides: { 'B.r14.year': 10 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesUnstated');
+  });
+});
+
+describe('R&D employees against the salary expense', () => {
+  it('warns when there are R&D employees but the salary is not booked to R&D', () => {
+    const result = build({ rdEmployees: 20, salaryInRd: false });
+    expect(issuesOf(result, '973.partB.rdSalaryMismatch')).toMatchObject([
+      { severity: 'WARNING', path: 'B.r14.year' },
+    ]);
+  });
+
+  it('accepts no R&D employees when the salary is not booked to R&D', () => {
+    expect(ruleIds(build({ rdEmployees: 0, salaryInRd: false }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('warns when the whole salary is booked to R&D but fewer employees are R&D employees', () => {
+    const result = build({ rdEmployees: 20, salaryInRd: true });
+    expect(issuesOf(result, '973.partB.rdSalaryMismatch')).toHaveLength(1);
+  });
+
+  it('accepts all employees as R&D when the whole salary is booked to R&D', () => {
+    expect(ruleIds(build({ rdEmployees: 80, salaryInRd: true }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('does not check when the books could not say, or the headcount is blank', () => {
+    expect(ruleIds(build({ salaryInRd: null }))).not.toContain('973.partB.rdSalaryMismatch');
+    expect(ruleIds(build({ rdEmployees: null, salaryInRd: false }))).not.toContain(
+      '973.partB.rdSalaryMismatch',
+    );
+  });
+
+  it('judges the final figure: an override that fixes the count clears the warning', () => {
+    const result = build({
+      rdEmployees: 20,
+      salaryInRd: true,
+      overrides: { 'B.r14.year': 80 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+  });
+});
+
+describe('the R&D flag stated for only some workers', () => {
+  const unflagged = { workers: 2, names: ['Worker A', 'Worker B'] };
+
+  it('warns, naming the workers, who count as not R&D', () => {
+    const result = build({ rdEmployeesBasis: 'FLAGGED', rdEmployeesUnflagged: unflagged });
+    const found = issuesOf(result, '973.partB.rdEmployeesPartlyStated');
+    expect(found).toMatchObject([{ severity: 'WARNING', path: 'B.r14.year' }]);
+    expect(found[0]!.message).toContain('2 workers');
+    expect(found[0]!.message).toContain('Worker A, Worker B');
+    expect(found[0]!.message).toContain('not R&D');
+  });
+
+  it('is silent when every flag is stated, or the source is not the flags', () => {
+    expect(
+      ruleIds(
+        build({
+          rdEmployeesBasis: 'FLAGGED',
+          rdEmployeesUnflagged: { workers: 0, names: [] },
+        }),
+      ),
+    ).not.toContain('973.partB.rdEmployeesPartlyStated');
+    expect(
+      ruleIds(build({ rdEmployeesBasis: 'ALL_SALARY_IN_RD', rdEmployeesUnflagged: unflagged })),
+    ).not.toContain('973.partB.rdEmployeesPartlyStated');
+  });
+
+  it('is silent when an override fills row 14', () => {
+    const result = build({
+      rdEmployeesBasis: 'FLAGGED',
+      rdEmployeesUnflagged: unflagged,
+      overrides: { 'B.r14.year': 10 },
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdEmployeesPartlyStated');
+  });
+});
+
+describe('what the salary statement rests on', () => {
+  it('says that reclassification charges outside the salary charges are not seen', () => {
+    const result = build({
+      rdEmployees: 80,
+      rdEmployeesBasis: 'ALL_SALARY_IN_RD',
+      salaryInRd: true,
+      salaryBasis: 'LEDGER',
+    });
+    expect(issuesOf(result, '973.partB.rdEmployeesDerived')[0]!.message).toContain(
+      'reclassification charges outside them',
+    );
+  });
+
+  it('says the setting was used when the salary charges have no ledger', () => {
+    const result = build({
+      rdEmployees: 20,
+      salaryInRd: false,
+      salaryBasis: 'SETTING',
+    });
+    expect(issuesOf(result, '973.partB.rdSalaryMismatch')[0]!.message).toContain(
+      'salary expense category of the settings',
+    );
+  });
+
+  it('does not judge a split salary expense, and says it is split when unstated', () => {
+    const result = build({
+      rdEmployees: null,
+      rdEmployeesBasis: 'UNSTATED',
+      salaryInRd: null,
+      salaryBasis: 'MIXED',
+    });
+    expect(ruleIds(result)).not.toContain('973.partB.rdSalaryMismatch');
+    expect(issuesOf(result, '973.partB.rdEmployeesUnstated')[0]!.message).toContain('split');
+  });
+});
+
+describe('years that may cover only part of the year', () => {
+  const withPartial = (year: number, partial: NonNullable<PartBYearFigures['partial']>) => {
+    const years = partBInput().years;
+    return { ...years, [year]: { ...years[year]!, partial } };
+  };
+
+  it('informs once per such year, without scaling anything', () => {
+    const years = withPartial(2023, { salaryMonths: 7 });
+    const result = build({ years });
+    const found = issuesOf(result, '973.partB.partialYear');
+    expect(found).toMatchObject([{ severity: 'INFO', path: 'B.r10.yMinus1' }]);
+    expect(found[0]!.message).toContain('7 of 12 months');
+    expect(valueOf(result, 'B.r13.yMinus1')).toBe(70);
+  });
+
+  it('names the incorporation date and flags the base of the growth rates', () => {
+    const years = withPartial(2020, { incorporatedOn: '2020-06-15' });
+    const result = build({ years, firstActivityYear: 2020 });
+    const found = issuesOf(result, '973.partB.partialYear');
+    expect(found).toHaveLength(1);
+    expect(found[0]!.message).toContain('incorporated on 2020-06-15');
+    expect(found[0]!.message).toContain('rows 16 and 17');
+    expect(found[0]!.path).toBe('B.r16.avg');
+  });
+
+  it('is silent for a year before the enterprise was active, and when nothing is partial', () => {
+    expect(ruleIds(build())).not.toContain('973.partB.partialYear');
+    const years = withPartial(2020, { salaryMonths: 3 });
+    expect(ruleIds(build({ years, firstActivityYear: 2021 }))).not.toContain(
+      '973.partB.partialYear',
+    );
   });
 });

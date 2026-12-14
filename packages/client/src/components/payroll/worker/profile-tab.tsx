@@ -17,6 +17,18 @@ import { Textarea } from '../../ui/textarea.js';
 import { PROVIDER_LABELS } from '../workers/create-worker-dialog.js';
 import type { WorkerDetails } from './types.js';
 
+type RndEmployeeChoice = 'unset' | 'yes' | 'no';
+
+const RND_EMPLOYEE_OPTIONS: { value: RndEmployeeChoice; label: string }[] = [
+  { value: 'unset', label: 'Not stated' },
+  { value: 'yes', label: 'Yes: the whole salary is an R&D expense' },
+  { value: 'no', label: 'No' },
+];
+
+function rndEmployeeChoice(value: boolean | null | undefined): RndEmployeeChoice {
+  return value == null ? 'unset' : value ? 'yes' : 'no';
+}
+
 type FormState = {
   employmentType: WorkerEmploymentType;
   firstName: string;
@@ -29,6 +41,8 @@ type FormState = {
   address: string;
   israelResident: boolean;
   controllingShareholder: boolean;
+  /** 'unset' is not stated; the server can change a stated flag but not clear it */
+  rndEmployee: RndEmployeeChoice;
   startDate: string;
   endDate: string;
   provider: WorkerProvider;
@@ -53,6 +67,7 @@ function toForm(worker: WorkerDetails): FormState {
     address: worker.address ?? '',
     israelResident: worker.israelResident ?? true,
     controllingShareholder: worker.controllingShareholder,
+    rndEmployee: rndEmployeeChoice(worker.rndEmployee),
     startDate: worker.startDate,
     endDate: worker.endDate ?? '',
     provider: worker.provider,
@@ -101,6 +116,11 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
         address: form.address.trim() || null,
         israelResident: form.israelResident,
         controllingShareholder: form.controllingShareholder,
+        // sent only when it changed: saving other details must not turn "not stated" into "no"
+        ...(form.rndEmployee === rndEmployeeChoice(worker.rndEmployee) ||
+        form.rndEmployee === 'unset'
+          ? {}
+          : { rndEmployee: form.rndEmployee === 'yes' }),
         startDate: toTimelessDate(form.startDate),
         endDate: toTimelessDate(form.endDate),
         provider: form.provider,
@@ -190,6 +210,35 @@ export function ProfileTab({ worker, canEdit, onChange }: Props): ReactElement {
                 disabled={!canEdit}
               />
               <Label htmlFor="profile-resident">Israel resident</Label>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="profile-rnd">R&D employee (form 973)</Label>
+              <Select
+                value={form.rndEmployee}
+                onValueChange={value => set('rndEmployee', value as RndEmployeeChoice)}
+                disabled={!canEdit}
+              >
+                <SelectTrigger id="profile-rnd">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {RND_EMPLOYEE_OPTIONS.map(option => (
+                    <SelectItem
+                      key={option.value}
+                      value={option.value}
+                      // a stated flag can be changed, not cleared
+                      disabled={option.value === 'unset' && worker.rndEmployee != null}
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Counts in row 14 of Part B when the worker&apos;s entire salary is booked as R&D
+                expense. When no worker states it and the salary is booked under an R&D sort code,
+                every employee counts.
+              </p>
             </div>
           </>
         ) : (

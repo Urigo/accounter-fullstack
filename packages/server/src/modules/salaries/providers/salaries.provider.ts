@@ -55,7 +55,8 @@ const getSalaryRecordsByChargeIds = sql<IGetSalaryRecordsByChargeIdsQuery>`
 const getSalaryRecordsByEmployerAndYears = sql<IGetSalaryRecordsByEmployerAndYearsQuery>`
   SELECT s.*,
     e.employment_type,
-    e.controlling_shareholder
+    e.controlling_shareholder,
+    e.rnd_employee
   FROM accounter_schema.salaries s
   LEFT JOIN accounter_schema.employees e
     ON e.business_id = s.employee_id
