@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { noteAffectedCharges } from '../../../plugins/request-log-plugin.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsTypes } from '../../business-trips/index.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
@@ -39,7 +40,12 @@ export const accountantApprovalResolvers: AccountantApprovalModule.Resolvers = {
     },
   },
   Mutation: {
-    updateChargeAccountantApproval: async (_, { chargeId, approvalStatus }, { injector }) => {
+    updateChargeAccountantApproval: async (
+      _,
+      { chargeId, approvalStatus },
+      { injector, requestLog },
+    ) => {
+      noteAffectedCharges({ requestLog }, [chargeId]);
       const adjustedFields: ChargesTypes.IUpdateAccountantApprovalParams = {
         accountantStatus: approvalStatus,
         chargeId,
@@ -57,8 +63,9 @@ export const accountantApprovalResolvers: AccountantApprovalModule.Resolvers = {
     batchUpdateChargesAccountantApproval: async (
       _,
       { chargeIds, approvalStatus },
-      { injector },
+      { injector, requestLog },
     ) => {
+      noteAffectedCharges({ requestLog }, chargeIds);
       try {
         const uniqueIds = Array.from(new Set(chargeIds));
         if (uniqueIds.length === 0) {

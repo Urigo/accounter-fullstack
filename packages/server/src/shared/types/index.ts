@@ -141,6 +141,8 @@ export type RequestLogState = {
   agentClient?: string | null;
   /** Root fields of a mutation operation: the record of what the caller asked to change. */
   mutationFields?: string[];
+  /** Charges a charge mutation changed, merged or deleted. Ids only, never values. */
+  chargeIds?: Set<string>;
   /** How a `@dryRun` / `@atomic` mutation operation ended. */
   transaction?: { mode: 'dryRun' | 'atomic'; committed: boolean };
   /** Set when a destructive mutation ran because the agent sent a valid confirmation token. */

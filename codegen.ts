@@ -119,6 +119,7 @@ const config: CodegenConfig = {
           CardFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           ChargeMatch: '../modules/charges-matcher/types.js#ChargeMatchProto',
+          ChargeFieldChange: '../modules/charges/types.js#IGetChargeFieldChangesByChargeIdsResult',
           ChargeMetadata: '../modules/charges/types.js#IGetChargesByIdsResult',
           ChargeSecurity: '../modules/foreign-securities/types.js#ChargeSecurityProto',
           Client: '../modules/financial-entities/types.js#IGetAllClientsResult',

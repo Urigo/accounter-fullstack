@@ -6,7 +6,9 @@ import { createYogaLogger, markLogged } from '../../observability/log.js';
 import type { AccounterContext } from '../../shared/types/index.js';
 import {
   ERROR_LOG_MSG,
+  MAX_LOGGED_CHARGE_IDS,
   mutationFieldsOf,
+  noteAffectedCharges,
   OPERATION_LOG_MSG,
   requestLogPlugin,
 } from '../request-log-plugin.js';
@@ -27,6 +29,7 @@ const schema = createSchema<AccounterContext>({
     type Mutation {
       rename(name: String): String
       remove(id: ID): Boolean
+      touchCharges(ids: [ID!]!): Boolean
     }
   `,
   resolvers: {
@@ -71,6 +74,11 @@ const schema = createSchema<AccounterContext>({
     Mutation: {
       rename: () => 'renamed',
       remove: () => true,
+      // What the charge mutations do with the charges they change.
+      touchCharges: (_parent, { ids }, context) => {
+        noteAffectedCharges(context, ids);
+        return true;
+      },
     },
   },
 });
@@ -391,6 +399,40 @@ describe('requestLogPlugin', () => {
 
       expect(logged()).toEqual(['remove']);
     });
+  });
+});
+
+describe('the charges a write touched', () => {
+  const logged = () => byMsg(OPERATION_LOG_MSG)[0]!;
+
+  it('lists each charge id once, across the fields of the operation', async () => {
+    await post(yoga(), {
+      query: 'mutation { a: touchCharges(ids: ["c1", "c2"]) b: touchCharges(ids: ["c2", "c3"]) }',
+    });
+
+    expect(logged()['chargeIds']).toEqual(['c1', 'c2', 'c3']);
+    expect(logged()).not.toHaveProperty('chargeIdCount');
+  });
+
+  it('caps the list and gives the full count past the cap', async () => {
+    const ids = Array.from({ length: MAX_LOGGED_CHARGE_IDS + 5 }, (_, index) => `c${index}`);
+    await post(yoga(), {
+      query: 'mutation Touch($ids: [ID!]!) { touchCharges(ids: $ids) }',
+      variables: { ids },
+    });
+
+    expect(logged()['chargeIds']).toEqual(ids.slice(0, MAX_LOGGED_CHARGE_IDS));
+    expect(logged()['chargeIdCount']).toBe(ids.length);
+  });
+
+  it('adds nothing when no charge was touched', async () => {
+    await post(yoga(), { query: 'mutation { rename(name: "a") }' });
+
+    expect(logged()).not.toHaveProperty('chargeIds');
+  });
+
+  it('does nothing without a request log', () => {
+    expect(() => noteAffectedCharges(undefined, ['c1'])).not.toThrow();
   });
 });
 

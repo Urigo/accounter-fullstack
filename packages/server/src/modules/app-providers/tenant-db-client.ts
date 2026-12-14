@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { GraphQLError } from 'graphql';
 import { CONTEXT, Inject, Injectable, Optional, Scope } from 'graphql-modules';
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, LOG_SCOPES, serializeError } from '../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../shared/types/auth.js';
@@ -222,6 +223,10 @@ export function startTenantDbClientWatchdog(options: WatchdogOptions): { stop: (
  * - app.current_user_id: Set to the authenticated user's ID (or NULL for API keys)
  * - app.auth_type: Set to 'jwt' or 'apiKey'
  *
+ * Also set, for the change history of charges (the `charge_field_changes` triggers), not for RLS:
+ * - app.agent_client: The request's `X-Agent-Client` header, or '' when it named none
+ * - app.request_id: The request id on the request's log lines, or '' outside a request
+ *
  * **Usage:**
  * Inject into Operation-scoped providers via constructor DI:
  *
@@ -296,6 +301,8 @@ export class TenantAwareDBClient {
    * emptied when the operation is destroyed. See `DbRequestState`.
    */
   private readonly request: DbRequestState | null;
+  /** The agent client that sent the owning request (`X-Agent-Client`), when it named one. */
+  private readonly agentClient: string | null;
 
   /** Timestamp of the last query issued, for leak detection. See the watchdog. */
   public lastActivityAt = Date.now();
@@ -361,6 +368,7 @@ export class TenantAwareDBClient {
     // response — including any @defer/@stream tail — is fully sent.
     const request = context?.dbRequest ?? null;
     this.request = request;
+    this.agentClient = agentClientOf((context as { request?: Request } | undefined)?.request);
     if (request && !request.disposed) {
       request.clientsToDispose.push(this);
       this.autoRelease = false;
@@ -857,9 +865,18 @@ export class TenantAwareDBClient {
         set_config('app.current_business_id', $1, true),
         set_config('app.current_user_id', $2, true),
         set_config('app.auth_type', $3, true),
-        set_config('app.current_business_scope', $4, true);
+        set_config('app.current_business_scope', $4, true),
+        set_config('app.agent_client', $5, true),
+        set_config('app.request_id', $6, true);
       `,
-      [businessIdValue, userIdValue, authType, readScopeValue],
+      [
+        businessIdValue,
+        userIdValue,
+        authType,
+        readScopeValue,
+        this.agentClient ?? '',
+        this.requestId ?? '',
+      ],
     );
   }
 

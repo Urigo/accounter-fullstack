@@ -613,6 +613,9 @@ describe('TenantAwareDBClient', () => {
         'user-123',
         'jwt',
         '{"business-456"}',
+        // No X-Agent-Client header on the request, and the request's log id
+        '',
+        'req',
       ];
 
       // Find the call that sets variables
@@ -667,7 +670,29 @@ describe('TenantAwareDBClient', () => {
       expect(sql).toContain("set_config('app.current_user_id', $2, true)");
       expect(sql).toContain("set_config('app.auth_type', $3, true)");
       expect(sql).toContain("set_config('app.current_business_scope', $4, true)");
-      expect(setCall![1]).toHaveLength(4);
+      expect(sql).toContain("set_config('app.agent_client', $5, true)");
+      expect(sql).toContain("set_config('app.request_id', $6, true)");
+      expect(setCall![1]).toHaveLength(6);
+    });
+
+    it('passes the agent client and the request id on for the charge change history', async () => {
+      vi.mocked(mockPoolClient.query).mockResolvedValue({ rows: [] } as any);
+      const agentClient = new TenantAwareDBClient(mockDBProvider, {
+        getAuthContext: () => Promise.resolve(mockAuthContext),
+      } as AuthContextProvider, {
+        ...mockContext,
+        request: new Request('http://localhost/graphql', {
+          headers: { 'X-Agent-Client': 'accounter-mcp' },
+        }),
+      } as unknown as GraphQLModules.GlobalContext);
+
+      await agentClient.query('SELECT 1');
+
+      const setCall = vi.mocked(mockPoolClient.query).mock.calls.find((call: any[]) =>
+        call[0].includes('set_config('),
+      );
+      expect((setCall![1] as unknown[]).slice(4)).toEqual(['accounter-mcp', 'req']);
+      await agentClient.dispose();
     });
 
     it('serializes a multi-business read scope as a Postgres array literal', async () => {
