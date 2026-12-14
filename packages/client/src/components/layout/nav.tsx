@@ -19,7 +19,9 @@ import type { SideLink } from './sidelinks.js';
 interface NavProps extends React.HTMLAttributes<HTMLDivElement> {
   isCollapsed: boolean;
   links: SideLink[];
-  closeNav: () => void;
+  /** Called after a link is followed. The mobile sheet closes itself with it; the desktop sidebar
+   * passes nothing, so it stays as it is until its own toggle is clicked. */
+  closeNav?: () => void;
 }
 
 export function Nav({ links, isCollapsed, closeNav }: NavProps): JSX.Element {
@@ -45,7 +47,7 @@ export function Nav({ links, isCollapsed, closeNav }: NavProps): JSX.Element {
 
 interface NavLinkProps extends SideLink {
   subLink?: boolean;
-  closeNav: () => void;
+  closeNav?: () => void;
 }
 
 function NavLink({
@@ -63,7 +65,7 @@ function NavLink({
       <button
         onClick={() => {
           action();
-          closeNav();
+          closeNav?.();
         }}
         className={cn(
           buttonVariants({
