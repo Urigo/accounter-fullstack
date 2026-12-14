@@ -114,7 +114,9 @@ yarn seed:admin-context # Seed admin context for server
 - **Agents**: AI agents use the same GraphQL API, through `packages/mcp-server` (four tools: search,
   query, mutate, feedback). What an agent may do is enforced by the server, not the adapter: a
   mutation is closed to agents until its schema field is marked `@agent`. See
-  `docs/agent-api/README.md` and "Agent surface" in `packages/server/CLAUDE.md`.
+  `docs/agent-api/README.md` and "Agent surface" in `packages/server/CLAUDE.md`. The MCP connector
+  reaches the deployed API only; against a local stack (`http://localhost:4000/graphql`), use the
+  `local-graphql` skill, which sends the same requests directly.
 
 # Coding Conventions
 
