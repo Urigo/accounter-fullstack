@@ -14,6 +14,9 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * - `amount`: the refund in the owner's local currency, positive. Usually what the expense charge
  *   left owed to the employee, but it may differ (a refund rounded on the payslip)
  *
+ * The API keeps the two charges apart (the salary charge must be a salary charge, the other must
+ * not), so the table has no CHECK for it.
+ *
  * A tenant table: forced RLS by `owner_id`, like the payroll tables.
  *
  * The migrator runs forward only. To roll back by hand:
@@ -46,8 +49,6 @@ create table if not exists accounter_schema.salary_reimbursements
     created_at           timestamptz default now()    not null,
     updated_at           timestamptz default now()    not null,
     constraint salary_reimbursements_amount_check check (amount > 0),
-    constraint salary_reimbursements_distinct_charges_check
-        check (salary_charge_id <> reimbursed_charge_id),
     constraint salary_reimbursements_unique
         unique (salary_charge_id, employee_id, reimbursed_charge_id)
 );
