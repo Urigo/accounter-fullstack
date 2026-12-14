@@ -64,7 +64,20 @@ const num = (value: Numeric): number => {
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** The gross pay of a salary record, as the salary charge ledger sums it. */
-export function salaryRowGross(row: SalaryHistoryRow): number {
+/** The salary record columns `salaryRowGross` sums. */
+export type SalaryGrossColumns = Pick<
+  SalaryHistoryRow,
+  | 'base_salary'
+  | 'global_additional_hours'
+  | 'bonus'
+  | 'gift'
+  | 'recovery'
+  | 'vacation_takeout'
+  | 'reserve_duty_pay'
+  | 'travel_and_subsistence'
+>;
+
+export function salaryRowGross(row: SalaryGrossColumns): number {
   return (
     num(row.base_salary) +
     num(row.global_additional_hours) +

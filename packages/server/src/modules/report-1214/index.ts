@@ -1,5 +1,6 @@
 import { createModule } from 'graphql-modules';
 import { Report1214ProfileProvider } from './providers/report-1214-profile.provider.js';
+import { ShareholderSalariesProvider } from './providers/shareholder-salaries.provider.js';
 import { ShareholdersProvider } from './providers/shareholders.provider.js';
 import { report1214ProfileResolvers } from './resolvers/report-1214-profile.resolver.js';
 import { report1214Resolvers } from './resolvers/report-1214.resolver.js';
@@ -15,7 +16,7 @@ export const report1214Module = createModule({
   dirname: __dirname,
   typeDefs: [shareholders, report1214Profile, report1214],
   resolvers: [shareholdersResolvers, report1214ProfileResolvers, report1214Resolvers],
-  providers: () => [ShareholdersProvider, Report1214ProfileProvider],
+  providers: () => [ShareholdersProvider, Report1214ProfileProvider, ShareholderSalariesProvider],
 });
 
 export * as Report1214Types from './types.js';

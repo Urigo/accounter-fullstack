@@ -62,6 +62,8 @@ function assemble(overrides: Partial<AssembleReport1214InputParams> = {}) {
     adminBusiness: { company_tax_id: '951400001' },
     profile: profile(),
     shareholders: [],
+    // the company block only: no computed amounts or their notes
+    codeSources: {},
     ...overrides,
   });
 }

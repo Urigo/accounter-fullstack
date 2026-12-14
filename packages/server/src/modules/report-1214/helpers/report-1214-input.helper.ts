@@ -10,6 +10,7 @@ import {
   type Shareholder,
   type SupportedTaxYear,
 } from '@accounter/opcn1214-generator';
+import { DividendsProvider } from '../../dividends/providers/dividends.provider.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
@@ -30,6 +31,7 @@ import { taxIncentivesForYear } from '../../tax-incentives/helpers/tax-incentive
 import { TaxIncentivesProvider } from '../../tax-incentives/providers/tax-incentives.provider.js';
 import type { TaxIncentivesDerivation } from '../../tax-incentives/types.js';
 import { Report1214ProfileProvider } from '../providers/report-1214-profile.provider.js';
+import { ShareholderSalariesProvider } from '../providers/shareholder-salaries.provider.js';
 import { ShareholdersProvider } from '../providers/shareholders.provider.js';
 import type {
   Report1214AmountProto,
@@ -47,6 +49,10 @@ import {
   type Report1214CodeSources,
 } from './report-1214-amounts.helper.js';
 import {
+  summarizeDividends,
+  type Report1214DividendsSummary,
+} from './report-1214-dividends.helper.js';
+import {
   amountOverrideCodes,
   bankAccountToGql,
   compact,
@@ -60,6 +66,7 @@ import {
   checkAmountOverridesAgainstRegime,
   regimeAmountDefaults,
 } from './report-1214-regime-defaults.helper.js';
+import type { ShareholderSalaryTotals } from './shareholder-salaries.helper.js';
 import { mapShareholderRow } from './shareholders.helper.js';
 
 /**
@@ -84,6 +91,10 @@ export const REPORT_1214_MAPPING_RULES = {
   ...REPORT_1214_AMOUNT_RULES,
   /** warning: the stored bank account lacks a member, so no bank account is reported. */
   bankAccountIncomplete: 'accounter.bankAccount.incomplete',
+  /** info: a declaration the profile leaves unset was answered from the books. */
+  declarationFromBooks: 'accounter.declarations.fromBooks',
+  /** info: a shareholder's salary the stored row leaves unset was filled in from the payroll. */
+  salaryFromPayroll: 'accounter.shareholders.salaryFromPayroll',
 } as const;
 
 /**
@@ -173,8 +184,15 @@ function mappingIssue(
   return compact({ ruleId, severity, path, message, code });
 }
 
-/** A stored shareholder → the generator's `Shareholder` (unset members left out). */
-export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
+/**
+ * A stored shareholder → the generator's `Shareholder` (unset members left out). A salary the row
+ * leaves unset takes the payroll's (`payroll`, the salaries of the shareholder's linked business);
+ * a stored salary always wins.
+ */
+export function shareholderToInput(
+  shareholder: ShareholderProto,
+  payroll?: ShareholderSalaryTotals,
+): Shareholder {
   return compact({
     idNumber: shareholder.idNumber,
     fullName: shareholder.fullName,
@@ -183,9 +201,48 @@ export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
     votingRightsPercent: shareholder.votingRightsPercent ?? undefined,
     otherRightsPercent: shareholder.otherRightsPercent ?? undefined,
     isMaterialShareholder: shareholder.isMaterialShareholder ?? undefined,
-    salaryMonths1To9: shareholder.salaryMonths1To9 ?? undefined,
-    salaryMonths10To12: shareholder.salaryMonths10To12 ?? undefined,
+    salaryMonths1To9: shareholder.salaryMonths1To9 ?? payroll?.months1To9 ?? undefined,
+    salaryMonths10To12: shareholder.salaryMonths10To12 ?? payroll?.months10To12 ?? undefined,
     otherPayments: shareholder.otherPayments ?? undefined,
+  });
+}
+
+/**
+ * The generator's shareholders, with the salaries the stored rows leave unset filled in from the
+ * payroll of each shareholder's linked business (`salaries`, by employee business ID). Each filled
+ * salary raises an INFO issue; a shareholder without a linked business, or without salary records,
+ * keeps what is stored.
+ */
+function assembleShareholders(
+  shareholders: ReadonlyArray<ShareholderProto>,
+  salaries: ReadonlyMap<string, ShareholderSalaryTotals> | undefined,
+  issues: Report1214IssueProto[],
+): Shareholder[] {
+  return shareholders.map((shareholder, index) => {
+    const payroll = shareholder.businessId ? salaries?.get(shareholder.businessId) : undefined;
+    if (!payroll) {
+      return shareholderToInput(shareholder);
+    }
+    const filled = (
+      [
+        ['salaryMonths1To9', 'months 1-9', payroll.months1To9],
+        ['salaryMonths10To12', 'months 10-12', payroll.months10To12],
+      ] as const
+    ).filter(([key, , amount]) => shareholder[key] == null && amount !== 0);
+    for (const [key, months, amount] of filled) {
+      issues.push(
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.salaryFromPayroll,
+          'info',
+          `shareholders[${index}].${key}`,
+          `The salary of ${shareholder.fullName} for ${months} is ${amount}, from the payroll of the linked business; the stored shareholder row does not set it`,
+        ),
+      );
+    }
+    return shareholderToInput(shareholder, {
+      months1To9: shareholder.salaryMonths1To9 ?? payroll.months1To9,
+      months10To12: shareholder.salaryMonths10To12 ?? payroll.months10To12,
+    });
   });
 }
 
@@ -218,6 +275,16 @@ export interface AssembleReport1214InputParams {
    * regime information, the profile alone decides.
    */
   taxIncentives?: TaxIncentivesDerivation | null;
+  /**
+   * The dividends the owner distributed in `year` (`summarizeDividends`): the source of codes
+   * 141-143 and 149 and of the default of declaration 862. Absent or `null`: none.
+   */
+  dividends?: Report1214DividendsSummary | null;
+  /**
+   * The salaries the owner paid in `year`, by employee business ID (`shareholderSalaryTotals`):
+   * the default of the shareholders' salaries. Absent: stored salaries only.
+   */
+  shareholderSalaries?: ReadonlyMap<string, ShareholderSalaryTotals>;
 }
 
 /**
@@ -319,10 +386,24 @@ function assembleDeclarations(
   issues: Report1214IssueProto[],
   taxIncentives: TaxIncentivesDerivation | null,
   year: number,
+  dividends: Report1214DividendsSummary | null,
 ): Declarations {
   const regime = applyRegimeDeclarationDefaults(stored, taxIncentives, year);
   issues.push(...regime.issues);
   const filled: Partial<Declarations> = regime.declarations;
+  // 862: a dividend distributed in the year, from the stored dividends (never a "no": a year with
+  // no stored dividend leaves the declaration as the profile has it)
+  if (typeof stored.dividendDistributed !== 'boolean' && dividends) {
+    filled.dividendDistributed = true;
+    issues.push(
+      mappingIssue(
+        REPORT_1214_MAPPING_RULES.declarationFromBooks,
+        'info',
+        'declarations.dividendDistributed',
+        `862 (dividendDistributed) is set to yes: the books hold ${dividends.distributions} dividend distribution(s) in ${year}; the 1214 profile does not set it`,
+      ),
+    );
+  }
   for (const key of REQUIRED_DECLARATION_KEYS) {
     if (typeof stored[key] !== 'boolean') {
       issues.push(
@@ -450,6 +531,8 @@ export function assembleReport1214Input({
   taxData,
   codeSources = CODE_SOURCES,
   taxIncentives = null,
+  dividends = null,
+  shareholderSalaries,
 }: AssembleReport1214InputParams): Report1214BuildResult {
   if (!supportedTaxYears().includes(year)) {
     return {
@@ -484,12 +567,22 @@ export function assembleReport1214Input({
     mappingIssues,
     taxIncentives,
     year,
+    dividends,
   );
   const computed = computeMainFormAmounts(
-    { year, tax: taxData?.tax ?? null, profile },
+    { year, tax: taxData?.tax ?? null, profile, taxIncentives, dividends },
     codeSources,
   );
-  mappingIssues.push(...computed.issues);
+  // a note on a computed amount is moot once the profile overrides the code
+  mappingIssues.push(
+    ...computed.issues.filter(
+      issue =>
+        issue.severity !== 'info' ||
+        !issue.code ||
+        typeof profile.amountOverrides[issue.code as keyof typeof profile.amountOverrides] !==
+          'number',
+    ),
+  );
   mappingIssues.push(
     ...checkAmountOverridesAgainstRegime(profile.amountOverrides, taxIncentives, year),
   );
@@ -525,7 +618,7 @@ export function assembleReport1214Input({
     bankAccount,
     amounts,
     relatedCompanies: nonEmptyList(profile.relatedCompanies),
-    shareholders: shareholders.map(shareholderToInput),
+    shareholders: assembleShareholders(shareholders, shareholderSalaries, mappingIssues),
     rdInvestments: nonEmptyList(profile.rdInvestments),
   });
   return { input, mappingIssues, amounts: rows };
@@ -621,24 +714,30 @@ export async function buildReport1214Input(
   ownerId: string,
   year: number,
 ): Promise<Report1214BuildResult> {
-  const [business, adminBusiness, profileRow, shareholderRows, taxData, regimeRows] =
-    await Promise.all([
-      injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
-      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
-      injector
-        .get(Report1214ProfileProvider)
-        .getProfileByOwnerAndYearLoader.load({ ownerId, year }),
-      injector
-        .get(ShareholdersProvider)
-        .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
-      resolveReport1214TaxData({
-        year,
-        ownerId,
-        isActiveOwner: () => isActiveReport1214Owner(injector, ownerId),
-        load: () => loadAnnualTaxData(injector, ownerId, year),
-      }),
-      injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
-    ]);
+  const [
+    business,
+    adminBusiness,
+    profileRow,
+    shareholderRows,
+    taxData,
+    regimeRows,
+    dividendRows,
+    shareholderSalaries,
+  ] = await Promise.all([
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(ownerId),
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(ownerId),
+    injector.get(Report1214ProfileProvider).getProfileByOwnerAndYearLoader.load({ ownerId, year }),
+    injector.get(ShareholdersProvider).getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
+    resolveReport1214TaxData({
+      year,
+      ownerId,
+      isActiveOwner: () => isActiveReport1214Owner(injector, ownerId),
+      load: () => loadAnnualTaxData(injector, ownerId, year),
+    }),
+    injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),
+    injector.get(DividendsProvider).getAllDividends(),
+    injector.get(ShareholderSalariesProvider).totalsByOwnerAndYearLoader.load({ ownerId, year }),
+  ]);
   return assembleReport1214Input({
     year,
     business: business ?? null,
@@ -647,5 +746,7 @@ export async function buildReport1214Input(
     shareholders: shareholderRows.map(mapShareholderRow),
     taxData,
     taxIncentives: taxIncentivesForYear(regimeRows.map(mapTaxIncentiveRegimeRow), year),
+    dividends: summarizeDividends(dividendRows, ownerId, year),
+    shareholderSalaries,
   });
 }

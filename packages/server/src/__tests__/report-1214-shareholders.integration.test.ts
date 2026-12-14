@@ -82,6 +82,8 @@ const SHAREHOLDER_FIELDS = /* GraphQL */ `
   salaryMonths1To9
   salaryMonths10To12
   otherPayments
+  computedSalaryMonths1To9
+  computedSalaryMonths10To12
   businessId
   business {
     id
@@ -130,6 +132,8 @@ type Shareholder = {
   salaryMonths1To9: number | null;
   salaryMonths10To12: number | null;
   otherPayments: number | null;
+  computedSalaryMonths1To9: number | null;
+  computedSalaryMonths10To12: number | null;
   businessId: string | null;
   business: { id: string; name: string } | null;
 };
@@ -411,6 +415,13 @@ describe('report 1214 shareholders', () => {
       salaryMonths1To9: null,
       business: { id: LINKED_BUSINESS_ID, name: 'Shareholders linked holdco' },
     });
+    // no payroll in the owner's books: nothing computed, linked or not
+    for (const shareholder of read) {
+      expect(shareholder).toMatchObject({
+        computedSalaryMonths1To9: null,
+        computedSalaryMonths10To12: null,
+      });
+    }
   });
 
   it("defaults to the caller's own business when no owner is given", async () => {

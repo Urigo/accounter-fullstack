@@ -369,6 +369,7 @@ describe('assembleReport1214Input', () => {
       profile: profile({
         amountOverrides: { '081': 1000, [derived]: 5 } as Report1214ProfileProto['amountOverrides'],
       }),
+      codeSources: {},
     });
     expect(input!.amounts).toEqual({ '081': 1000 });
     expect(mappingIssues).toEqual([
@@ -387,7 +388,7 @@ describe('assembleReport1214Input', () => {
   });
 
   it('lists the amounts as rows sorted by code, all overrides without computed values', () => {
-    const { amounts } = assemble();
+    const { amounts } = assemble({ codeSources: { '165': CODE_SOURCES['165'] } });
     expect(amounts).toEqual(
       ['018', '072', '081', '094', '263'].map(code => ({
         code,
@@ -457,7 +458,7 @@ describe('assembleReport1214Input', () => {
   it('computes the codes that need the books from the loaded books, under the overrides', () => {
     const tax = { taxAmounts: { taxableIncomeAmount: 4321.6 } } as unknown as AnnualTaxData;
     const codeSources: Report1214CodeSources = {
-      ...CODE_SOURCES,
+      '165': CODE_SOURCES['165'],
       '010': {
         label: 'בדיקה',
         specRef: 'p.0',
@@ -543,6 +544,71 @@ describe('assembleReport1214Input', () => {
         isMaterialShareholder: true,
       },
     ]);
+  });
+
+  it('fills unset shareholder salaries from the payroll of the linked business', () => {
+    const linked = '00000000-0000-0000-0000-0000000000bb';
+    const { input, mappingIssues } = assemble({
+      shareholders: [
+        shareholder({ businessId: linked, salaryMonths10To12: 500 }),
+        shareholder({ id: 'sh-2', idNumber: '000000018', fullName: 'שרה כהן' }),
+      ],
+      shareholderSalaries: new Map([
+        [linked, { months1To9: 9000, months10To12: 3000 }],
+        ['00000000-0000-0000-0000-0000000000cc', { months1To9: 1, months10To12: 1 }],
+      ]),
+    });
+    // the stored salary wins; a shareholder without a linked business keeps what is stored
+    expect(input!.shareholders.map(({ salaryMonths1To9, salaryMonths10To12 }) => ({
+      salaryMonths1To9,
+      salaryMonths10To12,
+    }))).toEqual([
+      { salaryMonths1To9: 9000, salaryMonths10To12: 500 },
+      { salaryMonths1To9: undefined, salaryMonths10To12: undefined },
+    ]);
+    expect(mappingIssues).toEqual([
+      expect.objectContaining({
+        ruleId: REPORT_1214_MAPPING_RULES.salaryFromPayroll,
+        severity: 'info',
+        path: 'shareholders[0].salaryMonths1To9',
+      }),
+    ]);
+  });
+
+  it('answers 862 from the dividends of the year, unless the profile does', () => {
+    const dividends = { distributions: 1, gross: 1000, withheld: 200 };
+    const filled = assemble({ dividends });
+    expect(filled.input!.declarations.dividendDistributed).toBe(true);
+    expect(filled.mappingIssues).toEqual([
+      expect.objectContaining({
+        ruleId: REPORT_1214_MAPPING_RULES.declarationFromBooks,
+        severity: 'info',
+        path: 'declarations.dividendDistributed',
+      }),
+    ]);
+    expect(filled.input!.amounts).toMatchObject({ '141': 1, '142': 1000, '143': 200 });
+
+    const answered = assemble({
+      dividends,
+      profile: profile({
+        declarations: { ...completeDeclarations, dividendDistributed: false },
+      }),
+    });
+    expect(answered.input!.declarations.dividendDistributed).toBe(false);
+    expect(answered.mappingIssues).toEqual([]);
+
+    // no dividends: the declaration stays unanswered
+    expect(assemble().input!.declarations.dividendDistributed).toBeUndefined();
+  });
+
+  it('notes a default amount to confirm only while the profile does not override it', () => {
+    const notes = (amountOverrides: Report1214ProfileProto['amountOverrides']) =>
+      assemble({ profile: profile({ amountOverrides }) })
+        .mappingIssues.filter(issue => issue.severity === 'info')
+        .map(issue => issue.code);
+    expect(notes({})).toEqual(['072', '081']);
+    expect(notes({ '072': 0 })).toEqual(['081']);
+    expect(notes({ '072': 0, '081': 0 })).toEqual([]);
   });
 
   it('builds no input for a year the generator does not support', () => {

@@ -9,14 +9,26 @@ import {
   normalizeShareholderInputs,
   type ShareholderRowInput,
 } from '../helpers/shareholders.helper.js';
+import { ShareholderSalariesProvider } from '../providers/shareholder-salaries.provider.js';
 import { ShareholdersProvider } from '../providers/shareholders.provider.js';
-import type { Report_1214Module } from '../types.js';
+import type { Report_1214Module, ShareholderProto } from '../types.js';
 
 /**
  * Each linked business must be one of the owner's own financial entities: the `business_id`
  * foreign key alone would accept any business in the database. Rows are checked in order, so the
  * first bad row is the one reported.
  */
+/** The payroll salaries of a shareholder's linked business in the shareholder's year, if any. */
+async function payrollSalaries(injector: Injector, shareholder: ShareholderProto) {
+  if (!shareholder.businessId) {
+    return undefined;
+  }
+  const totals = await injector
+    .get(ShareholderSalariesProvider)
+    .totalsByOwnerAndYearLoader.load({ ownerId: shareholder.ownerId, year: shareholder.year });
+  return totals.get(shareholder.businessId);
+}
+
 async function assertLinkedBusinessesBelongToOwner(
   injector: Injector,
   ownerId: string,
@@ -98,5 +110,9 @@ export const shareholdersResolvers: Report_1214Module.Resolvers = {
             // only a business in the owner's own books, as setShareholders enforces
             .then(business => (business?.owner_id === shareholder.ownerId ? business : null))
         : null,
+    computedSalaryMonths1To9: (shareholder, _, { injector }) =>
+      payrollSalaries(injector, shareholder).then(totals => totals?.months1To9 ?? null),
+    computedSalaryMonths10To12: (shareholder, _, { injector }) =>
+      payrollSalaries(injector, shareholder).then(totals => totals?.months10To12 ?? null),
   },
 };

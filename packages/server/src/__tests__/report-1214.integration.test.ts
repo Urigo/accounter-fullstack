@@ -360,6 +360,17 @@ const requiredAmounts = [
   { code: '263', amount: 1 },
 ];
 
+/**
+ * The test owners keep no books (no admin context), so the codes computed from the books are left
+ * out with this warning; the overrides fill the required ones and the report still validates.
+ */
+const NO_BOOKS = {
+  ruleId: 'accounter.amounts.computationFailed',
+  path: 'amounts',
+  severity: 'WARNING',
+  code: null,
+};
+
 const completeProfile = {
   company: {
     occupationDescription: 'פיתוח תוכנה',
@@ -454,10 +465,10 @@ describe('report1214', () => {
       profile: { id: `${OWNER_ID}:${YEAR}` },
       shareholders: [{ idNumber: '123456782' }, { idNumber: '000000018' }],
     });
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [NO_BOOKS] });
     expect(report.file).not.toBeNull();
     expect(report.file!.fileName).toBe(`1214_${COMPANY_NUMBER}_${YEAR}.txt`);
-    expect(report.file!.warnings).toEqual([]);
+    expect(report.file!.warnings).toEqual([NO_BOOKS]);
     expect(report.file!.omittedZeroCodes).toEqual([
       { record: '1000', recordIndex: 0, code: '070' },
     ]);
@@ -518,19 +529,20 @@ describe('report1214', () => {
       ownerId: OWNER_ID,
       year: YEAR,
     });
-    const override = (code: string, amount: number): AmountRow => ({
-      code,
-      amount,
-      source: 'OVERRIDE',
-      computedAmount: null,
-      label: null,
-    });
+    const override = (
+      code: string,
+      amount: number,
+      label: string | null = null,
+      computedAmount: number | null = null,
+    ): AmountRow => ({ code, amount, source: 'OVERRIDE', computedAmount, label });
     expect(report.amounts).toEqual([
       override('018', 4),
       override('070', 0),
-      override('072', 0),
-      override('081', 1000),
-      override('094', 0),
+      // defaults to 0, under the override
+      override('072', 0, 'הוצאות עודפות', 0),
+      override('081', 1000, 'תשלומים לבעלי שליטה לפי סעיף 175(ג)', 0),
+      // computed from the books, which the owner does not keep
+      override('094', 0, 'מחזור (ללא מע"מ)'),
       {
         code: '165',
         amount: 3500,
@@ -538,15 +550,16 @@ describe('report1214', () => {
         computedAmount: 3500,
         label: 'סך השקעות בחברות מו"פ',
       },
-      override('263', 1),
+      // computed from the declarations (a related-party transaction: 2), under the override
+      override('263', 1, 'פעולה חייבת בדיווח / עסקאות סעיף 85א', 2),
     ]);
     expect(report.validation.errors).toEqual([]);
-    // no code needs the books yet, so nothing is loaded or skipped
+    // the books are not loaded, and the notes of the overridden defaults are dropped
     expect(
       report.validation.warnings.filter(
         ({ ruleId }) => ruleId.startsWith('accounter.amounts.') || ruleId.startsWith('main.rd.'),
       ),
-    ).toEqual([]);
+    ).toEqual([{ ruleId: NO_BOOKS.ruleId }]);
 
     const parsed = parse1214(new Uint8Array(Buffer.from(report.file!.encodedContent, 'base64')));
     expect(parsed.report.amounts).toMatchObject({ '165': 3500 });
@@ -633,7 +646,7 @@ describe('report1214', () => {
 
     const { report, errors } = await getReport();
     expect(errors).toEqual([]);
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [NO_BOOKS] });
 
     const { parsed } = parseFile(report.file!);
     expect(parsed.issues.filter(issue => issue.severity === 'error')).toEqual([]);
@@ -753,8 +766,8 @@ describe('report1214', () => {
       severity: 'WARNING',
       code: '008',
     };
-    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [dropped] });
-    expect(report.file!.warnings).toEqual([dropped]);
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [NO_BOOKS, dropped] });
+    expect(report.file!.warnings).toEqual([NO_BOOKS, dropped]);
     expect(parseFile(report.file!).parsed.report.amounts).not.toHaveProperty('008');
   });
 

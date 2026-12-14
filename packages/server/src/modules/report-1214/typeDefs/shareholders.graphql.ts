@@ -66,6 +66,10 @@ export default gql`
     salaryMonths10To12: Float
     " Other payments to the shareholder, ILS "
     otherPayments: Float
+    " Salary of months 1-9 of the year, ILS, from the payroll of the linked business: the gross salary of its salary records with the owner as employer. Form 1214 reports it when salaryMonths1To9 is unset. Null without a linked business or salary records "
+    computedSalaryMonths1To9: Float
+    " Salary of months 10-12 of the year, ILS, from the payroll of the linked business: the gross salary of its salary records with the owner as employer. Form 1214 reports it when salaryMonths10To12 is unset. Null without a linked business or salary records "
+    computedSalaryMonths10To12: Float
     " ID of the shareholder's own business in the owner's books, when linked "
     businessId: UUID
     " The shareholder's own business in the owner's books, when linked "
