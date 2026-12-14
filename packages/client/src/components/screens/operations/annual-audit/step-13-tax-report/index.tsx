@@ -18,8 +18,7 @@ export function Step13TaxReport({ adminBusinessId, year, ...props }: Step13Props
       adminBusinessId={adminBusinessId}
       year={year}
       description="Review and export the tax report for the year"
-      linkLabel="Open Tax Report"
-      linkHref={taxReportHref}
+      links={[{ label: 'Open Tax Report', href: taxReportHref }]}
     />
   );
 }

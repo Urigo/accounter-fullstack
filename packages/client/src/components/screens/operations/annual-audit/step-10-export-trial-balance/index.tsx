@@ -30,8 +30,7 @@ export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: St
       adminBusinessId={adminBusinessId}
       year={year}
       description="Download year-end trial balance CSV for future validations"
-      linkLabel="Open Trial Balance Report"
-      linkHref={trialBalanceHref}
+      links={[{ label: 'Open Trial Balance Report', href: trialBalanceHref }]}
     />
   );
 }

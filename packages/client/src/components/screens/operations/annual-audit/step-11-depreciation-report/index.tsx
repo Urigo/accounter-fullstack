@@ -24,8 +24,7 @@ export function Step11DepreciationReport({ adminBusinessId, year, ...props }: St
       adminBusinessId={adminBusinessId}
       year={year}
       description="Review and export the final depreciation report for the year"
-      linkLabel="Open Depreciation Report"
-      linkHref={depreciationHref}
+      links={[{ label: 'Open Depreciation Report', href: depreciationHref }]}
     />
   );
 }

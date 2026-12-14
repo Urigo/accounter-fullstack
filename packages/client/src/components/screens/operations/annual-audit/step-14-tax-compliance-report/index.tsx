@@ -21,8 +21,7 @@ export function Step14TaxComplianceReport({ adminBusinessId, year, ...props }: S
       adminBusinessId={adminBusinessId}
       year={year}
       description="For Yossi's review"
-      linkLabel="Open Tax Compliance Report"
-      linkHref={complianceReportHref}
+      links={[{ label: 'Open Tax Compliance Report', href: complianceReportHref }]}
     />
   );
 }
