@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { Info, Plus, Save, X } from 'lucide-react';
-import { useForm, type UseFormReturn } from 'react-hook-form';
+import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -45,11 +45,13 @@ import {
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
+import { formatIrsCode } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
   phraseConflictError,
 } from '@/helpers/list-input-validation.js';
+import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
@@ -57,6 +59,7 @@ import { UserContext } from '@/providers/user-provider.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
   IrsCodeSelect,
+  IrsCodeSourceNote,
   MultiSelect,
   SimilarChargesByBusinessModal,
   SortCodeSelect,
@@ -476,15 +479,23 @@ function DefaultSettingsSubSection({
 }: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // When sort code changes, update IRS code if sort code has a default IRS code
+  // A sort code with a default IRS code replaces the business's own: the business follows the new
+  // default rather than keeping a copy of it.
   const onSortCodeChangeUpdateIrsCode = useCallback(
     (sortCode?: SortCodeOption | null) => {
-      if (sortCode) {
-        form.setValue('irsCode', sortCode.defaultIrsCode ?? null, { shouldDirty: true });
+      if (sortCode?.defaultIrsCode != null) {
+        form.setValue('irsCode', null, { shouldDirty: true });
       }
     },
     [form],
   );
+
+  // The select fetches the same sort codes: urql sends one request for both.
+  const { sortCodes } = useGetSortCodes({ ownerId: business.ownerId });
+  const [sortCodeKey, irsCode] = useWatch({ control: form.control, name: ['sortCode', 'irsCode'] });
+  const selectedSortCode = sortCodeKey
+    ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
+    : undefined;
 
   return (
     <div className="space-y-4">
@@ -572,9 +583,19 @@ function DefaultSettingsSubSection({
                   onBlur={field.onBlur}
                   ref={field.ref}
                   formPart
+                  placeholder={
+                    selectedSortCode?.defaultIrsCode == null
+                      ? undefined
+                      : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                  }
                   triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
+              <IrsCodeSourceNote
+                irsCode={irsCode}
+                sortCode={selectedSortCode}
+                onUseDefault={() => form.setValue('irsCode', null, { shouldDirty: true })}
+              />
               <FormMessage />
             </FormItem>
           )}

@@ -54,7 +54,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation!
     " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
     rndRole: RndRole!
-    " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
+    " tax-authority reporting code the business rolls up into for statutory annual filings, when it overrides its sort code's default (sortCode.defaultIrsCode). Null when it has none of its own: the reports then use its sort code's default IRS code, which is the common case "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
@@ -104,7 +104,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation!
     " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
     rndRole: RndRole!
-    " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
+    " tax-authority reporting code the business rolls up into for statutory annual filings, when it overrides its sort code's default (sortCode.defaultIrsCode). Null when it has none of its own: the reports then use its sort code's default IRS code, which is the common case "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
@@ -181,7 +181,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation!
     " what the business is in the owner's R&D, for the Form 973 R&D classification; DEFAULT lets the report derive it: a business in a country other than the owner's, or a line under sort code 924, is a subcontractor, anything else is direct "
     rndRole: RndRole!
-    " tax-authority reporting code the business rolls up into for statutory annual filings; null when not set "
+    " tax-authority reporting code the business rolls up into for statutory annual filings, when it overrides its sort code's default (sortCode.defaultIrsCode). Null when it has none of its own: the reports then use its sort code's default IRS code, which is the common case "
     irsCode: Int
     " false for a business marked as no longer in use; it stays in the directory "
     isActive: Boolean!
@@ -190,7 +190,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a business: name and contact details, VAT and document flags, sort code, IRS code, default tax category and matching suggestions. Fields that are omitted or null keep their value, so a field cannot be cleared here, except relatedPartyRelation (UNRELATED clears it) and rndRole (DEFAULT clears it); the lists inside suggestions replace the stored lists. When the business is a client linked to Green Invoice, the change is also pushed to the Green Invoice customer. The steps are separate writes: when CommonError is returned, earlier steps may already be saved. "
+    " Update a business: name and contact details, VAT and document flags, sort code, IRS code, default tax category and matching suggestions. Fields that are omitted or null keep their value, so a field cannot be cleared here, except irsCode (null clears it, so the business follows its sort code's default IRS code), relatedPartyRelation (UNRELATED clears it) and rndRole (DEFAULT clears it); the lists inside suggestions replace the stored lists. When the business is a client linked to Green Invoice, the change is also pushed to the Green Invoice customer. The steps are separate writes: when CommonError is returned, earlier steps may already be saved. "
     updateBusiness(
       " the business to update "
       businessId: UUID!
@@ -221,7 +221,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value, the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. Returns the updated businesses in the order of businessIds. "
+    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. Returns the updated businesses in the order of businessIds. "
     batchUpdateBusinesses(
       " the businesses to update "
       businessIds: [UUID!]!
@@ -276,7 +276,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D; DEFAULT clears the recorded role, omitted keeps it "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
     irsCode: Int
     " false marks the business as no longer in use "
     isActive: Boolean
@@ -338,7 +338,7 @@ export default gql`
     relatedPartyRelation: RelatedPartyRelation
     " what the business is in the owner's R&D (Form 973 R&D classification). Default DEFAULT: derived from the sort code and the country "
     rndRole: RndRole
-    " tax-authority reporting code for statutory annual filings. Defaults to the default IRS code of sortCode when omitted "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Omit it (the common case) and the business follows the default IRS code of its sortCode "
     irsCode: Int
     " default true "
     isActive: Boolean
@@ -354,7 +354,7 @@ export default gql`
     sortCode: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID
-    " tax-authority reporting code for statutory annual filings "
+    " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the business differs from its sort code's default. Null clears it, so the business follows its sort code's default; omitted keeps it "
     irsCode: Int
     " PCN874 record type to force for these businesses in the VAT report "
     pcn874RecordType: Pcn874RecordType

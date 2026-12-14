@@ -4,7 +4,6 @@ import { UUID_REGEX } from '../../../shared/constants.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { paginateBusinesses } from '../helpers/all-businesses.helper.js';
@@ -111,16 +110,6 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
 
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-        let irsCode = fields.irsCode ?? null;
-        if (!irsCode && fields.sortCode) {
-          const sortCode = await injector
-            .get(SortCodesProvider)
-            .getSortCodesByIdLoader.load({ key: fields.sortCode, ownerId });
-          if (sortCode?.default_irs_code) {
-            irsCode = sortCode.default_irs_code;
-          }
-        }
-
         const suggestions: SuggestionData | undefined = fields.suggestions
           ? normalizeSuggestionListData({
               tags: fields.suggestions.tags?.map(tag => tag.id),
@@ -156,7 +145,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
                 name: fields.name,
                 sortCode: fields.sortCode,
                 type: 'business',
-                irsCode,
+                // Without an IRS code of its own, the business follows its sort code's default IRS
+                // code: copying the default in would make it an override that overrides nothing.
+                irsCode: fields.irsCode ?? null,
                 isActive: fields.isActive ?? true,
               },
               client,

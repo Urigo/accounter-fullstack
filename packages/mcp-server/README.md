@@ -593,9 +593,10 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   for field (the same fields as create, all optional, plus the required `businessId`), sending only
   what was passed, with the write target as `ownerId`. Upstream writes every column as
   `COALESCE($new, column)`, so a field cannot be cleared and the tool exposes no `null`; each
-  `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
-  does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
-  country and phone there too. A call that changes nothing is refused before any round trip.
+  `suggestions` list given replaces the stored list; a new `sortCode` leaves a stored `irsCode` in
+  place (without one, the business follows the sort code's default); and for a client linked to
+  Green Invoice the helper pushes address, city, zip, country and phone there too. A call that
+  changes nothing is refused before any round trip.
 
 - **`accounter_set_transfer_beneficiary_business`** — set (or, with `businessId: null`, clear) the
   business a saved transfer beneficiary is, through `setBankTransferBeneficiaryBusiness`. Later

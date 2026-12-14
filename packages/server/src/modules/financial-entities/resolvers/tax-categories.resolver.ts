@@ -1,6 +1,9 @@
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { hasFinancialEntitiesCoreProperties } from '../helpers/financial-entities.helper.js';
+import {
+  hasFinancialEntitiesCoreProperties,
+  irsCodeUpdateParams,
+} from '../helpers/financial-entities.helper.js';
 import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -53,10 +56,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
             ...fields,
             financialEntityId: taxCategoryId,
-            irsCode: fields.irsCode ?? null,
-            // An explicit `null` drops the category's own IRS code: it then follows its sort
-            // code's default. An omitted field keeps the stored one.
-            clearIrsCode: fields.irsCode === null,
+            ...irsCodeUpdateParams(fields),
             // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
             isActive: fields.isActive ?? null,
           });

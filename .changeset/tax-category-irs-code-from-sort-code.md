@@ -4,15 +4,18 @@
 '@accounter/mcp-server': patch
 ---
 
-A tax category follows its sort code's default IRS code unless it sets its own, and the forms say
-which. Below the IRS code field, the tax category form and the new-tax-category dialog show
-"Derived from sort code …" when the category has none of its own. An IRS code equal to the sort
-code's default is flagged as a redundant override, with a button that clears it. Any other IRS code
-is shown as an override of the default it replaces. The tax category page header marks the IRS code
-it shows as the sort code default, a redundant override or an override. Picking a sort code that has
-a default clears the category's own IRS code instead of copying the default in.
+Tax categories and businesses follow their sort code's default IRS code unless they set their own,
+and the forms say which. Below the IRS code field, a note says "Derived from sort code …" when the
+tax category or business has none of its own. The note appears in the tax category form, the
+new-tax-category dialog, the business configuration and the new-business dialog. An IRS code equal
+to the sort code's default is flagged as a redundant override, with a button that clears it. Any
+other IRS code is shown as an override of the default it replaces. The tax category page header and
+the businesses table mark a derived IRS code, and a redundant override. Picking a sort code that has
+a default clears the entity's own IRS code instead of copying the default in.
 
-`insertTaxCategory` no longer copies the sort code's default into a category created without an
-IRS code; the reports already fall back to the sort code's default. `updateTaxCategory` clears the
-category's IRS code when `irsCode` is an explicit `null`, so it follows its sort code again; an
-omitted `irsCode` still keeps the stored one. Existing categories are not changed.
+`insertTaxCategory` and `insertNewBusiness` no longer copy the sort code's default into an entity
+created without an IRS code; the reports already fall back to the sort code's default.
+`updateTaxCategory`, `updateBusiness` and `batchUpdateBusinesses` clear the IRS code when `irsCode`
+is an explicit `null`, so the entity follows its sort code again; an omitted `irsCode` still keeps
+the stored one. Clearing a business's IRS code in its configuration form used to be ignored on save;
+it now clears it. Existing tax categories and businesses are not changed.
