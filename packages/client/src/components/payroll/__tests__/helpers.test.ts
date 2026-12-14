@@ -69,6 +69,7 @@ describe('audit findings', () => {
     message: 'message',
     expected: 1,
     actual: 2,
+    salaryCharge: null,
   });
 
   it('groups by employee, the one with errors first, then by month, newest first', () => {

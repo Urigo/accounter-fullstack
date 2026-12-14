@@ -22,6 +22,10 @@ export default gql`
     payrollAudit(fromMonth: String!, toMonth: String!): PayrollAudit!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The salary charges that pay a month (YYYY-MM): the charges its salary records are on, or, while it has none, the salary charges whose payments date them to it (paid in the month after) "
+    payrollMonthSalaryCharges(month: String!): [Charge!]!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
     " A payroll form as a PDF. FORM_101, FORM_106 and PAYSLIP are per worker (workerId required; month required for PAYSLIP); FORM_102 is per month and FORM_126 per year. An employee may download their own FORM_101, FORM_106 and payslips "
     payrollForm(
       workerId: UUID
@@ -428,6 +432,8 @@ export default gql`
     message: String!
     expected: Float
     actual: Float
+    " the salary charge of the worker's salary record for the month; null when it has none "
+    salaryCharge: Charge
   }
 
   " result of payrollAudit "

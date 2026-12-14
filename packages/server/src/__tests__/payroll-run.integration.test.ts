@@ -556,6 +556,14 @@ describe('a payroll month end to end', () => {
     expect(audit.payrollAudit.findings.filter(f => f.severity === 'ERROR')).toEqual([]);
   });
 
+  it('links the month to the salary charge its records are on', async () => {
+    const result = await execute<{ payrollMonthSalaryCharges: Array<{ id: string }> }>(
+      ACCOUNTANT_USER,
+      `query { payrollMonthSalaryCharges(month: "${MONTH}") { id } }`,
+    );
+    expect(result.payrollMonthSalaryCharges).toEqual([{ id: CHARGE_ID }]);
+  });
+
   it('does not report a month with nothing to audit as checked', async () => {
     // February has no payroll run and no salary records yet
     const audit = await execute<{
@@ -600,11 +608,17 @@ describe('a payroll month end to end', () => {
         payrollAudit: {
           checkedMonths: string[];
           uncheckedMonths: string[];
-          findings: Array<{ severity: string; code: string; month: string; workerId: string }>;
+          findings: Array<{
+            severity: string;
+            code: string;
+            month: string;
+            workerId: string;
+            salaryCharge: { id: string } | null;
+          }>;
         };
       }>(
         ACCOUNTANT_USER,
-        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths findings { severity code month workerId } } }`,
+        `query { payrollAudit(fromMonth: "${MONTH}", toMonth: "2026-02") { checkedMonths uncheckedMonths findings { severity code month workerId salaryCharge { id } } } }`,
       );
 
     const clean = await audit();
@@ -622,7 +636,11 @@ describe('a payroll month end to end', () => {
     const tampered = await audit();
     expect(
       tampered.payrollAudit.findings.some(
-        f => f.month === '2026-02' && f.workerId === WORKER_A && f.severity === 'ERROR',
+        f =>
+          f.month === '2026-02' &&
+          f.workerId === WORKER_A &&
+          f.severity === 'ERROR' &&
+          f.salaryCharge?.id === CHARGE_ID,
       ),
     ).toBe(true);
   });
@@ -829,6 +847,14 @@ describe('a salary charge paid outside Accounter', () => {
       `query { payrollRun(month: "2026-04") { status } }`,
     );
     expect(run.payrollRun).toBeNull();
+  });
+
+  it('links a month with no salary records to the salary charge its payments date to it', async () => {
+    const result = await execute<{ payrollMonthSalaryCharges: Array<{ id: string }> }>(
+      ACCOUNTANT_USER,
+      `query { payrollMonthSalaryCharges(month: "2026-04") { id } }`,
+    );
+    expect(result.payrollMonthSalaryCharges).toEqual([{ id: APRIL_CHARGE }]);
   });
 
   it('counts an expense refunded with the salary as paid to the employee', async () => {
