@@ -72,6 +72,29 @@ past month can be recalculated exactly as it was:
 A run made outside Accounter (as today) can still be imported, so history from another payroll
 system becomes the starting year-to-date state.
 
+### Expenses refunded with the salary
+
+An employee who paid an expense for the business out of pocket (a taxi on a business trip, say) is
+often refunded with the next salary (Hebrew: החזר הוצאות). The refund is not pay: it is not taxed or
+insured and is not in the gross; it only raises the transfer above the net salary. The accounting
+has two sides:
+
+- The charge of the expense books its invoices: the expense is debited and the employee credited.
+  The employee stays owed there.
+- The salary charge transfers the refund with the net salary. The employee is debited the refund on
+  top of the net salary, which closes what the expense charge left owed.
+
+`salary_reimbursements` links the two, per employee: a salary charge, an employee, the charge of the
+expense, and the amount refunded. The salary charge page lists the employees' expenses still owed by
+other charges (from their stored ledgers) and records one as "refunded here"; a payroll run whose
+payslip has refund lines links them when it is attached to its charge, if the employee's open
+expenses come to the refund. With the link:
+
+- the payroll check expects each employee's transfer to be the net salary plus the refunds;
+- the salary ledger splits a salary batch by those amounts, and lets the employee stay open by
+  exactly the refund (any other gap is reported);
+- the expense charge's ledger lets the employee stay open.
+
 ## Reports to authorities and funds
 
 - **Uniform pension file** (ממשק אחיד, mandatory for every employer since 1 February 2025): the

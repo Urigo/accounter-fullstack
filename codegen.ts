@@ -188,6 +188,9 @@ const config: CodegenConfig = {
           PayrollRun: '../modules/payroll/types.js#PayrollRunProto',
           PayrollRunComment: '../modules/payroll/types.js#PayrollRunCommentProto',
           PayrollRunFile: '../modules/payroll/types.js#PayrollRunFileProto',
+          SalaryReimbursement: '../modules/payroll/types.js#SalaryReimbursementProto',
+          SalaryReimbursementSuggestion:
+            '../modules/payroll/types.js#SalaryReimbursementSuggestionProto',
           PayrollRunFilesResult: '../modules/payroll/types.js#PayrollRunFilesResultProto',
           PayrollSkippedWorker: '../modules/payroll/types.js#PayrollSkippedWorkerProto',
           PayrollTotals: '../modules/payroll/types.js#PayrollTotalsProto',

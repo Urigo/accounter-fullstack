@@ -19,6 +19,10 @@ import type {
   PayrollRunRow,
   StoredRunComment,
 } from './providers/payroll-runs.provider.js';
+import type {
+  OpenEmployeeExpense,
+  SalaryReimbursementRow,
+} from './providers/salary-reimbursements.provider.js';
 import type { WorkerRow } from './providers/workers.provider.js';
 
 export type * from './__generated__/types.js';
@@ -27,6 +31,7 @@ export type * from './__generated__/employee-facts.types.js';
 export type * from './__generated__/month-inputs.types.js';
 export type * from './__generated__/payroll-runs.types.js';
 export type * from './__generated__/payroll-employer-settings.types.js';
+export type * from './__generated__/salary-reimbursements.types.js';
 export type { currency } from './__generated__/workers.types.js';
 export type { Json, NumberOrString } from './__generated__/employee-facts.types.js';
 
@@ -123,3 +128,8 @@ export interface InviteEmployeePayloadProto {
   worker: WorkerRow;
   invitation: InvitationPayload;
 }
+
+/** GraphQL `SalaryReimbursement` parent: a `salary_reimbursements` row. */
+export type SalaryReimbursementProto = SalaryReimbursementRow;
+/** GraphQL `SalaryReimbursementSuggestion` parent: an expense charge still owing an employee. */
+export type SalaryReimbursementSuggestionProto = OpenEmployeeExpense;

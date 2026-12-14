@@ -292,3 +292,65 @@ export function getMonthlyExpensesEntriesProto({
 
   return monthlyEntriesProto;
 }
+
+/**
+ * Expenses refunded to employees with a salary, as stand-in credits to split a salary batch by:
+ * the batch transfers each refunded employee the refund on top of the net salary, while the
+ * credit to the employee is on the charge of the expense. An employee with a transfer of their
+ * own is left out (the transfer already debits them the whole amount). The entries are only for
+ * splitting the batch, never stored.
+ */
+export function salaryRefundBatchEntries(params: {
+  refunds: ReadonlyMap<string, number>;
+  /** the charge's transfers to a single counterparty */
+  ownTransferEntries: readonly LedgerProto[];
+  date: TimelessDateString;
+  ownerId: string;
+  chargeId: string;
+  currency: Currency;
+}): LedgerProto[] {
+  return [...params.refunds.entries()]
+    .filter(([employeeId, amount]) => {
+      if (amount <= 0) {
+        return false;
+      }
+      return params.ownTransferEntries.every(entry => entry.debitAccountID1 !== employeeId);
+    })
+    .map(([employeeId, amount]) => ({
+      id: `${employeeId}|refund`, // NOTE: this field is dummy
+      invoiceDate: params.date,
+      valueDate: params.date,
+      currency: params.currency,
+      creditAccountID1: employeeId,
+      localCurrencyCreditAmount1: amount,
+      localCurrencyDebitAmount1: amount,
+      isCreditorCounterparty: false,
+      ownerId: params.ownerId,
+      chargeId: params.chargeId,
+    }));
+}
+
+/**
+ * Which refunded employees the salary ledger may leave open: an employee paid more than their
+ * salary records by exactly the expenses refunded to them (the charges of the expenses owe it).
+ * Any other gap of a refunded employee is an error.
+ */
+export function salaryRefundBalances(
+  refunds: ReadonlyMap<string, number>,
+  ledgerBalance: ReadonlyMap<string, { amount: number }>,
+): { allowed: string[]; errors: string[] } {
+  const allowed: string[] = [];
+  const errors: string[] = [];
+  for (const [employeeId, refund] of refunds) {
+    const balance = ledgerBalance.get(employeeId)?.amount ?? 0;
+    if (Math.abs(Math.abs(balance) - refund) < 0.005) {
+      allowed.push(employeeId);
+    } else {
+      const gap = Math.round(Math.abs(balance) * 100) / 100;
+      errors.push(
+        `Employee ID="${employeeId}" was paid ${gap} besides their salary records, but the expenses recorded as refunded to them with this salary come to ${refund}`,
+      );
+    }
+  }
+  return { allowed, errors };
+}
