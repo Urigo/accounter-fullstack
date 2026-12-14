@@ -15,6 +15,7 @@ import type {
   IGetAllTaxCategoriesResult,
   IGetBusinessMatchesByTaxCategoryIdsQuery,
   IGetRevaluedTaxCategoriesByOwnerIdsQuery,
+  IGetTaxCategoriesUsedInYearQuery,
   IGetTaxCategoryByBusinessIDsQuery,
   IGetTaxCategoryByFinancialAccountIdsAndCurrenciesQuery,
   IGetTaxCategoryByFinancialAccountIdsAndCurrenciesResult,
@@ -104,6 +105,23 @@ SELECT fe.*, tc.hashavshevet_name, tc.tax_excluded, tc.revalue_at_year_end
 FROM accounter_schema.tax_categories tc
 LEFT JOIN accounter_schema.financial_entities fe
   ON fe.id = tc.id;`;
+
+// The tax categories that are a debit or credit entity of a ledger record whose invoice date falls
+// in the calendar year, the date the yearly reports go by. RLS scopes the ledger records.
+const getTaxCategoriesUsedInYear = sql<IGetTaxCategoriesUsedInYearQuery>`
+SELECT fe.*, tc.hashavshevet_name, tc.tax_excluded, tc.revalue_at_year_end
+FROM accounter_schema.tax_categories tc
+LEFT JOIN accounter_schema.financial_entities fe
+  ON fe.id = tc.id
+WHERE tc.id IN (
+  SELECT entity.id
+  FROM accounter_schema.ledger_records lr
+  CROSS JOIN LATERAL (
+    VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
+  ) AS entity(id)
+  WHERE lr.invoice_date >= make_date($year::INTEGER, 1, 1)
+    AND lr.invoice_date < make_date($year::INTEGER + 1, 1, 1)
+);`;
 
 // The tax categories the year-end exchange revaluation also revalues, beside the account ones
 const getRevaluedTaxCategoriesByOwnerIds = sql<IGetRevaluedTaxCategoriesByOwnerIdsQuery>`
@@ -356,6 +374,11 @@ export class TaxCategoriesProvider {
 
   public getAllTaxCategories() {
     return getAllTaxCategories.run(undefined, this.db);
+  }
+
+  /** The tax categories in a ledger record whose invoice date falls in `year` */
+  public getTaxCategoriesUsedInYear(year: number): Promise<IGetAllTaxCategoriesResult[]> {
+    return getTaxCategoriesUsedInYear.run({ year }, this.db);
   }
 
   public updateTaxCategory(params: IUpdateTaxCategoryParams) {

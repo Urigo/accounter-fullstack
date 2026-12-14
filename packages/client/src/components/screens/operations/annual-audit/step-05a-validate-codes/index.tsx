@@ -10,12 +10,12 @@ interface Step05aProps extends BaseStepProps {
 /**
  * The reports group the books by sort code and IRS code, so every tax category and business has to
  * carry the right ones before they are generated. The review itself is manual: this step links to
- * the two directories and records when it is done.
+ * the two directories, narrowed to what the audited year's ledger uses, and records when it is done.
  */
 export function Step05aValidateCodes({ adminBusinessId, year, ...props }: Step05aProps) {
   const links: StepLink[] = [
-    { label: 'Review Tax Categories', href: ROUTES.TAX_CATEGORIES.ALL },
-    { label: 'Review Businesses', href: ROUTES.BUSINESSES.ALL },
+    { label: 'Review Tax Categories', href: ROUTES.TAX_CATEGORIES.USED_IN_YEAR(year) },
+    { label: 'Review Businesses', href: ROUTES.BUSINESSES.FILTERED({ usedInYear: year }) },
   ];
 
   return (

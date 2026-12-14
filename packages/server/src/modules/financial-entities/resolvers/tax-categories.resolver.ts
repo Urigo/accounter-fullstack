@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { hasFinancialEntitiesCoreProperties } from '../helpers/financial-entities.helper.js';
+import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
@@ -14,11 +15,13 @@ import { commonTaxChargeFields } from './common.js';
 
 export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
   Query: {
-    taxCategories: async (_parent, _args, { injector }) => {
-      return injector
-        .get(TaxCategoriesProvider)
-        .getAllTaxCategories()
-        .then(res => res.filter(c => !!c.name));
+    taxCategories: async (_parent, { usedInYear }, { injector }) => {
+      assertValidUsedInYear(usedInYear);
+      const provider = injector.get(TaxCategoriesProvider);
+      const taxCategories = await (usedInYear == null
+        ? provider.getAllTaxCategories()
+        : provider.getTaxCategoriesUsedInYear(usedInYear));
+      return taxCategories.filter(c => !!c.name);
     },
     taxCategory: async (_, { id }, { injector }) => {
       const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);

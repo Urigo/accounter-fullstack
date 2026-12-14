@@ -21,6 +21,7 @@ import {
 } from '../../gql/graphql.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { DataTablePagination, InsertTaxCategory } from '../common/index.js';
+import { UsedInYearSelect } from '../common/inputs/used-in-year-select.js';
 import { EditTaxCategory } from '../common/modals/edit-tax-category.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
@@ -33,7 +34,9 @@ import { SortCode } from './cells/sort-code.js';
 import { TaxExcluded } from './cells/tax-excluded.js';
 import {
   parseTaxCategoriesTableState,
+  parseUsedInYear,
   TAX_CATEGORIES_TABLE_PARAM_KEYS,
+  TAX_CATEGORIES_USED_IN_YEAR_PARAM,
   taxCategoriesTableStateToSearchParams,
   type TaxCategoriesTableState,
 } from './table-state.js';
@@ -41,8 +44,8 @@ import { TaxCategoryBusinesses } from './tax-category-businesses.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query AllTaxCategoriesForScreen {
-    taxCategories {
+  query AllTaxCategoriesForScreen($usedInYear: Int) {
+    taxCategories(usedInYear: $usedInYear) {
       id
       name
       sortCode {
@@ -176,8 +179,14 @@ const createColumns = (
 ];
 
 export const TaxCategories = (): ReactElement => {
+  // Page, page size, sort order and the year filter live in the URL query string, so a shared
+  // link reproduces exactly what the sender was looking at.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const usedInYear = useMemo(() => parseUsedInYear(searchParams), [searchParams]);
+
   const [{ data, fetching, error }, refetchTaxCategories] = useQuery({
     query: AllTaxCategoriesForScreenDocument,
+    variables: { usedInYear },
   });
   const { setFiltersContext } = useContext(FiltersContext);
 
@@ -188,9 +197,6 @@ export const TaxCategories = (): ReactElement => {
 
   const taxCategories = useMemo(() => data?.taxCategories ?? [], [data?.taxCategories]);
 
-  // Page, page size and sort order live in the URL query string, so a shared
-  // link reproduces exactly what the sender was looking at.
-  const [searchParams, setSearchParams] = useSearchParams();
   const { pagination, sorting } = useMemo(
     () => parseTaxCategoriesTableState(searchParams),
     [searchParams],
@@ -218,6 +224,24 @@ export const TaxCategories = (): ReactElement => {
         // still leaves the screen rather than replaying every click.
         { replace: true },
       );
+    },
+    [setSearchParams],
+  );
+
+  const handleUsedInYearChange = useCallback(
+    (year: number | undefined): void => {
+      // A new history entry, unlike paging: a different year is a different list to go back from.
+      setSearchParams(prev => {
+        const next = new URLSearchParams(prev);
+        if (year == null) {
+          next.delete(TAX_CATEGORIES_USED_IN_YEAR_PARAM);
+        } else {
+          next.set(TAX_CATEGORIES_USED_IN_YEAR_PARAM, String(year));
+        }
+        // The old page number means nothing in a different list
+        next.delete('page');
+        return next;
+      });
     },
     [setSearchParams],
   );
@@ -275,12 +299,16 @@ export const TaxCategories = (): ReactElement => {
   useEffect(() => {
     setFiltersContext(
       <div className="flex items-center justify-end gap-10 space-x-2 py-4">
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">Used in</span>
+          <UsedInYearSelect value={usedInYear} onChange={handleUsedInYearChange} className="w-32" />
+        </div>
         <div className="flex items-center justify-between px-2">
           <DataTablePagination table={table} />
         </div>
       </div>,
     );
-  }, [setFiltersContext, pageIndex, pageSize, pageCount]);
+  }, [setFiltersContext, pageIndex, pageSize, pageCount, usedInYear, handleUsedInYearChange]);
 
   useEffect(() => {
     if (error) {
@@ -293,7 +321,11 @@ export const TaxCategories = (): ReactElement => {
   return (
     <PageLayout
       title={`Tax Categories (${taxCategories.length})`}
-      description="All tax categories"
+      description={
+        usedInYear == null
+          ? 'All tax categories'
+          : `Tax categories in the ledger of ${usedInYear}, by invoice date`
+      }
       headerActions={<InsertTaxCategory onAdd={() => refetchTaxCategories()} />}
     >
       {fetching ? (
@@ -320,7 +352,9 @@ export const TaxCategories = (): ReactElement => {
               {table.getRowModel().rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="text-center py-8">
-                    No tax categories found
+                    {usedInYear == null
+                      ? 'No tax categories found'
+                      : `No tax categories used in ${usedInYear}`}
                   </TableCell>
                 </TableRow>
               ) : (

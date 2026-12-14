@@ -19,6 +19,7 @@ import {
   roleColumn,
   updateSingleBusiness,
 } from '../helpers/update-business.helper.js';
+import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesOperationProvider } from '../providers/businesses-operation.provider.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
@@ -82,6 +83,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       // point of accepting them as arguments: `pageInfo` then describes the filtered directory
       // and every page comes back full. A caller filtering an already-sliced page could do
       // neither.
+      assertValidUsedInYear(filters?.usedInYear);
       const filteredBusinesses = await injector
         .get(BusinessesProvider)
         .getBusinessesByFilters(filters ?? {});

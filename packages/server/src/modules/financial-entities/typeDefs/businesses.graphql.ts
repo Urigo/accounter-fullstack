@@ -37,6 +37,8 @@ export default gql`
     isActive: Boolean
     " narrow to admin (true) or non-admin (false) businesses; omit for both "
     isAdmin: Boolean
+    " businesses used in this calendar year: a debit or credit entity of a ledger record whose invoice date falls in the year, as the yearly reports count it "
+    usedInYear: Int
   }
 
   " A real party: a company, sole trader or individual. Your own businesses and every counterparty (supplier, customer) alike. The server always resolves it to LtdFinancialEntity "

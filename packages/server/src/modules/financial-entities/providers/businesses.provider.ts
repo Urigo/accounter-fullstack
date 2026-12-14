@@ -45,7 +45,9 @@ const getAllBusinesses = sql<IGetAllBusinessesQuery>`
 // ask for "category X or uncategorized" in one go. The EXISTS sub-queries carry no owner predicate
 // of their own: RLS already scopes every joined table to the current business scope, which is also
 // how the `taxCategory` / `isClient` / `isAdmin` field resolvers read them. `strpos` rather than
-// ILIKE keeps user-typed `%` / `_` literal.
+// ILIKE keeps user-typed `%` / `_` literal. `usedInYear` keeps the businesses that are a debit or
+// credit entity of a ledger record whose invoice date falls in that calendar year, the date the
+// yearly reports go by.
 const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
     SELECT fe.*, b.vat_number, b.hebrew_name, b.address, b.address_hebrew, b.email, b.website, b.phone_number, b.country, b.no_invoices_required, b.suggestion_data, b.can_settle_with_receipt, b.exempt_dealer, b.optional_vat, b.pcn874_record_type_override, b.city, b.zip_code, b.related_party_relation, b.rnd_role
     FROM accounter_schema.businesses b
@@ -80,7 +82,16 @@ const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
         SELECT 1
         FROM accounter_schema.businesses_admin ba
         WHERE ba.id = b.id
-      ) = $isAdmin::BOOLEAN);`;
+      ) = $isAdmin::BOOLEAN)
+      AND ($usedInYear::INTEGER IS NULL OR b.id IN (
+        SELECT entity.id
+        FROM accounter_schema.ledger_records lr
+        CROSS JOIN LATERAL (
+          VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
+        ) AS entity(id)
+        WHERE lr.invoice_date >= make_date($usedInYear::INTEGER, 1, 1)
+          AND lr.invoice_date < make_date($usedInYear::INTEGER + 1, 1, 1)
+      ));`;
 
 // Match a business by a recognition email in suggestion_data.emails. A stored
 // entry may be a wildcard pattern (e.g. `*@cloudflare.com`) for suppliers that
@@ -326,6 +337,8 @@ export type BusinessesFiltersParams = {
   isClient?: boolean | null;
   isActive?: boolean | null;
   isAdmin?: boolean | null;
+  /** Only businesses in a ledger record whose invoice date falls in this calendar year */
+  usedInYear?: number | null;
 };
 
 @Injectable({
@@ -400,6 +413,7 @@ export class BusinessesProvider {
       isClient: params.isClient ?? null,
       isActive: params.isActive ?? null,
       isAdmin: params.isAdmin ?? null,
+      usedInYear: params.usedInYear ?? null,
     };
 
     return getBusinessesByFilters.run(fullParams, this.db).then(businesses => {
