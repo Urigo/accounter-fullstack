@@ -271,12 +271,19 @@ export function FormHeadRow({ children }: { children: ReactNode }): ReactElement
 
 export function FormHeadCell({
   className,
+  colSpan,
   children,
 }: {
   className?: string;
+  /** The heading spans this many columns (a group of columns) */
+  colSpan?: number;
   children?: ReactNode;
 }): ReactElement {
-  return <th className={cn('px-2 pt-1 text-center font-bold', className)}>{children}</th>;
+  return (
+    <th colSpan={colSpan} className={cn('px-2 pt-1 text-center font-bold', className)}>
+      {children}
+    </th>
+  );
 }
 
 /** A body row of a {@link FormTable} with the form's row height */
@@ -339,6 +346,8 @@ type CellExtras = {
   cellClassName?: string;
   /** Tooltip of the cell */
   title?: string;
+  /** The cell spans this many columns (a merged cell of the form) */
+  colSpan?: number;
   /**
    * On-screen annotation of the cell (such as a dot for an overridden value); never printed. The
    * cell is a positioning context while it has one, so the marker can overlay the whole cell.
@@ -357,12 +366,14 @@ export function FormTextCell({
   marker,
   cellClassName,
   title,
+  colSpan,
   className,
   children,
 }: CellExtras & { className?: string; children?: ReactNode }): ReactElement {
   return (
     <td
       data-testid={testId}
+      colSpan={colSpan}
       data-crossed={crossed || undefined}
       title={title}
       className={cn(
@@ -395,6 +406,7 @@ export function FormNumberCell({
   marker,
   cellClassName,
   title,
+  colSpan,
 }: CellExtras & {
   value: number | null | undefined;
   kind?: 'amount' | 'percent';
@@ -413,6 +425,7 @@ export function FormNumberCell({
   return (
     <td
       data-testid={testId}
+      colSpan={colSpan}
       data-crossed={crossed || undefined}
       title={title}
       className={cn(

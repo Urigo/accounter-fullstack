@@ -68,6 +68,22 @@ export default gql`
     effectivePartDInputs: Report973EffectivePartDInputs!
     " Overrides of the Part D classification of the R&D lines of a charge under a tax category, saved on this year's profile, in the order they were saved. Part D reads the overrides of every year up to the report year; for a charge and tax category the latest year's entry replaces an earlier one as a whole, and an entry that sets no member resets the key to the computed values from its year on. They are exceptions: to change every line of a vendor set its rndRole or relatedPartyRelation instead (updateBusiness) "
     rndClassificationOverrides: [Report973RndClassificationOverride!]!
+    " The classification overrides in force for this year: the entries of every profile up to this year, one per charge and tax category (the latest year's entry replaces an earlier one as a whole), each with the year of the profile that saved it. An entry with no member set is a reset to the computed values. Use it to show what an override inherited from an earlier year does, and to start editing from it "
+    effectiveRndClassificationOverrides: [Report973EffectiveRndClassificationOverride!]!
+  }
+
+  " An override of the Part D classification in force for a year, with the year of the profile that saved it "
+  type Report973EffectiveRndClassificationOverride {
+    chargeId: UUID!
+    taxCategoryId: UUID!
+    " The Part D row, 20 to 24; null keeps the computed row "
+    row: Int
+    " Null keeps the computed place "
+    location: Report973PartDLocation
+    " Null keeps the computed qualifying status "
+    qualifying: Boolean
+    " The year of the profile that saved this entry: the requested year or an earlier one "
+    year: Int!
   }
 
   " The Part D inputs in force for a year, with the year of the profile that supplied each member "

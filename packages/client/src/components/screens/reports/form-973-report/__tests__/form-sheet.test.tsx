@@ -274,7 +274,7 @@ describe('Form973Sheet: other regimes', () => {
     expect(byTestId(el, 'cell-F.r36.c5').className).toContain('bg-gray-100');
   });
 
-  it('prints a technological enterprise’s rows 35 and 37 empty where allowed, and notes the later parts', async () => {
+  it('prints a technological enterprise’s rows 35 and 37 empty where nothing is placed, and boxes the parts B to D that are not computed', async () => {
     const el = await renderSheet({
       cells: pfeAreaACells(),
       rows: PTE_ROWS,
@@ -290,9 +290,8 @@ describe('Form973Sheet: other regimes', () => {
       expect(box.closest('section')!.querySelector('h3')!.textContent).toBe(title);
     }
     for (const row of [35, 37]) {
-      expect(byTestId(el, `part-f-row-${row}-status`).getAttribute('data-status')).toBe(
-        'NOT_YET_COMPUTED',
-      );
+      // the rows are computed now: no "not computed yet" note, and no value where none is placed
+      expect(el.querySelector(`[data-testid="part-f-row-${row}-status"]`)).toBeNull();
       expect(cellText(el, `F.r${row}.corp`)).toBe('');
     }
     // the paper form's crosses only; a technological enterprise that is not a special one may use
@@ -301,7 +300,7 @@ describe('Form973Sheet: other regimes', () => {
     expect(crossedCells(el, 37)).toEqual(['c5', 'c6', 'c7_5', 'c8', 'c12', 'c16']);
     expect(byTestId(el, 'cell-F.r35.c6').className).toContain('bg-gray-100');
     expect(byTestId(el, 'cell-F.r35.c7_5').className).not.toContain('bg-gray-100');
-    // a value typed over a row that is not computed yet still prints
+    // a value typed over a cell still prints
     cleanup();
     const typed = await renderSheet({
       rows: PTE_ROWS,

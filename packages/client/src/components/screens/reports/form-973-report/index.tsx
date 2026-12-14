@@ -18,6 +18,8 @@ import {
   ReloadingFade,
   ReportControls,
 } from '../tax-form-print-kit/index.js';
+import { toRndOverrideInput, type RndOverrideValue } from './classification-overrides.js';
+import { ClassificationSection } from './classification-table.js';
 import { Form973EditingContext, type Form973Editing } from './editing-context.js';
 import { Form973Sheet } from './form-sheet.js';
 import {
@@ -95,6 +97,43 @@ import { ProfileEditorDialog } from './profile-editor.js';
         productionAttribution
         marketingAttribution
       }
+      partDInputs {
+        unrelatedAbroadQualifying
+        knowledgeAcquisitions {
+          description
+          year
+          amount
+          location
+          qualifying
+        }
+      }
+      effectivePartDInputs {
+        unrelatedAbroadQualifying
+        unrelatedAbroadQualifyingYear
+        knowledgeAcquisitions {
+          description
+          year
+          amount
+          location
+          qualifying
+        }
+        knowledgeAcquisitionsYear
+      }
+      rndClassificationOverrides {
+        chargeId
+        taxCategoryId
+        row
+        location
+        qualifying
+      }
+      effectiveRndClassificationOverrides {
+        chargeId
+        taxCategoryId
+        row
+        location
+        qualifying
+        year
+      }
       cellOverrides {
         cellId
         numberValue
@@ -147,7 +186,13 @@ export function Form973Report(): ReactElement {
 
   // What the last save stored, until the profile is read again. Two saves in a row must not build
   // on the list the page read before the first: each starts from what the server returned last.
-  const [saved, setSaved] = useState<{ year: number; overrides: CellOverrideValue[] } | null>(null);
+  // Both lists (the cell overrides and Part D's classification overrides) are replaced as a whole
+  // by a save, so both are kept.
+  const [saved, setSaved] = useState<{
+    year: number;
+    overrides: CellOverrideValue[];
+    rndOverrides: RndOverrideValue[] | null;
+  } | null>(null);
   const refetch = useRef<'idle' | 'waiting' | 'running'>('idle');
   useEffect(() => {
     if (refetch.current === 'waiting' && profileFetching) {
@@ -164,6 +209,13 @@ export function Form973Report(): ReactElement {
     () => (saved?.year === year ? saved.overrides : (profile?.cellOverrides ?? [])),
     [saved, year, profile],
   );
+  const rndOverrides = useMemo<readonly RndOverrideValue[]>(
+    () =>
+      (saved?.year === year ? saved.rndOverrides : null) ??
+      profile?.rndClassificationOverrides ??
+      [],
+    [saved, year, profile],
+  );
 
   const refresh = useCallback(() => {
     reloadReport({ requestPolicy: 'network-only' });
@@ -178,7 +230,13 @@ export function Form973Report(): ReactElement {
     async (input: Report973ProfileInput, what: string) => {
       const result = await updateReport973Profile({ year, input }, what);
       if (result) {
-        setSaved({ year, overrides: [...result.cellOverrides] });
+        setSaved({
+          year,
+          overrides: [...result.cellOverrides],
+          rndOverrides: result.rndClassificationOverrides
+            ? [...result.rndClassificationOverrides]
+            : null,
+        });
         if (refetch.current === 'idle') {
           refetch.current = 'waiting';
         }
@@ -198,6 +256,24 @@ export function Form973Report(): ReactElement {
   const editing = useMemo<Form973Editing | null>(
     () => (profile ? { overrides, saving, saveOverrides } : null),
     [profile, overrides, saving, saveOverrides],
+  );
+  // The list of classification overrides is replaced as a whole too
+  const saveRndOverrides = useCallback(
+    (next: RndOverrideValue[], what: string) =>
+      saveProfile({ rndClassificationOverrides: toRndOverrideInput(next) }, what),
+    [saveProfile],
+  );
+  const classificationEditing = useMemo(
+    () =>
+      profile
+        ? {
+            overrides: rndOverrides,
+            effective: profile.effectiveRndClassificationOverrides,
+            saving,
+            save: saveRndOverrides,
+          }
+        : null,
+    [profile, rndOverrides, saving, saveRndOverrides],
   );
 
   // overrides saved under an ID the form does not have (the layout changed): listed in the editor
@@ -276,6 +352,13 @@ export function Form973Report(): ReactElement {
             <Form973EditingContext.Provider value={editing}>
               <ReloadingFade fetching={fetching}>
                 <Form973Sheet data={report} issues={report.issues} />
+                {view?.partD && (
+                  <ClassificationSection
+                    rows={view.partD.classification}
+                    year={year}
+                    editing={classificationEditing}
+                  />
+                )}
               </ReloadingFade>
             </Form973EditingContext.Provider>
           )}

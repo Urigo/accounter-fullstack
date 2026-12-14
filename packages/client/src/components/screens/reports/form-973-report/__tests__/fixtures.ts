@@ -119,6 +119,125 @@ const DECLARATION: CellFields[] = [
   blank('DECLARATION.stamp', 'חותמת', 'MANUAL'),
 ];
 
+// ---------------------------------------------------------------------------------------------
+// Parts B, C and D of a technological enterprise
+// ---------------------------------------------------------------------------------------------
+
+const B_COLUMNS = ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'year', 'avg'];
+const B_COLUMN_ENUMS = ['Y_MINUS_4', 'Y_MINUS_3', 'Y_MINUS_2', 'Y_MINUS_1', 'YEAR', 'AVG'];
+const B_ROW_LABELS: Record<number, string> = {
+  10: 'הכנסות החברה',
+  11: 'הוצאות מו״פ',
+  12: 'שיעור הוצאות המו״פ',
+  13: 'סך העובדים בחברה',
+  14: 'עובדי מו״פ',
+  15: 'שיעור עובדי המו״פ',
+  16: 'שיעור הגידול בעובדים',
+  17: 'שיעור הגידול בהכנסות',
+};
+/** The columns the paper form leaves open per row of Part B (the rest is crossed out) */
+export const B_FORM_COLUMNS: Record<number, string[]> = {
+  10: B_COLUMNS,
+  11: ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+  12: ['avg'],
+  13: ['yMinus4', 'yMinus3', 'yMinus2', 'yMinus1', 'year'],
+  14: ['year'],
+  15: ['year'],
+  16: ['yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+  17: ['yMinus3', 'yMinus2', 'yMinus1', 'avg'],
+};
+const B_PERCENT_ROWS = [12, 15, 16, 17];
+const B_TEXT_OPTIONS: Record<number, string[]> = { 12: ['מעל 75'], 15: ['מעל 200'] };
+
+const PART_B: CellFields[] = Object.entries(B_FORM_COLUMNS).flatMap(([row, columns]) =>
+  columns.map(column =>
+    blank(`B.r${row}.${column}`, `${B_ROW_LABELS[Number(row)]}: ${column}`,
+      B_PERCENT_ROWS.includes(Number(row)) ? 'PERCENT' : 'NUMBER',
+      { options: B_TEXT_OPTIONS[Number(row)] ?? null },
+    ),
+  ),
+);
+
+const C_BOXES = ['patent', 'software', 'plantBreedersRight', 'otherKnowhow'];
+const C_BOX_LABELS: Record<string, string> = {
+  patent: 'זכות לפי חוק הפטנטים',
+  software: 'תוכנת מחשב',
+  plantBreedersRight: 'זכות לפי חוק זכות מטפחים',
+  otherKnowhow: 'ידע אחר',
+};
+const PART_C: CellFields[] = C_BOXES.flatMap(box => [
+  blank(`C.f18.${box}`, C_BOX_LABELS[box], 'CHECKBOX'),
+  blank(`C.f18.${box}.description`, `${C_BOX_LABELS[box]}: תיאור`, 'TEXT'),
+]);
+
+export const D_COLUMNS = [
+  'israelQualifying',
+  'israelNonQualifying',
+  'abroadQualifying',
+  'abroadNonQualifying',
+  'totalQualifying',
+  'totalNonQualifying',
+];
+export const D_CROSSED = [
+  'D.r25.israelNonQualifying',
+  'D.r25.abroadNonQualifying',
+  'D.r25.totalNonQualifying',
+  'D.r27.israel',
+  'D.r27.abroad',
+];
+const PART_D: CellFields[] = [
+  ...[20, 21, 22, 23, 24, 25, 26].flatMap(row =>
+    (row === 25 ? ['israelQualifying', 'abroadQualifying', 'totalQualifying'] : D_COLUMNS).map(
+      column => blank(`D.r${row}.${column}`, `row ${row} ${column}`, 'NUMBER'),
+    ),
+  ),
+  blank('D.r27.total', 'יחס הוצאות מו״פ', 'PERCENT'),
+];
+
+export type ClassificationFixture = {
+  id: string;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+  taxCategoryId: string;
+  taxCategoryName: string | null;
+  sortCode: number;
+  amount: number;
+  row: number;
+  location: string;
+  qualifying: boolean;
+  source: string;
+  overrideYear: number | null;
+  chargeIds: string[];
+};
+
+export type EligibilityFixture = {
+  status: string;
+  eligibleBy: string[];
+  tests: { test: string; status: string; detail: string }[];
+};
+
+export type TechOptions = {
+  /** The status of Part B (the other two are available) */
+  partBStatus?: 'AVAILABLE' | 'NOT_YET_COMPUTED';
+  classification?: ClassificationFixture[];
+  eligibility?: EligibilityFixture;
+  assets?: { id: string; kind: string; description: string; fromYear: number | null; toYear: number | null; productGroup: string | null }[];
+  nexusRatio?: number | null;
+};
+
+export const ELIGIBLE_BY_RD_AND_VC: EligibilityFixture = {
+  status: 'ELIGIBLE',
+  eligibleBy: ['RD_RATIO', 'VENTURE_CAPITAL'],
+  tests: [
+    { test: 'RD_RATIO', status: 'HOLDS', detail: 'Average R&D is 9.0% of average revenue.' },
+    { test: 'RD_EMPLOYEES', status: 'FAILS', detail: 'R&D employees are 10.0% of the headcount.' },
+    { test: 'VENTURE_CAPITAL', status: 'HOLDS', detail: 'Field 4 shows an investment in 2020.' },
+    { test: 'REVENUE_GROWTH', status: 'UNKNOWN', detail: 'Revenue of 2020 is blank.' },
+    { test: 'HEADCOUNT_GROWTH', status: 'FAILS', detail: 'Fewer than 50 employees in 2021.' },
+    { test: 'INNOVATION_AUTHORITY_APPROVAL', status: 'FAILS', detail: 'Field 3 shows no approval.' },
+  ],
+};
+
 export type RowStatus = 'AVAILABLE' | 'NOT_YET_COMPUTED' | 'NOT_APPLICABLE';
 
 export type ReportOptions = {
@@ -134,6 +253,11 @@ export type ReportOptions = {
   /** Values for cells, by cell ID, replacing the blank cell */
   cells?: Record<string, Partial<CellFields>>;
   baselineSourceYear?: number | null;
+  /**
+   * A technological enterprise: Parts B to D are computed (their cells carry the values given in
+   * `cells`) and the report has the owner, the eligibility verdict and the classification table
+   */
+  tech?: TechOptions;
 };
 
 /** A preferred enterprise in development area A: rows 36 and 38 apply, 35 and 37 do not */
@@ -150,12 +274,12 @@ export const DISTRIBUTED_ROWS: NonNullable<ReportOptions['rows']> = {
   36: { status: 'AVAILABLE', allowed: ['C7_5', 'C16', 'CORP'] },
 };
 
-/** A technological enterprise: rows 35 and 37 apply but are not computed yet */
+/** A technological enterprise: every row of Part F applies and is computed */
 export const PTE_ROWS: NonNullable<ReportOptions['rows']> = {
   // a technological enterprise that is not a special one: row 35 only at 7.5% and 12%
-  35: { status: 'NOT_YET_COMPUTED', allowed: ['C7_5', 'C12'] },
+  35: { status: 'AVAILABLE', allowed: ['C7_5', 'C12'] },
   36: { status: 'AVAILABLE', allowed: ['C7_5', 'C16', 'CORP'] },
-  37: { status: 'NOT_YET_COMPUTED', allowed: ['CORP'] },
+  37: { status: 'AVAILABLE', allowed: ['CORP'] },
   38: { status: 'AVAILABLE', allowed: ['CORP'] },
 };
 
@@ -171,6 +295,7 @@ export function sheetData(options: ReportOptions = {}): SheetData {
     .filter(cellId => cellId.startsWith('F.r') && !known.has(cellId))
     .map(cellId => blank(cellId, cellId, 'NUMBER'));
   const later = options.laterParts ?? 'NOT_APPLICABLE';
+  const tech = options.tech;
 
   return {
     id: `report:${year}`,
@@ -179,7 +304,13 @@ export function sheetData(options: ReportOptions = {}): SheetData {
     applicableParts: ['A', 'B', 'C', 'D', 'E', 'F', 'DECLARATION'].map(part => ({
       id: `part:${part}`,
       part,
-      status: ['B', 'C', 'D'].includes(part) ? later : 'AVAILABLE',
+      status: tech
+        ? part === 'B'
+          ? (tech.partBStatus ?? 'AVAILABLE')
+          : 'AVAILABLE'
+        : ['B', 'C', 'D'].includes(part)
+          ? later
+          : 'AVAILABLE',
     })),
     partFRows: F_ROWS.map(row => ({
       id: `row:${row}`,
@@ -205,7 +336,57 @@ export function sheetData(options: ReportOptions = {}): SheetData {
       cells: withValues([...PART_F, ...extraF]),
     },
     declaration: withValues(DECLARATION),
+    ...(tech ? techFields(tech, withValues) : {}),
   } as unknown as SheetData;
+}
+
+function techFields(
+  tech: TechOptions,
+  withValues: (list: CellFields[]) => (CellFields & { id: string })[],
+) {
+  return {
+    owner: { id: 'owner-1' },
+    partB: {
+      id: 'part-b',
+      columns: B_COLUMNS.map((column, index) => ({
+        id: `b-col:${column}`,
+        column: B_COLUMN_ENUMS[index],
+        label: column === 'avg' ? 'ממוצע' : column === 'year' ? 'שנת המס' : `שנת המס פחות ${4 - index}`,
+        year: column === 'avg' ? null : 2020 + index,
+      })),
+      rows: Object.keys(B_FORM_COLUMNS).map(row => ({
+        id: `b-row:${row}`,
+        row: Number(row),
+        label: B_ROW_LABELS[Number(row)],
+        formColumns: B_FORM_COLUMNS[Number(row)].map(column => B_COLUMN_ENUMS[B_COLUMNS.indexOf(column)]),
+        cellIds: B_FORM_COLUMNS[Number(row)].map(column => `B.r${row}.${column}`),
+      })),
+      cells: withValues(PART_B),
+      eligibility: {
+        id: 'eligibility',
+        ...(tech.eligibility ?? ELIGIBLE_BY_RD_AND_VC),
+        tests: (tech.eligibility ?? ELIGIBLE_BY_RD_AND_VC).tests.map(test => ({
+          id: `test:${test.test}`,
+          ...test,
+        })),
+      },
+    },
+    partC: {
+      id: 'part-c',
+      cells: withValues(PART_C),
+      activeAssets: tech.assets ?? [],
+    },
+    partD: {
+      id: 'part-d',
+      crossedCellIds: D_CROSSED,
+      nexusRatio: tech.nexusRatio === undefined ? 0.8 : tech.nexusRatio,
+      qualifyingRd: null,
+      totalRd: null,
+      startDate: '2019-03-01',
+      cells: withValues(PART_D),
+      classification: tech.classification ?? [],
+    },
+  };
 }
 
 /** A filled-in preferred enterprise in area A: the cells the domain computes for it */

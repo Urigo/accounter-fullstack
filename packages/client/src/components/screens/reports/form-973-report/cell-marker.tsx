@@ -17,6 +17,7 @@ import {
   displayValue,
   isCellEditable,
   overrideDraftFor,
+  overrideRangeOf,
   parseOverrideDraft,
   sourceNote,
   withoutOverride,
@@ -54,7 +55,10 @@ export function OverrideForm({
   const hasComputed = cell.computedNumberValue !== null || cell.computedTextValue !== null;
 
   const submit = () => {
-    const result = parseOverrideDraft(cell.kind, draft);
+    const result = parseOverrideDraft(cell.kind, draft, {
+      options: cell.options,
+      range: overrideRangeOf(cell.cellId),
+    });
     if (!result.ok) {
       setError(result.error);
       return;
@@ -97,20 +101,63 @@ export function OverrideForm({
       break;
     }
     default: {
+      // a number cell that may print a text instead (Part B's "מעל 75"): a number, or one of them
+      const textOptions =
+        (cell.kind === 'NUMBER' || cell.kind === 'PERCENT') && cell.options.length > 0
+          ? cell.options
+          : null;
+      const printsText = textOptions?.includes(draft.trim()) ?? false;
       input = (
-        <Input
-          id={inputId}
-          type={cell.kind === 'DATE' ? 'date' : 'text'}
-          inputMode={cell.kind === 'NUMBER' || cell.kind === 'PERCENT' ? 'decimal' : undefined}
-          dir={cell.kind === 'TEXT' ? 'auto' : 'ltr'}
-          value={draft}
-          onChange={event => setDraft(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              submit();
-            }
-          }}
-        />
+        <div className="space-y-2">
+          {textOptions && (
+            <div
+              role="radiogroup"
+              aria-label="Value type"
+              data-testid="override-value-type"
+              className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
+            >
+              {[
+                { label: 'Number', value: null },
+                ...textOptions.map(o => ({ label: o, value: o })),
+              ].map(option => {
+                const active = option.value === null ? !printsText : draft.trim() === option.value;
+                return (
+                  <button
+                    key={option.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    dir="auto"
+                    onClick={() => setDraft(option.value ?? '')}
+                    className={cn(
+                      'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
+                      active
+                        ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
+                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {!printsText && (
+            <Input
+              id={inputId}
+              type={cell.kind === 'DATE' ? 'date' : 'text'}
+              inputMode={cell.kind === 'NUMBER' || cell.kind === 'PERCENT' ? 'decimal' : undefined}
+              dir={cell.kind === 'TEXT' ? 'auto' : 'ltr'}
+              value={draft}
+              onChange={event => setDraft(event.target.value)}
+              onKeyDown={event => {
+                if (event.key === 'Enter') {
+                  submit();
+                }
+              }}
+            />
+          )}
+        </div>
       );
     }
   }

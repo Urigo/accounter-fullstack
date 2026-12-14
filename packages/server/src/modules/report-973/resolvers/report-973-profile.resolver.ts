@@ -4,6 +4,7 @@ import {
   assertReport973Year,
   cellOverridesToGql,
   effectivePartDInputsToGql,
+  effectiveRndClassificationOverridesToGql,
   emptyToNull,
   mapReport973ProfileRow,
   normalizeReport973ProfileInput,
@@ -58,6 +59,10 @@ export const report973ProfileResolvers: Report_973Module.Resolvers = {
     partDInputs: profile => partDInputsToGql(profile.partDInputs),
     effectivePartDInputs: async (profile, _, { injector }) =>
       effectivePartDInputsToGql(
+        await injector.get(Report973ProfileProvider).getPartDProfile(profile.ownerId, profile.year),
+      ),
+    effectiveRndClassificationOverrides: async (profile, _, { injector }) =>
+      effectiveRndClassificationOverridesToGql(
         await injector.get(Report973ProfileProvider).getPartDProfile(profile.ownerId, profile.year),
       ),
     rndClassificationOverrides: profile =>

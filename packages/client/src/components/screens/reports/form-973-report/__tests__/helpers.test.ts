@@ -149,7 +149,7 @@ describe('buildForm973View', () => {
     const view = buildForm973View(sheetData({ laterParts: 'NOT_YET_COMPUTED', rows: PTE_ROWS }));
     expect(view.partStatus('A')).toBe('AVAILABLE');
     expect(view.partStatus('B')).toBe('NOT_YET_COMPUTED');
-    expect(view.partFRowStatus(35)).toBe('NOT_YET_COMPUTED');
+    expect(view.partFRowStatus(35)).toBe('AVAILABLE');
     expect(view.partFRowStatus(36)).toBe('AVAILABLE');
   });
 

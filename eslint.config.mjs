@@ -284,6 +284,7 @@ export default [
               'Report973Declaration',
               'Report973EffectivePartEBaseline',
               'Report973EffectivePartDInputs',
+              'Report973EffectiveRndClassificationOverride',
               'Report973GroupFigures',
               'Report973KnowledgeAcquisition',
               'Report973PartDInputs',
