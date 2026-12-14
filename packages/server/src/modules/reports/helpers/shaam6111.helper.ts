@@ -20,6 +20,7 @@ import { AdminBusinessesProvider } from '../../financial-entities/providers/admi
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import { loadAnnualTaxData } from './annual-tax-data.helper.js';
+import { loadCompanyIdentity } from './company-identity.helper.js';
 import {
   BALANCE_SHEET_SUMMARY_CODES,
   buildBalanceSheetEntries,
@@ -42,6 +43,12 @@ import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
 
 /** The SHAAM 6111 file name, per the software-houses specification (IKSP/DKASPI.DAT). */
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
+
+/** Balance sheet line of retained earnings (רווח (הפסד) שנצבר). */
+const RETAINED_EARNINGS_CODE = 9980;
+
+/** The header's business description (תאור העסק) holds up to 50 characters. */
+const BUSINESS_DESCRIPTION_MAX_LENGTH = 50;
 
 /**
  * Resolves each financial entity's 6111 code: its own IRS code, or else the default IRS code of
@@ -148,9 +155,11 @@ export async function getShaam6111Data(
 
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const financialEntityId = businessId || ownerId;
-  const [business, adminBusiness] = await Promise.all([
+  const [business, adminBusiness, ownerAdminContext, companyIdentity] = await Promise.all([
     injector.get(BusinessesProvider).getBusinessByIdLoader.load(financialEntityId),
     injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(financialEntityId),
+    injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(financialEntityId),
+    loadCompanyIdentity(injector, financialEntityId, year),
   ]);
 
   if (!business) {
@@ -187,11 +196,18 @@ export async function getShaam6111Data(
   }
   const irsCodeByEntity = irsCodesByEntity(financialEntities, defaultIrsCodeBySortCode);
 
+  const issues: Shaam6111Issue[] = [];
+
+  // Declared dividends are debited to the admin context's dividend category: without an IRS code
+  // of its own it is an appropriation of retained earnings (9980), never left out of the report
+  const dividendTaxCategoryId = ownerAdminContext?.dividends.dividendTaxCategoryId ?? null;
+  if (dividendTaxCategoryId && !irsCodeByEntity.has(dividendTaxCategoryId)) {
+    irsCodeByEntity.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
+  }
+
   // P&L for the tax year, and retained earnings from the P&L of every year up to it
-  const profitAndLoss = buildProfitAndLossEntries(
-    netAmountsByFinancialEntity(ledgerByYear.get(year) ?? []),
-    irsCodeByEntity,
-  );
+  const yearNetByEntity = netAmountsByFinancialEntity(ledgerByYear.get(year) ?? []);
+  const profitAndLoss = buildProfitAndLossEntries(yearNetByEntity, irsCodeByEntity);
   const cumulativeNetByEntity = netAmountsByFinancialEntity(ledgerRecords);
   const cumulativeProfitAndLoss = buildProfitAndLossEntries(cumulativeNetByEntity, irsCodeByEntity);
   const balanceSheet = buildBalanceSheetEntries(
@@ -219,14 +235,23 @@ export async function getShaam6111Data(
     securitiesFairValue: taxAmounts.securitiesFairValue.amount,
     taxableIncome: taxAmounts.taxableIncomeAmount,
     hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
+    // 585: the year's net debit of the dividend category (credit − debit, negated)
+    dividendsDistributed: dividendTaxCategoryId
+      ? -(yearNetByEntity.get(dividendTaxCategoryId) ?? 0)
+      : 0,
   });
 
-  const issues: Shaam6111Issue[] = mappingIssues(
-    cumulativeNetByEntity,
-    financialEntitiesById,
-    irsCodeByEntity,
-    sortCodeNames,
+  issues.push(
+    ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
   );
+  if (!dividendTaxCategoryId) {
+    issues.push({
+      severity: 'INFO',
+      path: 'taxAdjustment.585',
+      message:
+        'No dividend tax category is set in the admin context, so dividends distributed (585) are left empty. Set it in the admin settings (Dividends) if the company declared dividends.',
+    });
+  }
 
   issues.push(
     ...(await taxRateConsistencyIssues(injector, {
@@ -263,8 +288,18 @@ export async function getShaam6111Data(
     });
   }
 
-  // TODO(form 973): take the company identity from `loadCompanyIdentity` (company-identity.helper.ts)
+  // TODO(form 973): take the file numbers from `loadCompanyIdentity` (company-identity.helper.ts)
   // like forms 1214, 1342 and 901א; 6111 maps the file number on its own for now
+  const businessDescription = companyIdentity.occupationDescription
+    ?.trim()
+    .slice(0, BUSINESS_DESCRIPTION_MAX_LENGTH);
+  if (!businessDescription) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.businessDescription',
+      message: `No business description (תאור העסק) for ${year}: it is taken from the occupation description of the year's form 1214 profile. Set it there.`,
+    });
+  }
   const header: SchemaTypes.Shaam6111Header = {
     taxFileNumber: business.vat_number,
     taxYear: year.toString(),
@@ -272,7 +307,7 @@ export async function getShaam6111Data(
     vatFileNumber: business.vat_number,
     withholdingTaxFileNumber,
     industryCode: '6201', // TODO: migrate to DB
-    businessDescription: 'פיתוח פלטפורמת תוכנה', // TODO: migrate to DB
+    businessDescription,
     businessType: 'MULTIPLE', // TODO: migrate to DB
     reportingMethod: 'ACCRUAL', // TODO: migrate to DB
     accountingMethod: 'DOUBLE_ENTRY', // TODO: migrate to DB
