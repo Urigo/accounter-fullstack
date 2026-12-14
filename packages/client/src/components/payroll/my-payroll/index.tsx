@@ -269,13 +269,15 @@ function SubmitDaysCard({
   const { fetching, submitMyMonthInputs } = useSubmitMyMonthInputs();
   // The open month is the one not finalized yet; with no open month there is nothing to report.
   const closed = !month;
-  // What is on the card and not submitted: compared with what was last submitted for the month
+  // What is on the card and not submitted: compared with what was last submitted for the month,
+  // as the submit reads it (a blank count is 0, "1.0" is 1, the note is trimmed). The fields are
+  // not re-seeded after a submit, so comparing the raw text would keep asking.
   useUnsavedChangesGuard(
     !closed &&
-      (vacationDays !== String(current?.vacationDays ?? 0) ||
-        sickDays !== String(current?.sickDays ?? 0) ||
-        reserveDays !== String(current?.reserveDays ?? 0) ||
-        note !== (current?.employeeNote ?? '')),
+      ((parseOptionalNumber(vacationDays) ?? 0) !== (current?.vacationDays ?? 0) ||
+        (parseOptionalNumber(sickDays) ?? 0) !== (current?.sickDays ?? 0) ||
+        (parseOptionalNumber(reserveDays) ?? 0) !== (current?.reserveDays ?? 0) ||
+        note.trim() !== (current?.employeeNote ?? '')),
     'You have days you have not submitted. Discard them and leave?',
   );
 
