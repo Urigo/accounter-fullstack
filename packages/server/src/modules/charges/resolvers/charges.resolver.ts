@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import type { Resolvers } from '../../../__generated__/types.js';
+import { noteAffectedCharges } from '../../../plugins/request-log-plugin.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
@@ -276,7 +277,8 @@ export const chargesResolvers: ChargesModule.Resolvers &
     },
   },
   Mutation: {
-    updateCharge: async (_, { chargeId, fields }, { injector }) => {
+    updateCharge: async (_, { chargeId, fields }, { injector, requestLog }) => {
+      noteAffectedCharges({ requestLog }, [chargeId]);
       const adjustedFields: IUpdateChargeParams = {
         accountantStatus: fields.accountantApproval,
         type: fields.type,
@@ -414,7 +416,8 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    batchUpdateCharges: async (_, { chargeIds, fields }, { injector }) => {
+    batchUpdateCharges: async (_, { chargeIds, fields }, { injector, requestLog }) => {
+      noteAffectedCharges({ requestLog }, chargeIds ?? []);
       if (!chargeIds || chargeIds.length === 0) {
         return {
           __typename: 'CommonError',
@@ -513,7 +516,11 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    updateChargesFields: async (_, { updates }, { injector }) => {
+    updateChargesFields: async (_, { updates }, { injector, requestLog }) => {
+      noteAffectedCharges(
+        { requestLog },
+        updates.map(update => update.chargeId),
+      );
       try {
         if (updates.length === 0) {
           throw new GraphQLError('No charges provided for update');
@@ -593,7 +600,12 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    mergeCharges: async (_, { baseChargeID, chargeIdsToMerge, fields }, { injector }) => {
+    mergeCharges: async (
+      _,
+      { baseChargeID, chargeIdsToMerge, fields },
+      { injector, requestLog },
+    ) => {
+      noteAffectedCharges({ requestLog }, [baseChargeID, ...chargeIdsToMerge]);
       try {
         const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(baseChargeID);
         if (!charge) {
@@ -652,7 +664,8 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    deleteCharge: async (_, { chargeId }, { injector }) => {
+    deleteCharge: async (_, { chargeId }, { injector, requestLog }) => {
+      noteAffectedCharges({ requestLog }, [chargeId]);
       try {
         const [charge, isEmpty] = await Promise.all([
           injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId),

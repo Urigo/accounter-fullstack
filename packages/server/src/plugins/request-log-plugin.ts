@@ -37,6 +37,9 @@ export const OPERATION_LOG_MSG = 'graphql-operation';
 /** `msg` of the line written per distinct error an operation returned. */
 export const ERROR_LOG_MSG = 'graphql-error';
 
+/** Charge ids listed on a `graphql-operation` line; past it the line carries the count only. */
+export const MAX_LOGGED_CHARGE_IDS = 50;
+
 /** Paths listed on a `graphql-error` line when one error repeats across fields. */
 const MAX_LOGGED_PATHS = 5;
 
@@ -227,9 +230,41 @@ function writeOperationLine(state: RequestLogState, request: Request): void {
     // whether a transactional operation was saved. Present only when there is something to say.
     ...(state.agentClient ? { agentClient: state.agentClient } : {}),
     ...(state.mutationFields ? { mutationFields: state.mutationFields } : {}),
+    ...chargeIdsFields(state),
     ...(state.transaction ? { transaction: state.transaction } : {}),
     ...(state.confirmed ? { confirmed: true } : {}),
   });
+}
+
+/**
+ * Records the charges a charge mutation changed, merged or deleted, for the `graphql-operation`
+ * line: with them, the server log alone links a request to the charges it touched. Ids only; what
+ * changed is in the charge's change history (`Charge.changeHistory`), under the same request id.
+ */
+export function noteAffectedCharges(
+  context: { requestLog?: RequestLogState } | null | undefined,
+  chargeIds: Iterable<string | null | undefined>,
+): void {
+  const state = context?.requestLog;
+  if (!state) {
+    return;
+  }
+  state.chargeIds ??= new Set();
+  for (const chargeId of chargeIds) {
+    if (chargeId) {
+      state.chargeIds.add(chargeId);
+    }
+  }
+}
+
+function chargeIdsFields(state: RequestLogState): { chargeIds?: string[]; chargeIdCount?: number } {
+  if (!state.chargeIds?.size) {
+    return {};
+  }
+  const chargeIds = [...state.chargeIds];
+  return chargeIds.length > MAX_LOGGED_CHARGE_IDS
+    ? { chargeIds: chargeIds.slice(0, MAX_LOGGED_CHARGE_IDS), chargeIdCount: chargeIds.length }
+    : { chargeIds };
 }
 
 /** Counts the errors on the operation line and adds their codes. Returns each error's code. */
