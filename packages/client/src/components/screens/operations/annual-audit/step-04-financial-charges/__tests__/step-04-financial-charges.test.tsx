@@ -2,7 +2,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
-import { AnnualFinancialChargesContextDocument } from '../../../../../../gql/graphql.js';
+import {
+  YearEndChargesContextDocument,
+  YearEndRevaluedTaxCategoriesDocument,
+} from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 
@@ -64,9 +67,16 @@ function render(charges: Charges, context?: ExplanationsContext) {
               securitiesContext: { id: 'owner-securities-context', taxCategories: [] },
               ...context.adminContext,
             },
-            taxCategories: context.taxCategories ?? [],
           }
         : undefined,
+      fetching: false,
+      error: undefined,
+    },
+    vi.fn(),
+  ];
+  const taxCategoriesResult = [
+    {
+      data: context ? { taxCategories: context.taxCategories ?? [] } : undefined,
       fetching: false,
       error: undefined,
     },
@@ -92,9 +102,15 @@ function render(charges: Charges, context?: ExplanationsContext) {
     },
     vi.fn(),
   ];
-  useQueryMock.mockImplementation(({ query }: { query: unknown }) =>
-    query === AnnualFinancialChargesContextDocument ? contextResult : chargesResult,
-  );
+  useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
+    if (query === YearEndChargesContextDocument) {
+      return contextResult;
+    }
+    if (query === YearEndRevaluedTaxCategoriesDocument) {
+      return taxCategoriesResult;
+    }
+    return chargesResult;
+  });
   const statuses: StepStatus[] = [];
   container = document.createElement('div');
   document.body.append(container);
@@ -129,6 +145,17 @@ function rowOf(label: string): HTMLElement {
     throw new Error(`No row "${label}"`);
   }
   return row;
+}
+
+/** Shows the details of a charge's row */
+function openRow(label: string): HTMLElement {
+  const row = rowOf(label);
+  const toggle = row.querySelector<HTMLButtonElement>('button[aria-label^="Show how"]');
+  if (!toggle) {
+    throw new Error(`Row "${label}" has no details toggle`);
+  }
+  act(() => toggle.click());
+  return rowOf(label);
 }
 
 const EXISTING_REQUIRED = {
@@ -184,6 +211,23 @@ describe('Step04FinancialCharges, securities fair value charge', () => {
 });
 
 describe('Step04FinancialCharges, charge descriptions', () => {
+  it('shows every charge collapsed, its details hidden until its row is opened', () => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    expect(container!.querySelectorAll('li')).toHaveLength(0);
+    expect(rowOf('Tax Expenses Charge').textContent).not.toContain('A loss year books no tax');
+
+    const row = openRow('Tax Expenses Charge');
+    expect(row.textContent).toContain('A loss year books no tax');
+    expect(rowOf('Depreciation Charge').querySelectorAll('li')).toHaveLength(0);
+
+    act(() =>
+      row.querySelector<HTMLButtonElement>('button[aria-label^="Hide how"]')!.click(),
+    );
+    expect(rowOf('Tax Expenses Charge').querySelectorAll('li')).toHaveLength(0);
+  });
+
   it.each([
     ['Revaluation Charge', 'exchange revaluation tax category'],
     ['Tax Expenses Charge', 'A loss year books no tax'],
@@ -196,7 +240,7 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
     expand();
 
-    const row = rowOf(label);
+    const row = openRow(label);
     expect(row.querySelectorAll('li').length).toBeGreaterThan(0);
     expect(row.textContent).toContain(logic);
   });
@@ -205,7 +249,7 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
     expand();
 
-    const row = rowOf('Securities Fair Value Charge');
+    const row = openRow('Securities Fair Value Charge');
     expect(row.textContent).toContain('Fair value adjustment of marketable securities');
     expect(row.textContent).not.toContain('not set');
   });
@@ -236,7 +280,7 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     );
     expand();
 
-    const row = rowOf('Securities Fair Value Charge');
+    const row = openRow('Securities Fair Value Charge');
     const links = [...row.querySelectorAll('a')].map(link => [
       link.textContent,
       link.getAttribute('href'),
@@ -264,7 +308,7 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     );
     expand();
 
-    const row = rowOf('Revaluation Charge');
+    const row = openRow('Revaluation Charge');
     expect(row.textContent).toContain('Exchange differences');
     expect(row.textContent).toContain('Supplier credits');
     expect(row.textContent).not.toContain('Office rent');

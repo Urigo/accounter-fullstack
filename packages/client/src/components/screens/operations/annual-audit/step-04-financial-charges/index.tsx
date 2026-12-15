@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, PlusCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  PlusCircle,
+} from 'lucide-react';
 import { useQuery } from 'urql';
 import {
   FinancialChargeEnum,
@@ -8,23 +15,23 @@ import {
 import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditStepStatus,
-  AnnualFinancialChargesContextDocument,
   AnnualFinancialChargesDocument,
   type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
-import { Badge } from '../../../../ui/badge.js';
-import { Button } from '../../../../ui/button.js';
-import { CardContent } from '../../../../ui/card.js';
-import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
-import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
-import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import {
   CHARGE_EXPLANATIONS,
   ChargeExplanationSection,
-  getRevaluedTaxCategories,
+  useYearEndChargesContext,
+  YEAR_END_CHARGE_LABELS,
   type ExplainedChargeKey,
-} from './charge-explanations.js';
+} from '../../../../charges/year-end-charge-explanations.js';
+import { Badge } from '../../../../ui/badge.js';
+import { Button } from '../../../../ui/button.js';
+import { CardContent } from '../../../../ui/card.js';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../../ui/collapsible.js';
+import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
+import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -78,43 +85,43 @@ interface ChargeItem {
 const CHARGE_ITEMS: ChargeItem[] = [
   {
     key: 'revaluationCharge',
-    label: 'Revaluation Charge',
+    label: YEAR_END_CHARGE_LABELS.revaluationCharge,
     generateType: FinancialChargeEnum.Revaluation,
     required: true,
   },
   {
     key: 'taxExpensesCharge',
-    label: 'Tax Expenses Charge',
+    label: YEAR_END_CHARGE_LABELS.taxExpensesCharge,
     generateType: FinancialChargeEnum.TaxExpenses,
     required: true,
   },
   {
     key: 'securitiesFairValueCharge',
-    label: 'Securities Fair Value Charge',
+    label: YEAR_END_CHARGE_LABELS.securitiesFairValueCharge,
     generateType: FinancialChargeEnum.SecuritiesFairValue,
     required: charges => charges.securitiesFairValueChargeRequired,
   },
   {
     key: 'bankDepositsRevaluationCharge',
-    label: 'Bank Deposits Revaluation Charge',
+    label: YEAR_END_CHARGE_LABELS.bankDepositsRevaluationCharge,
     generateType: FinancialChargeEnum.BankDeposits,
     required: false,
   },
   {
     key: 'depreciationCharge',
-    label: 'Depreciation Charge',
+    label: YEAR_END_CHARGE_LABELS.depreciationCharge,
     generateType: FinancialChargeEnum.Depreciation,
     required: false,
   },
   {
     key: 'recoveryReserveCharge',
-    label: 'Recovery Reserve Charge',
+    label: YEAR_END_CHARGE_LABELS.recoveryReserveCharge,
     generateType: FinancialChargeEnum.RecoveryReserve,
     required: false,
   },
   {
     key: 'vacationReserveCharge',
-    label: 'Vacation Reserve Charge',
+    label: YEAR_END_CHARGE_LABELS.vacationReserveCharge,
     generateType: FinancialChargeEnum.VacationReserve,
     required: false,
   },
@@ -138,24 +145,26 @@ export function Step04FinancialCharges(props: Step04Props) {
 
   // the tax categories and businesses the charges book to, for their explanations. A query of its
   // own: a role that fails to load must not block the step's status
-  const [{ data: contextData }] = useQuery({
-    query: AnnualFinancialChargesContextDocument,
-    variables: { ownerId: adminBusinessId },
-    pause: !adminBusinessId,
-  });
+  const { adminContext } = useYearEndChargesContext(adminBusinessId);
 
   const explanationContext = useMemo(
-    () =>
-      adminBusinessId
-        ? {
-            ownerId: adminBusinessId,
-            year,
-            adminContext: contextData?.adminContext,
-            revaluedTaxCategories: getRevaluedTaxCategories(contextData, adminBusinessId),
-          }
-        : undefined,
-    [adminBusinessId, contextData, year],
+    () => (adminBusinessId ? { ownerId: adminBusinessId, year, adminContext } : undefined),
+    [adminBusinessId, adminContext, year],
   );
+
+  // the charges whose details are shown; all collapsed at first
+  const [openCharges, setOpenCharges] = useState<ReadonlySet<ChargeKey>>(() => new Set());
+  const setChargeOpen = useCallback((key: ChargeKey, open: boolean) => {
+    setOpenCharges(previous => {
+      const next = new Set(previous);
+      if (open) {
+        next.add(key);
+      } else {
+        next.delete(key);
+      }
+      return next;
+    });
+  }, []);
 
   const persistedStepRecord = useMemo(() => {
     if (!Array.isArray(props.manualData)) return undefined;
@@ -290,42 +299,66 @@ export function Step04FinancialCharges(props: Step04Props) {
             <CardContent className="pt-0 border-t">
               <p className="mt-3 text-xs text-muted-foreground">
                 Each charge is booked on 31/12 of the year, and its ledger also includes any misc
-                expenses added to it.
+                expenses added to it. Open a charge to see how it is calculated and what it books
+                to.
               </p>
               <div className="space-y-2 mt-2">
-                {chargeRows.map(item => (
-                  <div key={item.key} className="p-3 rounded-lg border bg-background space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        {getChargeStatusIcon(item)}
-                        <span className="text-sm font-medium">{item.label}</span>
-                        {getChargeBadge(item)}
+                {chargeRows.map(item => {
+                  const open = openCharges.has(item.key);
+                  return (
+                    <Collapsible
+                      key={item.key}
+                      open={open}
+                      onOpenChange={value => setChargeOpen(item.key, value)}
+                      className="p-3 rounded-lg border bg-background"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <CollapsibleTrigger asChild>
+                          <button
+                            type="button"
+                            className="flex items-center gap-2 text-left rounded-sm hover:text-foreground/80"
+                            aria-label={`${open ? 'Hide' : 'Show'} how the ${item.label} is calculated`}
+                          >
+                            {open ? (
+                              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                            )}
+                            {getChargeStatusIcon(item)}
+                            <span className="text-sm font-medium">{item.label}</span>
+                            {getChargeBadge(item)}
+                          </button>
+                        </CollapsibleTrigger>
+
+                        {item.exists && item.chargeId ? (
+                          <Button variant="outline" size="sm" asChild>
+                            <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onGenerateClicked(item.generateType)}
+                            disabled={generatingCharge || status === 'loading'}
+                          >
+                            <PlusCircle className="h-4 w-4 mr-1" />
+                            Generate
+                          </Button>
+                        )}
                       </div>
 
-                      {item.exists && item.chargeId ? (
-                        <Button variant="outline" size="sm" asChild>
-                          <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => onGenerateClicked(item.generateType)}
-                          disabled={generatingCharge || status === 'loading'}
-                        >
-                          <PlusCircle className="h-4 w-4 mr-1" />
-                          Generate
-                        </Button>
-                      )}
-                    </div>
-
-                    {explanationContext && (
-                      <ChargeExplanationSection
-                        explanation={CHARGE_EXPLANATIONS[item.key](explanationContext)}
-                      />
-                    )}
-                  </div>
-                ))}
+                      <CollapsibleContent>
+                        {explanationContext && (
+                          <div className="pt-2 pl-6">
+                            <ChargeExplanationSection
+                              explanation={CHARGE_EXPLANATIONS[item.key](explanationContext)}
+                            />
+                          </div>
+                        )}
+                      </CollapsibleContent>
+                    </Collapsible>
+                  );
+                })}
               </div>
             </CardContent>
             {adminBusinessId && (

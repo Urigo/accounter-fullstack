@@ -1,14 +1,18 @@
-import type { ReactElement, ReactNode } from 'react';
-import { SECURITIES_TAX_CATEGORY_LABELS } from '@/components/charges/securities-tax-category-dialog.js';
+import { useMemo, type ReactElement, type ReactNode } from 'react';
+import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
-import type {
-  AnnualFinancialChargesContextQuery,
-  SecuritiesTaxCategoryKey,
-} from '../../../../../gql/graphql.js';
+import {
+  YearEndChargesContextDocument,
+  YearEndRevaluedTaxCategoriesDocument,
+  type SecuritiesTaxCategoryKey,
+  type YearEndChargesContextQuery,
+  type YearEndRevaluedTaxCategoriesQuery,
+} from '../../gql/graphql.js';
+import { SECURITIES_TAX_CATEGORY_LABELS } from './securities-tax-category-dialog.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query AnnualFinancialChargesContext($ownerId: UUID) {
+  query YearEndChargesContext($ownerId: UUID) {
     adminContext(ownerId: $ownerId) {
       id
       defaultLocalCurrency
@@ -96,6 +100,12 @@ import type {
         }
       }
     }
+  }
+`;
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query YearEndRevaluedTaxCategories {
     taxCategories {
       id
       ownerId
@@ -105,7 +115,7 @@ import type {
   }
 `;
 
-type AdminContext = AnnualFinancialChargesContextQuery['adminContext'];
+type AdminContext = YearEndChargesContextQuery['adminContext'];
 
 /** A tax category or business by id and name */
 type EntityRef = { id: string; name: string };
@@ -122,8 +132,6 @@ export interface ExplanationContext {
   year: number;
   /** The business's admin context; undefined while loading or when it failed to load */
   adminContext?: AdminContext;
-  /** The business's tax categories marked "revalue at year end"; undefined while unknown */
-  revaluedTaxCategories?: EntityRef[];
 }
 
 /** A tax category or business the charge books to, and what it does there */
@@ -134,7 +142,11 @@ interface AccountRole {
   kind: 'taxCategory' | 'business';
   /** What the entity does in the charge */
   usage: string;
-  /** The charge is found by this tax category: the step looks the charge up by it */
+  /**
+   * The charge's own tax category: the server picks the calculation the charge's ledger runs by it
+   * (`financial-ledger-generation.resolver.ts`), and `identifyYearEndCharge` recognises the charge
+   * by it
+   */
   identifiesCharge?: boolean;
 }
 
@@ -151,12 +163,8 @@ export interface ChargeExplanation {
   logic: ReactNode[];
   /** The tax categories and businesses the charge books to */
   accounts: AccountRole[];
-  /** Further entities a list may hold, such as the tax categories revalued at year end */
-  extraAccounts?: {
-    title: string;
-    entities: EntityRef[] | undefined;
-    emptyText: string;
-  };
+  /** A further entry of the list, such as the tax categories revalued at year end */
+  extraAccounts?: ReactNode;
   /** Screens with the charge's inputs or results */
   related: RelatedLink[];
 }
@@ -194,7 +202,7 @@ export const CHARGE_EXPLANATIONS: Record<
   ExplainedChargeKey,
   (context: ExplanationContext) => ChargeExplanation
 > = {
-  revaluationCharge: ({ adminContext, ownerId, revaluedTaxCategories }) => {
+  revaluationCharge: ({ adminContext, ownerId }) => {
     const localCurrency = adminContext?.defaultLocalCurrency ?? 'local currency';
     return {
       description:
@@ -214,11 +222,7 @@ export const CHARGE_EXPLANATIONS: Record<
           identifiesCharge: true,
         },
       ],
-      extraAccounts: {
-        title: 'Tax categories marked "revalue at year end"',
-        entities: revaluedTaxCategories,
-        emptyText: 'none: only the financial accounts are revalued',
-      },
+      extraAccounts: <RevaluedTaxCategories ownerId={ownerId} />,
       related: [
         {
           label: 'Financial accounts',
@@ -464,8 +468,8 @@ export const CHARGE_EXPLANATIONS: Record<
 };
 
 /** The business's tax categories marked "revalue at year end", by name */
-export function getRevaluedTaxCategories(
-  data: AnnualFinancialChargesContextQuery | undefined,
+function getRevaluedTaxCategories(
+  data: YearEndRevaluedTaxCategoriesQuery | undefined,
   ownerId: string,
 ): EntityRef[] | undefined {
   return data?.taxCategories
@@ -504,15 +508,58 @@ function EntityLink({
   );
 }
 
+const REVALUED_TAX_CATEGORIES_TITLE = 'Tax categories marked "revalue at year end"';
+
+/**
+ * The business's tax categories marked "revalue at year end". It reads every tax category, so it
+ * loads only once a revaluation charge's details are shown.
+ */
+function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
+  const [{ data, fetching, error }] = useQuery({ query: YearEndRevaluedTaxCategoriesDocument });
+  const taxCategories = getRevaluedTaxCategories(data, ownerId);
+
+  let content: ReactNode;
+  if (taxCategories) {
+    content =
+      taxCategories.length === 0
+        ? 'none: only the financial accounts are revalued'
+        : taxCategories.map((taxCategory, index) => (
+            <span key={taxCategory.id}>
+              {index > 0 ? ', ' : null}
+              <EntityLink
+                entity={taxCategory}
+                kind="taxCategory"
+                role={REVALUED_TAX_CATEGORIES_TITLE}
+              />
+            </span>
+          ));
+  } else if (fetching) {
+    content = 'loading…';
+  } else if (error) {
+    content = 'could not be loaded';
+  } else {
+    content = null;
+  }
+
+  return (
+    <li>
+      {REVALUED_TAX_CATEGORIES_TITLE}: {content}
+    </li>
+  );
+}
+
 /** A charge's explanation: what it books, how it is computed, where it books to */
 export function ChargeExplanationSection({
   explanation,
+  className = 'pl-6',
 }: {
   explanation: ChargeExplanation;
+  /** Extra classes for the section, such as its indentation (default `pl-6`) */
+  className?: string;
 }): ReactElement {
   const { accounts, description, extraAccounts, logic, related } = explanation;
   return (
-    <div className="pl-6 space-y-2 text-xs text-muted-foreground">
+    <div className={`space-y-2 text-xs text-muted-foreground ${className}`}>
       <p className="text-sm">{description}</p>
 
       <div>
@@ -533,22 +580,12 @@ export function ChargeExplanationSection({
               <EntityLink entity={account.entity} kind={account.kind} role={account.role} />
               {' — '}
               {account.usage}
-              {account.identifiesCharge ? '. The step finds the charge by this tax category' : ''}
+              {account.identifiesCharge
+                ? ". The charge's own tax category: it decides which calculation the ledger runs"
+                : ''}
             </li>
           ))}
-          {extraAccounts && extraAccounts.entities ? (
-            <li>
-              {extraAccounts.title}:{' '}
-              {extraAccounts.entities.length === 0
-                ? extraAccounts.emptyText
-                : extraAccounts.entities.map((entity, index) => (
-                    <span key={entity.id}>
-                      {index > 0 ? ', ' : null}
-                      <EntityLink entity={entity} kind="taxCategory" role={extraAccounts.title} />
-                    </span>
-                  ))}
-            </li>
-          ) : null}
+          {extraAccounts}
         </ul>
       </div>
 
@@ -567,4 +604,65 @@ export function ChargeExplanationSection({
       ) : null}
     </div>
   );
+}
+
+/** What each year-end charge is called */
+export const YEAR_END_CHARGE_LABELS: Record<ExplainedChargeKey, string> = {
+  revaluationCharge: 'Revaluation Charge',
+  taxExpensesCharge: 'Tax Expenses Charge',
+  securitiesFairValueCharge: 'Securities Fair Value Charge',
+  bankDepositsRevaluationCharge: 'Bank Deposits Revaluation Charge',
+  depreciationCharge: 'Depreciation Charge',
+  recoveryReserveCharge: 'Recovery Reserve Charge',
+  vacationReserveCharge: 'Vacation Reserve Charge',
+};
+
+/**
+ * The year-end charges in the order the server matches a financial charge's tax category to its
+ * calculation (`financial-ledger-generation.resolver.ts`): the securities fair value adjustment
+ * first, then the rest
+ */
+const YEAR_END_CHARGES_BY_ROUTING_ORDER: ExplainedChargeKey[] = [
+  'securitiesFairValueCharge',
+  'revaluationCharge',
+  'taxExpensesCharge',
+  'depreciationCharge',
+  'recoveryReserveCharge',
+  'vacationReserveCharge',
+  'bankDepositsRevaluationCharge',
+];
+
+/**
+ * Which year-end charge a financial charge is, by its own tax category: the one whose
+ * calculation the server runs for it. Null for any other financial charge (a manual balance
+ * entry, for example) or while the admin context is unknown.
+ */
+export function identifyYearEndCharge(
+  taxCategoryId: string | null | undefined,
+  adminContext: AdminContext | undefined,
+): ExplainedChargeKey | null {
+  if (!taxCategoryId || !adminContext) {
+    return null;
+  }
+  const context: ExplanationContext = { ownerId: '', year: 0, adminContext };
+  return (
+    YEAR_END_CHARGES_BY_ROUTING_ORDER.find(key =>
+      CHARGE_EXPLANATIONS[key](context).accounts.some(
+        account => account.identifiesCharge && account.entity?.id === taxCategoryId,
+      ),
+    ) ?? null
+  );
+}
+
+/** The admin context the explanations name the tax categories and businesses from */
+export function useYearEndChargesContext(ownerId: string | undefined): {
+  adminContext: AdminContext | undefined;
+  fetching: boolean;
+} {
+  const [{ data, fetching }] = useQuery({
+    query: YearEndChargesContextDocument,
+    variables: { ownerId },
+    pause: !ownerId,
+  });
+  return useMemo(() => ({ adminContext: data?.adminContext, fetching }), [data, fetching]);
 }
