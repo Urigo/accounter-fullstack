@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports -- type-only: the transaction's client
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
@@ -8,6 +10,9 @@ import {
   discussionNotFound,
   discussionOfAnotherBusiness,
   discussionWriteFailed,
+  requireDiscussionStarter,
+  requireOpenIssue,
+  requireResolvedIssue,
   type DiscussionItem,
   type DiscussionKindDb,
 } from '../helpers/discussions.helper.js';
@@ -22,6 +27,10 @@ import type {
   IGetDiscussionsByTransactionIdsQuery,
   IInsertDiscussionMessageQuery,
   IInsertDiscussionQuery,
+  ILockDiscussionByIdInScopeQuery,
+  IReopenDiscussionQuery,
+  IResolveDiscussionQuery,
+  ISetDiscussionKindQuery,
 } from '../types.js';
 
 // The owner of the one item named (the other two ids are null and match nothing), among the
@@ -83,6 +92,36 @@ const getDiscussionByIdInScope = sql<IGetDiscussionByIdInScopeQuery>`
   FROM accounter_schema.discussions
   WHERE id = $discussionId! AND owner_id = ANY ($ownerIds!::uuid[]);`;
 
+// The same, locked until the transaction ends: what is decided from it (open or resolved, who
+// started it) cannot change before the write that follows.
+const lockDiscussionByIdInScope = sql<ILockDiscussionByIdInScopeQuery>`
+  SELECT *
+  FROM accounter_schema.discussions
+  WHERE id = $discussionId! AND owner_id = ANY ($ownerIds!::uuid[])
+  FOR UPDATE;`;
+
+// The conditions repeat the checks made on the locked row, so a write that slipped past them
+// touches no row and fails instead.
+const resolveDiscussion = sql<IResolveDiscussionQuery>`
+  UPDATE accounter_schema.discussions
+  SET resolved_at = now(), resolved_by = $resolvedBy!, resolved_by_name = $resolvedByName!
+  WHERE id = $discussionId! AND owner_id = $ownerId! AND kind = 'issue' AND resolved_at IS NULL
+  RETURNING *;`;
+
+const reopenDiscussion = sql<IReopenDiscussionQuery>`
+  UPDATE accounter_schema.discussions
+  SET resolved_at = NULL, resolved_by = NULL, resolved_by_name = NULL
+  WHERE id = $discussionId! AND owner_id = $ownerId! AND kind = 'issue' AND resolved_at IS NOT NULL
+  RETURNING *;`;
+
+// A new kind starts with no resolution: a note is never resolved, and a note that becomes an
+// issue had none.
+const setDiscussionKind = sql<ISetDiscussionKindQuery>`
+  UPDATE accounter_schema.discussions
+  SET kind = $kind!, resolved_at = NULL, resolved_by = NULL, resolved_by_name = NULL
+  WHERE id = $discussionId! AND owner_id = $ownerId! AND started_by = $startedBy!
+  RETURNING *;`;
+
 const getDiscussionsByDocumentIds = sql<IGetDiscussionsByDocumentIdsQuery>`
   SELECT *
   FROM accounter_schema.discussions
@@ -133,6 +172,30 @@ export type ReplyToDiscussionParams = {
   writeTargetId: string;
   /** The businesses this request may read. */
   readScope: readonly string[];
+};
+
+/** Which discussion to write, and on whose behalf: the businesses of the request. */
+type DiscussionWriteScope = {
+  discussionId: string;
+  /** The one business this request may write to. */
+  writeTargetId: string;
+  /** The businesses this request may read. */
+  readScope: readonly string[];
+};
+
+export type ResolveDiscussionParams = DiscussionWriteScope & {
+  /** The acting member, who resolves it. */
+  resolverId: string;
+  /** The resolver's name as it is now, kept for when they are no longer a member. */
+  resolverName: string;
+};
+
+export type ReopenDiscussionParams = DiscussionWriteScope;
+
+export type SetDiscussionKindParams = DiscussionWriteScope & {
+  kind: DiscussionKindDb;
+  /** The acting member: only the one who started the discussion may change its kind. */
+  actorId: string;
 };
 
 function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string | null): Map<string, T[]> {
@@ -211,9 +274,7 @@ export class DiscussionsProvider {
     });
 
     this.getMessagesByDiscussionIdLoader.clear(discussion.id);
-    this.getDiscussionsByChargeIdLoader.clearAll();
-    this.getDiscussionsByDocumentIdLoader.clearAll();
-    this.getDiscussionsByTransactionIdLoader.clearAll();
+    this.clearDiscussionLists();
     return discussion;
   }
 
@@ -254,6 +315,109 @@ export class DiscussionsProvider {
 
     this.getMessagesByDiscussionIdLoader.clear(discussion.id);
     return discussion;
+  }
+
+  /**
+   * Reads and locks a discussion this request may write, inside the caller's transaction. One
+   * outside the businesses the request reads is not found; one of another business it reads is
+   * refused, since the write would land in that business.
+   */
+  private async lockWritableDiscussion(
+    client: PoolClient,
+    { discussionId, writeTargetId, readScope }: DiscussionWriteScope,
+  ): Promise<DiscussionRow> {
+    const [found] = await lockDiscussionByIdInScope.run(
+      { discussionId, ownerIds: [...readScope] },
+      client,
+    );
+    if (!found) {
+      throw discussionNotFound(discussionId);
+    }
+    if (found.owner_id !== writeTargetId) {
+      throw discussionOfAnotherBusiness(discussionId);
+    }
+    return found;
+  }
+
+  /** The discussion lists hold each discussion's state; a write makes them stale. */
+  private clearDiscussionLists() {
+    this.getDiscussionsByChargeIdLoader.clearAll();
+    this.getDiscussionsByDocumentIdLoader.clearAll();
+    this.getDiscussionsByTransactionIdLoader.clearAll();
+  }
+
+  /**
+   * Resolves an open issue, recording who resolved it and their name, in one transaction with
+   * locking it. A resolved issue or a note is refused. Nothing else changes (spec R3, R5).
+   */
+  public async resolveDiscussion(params: ResolveDiscussionParams): Promise<DiscussionRow> {
+    const resolved = await this.db.transaction(async client => {
+      const found = await this.lockWritableDiscussion(client, params);
+      requireOpenIssue(found);
+      const [updated] = await resolveDiscussion.run(
+        {
+          discussionId: found.id,
+          ownerId: found.owner_id,
+          resolvedBy: params.resolverId,
+          resolvedByName: params.resolverName,
+        },
+        client,
+      );
+      if (!updated) {
+        throw discussionWriteFailed();
+      }
+      return updated;
+    });
+    this.clearDiscussionLists();
+    return resolved;
+  }
+
+  /** Reopens a resolved issue, in one transaction with locking it. An open issue or a note is refused. */
+  public async reopenDiscussion(params: ReopenDiscussionParams): Promise<DiscussionRow> {
+    const reopened = await this.db.transaction(async client => {
+      const found = await this.lockWritableDiscussion(client, params);
+      requireResolvedIssue(found);
+      const [updated] = await reopenDiscussion.run(
+        { discussionId: found.id, ownerId: found.owner_id },
+        client,
+      );
+      if (!updated) {
+        throw discussionWriteFailed();
+      }
+      return updated;
+    });
+    this.clearDiscussionLists();
+    return reopened;
+  }
+
+  /**
+   * Changes a discussion between note and issue, in one transaction with locking it. Only the
+   * member who started it may (spec W5, W6). A note that becomes an issue is open; an issue that
+   * becomes a note loses its resolution. Setting the kind it already has changes nothing.
+   */
+  public async setDiscussionKind(params: SetDiscussionKindParams): Promise<DiscussionRow> {
+    const changed = await this.db.transaction(async client => {
+      const found = await this.lockWritableDiscussion(client, params);
+      requireDiscussionStarter(found, params.actorId);
+      if (found.kind === params.kind) {
+        return found;
+      }
+      const [updated] = await setDiscussionKind.run(
+        {
+          discussionId: found.id,
+          ownerId: found.owner_id,
+          startedBy: params.actorId,
+          kind: params.kind,
+        },
+        client,
+      );
+      if (!updated) {
+        throw discussionWriteFailed();
+      }
+      return updated;
+    });
+    this.clearDiscussionLists();
+    return changed;
   }
 
   private async batchDiscussionsByChargeIds(chargeIds: readonly string[]) {

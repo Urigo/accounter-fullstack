@@ -12,6 +12,22 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Resolves an open issue of a discussion (comment thread): marks the question or work as done, recording who resolved it and when. Any owner or accountant may resolve one. A note is never open or resolved, and an issue already resolved is refused; reopenDiscussion opens it again. The discussion stays on its item with all its messages. Does not change any other discussion, nor the charge or its accountant approval. Not available to assistants: a member resolves issues in Accounter. Returns the whole discussion "
+    resolveDiscussion(" The issue to resolve (Discussion.id) " discussionId: UUID!): Discussion!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Reopens a resolved issue of a discussion (comment thread), so it counts as open again and no longer shows who resolved it. Any owner or accountant may reopen one. An issue that is already open, or a note, is refused. A reply does not reopen an issue; this does. Does not change the charge or its accountant approval. Not available to assistants. Returns the whole discussion "
+    reopenDiscussion(
+      " The resolved issue to reopen (Discussion.id) "
+      discussionId: UUID!
+    ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Changes a discussion (comment thread) from a note to an issue, or from an issue to a note. Only the member who started it may (see Discussion.canChangeKind). A note turned into an issue is open; an issue turned into a note is no longer open, and loses who resolved it. Setting the kind it already has changes nothing. Does not change the messages, the charge or its accountant approval. Not available to assistants. Returns the whole discussion "
+    setDiscussionKind(
+      " The discussion to change (Discussion.id) "
+      discussionId: UUID!
+      " NOTE to make it context that needs no answer; ISSUE to make it an open question or open work "
+      kind: DiscussionKind!
+    ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " What replyToDiscussion needs: the discussion to answer and the reply "
@@ -71,6 +87,12 @@ export default gql`
     createdAt: DateTime!
     " The member who started the discussion "
     startedBy: DiscussionPerson!
+    " When the issue was resolved. Null while it is open, and always null for a note "
+    resolvedAt: DateTime
+    " The member who resolved the issue: under their name as it is now, or the name they had when they resolved it if they are no longer a member. Null while it is open, and always null for a note "
+    resolvedBy: DiscussionPerson
+    " True when the member reading it started the discussion, so they may change it between note and issue (setDiscussionKind). Always false through an assistant, which cannot change it "
+    canChangeKind: Boolean!
     " The messages, oldest first: the first message, then the replies "
     messages: [DiscussionMessage!]!
   }
