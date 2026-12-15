@@ -53,7 +53,7 @@ import { TemplateManager } from './dialogs/template-manager.js';
 import { useApprovalLayer } from './hooks/use-approval-layer.js';
 import { useBaselineDiff } from './hooks/use-baseline-diff.js';
 import { useCommentsLayer } from './hooks/use-comments-layer.js';
-import { useIrsCodesLayer } from './hooks/use-irs-codes-layer.js';
+import { useIrsCodesLayer, useSortCodesLayer } from './hooks/use-entity-code-layers.js';
 import { LegacyBanner } from './legacy-banner.js';
 import { ThreadSheet } from './thread-sheet.js';
 import { Toolbar } from './toolbar.js';
@@ -273,6 +273,7 @@ export function DynamicReport() {
   const selectedOwner = searchParams.get('owner') ?? adminBusinessId;
   const showZeroed = searchParams.get('zeroed') === '1';
   const reviewOnly = searchParams.get('review') === '1';
+  const showSortCodes = searchParams.get('sortcodes') === '1';
   const showIrsCodes = searchParams.get('irs') === '1';
   const selectedTemplateName = searchParams.get('template');
   const selectedBaselineId = searchParams.get('baseline');
@@ -307,6 +308,10 @@ export function DynamicReport() {
   );
   const setShowZeroed = useCallback(
     (v: boolean) => updateSearchParams(p => p.set('zeroed', v ? '1' : '0')),
+    [updateSearchParams],
+  );
+  const setShowSortCodes = useCallback(
+    (v: boolean) => updateSearchParams(p => writeParam(p, 'sortcodes', v ? '1' : null)),
     [updateSearchParams],
   );
   const setShowIrsCodes = useCallback(
@@ -485,10 +490,11 @@ export function DynamicReport() {
     [fromDate, toDate, scopeOwnerId],
   );
 
-  const [{ data: businessSumsData, fetching: businessSumsFetching }] = useQuery({
-    query: DynamicReportDocument,
-    variables: { filters: ledgerFilter },
-  });
+  const [{ data: businessSumsData, fetching: businessSumsFetching }, refetchBusinessSums] =
+    useQuery({
+      query: DynamicReportDocument,
+      variables: { filters: ledgerFilter },
+    });
 
   // Derive business sums array
   const businessSums = useMemo(() => {
@@ -578,9 +584,21 @@ export function DynamicReport() {
     reviewVisibility,
   });
 
-  // ── IRS codes ─────────────────────────────────────────────────────────────
+  // ── Sort codes and IRS codes ──────────────────────────────────────────────
   // Hidden by default. A changed code is written to the entity straight away, like a comment: it is
-  // not part of the template, so it never makes the draft dirty.
+  // not part of the template, so it never makes the draft dirty. A sort code change fetches the
+  // figures again, since the bank tree is grouped by sort code.
+  const refreshFigures = useCallback(
+    () => refetchBusinessSums({ requestPolicy: 'network-only' }),
+    [refetchBusinessSums],
+  );
+  const sortCodesLayer = useSortCodesLayer({
+    enabled: showSortCodes,
+    businessSums,
+    ownerId: scopeOwnerId,
+    sortCodes,
+    onSaved: refreshFigures,
+  });
   const irsCodes = useIrsCodesLayer({
     enabled: showIrsCodes,
     businessSums,
@@ -1021,6 +1039,8 @@ export function DynamicReport() {
         ownerDisabled={!!soleAdminBusinessId}
         showZeroed={showZeroed}
         onShowZeroedChange={setShowZeroed}
+        showSortCodes={showSortCodes}
+        onShowSortCodesChange={setShowSortCodes}
         showIrsCodes={showIrsCodes}
         onShowIrsCodesChange={setShowIrsCodes}
         reviewOnly={reviewOnly}
@@ -1087,6 +1107,7 @@ export function DynamicReport() {
             onDelete={handleDeleteBranch}
             newEntityIds={newEntityIds}
             ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
             irsCodes={irsCodes}
           />
 
@@ -1112,6 +1133,7 @@ export function DynamicReport() {
             reviewVisibility={comments.visibility}
             lockedOpenIds={comments.lockedOpenIds}
             ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
             irsCodes={irsCodes}
           />
         </div>

@@ -8,9 +8,9 @@ import {
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
 import { RowApprovalStatus, type RowApproval } from './approval-status.js';
+import { RowCodeSlot, type RowCode } from './code-slot.js';
 import { CommentIndicator, type RowComments } from './comment-indicator.js';
 import { DiffMarkers, type RowDiff } from './diff-markers.js';
-import { RowIrsCodeSlot, type RowIrsCode } from './irs-code-slot.js';
 import { formatCurrency } from './utils/types.js';
 
 /**
@@ -29,11 +29,12 @@ export type RowAnnotations = {
   /** The row's accountant status. Report rows reserve a slot for it even when it is absent. */
   approval?: RowApproval;
   /**
-   * The row's IRS code. Set on every row while the IRS codes layer is on (an empty one on ghost
-   * rows), so the slot is reserved on each of them and the codes line up as a column. Absent, the
-   * slot isn't rendered at all.
+   * The row's sort code, and its IRS code. Each is set on every row while its layer is on (an empty
+   * one on ghost rows), so the slot is reserved on each of them and the codes line up as a column.
+   * Absent, the slot isn't rendered at all.
    */
-  irsCode?: RowIrsCode;
+  sortCode?: RowCode;
+  irsCode?: RowCode;
 };
 
 interface RowTrailingProps {
@@ -53,8 +54,8 @@ interface RowTrailingProps {
 
 /**
  * The right-hand end of a tree row, shared by branch and leaf rows: diff markers, the amount, the
- * row's controls, then one fixed-width slot per layer: comments, the approval status, then the IRS
- * code.
+ * row's controls, then one fixed-width slot per layer: comments, the approval status, the sort
+ * code, then the IRS code.
  */
 export function RowTrailing({
   annotations,
@@ -104,9 +105,15 @@ export function RowTrailing({
         </div>
       )}
 
+      {annotations.sortCode && (
+        <div className="w-56 shrink-0 flex items-center" data-row-slot="sort-code">
+          <RowCodeSlot code={annotations.sortCode} />
+        </div>
+      )}
+
       {annotations.irsCode && (
         <div className="w-56 shrink-0 flex items-center" data-row-slot="irs-code">
-          <RowIrsCodeSlot irsCode={annotations.irsCode} />
+          <RowCodeSlot code={annotations.irsCode} />
         </div>
       )}
     </div>

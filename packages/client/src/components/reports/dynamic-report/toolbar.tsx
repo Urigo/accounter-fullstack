@@ -55,6 +55,9 @@ interface ToolbarProps {
   ownerDisabled?: boolean;
   showZeroed: boolean;
   onShowZeroedChange: (show: boolean) => void;
+  /** The sort codes layer: each row's sort code, in a column of its own. Off by default. */
+  showSortCodes: boolean;
+  onShowSortCodesChange: (show: boolean) => void;
   /** The IRS codes layer: each row's IRS code, in a column of its own. Off by default. */
   showIrsCodes: boolean;
   onShowIrsCodesChange: (show: boolean) => void;
@@ -118,6 +121,8 @@ export function Toolbar({
   ownerDisabled = false,
   showZeroed,
   onShowZeroedChange,
+  showSortCodes,
+  onShowSortCodesChange,
   showIrsCodes,
   onShowIrsCodesChange,
   reviewOnly,
@@ -214,6 +219,17 @@ export function Toolbar({
           <Switch id="show-zeroed" checked={showZeroed} onCheckedChange={onShowZeroedChange} />
           <Label htmlFor="show-zeroed" className="text-sm cursor-pointer">
             Show zeroed accounts
+          </Label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Switch
+            id="show-sort-codes"
+            checked={showSortCodes}
+            onCheckedChange={onShowSortCodesChange}
+          />
+          <Label htmlFor="show-sort-codes" className="text-sm cursor-pointer">
+            Sort codes
           </Label>
         </div>
 
