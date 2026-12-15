@@ -206,22 +206,39 @@ describe('shellQuote', () => {
 describe('rotateOwnerCommand', () => {
   it('quotes the name the same way', () => {
     expect(rotateOwnerCommand("O'Brien $Co")).toBe(
-      `yarn local:tenant --name 'O'\\''Brien $Co' --rotate-owner`,
+      `yarn local:tenant --name='O'\\''Brien $Co' --rotate-owner`,
     );
   });
+});
+
+describe('printed rotate commands, pasted back', () => {
+  /** The arguments a shell passes to the command, read back as `yarn local:tenant` reads them. */
+  function parsePasted(command: string) {
+    const args = command.replace('yarn local:tenant ', '');
+    const { stdout } = spawnSync('sh', ['-c', `printf '%s\\0' ${args}`], { encoding: 'utf8' });
+    return parseLocalTenantArgs(stdout.split('\0').slice(0, -1));
+  }
+
+  it.each(['Acme Ltd', '-Acme', '--rotate-owner', "O'Brien $Co", 'a`b` $(c)'])(
+    'name the same tenant for %j',
+    name => {
+      expect(parsePasted(rotateOwnerCommand(name))).toMatchObject({ name, rotateOwner: true });
+      expect(parsePasted(rotateApiKeyCommand(name))).toMatchObject({ name, rotateApiKey: true });
+    },
+  );
 });
 
 describe('rotateApiKeyCommand', () => {
   it('names this tenant even when its name holds shell syntax', () => {
     expect(rotateApiKeyCommand('Price$Co')).toBe(
-      `yarn local:tenant --name 'Price$Co' --rotate-api-key`,
+      `yarn local:tenant --name='Price$Co' --rotate-api-key`,
     );
     const pasted = spawnSync(
       'sh',
       ['-c', `printf '%s\\n' ${rotateApiKeyCommand('a`b` $(c)').replace('yarn local:tenant ', '')}`],
       { encoding: 'utf8' },
     );
-    expect(pasted.stdout.split('\n')).toEqual(['--name', 'a`b` $(c)', '--rotate-api-key', '']);
+    expect(pasted.stdout.split('\n')).toEqual(['--name=a`b` $(c)', '--rotate-api-key', '']);
   });
 });
 

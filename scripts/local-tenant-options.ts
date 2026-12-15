@@ -170,14 +170,22 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+/**
+ * `--name=<name>`, quoted for a shell. Joined with `=`, so a name that starts with `-` is still
+ * read as the value of `--name` and not as an option.
+ */
+function nameArg(businessName: string): string {
+  return `--name=${shellQuote(businessName)}`;
+}
+
 /** The command that revokes this tenant's local scraper key and prints a new one. */
 export function rotateApiKeyCommand(businessName: string): string {
-  return `${LOCAL_TENANT_COMMAND} --name ${shellQuote(businessName)} --rotate-api-key`;
+  return `${LOCAL_TENANT_COMMAND} ${nameArg(businessName)} --rotate-api-key`;
 }
 
 /** The command that gives this tenant's dev-auth owner a new random user id. */
 export function rotateOwnerCommand(businessName: string): string {
-  return `${LOCAL_TENANT_COMMAND} --name ${shellQuote(businessName)} --rotate-owner`;
+  return `${LOCAL_TENANT_COMMAND} ${nameArg(businessName)} --rotate-owner`;
 }
 
 /** The `POSTGRES_*` prefix that points a command at exactly this connection. */

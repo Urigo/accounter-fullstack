@@ -148,7 +148,13 @@ yarn local:tenant --name "Acme Ltd"
   business name, and the command tells you to rotate those.
 - Under dev auth the server accepts `X-Dev-Auth` only on a loopback host, and only from pages on a
   loopback host (or from clients that send no `Origin`), so a web page on another site cannot use
-  it.
+  it. It also refuses a request that names a proxy (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`,
+  `Via`). That does not make a proxy safe: one that forwards to the server from the same machine
+  without adding those headers lets the internet in, so never start it with dev auth on a machine
+  that proxies to it.
+- `--rotate-owner` moves everything the old owner id holds to the new one: audit log, invitations,
+  permission overrides, the employee record linked to it, agent feedback, report comments and the
+  payroll records it created or approved.
 - It creates no bank accounts or credit cards; add those as in step 7 of
   [Getting started](#getting-started) or through the app.
 
