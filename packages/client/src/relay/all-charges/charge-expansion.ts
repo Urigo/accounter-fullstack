@@ -57,6 +57,10 @@ export const chargeExpansionFragment = graphql`
     totalAmount {
       raw
     }
+    discussionSummary {
+      total
+      open
+    }
     ...ChargeExpansionDocumentsGalleryFields_charge @defer
     ...ChargeExpansionTableDocumentsFields_charge @defer
     ...ChargeExpansionChargeLedgerRecordsTableFields_charge @defer

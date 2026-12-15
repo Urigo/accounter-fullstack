@@ -36,6 +36,15 @@ describe('charge-expansion.ts', () => {
     );
   });
 
+  // The Discussions section decides from the summary whether to fetch the discussions at all, so
+  // it comes with the charge's own fields rather than with a deferred part.
+  it('reads the discussion summary with the charge itself', () => {
+    expect(print(mirrored.main)).toMatch(/discussionSummary \{\s+total\s+open\s+\}/);
+    for (const part of mirrored.parts) {
+      expect(print(part.fragment)).not.toContain('discussionSummary');
+    }
+  });
+
   it('defers every part, and nothing else', () => {
     // A deferred fragment that is not a part would be read with the fragment around it, which
     // would then wait for it.

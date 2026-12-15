@@ -32,12 +32,14 @@ import { DocumentsTable } from '../documents-table/index.js';
 import { LedgerTable } from '../ledger-table/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
+import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.js';
 import { BankValueDateRestatementsNotice } from './bank-value-date-restatements/index.js';
 import { ChargeErrors } from './charge-errors.js';
 import { ChargeTransactionsTable } from './charge-transactions-table.js';
 import { BatchChargesExtendedInfoContext } from './charges-extended-info-loader.js';
+import { ChargeDiscussionsSection } from './discussions/charge-discussions-section.js';
 import { ChargeBankDeposit } from './extended-info/bank-deposit.js';
 import { ChargeMatches } from './extended-info/charge-matches.js';
 import { ConversionInfo } from './extended-info/conversion-info.js';
@@ -76,6 +78,10 @@ import { SalariesTable } from './extended-info/salaries-info.js';
     }
     totalAmount {
       raw
+    }
+    discussionSummary {
+      total
+      open
     }
     ...DocumentsGalleryFields @defer
     ...TableDocumentsFields @defer
@@ -309,6 +315,16 @@ export function ChargeExtendedInfoView({
   const isIncomeNoDocsCharge = (charge?.totalAmount?.raw ?? 0) > 0 && !hasReceipts;
   const hasAccountingDocs = hasInvoices || hasReceipts;
   const missingMatches = !hasAccountingDocs || !hasTransactions;
+  const discussionSummary = charge?.discussionSummary;
+  const hasDiscussions = !!discussionSummary?.total;
+
+  useEffect(() => {
+    if (hasDiscussions) {
+      setAccordionItems(items =>
+        items.includes('discussions') ? items : [...items, 'discussions'],
+      );
+    }
+  }, [hasDiscussions]);
 
   useEffect(() => {
     if (hasTransactions) {
@@ -453,6 +469,27 @@ export function ChargeExtendedInfoView({
             value={accordionItems}
             onValueChange={setAccordionItems}
           >
+            {hasDiscussions && discussionSummary && (
+              <AccordionItem value="discussions">
+                <AccordionTrigger>
+                  <div className="flex flex-row items-center gap-2 justify-start w-full">
+                    Discussions
+                    {discussionSummary.open > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 text-amber-800"
+                        data-discussions-open-count
+                      >
+                        {discussionSummary.open} open
+                      </Badge>
+                    )}
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <ChargeDiscussionsSection chargeId={charge.id} summary={discussionSummary} />
+                </AccordionContent>
+              </AccordionItem>
+            )}
             {chargeType === 'ConversionCharge' && (
               <AccordionItem value="conversion">
                 <AccordionTrigger disabled={!hasTransactions}>Conversion Info</AccordionTrigger>
