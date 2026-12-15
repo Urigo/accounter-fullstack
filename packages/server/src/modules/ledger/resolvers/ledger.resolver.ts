@@ -11,6 +11,7 @@ import type { Currency } from '../../../shared/enums.js';
 import { compareTimelessDates, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import {
@@ -205,9 +206,10 @@ async function regenerateSingleChargeLedgerRecords(
       };
     }
 
+    // Generated without storing: the comparison below stores what is missing, under the lock.
     const generated = await ledgerGenerationByCharge(
       charge,
-      { insertLedgerRecordsIfNotExists: true },
+      { insertLedgerRecordsIfNotExists: false },
       context,
       info,
     );
@@ -217,105 +219,67 @@ async function regenerateSingleChargeLedgerRecords(
     }
 
     const records = generated.records as IGetLedgerRecordsByChargesIdsResult[];
+    const ledgerProvider = injector.get(LedgerProvider);
 
-    const storageLedgerRecords = await injector
-      .get(LedgerProvider)
-      .getLedgerRecordsByChargesIdLoader.load(chargeId);
+    // Compared and written in one transaction, under the charge's lock: two regenerations of one
+    // charge at once (or one beside a first read that stores the ledger) would otherwise both
+    // compare against the same stored records and both write.
+    const outcome = await injector.get(TenantAwareDBClient).transaction(async client => {
+      const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
+      if (!storageLedgerRecords) {
+        throw new Error(`Charge with id ${chargeId} not found`);
+      }
 
-    const fullMatching = ledgerRecordsGenerationFullMatchComparison(storageLedgerRecords, records);
+      const fullMatching = ledgerRecordsGenerationFullMatchComparison(
+        storageLedgerRecords,
+        records,
+      );
+      if (fullMatching.isFullyMatched) {
+        return { changed: false, records: storageLedgerRecords };
+      }
 
-    if (fullMatching.isFullyMatched) {
+      const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
+        fullMatching.unmatchedStorageRecords,
+        fullMatching.unmatchedNewRecords,
+      );
+
+      // A changed record is replaced: its stored version is deleted and the new one inserted.
+      const deletedIds = new Set([
+        ...toUpdate.filter(record => record.id !== EMPTY_UUID).map(record => record.id),
+        ...toRemove.map(record => record.id),
+      ]);
+      await ledgerProvider.deleteLedgerRecordsOnClient(
+        storageLedgerRecords.filter(record => deletedIds.has(record.id)),
+        client,
+      );
+      await ledgerProvider.insertLedgerRecords(
+        {
+          ledgerRecords: toUpdate.map(record => ({
+            ...(convertLedgerRecordToInput(
+              record,
+              ownerId,
+            ) as IInsertLedgerRecordsParams['ledgerRecords'][number]),
+            chargeId,
+          })),
+        },
+        client,
+      );
+      return { changed: true, records: toUpdate };
+    });
+
+    if (!outcome.changed) {
       return {
-        records: storageLedgerRecords,
+        records: outcome.records,
         charge,
         balance: generated.balance,
         errors: generated.errors,
       };
     }
 
-    const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
-      fullMatching.unmatchedStorageRecords,
-      fullMatching.unmatchedNewRecords,
-    );
-
-    const [newRecords, recordsToUpdate] = toUpdate.reduce(
-      (acc, record) => {
-        if (record.id === EMPTY_UUID) {
-          acc[0].push(record);
-        } else {
-          acc[1].push(record);
-        }
-        return acc;
-      },
-      [[], []] as [IGetLedgerRecordsByChargesIdsResult[], IGetLedgerRecordsByChargesIdsResult[]],
-    );
-
-    const updatePromise = injector
-      .get(LedgerProvider)
-      .deleteLedgerRecordsByIdLoader.loadMany(recordsToUpdate.map(r => r.id))
-      .catch(e => {
-        const message = `Failed to delete ledger records for charge ID="${chargeId}"`;
-        console.error(`${message}: ${e}`);
-        if (e instanceof GraphQLError) {
-          throw e;
-        }
-        throw new Error(message);
-      })
-      .then(() =>
-        injector.get(LedgerProvider).insertLedgerRecords({
-          ledgerRecords: recordsToUpdate
-            .map(record => convertLedgerRecordToInput(record, ownerId))
-            .map(record => {
-              record.chargeId = chargeId;
-              return record as IInsertLedgerRecordsParams['ledgerRecords'][number];
-            }),
-        }),
-      )
-      .catch(e => {
-        if (e instanceof GraphQLError) {
-          throw e;
-        }
-        const message = `Failed to update ledger records for charge ID="${chargeId}"`;
-        console.error(`${message}: ${e}`);
-        throw new Error(message);
-      });
-    const insertPromise =
-      newRecords.length > 0
-        ? injector
-            .get(LedgerProvider)
-            .insertLedgerRecords({
-              ledgerRecords: newRecords.map(record =>
-                convertLedgerRecordToInput(record, ownerId),
-              ) as IInsertLedgerRecordsParams['ledgerRecords'],
-            })
-            .catch(e => {
-              const message = `Failed to insert new ledger records for charge ID="${chargeId}"`;
-              console.error(`${message}: ${e}`);
-              if (e instanceof GraphQLError) {
-                throw e;
-              }
-              throw new Error(message);
-            })
-        : Promise.resolve();
-    const removePromises = toRemove.map(record =>
-      injector
-        .get(LedgerProvider)
-        .deleteLedgerRecordsByIdLoader.load(record.id)
-        .catch(e => {
-          const message = `Failed to delete ledger records for charge ID="${chargeId}"`;
-          console.error(`${message}: ${e}`);
-          if (e instanceof GraphQLError) {
-            throw e;
-          }
-          throw new Error(message);
-        }),
-    );
-    await Promise.all([updatePromise, insertPromise, ...removePromises]);
-
     const degradedCharges = await degradeChargesAccountantApproval(injector, [chargeId]);
 
     return {
-      records: toUpdate,
+      records: outcome.records,
       charge: degradedCharges.get(chargeId) ?? charge,
       balance: generated.balance,
       errors: generated.errors,
@@ -631,9 +595,11 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       const currencyDiffErrors = await getInvoicePaymentCurrencyDiffErrors(charge, injector);
 
       try {
+        // A pure read: storing the first ledger is Charge.ledger(generateIfMissing:)'s job, done
+        // before `records` was read, so the records compared here are the stored ones.
         const generated = await ledgerGenerationByCharge(
           charge,
-          { insertLedgerRecordsIfNotExists: records.length === 0 },
+          { insertLedgerRecordsIfNotExists: false },
           context,
           info,
         );

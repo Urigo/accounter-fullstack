@@ -20,7 +20,8 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
         name
       }
     }
-    errorsLedger: ledger {
+    # The same argument as the ledger section, so validate compares against the stored result.
+    errorsLedger: ledger(generateIfMissing: true) {
       exchangeRateGaps {
         entity {
           id

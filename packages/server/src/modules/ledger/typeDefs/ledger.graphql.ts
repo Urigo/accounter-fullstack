@@ -138,51 +138,54 @@ export default gql`
 
   extend interface Charge {
     " the charge's stored ledger records (newest invoice date first), with their balance and their validation against a fresh generation "
-    ledger: Ledger!
+    ledger(
+      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge locked by the ledger lock or one that already has records. Default false: the stored records as they are "
+      generateIfMissing: Boolean = false
+    ): Ledger!
   }
 
   extend type CommonCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type FinancialCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ConversionCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type SalaryCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type InternalTransferCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type DividendCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type BusinessTripCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type MonthlyVatCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type BankDepositCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ForeignSecuritiesCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type CreditcardBankCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ChargeMetadata {
@@ -211,7 +214,7 @@ export default gql`
     records: [LedgerRecord!]!
     " balance of the charge's ledger as generating it again works it out; null when the generation fails "
     balance: LedgerBalanceInfo
-    " compares the stored records with a fresh generation of the charge's ledger. Costly, and not a pure read: for a charge with no stored records it stores the generated ones "
+    " compares the stored records with a fresh generation of the charge's ledger. Costly. To store the generated ledger of a charge that has none, ask for Charge.ledger(generateIfMissing: true) "
     validate: LedgerValidation!
     " when the charge's 'Invoice-Payment currency difference' switch is on: the rate its main transactions paid its main documents at, against the official rate of the payment's date. Empty for any other charge, and when the documents or the transactions are in more than one currency "
     exchangeRateGaps: [ExchangeRateGap!]!
