@@ -11,14 +11,14 @@ import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
 import type { AccountantStatus } from '../../../gql/graphql.js';
 import type { RowApproval } from './approval-status.js';
+import type { CodeDisplay, RowCode } from './code-slot.js';
 import type { RowComments } from './comment-indicator.js';
 import type { RowDiff } from './diff-markers.js';
-import type { RowIrsCode } from './irs-code-slot.js';
 import type { RowAnnotations } from './row-trailing.js';
 import { TreeNodeRow, type LedgerFilter } from './tree-node.js';
 import type { ApprovalStats, EffectiveApproval } from './utils/approvals.js';
 import type { ReportDiff } from './utils/diff.js';
-import { buildBranchIrsCodes, type IrsCodesById } from './utils/irs-codes.js';
+import { buildBranchCodes, type EntityCodesById } from './utils/entity-codes.js';
 import { buildNodeStats, type CustomData, type FlatNode, type NodeStats } from './utils/types.js';
 import { isNarrowing, type RowVisibility } from './utils/visibility.js';
 
@@ -68,21 +68,66 @@ interface TreePanelProps {
   lockedOpenIds?: ReadonlySet<string>;
   /** The report's period and owner, which an expanded leaf's ledger records are filtered by. */
   ledgerFilter?: LedgerFilter;
+  /** The sort codes layer: set while it is on, absent while it is off. */
+  sortCodes?: EntityCodeLayer | null;
   /** The IRS codes layer: set while it is on, absent while it is off. */
-  irsCodes?: IrsCodesLayer | null;
+  irsCodes?: EntityCodeLayer | null;
 }
 
-export type IrsCodesLayer = {
-  /** Each entity's IRS code, by entity id. */
-  codes: IrsCodesById;
+/** A layer showing one code of each entity (its sort code, its IRS code) in a column. */
+export type EntityCodeLayer = {
+  /** Each entity's code, by entity id. */
+  codes: EntityCodesById;
+  /** How the codes are named, shown and picked. */
+  display: CodeDisplay;
   /**
-   * Saves a new IRS code for a leaf's entity. Returns undefined for a leaf whose code can't be
-   * changed here, which then shows it read-only.
+   * Saves a new code for a leaf's entity. Returns undefined for a leaf whose code can't be changed
+   * here, which then shows it read-only.
    */
   onChangeFor: (node: FlatNode<CustomData>) => ((code: number) => void) | undefined;
-  /** Entity ids whose IRS code is being saved. */
+  /** Entity ids whose code is being saved. */
   savingIds: ReadonlySet<string>;
 };
+
+/**
+ * Builds each row's slot for one code layer, or nothing while the layer is off. Branch summaries
+ * count live leaves only: a ghost no longer contributes to its branch.
+ */
+function useRowCode(
+  layer: EntityCodeLayer | null,
+  nodes: FlatNode<CustomData>[],
+  ghostIds: Set<string>,
+): (node: FlatNode<CustomData>) => RowCode | undefined {
+  const branchCodes = useMemo(
+    () => (layer ? buildBranchCodes(nodes, layer.codes) : null),
+    [nodes, layer],
+  );
+
+  return useMemo(() => {
+    return (node: FlatNode<CustomData>): RowCode | undefined => {
+      if (!layer || !branchCodes) return undefined;
+      const { display } = layer;
+      // A ghost is a record of what left the report: it keeps its slot, empty, so the column lines up.
+      if (ghostIds.has(node.id)) return { display, kind: 'leaf', code: undefined };
+      if (node.droppable) {
+        const summary = branchCodes.get(node.id);
+        return {
+          display,
+          kind: 'branch',
+          codes: summary?.codes ?? [],
+          missing: summary?.missing ?? 0,
+        };
+      }
+      return {
+        display,
+        kind: 'leaf',
+        code: layer.codes.get(node.id),
+        onChange: layer.onChangeFor(node),
+        isSaving: layer.savingIds.has(node.id),
+      };
+    };
+  }, [layer, branchCodes, ghostIds]);
+}
 
 type RenderProps = Pick<
   TreePanelProps,
@@ -170,6 +215,7 @@ export function TreePanel({
   reviewVisibility = null,
   lockedOpenIds,
   ledgerFilter,
+  sortCodes = null,
   irsCodes = null,
 }: TreePanelProps): ReactElement {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -259,29 +305,8 @@ export function TreePanel({
     approvalsDisabledReason,
   ]);
 
-  // Branch summaries count live leaves only: a ghost no longer contributes to its branch.
-  const branchIrsCodes = useMemo(
-    () => (irsCodes ? buildBranchIrsCodes(nodes, irsCodes.codes) : null),
-    [nodes, irsCodes],
-  );
-
-  const rowIrsCode = useMemo(() => {
-    return (node: FlatNode<CustomData>): RowIrsCode | undefined => {
-      if (!irsCodes || !branchIrsCodes) return undefined;
-      // A ghost is a record of what left the report: it keeps its slot, empty, so the column lines up.
-      if (ghostIds.has(node.id)) return { kind: 'leaf', code: undefined };
-      if (node.droppable) {
-        const summary = branchIrsCodes.get(node.id);
-        return { kind: 'branch', codes: summary?.codes ?? [], missing: summary?.missing ?? 0 };
-      }
-      return {
-        kind: 'leaf',
-        code: irsCodes.codes.get(node.id),
-        onChange: irsCodes.onChangeFor(node),
-        isSaving: irsCodes.savingIds.has(node.id),
-      };
-    };
-  }, [irsCodes, branchIrsCodes, ghostIds]);
+  const rowSortCode = useRowCode(sortCodes, nodes, ghostIds);
+  const rowIrsCode = useRowCode(irsCodes, nodes, ghostIds);
 
   const rowAnnotations = useMemo(
     () =>
@@ -289,9 +314,10 @@ export function TreePanel({
         diff: rowDiff(node.id),
         comments: treeId === 'report' ? rowComments?.(node, ghostIds.has(node.id)) : undefined,
         approval: rowApproval(node),
+        sortCode: rowSortCode(node),
         irsCode: rowIrsCode(node),
       }),
-    [rowDiff, rowApproval, rowComments, rowIrsCode, treeId, ghostIds],
+    [rowDiff, rowApproval, rowComments, rowSortCode, rowIrsCode, treeId, ghostIds],
   );
 
   const renderProps: RenderProps = {
