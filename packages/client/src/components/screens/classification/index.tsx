@@ -1,0 +1,196 @@
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery } from 'urql';
+import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import { ClassificationDataDocument } from '../../../gql/graphql.js';
+import { UserContext } from '../../../providers/index.js';
+import { PageLayout } from '../../layout/page-layout.js';
+import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
+import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.js';
+import { ClassificationTree } from './classification-tree.js';
+import { EntityPool } from './entity-pool.js';
+import { useClassificationMoves } from './use-classification-moves.js';
+import { toClassificationData } from './utils/from-query.js';
+import { buildIrsCodeTree } from './utils/irs-code-tree.js';
+import { applyOverrides, groupEntitiesByNode } from './utils/placement.js';
+import { buildSortCodeTree } from './utils/sort-code-tree.js';
+import {
+  isClassificationDragData,
+  isClassificationDropData,
+  type ClassificationTab,
+} from './utils/types.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query ClassificationData($ownerId: String!) {
+    allSortCodesByBusiness(ownerId: $ownerId) {
+      id
+      key
+      name
+      defaultIrsCode
+    }
+    allFinancialEntities {
+      nodes {
+        __typename
+        id
+        ownerId
+        name
+        isActive
+        irsCode
+        sortCode {
+          id
+          key
+        }
+      }
+    }
+  }
+`;
+
+/** The selection of one tab: switching tabs starts from an empty one. */
+type Selection = { tab: ClassificationTab; ids: ReadonlySet<string> };
+
+export function Classification(): ReactElement {
+  const { userContext } = useContext(UserContext);
+  const ownerId = userContext?.context.adminBusinessId;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: ClassificationTab = searchParams.get('tab') === 'sort' ? 'sort' : 'irs';
+
+  const [{ data, fetching, error }, refetch] = useQuery({
+    query: ClassificationDataDocument,
+    variables: { ownerId: ownerId! },
+    pause: !ownerId,
+  });
+
+  const loaded = useMemo(() => toClassificationData(data, ownerId), [data, ownerId]);
+  const { overrides, savingIds, move } = useClassificationMoves({
+    entities: loaded.entities,
+    sortCodes: loaded.sortCodes,
+    tab,
+    refetch,
+  });
+
+  const entities = useMemo(
+    () => applyOverrides(loaded.entities, overrides),
+    [loaded.entities, overrides],
+  );
+  const sortCodesByKey = useMemo(
+    () => new Map(loaded.sortCodes.map(sortCode => [sortCode.key, sortCode])),
+    [loaded.sortCodes],
+  );
+  const nodes = useMemo(
+    () => (tab === 'irs' ? buildIrsCodeTree() : buildSortCodeTree(loaded.sortCodes)),
+    [tab, loaded.sortCodes],
+  );
+  const { byNode, placements } = useMemo(
+    () => groupEntitiesByNode(entities, tab, sortCodesByKey, nodes),
+    [entities, tab, sortCodesByKey, nodes],
+  );
+
+  const [selection, setSelection] = useState<Selection>({ tab, ids: new Set() });
+  const selected = selection.tab === tab ? selection.ids : EMPTY_SELECTION;
+  const onSelectionChange = useCallback(
+    (ids: ReadonlySet<string>) => setSelection({ tab, ids }),
+    [tab],
+  );
+
+  const [isDragging, setIsDragging] = useState(false);
+  useEffect(
+    () =>
+      monitorForElements({
+        canMonitor: ({ source }) => isClassificationDragData(source.data),
+        onDragStart: () => setIsDragging(true),
+        onDrop({ source, location }) {
+          setIsDragging(false);
+          if (!isClassificationDragData(source.data)) return;
+          const target = location.current.dropTargets.find(t => isClassificationDropData(t.data));
+          if (!target || !isClassificationDropData(target.data)) return;
+          const { entityIds } = source.data;
+          // Only the entities that were written leave the selection, once their write is done; the
+          // rest stay selected so a failed move can be retried. The outcome is reported by a toast.
+          void move(entityIds, target.data.assignCode).then(({ movedIds }) => {
+            if (movedIds.length === 0) return;
+            const moved = new Set(movedIds);
+            setSelection(prev => ({
+              tab: prev.tab,
+              ids: new Set([...prev.ids].filter(id => !moved.has(id))),
+            }));
+          });
+        },
+      }),
+    [move],
+  );
+
+  const onTabChange = (value: string): void =>
+    setSearchParams(
+      prev => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', value === 'sort' ? 'sort' : 'irs');
+        return next;
+      },
+      { replace: true },
+    );
+
+  let content: ReactElement;
+  if (error && !data) {
+    content = (
+      <Alert variant="destructive">
+        <AlertTitle>Could not load the classification</AlertTitle>
+        <AlertDescription>{error.message}</AlertDescription>
+      </Alert>
+    );
+  } else if (!ownerId || (fetching && !data)) {
+    content = (
+      <div className="flex flex-row justify-center">
+        <AccounterBarSpinner />
+      </div>
+    );
+  } else {
+    content = (
+      <div className="grid grid-cols-1 gap-4 lg:h-170 lg:grid-cols-3">
+        <div className="min-h-0 lg:col-span-1">
+          <EntityPool
+            tab={tab}
+            entities={entities}
+            placements={placements}
+            sortCodesByKey={sortCodesByKey}
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+            savingIds={savingIds}
+          />
+        </div>
+        <div className="min-h-0 lg:col-span-2">
+          <ClassificationTree
+            // Expansion state is per tab.
+            key={tab}
+            tab={tab}
+            nodes={nodes}
+            byNode={byNode}
+            placements={placements}
+            selected={selected}
+            onSelectionChange={onSelectionChange}
+            savingIds={savingIds}
+            isDragging={isDragging}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <PageLayout
+      title="Classification"
+      description="Sort businesses and tax categories into IRS codes and sort codes by dragging them onto the tree"
+    >
+      <Tabs value={tab} onValueChange={onTabChange}>
+        <TabsList>
+          <TabsTrigger value="irs">IRS codes</TabsTrigger>
+          <TabsTrigger value="sort">Sort codes</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {content}
+    </PageLayout>
+  );
+}
+
+const EMPTY_SELECTION: ReadonlySet<string> = new Set();
