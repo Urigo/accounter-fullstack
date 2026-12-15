@@ -200,6 +200,7 @@ export default [
               'DepreciationForm1342Representative',
               'DepreciationForm1342SubColumn',
               'DepreciationForm1342Texts',
+              'DiscussionPerson',
               'DocumentDiscount',
               'DocumentDraft',
               'DocumentIncomeRecord',

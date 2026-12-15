@@ -31,6 +31,7 @@ import { corporateTaxesModule } from './modules/corporate-taxes/index.js';
 import { countriesModule } from './modules/countries/index.js';
 import { deelModule } from './modules/deel/index.js';
 import { depreciationModule } from './modules/depreciation/index.js';
+import { discussionsModule } from './modules/discussions/index.js';
 import { dividendsModule } from './modules/dividends/index.js';
 import { documentsModule } from './modules/documents/index.js';
 import { emailIngestionModule } from './modules/email-ingestion/index.js';
@@ -85,6 +86,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       payrollModule,
       sortCodesModule,
       tagsModule,
+      discussionsModule,
       transactionsModule,
       chartsModule,
       corporateTaxesModule,

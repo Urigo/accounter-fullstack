@@ -143,6 +143,8 @@ const config: CodegenConfig = {
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
           DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
+          Discussion: '../modules/discussions/types.js#DiscussionRow',
+          DiscussionMessage: '../modules/discussions/types.js#DiscussionMessageRow',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           DocumentSuggestions: '../shared/types#DocumentSuggestionsProto',
           DynamicReportComment: '../modules/reports/types.js#IGetCommentsByThreadIdsResult',
