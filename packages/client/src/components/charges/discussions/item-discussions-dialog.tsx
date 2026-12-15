@@ -15,6 +15,7 @@ import {
   type StartDiscussionInput,
 } from '../../../gql/graphql.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { DiscussionTabs, type DiscussionsTab, type TabbedDiscussion } from './discussion-tabs.js';
 import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
@@ -109,6 +110,7 @@ function ItemDiscussionsPanel({
       if (!started) {
         return false;
       }
+      notifyDiscussionsChanged();
       changed();
       // The new discussion is a note or an open issue; show it either way.
       setTab('all');

@@ -13,6 +13,7 @@ import {
   ChargeDiscussionsSection,
   type ChargeDiscussionsSummary,
 } from '../charge-discussions-section.js';
+import { onDiscussionsChanged } from '../discussion-changes.js';
 import type { DiscussionItemOption } from '../discussion-items.js';
 import { DiscussionView } from '../discussion-view.js';
 import {
@@ -96,8 +97,13 @@ const ITEMS: DiscussionItemOption[] = [
 
 let container: HTMLDivElement;
 let root: Root;
+/** Stands for the header's count: told whenever a discussion changed. */
+const changedElsewhere = vi.fn<() => void>();
+let stopListening: () => void;
 
 beforeEach(() => {
+  changedElsewhere.mockReset();
+  stopListening = onDiscussionsChanged(changedElsewhere);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -115,6 +121,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopListening();
   act(() => root.unmount());
   container.remove();
 });
@@ -334,6 +341,8 @@ describe('ChargeDiscussionsSection: writing', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
     // The new count, not this call, brings the discussions in: a charge with none fetches nothing.
     expect(refetchMock).not.toHaveBeenCalled();
+    // The header's count of open issues is told too.
+    expect(changedElsewhere).toHaveBeenCalledTimes(1);
   });
 
   it('does not read anything again when the discussion was not started', async () => {
@@ -347,6 +356,7 @@ describe('ChargeDiscussionsSection: writing', () => {
 
     expect(startMock).toHaveBeenCalledTimes(1);
     expect(onChange).not.toHaveBeenCalled();
+    expect(changedElsewhere).not.toHaveBeenCalled();
     expect(form.querySelector('textarea')!.value).toBe('Will fail');
   });
 
@@ -411,6 +421,8 @@ describe('ChargeDiscussionsSection: actions', () => {
     expect(refetchMock).toHaveBeenCalledTimes(1);
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
     expect(onChange).toHaveBeenCalledTimes(1);
+    // Resolving, replying, editing and the rest tell the header's count as well.
+    expect(changedElsewhere).toHaveBeenCalledTimes(1);
   };
 
   it('resolves the discussion it was clicked on, then reads the discussions and the charge again', async () => {

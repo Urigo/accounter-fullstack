@@ -806,3 +806,48 @@ test.describe('discussion counters on the list', () => {
     }
   });
 });
+
+/**
+ * The "N open" badge in the header, beside "N to fix", and the page it leads to. The seed holds
+ * one open issue (on the invoice of the first discussed charge) and nothing that writes one, so
+ * the badge reads 1 wherever the app is opened.
+ */
+test.describe('open issues in the header', () => {
+  const badge = (page: Page) => page.locator('[data-slot="open-issues-badge"]');
+
+  test('counts the open issues, and leads to them on the Discussions page', async ({ page }) => {
+    await page.goto(chargesUrl(groupFilter(DISCUSSED)));
+
+    await expect(badge(page)).toHaveAccessibleName('1 open issue');
+    await expect(badge(page)).toHaveAttribute('href', '/charges/discussions');
+
+    await badge(page).click();
+    await expect(page).toHaveURL(/\/charges\/discussions$/);
+
+    // The page shows the number always, and the discussion behind it, linked to its charge.
+    await expect(page.getByRole('tab', { name: 'Open issues (1)' })).toHaveAttribute(
+      'data-state',
+      'active',
+    );
+    const results = page.locator('[data-discussion-result]');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('Is this the invoice for this payment?');
+    await expect(results.first().getByRole('link', { name: 'Open the charge' })).toHaveAttribute(
+      'href',
+      /^\/charges\/[0-9a-f-]{36}$/,
+    );
+  });
+
+  test('"All" lists every discussion, and the search narrows them to the text', async ({
+    page,
+  }) => {
+    await page.goto('/charges/discussions?tab=all');
+
+    const results = page.locator('[data-discussion-result]');
+    await expect(results).toHaveCount(DISCUSSED.discussions!.length);
+
+    await page.getByLabel('Search discussions').fill('supplier by phone');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('Agreed with the supplier by phone.');
+  });
+});

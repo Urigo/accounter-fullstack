@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { notifyDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
 import { DeleteChargeDocument, type DeleteChargeMutationVariables } from '../gql/graphql.js';
 import {
   discussionsToDeleteMismatch,
@@ -48,7 +49,15 @@ export const useDeleteCharge = (): UseDeleteCharge => {
   });
 
   const deleteCharge = useCallback(
-    async (variables: DeleteChargeMutationVariables) => (await execute(variables)) ?? false,
+    async (variables: DeleteChargeMutationVariables) => {
+      const result = (await execute(variables)) ?? false;
+      if (result === true && (variables.discussionsToDelete ?? 0) > 0) {
+        // The charge's discussions went with it: the open-issues counts read again. A charge with
+        // none changes no count, so nothing is read again for it.
+        notifyDiscussionsChanged();
+      }
+      return result;
+    },
     [execute],
   );
 
