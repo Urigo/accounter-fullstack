@@ -29,11 +29,13 @@ import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeBusinesses, isEnrichedFilteredCharge } from '../helpers/common.helper.js';
 import { deleteCharges } from '../helpers/delete-charges.helper.js';
 import { isChargeEmpty } from '../helpers/delete-empty-charges.helper.js';
+import { discussionsToDeleteMismatch } from '../helpers/discussions-to-delete.helper.js';
 import {
   fetchChargesConnection,
   fetchFilteredCharges,
 } from '../helpers/filtered-charges.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
+import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type {
@@ -664,12 +666,16 @@ export const chargesResolvers: ChargesModule.Resolvers &
         };
       }
     },
-    deleteCharge: async (_, { chargeId }, { injector }) => {
+    deleteCharge: async (_, { chargeId, discussionsToDelete }, { injector }) => {
       try {
         const [charge, isEmpty] = await Promise.all([
           injector.get(ChargesProvider).getChargeByIdLoader.load(chargeId),
-          // deleting a stock distribution's charge dismisses the distribution
-          isChargeEmpty(chargeId, injector, { dismissSecurityExecutions: true }),
+          // deleting a stock distribution's charge dismisses the distribution, and its own
+          // discussions go with it once the caller has said how many
+          isChargeEmpty(chargeId, injector, {
+            dismissSecurityExecutions: true,
+            deleteDiscussions: true,
+          }),
         ]);
         if (!charge) {
           throw new GraphQLError(`Charge ID="${chargeId}" not found`);
@@ -680,7 +686,18 @@ export const chargesResolvers: ChargesModule.Resolvers &
           );
         }
 
-        await deleteCharges([chargeId], injector);
+        // The discussions and the charge go in one transaction. The count is the number the
+        // delete actually removed, so a discussion added since the caller looked cannot slip
+        // through: a mismatch rolls the whole delete back.
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          const deleted = await injector
+            .get(ChargeDiscussionsProvider)
+            .deleteChargeDiscussions(chargeId, client);
+          if (deleted !== (discussionsToDelete ?? 0)) {
+            throw discussionsToDeleteMismatch(`charge "${chargeId}"`, deleted, discussionsToDelete);
+          }
+          await deleteCharges([chargeId], injector);
+        });
         return true;
       } catch (e) {
         if (e instanceof GraphQLError) {
