@@ -176,38 +176,79 @@ export function planEodRequests(
   return mergeRanges(subtractRanges(wanted, fetched), EOD_MERGE_GAP_DAYS);
 }
 
+/**
+ * A request's closes may start at most this many days after the start of its range and still count
+ * as the full history: holidays, and funds that publish a price once a week. Later than that, the
+ * provider did not return the start of the range (a plan limited to recent history, or a listing
+ * younger than the holding), and that start is asked again later.
+ */
+export const EOD_HISTORY_GAP_DAYS = 10;
+
 /** A range recorded as asked; `retryAfterHours` null: final, else asked again after that wait */
 export type FetchedRangeRecord = DateRange & { retryAfterHours: number | null };
 
+/** The first and last trading days of the closes a request returned */
+export type ReceivedCloses = { first: TimelessDateString; last: TimelessDateString };
+
+/** Whether a request's closes start too late to be its range's full history */
+export function closesStartLate(requested: DateRange, received: ReceivedCloses | null): boolean {
+  return (
+    !!received &&
+    compareTimelessDates(
+      received.first,
+      addDaysToTimelessDate(requested.from, EOD_HISTORY_GAP_DAYS),
+    ) > 0
+  );
+}
+
 /**
  * The ranges to record as asked after a request, so the next plan does not ask them again:
- * - An old range is final once it returned closes. With none at all, it is asked again in
- *   `EOD_EMPTY_RETRY_DAYS`.
- * - A recent range is final up to the last close received. The days after it (or all of it, with
- *   no close) are asked again in `EOD_UNSETTLED_RETRY_HOURS`.
+ * - No closes at all: an old range is asked again in `EOD_EMPTY_RETRY_DAYS`, a recent one in
+ *   `EOD_UNSETTLED_RETRY_HOURS`.
+ * - Closes that start late (`closesStartLate`): the days before the first close are asked again in
+ *   `EOD_EMPTY_RETRY_DAYS`, so a plan with more history fills them in.
+ * - The rest is final, except in a recent range the days after the last close, which are asked
+ *   again in `EOD_UNSETTLED_RETRY_HOURS`.
  */
 export function fetchedRangesToRecord(
   requested: DateRange,
-  lastPriceDate: TimelessDateString | null,
+  received: ReceivedCloses | null,
   today: TimelessDateString,
 ): FetchedRangeRecord[] {
-  const received =
-    lastPriceDate && compareTimelessDates(lastPriceDate, requested.from) >= 0
-      ? minTimelessDate(lastPriceDate, requested.to)!
+  const old =
+    compareTimelessDates(requested.to, addDaysToTimelessDate(today, -EOD_SETTLE_DAYS)) < 0;
+  const firstIn =
+    received && compareTimelessDates(received.last, requested.from) >= 0
+      ? maxTimelessDate(received.first, requested.from)!
       : null;
+  if (!received || !firstIn) {
+    return [
+      {
+        ...requested,
+        retryAfterHours: old ? EOD_EMPTY_RETRY_DAYS * 24 : EOD_UNSETTLED_RETRY_HOURS,
+      },
+    ];
+  }
 
-  if (compareTimelessDates(requested.to, addDaysToTimelessDate(today, -EOD_SETTLE_DAYS)) < 0) {
-    return [{ ...requested, retryAfterHours: received ? null : EOD_EMPTY_RETRY_DAYS * 24 }];
-  }
-  if (!received) {
-    return [{ ...requested, retryAfterHours: EOD_UNSETTLED_RETRY_HOURS }];
-  }
-  const records: FetchedRangeRecord[] = [
-    { from: requested.from, to: received, retryAfterHours: null },
-  ];
-  if (compareTimelessDates(received, requested.to) < 0) {
+  const records: FetchedRangeRecord[] = [];
+  let from = requested.from;
+  if (closesStartLate(requested, received)) {
     records.push({
-      from: addDaysToTimelessDate(received, 1),
+      from: requested.from,
+      to: addDaysToTimelessDate(firstIn, -1),
+      retryAfterHours: EOD_EMPTY_RETRY_DAYS * 24,
+    });
+    from = firstIn;
+  }
+  if (old) {
+    records.push({ from, to: requested.to, retryAfterHours: null });
+    return records;
+  }
+  const lastIn = minTimelessDate(received.last, requested.to)!;
+  records.push({ from, to: lastIn, retryAfterHours: null });
+  if (compareTimelessDates(lastIn, requested.to) < 0) {
+    records.push({
+      from: addDaysToTimelessDate(lastIn, 1),
       to: requested.to,
       retryAfterHours: EOD_UNSETTLED_RETRY_HOURS,
     });

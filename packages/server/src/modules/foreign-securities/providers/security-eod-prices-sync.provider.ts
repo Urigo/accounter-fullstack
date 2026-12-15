@@ -28,6 +28,7 @@ import {
 } from '../../app-providers/eodhd-client.js';
 import {
   chooseEodListing,
+  closesStartLate,
   EOD_MISSING_LISTING_RETRY_DAYS,
   fetchedRangesToRecord,
   heldPeriods,
@@ -219,6 +220,16 @@ export type EodPricesSyncResult = {
   priceRequests: number;
   /** Closes stored (new or refreshed) */
   pricesStored: number;
+  /**
+   * Price requests the provider answered with no closes at all: a range of holidays only, a listing
+   * it stopped carrying, or dates older than the plan's history. Asked again later.
+   */
+  requestsWithoutCloses: number;
+  /**
+   * Price requests whose closes start well after the range does: the plan's history is shorter, or
+   * the listing is younger than the holding. The days before are asked again later.
+   */
+  requestsShortOfHistory: number;
   /** Price requests still to send when the run stopped; 0 when it finished */
   pendingRequests: number;
   /** Why the run stopped early: its request budget, or the provider's quota */
@@ -409,12 +420,18 @@ export class SecurityEodPricesSyncProvider {
       budget--;
       result.priceRequests++;
       try {
-        result.pricesStored += await this.fetchAndStore(
+        const fetched = await this.fetchAndStore(
           symbol,
           unitBySymbol.get(symbol) ?? null,
           range,
           today,
         );
+        result.pricesStored += fetched.stored;
+        if (fetched.stored === 0) {
+          result.requestsWithoutCloses++;
+        } else if (fetched.startsLate) {
+          result.requestsShortOfHistory++;
+        }
       } catch (error) {
         if (error instanceof EodhdQuotaError) {
           stop('QUOTA');
@@ -542,9 +559,12 @@ export class SecurityEodPricesSyncProvider {
     listingCurrency: string | null,
     range: DateRange,
     today: TimelessDateString,
-  ): Promise<number> {
+  ): Promise<{ stored: number; startsLate: boolean }> {
     const prices = await this.eodhd.getEndOfDayPrices(symbol, range.from, range.to);
-    const records = fetchedRangesToRecord(range, prices.at(-1)?.date ?? null, today);
+    const first = prices.at(0)?.date;
+    const last = prices.at(-1)?.date;
+    const received = first && last ? { first, last } : null;
+    const records = fetchedRangesToRecord(range, received, today);
     const now = Date.now();
 
     const client: PoolClient = await this.dbProvider.pool.connect();
@@ -589,7 +609,7 @@ export class SecurityEodPricesSyncProvider {
     } finally {
       client.release();
     }
-    return prices.length;
+    return { stored: prices.length, startsLate: closesStartLate(range, received) };
   }
 }
 
@@ -662,6 +682,8 @@ function emptyResult(): EodPricesSyncResult {
     listingsMissing: 0,
     priceRequests: 0,
     pricesStored: 0,
+    requestsWithoutCloses: 0,
+    requestsShortOfHistory: 0,
     pendingRequests: 0,
     stoppedBy: null,
     failures: [],

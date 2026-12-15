@@ -47,6 +47,10 @@ export default gql`
     priceRequests: Int!
     " Closes stored, new or refreshed "
     pricesStored: Int!
+    " Price requests the provider answered with no closes at all (holidays only, a listing it no longer carries, or dates older than the plan's history); asked again later "
+    requestsWithoutCloses: Int!
+    " Price requests whose closes start well after the asked range (the plan's history is shorter, or the listing is younger than the holding); the days before are asked again later "
+    requestsShortOfHistory: Int!
     " Price requests still to send when the run stopped; 0 when it finished "
     pendingRequests: Int!
     " Why the run stopped early (BUDGET: its request budget; QUOTA: the provider's daily quota); null when it finished "

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EodhdListing } from '../../../app-providers/eodhd-client.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   chooseEodListing,
   eodPriceCurrency,
@@ -7,6 +8,7 @@ import {
   heldPeriods,
   mergeRanges,
   planEodRequests,
+  closesStartLate,
   fetchedRangesToRecord,
   subtractRanges,
 } from '../security-eod-prices.helper.js';
@@ -77,10 +79,16 @@ describe('heldPeriods', () => {
 
 describe('fetchedRangesToRecord', () => {
   const today = '2026-12-14';
+  const got = (first: string, last: string) =>
+    ({ first, last }) as { first: TimelessDateString; last: TimelessDateString };
 
   it('records an old range that returned closes as final', () => {
     expect(
-      fetchedRangesToRecord({ from: '2026-01-01', to: '2026-06-30' }, '2026-06-29', today),
+      fetchedRangesToRecord(
+        { from: '2026-01-01', to: '2026-06-30' },
+        got('2026-01-02', '2026-06-29'),
+        today,
+      ),
     ).toEqual([{ from: '2026-01-01', to: '2026-06-30', retryAfterHours: null }]);
   });
 
@@ -92,19 +100,47 @@ describe('fetchedRangesToRecord', () => {
 
   it('records a recent range as final up to the last close, and the days after it for later', () => {
     expect(
-      fetchedRangesToRecord({ from: '2026-12-01', to: '2026-12-13' }, '2026-12-11', today),
+      fetchedRangesToRecord(
+        { from: '2026-12-01', to: '2026-12-13' },
+        got('2026-12-01', '2026-12-11'),
+        today,
+      ),
     ).toEqual([
       { from: '2026-12-01', to: '2026-12-11', retryAfterHours: null },
       { from: '2026-12-12', to: '2026-12-13', retryAfterHours: 12 },
     ]);
     expect(
-      fetchedRangesToRecord({ from: '2026-12-01', to: '2026-12-11' }, '2026-12-11', today),
+      fetchedRangesToRecord(
+        { from: '2026-12-01', to: '2026-12-11' },
+        got('2026-12-01', '2026-12-11'),
+        today,
+      ),
     ).toEqual([{ from: '2026-12-01', to: '2026-12-11', retryAfterHours: null }]);
   });
 
   it('records a recent range with no close for a retry in hours, so it is not asked on every request', () => {
     expect(fetchedRangesToRecord({ from: '2026-12-12', to: '2026-12-13' }, null, today)).toEqual([
       { from: '2026-12-12', to: '2026-12-13', retryAfterHours: 12 },
+    ]);
+  });
+
+  it('asks again later for the days before closes that start late, such as a plan with one year of history', () => {
+    const requested = { from: '2023-02-22', to: '2026-12-13' } as const;
+    const received = got('2025-12-15', '2026-12-11');
+    expect(closesStartLate(requested, received)).toBe(true);
+    expect(fetchedRangesToRecord(requested, received, today)).toEqual([
+      { from: '2023-02-22', to: '2025-12-14', retryAfterHours: 30 * 24 },
+      { from: '2025-12-15', to: '2026-12-11', retryAfterHours: null },
+      { from: '2026-12-12', to: '2026-12-13', retryAfterHours: 12 },
+    ]);
+  });
+
+  it('takes a first close a few days in as the full history: holidays, weekly fund prices', () => {
+    const requested = { from: '2025-12-22', to: '2026-03-31' } as const;
+    const received = got('2025-12-29', '2026-03-31');
+    expect(closesStartLate(requested, received)).toBe(false);
+    expect(fetchedRangesToRecord(requested, received, today)).toEqual([
+      { from: '2025-12-22', to: '2026-03-31', retryAfterHours: null },
     ]);
   });
 });

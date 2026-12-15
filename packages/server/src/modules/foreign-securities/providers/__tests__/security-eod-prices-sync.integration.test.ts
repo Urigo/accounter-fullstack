@@ -294,6 +294,8 @@ describe('SecurityEodPricesSyncProvider.ensurePrices', () => {
       listingsLookedUp: 1,
       listingsMissing: 0,
       priceRequests: 2,
+      requestsWithoutCloses: 0,
+      requestsShortOfHistory: 0,
       stoppedBy: null,
       failures: [],
     });
@@ -362,7 +364,10 @@ describe('SecurityEodPricesSyncProvider.ensurePrices', () => {
     const sync = new SecurityEodPricesSyncProvider(new DBProvider(pool), empty);
     const old = { ...target, held: [target.held[0]] };
 
-    await sync.ensurePrices([old], { today: TODAY, maxRequests: 10 });
+    expect(await sync.ensurePrices([old], { today: TODAY, maxRequests: 10 })).toMatchObject({
+      priceRequests: 1,
+      requestsWithoutCloses: 1,
+    });
     const { rows } = await pool.query<{ retry_days: number }>(
       `SELECT round(extract(epoch FROM retry_after - fetched_at) / 86400)::int AS retry_days
        FROM accounter_schema.security_eod_fetched_ranges WHERE symbol = $1`,
@@ -372,6 +377,49 @@ describe('SecurityEodPricesSyncProvider.ensurePrices', () => {
 
     calls.eod.length = 0;
     await sync.ensurePrices([old], { today: TODAY, maxRequests: 10 });
+    expect(calls.eod).toEqual([]);
+  });
+
+  it('asks again later for history the provider did not return, as on a plan with one year of it', async () => {
+    const { client, calls } = fakeEodhd();
+    const HISTORY_FROM = '2026-03-02';
+    const shortHistory = {
+      isConfigured: true,
+      searchByIsin: client.searchByIsin,
+      getEndOfDayPrices: async (
+        symbol: string,
+        from: TimelessDateString,
+        to: TimelessDateString,
+      ) => {
+        const prices = await client.getEndOfDayPrices(symbol, from, to);
+        return prices.filter(price => compareTimelessDates(price.date, HISTORY_FROM) >= 0);
+      },
+    } as unknown as EodhdClient;
+    const sync = new SecurityEodPricesSyncProvider(new DBProvider(pool), shortHistory);
+    const held = { ...target, held: [{ from: '2026-01-05', to: '2026-12-13' }] } as typeof target;
+
+    expect(await sync.ensurePrices([held], { today: TODAY, maxRequests: 10 })).toMatchObject({
+      priceRequests: 1,
+      requestsShortOfHistory: 1,
+    });
+    const { rows } = await pool.query<{ from_date: string; to_date: string; final: boolean }>(
+      `SELECT to_char(from_date, 'YYYY-MM-DD') AS from_date, to_char(to_date, 'YYYY-MM-DD') AS to_date,
+              retry_after IS NULL AS final
+       FROM accounter_schema.security_eod_fetched_ranges WHERE symbol = $1 ORDER BY from_date`,
+      [SYMBOL],
+    );
+    // The days before the first close are not final: a plan with more history fills them in
+    expect(rows).toEqual([
+      { from_date: '2025-12-29', to_date: '2026-03-01', final: false },
+      { from_date: '2026-03-02', to_date: '2026-12-11', final: true },
+      { from_date: '2026-12-12', to_date: '2026-12-13', final: false },
+    ]);
+
+    // Until their wait is over, they are not asked again
+    calls.eod.length = 0;
+    expect(await sync.ensurePrices([held], { today: TODAY, maxRequests: 10 })).toMatchObject({
+      priceRequests: 0,
+    });
     expect(calls.eod).toEqual([]);
   });
 
