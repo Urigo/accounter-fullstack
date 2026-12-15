@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { SecurityPaymentType, SecurityTradeType } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -166,8 +168,11 @@ export class SecurityExecutionChargesProvider {
   );
 
   /** Moves every link of one charge to another — the merge counterpart of the other content tables */
-  public async replaceChargeId(params: { replaceChargeID: string; assertChargeID: string }) {
-    const moved = await replaceChargeSecurityExecutionsChargeId.run(params, this.db);
+  public async replaceChargeId(
+    params: { replaceChargeID: string; assertChargeID: string },
+    client?: PoolClient,
+  ) {
+    const moved = await replaceChargeSecurityExecutionsChargeId.run(params, client ?? this.db);
     this.linkedExecutionIdsByChargeIdLoader.clear(params.replaceChargeID);
     this.linkedExecutionIdsByChargeIdLoader.clear(params.assertChargeID);
     for (const { execution_id } of moved) {

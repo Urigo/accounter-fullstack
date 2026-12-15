@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -7,6 +9,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   BusinessTripProto,
   IDeleteChargeBusinessTripQuery,
+  IDeleteChargesBusinessTripsQuery,
   IGetAllBusinessTripsQuery,
   IGetBusinessTripsByChargeIdsQuery,
   IGetBusinessTripsByDatesParams,
@@ -71,6 +74,10 @@ const updateChargeBusinessTrip = sql<IUpdateChargeBusinessTripQuery>`
 const deleteChargeBusinessTrip = sql<IDeleteChargeBusinessTripQuery>`
   DELETE FROM accounter_schema.business_trip_charges
   WHERE charge_id = $chargeId;`;
+
+const deleteChargesBusinessTrips = sql<IDeleteChargesBusinessTripsQuery>`
+  DELETE FROM accounter_schema.business_trip_charges
+  WHERE charge_id IN $$chargeIds;`;
 
 const updateBusinessTrip = sql<IUpdateBusinessTripQuery>`
   UPDATE accounter_schema.business_trips
@@ -192,6 +199,21 @@ export class BusinessTripsProvider {
       );
     }
     return deleteChargeBusinessTrip.run({ chargeId }, this.db);
+  }
+
+  /**
+   * Unlinks the given charges from their business trips. Reads nothing first (the trip-level
+   * caches are cleared whole), so that it can run inside a caller's `transaction()` scope on its
+   * `client` without a DataLoader read.
+   */
+  public async unlinkChargesFromBusinessTrips(chargeIds: readonly string[], client?: PoolClient) {
+    if (chargeIds.length === 0) {
+      return;
+    }
+    chargeIds.map(chargeId => this.getBusinessTripsByChargeIdLoader.clear(chargeId));
+    this.getBusinessTripsByIdLoader.clearAll();
+    this.getChargeIdsByBusinessTripIdLoader.clearAll();
+    await deleteChargesBusinessTrips.run({ chargeIds }, client ?? this.db);
   }
 
   public async updateBusinessTrip(params: IUpdateBusinessTripParams) {

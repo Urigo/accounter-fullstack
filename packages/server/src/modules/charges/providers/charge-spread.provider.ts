@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -102,8 +104,11 @@ export class ChargeSpreadProvider {
     );
   }
 
-  public async deleteAllChargeSpreadByChargeIds(params: IDeleteAllChargeSpreadByChargeIdsParams) {
-    return deleteAllChargeSpreadByChargeIds.run(params, this.db);
+  public async deleteAllChargeSpreadByChargeIds(
+    params: IDeleteAllChargeSpreadByChargeIdsParams,
+    client?: PoolClient,
+  ) {
+    return deleteAllChargeSpreadByChargeIds.run(params, client ?? this.db);
   }
 
   public async deleteAllChargeSpreadByChargeIdAndYearOfRelevance(

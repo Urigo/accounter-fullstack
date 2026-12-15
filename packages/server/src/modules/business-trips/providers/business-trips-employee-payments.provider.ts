@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -120,6 +122,7 @@ export class BusinessTripEmployeePaymentsProvider {
 
   public async replaceBusinessTripsEmployeePaymentsChargeId(
     params: IReplaceBusinessTripsEmployeePaymentsChargeIdParams,
+    client?: PoolClient,
   ) {
     if (params.assertChargeID) {
       this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.assertChargeID);
@@ -127,7 +130,7 @@ export class BusinessTripEmployeePaymentsProvider {
     if (params.replaceChargeID) {
       this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.replaceChargeID);
     }
-    return replaceBusinessTripsEmployeePaymentsChargeId.run(params, this.db);
+    return replaceBusinessTripsEmployeePaymentsChargeId.run(params, client ?? this.db);
   }
 
   public async insertBusinessTripEmployeePayment(params: IInsertBusinessTripEmployeePaymentParams) {

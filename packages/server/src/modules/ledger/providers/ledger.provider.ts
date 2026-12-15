@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { LedgerLockError } from '../../../shared/errors.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
@@ -20,6 +22,7 @@ import type {
   IGetLedgerRecordsByIdsQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
+  ILockLedgerRecordsOfChargesQuery,
   ILockLedgerRecordsQuery,
   IReplaceLedgerRecordsChargeIdParams,
   IReplaceLedgerRecordsChargeIdQuery,
@@ -248,6 +251,14 @@ const deleteLedgerRecords = sql<IDeleteLedgerRecordsQuery>`
   DELETE FROM accounter_schema.ledger_records
   WHERE id IN $$ledgerRecordIds
   AND owner_id = $ownerId;
+`;
+
+const lockLedgerRecordsOfCharges = sql<ILockLedgerRecordsOfChargesQuery>`
+  SELECT id, locked
+  FROM accounter_schema.ledger_records
+  WHERE charge_id IN $$chargeIds
+  AND owner_id = $ownerId
+  FOR UPDATE;
 `;
 
 const deleteLedgerRecordsByChargeIds = sql<IDeleteLedgerRecordsByChargeIdsQuery>`
@@ -481,38 +492,38 @@ export class LedgerProvider {
     { cache: false },
   );
 
-  private async deleteLedgerRecordsByChargeIds(chargeIds: readonly string[]) {
-    // validate non are locked
-    const records = await this.getLedgerRecordsByChargesIdLoader.loadMany(chargeIds);
-    records.map(record => {
-      if (record instanceof Error) {
-        throw record;
-      }
-      if (record.some(r => r.locked)) {
+  /**
+   * Deletes the ledger records of the given charges, refusing (with `LedgerLockError`) when any
+   * of them is locked. A plain method rather than a DataLoader, so that it can run inside a
+   * caller's `transaction()` scope: the lock check and the delete both run on its `client`.
+   *
+   * The check locks the records it reads (`FOR UPDATE`) until the transaction ends, so a
+   * concurrent `lockLedgerRecords` cannot lock them between the check and the delete. Without a
+   * `client` it opens a transaction of its own for that.
+   */
+  public async deleteLedgerRecordsByChargeIds(chargeIds: readonly string[], client?: PoolClient) {
+    if (chargeIds.length === 0) {
+      return;
+    }
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+
+    const run = async (db: PoolClient) => {
+      const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, db);
+      if (records.some(record => record.locked)) {
         throw new LedgerLockError();
       }
-    });
-
-    this.clearCache();
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    await deleteLedgerRecordsByChargeIds.run(
-      {
-        chargeIds,
-        ownerId,
-      },
-      this.db,
-    );
-    return chargeIds.map(_id => void 0);
+      this.clearCache();
+      await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
+    };
+    await (client ? run(client) : this.db.transaction(run));
   }
 
-  public deleteLedgerRecordsByChargeIdLoader = new DataLoader(
-    (chargeIds: readonly string[]) => this.deleteLedgerRecordsByChargeIds(chargeIds),
-    { cache: false },
-  );
-
-  public replaceLedgerRecordsChargeId(params: IReplaceLedgerRecordsChargeIdParams) {
+  public replaceLedgerRecordsChargeId(
+    params: IReplaceLedgerRecordsChargeIdParams,
+    client?: PoolClient,
+  ) {
     this.clearCache();
-    return replaceLedgerRecordsChargeId.run(params, this.db);
+    return replaceLedgerRecordsChargeId.run(params, client ?? this.db);
   }
 
   public lockLedgerRecords(date: TimelessDateString) {

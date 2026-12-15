@@ -1,11 +1,12 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
-  IClearAllChargeTagsParams,
   IClearAllChargeTagsQuery,
   IClearChargeTagsParams,
   IClearChargeTagsQuery,
@@ -30,7 +31,7 @@ const clearChargeTags = sql<IClearChargeTagsQuery>`
 
 const clearAllChargeTags = sql<IClearAllChargeTagsQuery>`
     DELETE FROM accounter_schema.charge_tags
-    WHERE charge_id = $chargeId;`;
+    WHERE charge_id IN $$chargeIds;`;
 
 const insertChargeTag = sql<IInsertChargeTagQuery>`
     INSERT INTO accounter_schema.charge_tags (charge_id, tag_id, part, owner_id) VALUES ($chargeId, $tagId, $part, $ownerId) ON CONFLICT DO NOTHING;`;
@@ -85,11 +86,13 @@ export class ChargeTagsProvider {
     return clearChargeTags.run(params, this.db);
   }
 
-  public async clearAllChargeTags(params: IClearAllChargeTagsParams) {
-    if (params.chargeId) {
-      this.invalidateTagsByChargeID(params.chargeId);
+  /** Removes every tag of the given charges. */
+  public async clearAllChargeTags(chargeIds: readonly string[], client?: PoolClient) {
+    if (chargeIds.length === 0) {
+      return;
     }
-    return clearAllChargeTags.run(params, this.db);
+    chargeIds.map(chargeId => this.invalidateTagsByChargeID(chargeId));
+    await clearAllChargeTags.run({ chargeIds }, client ?? this.db);
   }
 
   public async insertChargeTag(params: IInsertChargeTagParams, dbConnection?: IDatabaseConnection) {

@@ -187,14 +187,17 @@ export class MiscExpensesProvider {
     return updateExpense.run(params, this.db);
   }
 
-  public async replaceMiscExpensesChargeId(params: IReplaceMiscExpensesChargeIdParams) {
+  public async replaceMiscExpensesChargeId(
+    params: IReplaceMiscExpensesChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.assertChargeID) {
       await this.invalidateByChargeId(params.assertChargeID);
     }
     if (params.replaceChargeID) {
       await this.invalidateByChargeId(params.replaceChargeID);
     }
-    return replaceMiscExpensesChargeId.run(params, this.db);
+    return replaceMiscExpensesChargeId.run(params, client ?? this.db);
   }
 
   public async insertExpense(params: IInsertExpenseParams) {

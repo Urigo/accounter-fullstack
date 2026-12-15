@@ -1,6 +1,8 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -297,8 +299,8 @@ export class BankDepositChargesProvider {
     }));
   }
 
-  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[]) {
-    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, this.db);
+  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[], client?: PoolClient) {
+    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, client ?? this.db);
   }
 
   public async assignChargeToDeposit(chargeId: string, depositId: string) {
