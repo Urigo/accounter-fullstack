@@ -14,6 +14,7 @@ import { useClassificationMoves } from './use-classification-moves.js';
 import { toClassificationData } from './utils/from-query.js';
 import { buildIrsCodeTree } from './utils/irs-code-tree.js';
 import { applyOverrides, groupEntitiesByNode } from './utils/placement.js';
+import { applySortCodeOverrides, toSortCodeItems } from './utils/sort-code-items.js';
 import { buildSortCodeTree } from './utils/sort-code-tree.js';
 import {
   isClassificationDragData,
@@ -63,24 +64,35 @@ export function Classification(): ReactElement {
   });
 
   const loaded = useMemo(() => toClassificationData(data, ownerId), [data, ownerId]);
+  // The sort codes are items on both tabs for the moves hook, so that its override pruning sees the
+  // refetched sort codes; only the IRS tab displays them. They come first, by key.
+  const loadedItems = useMemo(
+    () => [...toSortCodeItems(loaded.sortCodes), ...loaded.entities],
+    [loaded.sortCodes, loaded.entities],
+  );
   const { overrides, savingIds, move } = useClassificationMoves({
-    entities: loaded.entities,
+    entities: loadedItems,
     sortCodes: loaded.sortCodes,
     tab,
     refetch,
   });
 
-  const entities = useMemo(
-    () => applyOverrides(loaded.entities, overrides),
-    [loaded.entities, overrides],
+  const entities = useMemo(() => {
+    const all = applyOverrides(loadedItems, overrides);
+    return tab === 'irs' ? all : all.filter(item => item.kind !== 'sort-code');
+  }, [loadedItems, overrides, tab]);
+  // The defaults follow an in-flight move of a sort code, so what inherits from it moves with it.
+  const sortCodes = useMemo(
+    () => (tab === 'irs' ? applySortCodeOverrides(loaded.sortCodes, overrides) : loaded.sortCodes),
+    [loaded.sortCodes, overrides, tab],
   );
   const sortCodesByKey = useMemo(
-    () => new Map(loaded.sortCodes.map(sortCode => [sortCode.key, sortCode])),
-    [loaded.sortCodes],
+    () => new Map(sortCodes.map(sortCode => [sortCode.key, sortCode])),
+    [sortCodes],
   );
   const nodes = useMemo(
-    () => (tab === 'irs' ? buildIrsCodeTree() : buildSortCodeTree(loaded.sortCodes)),
-    [tab, loaded.sortCodes],
+    () => (tab === 'irs' ? buildIrsCodeTree() : buildSortCodeTree(sortCodes)),
+    [tab, sortCodes],
   );
   const { byNode, placements } = useMemo(
     () => groupEntitiesByNode(entities, tab, sortCodesByKey, nodes),
@@ -180,7 +192,7 @@ export function Classification(): ReactElement {
   return (
     <PageLayout
       title="Classification"
-      description="Sort businesses and tax categories into IRS codes and sort codes by dragging them onto the tree"
+      description="Sort businesses and tax categories into IRS codes and sort codes, and give sort codes a default IRS code, by dragging them onto the tree"
     >
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList>

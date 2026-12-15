@@ -21,6 +21,7 @@ const KIND_OPTIONS: ReadonlyArray<{ value: PoolFilters['kind']; label: string }>
   { value: 'all', label: 'All' },
   { value: 'business', label: 'Businesses' },
   { value: 'tax-category', label: 'Tax categories' },
+  { value: 'sort-code', label: 'Sort codes' },
 ];
 
 type EntityPoolProps = {
@@ -50,15 +51,22 @@ export function EntityPool({
     unclassifiedOnly: true,
   });
   // How many rows render, reset to one page whenever a filter changes.
-  const filterKey = `${filters.search}|${filters.kind}|${filters.unclassifiedOnly}`;
+
+  // Sort codes are listed on the IRS tab only: elsewhere that filter shows everything.
+  const kind: PoolFilters['kind'] =
+    filters.kind === 'sort-code' && tab !== 'irs' ? 'all' : filters.kind;
+  const filterKey = `${filters.search}|${kind}|${filters.unclassifiedOnly}`;
   const [limit, setLimit] = useState({ key: filterKey, value: PAGE_SIZE });
   const shownLimit = limit.key === filterKey ? limit.value : PAGE_SIZE;
+  const effectiveFilters = useMemo(() => ({ ...filters, kind }), [filters, kind]);
+  const kindOptions =
+    tab === 'irs' ? KIND_OPTIONS : KIND_OPTIONS.filter(o => o.value !== 'sort-code');
 
   const anchorRef = useRef<string | null>(null);
 
   const filtered = useMemo(
-    () => filterPool(entities, placements, filters),
-    [entities, placements, filters],
+    () => filterPool(entities, placements, effectiveFilters),
+    [entities, placements, effectiveFilters],
   );
   const shown = useMemo(() => filtered.slice(0, shownLimit), [filtered, shownLimit]);
   const shownIds = useMemo(() => shown.map(entity => entity.id), [shown]);
@@ -120,12 +128,12 @@ export function EntityPool({
           />
         </div>
         <div className="flex flex-wrap gap-1">
-          {KIND_OPTIONS.map(option => (
+          {kindOptions.map(option => (
             <Button
               key={option.value}
               type="button"
               size="sm"
-              variant={filters.kind === option.value ? 'default' : 'outline'}
+              variant={kind === option.value ? 'default' : 'outline'}
               onClick={() => setFilters(prev => ({ ...prev, kind: option.value }))}
             >
               {option.label}
@@ -163,7 +171,7 @@ export function EntityPool({
       <div className="min-h-0 flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
-            {filters.unclassifiedOnly ? 'Nothing left to classify here.' : 'No entities match.'}
+            {filters.unclassifiedOnly ? 'Nothing left to classify here.' : 'Nothing matches.'}
           </p>
         ) : (
           shown.map(entity => (

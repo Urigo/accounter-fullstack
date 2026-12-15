@@ -4,6 +4,7 @@ import type { OperationContext } from 'urql';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { useClassifyEntities } from '../../../hooks/use-classify-entities.js';
 import { applyOverrides, entitiesToMove } from './utils/placement.js';
+import { sortCodeItemKey } from './utils/sort-code-items.js';
 import type {
   ClassificationEntity,
   ClassificationSortCode,
@@ -43,7 +44,13 @@ type UseClassificationMoves = {
 
 const fieldOf = (tab: ClassificationTab): Field => (tab === 'irs' ? 'irsCode' : 'sortCode');
 const keyOf = (field: Field, id: string): string => `${field}:${id}`;
-const plural = (count: number): string => `${count} ${count === 1 ? 'entity' : 'entities'}`;
+/** "3 entities", or "3 items" when sort codes are among them. */
+const plural = (count: number, withSortCodes = false): string =>
+  withSortCodes
+    ? `${count} ${count === 1 ? 'item' : 'items'}`
+    : `${count} ${count === 1 ? 'entity' : 'entities'}`;
+const hasSortCodes = (items: readonly ClassificationEntity[]): boolean =>
+  items.some(item => item.kind === 'sort-code');
 
 /**
  * The entries that still differ from the loaded entities: a settled entry is dropped once its
@@ -147,11 +154,16 @@ export function useClassificationMoves({
         return next;
       });
 
+      const sortCodeItems = toMove.flatMap(item => {
+        const key = item.kind === 'sort-code' ? sortCodeItemKey(item.id) : null;
+        return key === null ? [] : [{ id: item.id, key }];
+      });
       const result = await latest.current.classify({
         field,
         code,
         businessIds: toMove.filter(e => e.kind === 'business').map(e => e.id),
         taxCategoryIds: toMove.filter(e => e.kind === 'tax-category').map(e => e.id),
+        ...(sortCodeItems.length > 0 ? { sortCodes: sortCodeItems } : {}),
       });
 
       const failed = new Set(result.failedIds);
@@ -184,7 +196,12 @@ export function useClassificationMoves({
       const skippedSaving = entityIds.length - idle.length;
       const toMove = entitiesToMove(idle, byId, current.tab, targetCode);
       const skippedNote =
-        skippedSaving > 0 ? `${plural(skippedSaving)} still saving, not moved.` : undefined;
+        skippedSaving > 0
+          ? `${plural(
+              skippedSaving,
+              entityIds.some(id => sortCodeItemKey(id) !== null),
+            )} still saving, not moved.`
+          : undefined;
       if (toMove.length === 0) {
         if (skippedNote) toast.error(skippedNote);
         return { movedIds: [] };
@@ -196,11 +213,15 @@ export function useClassificationMoves({
       const failed = new Set(failedIds);
       const moved = toMove.filter(entity => !failed.has(entity.id));
 
+      const itemsMoved = hasSortCodes(toMove);
       if (failed.size > 0) {
-        toast.error(`Could not move ${failed.size} of ${toMove.length} entities`, {
-          description: error,
-          duration: 10_000,
-        });
+        toast.error(
+          `Could not move ${failed.size} of ${toMove.length} ${itemsMoved ? 'items' : 'entities'}`,
+          {
+            description: error,
+            duration: 10_000,
+          },
+        );
       }
       if (moved.length === 0) return { movedIds: [] };
 
@@ -212,7 +233,11 @@ export function useClassificationMoves({
         field === 'sortCode' && moved.some(entity => entity.irsCode == null)
           ? 'Their inherited IRS code changes with the sort code.'
           : undefined;
-      const description = [inheritedNote, skippedNote].filter(Boolean).join(' ') || undefined;
+      const sortCodeNote = moved.some(item => item.kind === 'sort-code')
+        ? 'Entities without an IRS code of their own under these sort codes follow them.'
+        : undefined;
+      const description =
+        [inheritedNote, sortCodeNote, skippedNote].filter(Boolean).join(' ') || undefined;
 
       // The previous own values to write back; none when any entity had no value to go back to.
       const previous = new Map<number, ClassificationEntity[]>();
@@ -236,16 +261,19 @@ export function useClassificationMoves({
         }
         refetchFresh();
         if (failedCount > 0) {
-          toast.error(`Could not undo ${failedCount} of ${moved.length} entities`, {
-            description: firstError,
-            duration: 10_000,
-          });
+          toast.error(
+            `Could not undo ${failedCount} of ${moved.length} ${itemsMoved ? 'items' : 'entities'}`,
+            {
+              description: firstError,
+              duration: 10_000,
+            },
+          );
         } else {
-          toast.success(`Moved ${plural(moved.length)} back`);
+          toast.success(`Moved ${plural(moved.length, itemsMoved)} back`);
         }
       };
 
-      toast.success(`Moved ${plural(moved.length)} to ${targetLabel}`, {
+      toast.success(`Moved ${plural(moved.length, itemsMoved)} to ${targetLabel}`, {
         description,
         duration: 8000,
         ...(canUndo ? { action: { label: 'Undo', onClick: () => void undo() } } : {}),

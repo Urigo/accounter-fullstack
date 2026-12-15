@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Building2, Receipt, User } from 'lucide-react';
+import { Building2, FolderTree, Receipt, User } from 'lucide-react';
 import { draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview';
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
@@ -16,7 +16,10 @@ import {
   type ClassificationEntity,
 } from './utils/types.js';
 
-const TYPENAMES: Record<ClassificationEntity['kind'], FinancialEntityTypename> = {
+const TYPENAMES: Record<
+  Exclude<ClassificationEntity['kind'], 'sort-code'>,
+  FinancialEntityTypename
+> = {
   business: 'LtdFinancialEntity',
   'tax-category': 'TaxCategory',
   personal: 'PersonalFinancialEntity',
@@ -25,6 +28,7 @@ const TYPENAMES: Record<ClassificationEntity['kind'], FinancialEntityTypename> =
 function KindIcon({ kind }: { kind: ClassificationEntity['kind'] }): ReactElement {
   const props = { size: 14, className: 'shrink-0 text-muted-foreground' };
   if (kind === 'tax-category') return <Receipt aria-label="Tax category" {...props} />;
+  if (kind === 'sort-code') return <FolderTree aria-label="Sort code" {...props} />;
   if (kind === 'personal') return <User aria-label="Personal" {...props} />;
   return <Building2 aria-label="Business" {...props} />;
 }
@@ -140,10 +144,15 @@ export const EntityRow = memo(function EntityRow({
         title={inheritedHint}
         dir="auto"
       >
-        <FinancialEntityLink
-          entity={{ id: entity.id, __typename: TYPENAMES[entity.kind], name: entity.name }}
-          className="font-medium"
-        />
+        {entity.kind === 'sort-code' ? (
+          // There is no page for a sort code to link to.
+          <span className="font-medium">{entity.name}</span>
+        ) : (
+          <FinancialEntityLink
+            entity={{ id: entity.id, __typename: TYPENAMES[entity.kind], name: entity.name }}
+            className="font-medium"
+          />
+        )}
       </span>
       {!entity.isActive && (
         <Badge variant="outline" className="text-muted-foreground">

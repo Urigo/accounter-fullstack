@@ -16,6 +16,7 @@ export function effectiveIrsCode(
   entity: ClassificationEntity,
   sortCodesByKey: ReadonlyMap<number, ClassificationSortCode>,
 ): { code: number | null; inherited: boolean } {
+  if (entity.kind === 'sort-code') return { code: entity.irsCode, inherited: false };
   if (entity.irsCode != null) return { code: entity.irsCode, inherited: false };
   const inherited =
     entity.sortCode == null ? null : (sortCodesByKey.get(entity.sortCode)?.defaultIrsCode ?? null);
@@ -48,7 +49,10 @@ export function placeEntity(
     if (code == null) return { nodeId: null, code: null, inherited: false };
     return { nodeId: irsNodeIdForCode(code) ?? IRS_INVALID_NODE_ID, code, inherited };
   }
-  if (entity.sortCode == null) return { nodeId: null, code: null, inherited: false };
+  // A sort code is not placed in the sort tree: it is the tree.
+  if (entity.kind === 'sort-code' || entity.sortCode == null) {
+    return { nodeId: null, code: null, inherited: false };
+  }
   const id = `sort:${entity.sortCode}`;
   return {
     nodeId: nodeIds.has(id) ? id : SORT_UNKNOWN_NODE_ID,
@@ -115,8 +119,11 @@ export function filterPool(
   const search = filters.search.trim().toLowerCase();
   return entities.filter(entity => {
     const placement = placements.get(entity.id);
-    if (filters.kind === 'business' && entity.kind === 'tax-category') return false;
+    if (filters.kind === 'business' && entity.kind !== 'business' && entity.kind !== 'personal') {
+      return false;
+    }
     if (filters.kind === 'tax-category' && entity.kind !== 'tax-category') return false;
+    if (filters.kind === 'sort-code' && entity.kind !== 'sort-code') return false;
     if (filters.unclassifiedOnly && placement?.nodeId !== null) return false;
     if (search) {
       const nameMatch = entity.name.toLowerCase().includes(search);
@@ -213,6 +220,8 @@ export function entitiesToMove(
   for (const id of entityIds) {
     const entity = entitiesById.get(id);
     if (!entity || !isEditableEntity(entity)) continue;
+    // A sort code has no sort code: a drag from the IRS tab dropped after a tab switch is a no-op.
+    if (entity.kind === 'sort-code' && tab !== 'irs') continue;
     const own = tab === 'irs' ? entity.irsCode : entity.sortCode;
     if (own !== targetCode) result.push(entity);
   }
