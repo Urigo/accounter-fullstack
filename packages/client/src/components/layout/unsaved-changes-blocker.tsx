@@ -35,22 +35,29 @@ export function UnsavedChangesBlocker(): ReactElement {
     if (blocker.state !== 'blocked') {
       return;
     }
-    // The blocked state's `proceed` and `reset` belong to this navigation, and stay valid until one
-    // of them is called
-    void confirmDiscardUnsavedChanges().then(discard => {
+    // A second navigation can arrive while the dialog is open (the browser's back and forward
+    // buttons get past it), and it replaces this blocked state with its own. This navigation's
+    // question is then withdrawn and its `proceed` and `reset` must not run: `reset` would clear
+    // the newer blocked state too, and that navigation's `proceed` would then throw.
+    const controller = new AbortController();
+    void confirmDiscardUnsavedChanges(controller.signal).then(discard => {
+      if (controller.signal.aborted) {
+        return;
+      }
       if (discard) {
         blocker.proceed();
       } else {
         blocker.reset();
       }
     });
+    return () => controller.abort();
   }, [blocker]);
 
   return (
     <AlertDialog
       open={question.open}
       onOpenChange={open => {
-        // Escape or a click outside: stay
+        // Escape: stay (an alert dialog does not close on a click outside)
         if (!open) {
           answerDiscardQuestion(false);
         }

@@ -64,6 +64,7 @@ async function renderPage(unsaved: boolean | (() => boolean)): Promise<void> {
         ),
       },
       { path: '/other', element: <p>other page</p> },
+      { path: '/third', element: <p>third page</p> },
     ],
     { initialEntries: [PAGE] },
   );
@@ -216,6 +217,48 @@ describe('useUnsavedChangesGuard', () => {
     expect(unsavedChangesQuestion()).toBe('Switch year?');
     await answerUnsavedChanges(true);
     expect(discard).toBe(true);
+  });
+
+  it('answers the newest navigation when another one arrives while the dialog is open', async () => {
+    // As a second Back press does: the browser's own buttons get past the modal
+    await renderPage(true);
+    await navigate('/other');
+    expect(unsavedChangesQuestion()).toBe(MESSAGE);
+    await navigate('/third');
+    expect(unsavedChangesQuestion()).toBe(MESSAGE);
+    await answerUnsavedChanges(true);
+    expect(unsavedChangesDialog()).toBeNull();
+    expect(router.state.location.pathname).toBe('/third');
+  });
+
+  it('stays on the page when the newest navigation is declined', async () => {
+    await renderPage(true);
+    await navigate('/other');
+    await navigate('/third');
+    await answerUnsavedChanges(false);
+    expect(router.state.location.pathname).toBe(PAGE);
+    // Still guarded afterwards
+    await navigate('/other');
+    expect(unsavedChangesQuestion()).toBe(MESSAGE);
+  });
+
+  it('answers an open question "stay" when the dialog unmounts, and does not show it again', async () => {
+    await renderPage(true);
+    let discard: boolean | undefined;
+    await act(async () => {
+      void askToDiscardChanges('Switch year?').then(answer => {
+        discard = answer;
+      });
+    });
+    expect(unsavedChangesQuestion()).toBe('Switch year?');
+
+    act(() => root.unmount());
+    await act(async () => {});
+    expect(discard).toBe(false);
+
+    root = createRoot(container);
+    await renderPage(true);
+    expect(unsavedChangesDialog()).toBeNull();
   });
 
   it("falls back to the browser's confirm with no dialog mounted", async () => {

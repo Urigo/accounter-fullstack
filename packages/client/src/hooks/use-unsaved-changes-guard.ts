@@ -38,6 +38,7 @@ export const shouldBlockUnsavedChanges: BlockerFunction = ({ currentLocation, ne
 export type DiscardQuestion = { open: boolean; message: string };
 
 let question: DiscardQuestion = { open: false, message: '' };
+/** Settles the open question; null when none is open */
 let answer: ((discard: boolean) => void) | null = null;
 const questionListeners = new Set<() => void>();
 
@@ -48,11 +49,30 @@ function setQuestion(next: DiscardQuestion): void {
   }
 }
 
-/** For `useSyncExternalStore`: the dialog that shows the question subscribes here */
+/** Closes the open question, if any, and settles it with `discard` */
+function settleQuestion(discard: boolean): void {
+  const resolve = answer;
+  if (!resolve) {
+    return;
+  }
+  answer = null;
+  // The message stays while the dialog fades out
+  setQuestion({ ...question, open: false });
+  resolve(discard);
+}
+
+/**
+ * For `useSyncExternalStore`: the dialog that shows the question subscribes here. When the last
+ * dialog goes away with a question open, nobody can answer it any more: it is answered "stay", so
+ * its caller is not left waiting and a dialog mounted later does not show it again.
+ */
 export function subscribeToDiscardQuestion(listener: () => void): () => void {
   questionListeners.add(listener);
   return () => {
     questionListeners.delete(listener);
+    if (questionListeners.size === 0) {
+      settleQuestion(false);
+    }
   };
 }
 
@@ -62,42 +82,54 @@ export function getDiscardQuestion(): DiscardQuestion {
 
 /** The dialog's answer: true to discard the changes, false to stay */
 export function answerDiscardQuestion(discard: boolean): void {
-  if (!question.open) {
-    return;
-  }
-  const resolve = answer;
-  answer = null;
-  // The message stays while the dialog fades out
-  setQuestion({ ...question, open: false });
-  resolve?.(discard);
+  settleQuestion(discard);
 }
 
 /**
- * Asks `message` in the app's dialog, and resolves true when the user discards the changes. A
- * question still open is answered "stay" first. With no dialog mounted (a screen rendered outside
- * the root layout), the browser's own `confirm` asks instead.
+ * Asks `message` in the app's dialog, and resolves true when the user discards the changes. With no
+ * dialog mounted (a screen rendered outside the root layout), the browser's own `confirm` asks
+ * instead.
+ *
+ * It also resolves false, without the user's answer, when the question is withdrawn: when `signal`
+ * aborts, when another question replaces it, or when the dialog unmounts. A caller that must tell
+ * those apart from the user's "stay" passes a `signal` and checks it before acting.
  */
-export function askToDiscardChanges(message: string): Promise<boolean> {
+export function askToDiscardChanges(message: string, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) {
+    return Promise.resolve(false);
+  }
   if (questionListeners.size === 0) {
     return Promise.resolve(window.confirm(message));
   }
-  answer?.(false);
+  settleQuestion(false);
   return new Promise<boolean>(resolve => {
-    answer = resolve;
+    const settle = (discard: boolean) => {
+      signal?.removeEventListener('abort', withdraw);
+      resolve(discard);
+    };
+    // Withdraws this question only, never one that has since replaced it
+    function withdraw(): void {
+      if (answer === settle) {
+        settleQuestion(false);
+      }
+    }
+    signal?.addEventListener('abort', withdraw, { once: true });
+    answer = settle;
     setQuestion({ open: true, message });
   });
 }
 
 /**
  * Asks whether to discard the unsaved changes on the page: the guard's own message when one guard
- * holds them, a generic one when several do. True at once when there is nothing unsaved.
+ * holds them, a generic one when several do. True at once when there is nothing unsaved. `signal`
+ * is as for `askToDiscardChanges`.
  */
-export function confirmDiscardUnsavedChanges(): Promise<boolean> {
+export function confirmDiscardUnsavedChanges(signal?: AbortSignal): Promise<boolean> {
   const unsaved = unsavedGuards();
   if (unsaved.length === 0) {
     return Promise.resolve(true);
   }
-  return askToDiscardChanges(unsaved.length === 1 ? unsaved[0].message : GENERIC_MESSAGE);
+  return askToDiscardChanges(unsaved.length === 1 ? unsaved[0].message : GENERIC_MESSAGE, signal);
 }
 
 /**
