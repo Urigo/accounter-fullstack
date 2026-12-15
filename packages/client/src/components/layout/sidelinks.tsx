@@ -24,6 +24,7 @@ import {
   FileSpreadsheet,
   FileStack,
   FileText,
+  FolderTree,
   Gavel,
   HandCoins,
   IdCard,
@@ -416,6 +417,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.SORT_CODES,
         icon: <Book size={18} />,
+      },
+      {
+        title: 'Classification',
+        label: '',
+        href: ROUTES.CLASSIFICATION,
+        icon: <FolderTree size={18} />,
       },
       {
         title: 'Tags',

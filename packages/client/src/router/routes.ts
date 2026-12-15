@@ -403,6 +403,7 @@ export const ROUTES = {
     DETAIL: (entity: FinancialEntityRef) => getFinancialEntityHref(entity),
   },
   SORT_CODES: '/sort-codes',
+  CLASSIFICATION: '/classification',
 
   ADMIN: {
     /** Super-admin only: every tenant on the platform, and creating new ones. */

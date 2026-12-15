@@ -1,0 +1,342 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatIrsCode } from '../../../../helpers/irs-codes.js';
+import { useClassificationMoves } from '../use-classification-moves.js';
+import type { ClassificationEntity, ClassificationTab } from '../utils/types.js';
+
+const { classifyMock, toastMock } = vi.hoisted(() => ({
+  classifyMock: vi.fn(),
+  toastMock: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock('../../../../hooks/use-classify-entities.js', () => ({
+  useClassifyEntities: () => ({ classify: classifyMock }),
+}));
+vi.mock('sonner', () => ({ toast: toastMock }));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const entity = (
+  id: string,
+  kind: ClassificationEntity['kind'],
+  irsCode: number | null,
+  sortCode: number | null = null,
+): ClassificationEntity => ({ id, name: id, kind, isActive: true, irsCode, sortCode });
+
+type HookResult = ReturnType<typeof useClassificationMoves>;
+type Args = { entities: readonly ClassificationEntity[]; tab: ClassificationTab };
+
+describe('useClassificationMoves', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let result: HookResult;
+  const refetch = vi.fn();
+
+  function Harness({ entities, tab }: Args): ReactElement {
+    // eslint-disable-next-line react-hooks/globals -- the test reads what the hook returned
+    result = useClassificationMoves({ entities, tab, refetch });
+    return <div />;
+  }
+
+  const render = (args: Args): Promise<void> =>
+    act(async () => {
+      root.render(<Harness {...args} />);
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    classifyMock.mockResolvedValue({ failedIds: [] });
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('writes nothing when every entity is already on the target code', async () => {
+    const entities = [entity('b1', 'business', 7110), entity('t1', 'tax-category', 7110)];
+    await render({ entities, tab: 'irs' });
+
+    await act(async () => result.move(['b1', 't1'], 7110));
+
+    expect(classifyMock).not.toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(result.overrides.size).toBe(0);
+  });
+
+  it('skips personal entities and unknown ids', async () => {
+    const entities = [entity('p1', 'personal', null)];
+    await render({ entities, tab: 'irs' });
+
+    await act(async () => result.move(['p1', 'nope'], 7110));
+
+    expect(classifyMock).not.toHaveBeenCalled();
+  });
+
+  it('sends businesses and tax categories separately, to the field of the tab', async () => {
+    const entities = [
+      entity('b1', 'business', 1100),
+      entity('b2', 'business', null),
+      entity('t1', 'tax-category', null),
+    ];
+    await render({ entities, tab: 'irs' });
+
+    await act(async () => result.move(['b1', 'b2', 't1'], 7110));
+
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(classifyMock).toHaveBeenCalledWith({
+      field: 'irsCode',
+      code: 7110,
+      businessIds: ['b1', 'b2'],
+      taxCategoryIds: ['t1'],
+    });
+
+    classifyMock.mockClear();
+    await render({ entities, tab: 'sort' });
+    await act(async () => result.move(['b1', 't1'], 410));
+    expect(classifyMock).toHaveBeenCalledWith({
+      field: 'sortCode',
+      code: 410,
+      businessIds: ['b1'],
+      taxCategoryIds: ['t1'],
+    });
+  });
+
+  it('shows the moved entities at the target at once, and until fresh entities arrive', async () => {
+    const entities = [entity('b1', 'business', 1100)];
+    await render({ entities, tab: 'irs' });
+    let finish: (value: { failedIds: string[] }) => void = () => {};
+    classifyMock.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+
+    let moving: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      moving = result.move(['b1'], 7110);
+    });
+    expect(result.overrides.get('b1')).toEqual({ irsCode: 7110 });
+    expect([...result.savingIds]).toEqual(['b1']);
+
+    await act(async () => {
+      finish({ failedIds: [] });
+      await moving;
+    });
+    expect(result.overrides.get('b1')).toEqual({ irsCode: 7110 });
+    expect(result.savingIds.size).toBe(0);
+    expect(refetch).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+
+    // The refetch lands: the fresh entities carry the value, so the override goes.
+    await render({ entities: [entity('b1', 'business', 7110)], tab: 'irs' });
+    expect(result.overrides.size).toBe(0);
+  });
+
+  it('keeps an override when a refetch lands with stale data, and drops it with the new value', async () => {
+    await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+    await act(async () => result.move(['b1'], 7110));
+    expect(result.overrides.get('b1')).toEqual({ irsCode: 7110 });
+
+    // A new array, but the entity still has its old value.
+    await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+    expect(result.overrides.get('b1')).toEqual({ irsCode: 7110 });
+
+    await render({ entities: [entity('b1', 'business', 7110)], tab: 'irs' });
+    expect(result.overrides.size).toBe(0);
+
+    // The override is gone for good: a later change of the entity is not masked.
+    await render({ entities: [entity('b1', 'business', 5000)], tab: 'irs' });
+    expect(result.overrides.size).toBe(0);
+  });
+
+  it('drops the override of an entity that is gone', async () => {
+    await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+    await act(async () => result.move(['b1'], 7110));
+    await render({ entities: [], tab: 'irs' });
+    expect(result.overrides.size).toBe(0);
+  });
+
+  it('resolves with the ids that were written', async () => {
+    const entities = [entity('b1', 'business', 1100), entity('t1', 'tax-category', 1100)];
+    await render({ entities, tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({ failedIds: ['b1'], error: 'boom' });
+
+    let outcome: { movedIds: string[] } = { movedIds: [] };
+    await act(async () => {
+      outcome = await result.move(['b1', 't1', 'p-unknown'], 7110);
+    });
+    expect(outcome.movedIds).toEqual(['t1']);
+
+    await act(async () => {
+      outcome = await result.move(['t1'], 7110);
+    });
+    expect(outcome.movedIds).toEqual([]);
+  });
+
+  it('does not move an entity whose write is still in flight, and says so', async () => {
+    const entities = [entity('b1', 'business', 1100), entity('b2', 'business', 1100)];
+    await render({ entities, tab: 'irs' });
+    let finish: (value: { failedIds: string[] }) => void = () => {};
+    classifyMock.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    let first: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      first = result.move(['b1'], 7110);
+    });
+
+    let outcome: { movedIds: string[] } = { movedIds: [] };
+    await act(async () => {
+      outcome = await result.move(['b1', 'b2'], 5000);
+    });
+    expect(outcome.movedIds).toEqual(['b2']);
+    expect(classifyMock).toHaveBeenLastCalledWith({
+      field: 'irsCode',
+      code: 5000,
+      businessIds: ['b2'],
+      taxCategoryIds: [],
+    });
+    expect(toastMock.success.mock.calls[0]?.[1]).toMatchObject({
+      description: '1 entity still saving, not moved.',
+    });
+
+    await act(async () => {
+      finish({ failedIds: [] });
+      await first;
+    });
+
+    // Only the busy entity: nothing is written, and the toast says why.
+    let busy: Promise<unknown> = Promise.resolve();
+    classifyMock.mockClear();
+    classifyMock.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    await act(async () => {
+      busy = result.move(['b1'], 4000);
+    });
+    await act(async () => {
+      await result.move(['b1'], 3000);
+    });
+    expect(classifyMock).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith('1 entity still saving, not moved.');
+    await act(async () => {
+      finish({ failedIds: [] });
+      await busy;
+    });
+  });
+
+  it('puts the entities back and reports the failure when a write fails', async () => {
+    const entities = [entity('b1', 'business', 1100), entity('t1', 'tax-category', 1100)];
+    await render({ entities, tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({ failedIds: ['b1'], error: 'boom' });
+
+    await act(async () => result.move(['b1', 't1'], 7110));
+
+    expect(result.overrides.get('b1')).toBeUndefined();
+    expect(result.overrides.get('t1')).toEqual({ irsCode: 7110 });
+    expect(toastMock.error).toHaveBeenCalledTimes(1);
+    expect(toastMock.error.mock.calls[0]?.[0]).toBe('Could not move 1 of 2 entities');
+    // The one that went through is still reported.
+    expect(toastMock.success.mock.calls[0]?.[0]).toBe(`Moved 1 entity to ${formatIrsCode(7110)}`);
+  });
+
+  it('reverts everything, shows no success and still refetches when all writes fail', async () => {
+    await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({ failedIds: ['b1'], error: 'boom' });
+
+    await act(async () => result.move(['b1'], 7110));
+
+    expect(result.overrides.size).toBe(0);
+    expect(result.savingIds.size).toBe(0);
+    expect(toastMock.success).not.toHaveBeenCalled();
+    // The server may have written part of a failed batch: the screen reloads to see.
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  describe('undo', () => {
+    const successOptions = (): { action?: { label: string; onClick: () => void } } =>
+      toastMock.success.mock.calls[0]?.[1] ?? {};
+
+    it('is offered when every moved entity had its own previous value', async () => {
+      const entities = [
+        entity('b1', 'business', 1100),
+        entity('b2', 'business', 1100),
+        entity('t1', 'tax-category', 3000),
+      ];
+      await render({ entities, tab: 'irs' });
+
+      await act(async () => result.move(['b1', 'b2', 't1'], 7110));
+      const action = successOptions().action;
+      expect(action?.label).toBe('Undo');
+
+      classifyMock.mockClear();
+      await act(async () => action?.onClick());
+
+      // One write per previous value.
+      expect(classifyMock).toHaveBeenCalledTimes(2);
+      expect(classifyMock).toHaveBeenCalledWith({
+        field: 'irsCode',
+        code: 1100,
+        businessIds: ['b1', 'b2'],
+        taxCategoryIds: [],
+      });
+      expect(classifyMock).toHaveBeenCalledWith({
+        field: 'irsCode',
+        code: 3000,
+        businessIds: [],
+        taxCategoryIds: ['t1'],
+      });
+      expect(refetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not refetch after the screen is gone', async () => {
+      await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+      await act(async () => result.move(['b1'], 7110));
+      const action = successOptions().action;
+      expect(refetch).toHaveBeenCalledTimes(1);
+
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      await act(async () => action?.onClick());
+
+      expect(classifyMock).toHaveBeenCalledTimes(2);
+      expect(refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes back to the value the screen showed, not an older loaded one', async () => {
+      await render({ entities: [entity('b1', 'business', 1100)], tab: 'irs' });
+      await act(async () => result.move(['b1'], 7110));
+      toastMock.success.mockClear();
+      // The refetch has not landed: the second move starts from the settled override.
+      await act(async () => result.move(['b1'], 5000));
+      classifyMock.mockClear();
+      await act(async () => successOptions().action?.onClick());
+      expect(classifyMock).toHaveBeenCalledWith({
+        field: 'irsCode',
+        code: 7110,
+        businessIds: ['b1'],
+        taxCategoryIds: [],
+      });
+    });
+
+    it('is not offered when a moved entity had no value of its own', async () => {
+      const entities = [entity('b1', 'business', 1100), entity('b2', 'business', null)];
+      await render({ entities, tab: 'irs' });
+
+      await act(async () => result.move(['b1', 'b2'], 7110));
+
+      expect(toastMock.success).toHaveBeenCalledTimes(1);
+      expect(successOptions().action).toBeUndefined();
+    });
+  });
+
+  it('says that the inherited IRS code follows a sort code move', async () => {
+    const entities = [entity('b1', 'business', null, 300), entity('b2', 'business', 1100, 300)];
+    await render({ entities, tab: 'sort' });
+
+    await act(async () => result.move(['b1', 'b2'], 410));
+
+    expect(toastMock.success.mock.calls[0]?.[0]).toBe('Moved 2 entities to 410');
+    expect(toastMock.success.mock.calls[0]?.[1]).toMatchObject({
+      description: 'Their inherited IRS code changes with the sort code.',
+    });
+  });
+});

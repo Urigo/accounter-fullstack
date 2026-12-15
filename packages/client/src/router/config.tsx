@@ -288,6 +288,11 @@ const TaxCategoryLedger = lazyScreen(() =>
 const SortCodes = lazyScreen(() =>
   import('../components/screens/sort-codes/index.js').then(m => ({ default: m.SortCodes })),
 );
+const Classification = lazyScreen(() =>
+  import('../components/screens/classification/index.js').then(m => ({
+    default: m.Classification,
+  })),
+);
 const DepositsScreen = lazyScreen(() =>
   import('../components/screens/bank-deposits/index.js').then(m => ({
     default: m.DepositsScreen,
@@ -958,6 +963,11 @@ export const routes: RouteObject[] = [
                 path: 'sort-codes',
                 element: withSuspense(SortCodes),
                 handle: { title: 'Sort Codes', breadcrumb: 'Sort Codes' },
+              },
+              {
+                path: 'classification',
+                element: withSuspense(Classification),
+                handle: { title: 'Classification', breadcrumb: 'Classification' },
               },
               {
                 path: 'admin',
