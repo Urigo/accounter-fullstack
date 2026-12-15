@@ -473,13 +473,13 @@ mutation updateDocument($documentId: UUID!, $fields: UpdateDocumentFieldsInput!)
   {
     document: `
 """
-Delete one document, such as a duplicate invoice or a wrong upload. The record is removed for
-good; the stored file stays in file storage. When it was the last thing on its charge, the charge
-is deleted too and reported in deletedChargeId. Destructive: the first call returns a preview and
-a confirmation token, nothing is deleted until it is sent again with the token.
+Delete one document, such as a duplicate invoice or a wrong upload. Its discussions move to its
+charge; with no charge they go too, only if $discussionsToDelete is their number (the refusal
+states it). An emptied charge with no discussions is deleted and reported in deletedChargeId.
+Destructive: the first call returns a preview and a confirmation token.
 """
-mutation deleteDocument($documentId: UUID!) {
-  deleteDocument(documentId: $documentId) {
+mutation deleteDocument($documentId: UUID!, $discussionsToDelete: Int) {
+  deleteDocument(documentId: $documentId, discussionsToDelete: $discussionsToDelete) {
     success
     chargeId
     deletedChargeId
@@ -1179,8 +1179,8 @@ mutation addMiscExpense($chargeId: UUID!, $fields: InsertMiscExpenseInput!) {
     document: `
 """
 Delete one misc expense. It returns true even when no expense has that id. Its charge is deleted
-too when that leaves it with no transactions, documents or misc expenses, and the result does not
-say so. Destructive: the first call returns a preview and a confirmation token. The ledger is not
+too when that leaves it with no transactions, documents, misc expenses or discussions, and the
+result does not say so. Destructive: the first call returns a preview and a confirmation token. The ledger is not
 regenerated: run regenerateLedger on the charge afterwards.
 """
 mutation deleteMiscExpense($id: UUID!) {
