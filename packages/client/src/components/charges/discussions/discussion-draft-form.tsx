@@ -36,6 +36,8 @@ type Props = {
   label: string;
   placeholder: string;
   submitLabel: string;
+  /** The send button while the text is being saved. */
+  pendingLabel?: string;
   /** Called with the trimmed text. Resolves to whether it was saved: the text is cleared then. */
   onSubmit: (content: string) => Promise<boolean>;
   /** Controls above the text box. */
@@ -43,25 +45,33 @@ type Props = {
   /** Marks the form, for tests and for finding it on the page. */
   dataAttribute: string;
   compact?: boolean;
+  /** The text the box starts with: the message being edited. */
+  initialText?: string;
+  /** Adds a Cancel button that calls this, for a box that can be closed without saving. */
+  onCancel?: () => void;
 };
 
 /**
  * A text box with its send button, shared by the composer and the reply box. An empty or too long
  * text is refused here, with a message, before anything is sent. Cmd or Ctrl and Enter send. Typing
- * `@` offers the business's members to mention.
+ * `@` offers the business's members to mention. The edit box is this form too, started with the
+ * message's text and a Cancel button.
  */
 export function DiscussionDraftForm({
   businessId,
   label,
   placeholder,
   submitLabel,
+  pendingLabel = 'Sending…',
   onSubmit,
   children,
   dataAttribute,
   compact = false,
+  initialText = '',
+  onCancel,
 }: Props): ReactElement {
   const id = useId();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -147,8 +157,26 @@ export function DiscussionDraftForm({
           {length > 0 &&
             `${numberFormatter.format(length)} / ${numberFormatter.format(MAX_DISCUSSION_LENGTH)}`}
         </span>
-        <Button type="submit" size="sm" className="ml-auto" disabled={sending}>
-          {sending ? 'Sending…' : submitLabel}
+        {onCancel && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ml-auto"
+            disabled={sending}
+            onClick={onCancel}
+            data-draft-cancel
+          >
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="submit"
+          size="sm"
+          className={onCancel ? undefined : 'ml-auto'}
+          disabled={sending}
+        >
+          {sending ? pendingLabel : submitLabel}
         </Button>
       </div>
       {error && (

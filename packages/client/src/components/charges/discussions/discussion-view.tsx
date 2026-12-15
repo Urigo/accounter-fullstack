@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { Bot } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 import {
@@ -10,6 +10,12 @@ import {
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { getDocumentNameFromType } from '../../../helpers/documents.js';
+import {
+  DiscussionActionsBar,
+  MessageActions,
+  MessageEditor,
+  type DiscussionActions,
+} from './discussion-actions.js';
 import { DiscussionText } from './discussion-text.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -18,6 +24,7 @@ import { DiscussionText } from './discussion-text.js';
     id
     kind
     isOpen
+    canChangeKind
     createdAt
     removedItemLabel
     onCharge {
@@ -61,6 +68,7 @@ import { DiscussionText } from './discussion-text.js';
       createdAt
       editedAt
       removedAt
+      isMine
       byAssistant
       author {
         userId
@@ -183,7 +191,15 @@ function MessageBody({ message }: { message: Message }): ReactElement {
   }
 }
 
-function DiscussionMessageView({ message }: { message: Message }): ReactElement {
+function DiscussionMessageView({
+  message,
+  actions,
+}: {
+  message: Message;
+  actions?: DiscussionActions;
+}): ReactElement {
+  const [editing, setEditing] = useState(false);
+
   return (
     <li className="flex flex-col gap-1" data-message-id={message.id}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -204,9 +220,26 @@ function DiscussionMessageView({ message }: { message: Message }): ReactElement 
             (edited)
           </span>
         )}
+        {actions && (
+          <MessageActions
+            message={message}
+            actions={actions}
+            editing={editing}
+            onEdit={() => setEditing(true)}
+          />
+        )}
       </div>
       <div className="text-sm">
-        <MessageBody message={message} />
+        {actions && editing ? (
+          <MessageEditor
+            message={message}
+            businessId={actions.businessId}
+            onSave={actions.onEditMessage}
+            onClose={() => setEditing(false)}
+          />
+        ) : (
+          <MessageBody message={message} />
+        )}
       </div>
     </li>
   );
@@ -214,16 +247,22 @@ function DiscussionMessageView({ message }: { message: Message }): ReactElement 
 
 type Props = {
   data: FragmentType<typeof DiscussionViewFieldsFragmentDoc>;
+  /**
+   * What the reader can do: resolve, reopen, change the kind, edit and remove. Each action shows
+   * only where the API allows it. Without it, the discussion is read-only.
+   */
+  actions?: DiscussionActions;
   /** Shown under the messages: the reply box. */
   children?: ReactNode;
 };
 
 /**
- * One discussion of a charge, read-only: the item it is on, its kind and state, who started it
+ * One discussion of a charge: the item it is on, its kind and state, who started it
  * and who resolved it, and its messages oldest first, with their "edited", "removed", withheld
- * and assistant marks. What the caller passes as children shows under the messages.
+ * and assistant marks. What the caller passes as children shows under the messages. With
+ * `actions`, the reader can also act on it, where the API allows.
  */
-export function DiscussionView({ data, children }: Props): ReactElement {
+export function DiscussionView({ data, actions, children }: Props): ReactElement {
   const discussion = getFragmentData(DiscussionViewFieldsFragmentDoc, data);
   const isIssue = discussion.kind === DiscussionKind.Issue;
 
@@ -254,6 +293,15 @@ export function DiscussionView({ data, children }: Props): ReactElement {
                 Resolved
               </Badge>
             ))}
+          {actions && (
+            <span className="ml-auto">
+              <DiscussionActionsBar
+                discussionId={discussion.id}
+                discussion={discussion}
+                actions={actions}
+              />
+            </span>
+          )}
         </div>
         <p className="text-xs text-muted-foreground">
           Started by <PersonName person={discussion.startedBy} />,{' '}
@@ -269,7 +317,7 @@ export function DiscussionView({ data, children }: Props): ReactElement {
       </header>
       <ol className="flex flex-col gap-3 border-l-2 pl-3">
         {discussion.messages.map(message => (
-          <DiscussionMessageView key={message.id} message={message} />
+          <DiscussionMessageView key={message.id} message={message} actions={actions} />
         ))}
       </ol>
       {children}
