@@ -7,6 +7,8 @@ export default gql`
     GREEN_INVOICE
     "Deel global payroll platform"
     DEEL
+    "Oracle NetSuite ERP"
+    NETSUITE
   }
 
   "Current credential configuration status for a provider"
@@ -65,7 +67,7 @@ export default gql`
   union DeleteProviderCredentialsResult = ProviderCredentialDeleteResult | CommonError
 
   extend type Query {
-    "The third-party providers (Green Invoice, Deel) the current business has credentials saved for, with the business and tax categories each is booked to. A provider without saved credentials is not listed, and the secrets themselves are never returned"
+    "The third-party providers (Green Invoice, Deel, NetSuite) the current business has credentials saved for, with the business and tax categories each is booked to. A provider without saved credentials is not listed, and the secrets themselves are never returned"
     providerCredentials: [ProviderCredentialStatus!]!
       @requiresAuth
       @requiresRole(role: "business_owner")
@@ -90,6 +92,20 @@ export default gql`
     setProviderTaxCategories(
       provider: ProviderKey!
       taxCategories: ProviderTaxCategoriesInput!
+    ): SetProviderCredentialsResult! @requiresAuth @requiresRole(role: "business_owner")
+  }
+
+  extend type Mutation {
+    "Connect an Oracle NetSuite account with OAuth 2.0 client credentials: the account ID, the client ID of the integration record, the certificate ID NetSuite assigned to the uploaded certificate, and the PEM private key the certificate was made from. The key is stored encrypted and never returned"
+    setNetSuiteCredentials(
+      "The NetSuite account ID, e.g. 1234567 or 1234567_SB1 for a sandbox"
+      accountId: String!
+      "The client ID (consumer key) of the integration record"
+      clientId: String!
+      "The certificate ID shown under OAuth 2.0 Client Credentials Setup"
+      certificateId: String!
+      "The PEM private key matching the uploaded certificate"
+      privateKey: String!
     ): SetProviderCredentialsResult! @requiresAuth @requiresRole(role: "business_owner")
   }
 

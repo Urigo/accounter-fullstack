@@ -205,6 +205,8 @@ const config: CodegenConfig = {
           LtdFinancialEntity: '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
           MiscExpense: '../modules/misc-expenses/types.js#IGetExpensesByChargeIdsResult',
           MonthlyVatCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          NetSuiteAccount: '../modules/netsuite/types.js#NetSuiteAccountProto',
+          NetSuiteExpenseReport: '../modules/netsuite/types.js#NetSuiteExpenseReportProto',
           OtherDocument: '../modules/documents/types.js#IGetAllDocumentsResult',
           PersonalFinancialEntity:
             '../modules/financial-entities/types.js#IGetBusinessesByIdsResult',
