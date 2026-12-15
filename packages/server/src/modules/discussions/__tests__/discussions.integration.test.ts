@@ -59,6 +59,12 @@ const NAMELESS_MEMBER = makeUUID('user', 'discussions-nameless-member');
 /** A member of A who writes and then leaves the business. */
 const FORMER_MEMBER = makeUUID('user', 'discussions-former-member');
 const FORMER_MEMBER_EMAIL = 'discussions-former-member@example.com';
+/** A user of A as an employee: not a member of its discussions (spec §3). */
+const EMPLOYEE = makeUUID('user', 'discussions-employee');
+/** A member of B only. */
+const MEMBER_OF_B = makeUUID('user', 'discussions-member-of-b');
+/** Nobody's user id. */
+const STRANGER = makeUUID('user', 'discussions-stranger');
 
 const BANK_ACCOUNT = makeUUID('financial-account', 'discussions-bank');
 
@@ -339,7 +345,7 @@ async function removeFixtures() {
       [MEMBER, FORMER_MEMBER],
     ]);
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
-      [MEMBER, NAMELESS_MEMBER, FORMER_MEMBER],
+      [MEMBER, NAMELESS_MEMBER, FORMER_MEMBER, EMPLOYEE, MEMBER_OF_B],
     ]);
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [OWNER_B]);
     await client.query(
@@ -384,8 +390,10 @@ beforeAll(async () => {
       `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id, updated_at)
        VALUES ($1, $2, 'accountant', now() - interval '1 day'),
               ($1, $3, 'business_owner', now()),
-              ($4, $3, 'accountant', now())`,
-      [MEMBER, OWNER_B, OWNER_A, NAMELESS_MEMBER],
+              ($4, $3, 'accountant', now()),
+              ($5, $3, 'employee', now()),
+              ($6, $2, 'accountant', now())`,
+      [MEMBER, OWNER_B, OWNER_A, NAMELESS_MEMBER, EMPLOYEE, MEMBER_OF_B],
     );
     // No Auth0 here: the member is named by the email they were invited with.
     await client.query(
@@ -1408,16 +1416,6 @@ async function storedMessage(messageId: string) {
   });
 }
 
-/** Mentions are written by step 9; set here to see what an edit and a removal do to them. */
-async function setStoredMentions(messageId: string, mentions: string[]) {
-  await withSuperuserClient(client =>
-    client.query(
-      `UPDATE ${qualifyTable('discussion_messages')} SET mentions = $2::uuid[] WHERE id = $1`,
-      [messageId, mentions],
-    ),
-  );
-}
-
 function expectRecent(timestamp: string | null, since: number) {
   expect(timestamp).not.toBeNull();
   const at = Date.parse(timestamp!);
@@ -1426,11 +1424,10 @@ function expectRecent(timestamp: string | null, since: number) {
 }
 
 describe('editing a message', () => {
-  it('shows the edit as edited, to everyone, and keeps its mentions (E1)', async () => {
+  it('shows the edit as edited, to everyone (E1)', async () => {
     const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which contract is this for?');
     await replyOk(issue.id, 'The one signed in March', { user: NAMELESS_MEMBER });
     const [first, answer] = await messagesOf(issue.id);
-    await setStoredMentions(first!.id, [NAMELESS_MEMBER]);
     const before = Date.now();
 
     const edited = ok(
@@ -1456,7 +1453,7 @@ describe('editing a message', () => {
 
     expect(await storedMessage(first!.id)).toMatchObject({
       content: 'Which contract is this for, March or April?',
-      mentions: [NAMELESS_MEMBER],
+      mentions: [],
       removed_at: null,
     });
   });
@@ -1481,10 +1478,10 @@ describe('editing a message', () => {
 describe('removing a message', () => {
   it('erases its text and mentions from the database and keeps the replies around it (E2)', async () => {
     const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Is VAT right here?');
-    await replyOk(issue.id, 'I think it is zero-rated');
+    await replyOk(issue.id, `I think it is zero-rated, @[Someone](user:${NAMELESS_MEMBER})?`);
     await replyOk(issue.id, 'It is, the client is abroad', { user: NAMELESS_MEMBER });
     const [, middle] = await messagesOf(issue.id);
-    await setStoredMentions(middle!.id, [NAMELESS_MEMBER]);
+    expect(await storedMessage(middle!.id)).toMatchObject({ mentions: [NAMELESS_MEMBER] });
     const before = Date.now();
 
     const removed = ok(await removeMessage(middle!.id)).removeDiscussionMessage;
@@ -1637,5 +1634,224 @@ describe('who may edit or remove a message', () => {
     const edited = await execute(brief.edit, { messageId: message!.id }, forB);
     expect(edited.errors).toBeUndefined();
     expect(await storedMessage(message!.id)).toMatchObject({ content: 'Rewritten' });
+  });
+});
+
+const START_WITH_MESSAGES = /* GraphQL */ `
+  mutation StartWithMessages($input: StartDiscussionInput!) {
+    startDiscussion(input: $input) {
+      id
+      messages {
+        id
+        content
+      }
+    }
+  }
+`;
+
+const DISCUSSION_MEMBERS = /* GraphQL */ `
+  query DiscussionMembers($businessId: UUID!) {
+    discussionMembers(businessId: $businessId) {
+      userId
+      name
+      isFormerMember
+    }
+  }
+`;
+
+type StartedWithMessages = {
+  startDiscussion: { id: string; messages: Array<{ id: string; content: string | null }> };
+};
+
+async function startWithMessages(
+  item: Record<string, string>,
+  content: string,
+  options?: Options,
+) {
+  return execute<StartedWithMessages>(
+    START_WITH_MESSAGES,
+    { input: { item, kind: 'ISSUE', content } },
+    options,
+  );
+}
+
+async function membersOf(businessId: string, options?: Options) {
+  return execute<{ discussionMembers: Person[] }>(DISCUSSION_MEMBERS, { businessId }, options);
+}
+
+function expectRefusedMention(result: GraphQLResponse<unknown>, userId: string) {
+  expect(result.data).toBeNull();
+  expect(result.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+  expect(result.errors?.[0]?.message).toContain('can be mentioned');
+  expect(result.errors?.[0]?.message).toContain(userId);
+}
+
+describe('mentions (C4, M1)', () => {
+  it("rewrites each mention to the member's current name, and stores whom it mentions once", async () => {
+    const started = ok(
+      await startWithMessages(
+        { chargeId: CHARGE },
+        `@[Whoever](user:${MEMBER.toUpperCase()}) and @[Nobody known](user:${NAMELESS_MEMBER}), again @[M](user:${MEMBER})`,
+      ),
+    ).startDiscussion;
+    const [first] = started.messages;
+    const expected = `@[${MEMBER_EMAIL}](user:${MEMBER}) and @[Unknown member](user:${NAMELESS_MEMBER}), again @[${MEMBER_EMAIL}](user:${MEMBER})`;
+    expect(first!.content).toBe(expected);
+    expect(await storedMessage(first!.id)).toMatchObject({
+      content: expected,
+      mentions: [MEMBER, NAMELESS_MEMBER],
+    });
+
+    const replied = await replyOk(started.id, `Over to you, @[N](user:${NAMELESS_MEMBER})`, {
+      user: MEMBER,
+    });
+    expect(replied.messages[1]!.content).toBe(
+      `Over to you, @[Unknown member](user:${NAMELESS_MEMBER})`,
+    );
+    const [, answer] = await messagesOf(started.id);
+    expect(await storedMessage(answer!.id)).toMatchObject({ mentions: [NAMELESS_MEMBER] });
+  });
+
+  it('leaves text that only looks like a mention as text, and mentions nobody', async () => {
+    const text = `Ask @Dana or [Dana](user:${STRANGER}), or write to dana@example.com`;
+    const [first] = ok(await startWithMessages({ chargeId: CHARGE }, text)).startDiscussion
+      .messages;
+    expect(await storedMessage(first!.id)).toMatchObject({ content: text, mentions: [] });
+  });
+
+  it('refuses anyone who is not an owner or accountant of the business, and writes nothing (C4, B1)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Who should look at this?');
+
+    for (const [who, userId] of [
+      ['Stranger', STRANGER],
+      ['Employee', EMPLOYEE],
+      ['Member of B', MEMBER_OF_B],
+    ] as const) {
+      const content = `@[Dana](user:${NAMELESS_MEMBER}) and @[${who}](user:${userId})`;
+      const started = await startWithMessages({ chargeId: OTHER_CHARGE }, content);
+      expectRefusedMention(started, userId);
+      expect(started.errors?.[0]?.message).toContain(`@${who}`);
+      expect(started.errors?.[0]?.message).not.toContain(NAMELESS_MEMBER);
+      expectRefusedMention(await reply(issue.id, content), userId);
+    }
+    expect(await storedDiscussionCount('charge_id', [OTHER_CHARGE])).toBe(0);
+    expect(await storedMessageCount(issue.id)).toBe(1);
+
+    // a member of B is mentioned in B's discussions
+    const onB = ok(
+      await startWithMessages({ chargeId: CHARGE_OF_B }, `@[B](user:${MEMBER_OF_B})`, {
+        headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B },
+      }),
+    ).startDiscussion;
+    expect(await storedMessage(onB.messages[0]!.id)).toMatchObject({
+      content: `@[Unknown member](user:${MEMBER_OF_B})`,
+      mentions: [MEMBER_OF_B],
+    });
+  });
+
+  it('refuses a former member, whose earlier mentions stay as written (spec §8 item 5)', async () => {
+    await addFormerMemberToA();
+    const formerMember: Person = {
+      userId: FORMER_MEMBER,
+      name: FORMER_MEMBER_EMAIL,
+      isFormerMember: false,
+    };
+    expect(ok(await membersOf(OWNER_A)).discussionMembers).toContainEqual(formerMember);
+    const [mentioned] = ok(
+      await startWithMessages({ chargeId: CHARGE }, `@[F](user:${FORMER_MEMBER}), please check`),
+    ).startDiscussion.messages;
+    const stored = await storedMessage(mentioned!.id);
+    expect(stored).toMatchObject({
+      content: `@[${FORMER_MEMBER_EMAIL}](user:${FORMER_MEMBER}), please check`,
+      mentions: [FORMER_MEMBER],
+    });
+
+    await removeFormerMemberFromA();
+
+    const members = ok(await membersOf(OWNER_A)).discussionMembers;
+    expect(members.map(member => member.userId)).not.toContain(FORMER_MEMBER);
+    expectRefusedMention(
+      await startWithMessages({ chargeId: CHARGE }, `@[${FORMER_MEMBER_EMAIL}](user:${FORMER_MEMBER})`),
+      FORMER_MEMBER,
+    );
+    expect(await storedMessage(mentioned!.id)).toEqual(stored);
+  });
+
+  it('changes the mentions with the text on an edit, and makes no edit of a name alone', async () => {
+    const [message] = ok(
+      await startWithMessages({ chargeId: CHARGE }, `@[N](user:${NAMELESS_MEMBER}), is this right?`),
+    ).startDiscussion.messages;
+
+    const edited = ok(
+      await editMessage(message!.id, `@[Me](user:${MEMBER}), is this right?`),
+    ).editDiscussionMessage;
+    expect(edited.messages[0]!.content).toBe(`@[${MEMBER_EMAIL}](user:${MEMBER}), is this right?`);
+    const afterEdit = await storedMessage(message!.id);
+    expect(afterEdit).toMatchObject({ mentions: [MEMBER] });
+    expect(afterEdit!.edited_at).not.toBeNull();
+
+    // the same text once the name is rewritten: nothing changes, not even when it was edited
+    ok(await editMessage(message!.id, `@[Someone else](user:${MEMBER}), is this right?`));
+    expect(await storedMessage(message!.id)).toEqual(afterEdit);
+
+    // an edit refused for its mention changes nothing either
+    expectRefusedMention(
+      await editMessage(message!.id, `@[S](user:${STRANGER}), is this right?`),
+      STRANGER,
+    );
+    expect(await storedMessage(message!.id)).toEqual(afterEdit);
+
+    ok(await editMessage(message!.id, 'Is this right?'));
+    expect(await storedMessage(message!.id)).toMatchObject({
+      content: 'Is this right?',
+      mentions: [],
+    });
+  });
+
+  it('applies the 10,000-character limit to the text with the names written in', async () => {
+    const token = `@[M](user:${MEMBER})`;
+    const content = 'x'.repeat(10_000 - token.length - 1) + ' ' + token;
+    const refused = await startWithMessages({ chargeId: CHARGE }, content);
+    expect(refused.data).toBeNull();
+    expect(refused.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(refused.errors?.[0]?.message).toContain('The limit is 10000');
+    expect(await storedDiscussionCount('charge_id', [CHARGE])).toBe(0);
+  });
+});
+
+describe('discussionMembers: whom a message can mention (C4, B1)', () => {
+  it("lists a business's owners and accountants by their current name, and not its employees", async () => {
+    const members = ok(await membersOf(OWNER_A)).discussionMembers;
+    // the seeded admin business is shared with other suites, which may add their own members
+    expect(members).toContainEqual(member);
+    expect(members).toContainEqual(namelessMember);
+    const ids = members.map(person => person.userId);
+    expect(ids).not.toContain(EMPLOYEE);
+    expect(ids).not.toContain(MEMBER_OF_B);
+    const names = members.map(person => person.name);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+
+    // B's members, for a member of both businesses
+    const ofB = ok(await membersOf(OWNER_B)).discussionMembers;
+    expect(ofB).toEqual(
+      [MEMBER, MEMBER_OF_B]
+        .sort()
+        .map(userId => ({ userId, name: 'Unknown member', isFormerMember: false })),
+    );
+  });
+
+  it('refuses a business outside the caller\'s scope, and one the caller is no member of', async () => {
+    for (const [businessId, options] of [
+      // a member of A only
+      [OWNER_B, { user: NAMELESS_MEMBER }],
+      // a member of both, whose request reads A only
+      [OWNER_B, { headers: { [BUSINESS_SCOPE_HEADER]: OWNER_A } }],
+      // no business at all
+      [STRANGER, {}],
+    ] as const) {
+      const refused = await membersOf(businessId, options);
+      expect(refused.data).toBeNull();
+      expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    }
   });
 });

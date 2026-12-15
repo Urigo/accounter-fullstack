@@ -11,6 +11,10 @@ const OTHER_OWNER = '00000000-0000-0000-0000-0000000005a2';
 const USER = '00000000-0000-4000-8000-0000000007b1';
 const CHARGE_ID = '01900000-0000-7000-8000-000000000001';
 const DISCUSSION_ID = '01900000-0000-7000-8000-000000000002';
+/** Another member of OWNER, an accountant, and a user who is in OWNER only as an employee. */
+const COLLEAGUE = '00000000-0000-4000-8000-0000000007b2';
+const EMPLOYEE = '00000000-0000-4000-8000-0000000007b3';
+const STRANGER = '00000000-0000-4000-8000-0000000007b4';
 
 type AnyResolver = (parent: unknown, args: unknown, context: unknown, info: unknown) => unknown;
 const mutations = discussionsResolvers.Mutation as unknown as Record<string, AnyResolver>;
@@ -36,7 +40,8 @@ let provider: {
   removeDiscussionMessage: ReturnType<typeof vi.fn>;
 };
 let displayNames: { load: ReturnType<typeof vi.fn> };
-let memberNames: { load: ReturnType<typeof vi.fn> };
+let memberNames: { load: ReturnType<typeof vi.fn>; loadMany: ReturnType<typeof vi.fn> };
+let membersByBusiness: { load: ReturnType<typeof vi.fn> };
 
 /**
  * One simulated request. `userId` is what the auth context carries: a uuid, or an API key's id.
@@ -58,7 +63,11 @@ function context(userId: string, agentClient?: string) {
     [DiscussionsProvider, provider],
     [
       BusinessUsersProvider,
-      { getUserDisplayNamesLoader: displayNames, getMemberNamesLoader: memberNames },
+      {
+        getUserDisplayNamesLoader: displayNames,
+        getMemberNamesLoader: memberNames,
+        getMembersByBusinessIdLoader: membersByBusiness,
+      },
     ],
   ]);
   return {
@@ -126,7 +135,23 @@ beforeEach(() => {
     removeDiscussionMessage: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
   };
   displayNames = { load: vi.fn().mockResolvedValue('Ada Lovelace') };
-  memberNames = { load: vi.fn().mockResolvedValue({ name: 'Ada Lovelace' }) };
+  memberNames = {
+    load: vi.fn().mockResolvedValue({ name: 'Ada Lovelace' }),
+    loadMany: vi.fn((keys: Array<{ userId: string }>) =>
+      Promise.resolve(
+        keys.map(({ userId }) =>
+          userId === COLLEAGUE ? { name: 'Grace Hopper' } : { name: 'Ada Lovelace' },
+        ),
+      ),
+    ),
+  };
+  membersByBusiness = {
+    load: vi.fn().mockResolvedValue([
+      { userId: USER, roleId: 'business_owner' },
+      { userId: COLLEAGUE, roleId: 'accountant' },
+      { userId: EMPLOYEE, roleId: 'employee' },
+    ]),
+  };
 });
 
 describe('startDiscussion', () => {
@@ -138,6 +163,7 @@ describe('startDiscussion', () => {
       item: { chargeId: CHARGE_ID, documentId: null, transactionId: null },
       kind: 'issue',
       content: 'Which contract is this for?',
+      mentions: [],
       authorId: USER,
       authorName: 'Ada Lovelace',
       agentClient: null,
@@ -200,6 +226,7 @@ describe('replyToDiscussion', () => {
     expect(provider.replyToDiscussion).toHaveBeenCalledWith({
       discussionId: DISCUSSION_ID,
       content: 'The one signed in March',
+      mentions: [],
       authorId: USER,
       authorName: 'Ada Lovelace',
       agentClient: null,
@@ -431,6 +458,7 @@ describe('editDiscussionMessage', () => {
     expect(provider.editDiscussionMessage).toHaveBeenCalledWith({
       messageId: MESSAGE_ID,
       content: 'The contract signed in April',
+      mentions: [],
       actorId: USER,
       writeTargetId: OWNER,
       readScope: [OWNER, OTHER_OWNER],
@@ -515,5 +543,93 @@ describe('DiscussionMessage.editedAt and removedAt', () => {
     expect(messageFields.editedAt(removed, {}, context(USER), {})).toBe(editedAt);
     expect(messageFields.removedAt(removed, {}, context(USER), {})).toBe(removedAt);
     expect(messageFields.contentState(removed, {}, context(USER), {})).toBe('REMOVED');
+  });
+});
+
+describe('mentions on start, reply and edit (C4)', () => {
+  const mentioning = `Can @[Grace](user:${COLLEAGUE.toUpperCase()}) check this? cc @[me](user:${USER}), @[G](user:${COLLEAGUE})`;
+  const stored = `Can @[Grace Hopper](user:${COLLEAGUE}) check this? cc @[Ada Lovelace](user:${USER}), @[Grace Hopper](user:${COLLEAGUE})`;
+
+  it('stores each mentioned member once, under their current name, in the business written to', async () => {
+    await mutations.startDiscussion(
+      {},
+      { input: { ...validInput, content: mentioning } },
+      context(USER),
+      {},
+    );
+    await mutations.replyToDiscussion(
+      {},
+      { input: { discussionId: DISCUSSION_ID, content: mentioning } },
+      context(USER),
+      {},
+    );
+    await mutations.editDiscussionMessage(
+      {},
+      { messageId: '01900000-0000-7000-8000-000000000003', content: mentioning },
+      context(USER),
+      {},
+    );
+
+    expect(membersByBusiness.load).toHaveBeenCalledWith(OWNER);
+    for (const write of [
+      provider.startDiscussion,
+      provider.replyToDiscussion,
+      provider.editDiscussionMessage,
+    ]) {
+      expect(write).toHaveBeenCalledWith(
+        expect.objectContaining({ content: stored, mentions: [COLLEAGUE, USER] }),
+      );
+    }
+  });
+
+  it('looks nobody up for a message with no mention', async () => {
+    await mutations.startDiscussion({}, { input: validInput }, context(USER), {});
+    expect(membersByBusiness.load).not.toHaveBeenCalled();
+    expect(memberNames.loadMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses anyone who is not an owner or accountant of the business, naming them, and writes nothing', async () => {
+    const content = `@[Grace](user:${COLLEAGUE}) @[Eve](user:${EMPLOYEE}) @[Mallory](user:${STRANGER}) @[Eve again](user:${EMPLOYEE})`;
+    const refusals = [
+      await rejection(
+        mutations.startDiscussion({}, { input: { ...validInput, content } }, context(USER), {}),
+      ),
+      await rejection(
+        mutations.replyToDiscussion(
+          {},
+          { input: { discussionId: DISCUSSION_ID, content } },
+          context(USER),
+          {},
+        ),
+      ),
+      await rejection(
+        mutations.editDiscussionMessage(
+          {},
+          { messageId: '01900000-0000-7000-8000-000000000003', content },
+          context(USER),
+          {},
+        ),
+      ),
+    ];
+    for (const error of refusals) {
+      expect(error.extensions.code).toBe('BAD_USER_INPUT');
+      expect(error.message).toContain(`@Eve (user ${EMPLOYEE}), @Mallory (user ${STRANGER})`);
+      expect(error.message).not.toContain('Grace');
+    }
+    expect(provider.startDiscussion).not.toHaveBeenCalled();
+    expect(provider.replyToDiscussion).not.toHaveBeenCalled();
+    expect(provider.editDiscussionMessage).not.toHaveBeenCalled();
+  });
+
+  it('applies the 10,000-character limit to the text with the names written in', async () => {
+    const token = `@[G](user:${COLLEAGUE})`;
+    // fits as written, and not once "G" becomes "Grace Hopper"
+    const content = 'x'.repeat(10_000 - token.length - 1) + ' ' + token;
+    const error = await rejection(
+      mutations.startDiscussion({}, { input: { ...validInput, content } }, context(USER), {}),
+    );
+    expect(error.extensions.code).toBe('BAD_USER_INPUT');
+    expect(error.message).toContain('10011 characters');
+    expect(provider.startDiscussion).not.toHaveBeenCalled();
   });
 });

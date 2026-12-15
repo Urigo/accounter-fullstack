@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
+import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -10,6 +11,7 @@ import {
   authorNameOf,
   canChangeDiscussionKind,
   canEditDiscussionMessage,
+  DISCUSSION_MEMBER_ROLES,
   discussionKindFromDb,
   discussionKindToDb,
   discussionPerson,
@@ -23,6 +25,7 @@ import {
   validateDiscussionItem,
   visibleMessageContent,
 } from '../helpers/discussions.helper.js';
+import { discussionMembersOf, resolveMessageMentions } from '../helpers/mentions.helper.js';
 import { DiscussionsProvider } from '../providers/discussions.provider.js';
 import type { DiscussionRow, DiscussionsModule } from '../types.js';
 
@@ -72,22 +75,38 @@ const commonTransactionFields: DiscussionsModule.TransactionResolvers = {
 };
 
 export const discussionsResolvers: DiscussionsModule.Resolvers = {
+  Query: {
+    discussionMembers: async (_, { businessId }, { injector }) => {
+      try {
+        // In the request's read scope, and the caller an owner or accountant of it (B1)
+        const ownerId = await resolveReportOwner(injector, businessId, 'read', {
+          allowedRoles: DISCUSSION_MEMBER_ROLES,
+          subject: 'discussion members',
+        });
+        return await discussionMembersOf(injector, ownerId);
+      } catch (error) {
+        throw errorSimplifier('Failed to list the discussion members', error);
+      }
+    },
+  },
   Mutation: {
     startDiscussion: async (_, { input }, context) => {
       const { injector } = context;
       try {
         const authorId = await requireDiscussionAuthor(injector);
         const item = validateDiscussionItem(input.item);
-        const content = validateDiscussionContent(input.content);
+        const text = validateDiscussionContent(input.content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Looked up before the transaction opens: it may call Auth0. The item must belong to the
-        // write target, so that is the business the author is named in.
+        // Looked up before the transaction opens: they may call Auth0. The item must belong to the
+        // write target, so that is the business the author is named in and the mentions are of.
         const authorName = await authorNameOf(injector, authorId, writeTargetId);
+        const { content, mentions } = await resolveMessageMentions(injector, text, writeTargetId);
 
         return await injector.get(DiscussionsProvider).startDiscussion({
           item,
           kind: discussionKindToDb(input.kind),
           content,
+          mentions,
           authorId,
           authorName,
           agentClient: agentClientOfContext(context),
@@ -102,15 +121,18 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
       const { injector } = context;
       try {
         const authorId = await requireDiscussionAuthor(injector);
-        const content = validateDiscussionContent(input.content);
+        const text = validateDiscussionContent(input.content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
-        // Looked up before the transaction opens: it may call Auth0. The discussion must belong
-        // to the write target, so that is the business the author is named in.
+        // Looked up before the transaction opens: they may call Auth0. The discussion must belong
+        // to the write target, so that is the business the author is named in and the mentions
+        // are of.
         const authorName = await authorNameOf(injector, authorId, writeTargetId);
+        const { content, mentions } = await resolveMessageMentions(injector, text, writeTargetId);
 
         return await injector.get(DiscussionsProvider).replyToDiscussion({
           discussionId: input.discussionId,
           content,
+          mentions,
           authorId,
           authorName,
           agentClient: agentClientOfContext(context),
@@ -173,10 +195,15 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         const actorId = await requireDiscussionAuthor(injector);
         const text = validateDiscussionContent(content);
         const { writeTargetId, readScope } = await requestBusinesses(injector);
+        // Checked before the transaction opens: it may call Auth0. The message must belong to the
+        // write target, so that is the business the mentions are of. The provider compares the
+        // rewritten text with the stored one, so a new name alone is no edit.
+        const withMentions = await resolveMessageMentions(injector, text, writeTargetId);
 
         return await injector.get(DiscussionsProvider).editDiscussionMessage({
           messageId,
-          content: text,
+          content: withMentions.content,
+          mentions: withMentions.mentions,
           actorId,
           writeTargetId,
           readScope,

@@ -9,6 +9,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import type {
   IDeleteBusinessUserQuery,
+  IGetBusinessMembersByBusinessIdsQuery,
   IGetBusinessUserIdentitiesQuery,
   IGetBusinessUsersByAuth0IdsQuery,
   IInsertBusinessUserParams,
@@ -84,6 +85,17 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
   WHERE bu.user_id IN $$userIds
     AND bu.business_id IN $$businessIds;
 `;
+
+// Every membership of the businesses, oldest first, for listing who belongs to a business.
+const getBusinessMembersByBusinessIds = sql<IGetBusinessMembersByBusinessIdsQuery>`
+  SELECT user_id, business_id, role_id
+  FROM accounter_schema.business_users
+  WHERE business_id IN $$businessIds
+  ORDER BY created_at, user_id;
+`;
+
+/** A user's membership of a business, with the role they hold in it. */
+export type BusinessMemberRole = { userId: string; roleId: string };
 
 /** A user id within the business whose records name it. */
 export type BusinessUserKey = { userId: string; businessId: string };
@@ -213,6 +225,30 @@ export class BusinessUsersProvider {
   public getMemberNamesLoader = new DataLoader(
     (keys: readonly BusinessUserKey[]) => this.batchMemberNames(keys),
     { cacheKeyFn: businessUserKey },
+  );
+
+  private async batchMembersByBusinessIds(
+    businessIds: readonly string[],
+  ): Promise<BusinessMemberRole[][]> {
+    // A malformed id cannot match, and would fail the whole query's cast.
+    const valid = [...new Set(businessIds.filter(id => UUID_REGEX.test(id)))];
+    if (valid.length === 0) {
+      return businessIds.map(() => []);
+    }
+    const rows = await getBusinessMembersByBusinessIds.run({ businessIds: valid }, this.db);
+    return businessIds.map(businessId =>
+      rows
+        .filter(row => row.business_id === businessId.toLowerCase())
+        .map(row => ({ userId: row.user_id, roleId: row.role_id })),
+    );
+  }
+
+  /**
+   * The current members of a business, each with their role there, oldest membership first. The
+   * caller decides whether the business is one the request may see.
+   */
+  public getMembersByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
+    this.batchMembersByBusinessIds(businessIds),
   );
 
   /**
