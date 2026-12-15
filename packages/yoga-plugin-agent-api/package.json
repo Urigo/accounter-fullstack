@@ -67,7 +67,7 @@
     "@types/node": "26.6.6",
     "bob-the-bundler": "7.0.1",
     "eslint": "10.17.0",
-    "graphql": "16.15.0",
+    "graphql": "17.1.0",
     "graphql-yoga": "6.2.0",
     "typescript": "6.0.3",
     "vitest": "5.1.1"
