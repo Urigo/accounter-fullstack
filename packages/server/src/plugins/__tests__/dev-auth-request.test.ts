@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { devAuthRequestRefusal, isLoopbackHostname } from '../dev-auth-request.js';
+import {
+  DEV_AUTH_LISTEN_HOST,
+  devAuthRequestRefusal,
+  isLoopbackHostname,
+  listenHost,
+} from '../dev-auth-request.js';
+
+describe('listenHost', () => {
+  it('listens on loopback only under dev auth', () => {
+    expect(listenHost(true)).toBe(DEV_AUTH_LISTEN_HOST);
+    expect(isLoopbackHostname(DEV_AUTH_LISTEN_HOST)).toBe(true);
+  });
+
+  it("keeps Node's default (every interface) otherwise", () => {
+    expect(listenHost(false)).toBeUndefined();
+  });
+});
 
 describe('isLoopbackHostname', () => {
   it.each([
@@ -38,6 +54,22 @@ describe('devAuthRequestRefusal', () => {
     expect(devAuthRequestRefusal(request('http://evil.example:4000/graphql'))).toContain(
       '"evil.example"',
     );
+  });
+
+  it.each([
+    'Forwarded',
+    'X-Forwarded-For',
+    'x-forwarded-host',
+    'X-Forwarded-Proto',
+    'X-Real-IP',
+    'Via',
+    'CF-Connecting-IP',
+  ])('refuses a request a proxy passed on (%s), even from a loopback host', header => {
+    const refusal = devAuthRequestRefusal({
+      url: 'http://127.0.0.1:4000/graphql',
+      headers: new Headers({ [header]: '203.0.113.9' }),
+    });
+    expect(refusal).toContain(`"${header.toLowerCase()}"`);
   });
 
   it('refuses a foreign, opaque or malformed Origin, and names it', () => {
