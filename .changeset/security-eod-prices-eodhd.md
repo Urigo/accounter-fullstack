@@ -1,6 +1,5 @@
 ---
 '@accounter/server': patch
-'@accounter-helper/migrations': patch
 ---
 
 Day-end prices of foreign securities from EODHD. A daily job (and the super-admin
