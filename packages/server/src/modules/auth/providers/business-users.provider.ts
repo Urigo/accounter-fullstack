@@ -88,6 +88,9 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
 /** A user id within the business whose records name it. */
 export type BusinessUserKey = { userId: string; businessId: string };
 
+/** A current member of a business, with their display name (null when none is known). */
+export type BusinessMemberName = { name: string | null };
+
 const insertBusinessUser = sql<IInsertBusinessUserQuery>`
   INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
     VALUES ($userId, $auth0UserId, $ownerId, $roleId)
@@ -159,9 +162,9 @@ export class BusinessUsersProvider {
     this.batchBusinessUsersByAuth0Ids(auth0UserIds),
   );
 
-  private async batchUserDisplayNames(
+  private async batchMemberNames(
     keys: readonly BusinessUserKey[],
-  ): Promise<(string | null)[]> {
+  ): Promise<(BusinessMemberName | null)[]> {
     // Both columns are uuids: a malformed id cannot match, and would fail the whole query's cast.
     const valid = keys.filter(
       key => UUID_REGEX.test(key.userId) && UUID_REGEX.test(key.businessId),
@@ -184,7 +187,7 @@ export class BusinessUsersProvider {
       requested.has(businessUserKey({ userId: row.user_id, businessId: row.business_id })),
     );
 
-    const displayNames = new Map<string, string | null>();
+    const members = new Map<string, BusinessMemberName>();
     await mapWithConcurrency(matches, AUTH0_LOOKUP_CONCURRENCY, async row => {
       let profile: { email: string | null; name: string | null } | null = null;
       if (row.auth0_user_id) {
@@ -194,21 +197,34 @@ export class BusinessUsersProvider {
           // Auth0 unavailable or unconfigured: fall back to what the database knows.
         }
       }
-      displayNames.set(
-        businessUserKey({ userId: row.user_id, businessId: row.business_id }),
-        profile?.name || profile?.email || row.fallback_email || null,
-      );
+      members.set(businessUserKey({ userId: row.user_id, businessId: row.business_id }), {
+        name: profile?.name || profile?.email || row.fallback_email || null,
+      });
     });
 
-    return keys.map(key => displayNames.get(businessUserKey(key)) ?? null);
+    return keys.map(key => members.get(businessUserKey(key)) ?? null);
   }
 
   /**
+   * Whether a user is a member of a business now, and their display name there (Auth0 name, else
+   * email, else the invitation email). Resolves to null for a user who is not, or no longer, a
+   * member; to `{ name: null }` for a member with no known name.
+   */
+  public getMemberNamesLoader = new DataLoader(
+    (keys: readonly BusinessUserKey[]) => this.batchMemberNames(keys),
+    { cacheKeyFn: businessUserKey },
+  );
+
+  /**
    * Display name (Auth0 name, else email, else the invitation email) of a user within a business.
-   * Resolves to null for a user who is not, or no longer, a member of that business.
+   * Resolves to null for a user who is not, or no longer, a member of that business, and for a
+   * member with no known name. Shares its lookups with `getMemberNamesLoader`.
    */
   public getUserDisplayNamesLoader = new DataLoader(
-    (keys: readonly BusinessUserKey[]) => this.batchUserDisplayNames(keys),
+    async (keys: readonly BusinessUserKey[]) => {
+      const members = await this.getMemberNamesLoader.loadMany(keys);
+      return members.map(member => (member instanceof Error ? member : (member?.name ?? null)));
+    },
     { cacheKeyFn: businessUserKey },
   );
 

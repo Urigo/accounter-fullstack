@@ -25,8 +25,12 @@ const validInput = {
   content: '  Which contract is this for?  ',
 };
 
-let provider: { startDiscussion: ReturnType<typeof vi.fn> };
+let provider: {
+  startDiscussion: ReturnType<typeof vi.fn>;
+  replyToDiscussion: ReturnType<typeof vi.fn>;
+};
 let displayNames: { load: ReturnType<typeof vi.fn> };
+let memberNames: { load: ReturnType<typeof vi.fn> };
 
 /**
  * One simulated request. `userId` is what the auth context carries: a uuid, or an API key's id.
@@ -46,7 +50,10 @@ function context(userId: string, agentClient?: string) {
       },
     ],
     [DiscussionsProvider, provider],
-    [BusinessUsersProvider, { getUserDisplayNamesLoader: displayNames }],
+    [
+      BusinessUsersProvider,
+      { getUserDisplayNamesLoader: displayNames, getMemberNamesLoader: memberNames },
+    ],
   ]);
   return {
     injector: { get: (token: unknown) => services.get(token) },
@@ -84,8 +91,12 @@ function messageRow(agentClient: string | null) {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  provider = { startDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }) };
+  provider = {
+    startDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    replyToDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+  };
   displayNames = { load: vi.fn().mockResolvedValue('Ada Lovelace') };
+  memberNames = { load: vi.fn().mockResolvedValue({ name: 'Ada Lovelace' }) };
 });
 
 describe('startDiscussion', () => {
@@ -149,6 +160,79 @@ describe('startDiscussion', () => {
   });
 });
 
+describe('replyToDiscussion', () => {
+  const replyInput = { discussionId: DISCUSSION_ID, content: '  The one signed in March  ' };
+
+  it('replies as the acting member, named in the business the request writes to', async () => {
+    await mutations.replyToDiscussion({}, { input: replyInput }, context(USER), {});
+
+    expect(displayNames.load).toHaveBeenCalledWith({ userId: USER, businessId: OWNER });
+    expect(provider.replyToDiscussion).toHaveBeenCalledWith({
+      discussionId: DISCUSSION_ID,
+      content: 'The one signed in March',
+      authorId: USER,
+      authorName: 'Ada Lovelace',
+      agentClient: null,
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+
+  it('marks a reply written through an assistant with its client', async () => {
+    await mutations.replyToDiscussion(
+      {},
+      { input: replyInput },
+      context(USER, 'accounter-mcp/1.0'),
+      {},
+    );
+
+    expect(provider.replyToDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({ authorId: USER, agentClient: 'accounter-mcp/1.0' }),
+    );
+  });
+
+  it('refuses an API key with FORBIDDEN and writes nothing', async () => {
+    const error = await rejection(
+      mutations.replyToDiscussion({}, { input: replyInput }, context('api-key:abc'), {}),
+    );
+
+    expect(error.extensions.code).toBe('FORBIDDEN');
+    expect(provider.replyToDiscussion).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty reply', async () => {
+    const error = await rejection(
+      mutations.replyToDiscussion(
+        {},
+        { input: { ...replyInput, content: '   ' } },
+        context(USER),
+        {},
+      ),
+    );
+
+    expect(error.extensions.code).toBe('BAD_USER_INPUT');
+    expect(provider.replyToDiscussion).not.toHaveBeenCalled();
+  });
+});
+
+describe('DiscussionMessage author', () => {
+  it('is named as a current member of the discussion business, or as a former one', async () => {
+    const row = messageRow(null);
+
+    await expect(messageFields.author(row, {}, context(USER), {})).resolves.toEqual({
+      userId: USER,
+      name: 'Ada Lovelace',
+      isFormerMember: false,
+    });
+    expect(memberNames.load).toHaveBeenCalledWith({ userId: USER, businessId: OWNER });
+
+    memberNames.load.mockResolvedValue(null);
+    await expect(
+      messageFields.author({ ...row, author_name: 'Grace Hopper' }, {}, context(USER), {}),
+    ).resolves.toEqual({ userId: USER, name: 'Grace Hopper', isFormerMember: true });
+  });
+});
+
 describe('DiscussionMessage text', () => {
   it('is shown to a person, whoever wrote it', () => {
     for (const row of [messageRow(null), messageRow('accounter-mcp/1.0')]) {
@@ -157,7 +241,7 @@ describe('DiscussionMessage text', () => {
     }
   });
 
-  it("is withheld from a request through an assistant when an assistant wrote it", () => {
+  it('is withheld from a request through an assistant when an assistant wrote it', async () => {
     const viaAssistant = context(USER, 'accounter-mcp/1.0');
 
     const byAssistant = messageRow('other-assistant/2.0');
@@ -165,9 +249,10 @@ describe('DiscussionMessage text', () => {
     expect(messageFields.contentState(byAssistant, {}, viaAssistant, {})).toBe('WITHHELD');
     // the assistant still sees that the message exists, and for whom it was written
     expect(messageFields.byAssistant(byAssistant, {}, viaAssistant, {})).toBe(true);
-    expect(messageFields.author(byAssistant, {}, viaAssistant, {})).toEqual({
+    await expect(messageFields.author(byAssistant, {}, viaAssistant, {})).resolves.toEqual({
       userId: USER,
       name: 'Ada Lovelace',
+      isFormerMember: false,
     });
 
     const byPerson = messageRow(null);

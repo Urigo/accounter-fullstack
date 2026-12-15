@@ -7,6 +7,19 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Replies to a discussion (a comment thread) on a charge, document or transaction: adds a message after the others. Any owner or accountant may reply, and a reply written through an assistant is marked as such. The discussion must belong to the business this request writes to. A reply does not reopen a resolved issue, and does not change the charge or its accountant approval. The text is stored trimmed, 1 to 10,000 characters. Returns the whole discussion, with the new message last "
+    replyToDiscussion(input: ReplyToDiscussionInput!): Discussion!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+  }
+
+  " What replyToDiscussion needs: the discussion to answer and the reply "
+  input ReplyToDiscussionInput {
+    " The discussion to reply to (Discussion.id) "
+    discussionId: UUID!
+    " The reply: plain text, links allowed. 1 to 10,000 characters after trimming "
+    content: String!
   }
 
   " What startDiscussion needs: the item to discuss, the kind of discussion and its first message "
@@ -87,12 +100,14 @@ export default gql`
     WITHHELD
   }
 
-  " A member of the business who wrote in a discussion "
+  " A member of the business who wrote in a discussion, now or in the past "
   type DiscussionPerson {
     " The member's user id "
     userId: UUID!
-    " The member's name when they wrote it; Unknown member when no name was known "
+    " The member's name: as it is now for a current member of the discussion's business; for a former member, the name they had when they wrote. Unknown member when no name was ever known "
     name: String!
+    " True when the person is no longer a member of the discussion's business. Their messages stay, under the name they had, and they cannot be mentioned "
+    isFormerMember: Boolean!
   }
 
   extend interface Charge {
@@ -141,6 +156,57 @@ export default gql`
   }
 
   extend type ForeignSecuritiesCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend interface Document {
+    " The discussions (notes and issues, open or resolved) on this one document, oldest first. Unlike Charge.discussions, it leaves out the charge's own and those on its other documents and transactions. Use it for a document shown outside its charge, or one in no charge "
+    discussions: [Discussion!]!
+  }
+
+  extend interface FinancialDocument {
+    " The discussions (notes and issues, open or resolved) on this one document, oldest first "
+    discussions: [Discussion!]!
+  }
+
+  extend type Invoice {
+    discussions: [Discussion!]!
+  }
+
+  extend type Proforma {
+    discussions: [Discussion!]!
+  }
+
+  extend type Receipt {
+    discussions: [Discussion!]!
+  }
+
+  extend type InvoiceReceipt {
+    discussions: [Discussion!]!
+  }
+
+  extend type CreditInvoice {
+    discussions: [Discussion!]!
+  }
+
+  extend type Unprocessed {
+    discussions: [Discussion!]!
+  }
+
+  extend type OtherDocument {
+    discussions: [Discussion!]!
+  }
+
+  extend interface Transaction {
+    " The discussions (notes and issues, open or resolved) on this one bank or card transaction, oldest first. Unlike Charge.discussions, it leaves out the charge's own and those on its other transactions and documents "
+    discussions: [Discussion!]!
+  }
+
+  extend type CommonTransaction {
+    discussions: [Discussion!]!
+  }
+
+  extend type ConversionTransaction {
     discussions: [Discussion!]!
   }
 `;

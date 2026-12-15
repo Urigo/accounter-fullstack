@@ -9,6 +9,7 @@ import {
   authorNameOf,
   discussionKindFromDb,
   discussionKindToDb,
+  discussionPerson,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
@@ -56,6 +57,16 @@ const commonChargeFields: DiscussionsModule.ChargeResolvers = {
     injector.get(DiscussionsProvider).getDiscussionsByChargeIdLoader.load(charge.id),
 };
 
+const commonDocumentFields: DiscussionsModule.DocumentResolvers = {
+  discussions: (document, _args, { injector }) =>
+    injector.get(DiscussionsProvider).getDiscussionsByDocumentIdLoader.load(document.id),
+};
+
+const commonTransactionFields: DiscussionsModule.TransactionResolvers = {
+  discussions: (transactionId, _args, { injector }) =>
+    injector.get(DiscussionsProvider).getDiscussionsByTransactionIdLoader.load(transactionId),
+};
+
 export const discussionsResolvers: DiscussionsModule.Resolvers = {
   Mutation: {
     startDiscussion: async (_, { input }, context) => {
@@ -81,6 +92,29 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         });
       } catch (error) {
         throw errorSimplifier('Failed to start a discussion', error);
+      }
+    },
+    replyToDiscussion: async (_, { input }, context) => {
+      const { injector } = context;
+      try {
+        const authorId = await requireDiscussionAuthor(injector);
+        const content = validateDiscussionContent(input.content);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+        // Looked up before the transaction opens: it may call Auth0. The discussion must belong
+        // to the write target, so that is the business the author is named in.
+        const authorName = await authorNameOf(injector, authorId, writeTargetId);
+
+        return await injector.get(DiscussionsProvider).replyToDiscussion({
+          discussionId: input.discussionId,
+          content,
+          authorId,
+          authorName,
+          agentClient: agentClientOfContext(context),
+          writeTargetId,
+          readScope,
+        });
+      } catch (error) {
+        throw errorSimplifier('Failed to reply to the discussion', error);
       }
     },
   },
@@ -112,7 +146,11 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
       if (!first) {
         throw new GraphQLError(`Discussion ID="${discussion.id}" has no messages`);
       }
-      return { userId: discussion.started_by, name: first.author_name };
+      return discussionPerson(injector, {
+        userId: discussion.started_by,
+        storedName: first.author_name,
+        businessId: discussion.owner_id,
+      });
     },
     messages: (discussion, _args, { injector }) =>
       injector.get(DiscussionsProvider).getMessagesByDiscussionIdLoader.load(discussion.id),
@@ -124,7 +162,12 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
     contentState: (message, _args, context) =>
       messageContentState(message, isAssistantRequest(context)),
     createdAt: message => message.created_at,
-    author: message => ({ userId: message.author_id, name: message.author_name }),
+    author: (message, _args, { injector }) =>
+      discussionPerson(injector, {
+        userId: message.author_id,
+        storedName: message.author_name,
+        businessId: message.owner_id,
+      }),
     byAssistant: message => message.agent_client !== null,
   },
   BankDepositCharge: commonChargeFields,
@@ -138,4 +181,13 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
   InternalTransferCharge: commonChargeFields,
   MonthlyVatCharge: commonChargeFields,
   SalaryCharge: commonChargeFields,
+  CreditInvoice: commonDocumentFields,
+  Invoice: commonDocumentFields,
+  InvoiceReceipt: commonDocumentFields,
+  OtherDocument: commonDocumentFields,
+  Proforma: commonDocumentFields,
+  Receipt: commonDocumentFields,
+  Unprocessed: commonDocumentFields,
+  CommonTransaction: commonTransactionFields,
+  ConversionTransaction: commonTransactionFields,
 };
