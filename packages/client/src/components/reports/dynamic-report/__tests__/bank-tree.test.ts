@@ -25,6 +25,7 @@ function biz(
       __typename: 'LtdFinancialEntity',
       id,
       name,
+      irsCode: null,
       sortCode: sortCode
         ? { __typename: 'SortCode', id: sortCode.id, key: sortCode.key, name: sortCode.name }
         : null,

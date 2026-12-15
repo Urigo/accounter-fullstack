@@ -41,7 +41,7 @@ function legacyLeaf(id: string, parent: string | number): LegacyTemplateNode {
 
 function bizSum(id: string, name: string, totalRaw: number): BusinessSum {
   return {
-    business: { __typename: 'LtdFinancialEntity', id, name, sortCode: null },
+    business: { __typename: 'LtdFinancialEntity', id, name, irsCode: null, sortCode: null },
     credit: { __typename: 'FinancialAmount', formatted: '', raw: 0 },
     debit: { __typename: 'FinancialAmount', formatted: '', raw: 0 },
     total: { __typename: 'FinancialAmount', formatted: '', raw: totalRaw },
