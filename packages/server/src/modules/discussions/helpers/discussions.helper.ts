@@ -16,6 +16,7 @@ import {
   BusinessUsersProvider,
   type BusinessMemberName,
 } from '../../auth/providers/business-users.provider.js';
+import { escapeLikePattern } from '../../charges/providers/charges.provider.js';
 
 /** Stored as the author's name when the member has none: no Auth0 profile and no invitation. */
 export const UNKNOWN_MEMBER_NAME = 'Unknown member';
@@ -282,11 +283,12 @@ export async function requestBusinesses(
 }
 
 /**
- * The businesses whose discussions the header counts (spec V4, M2): those the request reads in
- * which the caller is a member of the discussions, an owner or an accountant (spec §3). Each comes
- * with the caller's user id in that business, which is what its mentions hold: one Auth0 subject
- * can have a different local user id in each business. Null for a caller with no user behind it,
- * such as an API key, whom no message can mention.
+ * The businesses whose discussions the header counts and the Discussions page lists (spec V4, M1,
+ * M2, S2, B1): those the request reads in which the caller is a member of the discussions, an
+ * owner or an accountant (spec §3). Each comes with the caller's user id in that business, which
+ * is what its mentions hold: one Auth0 subject can have a different local user id in each
+ * business. Null for a caller with no user behind it, such as an API key, whom no message can
+ * mention.
  */
 export function discussionCountScopes(
   authContext: AuthContext,
@@ -312,6 +314,49 @@ export function discussionCountScopes(
     }
     return [{ businessId, userId: asUserId(membership.userId ?? authContext.user?.userId) }];
   });
+}
+
+/** The most discussions one `Query.discussions` request may ask for. */
+export const MAX_DISCUSSIONS_PAGE_SIZE = 200;
+
+const DISCUSSION_CURSOR_PREFIX = 'discussion-position:';
+
+/**
+ * A cursor names a position in the filtered, ordered list (0 is the first discussion), as the
+ * charges connection does. It is opaque to clients. A position is not a row: a discussion written
+ * or resolved between two requests moves in the list, so the next window can repeat or skip one.
+ */
+export function encodeDiscussionCursor(position: number): string {
+  return Buffer.from(`${DISCUSSION_CURSOR_PREFIX}${position}`, 'utf8').toString('base64url');
+}
+
+/** The position a cursor names, or a `BAD_USER_INPUT` error for one this list did not give. */
+export function decodeDiscussionCursor(cursor: string): number {
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const position = decoded.startsWith(DISCUSSION_CURSOR_PREFIX)
+    ? Number(decoded.slice(DISCUSSION_CURSOR_PREFIX.length))
+    : Number.NaN;
+  if (!Number.isSafeInteger(position) || position < 0) {
+    throw badInput('after', '`after` is not a cursor this list of discussions returned');
+  }
+  return position;
+}
+
+/** `first` as asked, or a `BAD_USER_INPUT` error when it is outside 0 to 200. */
+export function validateDiscussionsPageSize(first: number): number {
+  if (!Number.isInteger(first) || first < 0 || first > MAX_DISCUSSIONS_PAGE_SIZE) {
+    throw badInput('first', `\`first\` must be between 0 and ${MAX_DISCUSSIONS_PAGE_SIZE}`);
+  }
+  return first;
+}
+
+/**
+ * The ILIKE pattern for a search text: trimmed, with `%`, `_` and the backslash escaped, so the
+ * text matches as written. Null for no text, or text that is only whitespace: an empty pattern
+ * would match every message.
+ */
+export function discussionSearchPattern(text: string | null | undefined): string | null {
+  return escapeLikePattern(text?.trim() || null);
 }
 
 /**

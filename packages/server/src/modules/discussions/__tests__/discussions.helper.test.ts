@@ -4,9 +4,12 @@ import type { AuthContext } from '../../../shared/types/auth.js';
 import {
   canChangeDiscussionKind,
   canEditDiscussionMessage,
+  decodeDiscussionCursor,
   DISCUSSION_CONTENT_MAX_LENGTH,
   discussionCountScopes,
   discussionPersonOf,
+  discussionSearchPattern,
+  encodeDiscussionCursor,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
@@ -17,6 +20,7 @@ import {
   requireResolvedIssue,
   validateDiscussionContent,
   validateDiscussionItem,
+  validateDiscussionsPageSize,
   visibleMessageContent,
 } from '../helpers/discussions.helper.js';
 
@@ -307,5 +311,49 @@ describe('discussionCountScopes: whose discussions the counts cover (V4, M2, B1)
         }),
       ),
     ).toEqual([{ businessId: A, userId: null }]);
+  });
+});
+
+describe('discussion list cursors', () => {
+  it('names a position, and reads it back', () => {
+    for (const position of [0, 1, 49, 10_000]) {
+      expect(decodeDiscussionCursor(encodeDiscussionCursor(position))).toBe(position);
+    }
+  });
+
+  it.each([
+    ['text that is no cursor', 'not-a-cursor'],
+    ['a negative position', Buffer.from('discussion-position:-1').toString('base64url')],
+    ['a position that is no number', Buffer.from('discussion-position:x').toString('base64url')],
+    ["a charges list's cursor", Buffer.from('charge-position:3').toString('base64url')],
+  ])('refuses %s with BAD_USER_INPUT', (_, cursor) => {
+    expect(thrown(() => decodeDiscussionCursor(cursor)).extensions.code).toBe('BAD_USER_INPUT');
+  });
+});
+
+describe('validateDiscussionsPageSize', () => {
+  it('takes 0 to 200', () => {
+    expect(validateDiscussionsPageSize(0)).toBe(0);
+    expect(validateDiscussionsPageSize(200)).toBe(200);
+  });
+
+  it.each([-1, 201, 1.5])('refuses %s with BAD_USER_INPUT', first => {
+    expect(thrown(() => validateDiscussionsPageSize(first)).extensions.code).toBe(
+      'BAD_USER_INPUT',
+    );
+  });
+});
+
+describe('discussionSearchPattern', () => {
+  it('trims the text and escapes the LIKE wildcards, so it matches as written', () => {
+    expect(discussionSearchPattern('  receipt  ')).toBe('receipt');
+    expect(discussionSearchPattern('50% off_now')).toBe('50\\% off\\_now');
+    expect(discussionSearchPattern('c:\\x')).toBe('c:\\\\x');
+  });
+
+  it('searches nothing for no text or only whitespace', () => {
+    expect(discussionSearchPattern(null)).toBeNull();
+    expect(discussionSearchPattern(undefined)).toBeNull();
+    expect(discussionSearchPattern('   ')).toBeNull();
   });
 });

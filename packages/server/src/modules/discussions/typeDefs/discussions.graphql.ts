@@ -11,6 +11,40 @@ export default gql`
     discussionCounts: DiscussionCounts!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " List and search discussions (comments, notes, questions, comment threads) across the businesses this request reads where the caller is an owner or accountant: open issues, the ones that mention me, or every discussion whose messages contain a text. Open issues come first, then the discussion with the latest message first. No date range: it reaches every discussion, including those on a document in no charge and on a charge left with no items. Discussion.charge links each one to its charge. A cursor connection: ask for the first rows, then pass pageInfo.endCursor as after while pageInfo.hasNextPage (at most 200 per request) "
+    discussions(
+      " Which discussions to list. Every field is optional and they combine with AND; an empty filter lists every discussion "
+      filter: DiscussionFilter!
+      " How many discussions to return, 0 to 200; 0 returns none and only counts them in totalCount "
+      first: Int = 50
+      " A cursor from a previous edge or pageInfo.endCursor; omitted starts from the first discussion. A cursor is a position in the list, so a discussion written or changed between requests can repeat or skip one "
+      after: String
+    ): DiscussionConnection! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  " Which discussions Query.discussions lists. The fields combine with AND "
+  input DiscussionFilter {
+    " Only open issues: questions or work not yet resolved. Notes and resolved issues are left out "
+    openOnly: Boolean
+    " Only discussions in which some message mentions the caller (@[Name](user:<userId>)), open or resolved, notes included: the mentions me list. Removed messages mention nobody "
+    mentionsMe: Boolean
+    " Search text: only discussions with a message that contains it, in any letter case, the first message or a reply, open or resolved. Matched as written (% and _ are plain characters). Removed messages never match, and through an assistant neither do messages an assistant wrote. Empty text searches nothing "
+    text: String
+  }
+
+  " A window on the discussions that match a DiscussionFilter: open issues first, then the latest message first "
+  type DiscussionConnection {
+    edges: [DiscussionEdge!]!
+    pageInfo: ConnectionPageInfo!
+    " How many discussions match the filter, in this window or not "
+    totalCount: Int!
+  }
+
+  " A discussion and its place in a DiscussionConnection "
+  type DiscussionEdge {
+    " Pass as after to get the discussions that follow this one "
+    cursor: String!
+    node: Discussion!
   }
 
   extend type Mutation {
