@@ -28,6 +28,18 @@ export default gql`
       " NOTE to make it context that needs no answer; ISSUE to make it an open question or open work "
       kind: DiscussionKind!
     ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Edits a message of a discussion (comment thread): replaces its text, and marks it as edited (DiscussionMessage.editedAt). Only the member who wrote it may, including a message an assistant wrote for them (see DiscussionMessage.isMine); the assistant mark stays. A removed message cannot be edited. The text is stored trimmed, 1 to 10,000 characters; the same text changes nothing. Does not change the discussion's state, the charge or its accountant approval. Not available to assistants: a member edits messages in Accounter. Returns the whole discussion "
+    editDiscussionMessage(
+      " The message to edit (DiscussionMessage.id) "
+      messageId: UUID!
+      " The new text: plain text, links allowed. 1 to 10,000 characters after trimming "
+      content: String!
+    ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Removes (deletes) a message of a discussion (comment thread): its text is erased for good and cannot be brought back, and a removed marker stays in its place so the replies around it still make sense. Only the member who wrote it may, including a message an assistant wrote for them (see DiscussionMessage.isMine). Removing the first message keeps the discussion and its replies. Removing a message already removed changes nothing. Does not change the discussion's state, the charge or its accountant approval. Not available to assistants. Returns the whole discussion "
+    removeDiscussionMessage(
+      " The message to remove (DiscussionMessage.id) "
+      messageId: UUID!
+    ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " What replyToDiscussion needs: the discussion to answer and the reply "
@@ -110,6 +122,12 @@ export default gql`
     author: DiscussionPerson!
     " True when an AI assistant wrote the message on its author's behalf "
     byAssistant: Boolean!
+    " When its author last edited the message. Null when it was never edited "
+    editedAt: DateTime
+    " When its author removed the message. Null while it is shown; once removed, its text is gone for good "
+    removedAt: DateTime
+    " True when the member reading it wrote the message, or an assistant wrote it for them, so they may edit or remove it (editDiscussionMessage, removeDiscussionMessage). Always false through an assistant, which cannot edit or remove messages "
+    isMine: Boolean!
   }
 
   " Whether a discussion message's text is shown to the one reading it "

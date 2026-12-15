@@ -9,6 +9,7 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 import {
   authorNameOf,
   canChangeDiscussionKind,
+  canEditDiscussionMessage,
   discussionKindFromDb,
   discussionKindToDb,
   discussionPerson,
@@ -167,6 +168,35 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         throw errorSimplifier("Failed to change the discussion's kind", error);
       }
     },
+    editDiscussionMessage: async (_, { messageId, content }, { injector }) => {
+      try {
+        const actorId = await requireDiscussionAuthor(injector);
+        const text = validateDiscussionContent(content);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+
+        return await injector.get(DiscussionsProvider).editDiscussionMessage({
+          messageId,
+          content: text,
+          actorId,
+          writeTargetId,
+          readScope,
+        });
+      } catch (error) {
+        throw errorSimplifier('Failed to edit the message', error);
+      }
+    },
+    removeDiscussionMessage: async (_, { messageId }, { injector }) => {
+      try {
+        const actorId = await requireDiscussionAuthor(injector);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+
+        return await injector
+          .get(DiscussionsProvider)
+          .removeDiscussionMessage({ messageId, actorId, writeTargetId, readScope });
+      } catch (error) {
+        throw errorSimplifier('Failed to remove the message', error);
+      }
+    },
   },
   Discussion: {
     id: discussion => discussion.id,
@@ -238,6 +268,15 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         businessId: message.owner_id,
       }),
     byAssistant: message => message.agent_client !== null,
+    editedAt: message => message.edited_at,
+    removedAt: message => message.removed_at,
+    isMine: async (message, _args, context) => {
+      // editing and removing are closed to assistants, so they are never offered through one
+      if (isAssistantRequest(context)) {
+        return false;
+      }
+      return canEditDiscussionMessage(message, await getActingUserId(context.injector));
+    },
   },
   BankDepositCharge: commonChargeFields,
   BusinessTripCharge: commonChargeFields,

@@ -8,6 +8,7 @@ import { hasSchema, needsSchema } from '../../../agent/catalog/__tests__/catalog
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../../../../../schema.graphql', import.meta.url));
 const DISCUSSION_ID = '01900000-0000-7000-8000-000000000002';
+const MESSAGE_ID = '01900000-0000-7000-8000-000000000003';
 
 type Response = {
   data?: Record<string, unknown> | null;
@@ -30,6 +31,8 @@ function setup() {
     'resolveDiscussion',
     'reopenDiscussion',
     'setDiscussionKind',
+    'editDiscussionMessage',
+    'removeDiscussionMessage',
   ]) {
     fields[name]!.resolve = () => {
       ran.push(name);
@@ -50,11 +53,17 @@ function setup() {
 
 const VIA_ASSISTANT = { 'x-agent-client': 'accounter-mcp/test' };
 
-describe.skipIf(!hasSchema)(needsSchema('discussion mutations an assistant may not run (A3)'), () => {
+describe.skipIf(!hasSchema)(needsSchema('discussion mutations an assistant may not run (A3, A4)'), () => {
   it.each([
     ['resolveDiscussion', `resolveDiscussion(discussionId: "${DISCUSSION_ID}") { id }`],
     ['reopenDiscussion', `reopenDiscussion(discussionId: "${DISCUSSION_ID}") { id }`],
     ['setDiscussionKind', `setDiscussionKind(discussionId: "${DISCUSSION_ID}", kind: NOTE) { id }`],
+    // A4: the member edits or removes what an assistant wrote for them, in Accounter
+    [
+      'editDiscussionMessage',
+      `editDiscussionMessage(messageId: "${MESSAGE_ID}", content: "Fixed") { id }`,
+    ],
+    ['removeDiscussionMessage', `removeDiscussionMessage(messageId: "${MESSAGE_ID}") { id }`],
   ])('refuses %s with AGENT_FORBIDDEN before it runs, and runs it for a person', async (name, field) => {
     const { run, ran } = setup();
 

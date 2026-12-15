@@ -2,12 +2,15 @@ import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import {
   canChangeDiscussionKind,
+  canEditDiscussionMessage,
   DISCUSSION_CONTENT_MAX_LENGTH,
   discussionPersonOf,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
   requireDiscussionStarter,
+  requireLiveMessage,
+  requireMessageAuthor,
   requireOpenIssue,
   requireResolvedIssue,
   validateDiscussionContent,
@@ -199,5 +202,35 @@ describe('changing the kind: only the member who started the discussion (W5, W6)
 
   it('is never open to a caller with no user', () => {
     expect(canChangeDiscussionKind(discussion, null)).toBe(false);
+  });
+});
+
+describe('editing and removing a message: only its author (E1, E2, A4)', () => {
+  const message = { id: ID, author_id: ID, removed_at: null };
+
+  it('lets the author edit or remove it, also one an assistant wrote for them', () => {
+    expect(canEditDiscussionMessage(message, ID)).toBe(true);
+    expect(() => requireMessageAuthor(message, ID)).not.toThrow();
+    // the author of an assistant's message is the member it wrote for
+    const byAssistant = { ...message, agent_client: 'accounter-mcp/1.0' };
+    expect(canEditDiscussionMessage(byAssistant, ID)).toBe(true);
+  });
+
+  it('refuses any other member with FORBIDDEN', () => {
+    expect(canEditDiscussionMessage(message, OTHER_ID)).toBe(false);
+    const error = thrown(() => requireMessageAuthor(message, OTHER_ID));
+    expect(error.extensions.code).toBe('FORBIDDEN');
+    expect(error.message).toContain('Only the member who wrote');
+  });
+
+  it('is never open to a caller with no user', () => {
+    expect(canEditDiscussionMessage(message, null)).toBe(false);
+  });
+
+  it('refuses to edit a removed message', () => {
+    expect(() => requireLiveMessage(message)).not.toThrow();
+    const error = thrown(() => requireLiveMessage({ ...message, removed_at: new Date() }));
+    expect(error.extensions.code).toBe('BAD_USER_INPUT');
+    expect(error.message).toContain('was removed');
   });
 });
