@@ -337,6 +337,9 @@ export function convertChargeFragmentToTableRow(
             invalidLedger: fragmentData.metadata?.invalidLedger,
           }
         : undefined,
+      discussions: moreInfo.discussionSummary
+        ? { total: moreInfo.discussionSummary.total, open: moreInfo.discussionSummary.open }
+        : undefined,
     },
     accountantApproval: approval.accountantApproval,
   };

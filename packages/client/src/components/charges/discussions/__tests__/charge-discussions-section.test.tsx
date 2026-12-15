@@ -111,6 +111,7 @@ beforeEach(() => {
   editMock.mockReset();
   removeMock.mockReset();
   onChange.mockReset();
+  onClearItem.mockReset();
 });
 
 afterEach(() => {
@@ -118,7 +119,9 @@ afterEach(() => {
   container.remove();
 });
 
-const renderSection = (summary: ChargeDiscussionsSummary): void =>
+const onClearItem = vi.fn<() => void>();
+
+const renderSection = (summary: ChargeDiscussionsSummary, itemKey: string | null = null): void =>
   act(() =>
     root.render(
       <MemoryRouter>
@@ -127,6 +130,8 @@ const renderSection = (summary: ChargeDiscussionsSummary): void =>
           businessId={BUSINESS_ID}
           summary={summary}
           items={ITEMS}
+          itemKey={itemKey}
+          onClearItem={onClearItem}
           onChange={onChange}
         />
       </MemoryRouter>,
@@ -148,6 +153,78 @@ const selectTab = (name: string): void => {
     tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
   });
 };
+
+describe('ChargeDiscussionsSection filtered to one item (V1 to V3)', () => {
+  // The invoice of the section's items (`document:doc-1`).
+  const ON_DOC_1 = { ...ON_INVOICE, onDocument: { ...ON_INVOICE.onDocument!, id: 'doc-1' } };
+  const ALL = [
+    discussion('on-charge', { kind: DiscussionKind.Note, isOpen: false }),
+    discussion('on-invoice-open', ON_DOC_1),
+    discussion('on-invoice-note', { ...ON_DOC_1, kind: DiscussionKind.Note, isOpen: false }),
+    discussion('on-transaction', ON_TRANSACTION),
+    // A document that is gone: its discussion moved up to the charge, with a label.
+    discussion('on-removed', { onCharge: null, removedItemLabel: 'Invoice 7' }),
+  ];
+
+  it('lists only the discussions on that item, and says which item it is', () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 }, 'document:doc-1');
+
+    const filter = container.querySelector('[data-discussions-item-filter]')!;
+    expect(filter.textContent).toContain('Tax Invoice 1042');
+    selectTab('All');
+    expect(shownIds()).toEqual(['on-invoice-open', 'on-invoice-note']);
+    expect(container.querySelector('[role="tab"]')?.textContent).toBe('Open (1)');
+  });
+
+  it('lists a transaction’s discussions by its key too', () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 }, 'transaction:transaction-1');
+
+    expect(shownIds()).toEqual(['on-transaction']);
+  });
+
+  it('shows every discussion of the charge, and no filter line, without an item', () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 });
+
+    expect(container.querySelector('[data-discussions-item-filter]')).toBeNull();
+    selectTab('All');
+    expect(shownIds()).toHaveLength(5);
+  });
+
+  it('asks for every discussion again from the filter line', () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 }, 'document:doc-1');
+
+    act(() => {
+      [...container.querySelectorAll<HTMLButtonElement>('[data-discussions-item-filter] button')]
+        .find(button => button.textContent === 'Show all')!
+        .click();
+    });
+
+    expect(onClearItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an item with no open issue on its notes and resolved issues', () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 });
+    selectTab('Open');
+
+    // The counter of a row with only a note: the open tab would be empty.
+    renderSection({ total: 5, open: 2 }, 'document:doc-quiet');
+    expect(container.textContent).toContain('No discussions on this item.');
+  });
+
+  it('starts a discussion on that item by default', async () => {
+    answer(withDiscussions(ALL));
+    renderSection({ total: 5, open: 2 }, 'document:doc-1');
+
+    expect(container.querySelector<HTMLSelectElement>('[data-composer-item]')!.value).toBe(
+      'document:doc-1',
+    );
+  });
+});
 
 describe('ChargeDiscussionsSection', () => {
   it('fetches nothing and shows only the composer when the charge has no discussions', () => {

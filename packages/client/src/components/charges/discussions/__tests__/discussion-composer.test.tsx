@@ -39,8 +39,20 @@ afterEach(() => {
   container.remove();
 });
 
-const renderComposer = (items: DiscussionItemOption[] = ITEMS): HTMLFormElement => {
-  act(() => root.render(<DiscussionComposer businessId={BUSINESS_ID} items={items} onStart={onStart} />));
+const renderComposer = (
+  items: DiscussionItemOption[] = ITEMS,
+  preferredItemKey: string | null = null,
+): HTMLFormElement => {
+  act(() =>
+    root.render(
+      <DiscussionComposer
+        businessId={BUSINESS_ID}
+        items={items}
+        preferredItemKey={preferredItemKey}
+        onStart={onStart}
+      />,
+    ),
+  );
   return container.querySelector<HTMLFormElement>('[data-discussion-composer]')!;
 };
 
@@ -49,6 +61,33 @@ const kindButton = (kind: DiscussionKind): HTMLButtonElement =>
 
 const itemSelect = (): HTMLSelectElement =>
   container.querySelector<HTMLSelectElement>('[data-composer-item]')!;
+
+describe('DiscussionComposer: the item a counter opened it on', () => {
+  it('starts on that item, then leaves the picker free', () => {
+    renderComposer(ITEMS, 'transaction:tx-1');
+    expect(itemSelect().value).toBe('transaction:tx-1');
+
+    chooseOption(itemSelect(), 'document:doc-1');
+    // The same item again is not a change: the choice is kept.
+    renderComposer(ITEMS, 'transaction:tx-1');
+    expect(itemSelect().value).toBe('document:doc-1');
+  });
+
+  it('moves to another item when another counter is pressed', () => {
+    renderComposer(ITEMS, 'document:doc-1');
+    renderComposer(ITEMS, 'transaction:tx-1');
+    expect(itemSelect().value).toBe('transaction:tx-1');
+  });
+
+  it('sends the discussion on that item', async () => {
+    const form = renderComposer(ITEMS, 'document:doc-1');
+    writeText(form, 'Which job is this for?');
+    await submit(form);
+    expect(onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ item: { documentId: 'doc-1' } }),
+    );
+  });
+});
 
 describe('DiscussionComposer', () => {
   it('lists the charge first, then its documents and transactions, by their labels', () => {

@@ -132,6 +132,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         additionalDocuments {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Document {
             id
             documentType
@@ -371,6 +375,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         transactions {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Transaction {
             id
             isFee

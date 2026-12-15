@@ -10,6 +10,11 @@ type Props = {
   businessId: string;
   /** What the discussion can be on. The first is the default; the charge comes first. */
   items: readonly DiscussionItemOption[];
+  /**
+   * The key of the item to start on, when the section was opened on one (from the counter on its
+   * row): picked when it changes, and the picker stays free after that.
+   */
+  preferredItemKey?: string | null;
   /** Starts the discussion. Resolves to whether it was started: the text is cleared then. */
   onStart: (input: StartDiscussionInput) => Promise<boolean>;
 };
@@ -23,10 +28,23 @@ const KINDS = [
  * Starts a discussion on the charge, or on one of its documents or transactions (W1, W2): the
  * item, whether it is a note or an issue, and the first message.
  */
-export function DiscussionComposer({ businessId, items, onStart }: Props): ReactElement {
+export function DiscussionComposer({
+  businessId,
+  items,
+  preferredItemKey = null,
+  onStart,
+}: Props): ReactElement {
   const itemId = useId();
-  const [itemKey, setItemKey] = useState<string>(items[0]?.key ?? '');
+  const [itemKey, setItemKey] = useState<string>(preferredItemKey ?? items[0]?.key ?? '');
   const [kind, setKind] = useState<DiscussionKind>(DiscussionKind.Note);
+  // Set while rendering, so the form renders once with the item the section was opened on.
+  const [lastPreferred, setLastPreferred] = useState(preferredItemKey);
+  if (lastPreferred !== preferredItemKey) {
+    setLastPreferred(preferredItemKey);
+    if (preferredItemKey) {
+      setItemKey(preferredItemKey);
+    }
+  }
 
   // A document or transaction that left the charge while it was picked falls back to the charge.
   const selected = items.find(option => option.key === itemKey) ?? items[0];

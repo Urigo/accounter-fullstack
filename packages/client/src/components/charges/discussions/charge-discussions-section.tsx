@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
+import { Button } from '@/components/ui/button.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import {
   ChargeDiscussionsDocument,
@@ -18,7 +19,7 @@ import { useSetDiscussionKind } from '../../../hooks/use-set-discussion-kind.js'
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
 import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionComposer } from './discussion-composer.js';
-import type { DiscussionItemOption } from './discussion-items.js';
+import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-items.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
 import { DiscussionView } from './discussion-view.js';
 
@@ -30,6 +31,15 @@ import { DiscussionView } from './discussion-view.js';
       discussions {
         id
         isOpen
+        onCharge {
+          id
+        }
+        onDocument {
+          id
+        }
+        onTransaction {
+          id
+        }
         ...DiscussionViewFields
       }
     }
@@ -53,6 +63,14 @@ type Props = {
   summary: ChargeDiscussionsSummary;
   /** What a discussion can be started on: the charge first, then its documents and transactions. */
   items: readonly DiscussionItemOption[];
+  /**
+   * The key of the item (one of `items`) to show the discussions of, when a counter on a document
+   * or transaction row opened the section: only its discussions are listed, and the composer
+   * starts on it. Null shows every discussion of the charge.
+   */
+  itemKey?: string | null;
+  /** Shows every discussion of the charge again. */
+  onClearItem?: () => void;
   /** Called after a discussion was started or answered: the charge's details are read again. */
   onChange: () => void;
 };
@@ -107,6 +125,8 @@ export function ChargeDiscussionsSection({
   businessId,
   summary,
   items,
+  itemKey = null,
+  onClearItem,
   onChange,
 }: Props): ReactElement {
   const hasDiscussions = summary.total > 0;
@@ -115,7 +135,24 @@ export function ChargeDiscussionsSection({
     variables: { chargeId },
     pause: !hasDiscussions,
   });
+  const allDiscussions = data?.charge.discussions;
+  const discussions = useMemo(
+    () =>
+      itemKey
+        ? allDiscussions?.filter(discussion => discussionItemKeyOf(discussion) === itemKey)
+        : allDiscussions,
+    [allDiscussions, itemKey],
+  );
   const [tab, setTab] = useState<Tab>(summary.open > 0 ? 'open' : 'all');
+  // Pressing the counter of another item shows that item's open issues, if it has any, and its
+  // notes and resolved issues otherwise. Set while rendering, so the list renders once with it.
+  const [shownItemKey, setShownItemKey] = useState(itemKey);
+  if (shownItemKey !== itemKey) {
+    setShownItemKey(itemKey);
+    if (itemKey) {
+      setTab(discussions?.some(discussion => discussion.isOpen) ? 'open' : 'all');
+    }
+  }
   const { startDiscussion } = useStartDiscussion();
   const { replyToDiscussion } = useReplyToDiscussion();
   const { resolveDiscussion } = useResolveDiscussion();
@@ -199,8 +236,6 @@ export function ChargeDiscussionsSection({
     removeDiscussionMessage,
   ]);
 
-  const discussions = data?.charge.discussions;
-
   let list: ReactElement | null = null;
   if (hasDiscussions && discussions) {
     const open = discussions.filter(discussion => discussion.isOpen);
@@ -216,7 +251,7 @@ export function ChargeDiscussionsSection({
           <DiscussionList
             businessId={businessId}
             discussions={open}
-            empty="No open issues on this charge."
+            empty={itemKey ? 'No open issues on this item.' : 'No open issues on this charge.'}
             onReply={reply}
             actions={actions}
           />
@@ -225,7 +260,7 @@ export function ChargeDiscussionsSection({
           <DiscussionList
             businessId={businessId}
             discussions={all}
-            empty="No discussions on this charge."
+            empty={itemKey ? 'No discussions on this item.' : 'No discussions on this charge.'}
             onReply={reply}
             actions={actions}
           />
@@ -243,9 +278,25 @@ export function ChargeDiscussionsSection({
       );
   }
 
+  const shownItem = itemKey ? items.find(option => option.key === itemKey) : undefined;
   return (
     <div className="flex flex-col gap-4" data-charge-discussions>
-      <DiscussionComposer businessId={businessId} items={items} onStart={start} />
+      <DiscussionComposer
+        businessId={businessId}
+        items={items}
+        preferredItemKey={itemKey}
+        onStart={start}
+      />
+      {itemKey && (
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-discussions-item-filter>
+          <span>
+            Showing the discussions on <strong>{shownItem?.label ?? 'this item'}</strong>
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={onClearItem}>
+            Show all
+          </Button>
+        </div>
+      )}
       {list}
     </div>
   );
