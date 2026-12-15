@@ -45,6 +45,7 @@ const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = 
   withoutLedger: 'Without ledger',
   withoutTags: 'Without tags',
   withOpenDocuments: 'With open documents',
+  withOpenIssues: 'With open issues',
   withMissingCounterparty: 'Missing counterparty',
   withIncompleteTransfers: 'Transfers not completed',
   unbalanced: 'Unbalanced businesses',
