@@ -100,7 +100,9 @@ export default gql`
     propertyOutputVatTaxCategoryId: UUID
     taxBusinessId: UUID
     taxExpensesTaxCategoryId: UUID
+    " deferred taxes receivable (deferred tax asset): the balance sheet tax category, under the debtors sort code, that a tax-loss year's deferred tax is debited to "
     deferredTaxAssetTaxCategoryId: UUID
+    " deferred tax expenses: the tax category, on the same sort code as the tax expenses, that a tax-loss year's deferred tax is credited to "
     deferredTaxExpensesTaxCategoryId: UUID
     socialSecurityBusinessId: UUID
     exchangeRateTaxCategoryId: UUID

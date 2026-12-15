@@ -254,19 +254,24 @@ export function computeDeferredTax({
   annualTaxExpenseAmount: number;
   openingDeferredTaxAsset: number;
 }) {
+  // the deferred amounts are booked to the cent, so that no residue is left on the asset
+  const toCents = (amount: number) => Math.round(amount * 100) / 100;
   if (annualTaxExpenseAmount < 0) {
     return {
       currentTaxExpense: 0,
-      deferredTaxAssetCreated: -annualTaxExpenseAmount,
+      deferredTaxAssetCreated: toCents(-annualTaxExpenseAmount),
       deferredTaxAssetUtilized: 0,
     };
   }
-  const deferredTaxAssetUtilized = Math.min(
-    annualTaxExpenseAmount,
-    Math.max(0, openingDeferredTaxAsset),
+  const deferredTaxAssetUtilized = toCents(
+    Math.min(annualTaxExpenseAmount, Math.max(0, openingDeferredTaxAsset)),
   );
   return {
-    currentTaxExpense: annualTaxExpenseAmount - deferredTaxAssetUtilized,
+    // a year that uses no asset keeps its tax as computed, unrounded as before
+    currentTaxExpense:
+      deferredTaxAssetUtilized > 0
+        ? Math.max(0, toCents(annualTaxExpenseAmount - deferredTaxAssetUtilized))
+        : annualTaxExpenseAmount,
     deferredTaxAssetCreated: 0,
     deferredTaxAssetUtilized,
   };

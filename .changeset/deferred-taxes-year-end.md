@@ -10,4 +10,7 @@ deferred tax expenses, credits the asset and lowers the current tax by the same 
 categories are new optional admin context settings, `deferredTaxAssetTaxCategory` (a balance sheet
 category under the debtors sort code) and `deferredTaxExpensesTaxCategory` (on the sort code of the
 tax expenses), stored in `businesses_admin` and set with `updateAdminContext` or the MCP
-`accounter_update_admin_context` tool. A loss year with them unset gets a ledger error naming them.
+`accounter_update_admin_context` tool. A loss year with them unset gets a ledger error naming them,
+where it booked nothing before; so does a deferred tax expenses category on another sort code than
+the tax expenses. A profitable year reads the asset as the ledger stands, so the tax expenses charges
+are generated in year order.

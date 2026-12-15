@@ -6,7 +6,10 @@ import type { LedgerRecordsProto } from '../../../../../../shared/types/index.js
 import { AdminContextProvider } from '../../../../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../../../../financial-entities/providers/financial-entities.provider.js';
 import { calculateTaxAmounts } from '../../../../../reports/helpers/tax.helper.js';
-import { LedgerProvider } from '../../../../providers/ledger.provider.js';
+import {
+  DEFAULT_LEDGER_RECORDS_LIMIT,
+  LedgerProvider,
+} from '../../../../providers/ledger.provider.js';
 import {
   generateLedgerRecordsForTaxExpenses,
   sumEntityDebitBalance,
@@ -55,10 +58,12 @@ async function generate({
   annualTaxExpenseAmount,
   deferredCategories = true,
   assetRecords = [],
+  sortCodes = {},
 }: {
   annualTaxExpenseAmount: number;
   deferredCategories?: boolean | 'asset-only';
   assetRecords?: AssetRecord[];
+  sortCodes?: Record<string, number>;
 }) {
   vi.mocked(calculateTaxAmounts).mockResolvedValue({ annualTaxExpenseAmount } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
@@ -79,7 +84,13 @@ async function generate({
       },
     ],
     [LedgerProvider, { getLedgerRecordsByDates: async () => [], getLedgerRecordsByFilters }],
-    [FinancialEntitiesProvider, { getAllFinancialEntities: async () => [] }],
+    [
+      FinancialEntitiesProvider,
+      {
+        getAllFinancialEntities: async () =>
+          Object.entries(sortCodes).map(([id, sort_code]) => ({ id, sort_code })),
+      },
+    ],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   const result = (await generateLedgerRecordsForTaxExpenses(
@@ -143,8 +154,10 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     });
 
     expect(getLedgerRecordsByFilters).toHaveBeenCalledWith({
+      ownerIds: [OWNER],
       financialEntityIds: [DEFERRED_ASSET],
       toInvoiceDate: '2023-12-31',
+      limit: DEFAULT_LEDGER_RECORDS_LIMIT,
     });
     expect(result.errors).toEqual([]);
     expect(sides(result)).toEqual([
@@ -204,6 +217,82 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
 
     expect(sides(result).map(side => [side.debit, side.amount])).toEqual([[TAX_EXPENSES, 143_000]]);
     expect(result.errors).toEqual([expect.stringContaining('deferredTaxExpensesTaxCategory')]);
+  });
+});
+
+describe('generateLedgerRecordsForTaxExpenses, edge cases', () => {
+  it('fails a tax loss year with only the asset category set', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: -120_000,
+      deferredCategories: 'asset-only',
+    });
+
+    expect(result.records).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('deferredTaxExpensesTaxCategory')]);
+  });
+
+  it('books no deferred tax when the deferred tax expenses are on another sort code', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: -120_000,
+      sortCodes: { [TAX_EXPENSES]: 999, [DEFERRED_EXPENSES]: 990, [DEFERRED_ASSET]: 140 },
+    });
+
+    expect(result.records).toEqual([]);
+    expect(result.errors).toEqual([expect.stringContaining('sort code 990, not on 999')]);
+  });
+
+  it('books deferred tax when the deferred tax expenses share the tax expenses sort code', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: -120_000,
+      sortCodes: { [TAX_EXPENSES]: 999, [DEFERRED_EXPENSES]: 999, [DEFERRED_ASSET]: 140 },
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(sides(result).map(side => [side.debit, side.amount])).toEqual([
+      [DEFERRED_ASSET, 120_000],
+    ]);
+  });
+
+  it('leaves no residue entry once the asset is fully used', async () => {
+    // 0.1 + 0.2 - 0.3 is not exactly zero in floating point
+    const { result } = await generate({
+      annualTaxExpenseAmount: 1000,
+      assetRecords: [assetRecord(0.1, 0), assetRecord(0.2, 0), assetRecord(0, 0.3)],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(sides(result).map(side => [side.debit, side.amount])).toEqual([[TAX_EXPENSES, 1000]]);
+  });
+
+  it('books current tax alone when no asset is carried in', async () => {
+    const { result } = await generate({ annualTaxExpenseAmount: 143_000 });
+
+    expect(result.errors).toEqual([]);
+    expect(sides(result).map(side => [side.debit, side.amount])).toEqual([
+      [TAX_EXPENSES, 143_000],
+    ]);
+  });
+
+  it('books nothing in a year of exactly zero tax', async () => {
+    const { result, getLedgerRecordsByFilters } = await generate({ annualTaxExpenseAmount: 0 });
+
+    expect(getLedgerRecordsByFilters).not.toHaveBeenCalled();
+    expect(result.records).toEqual([]);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('fails rather than read a truncated asset balance', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: 143_000,
+      assetRecords: Array.from({ length: DEFAULT_LEDGER_RECORDS_LIMIT }, () =>
+        assetRecord(1, 0),
+      ),
+    });
+
+    expect(result).toMatchObject({
+      __typename: 'CommonError',
+      message: expect.stringContaining('cannot be read whole'),
+    });
   });
 });
 

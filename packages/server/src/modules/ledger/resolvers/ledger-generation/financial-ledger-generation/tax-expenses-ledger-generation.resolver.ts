@@ -21,7 +21,10 @@ import {
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
-import { LedgerProvider } from '../../../providers/ledger.provider.js';
+import {
+  DEFAULT_LEDGER_RECORDS_LIMIT,
+  LedgerProvider,
+} from '../../../providers/ledger.provider.js';
 import type { LedgerGenerator } from '../../../types.js';
 
 type LedgerRecordSides = {
@@ -44,7 +47,8 @@ export function sumEntityDebitBalance(records: readonly LedgerRecordSides[], ent
     if (record.credit_entity1 === entityId) balance -= Number(record.credit_local_amount1 ?? 0);
     if (record.credit_entity2 === entityId) balance -= Number(record.credit_local_amount2 ?? 0);
   }
-  return balance;
+  // to the cent, so that a fully used asset nets to zero rather than to floating-point residue
+  return Math.round(balance * 100) / 100;
 }
 
 export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
@@ -148,19 +152,49 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const ledgerEntries: LedgerProto[] = [];
     const yearEnd = endOfTimelessYear(year);
 
-    // The deferred tax asset carried in from earlier loss years, which a profitable year uses up
+    // Deferred tax expenses must share the sort code of the tax expenses. On any other sort code it
+    // would count in the profit before tax, which the tax of the year is computed from.
+    const taxExpensesSortCode = financialEntitiesDict.get(taxExpensesTaxCategoryId)?.sort_code;
+    const deferredTaxExpensesSortCode = deferredTaxExpensesTaxCategoryId
+      ? financialEntitiesDict.get(deferredTaxExpensesTaxCategoryId)?.sort_code
+      : undefined;
+    const deferredTaxExpensesMisplaced =
+      !!deferredTaxExpensesTaxCategoryId && deferredTaxExpensesSortCode !== taxExpensesSortCode;
+    if (deferredTaxExpensesMisplaced) {
+      errors.add(
+        `The deferredTaxExpensesTaxCategory of the admin context is on sort code ${deferredTaxExpensesSortCode ?? '(none)'}, not on ${taxExpensesSortCode ?? '(none)'} as the tax expenses are: no deferred tax is booked until it is`,
+      );
+    }
+    const deferredTaxAccounts =
+      deferredTaxAssetTaxCategoryId &&
+      deferredTaxExpensesTaxCategoryId &&
+      !deferredTaxExpensesMisplaced
+        ? { asset: deferredTaxAssetTaxCategoryId, expenses: deferredTaxExpensesTaxCategoryId }
+        : null;
+
+    // The deferred tax asset carried in from earlier loss years, which a profitable year uses up.
+    // It is read as the ledger stands: the earlier years' tax charges are generated first.
     let openingDeferredTaxAsset = 0;
     if (annualTaxExpenseAmount > 0 && deferredTaxAssetTaxCategoryId) {
       const assetRecords = await injector.get(LedgerProvider).getLedgerRecordsByFilters({
+        ownerIds: [charge.owner_id],
         financialEntityIds: [deferredTaxAssetTaxCategoryId],
         toInvoiceDate: endOfTimelessYear(year - 1),
+        limit: DEFAULT_LEDGER_RECORDS_LIMIT,
       });
-      openingDeferredTaxAsset = sumEntityDebitBalance(assetRecords, deferredTaxAssetTaxCategoryId);
-      if (openingDeferredTaxAsset > 0 && !deferredTaxExpensesTaxCategoryId) {
-        // without the expenses side, the asset cannot be used: book the whole tax as current tax
-        errors.add(
-          `${year} can use a deferred tax asset carried from a loss year: set deferredTaxExpensesTaxCategory in the admin context to book it`,
+      if (assetRecords.length >= DEFAULT_LEDGER_RECORDS_LIMIT) {
+        throw new Error(
+          `The deferred tax asset has ${DEFAULT_LEDGER_RECORDS_LIMIT} or more ledger records before ${year}: its balance cannot be read whole`,
         );
+      }
+      openingDeferredTaxAsset = sumEntityDebitBalance(assetRecords, deferredTaxAssetTaxCategoryId);
+      if (openingDeferredTaxAsset > 0 && !deferredTaxAccounts) {
+        // without the expenses side, the asset cannot be used: book the whole tax as current tax
+        if (!deferredTaxExpensesMisplaced) {
+          errors.add(
+            `${year} can use a deferred tax asset carried from a loss year: set deferredTaxExpensesTaxCategory in the admin context to book it`,
+          );
+        }
         openingDeferredTaxAsset = 0;
       }
     }
@@ -205,35 +239,31 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     }
 
     if (deferredTaxAssetCreated > 0) {
-      if (deferredTaxAssetTaxCategoryId && deferredTaxExpensesTaxCategoryId) {
+      if (deferredTaxAccounts) {
         ledgerEntries.push(
           yearEndEntry({
             isCreditorCounterparty: false,
-            debitAccountID1: deferredTaxAssetTaxCategoryId,
-            creditAccountID1: deferredTaxExpensesTaxCategoryId,
+            debitAccountID1: deferredTaxAccounts.asset,
+            creditAccountID1: deferredTaxAccounts.expenses,
             localCurrencyDebitAmount1: deferredTaxAssetCreated,
             localCurrencyCreditAmount1: deferredTaxAssetCreated,
             description: `Deferred tax asset for ${year} tax loss`,
           }),
         );
-      } else {
+      } else if (!deferredTaxExpensesMisplaced) {
         errors.add(
           `${year} is a tax loss year: set deferredTaxAssetTaxCategory and deferredTaxExpensesTaxCategory in the admin context to book its deferred tax asset`,
         );
       }
     }
 
-    // only when both categories are set: otherwise the opening balance was left at zero above
-    if (
-      deferredTaxAssetUtilized > 0 &&
-      deferredTaxAssetTaxCategoryId &&
-      deferredTaxExpensesTaxCategoryId
-    ) {
+    // only when both categories are usable: otherwise the opening balance was left at zero above
+    if (deferredTaxAssetUtilized > 0 && deferredTaxAccounts) {
       ledgerEntries.push(
         yearEndEntry({
           isCreditorCounterparty: true,
-          debitAccountID1: deferredTaxExpensesTaxCategoryId,
-          creditAccountID1: deferredTaxAssetTaxCategoryId,
+          debitAccountID1: deferredTaxAccounts.expenses,
+          creditAccountID1: deferredTaxAccounts.asset,
           localCurrencyDebitAmount1: deferredTaxAssetUtilized,
           localCurrencyCreditAmount1: deferredTaxAssetUtilized,
           description: `Deferred tax asset utilized in ${year}`,
