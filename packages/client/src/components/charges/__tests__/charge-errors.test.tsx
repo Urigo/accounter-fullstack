@@ -19,6 +19,7 @@ function chargeData(
   missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
   exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
   missingSecurityPrices: { year: number; count: number } | null = null,
+  missingAdminContextTaxCategories: string[] = [],
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
@@ -30,6 +31,7 @@ function chargeData(
         missingSecuritiesTaxCategories,
         missingFinancialAccountTaxCategories,
         missingSecurityPrices,
+        missingAdminContextTaxCategories,
       },
     },
   } as never;
@@ -109,6 +111,30 @@ describe('ChargeErrors', () => {
       'Set Foreign dividend income',
       'Set Foreign dividend withholding tax',
     ]);
+  });
+
+  it('offers to set each missing deferred tax category of a tax-loss year', () => {
+    render(
+      chargeData(
+        [
+          '2025 is a tax loss year: set deferredTaxAssetTaxCategory and deferredTaxExpensesTaxCategory in the admin context to book its deferred tax asset',
+        ],
+        [],
+        [],
+        [],
+        null,
+        ['DEFERRED_TAX_ASSET', 'DEFERRED_TAX_EXPENSES'],
+      ),
+    );
+
+    expect(buttons()).toEqual(['Set Deferred taxes receivable', 'Set Deferred tax expenses']);
+  });
+
+  it('shows the error card for a missing admin context tax category alone', () => {
+    render(chargeData([], [], [], [], null, ['DEFERRED_TAX_EXPENSES']));
+
+    expect(container.textContent).toContain('Errors:');
+    expect(buttons()).toEqual(['Set Deferred tax expenses']);
   });
 
   it("links to the account's settings to add each missing currency tax category", () => {

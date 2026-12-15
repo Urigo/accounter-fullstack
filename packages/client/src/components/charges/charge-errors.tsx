@@ -6,6 +6,7 @@ import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
+import { AdminContextTaxCategoryDialog } from './admin-context-tax-category-dialog.js';
 import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,6 +33,7 @@ import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js
       validate {
         errors
         missingSecuritiesTaxCategories
+        missingAdminContextTaxCategories
         missingSecurityPrices {
           year
           count
@@ -87,6 +89,8 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
   const errors = charge?.errorsLedger?.validate?.errors ?? [];
   const missingSecuritiesTaxCategories =
     charge?.errorsLedger?.validate?.missingSecuritiesTaxCategories ?? [];
+  const missingAdminContextTaxCategories =
+    charge?.errorsLedger?.validate?.missingAdminContextTaxCategories ?? [];
   const missingAccountTaxCategories =
     charge?.errorsLedger?.validate?.missingFinancialAccountTaxCategories ?? [];
   const flaggedRateGaps = (charge?.errorsLedger?.exchangeRateGaps ?? []).filter(
@@ -96,6 +100,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
   const hasErrors =
     errors.length > 0 ||
     missingSecuritiesTaxCategories.length > 0 ||
+    missingAdminContextTaxCategories.length > 0 ||
     missingAccountTaxCategories.length > 0 ||
     !!missingSecurityPrices;
 
@@ -156,6 +161,18 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
               {missingSecurityPrices.count === 1 ? 'price' : 'prices'}
             </Link>
           </Button>
+        </div>
+      )}
+      {missingAdminContextTaxCategories.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+          {missingAdminContextTaxCategories.map(role => (
+            <AdminContextTaxCategoryDialog
+              key={role}
+              role={role}
+              chargeId={charge.id}
+              onDone={onChange}
+            />
+          ))}
         </div>
       )}
       {missingSecuritiesTaxCategories.length > 0 && (

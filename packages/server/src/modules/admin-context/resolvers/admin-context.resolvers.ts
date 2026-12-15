@@ -170,6 +170,22 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         'taxExpensesTaxCategory',
         dbAdminContext.authorities.taxExpensesTaxCategoryId,
       ),
+    deferredTaxAssetTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.authorities.deferredTaxAssetTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'deferredTaxAssetTaxCategory',
+            dbAdminContext.authorities.deferredTaxAssetTaxCategoryId,
+          )
+        : null,
+    deferredTaxExpensesTaxCategory: async (dbAdminContext, _, { injector }) =>
+      dbAdminContext.authorities.deferredTaxExpensesTaxCategoryId
+        ? fetchTaxCategory(
+            injector,
+            'deferredTaxExpensesTaxCategory',
+            dbAdminContext.authorities.deferredTaxExpensesTaxCategoryId,
+          )
+        : null,
     socialSecurityBusiness: async (dbAdminContext, _, { injector }) =>
       fetchBusiness(
         injector,

@@ -73,6 +73,8 @@ export const ADMIN_CONTEXT_TAX_CATEGORY_FIELDS = [
   'outputVatTaxCategoryId',
   'propertyOutputVatTaxCategoryId',
   'taxExpensesTaxCategoryId',
+  'deferredTaxAssetTaxCategoryId',
+  'deferredTaxExpensesTaxCategoryId',
   'exchangeRateTaxCategoryId',
   'incomeExchangeRateTaxCategoryId',
   'exchangeRateRevaluationTaxCategoryId',
@@ -316,6 +318,14 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
         name
       }
       taxExpensesTaxCategory {
+        id
+        name
+      }
+      deferredTaxAssetTaxCategory {
+        id
+        name
+      }
+      deferredTaxExpensesTaxCategory {
         id
         name
       }

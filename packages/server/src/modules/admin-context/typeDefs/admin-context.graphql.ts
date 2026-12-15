@@ -22,6 +22,14 @@ export default gql`
       @agent
   }
 
+  " an admin context tax category a ledger can find unset or misconfigured; each names the AdminContextInfo field (and the AdminContextInput field with an Id suffix) that holds it "
+  enum AdminContextTaxCategoryRole {
+    " deferredTaxAssetTaxCategory: deferred taxes receivable, a balance sheet tax category under the debtors sort code "
+    DEFERRED_TAX_ASSET
+    " deferredTaxExpensesTaxCategory: deferred tax expenses, on the same sort code as the tax expenses "
+    DEFERRED_TAX_EXPENSES
+  }
+
   " the tax categories securities income, withheld tax and sale and redemption gains are booked to "
   enum SecuritiesTaxCategoryKey {
     FOREIGN_SECURITIES_FEES
@@ -100,6 +108,10 @@ export default gql`
     propertyOutputVatTaxCategoryId: UUID
     taxBusinessId: UUID
     taxExpensesTaxCategoryId: UUID
+    " deferred taxes receivable (deferred tax asset): the balance sheet tax category, under the debtors sort code, that a tax-loss year's deferred tax is debited to "
+    deferredTaxAssetTaxCategoryId: UUID
+    " deferred tax expenses: the tax category, on the same sort code as the tax expenses, that a tax-loss year's deferred tax is credited to "
+    deferredTaxExpensesTaxCategoryId: UUID
     socialSecurityBusinessId: UUID
     exchangeRateTaxCategoryId: UUID
     incomeExchangeRateTaxCategoryId: UUID
@@ -197,6 +209,10 @@ export default gql`
     taxBusiness: Business!
     " tax expenses are booked to this tax category "
     taxExpensesTaxCategory: TaxCategory!
+    " deferred taxes receivable (deferred tax asset), a balance sheet tax category under the debtors sort code. The year-end tax expenses charge debits it with the negative tax of a tax-loss year, and credits it in a later profitable year as the carried loss is used. Null when not configured; a loss year then fails with an error naming it "
+    deferredTaxAssetTaxCategory: TaxCategory
+    " deferred tax expenses, on the same sort code as the tax expenses: the profit and loss side of the deferred tax asset booked by the year-end tax expenses charge. Null when not configured "
+    deferredTaxExpensesTaxCategory: TaxCategory
     " the social security authority, as a business; used by salary ledger generation "
     socialSecurityBusiness: Business!
     " exchange-rate differences between a document and its payment are booked to this tax category, where ledger generation does not book them to the tax category of the document itself "

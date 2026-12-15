@@ -94,6 +94,14 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $taxExpensesTaxCategoryId,
       tax_expenses_tax_category_id
     ),
+    deferred_tax_asset_tax_category_id = COALESCE(
+      $deferredTaxAssetTaxCategoryId,
+      deferred_tax_asset_tax_category_id
+    ),
+    deferred_tax_expenses_tax_category_id = COALESCE(
+      $deferredTaxExpensesTaxCategoryId,
+      deferred_tax_expenses_tax_category_id
+    ),
     social_security_business_id = COALESCE(
       $socialSecurityBusinessId,
       social_security_business_id
@@ -462,6 +470,8 @@ export class AdminContextProvider {
         propertyOutputVatTaxCategoryId: rawContext.property_output_vat_tax_category_id,
         taxBusinessId: rawContext.tax_business_id,
         taxExpensesTaxCategoryId: rawContext.tax_expenses_tax_category_id,
+        deferredTaxAssetTaxCategoryId: rawContext.deferred_tax_asset_tax_category_id,
+        deferredTaxExpensesTaxCategoryId: rawContext.deferred_tax_expenses_tax_category_id,
         socialSecurityBusinessId: rawContext.social_security_business_id,
         vatReportExcludedBusinessNames,
       },
