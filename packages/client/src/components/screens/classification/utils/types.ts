@@ -6,7 +6,7 @@
 /** Which classification the screen is working on. */
 export type ClassificationTab = 'irs' | 'sort';
 
-export type EntityKind = 'business' | 'tax-category' | 'personal';
+export type EntityKind = 'business' | 'tax-category' | 'personal' | 'sort-code';
 
 /** A sort code of the books, as loaded for the screen. */
 export type ClassificationSortCode = {
@@ -15,7 +15,14 @@ export type ClassificationSortCode = {
   defaultIrsCode: number | null;
 };
 
-/** A business or tax category, as loaded for the screen. */
+/**
+ * A business or tax category, as loaded for the screen.
+ *
+ * On the IRS codes tab a sort code is listed as an entity of kind `'sort-code'` too, so that it can
+ * be dragged onto an IRS code: `id` is `sort-code:<key>`, `name` is `key — name`, `irsCode` is the
+ * sort code's default IRS code, `sortCode` is its own key and `isActive` is always true. A sort code
+ * never inherits an IRS code.
+ */
 export type ClassificationEntity = {
   id: string;
   name: string;
@@ -74,7 +81,7 @@ export type EntityOverrides = ReadonlyMap<string, { irsCode?: number; sortCode?:
 /** The filters of the entities panel. */
 export type PoolFilters = {
   search: string;
-  kind: 'all' | 'business' | 'tax-category';
+  kind: 'all' | 'business' | 'tax-category' | 'sort-code';
   unclassifiedOnly: boolean;
 };
 

@@ -45,7 +45,8 @@ Non-goals for v1 (see §8):
 - Clearing a code. The API keeps a field that is sent empty, so a code can be changed but not
   removed; the screen offers no "unassign" drop target.
 - Editing sort codes themselves (create, rename, change default IRS code): the sort codes screen
-  does that. Dragging a whole sort code into the IRS tree to set its default is phase 2.
+  does that. The one exception is the default IRS code, which is set by dragging a sort code onto an
+  IRS code (see 3.3).
 - Personal entities (`PersonalFinancialEntity`): the business mutations cannot route them, as in the
   dynamic report's IRS layer. They are shown read-only.
 
@@ -144,6 +145,23 @@ business in scope (the owner of the books), as the sort codes screen does.
 - Drop feedback: a drop target highlights while hovered; a branch auto-expands after hovering for
   ~600 ms.
 
+### 3.3 Sort codes on the IRS codes tab
+
+On the IRS codes tab only, every sort code of the books is a draggable item too, next to the
+entities (sort codes first, by key; entities by name). The panel gets a fourth kind button, **Sort
+codes**; on the Sort codes tab there is neither the button nor the items.
+
+- A sort code item shows a folder icon and `key — name` as plain text (no entity page). It sits in
+  the IRS tree under the node of its default IRS code; an invalid code goes to **Invalid codes**, no
+  default makes it unclassified (shown under "Unclassified only"). It never inherits.
+- Dropping sort codes on an IRS code sets their default IRS code with
+  `updateSortCode(key, { defaultIrsCode })`, one call per sort code, concurrency 4. The API returns
+  true even for an unknown key and null keeps the value, so a default cannot be cleared.
+- Optimistic: entities that inherit from a moved sort code (no IRS code of their own) move with it
+  in the tree at once, and the sort tree's hint shows the new default. The toast says "items" and
+  that entities without an own IRS code under these sort codes follow them.
+- Undo writes the previous default back; it is not offered when a moved sort code had none.
+
 ## 4. Writes
 
 Every drop is a live write, as in the IRS codes layer of the dynamic report — it is not staged.
@@ -154,6 +172,7 @@ Every drop is a live write, as in the IRS codes layer of the dynamic report — 
 | IRS  | tax category   | `updateTaxCategory(taxCategoryId, { irsCode })` per entity  |
 | Sort | business (Ltd) | `batchUpdateBusinesses(businessIds, { sortCode })`          |
 | Sort | tax category   | `updateTaxCategory(taxCategoryId, { sortCode })` per entity |
+| IRS  | sort code      | `updateSortCode(key, { defaultIrsCode })` per sort code     |
 
 - Entities already on the target code are skipped; a drop that changes nothing writes nothing.
 - **Optimistic**: moved entities show at the target at once, marked "saving". On failure they go
@@ -221,8 +240,6 @@ Plus the route, the lazy screen import and the sidebar entry.
 
 ## 8. Later
 
-- Drag a sort code (with all the entities that inherit from it) onto an IRS code to set its default
-  IRS code (`updateSortCode`).
 - Ledger amounts for the period next to each node, to prioritise what matters for the annual report.
 - Suggestions: propose an IRS code from the sort code's siblings, and a sort code from the entity's
   default tax category.

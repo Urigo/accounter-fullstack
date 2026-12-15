@@ -222,6 +222,15 @@ describe('visibleNodeIds', () => {
   });
 });
 
+describe('entitiesToMove with sort codes', () => {
+  const sc = ent('sort-code:410', { kind: 'sort-code', irsCode: 1010, sortCode: 410 });
+  it('moves them on the IRS tab only', () => {
+    const byId = new Map([[sc.id, sc]]);
+    expect(entitiesToMove([sc.id], byId, 'irs', 7110)).toEqual([sc]);
+    expect(entitiesToMove([sc.id], byId, 'sort', 420)).toEqual([]);
+  });
+});
+
 describe('entitiesToMove', () => {
   const entities = [
     ent('own', { irsCode: 1010, sortCode: 410 }),
@@ -238,5 +247,41 @@ describe('entitiesToMove', () => {
 
   it('sort compares sort code', () => {
     expect(entitiesToMove(ids, byId, 'sort', 410).map(e => e.id)).toEqual(['same']);
+  });
+});
+
+describe('sort-code items', () => {
+  const item = (key: number, irsCode: number | null): ClassificationEntity =>
+    ent(`sort-code:${key}`, { kind: 'sort-code', irsCode, sortCode: key });
+
+  it('never inherits: the code is its own default', () => {
+    expect(effectiveIrsCode(item(410, null), scByKey)).toEqual({ code: null, inherited: false });
+    expect(effectiveIrsCode(item(410, 7110), scByKey)).toEqual({ code: 7110, inherited: false });
+  });
+
+  it('is placed by its own default, invalid default or unclassified', () => {
+    expect(placeEntity(item(410, 7110), 'irs', scByKey, irsIds).nodeId).toBe('irs:7110');
+    expect(placeEntity(item(410, 1), 'irs', scByKey, irsIds).nodeId).toBe('irs-invalid');
+    expect(placeEntity(item(420, null), 'irs', scByKey, irsIds).nodeId).toBeNull();
+  });
+
+  it('is never placed on the sort tab', () => {
+    expect(placeEntity(item(410, 7110), 'sort', scByKey, sortIds).nodeId).toBeNull();
+  });
+
+  it('is filtered by kind', () => {
+    const all = [
+      item(410, null),
+      ent('b'),
+      ent('t', { kind: 'tax-category' }),
+      ent('p', { kind: 'personal' }),
+    ];
+    const placements = new Map(all.map(e => [e.id, placeEntity(e, 'irs', scByKey, irsIds)]));
+    const ids = (kind: 'all' | 'business' | 'tax-category' | 'sort-code'): string[] =>
+      filterPool(all, placements, { search: '', kind, unclassifiedOnly: false }).map(e => e.id);
+    expect(ids('all')).toEqual(['sort-code:410', 'b', 't', 'p']);
+    expect(ids('business')).toEqual(['b', 'p']);
+    expect(ids('tax-category')).toEqual(['t']);
+    expect(ids('sort-code')).toEqual(['sort-code:410']);
   });
 });

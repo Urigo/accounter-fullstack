@@ -3,11 +3,16 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useClassifyEntities } from '../../../../hooks/use-classify-entities.js';
 
-const { batchMock, updateMock } = vi.hoisted(() => ({ batchMock: vi.fn(), updateMock: vi.fn() }));
+const { batchMock, updateMock, sortMock } = vi.hoisted(() => ({
+  batchMock: vi.fn(),
+  updateMock: vi.fn(),
+  sortMock: vi.fn(),
+}));
 
 vi.mock('urql', () => ({
   useMutation: (document: { definitions?: Array<{ name?: { value: string } }> }) => {
     const name = document.definitions?.[0]?.name?.value;
+    if (name === 'UpdateSortCode') return [{}, sortMock];
     return [{}, name === 'BatchUpdateBusinesses' ? batchMock : updateMock];
   },
 }));
@@ -93,5 +98,72 @@ describe('useClassifyEntities', () => {
 
     expect(result.failedIds).toEqual(businessIds.slice(0, 25));
     expect(result.error).toBe('network');
+  });
+
+  describe('sort codes', () => {
+    const sortCodes = [
+      { id: 'sort-code:410', key: 410 },
+      { id: 'sort-code:420', key: 420 },
+      { id: 'sort-code:430', key: 430 },
+      { id: 'sort-code:440', key: 440 },
+    ];
+
+    it('writes the default IRS code of each, mixed with businesses and tax categories', async () => {
+      batchMock.mockResolvedValue({ data: { batchUpdateBusinesses: [] } });
+      updateMock.mockResolvedValue({ data: { updateTaxCategory: { __typename: 'TaxCategory' } } });
+      sortMock.mockResolvedValue({ data: { updateSortCode: true } });
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 7110,
+        businessIds: ['b1'],
+        taxCategoryIds: ['t1'],
+        sortCodes,
+      });
+
+      expect(result).toEqual({ failedIds: [] });
+      expect(sortMock.mock.calls.map(call => call[0])).toEqual(
+        sortCodes.map(sc => ({ key: sc.key, fields: { defaultIrsCode: 7110 } })),
+      );
+      expect(batchMock).toHaveBeenCalledTimes(1);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a false result, an error and a throw by id', async () => {
+      sortMock
+        .mockResolvedValueOnce({ data: { updateSortCode: false } })
+        .mockResolvedValueOnce({ error: { message: 'boom', graphQLErrors: [] } })
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce({ data: { updateSortCode: true } });
+
+      const result = await classify({
+        field: 'irsCode',
+        code: 7110,
+        businessIds: [],
+        taxCategoryIds: [],
+        sortCodes,
+      });
+
+      expect([...result.failedIds].sort()).toEqual([
+        'sort-code:410',
+        'sort-code:420',
+        'sort-code:430',
+      ]);
+      expect(result.error).toBeTruthy();
+    });
+
+    it('fails them without a call when the field is sortCode', async () => {
+      const result = await classify({
+        field: 'sortCode',
+        code: 410,
+        businessIds: [],
+        taxCategoryIds: [],
+        sortCodes: sortCodes.slice(0, 2),
+      });
+
+      expect(result.failedIds).toEqual(['sort-code:410', 'sort-code:420']);
+      expect(result.error).toMatch(/sort code/i);
+      expect(sortMock).not.toHaveBeenCalled();
+    });
   });
 });

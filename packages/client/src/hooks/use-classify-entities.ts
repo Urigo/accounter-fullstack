@@ -1,11 +1,17 @@
 import { useCallback } from 'react';
 import { useMutation, type CombinedError } from 'urql';
-import { BatchUpdateBusinessesDocument, UpdateTaxCategoryDocument } from '../gql/graphql.js';
+import {
+  BatchUpdateBusinessesDocument,
+  UpdateSortCodeDocument,
+  UpdateTaxCategoryDocument,
+} from '../gql/graphql.js';
 
 /** Businesses are written this many per `batchUpdateBusinesses` call, one call after another. */
 const BUSINESS_CHUNK_SIZE = 25;
 /** Tax category writes run this many at a time. */
 const TAX_CATEGORY_CONCURRENCY = 4;
+/** Sort code writes run this many at a time. */
+const SORT_CODE_CONCURRENCY = 4;
 
 export type ClassifyArgs = {
   /** The field to write: the entity's own IRS code, or the key of its sort code. */
@@ -15,6 +21,12 @@ export type ClassifyArgs = {
   businessIds: string[];
   /** Tax categories are written one `updateTaxCategory` call each. */
   taxCategoryIds: string[];
+  /**
+   * Sort codes, written one `updateSortCode` call each. Only meaningful with `field: 'irsCode'`:
+   * the code becomes the sort code's default IRS code. With `'sortCode'` they are failed, since a
+   * sort code has no sort code. `id` is what `failedIds` reports; `key` is the sort code's key.
+   */
+  sortCodes?: Array<{ id: string; key: number }>;
 };
 
 export type ClassifyResult = {
@@ -33,8 +45,8 @@ function messageOf(error: CombinedError | undefined, fallback: string): string {
 }
 
 /**
- * Writes one IRS code or sort code to many businesses and tax categories at once, for the
- * Classification screen. Unlike the single-entity hooks it raises no toast at all: a drop can move
+ * Writes one IRS code or sort code to many businesses and tax categories at once (and, for an IRS
+ * code, to sort codes as their default IRS code), for the Classification screen. Unlike the single-entity hooks it raises no toast at all: a drop can move
  * dozens of entities, so the caller reports the outcome once.
  *
  * Resolves with the ids that failed; it never rejects. Businesses are sent in chunks of 25, one
@@ -45,9 +57,16 @@ function messageOf(error: CombinedError | undefined, fallback: string): string {
 export function useClassifyEntities(): UseClassifyEntities {
   const [, batchUpdateBusinesses] = useMutation(BatchUpdateBusinessesDocument);
   const [, updateTaxCategory] = useMutation(UpdateTaxCategoryDocument);
+  const [, updateSortCode] = useMutation(UpdateSortCodeDocument);
 
   const classify = useCallback(
-    async ({ field, code, businessIds, taxCategoryIds }: ClassifyArgs): Promise<ClassifyResult> => {
+    async ({
+      field,
+      code,
+      businessIds,
+      taxCategoryIds,
+      sortCodes = [],
+    }: ClassifyArgs): Promise<ClassifyResult> => {
       const failedIds: string[] = [];
       let error: string | undefined;
       const fail = (ids: string[], message: string): void => {
@@ -93,10 +112,42 @@ export function useClassifyEntities(): UseClassifyEntities {
         );
       };
 
-      await Promise.all([businesses(), taxCategories()]);
+      const sortCodeWrites = async (): Promise<void> => {
+        if (sortCodes.length === 0) return;
+        if (field !== 'irsCode') {
+          fail(
+            sortCodes.map(sortCode => sortCode.id),
+            'A sort code cannot be given a sort code',
+          );
+          return;
+        }
+        const queue = [...sortCodes];
+        const worker = async (): Promise<void> => {
+          for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+            try {
+              const res = await updateSortCode({
+                key: item.key,
+                fields: { defaultIrsCode: code },
+              });
+              if (res.error || !res.data) {
+                fail([item.id], messageOf(res.error, 'No data'));
+              } else if (res.data.updateSortCode !== true) {
+                fail([item.id], `Sort code ${item.key} was not updated`);
+              }
+            } catch (e) {
+              fail([item.id], e instanceof Error ? e.message : 'Unknown error');
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({ length: Math.min(SORT_CODE_CONCURRENCY, queue.length) }, worker),
+        );
+      };
+
+      await Promise.all([businesses(), taxCategories(), sortCodeWrites()]);
       return error === undefined ? { failedIds } : { failedIds, error };
     },
-    [batchUpdateBusinesses, updateTaxCategory],
+    [batchUpdateBusinesses, updateTaxCategory, updateSortCode],
   );
 
   return { classify };

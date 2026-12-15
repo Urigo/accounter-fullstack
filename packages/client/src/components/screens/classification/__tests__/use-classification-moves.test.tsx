@@ -339,4 +339,81 @@ describe('useClassificationMoves', () => {
       description: 'Their inherited IRS code changes with the sort code.',
     });
   });
+
+  it('moves a sort-code item through classify as sortCodes, with item wording and a note', async () => {
+    const sortItem = entity('sort-code:410', 'sort-code', 1100, 410);
+    await render({ entities: [sortItem, entity('b1', 'business', null, 410)], tab: 'irs' });
+
+    await act(async () => result.move(['sort-code:410'], 7110));
+
+    expect(classifyMock).toHaveBeenCalledWith({
+      field: 'irsCode',
+      code: 7110,
+      businessIds: [],
+      taxCategoryIds: [],
+      sortCodes: [{ id: 'sort-code:410', key: 410 }],
+    });
+    expect(result.overrides.get('sort-code:410')).toEqual({ irsCode: 7110 });
+    const [title, options] = toastMock.success.mock.calls[0] as [
+      string,
+      { description?: string; action?: unknown },
+    ];
+    expect(title).toBe(`Moved 1 item to ${formatIrsCode(7110)}`);
+    expect(options.description).toMatch(/follow them/);
+    expect(options.action).toBeDefined();
+  });
+
+  it('offers no Undo for a sort code without a default', async () => {
+    await render({ entities: [entity('sort-code:420', 'sort-code', null, 420)], tab: 'irs' });
+    await act(async () => result.move(['sort-code:420'], 7110));
+    const [, options] = toastMock.success.mock.calls[0] as [string, { action?: unknown }];
+    expect(options.action).toBeUndefined();
+  });
+
+  it('drops the override of a sort-code item whose write failed', async () => {
+    const entities = [
+      entity('sort-code:410', 'sort-code', 1100, 410),
+      entity('b1', 'business', null, 410),
+    ];
+    await render({ entities, tab: 'irs' });
+    classifyMock.mockResolvedValueOnce({ failedIds: ['sort-code:410'], error: 'boom' });
+
+    await act(async () => result.move(['sort-code:410'], 7110));
+
+    expect(result.overrides.size).toBe(0);
+    expect(result.savingIds.size).toBe(0);
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+
+  it('undoes a sort-code move by writing the old default back', async () => {
+    await render({ entities: [entity('sort-code:410', 'sort-code', 1100, 410)], tab: 'irs' });
+    await act(async () => result.move(['sort-code:410'], 7110));
+    const [, options] = toastMock.success.mock.calls[0] as [
+      string,
+      { action?: { onClick: () => void } },
+    ];
+    classifyMock.mockClear();
+
+    await act(async () => options.action?.onClick());
+
+    expect(classifyMock).toHaveBeenCalledWith({
+      field: 'irsCode',
+      code: 1100,
+      businessIds: [],
+      taxCategoryIds: [],
+      sortCodes: [{ id: 'sort-code:410', key: 410 }],
+    });
+  });
+
+  it('keeps a sort-code override on stale data and drops it with the new default', async () => {
+    await render({ entities: [entity('sort-code:410', 'sort-code', 1100, 410)], tab: 'irs' });
+    await act(async () => result.move(['sort-code:410'], 7110));
+    expect(result.overrides.get('sort-code:410')).toEqual({ irsCode: 7110 });
+
+    await render({ entities: [entity('sort-code:410', 'sort-code', 1100, 410)], tab: 'irs' });
+    expect(result.overrides.get('sort-code:410')).toEqual({ irsCode: 7110 });
+
+    await render({ entities: [entity('sort-code:410', 'sort-code', 7110, 410)], tab: 'irs' });
+    expect(result.overrides.size).toBe(0);
+  });
 });
