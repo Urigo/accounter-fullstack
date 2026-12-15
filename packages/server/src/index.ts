@@ -41,6 +41,7 @@ import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
+import { listenHost } from './plugins/dev-auth-request.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -417,12 +418,19 @@ async function main() {
     ),
   );
 
+  // With dev auth on, a request needs nothing but a business user's id in `X-Dev-Auth`, so the
+  // server accepts connections from this machine only, never from the rest of the network.
+  const host = listenHost(env.devAuth.enabled);
   server.listen(
     {
       port: 4000,
+      host,
     },
     () => {
-      log('info', 'server-listening', { url: 'http://localhost:4000/graphql' });
+      log('info', 'server-listening', {
+        url: 'http://localhost:4000/graphql',
+        ...(host ? { host, devAuth: true } : {}),
+      });
     },
   );
 }

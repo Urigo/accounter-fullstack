@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
  *
  * Pins that, with MCP_LOCAL_DEV_AUTH_USER_ID set, a request with no bearer token is served as
  * that user, that every upstream call carries X-Dev-Auth and never Authorization (even when the
- * caller sent one), and that the Auth0 verifier is never consulted.
+ * caller sent one), that the Auth0 verifier is never consulted, and that a request from a browser
+ * page on another origin is refused before anything reaches the upstream.
  */
 
 const verifyAccessToken = vi.fn(async () => {
@@ -124,5 +125,28 @@ describe('local dev-auth mode', () => {
       expect(request.headers.authorization).toBeUndefined();
     }
     expect(verifyAccessToken).not.toHaveBeenCalled();
+  });
+
+  // What a page on another site sends with `fetch(url, { method: 'POST', mode: 'no-cors' })`: a
+  // text/plain body (no CORS preflight) and its own Origin. DNS rebinding sends the same Origin.
+  it('refuses a request from another origin before calling the upstream', async () => {
+    upstreamRequests.length = 0;
+    const { status, body } = await callTool('accounter_list_business_memberships', {
+      'content-type': 'text/plain;charset=UTF-8',
+      origin: 'https://attacker.example',
+    });
+
+    expect(status).toBe(403);
+    expect(body.result).toBeUndefined();
+    expect(upstreamRequests).toHaveLength(0);
+  });
+
+  it('accepts a request whose Origin is the public base URL', async () => {
+    const { status, body } = await callTool('accounter_list_business_memberships', {
+      origin: 'http://localhost:3100',
+    });
+
+    expect(status).toBe(200);
+    expect(JSON.stringify(body.result)).toContain(BUSINESS_ID);
   });
 });

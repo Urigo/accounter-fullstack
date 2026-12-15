@@ -13,7 +13,8 @@ import type { AuthPrincipal } from './token.js';
  * - `GRAPHQL_UPSTREAM_URL` is on a loopback host, so the header only ever reaches this machine;
  * - `MCP_PUBLIC_BASE_URL` is on a loopback host, so the server is not published as a connector;
  * - `NODE_ENV` is not `production`.
- * The server then listens on 127.0.0.1 only (`server.ts`) and logs a warning at startup.
+ * The server then listens on 127.0.0.1 only (`server.ts`), refuses any request whose `Origin` is
+ * not `MCP_PUBLIC_BASE_URL` (`mcp/handler.ts`), and logs a warning at startup.
  */
 
 export const LOCAL_DEV_AUTH_ENV = 'MCP_LOCAL_DEV_AUTH_USER_ID';
@@ -28,18 +29,18 @@ export const LOCAL_DEV_AUTH_LISTEN_HOST = '127.0.0.1';
 export const LOCAL_DEV_AUTH_ISSUER = 'local-dev-auth';
 
 /**
- * Whether a URL hostname (as `new URL(...).hostname` gives it) names this machine:
- * `localhost` and its subdomains, `127.0.0.0/8`, and `::1`. `0.0.0.0` is not included: as a
- * destination it is "any interface", which is not a promise about where the request lands.
+ * Whether a URL hostname (as `new URL(...).hostname` gives it) names this machine: `localhost`,
+ * `127.0.0.0/8`, and `::1`. `0.0.0.0` is not included: as a destination it is "any interface",
+ * which is not a promise about where the request lands.
+ *
+ * Subdomains of `localhost` (`app.localhost`) are not included either. Browsers map them to
+ * loopback, but Node does not: `fetch` resolves them through the system resolver, which may ask a
+ * network DNS server, and one that answers unknown names with its own address would receive every
+ * upstream call and its `X-Dev-Auth` header. Plain `localhost` comes from the hosts file.
  */
 export function isLoopbackHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  return (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host === '::1' ||
-    /^127(\.\d{1,3}){3}$/.test(host)
-  );
+  return host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
 function hostnameOf(url: string): string | null {
