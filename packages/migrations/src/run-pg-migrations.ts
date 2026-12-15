@@ -274,6 +274,8 @@ import migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end from './ac
 import migration_2026_12_19T09_00_00_index_transactions_latest_import from './actions/2026-12-19T09-00-00.index-transactions-latest-import.js';
 import migration_2026_12_19T10_00_00_deferred_tax_tax_categories from './actions/2026-12-19T10-00-00.deferred-tax-tax-categories.js';
 import migration_2026_12_19T11_00_00_provider_key_netsuite from './actions/2026-12-19T11-00-00.provider-key-netsuite.js';
+import migration_2026_12_19T12_00_00_netsuite_links from './actions/2026-12-19T12-00-00.netsuite-links.js';
+import migration_2026_12_19T13_00_00_business_trip_names_per_owner from './actions/2026-12-19T13-00-00.business-trip-names-per-owner.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -552,6 +554,8 @@ export const MIGRATIONS = [
   migration_2026_12_19T09_00_00_index_transactions_latest_import,
   migration_2026_12_19T10_00_00_deferred_tax_tax_categories,
   migration_2026_12_19T11_00_00_provider_key_netsuite,
+  migration_2026_12_19T12_00_00_netsuite_links,
+  migration_2026_12_19T13_00_00_business_trip_names_per_owner,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

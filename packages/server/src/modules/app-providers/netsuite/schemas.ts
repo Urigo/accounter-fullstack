@@ -33,6 +33,8 @@ export const expenseReportLineSchema = z.object({
   memo: z.string().optional(),
   receipt: z.boolean().optional(),
   isnonreimbursable: z.boolean().optional(),
+  /** paid with a corporate card: the company paid, not the employee */
+  corporatecreditcard: z.boolean().optional(),
   isBillable: z.boolean().optional(),
   /** the Israeli localization: the Travel Record the line belongs to */
   custcol_il_travel: refSchema.optional(),

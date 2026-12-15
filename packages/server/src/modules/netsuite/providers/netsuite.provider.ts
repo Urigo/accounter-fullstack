@@ -11,11 +11,14 @@ import {
   toExpenseLine,
   toExpenseReport,
   toSubsidiary,
+  toTravelRecord,
+  travelRecordsQuery,
   type NetSuiteEmployee,
   type NetSuiteExpenseCategory,
   type NetSuiteExpenseLine,
   type NetSuiteExpenseReport,
   type NetSuiteSubsidiary,
+  type NetSuiteTravelRecord,
 } from '../helpers/netsuite.helper.js';
 
 /**
@@ -74,6 +77,15 @@ export class NetSuiteProvider {
     return (report.expense?.items ?? [])
       .map(line => toExpenseLine(expenseReportId, line, currencyCodes))
       .sort((a, b) => a.line - b.line);
+  }
+
+  /** The Travel Records (Israeli localization) with the given ids */
+  public async getTravelRecords(ids: readonly string[]): Promise<NetSuiteTravelRecord[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+    const rows = await this.client.suiteQl(travelRecordsQuery([...new Set(ids)]));
+    return rows.map(toTravelRecord);
   }
 
   private getCurrencyCodes(): Promise<Map<string, string>> {

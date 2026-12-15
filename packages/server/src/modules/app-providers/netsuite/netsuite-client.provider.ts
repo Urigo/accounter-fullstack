@@ -86,6 +86,63 @@ async function describeFailure(res: Response): Promise<string> {
 }
 
 /**
+ * NetSuite caps how many requests an account serves at once (5 for an account without SuiteCloud
+ * Plus, shared with every other integration of the account) and answers 429 past the cap. So this
+ * process sends at most this many requests to one account at a time, and retries a 429.
+ */
+const MAX_CONCURRENT_REQUESTS = 2;
+const MAX_RETRIES = 4;
+const RETRY_BASE_MS = 500;
+
+/** A first-come semaphore: `run` waits for a free slot */
+export class RequestLimiter {
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  public async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.active >= this.limit) {
+      await new Promise<void>(resolve => this.waiting.push(resolve));
+    } else {
+      this.active++;
+    }
+    try {
+      return await task();
+    } finally {
+      const next = this.waiting.shift();
+      if (next) {
+        // the slot passes straight to the next task
+        next();
+      } else {
+        this.active--;
+      }
+    }
+  }
+}
+
+/** Per NetSuite account, shared by every operation of this process */
+const limiters = new Map<string, RequestLimiter>();
+
+function limiterFor(accountId: string): RequestLimiter {
+  let limiter = limiters.get(accountId);
+  if (!limiter) {
+    limiter = new RequestLimiter(MAX_CONCURRENT_REQUESTS);
+    limiters.set(accountId, limiter);
+  }
+  return limiter;
+}
+
+/** How long to wait before retry `attempt` (from 0): NetSuite's Retry-After, else a doubling wait */
+export function retryDelayMs(res: Response, attempt: number): number {
+  const retryAfter = Number(res.headers.get('retry-after'));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(retryAfter, 30) * 1000;
+  }
+  return RETRY_BASE_MS * 2 ** attempt;
+}
+
+/**
  * Reads an Oracle NetSuite account through the SuiteTalk REST services, with the tenant's saved
  * credentials. Access tokens are minted per operation: a client-credentials token lasts an hour and
  * comes with no refresh token, so a new one is signed for each GraphQL operation that needs one.
@@ -159,6 +216,36 @@ export class NetSuiteClientProvider {
     return tokenResponseSchema.parse(await res.json()).access_token;
   }
 
+  /**
+   * A REST request, within the account's concurrency cap, retried while NetSuite answers 429. Fails
+   * with NetSuite's own description of any other failure.
+   */
+  private async send(url: URL, init: RequestInit = {}): Promise<Response> {
+    const limiter = limiterFor(await this.getAccountId());
+    for (let attempt = 0; ; attempt++) {
+      const token = await this.getAccessToken();
+      const res = await limiter.run(() =>
+        fetch(url, {
+          ...init,
+          headers: {
+            accept: 'application/json',
+            ...init.headers,
+            authorization: `Bearer ${token}`,
+          },
+        }),
+      );
+      if (res.ok) {
+        return res;
+      }
+      if (res.status === 429 && attempt < MAX_RETRIES) {
+        await res.body?.cancel();
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs(res, attempt)));
+        continue;
+      }
+      throw new Error(await describeFailure(res));
+    }
+  }
+
   private async baseUrl(): Promise<string> {
     return `https://${netSuiteHost(await this.getAccountId())}/services/rest`;
   }
@@ -175,20 +262,15 @@ export class NetSuiteClientProvider {
       const url = new URL(`${baseUrl}/query/v1/suiteql`);
       url.searchParams.set('limit', String(SUITEQL_PAGE_SIZE));
       url.searchParams.set('offset', String(page * SUITEQL_PAGE_SIZE));
-      const res = await fetch(url, {
+      const res = await this.send(url, {
         method: 'POST',
         headers: {
-          accept: 'application/json',
-          authorization: `Bearer ${await this.getAccessToken()}`,
           'content-type': 'application/json',
           // without it, NetSuite answers a SuiteQL request with 400
           prefer: 'transient',
         },
         body: JSON.stringify({ q: query }),
       });
-      if (!res.ok) {
-        throw new Error(await describeFailure(res));
-      }
       const { items, hasMore } = suiteQlPageSchema.parse(await res.json());
       for (const { links: _links, ...row } of items) {
         rows.push(row);
@@ -217,15 +299,7 @@ export class NetSuiteClientProvider {
     if (options.expandSubResources) {
       url.searchParams.set('expandSubResources', 'true');
     }
-    const res = await fetch(url, {
-      headers: {
-        accept: 'application/json',
-        authorization: `Bearer ${await this.getAccessToken()}`,
-      },
-    });
-    if (!res.ok) {
-      throw new Error(await describeFailure(res));
-    }
+    const res = await this.send(url);
     return res.json();
   }
 }

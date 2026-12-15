@@ -104,6 +104,8 @@ export default gql`
     hasReceipt: Boolean!
     "Whether the company paid directly, so the employee is not reimbursed"
     isNonReimbursable: Boolean!
+    "Whether the line was paid with a corporate card, so the company paid it rather than the employee"
+    isCorporateCard: Boolean!
     "The internal id of the Travel Record the line belongs to (Israeli localization)"
     travelRecordId: ID
     "The internal id of the account the non-deductible part of the line is posted to (Israeli localization)"
@@ -115,5 +117,42 @@ export default gql`
     netSuiteAccount: NetSuiteAccount!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  extend type Mutation {
+    "Bring the approved NetSuite expense reports dated within the range into business trips. Each travel line an employee paid becomes an employee-paid trip expense: a business trip charge with an invoice from the employee to the business, under the admin context's business trip tax category. Lines with a Travel Record go to a trip made for that record, other travel lines to a trip made for their expense report, and a NetSuite employee seen for the first time gets a business of their own. Lines already synced are left alone, so running it again over the same range adds only what is new. Non-travel lines, corporate card lines and reports not yet approved are skipped and listed with the reason. No ledger records are generated. Fails when no NetSuite credentials are saved or the admin context has no business trip tax category"
+    syncNetSuiteExpenseReports(
+      "First expense report date to sync (YYYY-MM-DD)"
+      fromDate: TimelessDate!
+      "Last expense report date to sync (YYYY-MM-DD)"
+      toDate: TimelessDate!
+    ): NetSuiteSyncResult! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
+  "What a NetSuite sync brought into Accounter"
+  type NetSuiteSyncResult {
+    "An id for this sync run; it is not stored"
+    id: ID!
+    "The business trips the synced lines went to, new and existing"
+    businessTripIds: [UUID!]!
+    "How many business trips were created"
+    businessTripsCreated: Int!
+    "How many businesses were created for NetSuite employees"
+    employeesCreated: Int!
+    "How many expense lines became business trip expenses"
+    expensesCreated: Int!
+    "Lines left out, with the reason; lines synced before are not listed"
+    skippedLines: [NetSuiteSkippedLine!]!
+  }
+
+  "An expense report line that a NetSuite sync left out"
+  type NetSuiteSkippedLine {
+    "The report's internal id and the line number, e.g. 36381:1"
+    id: ID!
+    "The expense report's number, as NetSuite shows it"
+    expenseReportNumber: String
+    line: Int!
+    "Why the line was left out"
+    reason: String!
   }
 `;
