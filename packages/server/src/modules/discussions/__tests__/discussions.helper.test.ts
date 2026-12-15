@@ -1,9 +1,11 @@
 import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
+import type { AuthContext } from '../../../shared/types/auth.js';
 import {
   canChangeDiscussionKind,
   canEditDiscussionMessage,
   DISCUSSION_CONTENT_MAX_LENGTH,
+  discussionCountScopes,
   discussionPersonOf,
   isAssistantRequest,
   isDiscussionOpen,
@@ -232,5 +234,78 @@ describe('editing and removing a message: only its author (E1, E2, A4)', () => {
     const error = thrown(() => requireLiveMessage({ ...message, removed_at: new Date() }));
     expect(error.extensions.code).toBe('BAD_USER_INPUT');
     expect(error.message).toContain('was removed');
+  });
+});
+
+describe('discussionCountScopes: whose discussions the counts cover (V4, M2, B1)', () => {
+  const A = '01900000-0000-7000-8000-00000000000a';
+  const B = '01900000-0000-7000-8000-00000000000b';
+  const C = '01900000-0000-7000-8000-00000000000c';
+  const USER_IN_A = '01900000-0000-7000-8000-0000000000a1';
+  const USER_IN_B = '01900000-0000-7000-8000-0000000000b1';
+
+  const context = (overrides: Partial<AuthContext> = {}): AuthContext => ({
+    authType: 'jwt',
+    user: {
+      userId: USER_IN_A,
+      email: 'member@example.com',
+      roleId: 'business_owner',
+      permissions: [],
+      emailVerified: true,
+      permissionsVersion: 0,
+    },
+    tenant: { businessId: A, roleId: 'business_owner' },
+    memberships: [
+      { businessId: A, roleId: 'business_owner', userId: USER_IN_A },
+      { businessId: B, roleId: 'accountant', userId: USER_IN_B },
+      { businessId: C, roleId: 'employee', userId: USER_IN_A },
+    ],
+    activeReadScope: { businessIds: [A, B, C] },
+    ...overrides,
+  });
+
+  it("pairs each business read with the caller's own user id in it", () => {
+    expect(discussionCountScopes(context())).toEqual([
+      { businessId: A, userId: USER_IN_A },
+      { businessId: B, userId: USER_IN_B },
+    ]);
+  });
+
+  it('leaves out businesses outside the read scope, and those the caller is no member of', () => {
+    expect(discussionCountScopes(context({ activeReadScope: { businessIds: [B] } }))).toEqual([
+      { businessId: B, userId: USER_IN_B },
+    ]);
+    expect(
+      discussionCountScopes(
+        context({ memberships: [{ businessId: B, roleId: 'accountant', userId: USER_IN_B }] }),
+      ),
+    ).toEqual([{ businessId: B, userId: USER_IN_B }]);
+  });
+
+  it('leaves out businesses where the caller is neither an owner nor an accountant', () => {
+    expect(discussionCountScopes(context()).map(scope => scope.businessId)).not.toContain(C);
+  });
+
+  it("falls back to the request's user id when a membership names none", () => {
+    expect(
+      discussionCountScopes(
+        context({
+          memberships: [{ businessId: A, roleId: 'accountant' }],
+          activeReadScope: { businessIds: [A] },
+        }),
+      ),
+    ).toEqual([{ businessId: A, userId: USER_IN_A }]);
+  });
+
+  it('counts mentions of nobody for a caller with no user', () => {
+    expect(
+      discussionCountScopes(
+        context({
+          user: { ...context().user!, userId: 'api-key:1' },
+          memberships: [{ businessId: A, roleId: 'business_owner' }],
+          activeReadScope: { businessIds: [A] },
+        }),
+      ),
+    ).toEqual([{ businessId: A, userId: null }]);
   });
 });

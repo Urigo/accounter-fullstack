@@ -25,11 +25,15 @@ import type {
   DiscussionRow,
   IEditDiscussionMessageQuery,
   IGetDiscussionByIdInScopeQuery,
+  IGetDiscussionCountsQuery,
   IGetDiscussionItemOwnerQuery,
   IGetDiscussionMessagesByDiscussionIdsQuery,
   IGetDiscussionsByChargeIdsQuery,
   IGetDiscussionsByDocumentIdsQuery,
   IGetDiscussionsByTransactionIdsQuery,
+  IGetDiscussionSummariesByChargeIdsQuery,
+  IGetDiscussionSummariesByDocumentIdsQuery,
+  IGetDiscussionSummariesByTransactionIdsQuery,
   IInsertDiscussionMessageQuery,
   IInsertDiscussionQuery,
   ILockDiscussionByIdInScopeQuery,
@@ -183,6 +187,74 @@ const getDiscussionsByTransactionIds = sql<IGetDiscussionsByTransactionIdsQuery>
   WHERE transaction_id = ANY ($transactionIds!::uuid[])
   ORDER BY created_at, id;`;
 
+// The summaries of a page of charges: every discussion each charge shows, from three branches (on
+// the charge, on its documents, on its transactions) through the existing charge_id columns, so
+// each branch uses its own index. A charge with no discussions has no row.
+const getDiscussionSummariesByChargeIds = sql<IGetDiscussionSummariesByChargeIdsQuery>`
+  WITH shown AS (
+    SELECT d.charge_id, d.kind, d.resolved_at
+    FROM accounter_schema.discussions d
+    WHERE d.charge_id = ANY ($chargeIds!::uuid[])
+    UNION ALL
+    SELECT doc.charge_id, d.kind, d.resolved_at
+    FROM accounter_schema.discussions d
+    JOIN accounter_schema.documents doc ON doc.id = d.document_id
+    WHERE doc.charge_id = ANY ($chargeIds!::uuid[])
+    UNION ALL
+    SELECT t.charge_id, d.kind, d.resolved_at
+    FROM accounter_schema.discussions d
+    JOIN accounter_schema.transactions t ON t.id = d.transaction_id
+    WHERE t.charge_id = ANY ($chargeIds!::uuid[])
+  )
+  SELECT
+    charge_id AS "charge_id!",
+    count(*)::int AS "total!",
+    (count(*) FILTER (WHERE kind = 'issue' AND resolved_at IS NULL))::int AS "open_issues!"
+  FROM shown
+  GROUP BY charge_id;`;
+
+const getDiscussionSummariesByDocumentIds = sql<IGetDiscussionSummariesByDocumentIdsQuery>`
+  SELECT
+    document_id AS "document_id!",
+    count(*)::int AS "total!",
+    (count(*) FILTER (WHERE kind = 'issue' AND resolved_at IS NULL))::int AS "open_issues!"
+  FROM accounter_schema.discussions
+  WHERE document_id = ANY ($documentIds!::uuid[])
+  GROUP BY document_id;`;
+
+const getDiscussionSummariesByTransactionIds = sql<IGetDiscussionSummariesByTransactionIdsQuery>`
+  SELECT
+    transaction_id AS "transaction_id!",
+    count(*)::int AS "total!",
+    (count(*) FILTER (WHERE kind = 'issue' AND resolved_at IS NULL))::int AS "open_issues!"
+  FROM accounter_schema.discussions
+  WHERE transaction_id = ANY ($transactionIds!::uuid[])
+  GROUP BY transaction_id;`;
+
+// The header counts (design section 9). Open issues of the businesses counted: every discussion
+// is on exactly one item, so the OR of the three item columns adds no condition, and lets the
+// planner combine the three open-issue partial indexes. Open issues that mention the caller:
+// from the mentions GIN index, matching each business with the caller user id in it, which can
+// differ between businesses. A removed message has no mentions, so it never matches.
+const getDiscussionCounts = sql<IGetDiscussionCountsQuery>`
+  SELECT
+    (
+      SELECT count(*)::int
+      FROM accounter_schema.discussions d
+      WHERE d.owner_id = ANY ($ownerIds!::uuid[])
+        AND d.kind = 'issue' AND d.resolved_at IS NULL
+        AND (d.charge_id IS NOT NULL OR d.document_id IS NOT NULL OR d.transaction_id IS NOT NULL)
+    ) AS "open_issues!",
+    (
+      SELECT count(DISTINCT d.id)::int
+      FROM unnest($memberOwnerIds!::uuid[], $memberUserIds!::uuid[]) AS me (owner_id, user_id)
+      JOIN accounter_schema.discussion_messages m
+        ON m.owner_id = me.owner_id AND m.mentions @> ARRAY[me.user_id]
+      JOIN accounter_schema.discussions d
+        ON d.id = m.discussion_id AND d.owner_id = me.owner_id
+      WHERE d.kind = 'issue' AND d.resolved_at IS NULL
+    ) AS "open_issues_mentioning_me!";`;
+
 // Oldest first. Ids are uuidv7, so the id breaks ties in the order of writing too.
 const getDiscussionMessagesByDiscussionIds = sql<IGetDiscussionMessagesByDiscussionIdsQuery>`
   SELECT *
@@ -270,6 +342,26 @@ export type EditDiscussionMessageParams = DiscussionMessageWriteScope & {
 };
 
 export type RemoveDiscussionMessageParams = DiscussionMessageWriteScope;
+
+/** How many discussions an item has, and how many are open issues (design §5, §8). */
+export type DiscussionSummary = { total: number; open: number };
+
+const NO_DISCUSSIONS: DiscussionSummary = { total: 0, open: 0 };
+
+/** A business whose discussions the header counts, and the caller's user id in it. */
+export type DiscussionCountScope = { businessId: string; userId: string | null };
+
+/** The header counts (spec V4, M2). */
+export type DiscussionCounts = { openIssues: number; openIssuesMentioningMe: number };
+
+function summariesBy<T extends { total: number; open_issues: number }>(
+  ids: readonly string[],
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+): DiscussionSummary[] {
+  const byId = new Map(rows.map(row => [keyOf(row), { total: row.total, open: row.open_issues }]));
+  return ids.map(id => byId.get(id) ?? NO_DISCUSSIONS);
+}
 
 function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string | null): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -443,11 +535,14 @@ export class DiscussionsProvider {
     return { discussion, message };
   }
 
-  /** The discussion lists hold each discussion's state; a write makes them stale. */
+  /** The discussion lists and summaries hold each discussion's state; a write makes them stale. */
   private clearDiscussionLists() {
     this.getDiscussionsByChargeIdLoader.clearAll();
     this.getDiscussionsByDocumentIdLoader.clearAll();
     this.getDiscussionsByTransactionIdLoader.clearAll();
+    this.getDiscussionSummaryByChargeIdLoader.clearAll();
+    this.getDiscussionSummaryByDocumentIdLoader.clearAll();
+    this.getDiscussionSummaryByTransactionIdLoader.clearAll();
   }
 
   /**
@@ -645,4 +740,71 @@ export class DiscussionsProvider {
   public getMessagesByDiscussionIdLoader = new DataLoader((discussionIds: readonly string[]) =>
     this.batchMessagesByDiscussionIds(discussionIds),
   );
+
+  private async batchSummariesByChargeIds(chargeIds: readonly string[]) {
+    const rows = await getDiscussionSummariesByChargeIds.run(
+      { chargeIds: [...new Set(chargeIds)] },
+      this.db,
+    );
+    return summariesBy(chargeIds, rows, row => row.charge_id);
+  }
+
+  /**
+   * How many discussions a charge shows (its own, and those on the documents and transactions it
+   * holds now) and how many are open issues. One query for every charge loaded together, so a
+   * page of charges reads its markers at once (design §9).
+   */
+  public getDiscussionSummaryByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
+    this.batchSummariesByChargeIds(chargeIds),
+  );
+
+  private async batchSummariesByDocumentIds(documentIds: readonly string[]) {
+    const rows = await getDiscussionSummariesByDocumentIds.run(
+      { documentIds: [...new Set(documentIds)] },
+      this.db,
+    );
+    return summariesBy(documentIds, rows, row => row.document_id);
+  }
+
+  /** How many discussions are on one document, and how many are open issues. */
+  public getDiscussionSummaryByDocumentIdLoader = new DataLoader((documentIds: readonly string[]) =>
+    this.batchSummariesByDocumentIds(documentIds),
+  );
+
+  private async batchSummariesByTransactionIds(transactionIds: readonly string[]) {
+    const rows = await getDiscussionSummariesByTransactionIds.run(
+      { transactionIds: [...new Set(transactionIds)] },
+      this.db,
+    );
+    return summariesBy(transactionIds, rows, row => row.transaction_id);
+  }
+
+  /** How many discussions are on one transaction, and how many are open issues. */
+  public getDiscussionSummaryByTransactionIdLoader = new DataLoader(
+    (transactionIds: readonly string[]) => this.batchSummariesByTransactionIds(transactionIds),
+  );
+
+  /**
+   * The open issues of the businesses given, and those of them that mention the caller (spec V4,
+   * M2). Each business comes with the caller's user id in it; a null id mentions nobody.
+   */
+  public async getDiscussionCounts(
+    scopes: readonly DiscussionCountScope[],
+  ): Promise<DiscussionCounts> {
+    const withUser = scopes.filter(
+      (scope): scope is { businessId: string; userId: string } => scope.userId !== null,
+    );
+    const [counts] = await getDiscussionCounts.run(
+      {
+        ownerIds: scopes.map(scope => scope.businessId),
+        memberOwnerIds: withUser.map(scope => scope.businessId),
+        memberUserIds: withUser.map(scope => scope.userId),
+      },
+      this.db,
+    );
+    return {
+      openIssues: counts?.open_issues ?? 0,
+      openIssuesMentioningMe: counts?.open_issues_mentioning_me ?? 0,
+    };
+  }
 }

@@ -237,6 +237,14 @@ export const CHARGE_FILTER_SHAPE = {
     .boolean()
     .optional()
     .describe('Include only charges with open (unpaid/unmatched) documents.'),
+  withOpenIssues: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include only charges with an open issue: a discussion (comment thread) asking a question ' +
+        'or naming work, not yet resolved, on the charge or on any of its documents or ' +
+        'transactions. Notes and resolved issues do not count.',
+    ),
   withoutDocuments: z
     .boolean()
     .optional()
@@ -342,6 +350,7 @@ export function buildChargeFilters(
     filters.withIncompleteTransfers = input.withIncompleteTransfers;
   }
   if (input.withOpenDocuments !== undefined) filters.withOpenDocuments = input.withOpenDocuments;
+  if (input.withOpenIssues !== undefined) filters.withOpenIssues = input.withOpenIssues;
   if (input.withoutDocuments !== undefined) filters.withoutDocuments = input.withoutDocuments;
   if (input.withoutInvoice !== undefined) filters.withoutInvoice = input.withoutInvoice;
   if (input.withoutLedger !== undefined) filters.withoutLedger = input.withoutLedger;

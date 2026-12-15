@@ -4,6 +4,7 @@ import { errorSimplifier } from '../../../shared/errors.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -12,6 +13,7 @@ import {
   canChangeDiscussionKind,
   canEditDiscussionMessage,
   DISCUSSION_MEMBER_ROLES,
+  discussionCountScopes,
   discussionKindFromDb,
   discussionKindToDb,
   discussionPerson,
@@ -62,16 +64,22 @@ async function chargeById(injector: Injector, chargeId: string | null) {
 const commonChargeFields: DiscussionsModule.ChargeResolvers = {
   discussions: (charge, _args, { injector }) =>
     injector.get(DiscussionsProvider).getDiscussionsByChargeIdLoader.load(charge.id),
+  discussionSummary: (charge, _args, { injector }) =>
+    injector.get(DiscussionsProvider).getDiscussionSummaryByChargeIdLoader.load(charge.id),
 };
 
 const commonDocumentFields: DiscussionsModule.DocumentResolvers = {
   discussions: (document, _args, { injector }) =>
     injector.get(DiscussionsProvider).getDiscussionsByDocumentIdLoader.load(document.id),
+  discussionSummary: (document, _args, { injector }) =>
+    injector.get(DiscussionsProvider).getDiscussionSummaryByDocumentIdLoader.load(document.id),
 };
 
 const commonTransactionFields: DiscussionsModule.TransactionResolvers = {
   discussions: (transactionId, _args, { injector }) =>
     injector.get(DiscussionsProvider).getDiscussionsByTransactionIdLoader.load(transactionId),
+  discussionSummary: (transactionId, _args, { injector }) =>
+    injector.get(DiscussionsProvider).getDiscussionSummaryByTransactionIdLoader.load(transactionId),
 };
 
 export const discussionsResolvers: DiscussionsModule.Resolvers = {
@@ -86,6 +94,21 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         return await discussionMembersOf(injector, ownerId);
       } catch (error) {
         throw errorSimplifier('Failed to list the discussion members', error);
+      }
+    },
+    discussionCounts: async (_, _args, { injector }) => {
+      try {
+        const authContext = await injector.get(AuthContextProvider).getAuthContext();
+        if (!authContext) {
+          throw new GraphQLError('Authentication required', {
+            extensions: { code: 'UNAUTHENTICATED' },
+          });
+        }
+        return await injector
+          .get(DiscussionsProvider)
+          .getDiscussionCounts(discussionCountScopes(authContext));
+      } catch (error) {
+        throw errorSimplifier('Failed to count the open issues', error);
       }
     },
   },

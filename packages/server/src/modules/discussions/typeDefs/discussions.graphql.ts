@@ -7,6 +7,10 @@ export default gql`
       " The business whose members to list: the business of the discussion being written "
       businessId: UUID!
     ): [DiscussionPerson!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " How many issues (discussions asking a question or naming work still to do) are open, across the businesses this request reads where the caller is an owner or accountant, and how many of those open issues mention the caller. Notes and resolved issues are not counted. For the discussions on one charge, document or transaction use its discussionSummary "
+    discussionCounts: DiscussionCounts!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
@@ -158,103 +162,152 @@ export default gql`
     isFormerMember: Boolean!
   }
 
+  " How many discussions (comment threads) an item has, for the marker shown beside it "
+  type DiscussionSummary {
+    " Every discussion: notes and issues, open or resolved. Zero when there are none "
+    total: Int!
+    " The open issues: questions or work not yet resolved. Zero when there are only notes and resolved issues "
+    open: Int!
+  }
+
+  " Counts of open issues for the one asking: what needs an answer in their businesses "
+  type DiscussionCounts {
+    " Open issues (not yet resolved) on every charge, document and transaction of the businesses counted, including documents in no charge "
+    openIssues: Int!
+    " Open issues in which some message mentions the caller (@[Name](user:<userId>)). Notes, resolved issues and removed messages do not count, and an issue counts once however often it mentions them "
+    openIssuesMentioningMe: Int!
+  }
+
+  extend input ChargeFilter {
+    " Include only charges with an open issue (a discussion asking a question or naming work, not yet resolved) on the charge itself or on any document or transaction it holds. Notes and resolved issues do not count. Combines with every other filter, the dates included "
+    withOpenIssues: Boolean
+  }
+
   extend interface Charge {
     " The discussions (notes and issues, open or resolved) shown on the charge: those on the charge itself, and those on every document and transaction it holds now. Oldest first; each one says which item it is on "
     discussions: [Discussion!]!
+    " How many discussions the charge shows (its own, and those on every document and transaction it holds now), and how many of them are open issues: the marker on the charges list "
+    discussionSummary: DiscussionSummary!
   }
 
   extend type CommonCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type FinancialCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type ConversionCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type SalaryCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type InternalTransferCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type DividendCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type BusinessTripCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type MonthlyVatCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type BankDepositCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type CreditcardBankCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type ForeignSecuritiesCharge {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend interface Document {
     " The discussions (notes and issues, open or resolved) on this one document, oldest first. Unlike Charge.discussions, it leaves out the charge's own and those on its other documents and transactions. Use it for a document shown outside its charge, or one in no charge "
     discussions: [Discussion!]!
+    " How many discussions are on this one document, and how many of them are open issues: the marker on its row. Leaves out the charge's own and those on its other items "
+    discussionSummary: DiscussionSummary!
   }
 
   extend interface FinancialDocument {
     " The discussions (notes and issues, open or resolved) on this one document, oldest first "
     discussions: [Discussion!]!
+    " How many discussions are on this one document, and how many of them are open issues "
+    discussionSummary: DiscussionSummary!
   }
 
   extend type Invoice {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type Proforma {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type Receipt {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type InvoiceReceipt {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type CreditInvoice {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type Unprocessed {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type OtherDocument {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend interface Transaction {
     " The discussions (notes and issues, open or resolved) on this one bank or card transaction, oldest first. Unlike Charge.discussions, it leaves out the charge's own and those on its other transactions and documents "
     discussions: [Discussion!]!
+    " How many discussions are on this one transaction, and how many of them are open issues: the marker on its row. Leaves out the charge's own and those on its other items "
+    discussionSummary: DiscussionSummary!
   }
 
   extend type CommonTransaction {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 
   extend type ConversionTransaction {
     discussions: [Discussion!]!
+    discussionSummary: DiscussionSummary!
   }
 `;

@@ -6,7 +6,9 @@ import type {
   DiscussionKind,
   DiscussionPerson,
 } from '../../../__generated__/types.js';
+import { UUID_REGEX } from '../../../shared/constants.js';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import type { AuthContext } from '../../../shared/types/auth.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
@@ -277,6 +279,39 @@ export async function requestBusinesses(
     ? authContext.activeReadScope.businessIds
     : [writeTargetId];
   return { writeTargetId, readScope };
+}
+
+/**
+ * The businesses whose discussions the header counts (spec V4, M2): those the request reads in
+ * which the caller is a member of the discussions, an owner or an accountant (spec §3). Each comes
+ * with the caller's user id in that business, which is what its mentions hold: one Auth0 subject
+ * can have a different local user id in each business. Null for a caller with no user behind it,
+ * such as an API key, whom no message can mention.
+ */
+export function discussionCountScopes(
+  authContext: AuthContext,
+): Array<{ businessId: string; userId: string | null }> {
+  const readScope = authContext.activeReadScope?.businessIds.length
+    ? authContext.activeReadScope.businessIds
+    : [authContext.tenant.businessId];
+  // A context resolved before memberships were (none in practice) acts through its tenant alone.
+  const memberships = authContext.memberships ?? [
+    {
+      businessId: authContext.tenant.businessId,
+      roleId: authContext.tenant.roleId ?? authContext.user?.roleId ?? '',
+    },
+  ];
+  const asUserId = (id: string | undefined) => (id && UUID_REGEX.test(id) ? id : null);
+
+  return readScope.flatMap(businessId => {
+    const membership = memberships.find(
+      member => member.businessId.toLowerCase() === businessId.toLowerCase(),
+    );
+    if (!membership || !DISCUSSION_MEMBER_ROLES.includes(membership.roleId)) {
+      return [];
+    }
+    return [{ businessId, userId: asUserId(membership.userId ?? authContext.user?.userId) }];
+  });
 }
 
 /**
