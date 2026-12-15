@@ -205,15 +205,23 @@ export async function writeTenant(
   };
 }
 
-/** The tenant's dev-auth owner (a business owner with no Auth0 user), oldest first. */
+/**
+ * The tenant's dev-auth owner, oldest first: a business owner with no Auth0 user who is not the
+ * placeholder member of an invitation still pending (an invited owner has no Auth0 user either
+ * until they accept).
+ */
 async function existingLocalOwner(
   client: TenantClient,
   businessId: string,
 ): Promise<string | null> {
   const { rows } = await client.query<{ user_id: string }>(
-    `SELECT user_id FROM accounter_schema.business_users
-     WHERE business_id = $1 AND role_id = 'business_owner' AND auth0_user_id IS NULL
-     ORDER BY created_at, user_id
+    `SELECT bu.user_id FROM accounter_schema.business_users bu
+     WHERE bu.business_id = $1 AND bu.role_id = 'business_owner' AND bu.auth0_user_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM accounter_schema.invitations i
+         WHERE i.business_id = bu.business_id AND i.user_id = bu.user_id AND i.accepted_at IS NULL
+       )
+     ORDER BY bu.created_at, bu.user_id
      LIMIT 1`,
     [businessId],
   );
@@ -222,17 +230,34 @@ async function existingLocalOwner(
 
 /**
  * Every column that holds a business user's id, with the column naming the business it belongs
- * to. The first four are foreign keys to `business_users`, whose delete would null or cascade them;
+ * to. Those that are a foreign key to `business_users` (`audit_logs`, `invitations`,
+ * `user_permission_overrides`, `employees`) would be nulled or deleted with the old membership;
  * the rest have no key and would be left pointing at an id that no longer exists.
+ * `scripts/__tests__/local-tenant.integration.test.ts` fails when the schema gains a user column
+ * this list does not name.
  */
-const USER_REFERENCES = [
+export const USER_REFERENCES = [
   { table: 'audit_logs', column: 'user_id', business: 'business_id' },
   { table: 'invitations', column: 'user_id', business: 'business_id' },
   { table: 'invitations', column: 'invited_by_user_id', business: 'invited_by_business_id' },
   { table: 'user_permission_overrides', column: 'user_id', business: 'business_id' },
+  { table: 'employees', column: 'user_id', business: 'owner_id' },
+  { table: 'agent_feedback', column: 'user_id', business: 'owner_id' },
   { table: 'dynamic_report_comments', column: 'author_id', business: 'owner_id' },
   { table: 'dynamic_report_template_snapshots', column: 'created_by', business: 'owner_id' },
   { table: 'dynamic_report_threads', column: 'resolved_by', business: 'owner_id' },
+  { table: 'employee_fund_accounts', column: 'created_by', business: 'owner_id' },
+  { table: 'employee_tax_profiles', column: 'created_by', business: 'owner_id' },
+  { table: 'employee_terms', column: 'created_by', business: 'owner_id' },
+  { table: 'payroll_employer_settings', column: 'updated_by', business: 'owner_id' },
+  { table: 'payroll_month_inputs', column: 'created_by', business: 'owner_id' },
+  { table: 'payroll_month_inputs', column: 'submitted_by', business: 'owner_id' },
+  { table: 'payroll_month_inputs', column: 'approved_by', business: 'owner_id' },
+  { table: 'payroll_run_files', column: 'created_by', business: 'owner_id' },
+  { table: 'payroll_runs', column: 'created_by', business: 'owner_id' },
+  { table: 'payroll_runs', column: 'approved_by', business: 'owner_id' },
+  { table: 'payroll_runs', column: 'finalized_by', business: 'owner_id' },
+  { table: 'payslips', column: 'created_by', business: 'owner_id' },
 ] as const;
 
 /**
