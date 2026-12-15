@@ -707,6 +707,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           validate {
             errors
             missingSecuritiesTaxCategories
+            missingAdminContextTaxCategories
             missingSecurityPrices {
               year
               count

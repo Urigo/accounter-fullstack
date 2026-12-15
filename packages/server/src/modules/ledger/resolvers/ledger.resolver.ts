@@ -637,6 +637,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: records.map(r => r.id),
           errors: [],
           missingSecuritiesTaxCategories: [],
+          missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
         };
       }
@@ -657,11 +658,13 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: [],
             errors: [...currencyDiffErrors],
             missingSecuritiesTaxCategories: [],
+            missingAdminContextTaxCategories: [],
             missingFinancialAccountTaxCategories: [],
           };
         }
 
         const missingSecuritiesTaxCategories = generated.missingSecuritiesTaxCategories ?? [];
+        const missingAdminContextTaxCategories = generated.missingAdminContextTaxCategories ?? [];
         const missingFinancialAccountTaxCategories = await getMissingFinancialAccountTaxCategories(
           injector,
           charge,
@@ -679,6 +682,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
+            missingAdminContextTaxCategories,
             missingFinancialAccountTaxCategories,
             missingSecurityPrices: generated.missingSecurityPrices ?? null,
           };
@@ -699,6 +703,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
+          missingAdminContextTaxCategories,
           missingFinancialAccountTaxCategories,
           missingSecurityPrices: generated.missingSecurityPrices ?? null,
         };
@@ -711,6 +716,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: [],
           errors: [...currencyDiffErrors],
           missingSecuritiesTaxCategories: [],
+          missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
         };
       }

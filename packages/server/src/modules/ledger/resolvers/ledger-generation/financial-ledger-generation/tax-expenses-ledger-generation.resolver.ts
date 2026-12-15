@@ -1,3 +1,4 @@
+import type { AdminContextTaxCategoryRole } from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import {
   currentTenantYear,
@@ -149,6 +150,8 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     );
 
     const errors = new Set<string>();
+    // the settings to configure, for the charge's error section to offer setting them
+    const missingAdminContextTaxCategories = new Set<AdminContextTaxCategoryRole>();
     const ledgerEntries: LedgerProto[] = [];
     const yearEnd = endOfTimelessYear(year);
 
@@ -161,6 +164,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const deferredTaxExpensesMisplaced =
       !!deferredTaxExpensesTaxCategoryId && deferredTaxExpensesSortCode !== taxExpensesSortCode;
     if (deferredTaxExpensesMisplaced) {
+      missingAdminContextTaxCategories.add('DEFERRED_TAX_EXPENSES');
       errors.add(
         `The deferredTaxExpensesTaxCategory of the admin context is on sort code ${deferredTaxExpensesSortCode ?? '(none)'}, not on ${taxExpensesSortCode ?? '(none)'} as the tax expenses are: no deferred tax is booked until it is`,
       );
@@ -191,6 +195,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       if (openingDeferredTaxAsset > 0 && !deferredTaxAccounts) {
         // without the expenses side, the asset cannot be used: book the whole tax as current tax
         if (!deferredTaxExpensesMisplaced) {
+          missingAdminContextTaxCategories.add('DEFERRED_TAX_EXPENSES');
           errors.add(
             `${year} can use a deferred tax asset carried from a loss year: set deferredTaxExpensesTaxCategory in the admin context to book it`,
           );
@@ -251,8 +256,17 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
           }),
         );
       } else if (!deferredTaxExpensesMisplaced) {
+        const unset: string[] = [];
+        if (!deferredTaxAssetTaxCategoryId) {
+          missingAdminContextTaxCategories.add('DEFERRED_TAX_ASSET');
+          unset.push('deferredTaxAssetTaxCategory');
+        }
+        if (!deferredTaxExpensesTaxCategoryId) {
+          missingAdminContextTaxCategories.add('DEFERRED_TAX_EXPENSES');
+          unset.push('deferredTaxExpensesTaxCategory');
+        }
         errors.add(
-          `${year} is a tax loss year: set deferredTaxAssetTaxCategory and deferredTaxExpensesTaxCategory in the admin context to book its deferred tax asset`,
+          `${year} is a tax loss year: set ${unset.join(' and ')} in the admin context to book its deferred tax asset`,
         );
       }
     }
@@ -293,6 +307,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
         financialEntities: [],
       },
       errors: Array.from(errors),
+      missingAdminContextTaxCategories: Array.from(missingAdminContextTaxCategories),
     };
   } catch (e) {
     return {

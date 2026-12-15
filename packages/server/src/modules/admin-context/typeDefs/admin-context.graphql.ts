@@ -22,6 +22,14 @@ export default gql`
       @agent
   }
 
+  " an admin context tax category a ledger can find unset or misconfigured; each names the AdminContextInfo field (and the AdminContextInput field with an Id suffix) that holds it "
+  enum AdminContextTaxCategoryRole {
+    " deferredTaxAssetTaxCategory: deferred taxes receivable, a balance sheet tax category under the debtors sort code "
+    DEFERRED_TAX_ASSET
+    " deferredTaxExpensesTaxCategory: deferred tax expenses, on the same sort code as the tax expenses "
+    DEFERRED_TAX_EXPENSES
+  }
+
   " the tax categories securities income, withheld tax and sale and redemption gains are booked to "
   enum SecuritiesTaxCategoryKey {
     FOREIGN_SECURITIES_FEES

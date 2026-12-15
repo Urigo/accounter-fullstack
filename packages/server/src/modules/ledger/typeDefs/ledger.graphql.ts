@@ -250,6 +250,8 @@ export default gql`
     errors: [String!]!
     " securities tax categories the tenant has yet to configure to generate this ledger "
     missingSecuritiesTaxCategories: [SecuritiesTaxCategoryKey!]!
+    " admin context tax categories the tenant has yet to configure, or must change, to generate this ledger (such as the deferred tax categories of a tax-loss year); set them with updateAdminContext "
+    missingAdminContextTaxCategories: [AdminContextTaxCategoryRole!]!
     " financial accounts the ledger books in a currency they have no tax category for "
     missingFinancialAccountTaxCategories: [MissingFinancialAccountTaxCategory!]!
     " securities the ledger needs a year-end price for and has none; null when none is missing "

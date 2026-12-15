@@ -122,6 +122,7 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     });
 
     expect(result.errors).toEqual([]);
+    expect(result.missingAdminContextTaxCategories).toEqual([]);
     expect(getLedgerRecordsByFilters).not.toHaveBeenCalled();
     expect(sides(result)).toEqual([
       {
@@ -144,6 +145,7 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(result.errors).toEqual([
       expect.stringContaining('deferredTaxAssetTaxCategory and deferredTaxExpensesTaxCategory'),
     ]);
+    expect(result.missingAdminContextTaxCategories).toEqual(['DEFERRED_TAX_ASSET', 'DEFERRED_TAX_EXPENSES']);
   });
 
   it('uses the carried asset in a profitable year, lowering the current tax', async () => {
@@ -217,18 +219,21 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
 
     expect(sides(result).map(side => [side.debit, side.amount])).toEqual([[TAX_EXPENSES, 143_000]]);
     expect(result.errors).toEqual([expect.stringContaining('deferredTaxExpensesTaxCategory')]);
+    expect(result.missingAdminContextTaxCategories).toEqual(['DEFERRED_TAX_EXPENSES']);
   });
 });
 
 describe('generateLedgerRecordsForTaxExpenses, edge cases', () => {
-  it('fails a tax loss year with only the asset category set', async () => {
+  it('fails a tax loss year with only the asset category set, naming only the other', async () => {
     const { result } = await generate({
       annualTaxExpenseAmount: -120_000,
       deferredCategories: 'asset-only',
     });
 
     expect(result.records).toEqual([]);
+    expect(result.errors[0]).not.toContain('deferredTaxAssetTaxCategory');
     expect(result.errors).toEqual([expect.stringContaining('deferredTaxExpensesTaxCategory')]);
+    expect(result.missingAdminContextTaxCategories).toEqual(['DEFERRED_TAX_EXPENSES']);
   });
 
   it('books no deferred tax when the deferred tax expenses are on another sort code', async () => {
@@ -239,6 +244,7 @@ describe('generateLedgerRecordsForTaxExpenses, edge cases', () => {
 
     expect(result.records).toEqual([]);
     expect(result.errors).toEqual([expect.stringContaining('sort code 990, not on 999')]);
+    expect(result.missingAdminContextTaxCategories).toEqual(['DEFERRED_TAX_EXPENSES']);
   });
 
   it('books deferred tax when the deferred tax expenses share the tax expenses sort code', async () => {

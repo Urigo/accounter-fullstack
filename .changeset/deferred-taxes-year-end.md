@@ -1,5 +1,6 @@
 ---
 '@accounter/server': minor
+'@accounter/client': minor
 '@accounter/mcp-server': minor
 ---
 
@@ -14,3 +15,8 @@ tax expenses), stored in `businesses_admin` and set with `updateAdminContext` or
 where it booked nothing before; so does a deferred tax expenses category on another sort code than
 the tax expenses. A profitable year reads the asset as the ledger stands, so the tax expenses charges
 are generated in year order.
+
+The ledger validation lists the settings to fix (`missingAdminContextTaxCategories`, an
+`AdminContextTaxCategoryRole` per setting), and the charge's error section offers a button for each:
+choose an existing tax category or create one (deferred tax expenses prefilled with the sort code of
+the tax expenses), save it to the business settings and regenerate the charge's ledger.
