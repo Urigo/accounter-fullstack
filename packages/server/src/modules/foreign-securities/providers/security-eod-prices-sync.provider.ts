@@ -2,6 +2,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type {
+  IDeleteExpiredEodFetchedRangesQuery,
   IGetEodFetchedRangesQuery,
   IGetEodHoldingExecutionsQuery,
   IGetEodHoldingExecutionsResult,
@@ -28,10 +29,10 @@ import {
 import {
   chooseEodListing,
   EOD_MISSING_LISTING_RETRY_DAYS,
+  fetchedRangesToRecord,
   heldPeriods,
   mergeRanges,
   planEodRequests,
-  settledFetchedRange,
   type DateRange,
   type HoldingExecution,
 } from '../helpers/security-eod-prices.helper.js';
@@ -123,12 +124,23 @@ const getEodFetchedRanges = sql<IGetEodFetchedRangesQuery>`
   FROM accounter_schema.security_eod_fetched_ranges
   WHERE provider = $provider!
     AND symbol = ANY($symbols::text[])
+    AND (retry_after IS NULL OR retry_after > now())
   ORDER BY symbol, from_date;
 `;
 
 const insertEodFetchedRange = sql<IInsertEodFetchedRangeQuery>`
-  INSERT INTO accounter_schema.security_eod_fetched_ranges (provider, symbol, from_date, to_date)
-  VALUES ($provider!, $symbol!, $fromDate::date, $toDate::date);
+  INSERT INTO accounter_schema.security_eod_fetched_ranges (
+    provider, symbol, from_date, to_date, retry_after
+  )
+  VALUES ($provider!, $symbol!, $fromDate::date, $toDate::date, $retryAfter::timestamptz);
+`;
+
+/** Records whose wait is over: they no longer cover anything, so they are dropped */
+const deleteExpiredEodFetchedRanges = sql<IDeleteExpiredEodFetchedRangesQuery>`
+  DELETE FROM accounter_schema.security_eod_fetched_ranges
+  WHERE provider = $provider!
+    AND symbol = $symbol!
+    AND retry_after <= now();
 `;
 
 const upsertEodPrices = sql<IUpsertEodPricesQuery>`
@@ -258,19 +270,25 @@ export class SecurityEodPricesSyncProvider {
     const today = instantToTimelessDate(options.now ?? new Date(), TENANT_TIMEZONE);
 
     const lockClient = await this.dbProvider.pool.connect();
+    // A session lock outlives a failed unlock on a pooled connection, and every later run would
+    // then skip. So a connection whose lock state is unknown is destroyed, not returned.
+    let lockStateUnknown = true;
     try {
       const [{ locked } = { locked: false }] = await tryEodSyncLock.run(undefined, lockClient);
+      lockStateUnknown = false;
       if (!locked) {
         return { ...result, skipped: true };
       }
+      lockStateUnknown = true;
       try {
         const targets = await this.getHeldTargets(addDaysToTimelessDate(today, -1));
         return await this.ensurePrices(targets, { today, maxRequests: options.maxRequests });
       } finally {
         await releaseEodSyncLock.run(undefined, lockClient);
+        lockStateUnknown = false;
       }
     } finally {
-      lockClient.release();
+      lockClient.release(lockStateUnknown);
     }
   }
 
@@ -526,7 +544,8 @@ export class SecurityEodPricesSyncProvider {
     today: TimelessDateString,
   ): Promise<number> {
     const prices = await this.eodhd.getEndOfDayPrices(symbol, range.from, range.to);
-    const settled = settledFetchedRange(range, prices.at(-1)?.date ?? null, today);
+    const records = fetchedRangesToRecord(range, prices.at(-1)?.date ?? null, today);
+    const now = Date.now();
 
     const client: PoolClient = await this.dbProvider.pool.connect();
     try {
@@ -547,9 +566,19 @@ export class SecurityEodPricesSyncProvider {
           client,
         );
       }
-      if (settled) {
+      await deleteExpiredEodFetchedRanges.run({ provider: EODHD_PROVIDER, symbol }, client);
+      for (const record of records) {
         await insertEodFetchedRange.run(
-          { provider: EODHD_PROVIDER, symbol, fromDate: settled.from, toDate: settled.to },
+          {
+            provider: EODHD_PROVIDER,
+            symbol,
+            fromDate: record.from,
+            toDate: record.to,
+            retryAfter:
+              record.retryAfterHours == null
+                ? null
+                : new Date(now + record.retryAfterHours * 3_600_000),
+          },
           client,
         );
       }

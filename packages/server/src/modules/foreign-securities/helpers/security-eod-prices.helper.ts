@@ -36,9 +36,23 @@ export const EOD_MERGE_GAP_DAYS = 30;
 /**
  * A fetched range older than this many days is final. A newer one may still gain closes: a fund
  * publishes its NAV a day or two late, and EODHD loads closes a few hours after the market shuts.
- * So for a recent range only the days up to the last close received count as asked.
+ * So for a recent range only the days up to the last close received count as asked for good.
  */
 export const EOD_SETTLE_DAYS = 7;
+
+/**
+ * The recent days past the last close received (a weekend, a holiday, a close not loaded yet) are
+ * asked again only after this many hours. Without the wait, every request for such a day would
+ * spend a provider call: the quota is shared by every tenant and the daily job.
+ */
+export const EOD_UNSETTLED_RETRY_HOURS = 12;
+
+/**
+ * An old range the provider answered with no closes at all (a symbol it has stopped carrying, or
+ * history beyond the plan) is asked again after this many days, not never: a plan upgrade or a
+ * provider fix then fills it in.
+ */
+export const EOD_EMPTY_RETRY_DAYS = 30;
 
 /** A listing the provider does not have is looked up again after this many days */
 export const EOD_MISSING_LISTING_RETRY_DAYS = 30;
@@ -162,22 +176,43 @@ export function planEodRequests(
   return mergeRanges(subtractRanges(wanted, fetched), EOD_MERGE_GAP_DAYS);
 }
 
+/** A range recorded as asked; `retryAfterHours` null: final, else asked again after that wait */
+export type FetchedRangeRecord = DateRange & { retryAfterHours: number | null };
+
 /**
- * The range to record as asked after a request: all of it once it is settled, else only up to the
- * last close received (none received: nothing to record, ask again next time).
+ * The ranges to record as asked after a request, so the next plan does not ask them again:
+ * - An old range is final once it returned closes. With none at all, it is asked again in
+ *   `EOD_EMPTY_RETRY_DAYS`.
+ * - A recent range is final up to the last close received. The days after it (or all of it, with
+ *   no close) are asked again in `EOD_UNSETTLED_RETRY_HOURS`.
  */
-export function settledFetchedRange(
+export function fetchedRangesToRecord(
   requested: DateRange,
   lastPriceDate: TimelessDateString | null,
   today: TimelessDateString,
-): DateRange | null {
+): FetchedRangeRecord[] {
+  const received =
+    lastPriceDate && compareTimelessDates(lastPriceDate, requested.from) >= 0
+      ? minTimelessDate(lastPriceDate, requested.to)!
+      : null;
+
   if (compareTimelessDates(requested.to, addDaysToTimelessDate(today, -EOD_SETTLE_DAYS)) < 0) {
-    return requested;
+    return [{ ...requested, retryAfterHours: received ? null : EOD_EMPTY_RETRY_DAYS * 24 }];
   }
-  if (!lastPriceDate || compareTimelessDates(lastPriceDate, requested.from) < 0) {
-    return null;
+  if (!received) {
+    return [{ ...requested, retryAfterHours: EOD_UNSETTLED_RETRY_HOURS }];
   }
-  return { from: requested.from, to: minTimelessDate(lastPriceDate, requested.to)! };
+  const records: FetchedRangeRecord[] = [
+    { from: requested.from, to: received, retryAfterHours: null },
+  ];
+  if (compareTimelessDates(received, requested.to) < 0) {
+    records.push({
+      from: addDaysToTimelessDate(received, 1),
+      to: requested.to,
+      retryAfterHours: EOD_UNSETTLED_RETRY_HOURS,
+    });
+  }
+  return records;
 }
 
 /** Bloomberg-style exchange suffixes the bank puts on symbols (`SPXS LN`), as EODHD exchanges */

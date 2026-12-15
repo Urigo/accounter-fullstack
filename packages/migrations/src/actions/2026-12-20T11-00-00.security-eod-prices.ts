@@ -17,7 +17,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   unadjusted (`close`) and adjusted for splits and dividends (`adjusted_close`), in the
  *   listing's own price unit (`currency`, which may be a minor unit such as GBX).
  * - `security_eod_fetched_ranges`: the date ranges already asked of the provider per listing, so
- *   a date with no close (a holiday, a fund that did not publish) is not asked again.
+ *   a date with no close (a holiday, a fund that did not publish) is not asked again, or not
+ *   before its `retry_after` when the answer may still change.
  */
 export default {
   name: '2026-12-20T11-00-00.security-eod-prices.sql',
@@ -71,11 +72,14 @@ export default {
       from_date   DATE        NOT NULL,
       to_date     DATE        NOT NULL,
       fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      retry_after TIMESTAMPTZ,
       CONSTRAINT security_eod_fetched_ranges_dates_check CHECK (from_date <= to_date)
     );
 
     COMMENT ON TABLE accounter_schema.security_eod_fetched_ranges IS
       'Date ranges whose closes were asked of the provider per listing, both ends included; a date inside one needs no new request even when it has no close';
+    COMMENT ON COLUMN accounter_schema.security_eod_fetched_ranges.retry_after IS
+      'NULL: the range is final. Otherwise it covers its dates only until then (recent days with no close yet, or an old range that returned none), and is asked again after';
 
     CREATE INDEX IF NOT EXISTS security_eod_fetched_ranges_symbol_idx
       ON accounter_schema.security_eod_fetched_ranges (provider, symbol, from_date);

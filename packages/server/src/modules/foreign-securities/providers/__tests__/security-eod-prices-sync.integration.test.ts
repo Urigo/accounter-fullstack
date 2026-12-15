@@ -316,13 +316,63 @@ describe('SecurityEodPricesSyncProvider.ensurePrices', () => {
       { symbol: SYMBOL, date: '2026-01-09', close: 109, adjustedClose: 109, currency: 'USD' },
     ]);
 
-    // Again: no lookup, and only the recent days with no close yet are asked again
+    // Again, right away: nothing at all. The weekend after the last close is not asked again
+    // until its wait is over, however often it is asked for.
     calls.search.length = 0;
     calls.eod.length = 0;
     const second = await sync.ensurePrices([target], { today: TODAY, maxRequests: 10 });
-    expect(second).toMatchObject({ listingsLookedUp: 0, priceRequests: 1 });
+    expect(second).toMatchObject({ listingsLookedUp: 0, priceRequests: 0 });
     expect(calls.search).toEqual([]);
+    expect(calls.eod).toEqual([]);
+
+    // Once the wait is over, those days only, once
+    await pool.query(
+      `UPDATE accounter_schema.security_eod_fetched_ranges
+       SET retry_after = now() - interval '1 minute'
+       WHERE symbol = $1 AND retry_after IS NOT NULL`,
+      [SYMBOL],
+    );
+    const third = await sync.ensurePrices([target], { today: TODAY, maxRequests: 10 });
+    expect(third).toMatchObject({ priceRequests: 1 });
     expect(calls.eod).toEqual([{ symbol: SYMBOL, from: '2026-12-12', to: '2026-12-13' }]);
+    const { rows: waiting } = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM accounter_schema.security_eod_fetched_ranges
+       WHERE symbol = $1 AND retry_after IS NOT NULL`,
+      [SYMBOL],
+    );
+    // The expired record was replaced by the new one, not kept alongside it
+    expect(waiting[0].count).toBe(1);
+  });
+
+  it('asks an old range that returned no closes again later, not never', async () => {
+    const { client, calls } = fakeEodhd();
+    const empty = {
+      ...client,
+      isConfigured: true,
+      searchByIsin: client.searchByIsin,
+      getEndOfDayPrices: async (
+        symbol: string,
+        from: TimelessDateString,
+        to: TimelessDateString,
+      ) => {
+        calls.eod.push({ symbol, from, to });
+        return [];
+      },
+    } as unknown as EodhdClient;
+    const sync = new SecurityEodPricesSyncProvider(new DBProvider(pool), empty);
+    const old = { ...target, held: [target.held[0]] };
+
+    await sync.ensurePrices([old], { today: TODAY, maxRequests: 10 });
+    const { rows } = await pool.query<{ retry_days: number }>(
+      `SELECT round(extract(epoch FROM retry_after - fetched_at) / 86400)::int AS retry_days
+       FROM accounter_schema.security_eod_fetched_ranges WHERE symbol = $1`,
+      [SYMBOL],
+    );
+    expect(rows).toEqual([{ retry_days: 30 }]);
+
+    calls.eod.length = 0;
+    await sync.ensurePrices([old], { today: TODAY, maxRequests: 10 });
+    expect(calls.eod).toEqual([]);
   });
 
   it('stops at the request budget and says what is left', async () => {

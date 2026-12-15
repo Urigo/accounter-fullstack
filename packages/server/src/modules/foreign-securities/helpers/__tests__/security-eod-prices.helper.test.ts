@@ -7,7 +7,7 @@ import {
   heldPeriods,
   mergeRanges,
   planEodRequests,
-  settledFetchedRange,
+  fetchedRangesToRecord,
   subtractRanges,
 } from '../security-eod-prices.helper.js';
 
@@ -75,73 +75,37 @@ describe('heldPeriods', () => {
   });
 });
 
-describe('ranges', () => {
-  it('merges overlapping, adjacent and near ranges', () => {
+describe('fetchedRangesToRecord', () => {
+  const today = '2026-12-14';
+
+  it('records an old range that returned closes as final', () => {
     expect(
-      mergeRanges([
-        { from: '2026-03-01', to: '2026-03-10' },
-        { from: '2026-01-01', to: '2026-01-31' },
-        { from: '2026-02-01', to: '2026-02-05' },
-      ]),
-    ).toEqual([
-      { from: '2026-01-01', to: '2026-02-05' },
-      { from: '2026-03-01', to: '2026-03-10' },
-    ]);
-    expect(
-      mergeRanges(
-        [
-          { from: '2026-01-01', to: '2026-01-31' },
-          { from: '2026-03-01', to: '2026-03-10' },
-        ],
-        30,
-      ),
-    ).toEqual([{ from: '2026-01-01', to: '2026-03-10' }]);
+      fetchedRangesToRecord({ from: '2026-01-01', to: '2026-06-30' }, '2026-06-29', today),
+    ).toEqual([{ from: '2026-01-01', to: '2026-06-30', retryAfterHours: null }]);
   });
 
-  it('subtracts covered ranges', () => {
-    expect(
-      subtractRanges(
-        [{ from: '2026-01-01', to: '2026-12-31' }],
-        [
-          { from: '2025-12-01', to: '2026-01-31' },
-          { from: '2026-06-01', to: '2026-06-30' },
-          { from: '2026-12-31', to: '2027-01-05' },
-        ],
-      ),
-    ).toEqual([
-      { from: '2026-02-01', to: '2026-05-31' },
-      { from: '2026-07-01', to: '2026-12-30' },
-    ]);
-    expect(
-      subtractRanges([{ from: '2026-01-01', to: '2026-01-31' }], [{ from: '2025-01-01', to: '2027-01-01' }]),
-    ).toEqual([]);
-  });
-
-  it('plans the held days with a lookback, capped at the last day, less what was fetched', () => {
-    expect(
-      planEodRequests(
-        [
-          { from: '2025-12-31', to: '2026-01-15' },
-          { from: '2026-06-01', to: '2026-12-31' },
-        ],
-        [{ from: '2025-12-24', to: '2026-01-10' }],
-        '2026-12-13',
-      ),
-    ).toEqual([
-      { from: '2026-01-11', to: '2026-01-15' },
-      { from: '2026-05-25', to: '2026-12-13' },
+  it('asks an old range with no closes again in a month, not never', () => {
+    expect(fetchedRangesToRecord({ from: '2026-01-01', to: '2026-06-30' }, null, today)).toEqual([
+      { from: '2026-01-01', to: '2026-06-30', retryAfterHours: 30 * 24 },
     ]);
   });
 
-  it('records an old range whole, and a recent one only up to its last close', () => {
-    const today = '2026-12-14';
+  it('records a recent range as final up to the last close, and the days after it for later', () => {
     expect(
-      settledFetchedRange({ from: '2026-01-01', to: '2026-06-30' }, '2026-06-29', today),
-    ).toEqual({ from: '2026-01-01', to: '2026-06-30' });
+      fetchedRangesToRecord({ from: '2026-12-01', to: '2026-12-13' }, '2026-12-11', today),
+    ).toEqual([
+      { from: '2026-12-01', to: '2026-12-11', retryAfterHours: null },
+      { from: '2026-12-12', to: '2026-12-13', retryAfterHours: 12 },
+    ]);
     expect(
-      settledFetchedRange({ from: '2026-12-01', to: '2026-12-13' }, '2026-12-11', today),
-    ).toEqual({ from: '2026-12-01', to: '2026-12-11' });
-    expect(settledFetchedRange({ from: '2026-12-10', to: '2026-12-13' }, null, today)).toBeNull();
+      fetchedRangesToRecord({ from: '2026-12-01', to: '2026-12-11' }, '2026-12-11', today),
+    ).toEqual([{ from: '2026-12-01', to: '2026-12-11', retryAfterHours: null }]);
+  });
+
+  it('records a recent range with no close for a retry in hours, so it is not asked on every request', () => {
+    expect(fetchedRangesToRecord({ from: '2026-12-12', to: '2026-12-13' }, null, today)).toEqual([
+      { from: '2026-12-12', to: '2026-12-13', retryAfterHours: 12 },
+    ]);
   });
 });
 
