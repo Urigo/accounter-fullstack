@@ -64,7 +64,7 @@
     "@graphql-codegen/typescript": "7.0.1",
     "@graphql-codegen/typescript-generic-sdk": "6.0.1",
     "@graphql-codegen/typescript-operations": "7.0.4",
-    "@graphql-mesh/compose-cli": "1.8.4",
+    "@graphql-mesh/compose-cli": "2.0.0",
     "@graphql-tools/utils": "13.2.2",
     "@omnigraph/json-schema": "0.112.6",
     "bob-the-bundler": "7.0.1",
