@@ -1071,6 +1071,48 @@ describe('requests that declare an agent client', () => {
     });
   });
 
+  it('can record a refund of an expense on a salary charge', async () => {
+    const result = await asAgent(
+      /* GraphQL */ `
+        mutation Refund($salaryChargeId: UUID!, $employeeId: UUID!, $reimbursedChargeId: UUID!)
+        @dryRun {
+          reimburseExpenseWithSalary(
+            salaryChargeId: $salaryChargeId
+            employeeId: $employeeId
+            reimbursedChargeId: $reimbursedChargeId
+          ) {
+            ... on SalaryCharge {
+              reimbursements {
+                employee {
+                  id
+                }
+                amount {
+                  raw
+                }
+              }
+            }
+          }
+        }
+      `,
+      { salaryChargeId: MAY_CHARGE, employeeId: WORKER_A, reimbursedChargeId: EXPENSE_CHARGE },
+    );
+
+    expect(result.errors).toBeUndefined();
+    expect(result.data).toEqual({
+      reimburseExpenseWithSalary: {
+        reimbursements: [{ employee: { id: WORKER_A }, amount: { raw: 300 } }],
+      },
+    });
+  });
+
+  it('must confirm removing a refund', async () => {
+    const result = await asAgent(
+      `mutation { removeSalaryReimbursement(id: "${makeUUID('salary-reimbursement', 'none')}") { id } }`,
+    );
+
+    expect(result.errors?.[0]?.extensions?.code).not.toBe('AGENT_FORBIDDEN');
+  });
+
   it.each([
     ['createPayrollRun', `createPayrollRun(month: "2027-01") { id }`],
     ['approvePayrollRun', `approvePayrollRun(month: "${MONTH}") { id }`],
