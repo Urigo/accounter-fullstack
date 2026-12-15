@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { DocumentType } from '../../../shared/enums.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
@@ -636,14 +638,17 @@ export class DocumentsProvider {
     return insertDocuments.run({ documents: documentsWithOwnerId }, dbConnection ?? this.db);
   }
 
-  public async replaceDocumentsChargeId(params: IReplaceDocumentsChargeIdParams) {
+  public async replaceDocumentsChargeId(
+    params: IReplaceDocumentsChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.assertChargeID) {
       this.invalidateByChargeId(params.assertChargeID);
     }
     if (params.replaceChargeID) {
       this.invalidateByChargeId(params.replaceChargeID);
     }
-    return replaceDocumentsChargeId.run(params, this.db);
+    return replaceDocumentsChargeId.run(params, client ?? this.db);
   }
 
   public async invalidateById(id: string) {

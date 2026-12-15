@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -377,14 +379,17 @@ export class TransactionsProvider {
     }
   }
 
-  public async replaceTransactionsChargeId(params: IReplaceTransactionsChargeIdParams) {
+  public async replaceTransactionsChargeId(
+    params: IReplaceTransactionsChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.replaceChargeID) {
       await this.invalidateTransactionByChargeID(params.replaceChargeID);
     }
     if (params.assertChargeID) {
       await this.invalidateTransactionByChargeID(params.assertChargeID);
     }
-    return replaceTransactionsChargeId.run(params, this.db);
+    return replaceTransactionsChargeId.run(params, client ?? this.db);
   }
 
   public getUncategorizedTransactionGroups(params: IGetUncategorizedTransactionGroupsParams) {

@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -175,7 +177,11 @@ export class BusinessTripsProvider {
     return getBusinessTripsByDates.run(params, this.db);
   }
 
-  public async updateChargeBusinessTrip(chargeId: string, businessTripId: string | null) {
+  public async updateChargeBusinessTrip(
+    chargeId: string,
+    businessTripId: string | null,
+    client?: PoolClient,
+  ) {
     const trip = await this.getBusinessTripsByChargeIdLoader.load(chargeId);
     if (trip) {
       this.getBusinessTripsByIdLoader.clear(trip.id);
@@ -188,10 +194,10 @@ export class BusinessTripsProvider {
       const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
       return updateChargeBusinessTrip.run(
         reassureOwnerIdExists({ chargeId, businessTripId, ownerId: null }, ownerId),
-        this.db,
+        client ?? this.db,
       );
     }
-    return deleteChargeBusinessTrip.run({ chargeId }, this.db);
+    return deleteChargeBusinessTrip.run({ chargeId }, client ?? this.db);
   }
 
   public async updateBusinessTrip(params: IUpdateBusinessTripParams) {

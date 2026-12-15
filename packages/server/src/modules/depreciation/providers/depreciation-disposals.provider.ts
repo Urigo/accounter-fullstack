@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -153,9 +155,12 @@ export class DepreciationDisposalsProvider {
     return deleteDepreciationDisposal.run(params, this.db);
   }
 
-  public replaceDisposalsChargeId(params: IReplaceDepreciationDisposalsChargeIdParams) {
+  public replaceDisposalsChargeId(
+    params: IReplaceDepreciationDisposalsChargeIdParams,
+    client?: PoolClient,
+  ) {
     this.clearCache();
-    return replaceDepreciationDisposalsChargeId.run(params, this.db);
+    return replaceDepreciationDisposalsChargeId.run(params, client ?? this.db);
   }
 
   public clearCache() {

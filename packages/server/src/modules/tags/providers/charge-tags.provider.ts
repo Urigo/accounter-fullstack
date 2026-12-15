@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -85,11 +87,11 @@ export class ChargeTagsProvider {
     return clearChargeTags.run(params, this.db);
   }
 
-  public async clearAllChargeTags(params: IClearAllChargeTagsParams) {
+  public async clearAllChargeTags(params: IClearAllChargeTagsParams, client?: PoolClient) {
     if (params.chargeId) {
       this.invalidateTagsByChargeID(params.chargeId);
     }
-    return clearAllChargeTags.run(params, this.db);
+    return clearAllChargeTags.run(params, client ?? this.db);
   }
 
   public async insertChargeTag(params: IInsertChargeTagParams, dbConnection?: IDatabaseConnection) {

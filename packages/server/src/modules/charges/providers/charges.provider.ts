@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -1098,13 +1100,13 @@ export class ChargesProvider {
     );
   }
 
-  public async updateCharge(params: IUpdateChargeParams) {
+  public async updateCharge(params: IUpdateChargeParams, client?: PoolClient) {
     await this.auth.canWriteCharge();
 
     if (params.chargeId) {
       this.invalidateCharge(params.chargeId);
     }
-    return updateCharge.run(params, this.db).then(([newCharge]) => {
+    return updateCharge.run(params, client ?? this.db).then(([newCharge]) => {
       if (newCharge) {
         this.invalidateCharge(newCharge.id);
         this.getChargeByIdLoader.prime(newCharge.id, newCharge);
@@ -1271,12 +1273,12 @@ export class ChargesProvider {
     }
   }
 
-  public async deleteChargesByIds(params: IDeleteChargesByIdsParams) {
+  public async deleteChargesByIds(params: IDeleteChargesByIdsParams, client?: PoolClient) {
     const chargeIds = params.chargeIds.filter((chargeId): chargeId is string => !!chargeId);
 
     await this.auth.canDeleteChargesByIds(chargeIds);
 
-    return deleteChargesByIds.run({ chargeIds }, this.db);
+    return deleteChargesByIds.run({ chargeIds }, client ?? this.db);
   }
 
   public async deleteCharge(chargeId: string) {

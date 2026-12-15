@@ -55,7 +55,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. The merge is several writes with no transaction, so a failure (reported as CommonError or as a GraphQL error) can leave it half done. "
+    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
     mergeCharges(
       " the charge that survives and receives everything "
       baseChargeID: UUID!

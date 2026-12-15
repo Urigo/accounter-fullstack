@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -103,11 +105,12 @@ export class UnbalancedBusinessesProvider {
 
   public deleteChargeUnbalancedBusinessesByChargeId(
     params: IDeleteChargeUnbalancedBusinessesByChargeIdParams,
+    client?: PoolClient,
   ) {
     if (params.chargeId) {
       this.invalidateByChargeId(params.chargeId);
     }
-    return deleteChargeUnbalancedBusinessesByChargeId.run(params, this.db);
+    return deleteChargeUnbalancedBusinessesByChargeId.run(params, client ?? this.db);
   }
 
   public deleteChargeUnbalancedBusinessesByBusinessId(businessId: string) {

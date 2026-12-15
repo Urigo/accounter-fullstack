@@ -1,5 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// eslint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -46,16 +48,20 @@ export class BalanceCancellationProvider {
     return deleteBalanceCancellationByBusinessId.run({ businessId }, this.db);
   }
 
-  private async batchDeleteBalanceCancellationByChargeIds(chargeIds: readonly string[]) {
+  /**
+   * Deletes the balance cancellations of the given charges. A plain method rather than a
+   * DataLoader, so that it can run inside a caller's `transaction()` scope on its `client`.
+   */
+  public async deleteBalanceCancellationsByChargeIds(
+    chargeIds: readonly string[],
+    client?: PoolClient,
+  ) {
+    if (chargeIds.length === 0) {
+      return;
+    }
     chargeIds.map(id => this.getBalanceCancellationByChargesIdLoader.clear(id));
-    await deleteBalanceCancellationByChargeIds.run({ chargeIds }, this.db);
-    return chargeIds.map(_id => void 0);
+    await deleteBalanceCancellationByChargeIds.run({ chargeIds }, client ?? this.db);
   }
-
-  public deleteBalanceCancellationByChargeIdLoader = new DataLoader(
-    (chargeIds: readonly string[]) => this.batchDeleteBalanceCancellationByChargeIds(chargeIds),
-    { cache: false },
-  );
 
   public clearCache() {
     this.getBalanceCancellationByChargesIdLoader.clearAll();
