@@ -398,7 +398,7 @@ __metadata:
     "@ai-sdk/anthropic": "npm:4.0.107"
     "@envelop/core": "npm:6.0.2"
     "@envelop/graphql-modules": "npm:10.0.2"
-    "@graphql-hive/logger": "npm:1.2.0"
+    "@graphql-hive/logger": "npm:2.0.0"
     "@graphql-hive/yoga": "npm:0.52.0"
     "@graphql-tools/utils": "npm:13.2.2"
     "@graphql-yoga/plugin-defer-stream": "npm:4.2.0"
@@ -2778,23 +2778,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-hive/logger@npm:1.2.0, @graphql-hive/logger@npm:^1.1.1, @graphql-hive/logger@npm:^1.2.0":
-  version: 1.2.0
-  resolution: "@graphql-hive/logger@npm:1.2.0"
-  peerDependencies:
-    "@logtape/logtape": ^1.2.0 || ^2.0.0
-    pino: ^9.13.0 || ^10.0.0
-  peerDependenciesMeta:
-    "@logtape/logtape":
-      optional: true
-    pino:
-      optional: true
-    winston:
-      optional: true
-  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
-  languageName: node
-  linkType: hard
-
 "@graphql-hive/logger@npm:2.0.0, @graphql-hive/logger@npm:^2.0.0":
   version: 2.0.0
   resolution: "@graphql-hive/logger@npm:2.0.0"
@@ -2809,6 +2792,23 @@ __metadata:
     winston:
       optional: true
   checksum: 10c0/888223f967a3e1db9d08a937f1e570309e096da973727b2cdeb219e5479607eb632d20177aec965544b338db7ce0a83aab4b67fe481b670a8ab0f079c05dbdde
+  languageName: node
+  linkType: hard
+
+"@graphql-hive/logger@npm:^1.1.1, @graphql-hive/logger@npm:^1.2.0":
+  version: 1.2.0
+  resolution: "@graphql-hive/logger@npm:1.2.0"
+  peerDependencies:
+    "@logtape/logtape": ^1.2.0 || ^2.0.0
+    pino: ^9.13.0 || ^10.0.0
+  peerDependenciesMeta:
+    "@logtape/logtape":
+      optional: true
+    pino:
+      optional: true
+    winston:
+      optional: true
+  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
   languageName: node
   linkType: hard
 
