@@ -4,6 +4,11 @@ import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../../gql/graphql.js';
 import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
+import {
+  answerUnsavedChanges,
+  unsavedChangesDialog,
+  unsavedChangesQuestion,
+} from '../../../../../test-utils/unsaved-changes-dialog.js';
 import { SecuritiesYearEndPrices } from '../index.js';
 
 const { useQueryMock, setPricesMock } = vi.hoisted(() => ({
@@ -240,13 +245,6 @@ describe('SecuritiesYearEndPrices', () => {
   });
 
   it('asks before leaving with typed prices, and not once they are saved', async () => {
-    const confirmMock = vi.fn<(message?: string) => boolean>().mockReturnValue(false);
-    // The test DOM has no `window.confirm`
-    Object.defineProperty(window, 'confirm', {
-      value: confirmMock,
-      configurable: true,
-      writable: true,
-    });
     setPricesMock.mockResolvedValue(2025);
     // The root layout mounts the blocker that asks for every guarded screen
     const router = createMemoryRouter(
@@ -270,16 +268,17 @@ describe('SecuritiesYearEndPrices', () => {
     await act(async () => {
       await router.navigate('/other');
     });
-    expect(confirmMock).toHaveBeenCalledExactlyOnceWith(
+    expect(unsavedChangesQuestion()).toBe(
       'You have unsaved year-end prices. Discard them and leave?',
     );
+    await answerUnsavedChanges(false);
     expect(router.state.location.pathname).toBe('/securities/year-end-prices');
 
     await act(async () => saveButton().click());
     await act(async () => {
       await router.navigate('/other');
     });
-    expect(confirmMock).toHaveBeenCalledOnce();
+    expect(unsavedChangesDialog()).toBeNull();
     expect(router.state.location.pathname).toBe('/other');
   });
 

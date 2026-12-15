@@ -6,7 +6,10 @@ import {
   Form1214SupportedYearsDocument,
 } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
-import { useUnsavedChangesGuard } from '../../../../hooks/use-unsaved-changes-guard.js';
+import {
+  askToDiscardChanges,
+  useUnsavedChangesGuard,
+} from '../../../../hooks/use-unsaved-changes-guard.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -131,18 +134,23 @@ export function Form1214Report(): ReactElement {
   // unmounts the sections, so unsaved edits would be lost: ask first
   const selectYear = useCallback(
     (year: string) => {
-      if (
-        hasDirtySections() &&
-        !window.confirm(
-          'You have unsaved changes in the 1214 report. Discard them and switch year?',
-        )
-      ) {
+      const switchYear = () => {
+        setUnsupportedYear(undefined);
+        const next = new URLSearchParams(location.search);
+        next.set('year', year);
+        navigate({ search: `?${next.toString()}` }, { replace: true });
+      };
+      if (!hasDirtySections()) {
+        switchYear();
         return;
       }
-      setUnsupportedYear(undefined);
-      const next = new URLSearchParams(location.search);
-      next.set('year', year);
-      navigate({ search: `?${next.toString()}` }, { replace: true });
+      void askToDiscardChanges(
+        'You have unsaved changes in the 1214 report. Discard them and switch year?',
+      ).then(discard => {
+        if (discard) {
+          switchYear();
+        }
+      });
     },
     [location.search, navigate, hasDirtySections],
   );
