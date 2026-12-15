@@ -733,6 +733,8 @@ test.describe('edits in a row', () => {
     await settle(page);
     await expectCharges(page, [FIRST, SECOND]);
     expect(ofTheEdit(operations.slice(before))).toEqual([
+      // The confirmation counts the charge's discussions before it asks.
+      'DeleteChargeDiscussions',
       'DeleteCharge',
       'UpdateChargeAccountantApproval',
     ]);
