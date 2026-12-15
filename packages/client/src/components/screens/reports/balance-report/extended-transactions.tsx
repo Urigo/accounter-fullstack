@@ -1,8 +1,13 @@
-import { useEffect, useMemo, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { X } from 'lucide-react';
 import { useQuery } from 'urql';
 import { DownloadCSV } from '@/components/transactions-table/download-csv.js';
 import { BalanceReportExtendedTransactionsDocument } from '../../../../gql/graphql.js';
+import { itemDiscussionsOf } from '../../../charges/discussions/discussion-counter.js';
+import {
+  ItemDiscussionsDialog,
+  type DiscussionTarget,
+} from '../../../charges/discussions/item-discussions-dialog.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { TransactionsTable } from '../../../transactions-table/index.js';
 import { Button } from '../../../ui/button.js';
@@ -15,6 +20,10 @@ import { PeriodSummary } from './period-summary.js';
   query BalanceReportExtendedTransactions($transactionIDs: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIDs) {
       id
+      discussionSummary {
+        total
+        open
+      }
       ...TransactionForTransactionsTableFields
       ...TransactionToDownloadForTransactionsTableFields
     }
@@ -64,8 +73,31 @@ export const ExtendedTransactionsCard = ({
     return [];
   }, [data, transactionIDs]);
 
+  // The counter on a row opens that transaction's discussions. The dialog is outside the card's
+  // content, which gives way to a loader while the transactions are read again.
+  const [discussionTarget, setDiscussionTarget] = useState<DiscussionTarget | null>(null);
+  const openTransactionDiscussions = useCallback(
+    (transactionId: string): void =>
+      setDiscussionTarget({ kind: 'transaction', id: transactionId }),
+    [],
+  );
+  const closeDiscussions = useCallback((): void => setDiscussionTarget(null), []);
+  const onDiscussionChange = useCallback(
+    (): void => refetchTransactions({ requestPolicy: 'network-only' }),
+    [refetchTransactions],
+  );
+  const discussions = useMemo(
+    () => itemDiscussionsOf(data?.transactionsByIDs ?? [], openTransactionDiscussions),
+    [data, openTransactionDiscussions],
+  );
+
   return (
     <Card className="mt-5 w-full">
+      <ItemDiscussionsDialog
+        target={discussionTarget}
+        onClose={closeDiscussions}
+        onChange={onDiscussionChange}
+      />
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -83,7 +115,7 @@ export const ExtendedTransactionsCard = ({
           </CardHeader>
           <CardContent>
             <PeriodSummary periodInfo={periodInfo} />
-            <TransactionsTable transactionsProps={transactions} />
+            <TransactionsTable transactionsProps={transactions} discussions={discussions} />
           </CardContent>
         </>
       )}

@@ -15,6 +15,11 @@ type Props = {
    * row): picked when it changes, and the picker stays free after that.
    */
   preferredItemKey?: string | null;
+  /**
+   * Leaves out the item picker: the discussion is on the first of `items`, the one the composer
+   * was opened for (the dialog of one document or transaction).
+   */
+  fixedItem?: boolean;
   /** Starts the discussion. Resolves to whether it was started: the text is cleared then. */
   onStart: (input: StartDiscussionInput) => Promise<boolean>;
 };
@@ -32,6 +37,7 @@ export function DiscussionComposer({
   businessId,
   items,
   preferredItemKey = null,
+  fixedItem = false,
   onStart,
 }: Props): ReactElement {
   const itemId = useId();
@@ -61,24 +67,26 @@ export function DiscussionComposer({
       }
     >
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Label htmlFor={itemId} className="text-xs text-muted-foreground">
-            On
-          </Label>
-          <select
-            id={itemId}
-            value={selected?.key ?? ''}
-            onChange={event => setItemKey(event.target.value)}
-            className="h-8 max-w-72 rounded-md border border-gray-200 bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 dark:border-gray-800"
-            data-composer-item
-          >
-            {items.map(option => (
-              <option key={option.key} value={option.key}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!fixedItem && (
+          <div className="flex items-center gap-2">
+            <Label htmlFor={itemId} className="text-xs text-muted-foreground">
+              On
+            </Label>
+            <select
+              id={itemId}
+              value={selected?.key ?? ''}
+              onChange={event => setItemKey(event.target.value)}
+              className="h-8 max-w-72 rounded-md border border-gray-200 bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 dark:border-gray-800"
+              data-composer-item
+            >
+              {items.map(option => (
+                <option key={option.key} value={option.key}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div role="group" aria-label="Kind" className="flex items-center gap-1">
           {KINDS.map(option => (
             <Button
