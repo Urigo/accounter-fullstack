@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Bot } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 import {
@@ -92,6 +92,39 @@ function documentName(documentType: DocumentType | null | undefined): string {
   }
 }
 
+/** How a document is named where an item is picked or shown: its type, number and date. */
+export function documentItemLabel(document: {
+  documentType?: DocumentType | null;
+  serialNumber?: string | null;
+  date?: string | null;
+}): string {
+  return [
+    [documentName(document.documentType), document.serialNumber].filter(Boolean).join(' '),
+    document.date,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** How a transaction is named where an item is picked or shown: its date, amount and source. */
+export function transactionItemLabel(transaction: {
+  eventDate?: string | null;
+  amountFormatted?: string | null;
+  sourceDescription?: string | null;
+}): string {
+  return [
+    'Transaction',
+    transaction.eventDate,
+    transaction.amountFormatted,
+    transaction.sourceDescription,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The label of a discussion that is on the charge itself. */
+export const CHARGE_ITEM_LABEL = 'The charge';
+
 /**
  * Which item a discussion is on, as the charge's details name it (F1): the charge itself, one of
  * its documents or transactions, or a document that was deleted, by the label the server kept
@@ -103,24 +136,21 @@ export function discussionItemLabel(discussion: DiscussionViewFieldsFragment): s
   }
   const document = discussion.onDocument;
   if (document) {
-    const serialNumber = 'serialNumber' in document ? document.serialNumber : null;
-    const date = 'date' in document ? document.date : null;
-    return [[documentName(document.documentType), serialNumber].filter(Boolean).join(' '), date]
-      .filter(Boolean)
-      .join(' · ');
+    return documentItemLabel({
+      documentType: document.documentType,
+      serialNumber: 'serialNumber' in document ? document.serialNumber : null,
+      date: 'date' in document ? document.date : null,
+    });
   }
   const transaction = discussion.onTransaction;
   if (transaction) {
-    return [
-      'Transaction',
-      transaction.eventDate,
-      transaction.amount.formatted,
-      transaction.sourceDescription,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    return transactionItemLabel({
+      eventDate: transaction.eventDate,
+      amountFormatted: transaction.amount.formatted,
+      sourceDescription: transaction.sourceDescription,
+    });
   }
-  return 'The charge';
+  return CHARGE_ITEM_LABEL;
 }
 
 function PersonName({ person }: { person: Person }): ReactElement {
@@ -184,14 +214,16 @@ function DiscussionMessageView({ message }: { message: Message }): ReactElement 
 
 type Props = {
   data: FragmentType<typeof DiscussionViewFieldsFragmentDoc>;
+  /** Shown under the messages: the reply box. */
+  children?: ReactNode;
 };
 
 /**
  * One discussion of a charge, read-only: the item it is on, its kind and state, who started it
  * and who resolved it, and its messages oldest first, with their "edited", "removed", withheld
- * and assistant marks.
+ * and assistant marks. What the caller passes as children shows under the messages.
  */
-export function DiscussionView({ data }: Props): ReactElement {
+export function DiscussionView({ data, children }: Props): ReactElement {
   const discussion = getFragmentData(DiscussionViewFieldsFragmentDoc, data);
   const isIssue = discussion.kind === DiscussionKind.Issue;
 
@@ -240,6 +272,7 @@ export function DiscussionView({ data }: Props): ReactElement {
           <DiscussionMessageView key={message.id} message={message} />
         ))}
       </ol>
+      {children}
     </article>
   );
 }

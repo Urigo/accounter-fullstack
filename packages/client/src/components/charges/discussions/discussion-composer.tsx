@@ -1,0 +1,80 @@
+import { useId, useState, type ReactElement } from 'react';
+import { Button } from '@/components/ui/button.js';
+import { Label } from '@/components/ui/label.js';
+import { DiscussionKind, type StartDiscussionInput } from '../../../gql/graphql.js';
+import { DiscussionDraftForm } from './discussion-draft-form.js';
+import type { DiscussionItemOption } from './discussion-items.js';
+
+type Props = {
+  /** What the discussion can be on. The first is the default; the charge comes first. */
+  items: readonly DiscussionItemOption[];
+  /** Starts the discussion. Resolves to whether it was started: the text is cleared then. */
+  onStart: (input: StartDiscussionInput) => Promise<boolean>;
+};
+
+const KINDS = [
+  { kind: DiscussionKind.Note, label: 'Note', hint: 'Explains a decision or gives context' },
+  { kind: DiscussionKind.Issue, label: 'Issue', hint: 'A question or work that needs an answer' },
+] as const;
+
+/**
+ * Starts a discussion on the charge, or on one of its documents or transactions (W1, W2): the
+ * item, whether it is a note or an issue, and the first message.
+ */
+export function DiscussionComposer({ items, onStart }: Props): ReactElement {
+  const itemId = useId();
+  const [itemKey, setItemKey] = useState<string>(items[0]?.key ?? '');
+  const [kind, setKind] = useState<DiscussionKind>(DiscussionKind.Note);
+
+  // A document or transaction that left the charge while it was picked falls back to the charge.
+  const selected = items.find(option => option.key === itemKey) ?? items[0];
+
+  return (
+    <DiscussionDraftForm
+      label="New discussion"
+      placeholder="Write a note, or ask a question…"
+      submitLabel={kind === DiscussionKind.Issue ? 'Open issue' : 'Add note'}
+      dataAttribute="data-discussion-composer"
+      onSubmit={content =>
+        selected ? onStart({ item: selected.item, kind, content }) : Promise.resolve(false)
+      }
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <Label htmlFor={itemId} className="text-xs text-muted-foreground">
+            On
+          </Label>
+          <select
+            id={itemId}
+            value={selected?.key ?? ''}
+            onChange={event => setItemKey(event.target.value)}
+            className="h-8 max-w-72 rounded-md border border-gray-200 bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 dark:border-gray-800"
+            data-composer-item
+          >
+            {items.map(option => (
+              <option key={option.key} value={option.key}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div role="group" aria-label="Kind" className="flex items-center gap-1">
+          {KINDS.map(option => (
+            <Button
+              key={option.kind}
+              type="button"
+              size="sm"
+              variant={kind === option.kind ? 'default' : 'outline'}
+              aria-pressed={kind === option.kind}
+              title={option.hint}
+              onClick={() => setKind(option.kind)}
+              data-composer-kind={option.kind}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </DiscussionDraftForm>
+  );
+}

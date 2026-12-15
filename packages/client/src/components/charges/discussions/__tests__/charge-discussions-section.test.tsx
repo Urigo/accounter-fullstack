@@ -13,6 +13,7 @@ import {
   ChargeDiscussionsSection,
   type ChargeDiscussionsSummary,
 } from '../charge-discussions-section.js';
+import type { DiscussionItemOption } from '../discussion-items.js';
 import { DiscussionView } from '../discussion-view.js';
 import {
   CHARGE_ID,
@@ -23,17 +24,26 @@ import {
   ON_INVOICE,
   ON_TRANSACTION,
 } from './discussion-fixtures.js';
+import { chooseOption, submit, writeText } from './discussion-helpers.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 type QueryOptions = { variables: Record<string, unknown>; pause?: boolean };
 
-const { useQueryMock, refetchMock } = vi.hoisted(() => ({
+const { useQueryMock, refetchMock, startMock, replyMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
   refetchMock: vi.fn<(options?: unknown) => void>(),
+  startMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  replyMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../hooks/use-start-discussion.js', () => ({
+  useStartDiscussion: () => ({ fetching: false, startDiscussion: startMock }),
+}));
+vi.mock('../../../../hooks/use-reply-to-discussion.js', () => ({
+  useReplyToDiscussion: () => ({ fetching: false, replyToDiscussion: replyMock }),
+}));
 
 type QueryState = { data?: unknown; fetching?: boolean; error?: unknown };
 
@@ -45,6 +55,13 @@ const withDiscussions = (discussions: DiscussionViewFieldsFragment[]): QueryStat
   data: { charge: { __typename: 'CommonCharge', id: CHARGE_ID, discussions } },
 });
 
+const onChange = vi.fn<() => void>();
+
+const ITEMS: DiscussionItemOption[] = [
+  { key: 'charge', label: 'The charge', item: { chargeId: CHARGE_ID } },
+  { key: 'document:doc-1', label: 'Tax Invoice 1042', item: { documentId: 'doc-1' } },
+];
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -54,6 +71,9 @@ beforeEach(() => {
   root = createRoot(container);
   useQueryMock.mockReset();
   refetchMock.mockReset();
+  startMock.mockReset();
+  replyMock.mockReset();
+  onChange.mockReset();
 });
 
 afterEach(() => {
@@ -65,7 +85,12 @@ const renderSection = (summary: ChargeDiscussionsSummary): void =>
   act(() =>
     root.render(
       <MemoryRouter>
-        <ChargeDiscussionsSection chargeId={CHARGE_ID} summary={summary} />
+        <ChargeDiscussionsSection
+          chargeId={CHARGE_ID}
+          summary={summary}
+          items={ITEMS}
+          onChange={onChange}
+        />
       </MemoryRouter>,
     ),
   );
@@ -87,7 +112,7 @@ const selectTab = (name: string): void => {
 };
 
 describe('ChargeDiscussionsSection', () => {
-  it('fetches nothing and shows nothing when the charge has no discussions', () => {
+  it('fetches nothing and shows only the composer when the charge has no discussions', () => {
     answer({});
     renderSection({ total: 0, open: 0 });
 
@@ -95,7 +120,9 @@ describe('ChargeDiscussionsSection', () => {
     for (const [options] of useQueryMock.mock.calls) {
       expect(options.pause).toBe(true);
     }
-    expect(container.innerHTML).toBe('');
+    expect(container.querySelector('[data-discussion-composer]')).not.toBeNull();
+    expect(container.querySelector('[role="tab"]')).toBeNull();
+    expect(container.querySelector('[data-discussion-id]')).toBeNull();
   });
 
   it('fetches the discussions of the charge when it has some, with a spinner meanwhile', () => {
@@ -106,7 +133,7 @@ describe('ChargeDiscussionsSection', () => {
     expect(options.pause).toBe(false);
     expect(options.variables).toEqual({ chargeId: CHARGE_ID });
     expect(container.querySelector('[data-discussion-id]')).toBeNull();
-    expect(container.innerHTML).not.toBe('');
+    expect(container.querySelector('[data-discussion-composer]')).not.toBeNull();
   });
 
   it('says so when the discussions cannot be loaded', () => {
@@ -116,6 +143,7 @@ describe('ChargeDiscussionsSection', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'Could not load the discussions of this charge.',
     );
+    expect(container.querySelector('[data-discussion-composer]')).not.toBeNull();
   });
 
   it('opens on the open issues, and lists every discussion under All, open issues first', () => {
@@ -159,6 +187,94 @@ describe('ChargeDiscussionsSection', () => {
     renderSection({ total: 2, open: 1 });
     expect(refetchMock).toHaveBeenCalledTimes(1);
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+});
+
+describe('ChargeDiscussionsSection: writing', () => {
+  it('starts a discussion on the picked item, then has the charge read again', async () => {
+    answer({});
+    startMock.mockResolvedValue({ id: 'new', kind: DiscussionKind.Issue });
+    renderSection({ total: 0, open: 0 });
+
+    const form = container.querySelector('[data-discussion-composer]')!;
+    chooseOption(
+      container.querySelector<HTMLSelectElement>('[data-composer-item]')!,
+      'document:doc-1',
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>(`[data-composer-kind="${DiscussionKind.Issue}"]`)!
+        .click(),
+    );
+    writeText(form, 'Is this the right invoice?');
+    await submit(form);
+
+    expect(startMock).toHaveBeenCalledWith({
+      input: {
+        item: { documentId: 'doc-1' },
+        kind: DiscussionKind.Issue,
+        content: 'Is this the right invoice?',
+      },
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // The new count, not this call, brings the discussions in: a charge with none fetches nothing.
+    expect(refetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not read anything again when the discussion was not started', async () => {
+    answer({});
+    startMock.mockResolvedValue(undefined);
+    renderSection({ total: 0, open: 0 });
+
+    const form = container.querySelector('[data-discussion-composer]')!;
+    writeText(form, 'Will fail');
+    await submit(form);
+
+    expect(startMock).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(form.querySelector('textarea')!.value).toBe('Will fail');
+  });
+
+  it('sends a reply to its own discussion, then reads the discussions and the charge again', async () => {
+    answer(withDiscussions([discussion('first'), discussion('second')]));
+    replyMock.mockResolvedValue({ id: 'second' });
+    renderSection({ total: 2, open: 2 });
+
+    const replyBox = container.querySelector(
+      '[data-discussion-id="second"] [data-discussion-reply]',
+    )!;
+    writeText(replyBox, 'Looks right to me.');
+    await submit(replyBox);
+
+    expect(replyMock).toHaveBeenCalledWith({
+      input: { discussionId: 'second', content: 'Looks right to me.' },
+    });
+    // A reply changes no count, so the discussions are read again explicitly.
+    expect(refetchMock).toHaveBeenCalledTimes(1);
+    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts a reply box under every discussion', () => {
+    answer(withDiscussions([discussion('a'), discussion('b')]));
+    renderSection({ total: 2, open: 2 });
+
+    expect(container.querySelectorAll('[data-discussion-id] [data-discussion-reply]')).toHaveLength(
+      2,
+    );
+  });
+
+  it('reads nothing again after a reply that was not added', async () => {
+    answer(withDiscussions([discussion('a')]));
+    replyMock.mockResolvedValue(undefined);
+    renderSection({ total: 1, open: 1 });
+
+    const replyBox = container.querySelector('[data-discussion-reply]')!;
+    writeText(replyBox, 'Hello');
+    await submit(replyBox);
+
+    expect(refetchMock).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
