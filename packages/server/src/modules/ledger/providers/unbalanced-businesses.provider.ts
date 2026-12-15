@@ -7,8 +7,7 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteChargeUnbalancedBusinessesByBusinessIdQuery,
-  IDeleteChargeUnbalancedBusinessesByChargeIdParams,
-  IDeleteChargeUnbalancedBusinessesByChargeIdQuery,
+  IDeleteChargeUnbalancedBusinessesByChargeIdsQuery,
   IDeleteChargeUnbalancedBusinessesParams,
   IDeleteChargeUnbalancedBusinessesQuery,
   IGetChargeUnbalancedBusinessesByChargeIdsQuery,
@@ -38,9 +37,9 @@ const deleteChargeUnbalancedBusinessesByBusinessId = sql<IDeleteChargeUnbalanced
     DELETE FROM accounter_schema.charge_unbalanced_ledger_businesses
     WHERE business_id = $businessId;`;
 
-const deleteChargeUnbalancedBusinessesByChargeId = sql<IDeleteChargeUnbalancedBusinessesByChargeIdQuery>`
+const deleteChargeUnbalancedBusinessesByChargeIds = sql<IDeleteChargeUnbalancedBusinessesByChargeIdsQuery>`
     DELETE FROM accounter_schema.charge_unbalanced_ledger_businesses
-    WHERE charge_id = $chargeId;`;
+    WHERE charge_id IN $$chargeIds;`;
 
 const updateChargeUnbalancedBusiness = sql<IUpdateChargeUnbalancedBusinessQuery>`
   UPDATE accounter_schema.charge_unbalanced_ledger_businesses
@@ -103,14 +102,16 @@ export class UnbalancedBusinessesProvider {
     return deleteChargeUnbalancedBusinesses.run(params, this.db);
   }
 
-  public deleteChargeUnbalancedBusinessesByChargeId(
-    params: IDeleteChargeUnbalancedBusinessesByChargeIdParams,
+  /** Removes the unbalanced businesses of the given charges. */
+  public async deleteChargeUnbalancedBusinessesByChargeIds(
+    chargeIds: readonly string[],
     client?: PoolClient,
   ) {
-    if (params.chargeId) {
-      this.invalidateByChargeId(params.chargeId);
+    if (chargeIds.length === 0) {
+      return;
     }
-    return deleteChargeUnbalancedBusinessesByChargeId.run(params, client ?? this.db);
+    chargeIds.map(chargeId => this.invalidateByChargeId(chargeId));
+    await deleteChargeUnbalancedBusinessesByChargeIds.run({ chargeIds }, client ?? this.db);
   }
 
   public deleteChargeUnbalancedBusinessesByBusinessId(businessId: string) {

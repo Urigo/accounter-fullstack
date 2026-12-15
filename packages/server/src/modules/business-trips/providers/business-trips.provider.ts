@@ -9,6 +9,7 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   BusinessTripProto,
   IDeleteChargeBusinessTripQuery,
+  IDeleteChargesBusinessTripsQuery,
   IGetAllBusinessTripsQuery,
   IGetBusinessTripsByChargeIdsQuery,
   IGetBusinessTripsByDatesParams,
@@ -73,6 +74,10 @@ const updateChargeBusinessTrip = sql<IUpdateChargeBusinessTripQuery>`
 const deleteChargeBusinessTrip = sql<IDeleteChargeBusinessTripQuery>`
   DELETE FROM accounter_schema.business_trip_charges
   WHERE charge_id = $chargeId;`;
+
+const deleteChargesBusinessTrips = sql<IDeleteChargesBusinessTripsQuery>`
+  DELETE FROM accounter_schema.business_trip_charges
+  WHERE charge_id IN $$chargeIds;`;
 
 const updateBusinessTrip = sql<IUpdateBusinessTripQuery>`
   UPDATE accounter_schema.business_trips
@@ -177,11 +182,7 @@ export class BusinessTripsProvider {
     return getBusinessTripsByDates.run(params, this.db);
   }
 
-  public async updateChargeBusinessTrip(
-    chargeId: string,
-    businessTripId: string | null,
-    client?: PoolClient,
-  ) {
+  public async updateChargeBusinessTrip(chargeId: string, businessTripId: string | null) {
     const trip = await this.getBusinessTripsByChargeIdLoader.load(chargeId);
     if (trip) {
       this.getBusinessTripsByIdLoader.clear(trip.id);
@@ -194,10 +195,25 @@ export class BusinessTripsProvider {
       const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
       return updateChargeBusinessTrip.run(
         reassureOwnerIdExists({ chargeId, businessTripId, ownerId: null }, ownerId),
-        client ?? this.db,
+        this.db,
       );
     }
-    return deleteChargeBusinessTrip.run({ chargeId }, client ?? this.db);
+    return deleteChargeBusinessTrip.run({ chargeId }, this.db);
+  }
+
+  /**
+   * Unlinks the given charges from their business trips. Reads nothing first (the trip-level
+   * caches are cleared whole), so that it can run inside a caller's `transaction()` scope on its
+   * `client` without a DataLoader read.
+   */
+  public async unlinkChargesFromBusinessTrips(chargeIds: readonly string[], client?: PoolClient) {
+    if (chargeIds.length === 0) {
+      return;
+    }
+    chargeIds.map(chargeId => this.getBusinessTripsByChargeIdLoader.clear(chargeId));
+    this.getBusinessTripsByIdLoader.clearAll();
+    this.getChargeIdsByBusinessTripIdLoader.clearAll();
+    await deleteChargesBusinessTrips.run({ chargeIds }, client ?? this.db);
   }
 
   public async updateBusinessTrip(params: IUpdateBusinessTripParams) {

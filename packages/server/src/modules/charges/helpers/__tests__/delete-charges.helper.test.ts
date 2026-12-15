@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { BankDepositChargesProvider } from '../../../bank-deposits/providers/bank-deposit-charges.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
@@ -13,8 +14,10 @@ import { deleteCharges } from '../delete-charges.helper.js';
 
 /**
  * `deleteCharges` clears the records that only annotate a charge before deleting it — their
- * foreign keys would otherwise block the delete. Balance cancellations were missing from that list,
- * so a charge carrying one could not be deleted.
+ * foreign keys would otherwise block the delete — all in one transaction, one statement per kind
+ * of record for all the charges. (Balance cancellations were once missing from that list, so a
+ * charge carrying one could not be deleted.) The database side is covered by
+ * `delete-charges.integration.test.ts`.
  */
 
 const CHARGE_A = 'cc000000-0000-4000-8000-00000000000a';
@@ -25,12 +28,10 @@ function buildInjector() {
   const record =
     (name: string) =>
     async (...args: unknown[]) => {
-      calls.push(`${name}:${JSON.stringify(args)}`);
+      calls.push(`${name}:${JSON.stringify(args.slice(0, 1))}`);
       return [];
     };
 
-  const deleteBalanceCancellation = vi.fn(record('balanceCancellation'));
-  const deleteChargesByIds = vi.fn(record('charges'));
   const client = { query: vi.fn() };
   const transaction = vi.fn(async (fn: (c: unknown) => Promise<unknown>) => {
     calls.push('begin');
@@ -38,87 +39,119 @@ function buildInjector() {
     calls.push('commit');
     return result;
   });
-
-  const instances = new Map<unknown, unknown>();
-  const create = (token: unknown) => {
-      switch (token) {
-        case TenantAwareDBClient:
-          return { transaction };
-        case BankDepositChargesProvider:
-          return { unlinkChargesFromBankDepositsByChargeIds: record('bankDeposits') };
-        case ChargeTagsProvider:
-          return { clearAllChargeTags: record('tags') };
-        case BusinessTripsProvider:
-          return { updateChargeBusinessTrip: record('businessTrip') };
-        case LedgerProvider:
-          return { deleteLedgerRecordsByChargeIds: record('ledger') };
-        case ChargeSpreadProvider:
-          return { deleteAllChargeSpreadByChargeIds: record('spread') };
-        case UnbalancedBusinessesProvider:
-          return { deleteChargeUnbalancedBusinessesByChargeId: record('unbalanced') };
-        case BalanceCancellationProvider:
-          return { deleteBalanceCancellationsByChargeIds: deleteBalanceCancellation };
-        case ChargesProvider:
-          return { deleteChargesByIds };
-        default:
-          throw new Error('unexpected provider requested');
-      }
+  const charges = {
+    assertCanDeleteCharges: vi.fn(record('auth')),
+    deleteChargesByIds: vi.fn(record('charges')),
+    invalidateCharge: vi.fn(async () => {}),
   };
+
+  const providers = new Map<unknown, Record<string, unknown>>([
+    [TenantAwareDBClient, { transaction }],
+    [AdminContextProvider, { getVerifiedAdminContext: vi.fn(record('adminContext')) }],
+    [ChargeTagsProvider, { clearAllChargeTags: vi.fn(record('tags')) }],
+    [BusinessTripsProvider, { unlinkChargesFromBusinessTrips: vi.fn(record('businessTrips')) }],
+    [LedgerProvider, { deleteLedgerRecordsByChargeIds: vi.fn(record('ledger')) }],
+    [ChargeSpreadProvider, { deleteAllChargeSpreadByChargeIds: vi.fn(record('spread')) }],
+    [
+      UnbalancedBusinessesProvider,
+      { deleteChargeUnbalancedBusinessesByChargeIds: vi.fn(record('unbalanced')) },
+    ],
+    [
+      BalanceCancellationProvider,
+      { deleteBalanceCancellationsByChargeIds: vi.fn(record('balanceCancellation')) },
+    ],
+    [
+      BankDepositChargesProvider,
+      { unlinkChargesFromBankDepositsByChargeIds: vi.fn(record('bankDeposits')) },
+    ],
+    [ChargesProvider, charges],
+  ]);
   const injector = {
     get: (token: unknown) => {
-      if (!instances.has(token)) {
-        instances.set(token, create(token));
+      const provider = providers.get(token);
+      if (!provider) {
+        throw new Error('unexpected provider requested');
       }
-      return instances.get(token);
+      return provider;
     },
   } as unknown as Injector;
 
-  return { injector, calls, client, transaction, deleteBalanceCancellation, deleteChargesByIds };
+  return { injector, calls, client, transaction, charges, providers };
 }
 
 describe('deleteCharges', () => {
-  it('clears balance cancellations of every charge before deleting the charges', async () => {
-    const { injector, calls, deleteBalanceCancellation, deleteChargesByIds } = buildInjector();
+  it('clears every kind of annotation once for all the charges, then deletes them', async () => {
+    const { injector, calls } = buildInjector();
 
-    await deleteCharges([CHARGE_A, CHARGE_B], injector);
+    await deleteCharges([CHARGE_A, CHARGE_B, CHARGE_A], injector);
 
-    expect(deleteBalanceCancellation).toHaveBeenCalledWith([CHARGE_A], expect.anything());
-    expect(deleteBalanceCancellation).toHaveBeenCalledWith([CHARGE_B], expect.anything());
-    expect(deleteChargesByIds).toHaveBeenCalledWith(
-      { chargeIds: [CHARGE_A, CHARGE_B] },
-      expect.anything(),
-    );
-    expect(calls.at(-2)).toMatch(/^charges:/);
+    const ids = JSON.stringify([CHARGE_A, CHARGE_B]);
+    expect(calls).toEqual([
+      `auth:[${ids}]`,
+      'adminContext:[]',
+      'begin',
+      `tags:[${ids}]`,
+      `businessTrips:[${ids}]`,
+      `ledger:[${ids}]`,
+      `spread:[{"chargeIds":${ids}}]`,
+      `unbalanced:[${ids}]`,
+      `balanceCancellation:[${ids}]`,
+      `bankDeposits:[${ids}]`,
+      `charges:[{"chargeIds":${ids}}]`,
+      'commit',
+    ]);
   });
 
-  it('runs every clearing step and the delete inside one transaction, on its client', async () => {
-    const { injector, calls, client, transaction, deleteChargesByIds } = buildInjector();
+  it('runs every write on the transaction client', async () => {
+    const { injector, client, providers } = buildInjector();
 
     await deleteCharges([CHARGE_A], injector);
 
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(calls[0]).toBe('begin');
-    expect(calls.at(-1)).toBe('commit');
-    expect(deleteChargesByIds.mock.calls[0]?.at(-1)).toBe(client);
+    for (const [token, provider] of providers) {
+      if (token === TenantAwareDBClient || token === AdminContextProvider) {
+        continue;
+      }
+      for (const [name, fn] of Object.entries(provider)) {
+        if (name === 'assertCanDeleteCharges' || name === 'invalidateCharge') {
+          continue;
+        }
+        expect((fn as ReturnType<typeof vi.fn>).mock.calls[0]?.at(-1), name).toBe(client);
+      }
+    }
   });
 
-  it('stops at the first failing step and lets the transaction roll back', async () => {
-    const { injector, calls, deleteChargesByIds } = buildInjector();
-    const tags = injector.get(ChargeTagsProvider) as { clearAllChargeTags: unknown };
-    tags.clearAllChargeTags = vi.fn().mockRejectedValue(new Error('boom'));
+  it('refuses before any write when the caller may not delete the charges', async () => {
+    const { injector, transaction, charges } = buildInjector();
+    charges.assertCanDeleteCharges.mockRejectedValue(new Error('Access denied'));
+
+    await expect(deleteCharges([CHARGE_A], injector)).rejects.toThrow(/Access denied/);
+
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('stops at the first failing step, rolls back and drops the cached charges', async () => {
+    const { injector, calls, charges, providers } = buildInjector();
+    providers.get(ChargeTagsProvider)!.clearAllChargeTags = vi
+      .fn()
+      .mockRejectedValue(new Error('boom'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await expect(deleteCharges([CHARGE_A], injector)).rejects.toThrow(/deletion error/);
+    await expect(deleteCharges([CHARGE_A, CHARGE_B], injector)).rejects.toThrow(
+      /deletion error: Failed to clear tags/,
+    );
 
-    expect(deleteChargesByIds).not.toHaveBeenCalled();
+    expect(charges.deleteChargesByIds).not.toHaveBeenCalled();
     expect(calls).not.toContain('commit');
+    expect(charges.invalidateCharge).toHaveBeenCalledWith(CHARGE_A);
+    expect(charges.invalidateCharge).toHaveBeenCalledWith(CHARGE_B);
   });
 
   it('does nothing for an empty list', async () => {
-    const { injector, transaction } = buildInjector();
+    const { injector, transaction, charges } = buildInjector();
 
     await deleteCharges([], injector);
 
+    expect(charges.assertCanDeleteCharges).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
   });
 });

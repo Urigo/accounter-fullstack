@@ -9,6 +9,7 @@ import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { makeUUID } from '../../../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../../../environment.js';
 import { createGraphQLApp } from '../../../modules-app.js';
+import { agentPlugins } from '../../../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
 
 /**
@@ -20,7 +21,9 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  * records, spread, unbalanced businesses, balance cancellations and bank deposit link. When the
  * final delete of the charge is refused — here by a row in a test-only table that references the
  * charge with ON DELETE RESTRICT, as the planned charge discussions will — the charge and every
- * one of those records must be left exactly as they were.
+ * one of those records must be left exactly as they were. The same holds when the deletion runs
+ * inside a larger transaction (`mutation @atomic`): only the deletion's own savepoint rolls back,
+ * and the rest of the operation commits.
  */
 
 // See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
@@ -61,11 +64,20 @@ const BASE_CHARGE = makeUUID('charge', 'delete-charges-base');
 const MERGED_CHARGE = makeUUID('charge', 'delete-charges-merged');
 const MOVED_FROM_CHARGE = makeUUID('charge', 'delete-charges-moved-from');
 const MOVED_TO_CHARGE = makeUUID('charge', 'delete-charges-moved-to');
-const ALL_CHARGES = [CHARGE, BASE_CHARGE, MERGED_CHARGE, MOVED_FROM_CHARGE, MOVED_TO_CHARGE];
+const SECOND_MERGED_CHARGE = makeUUID('charge', 'delete-charges-second-merged');
+const ALL_CHARGES = [
+  CHARGE,
+  BASE_CHARGE,
+  MERGED_CHARGE,
+  SECOND_MERGED_CHARGE,
+  MOVED_FROM_CHARGE,
+  MOVED_TO_CHARGE,
+];
 
 const MERGED_DOCUMENT = makeUUID('document', 'delete-charges-merged-document');
+const SECOND_MERGED_DOCUMENT = makeUUID('document', 'delete-charges-second-merged-document');
 const MOVED_DOCUMENT = makeUUID('document', 'delete-charges-moved-document');
-const ALL_DOCUMENTS = [MERGED_DOCUMENT, MOVED_DOCUMENT];
+const ALL_DOCUMENTS = [MERGED_DOCUMENT, SECOND_MERGED_DOCUMENT, MOVED_DOCUMENT];
 
 /**
  * A schema of its own for the blocking table, so that suites that inspect every table of
@@ -88,6 +100,7 @@ const ANNOTATIONS = [
 type GraphQLResponse<T> = {
   data?: T | null;
   errors?: Array<{ message: string; extensions?: { code?: string } }>;
+  extensions?: { transaction?: { mode: string; committed: boolean } };
 };
 type App = { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
 
@@ -203,6 +216,15 @@ async function annotateCharge(client: PoolClient, chargeId: string) {
     `INSERT INTO ${qualifyTable('charges_bank_deposits')} (id, account_id, owner_id)
      VALUES ($1, $2, $3)`,
     [chargeId, BANK_ACCOUNT, OWNER_ID],
+  );
+}
+
+/** Locks the ledger records of a charge, as closing a period does. */
+async function lockLedger(chargeId: string) {
+  await withSuperuserClient(client =>
+    client.query(`UPDATE ${qualifyTable('ledger_records')} SET locked = TRUE WHERE charge_id = $1`, [
+      chargeId,
+    ]),
   );
 }
 
@@ -357,7 +379,13 @@ beforeAll(async () => {
   yoga = createYoga({
     maskedErrors: false,
     logging: false,
-    plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
+    plugins: [
+      dbCleanupPlugin(),
+      // for `mutation @atomic`: the whole operation in one transaction
+      ...agentPlugins(transformedSchema, { confirmationSecret: 'delete-charges-test-secret' }),
+      useGraphQLModules(application),
+      useSchema(transformedSchema),
+    ],
     context: () => ({ env, pool, rawAuth: { authType: 'devBypass', token: OWNER_USER } }),
   });
 });
@@ -414,6 +442,24 @@ describe('deleting a charge in one transaction', () => {
       expect(retry.errors).toBeUndefined();
       expect(annotationCounts(await chargeSnapshot(CHARGE))).toEqual(NONE);
     });
+
+    it('refuses a charge with locked ledger records and leaves everything as it was', async () => {
+      await withSuperuserClient(async client => {
+        await insertCharge(client, CHARGE, 'delete-charges: locked ledger');
+        await annotateCharge(client, CHARGE);
+      });
+      await lockLedger(CHARGE);
+      const before = await chargeSnapshot(CHARGE);
+
+      const result = await execute<{ deleteCharge: boolean }>(DELETE_CHARGE, { chargeId: CHARGE });
+
+      expect(result.errors?.[0]).toMatchObject({
+        message: 'Cannot adjust locked ledger records',
+        extensions: { code: 'LEDGER_LOCK_ERROR' },
+      });
+      // tags and business trip link are cleared before the ledger step: rolled back with it
+      expect(await chargeSnapshot(CHARGE)).toEqual(before);
+    });
   });
 
   describe('mergeCharges', () => {
@@ -445,6 +491,33 @@ describe('deleting a charge in one transaction', () => {
       expect(await documentChargeId(MERGED_DOCUMENT)).toBe(MERGED_CHARGE);
       expect(await chargeSnapshot(MERGED_CHARGE)).toEqual(mergedBefore);
       expect(await chargeSnapshot(BASE_CHARGE)).toEqual(baseBefore);
+    });
+
+    it('merges nothing when only the second of two merged charges cannot be deleted', async () => {
+      await seedMerge();
+      await withSuperuserClient(async client => {
+        await insertCharge(client, SECOND_MERGED_CHARGE, 'delete-charges: second merged');
+        await annotateCharge(client, SECOND_MERGED_CHARGE);
+        await insertDocument(client, SECOND_MERGED_DOCUMENT, SECOND_MERGED_CHARGE);
+      });
+      await blockDelete(SECOND_MERGED_CHARGE);
+      const before = await Promise.all(
+        [BASE_CHARGE, MERGED_CHARGE, SECOND_MERGED_CHARGE].map(chargeSnapshot),
+      );
+
+      const result = await execute<{ mergeCharges: { __typename: string } }>(MERGE_CHARGES, {
+        base: BASE_CHARGE,
+        merged: [MERGED_CHARGE, SECOND_MERGED_CHARGE],
+        description: 'delete-charges: base after merge',
+      });
+
+      const failure = result.errors?.[0]?.message ?? JSON.stringify(result.data?.mergeCharges);
+      expect(failure).toMatch(/Failed to delete charge/);
+      expect(await documentChargeId(MERGED_DOCUMENT)).toBe(MERGED_CHARGE);
+      expect(await documentChargeId(SECOND_MERGED_DOCUMENT)).toBe(SECOND_MERGED_CHARGE);
+      expect(
+        await Promise.all([BASE_CHARGE, MERGED_CHARGE, SECOND_MERGED_CHARGE].map(chargeSnapshot)),
+      ).toEqual(before);
     });
 
     it('moves the records to the base charge and deletes the merged charge with its annotations', async () => {
@@ -496,6 +569,42 @@ describe('deleting a charge in one transaction', () => {
       });
       expect(await documentChargeId(MOVED_DOCUMENT)).toBe(MOVED_TO_CHARGE);
       // the cleanup failed as a whole: the charge keeps its tags, ledger records and links
+      expect(await chargeSnapshot(MOVED_FROM_CHARGE)).toEqual(before);
+    });
+
+    it('inside a larger transaction, rolls back only the failed cleanup and commits the rest', async () => {
+      await seedMove();
+      await blockDelete(MOVED_FROM_CHARGE);
+      const before = await chargeSnapshot(MOVED_FROM_CHARGE);
+
+      const result = await execute<{
+        updateCharge: { __typename: string };
+        updateDocument: { __typename: string; deletedChargeId?: string | null };
+      }>(
+        /* GraphQL */ `
+          mutation MoveAtomically($to: UUID!, $documentId: UUID!) @atomic {
+            updateCharge(chargeId: $to, fields: { userDescription: "delete-charges: received" }) {
+              __typename
+            }
+            updateDocument(documentId: $documentId, fields: { chargeId: $to }) {
+              __typename
+              ... on UpdateDocumentSuccessfulResult {
+                deletedChargeId
+              }
+            }
+          }
+        `,
+        { to: MOVED_TO_CHARGE, documentId: MOVED_DOCUMENT },
+      );
+
+      expect(result.errors).toBeUndefined();
+      expect(result.extensions?.transaction).toEqual({ mode: 'atomic', committed: true });
+      expect(result.data?.updateDocument).toMatchObject({ deletedChargeId: null });
+      // the operation's other writes committed: the earlier field and the move itself
+      const [movedTo] = (await chargeSnapshot(MOVED_TO_CHARGE)).charges;
+      expect(movedTo).toMatchObject({ user_description: 'delete-charges: received' });
+      expect(await documentChargeId(MOVED_DOCUMENT)).toBe(MOVED_TO_CHARGE);
+      // and only the cleanup's savepoint rolled back: the emptied charge is whole
       expect(await chargeSnapshot(MOVED_FROM_CHARGE)).toEqual(before);
     });
 

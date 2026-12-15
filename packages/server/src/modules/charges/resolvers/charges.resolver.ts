@@ -603,33 +603,40 @@ export const chargesResolvers: ChargesModule.Resolvers &
 
         // The base charge's own changes and the merge are one transaction: a merge that fails
         // leaves the base charge as it was, too.
-        await injector.get(TenantAwareDBClient).transaction(async client => {
-          if (fields) {
-            const adjustedFields: IUpdateChargeParams = {
-              accountantStatus: fields?.accountantApproval,
-              type: fields?.type,
-              isProperty: fields?.isDecreasedVAT,
-              isInvoicePaymentDifferentCurrency: fields?.isInvoicePaymentDifferentCurrency,
-              optionalVAT: fields?.optionalVAT,
-              optionalDocuments: fields?.optionalDocuments,
-              userDescription: fields?.userDescription,
-              chargeId: baseChargeID,
-            };
-            await injector
-              .get(ChargesProvider)
-              .updateCharge({ ...adjustedFields }, client)
-              .catch(e => {
-                const message = `Failed to update charge ID="${baseChargeID}" before merge`;
-                console.error(`${message}: ${e}`);
-                if (e instanceof GraphQLError) {
-                  throw e;
-                }
-                throw new Error(message);
-              });
-          }
+        await injector
+          .get(TenantAwareDBClient)
+          .transaction(async client => {
+            if (fields) {
+              const adjustedFields: IUpdateChargeParams = {
+                accountantStatus: fields?.accountantApproval,
+                type: fields?.type,
+                isProperty: fields?.isDecreasedVAT,
+                isInvoicePaymentDifferentCurrency: fields?.isInvoicePaymentDifferentCurrency,
+                optionalVAT: fields?.optionalVAT,
+                optionalDocuments: fields?.optionalDocuments,
+                userDescription: fields?.userDescription,
+                chargeId: baseChargeID,
+              };
+              await injector
+                .get(ChargesProvider)
+                .updateCharge({ ...adjustedFields }, client)
+                .catch(e => {
+                  const message = `Failed to update charge ID="${baseChargeID}" before merge`;
+                  console.error(`${message}: ${e}`);
+                  if (e instanceof GraphQLError) {
+                    throw e;
+                  }
+                  throw new Error(message);
+                });
+            }
 
-          await mergeChargesExecutor(chargeIdsToMerge, baseChargeID, injector);
-        });
+            await mergeChargesExecutor(chargeIdsToMerge, baseChargeID, injector);
+          })
+          .catch(async e => {
+            // rolled back: the base charge is as it was, not as `updateCharge` cached it
+            await injector.get(ChargesProvider).invalidateCharge(baseChargeID);
+            throw e;
+          });
 
         const degradedCharges = await degradeChargesAccountantApproval(injector, [baseChargeID]);
 

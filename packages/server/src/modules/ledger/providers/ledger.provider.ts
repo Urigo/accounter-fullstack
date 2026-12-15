@@ -22,6 +22,7 @@ import type {
   IGetLedgerRecordsByIdsQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
+  ILockLedgerRecordsOfChargesQuery,
   ILockLedgerRecordsQuery,
   IReplaceLedgerRecordsChargeIdParams,
   IReplaceLedgerRecordsChargeIdQuery,
@@ -250,6 +251,14 @@ const deleteLedgerRecords = sql<IDeleteLedgerRecordsQuery>`
   DELETE FROM accounter_schema.ledger_records
   WHERE id IN $$ledgerRecordIds
   AND owner_id = $ownerId;
+`;
+
+const lockLedgerRecordsOfCharges = sql<ILockLedgerRecordsOfChargesQuery>`
+  SELECT id, locked
+  FROM accounter_schema.ledger_records
+  WHERE charge_id IN $$chargeIds
+  AND owner_id = $ownerId
+  FOR UPDATE;
 `;
 
 const deleteLedgerRecordsByChargeIds = sql<IDeleteLedgerRecordsByChargeIdsQuery>`
@@ -487,22 +496,26 @@ export class LedgerProvider {
    * Deletes the ledger records of the given charges, refusing (with `LedgerLockError`) when any
    * of them is locked. A plain method rather than a DataLoader, so that it can run inside a
    * caller's `transaction()` scope: the lock check and the delete both run on its `client`.
+   *
+   * The check locks the records it reads (`FOR UPDATE`) until the transaction ends, so a
+   * concurrent `lockLedgerRecords` cannot lock them between the check and the delete. Without a
+   * `client` it opens a transaction of its own for that.
    */
   public async deleteLedgerRecordsByChargeIds(chargeIds: readonly string[], client?: PoolClient) {
     if (chargeIds.length === 0) {
       return;
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    const db = client ?? this.db;
 
-    // validate none are locked
-    const records = await getLedgerRecordsByChargesIds.run({ chargeIds, ownerId }, db);
-    if (records.some(record => record.locked)) {
-      throw new LedgerLockError();
-    }
-
-    this.clearCache();
-    await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
+    const run = async (db: PoolClient) => {
+      const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, db);
+      if (records.some(record => record.locked)) {
+        throw new LedgerLockError();
+      }
+      this.clearCache();
+      await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
+    };
+    await (client ? run(client) : this.db.transaction(run));
   }
 
   public replaceLedgerRecordsChargeId(

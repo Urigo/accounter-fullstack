@@ -1273,6 +1273,14 @@ export class ChargesProvider {
     }
   }
 
+  /**
+   * Refuses (with a GraphQL error) unless the caller may delete these charges and can see all of
+   * them. `deleteChargesByIds` checks it too; call it first to refuse before any related writes.
+   */
+  public async assertCanDeleteCharges(chargeIds: readonly string[]) {
+    await this.auth.canDeleteChargesByIds(chargeIds);
+  }
+
   public async deleteChargesByIds(params: IDeleteChargesByIdsParams, client?: PoolClient) {
     const chargeIds = params.chargeIds.filter((chargeId): chargeId is string => !!chargeId);
 
