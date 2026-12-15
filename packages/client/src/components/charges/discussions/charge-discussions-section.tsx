@@ -40,6 +40,8 @@ export type ChargeDiscussionsSummary = {
 
 type Props = {
   chargeId: string;
+  /** The business that owns the charge: whose members can be mentioned. */
+  businessId: string;
   /** From the charge's details (`discussionSummary`): decides whether there is anything to fetch. */
   summary: ChargeDiscussionsSummary;
   /** What a discussion can be started on: the charge first, then its documents and transactions. */
@@ -51,10 +53,12 @@ type Props = {
 type Tab = 'open' | 'all';
 
 function DiscussionList({
+  businessId,
   discussions,
   empty,
   onReply,
 }: {
+  businessId: string;
   discussions: readonly DiscussionItem[];
   empty: string;
   onReply: (input: ReplyToDiscussionInput) => Promise<boolean>;
@@ -66,7 +70,11 @@ function DiscussionList({
     <div className="flex flex-col gap-3">
       {discussions.map(discussion => (
         <DiscussionView key={discussion.id} data={discussion}>
-          <DiscussionReplyBox discussionId={discussion.id} onReply={onReply} />
+          <DiscussionReplyBox
+            businessId={businessId}
+            discussionId={discussion.id}
+            onReply={onReply}
+          />
         </DiscussionView>
       ))}
     </div>
@@ -85,6 +93,7 @@ function DiscussionList({
  */
 export function ChargeDiscussionsSection({
   chargeId,
+  businessId,
   summary,
   items,
   onChange,
@@ -155,6 +164,7 @@ export function ChargeDiscussionsSection({
         </TabsList>
         <TabsContent value="open">
           <DiscussionList
+            businessId={businessId}
             discussions={open}
             empty="No open issues on this charge."
             onReply={reply}
@@ -162,6 +172,7 @@ export function ChargeDiscussionsSection({
         </TabsContent>
         <TabsContent value="all">
           <DiscussionList
+            businessId={businessId}
             discussions={all}
             empty="No discussions on this charge."
             onReply={reply}
@@ -182,7 +193,7 @@ export function ChargeDiscussionsSection({
 
   return (
     <div className="flex flex-col gap-4" data-charge-discussions>
-      <DiscussionComposer items={items} onStart={start} />
+      <DiscussionComposer businessId={businessId} items={items} onStart={start} />
       {list}
     </div>
   );

@@ -65,6 +65,7 @@ import { SalariesTable } from './extended-info/salaries-info.js';
   fragment ChargeExpansionFields on Charge {
     id
     __typename
+    ownerId
     metadata {
       transactionsCount
       documentsCount
@@ -489,6 +490,7 @@ export function ChargeExtendedInfoView({
               <AccordionContent>
                 <ChargeDiscussionsSection
                   chargeId={charge.id}
+                  businessId={charge.ownerId}
                   summary={discussionSummary}
                   items={discussionItems}
                   onChange={onExtendedChange}

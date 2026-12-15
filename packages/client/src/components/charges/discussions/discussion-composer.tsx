@@ -6,6 +6,8 @@ import { DiscussionDraftForm } from './discussion-draft-form.js';
 import type { DiscussionItemOption } from './discussion-items.js';
 
 type Props = {
+  /** The business of the charge: whose members `@` offers to mention. */
+  businessId: string;
   /** What the discussion can be on. The first is the default; the charge comes first. */
   items: readonly DiscussionItemOption[];
   /** Starts the discussion. Resolves to whether it was started: the text is cleared then. */
@@ -21,7 +23,7 @@ const KINDS = [
  * Starts a discussion on the charge, or on one of its documents or transactions (W1, W2): the
  * item, whether it is a note or an issue, and the first message.
  */
-export function DiscussionComposer({ items, onStart }: Props): ReactElement {
+export function DiscussionComposer({ businessId, items, onStart }: Props): ReactElement {
   const itemId = useId();
   const [itemKey, setItemKey] = useState<string>(items[0]?.key ?? '');
   const [kind, setKind] = useState<DiscussionKind>(DiscussionKind.Note);
@@ -31,6 +33,7 @@ export function DiscussionComposer({ items, onStart }: Props): ReactElement {
 
   return (
     <DiscussionDraftForm
+      businessId={businessId}
       label="New discussion"
       placeholder="Write a note, or ask a question…"
       submitLabel={kind === DiscussionKind.Issue ? 'Open issue' : 'Add note'}

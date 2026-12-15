@@ -42,6 +42,7 @@ export const chargeExpansionFragment = graphql`
   fragment ChargeExpansion_charge on Charge {
     id
     __typename
+    ownerId
     metadata {
       transactionsCount
       documentsCount

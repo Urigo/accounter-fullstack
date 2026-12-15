@@ -2,12 +2,14 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DiscussionComposer } from './discussion-composer.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
 
+const BUSINESS_ID = '0193a1b2-0000-7000-8000-0000000000b1';
 const CHARGE_ID = '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 
 const meta = {
   title: 'Charges/Discussions/DiscussionComposer',
   component: DiscussionComposer,
   args: {
+    businessId: BUSINESS_ID,
     items: [
       { key: 'charge', label: 'The charge', item: { chargeId: CHARGE_ID } },
       {
@@ -44,5 +46,11 @@ export const OnlyTheCharge: Story = {
 };
 
 export const ReplyBox: Story = {
-  render: () => <DiscussionReplyBox discussionId="discussion-1" onReply={async () => true} />,
+  render: () => (
+    <DiscussionReplyBox
+      businessId={BUSINESS_ID}
+      discussionId="discussion-1"
+      onReply={async () => true}
+    />
+  ),
 };

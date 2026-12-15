@@ -28,6 +28,8 @@ export const FORMER_MEMBER: Person = {
   isFormerMember: true,
 };
 
+export const BUSINESS_ID = '0193a1b2-0000-7000-8000-0000000000b1';
+
 export const CHARGE_ID = '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
 
 export function discussionMessage(id: string, extra: Partial<Message> = {}): Message {

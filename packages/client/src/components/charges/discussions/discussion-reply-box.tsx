@@ -3,6 +3,8 @@ import type { ReplyToDiscussionInput } from '../../../gql/graphql.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 
 type Props = {
+  /** The business of the discussion: whose members `@` offers to mention. */
+  businessId: string;
   /** The discussion the reply goes to. */
   discussionId: string;
   /** Adds the reply. Resolves to whether it was added: the text is cleared then. */
@@ -10,9 +12,10 @@ type Props = {
 };
 
 /** The reply box under a discussion (W3, W4). A reply does not reopen a resolved issue. */
-export function DiscussionReplyBox({ discussionId, onReply }: Props): ReactElement {
+export function DiscussionReplyBox({ businessId, discussionId, onReply }: Props): ReactElement {
   return (
     <DiscussionDraftForm
+      businessId={businessId}
       label="Reply"
       placeholder="Reply…"
       submitLabel="Reply"

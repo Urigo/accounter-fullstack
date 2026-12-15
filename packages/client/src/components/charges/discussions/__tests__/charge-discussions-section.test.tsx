@@ -16,6 +16,7 @@ import {
 import type { DiscussionItemOption } from '../discussion-items.js';
 import { DiscussionView } from '../discussion-view.js';
 import {
+  BUSINESS_ID,
   CHARGE_ID,
   discussion,
   discussionMessage,
@@ -87,6 +88,7 @@ const renderSection = (summary: ChargeDiscussionsSummary): void =>
       <MemoryRouter>
         <ChargeDiscussionsSection
           chargeId={CHARGE_ID}
+          businessId={BUSINESS_ID}
           summary={summary}
           items={ITEMS}
           onChange={onChange}
