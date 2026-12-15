@@ -419,10 +419,12 @@ async function main() {
 
   server.listen(
     {
-      port: 4000,
+      port: env.general.serverPort,
     },
     () => {
-      log('info', 'server-listening', { url: 'http://localhost:4000/graphql' });
+      log('info', 'server-listening', {
+        url: `http://localhost:${env.general.serverPort}/graphql`,
+      });
     },
   );
 }

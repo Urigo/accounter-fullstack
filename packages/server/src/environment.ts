@@ -182,6 +182,14 @@ const CredentialsModel = zod.object({
 
 const GeneralModel = zod.object({
   FRONTEND_URL: zod.url().optional(),
+  // The port the GraphQL server listens on. Not `PORT`: Render sets that on every web service, and
+  // the deployed server listens on 4000 as configured there. `yarn stack` gives each local stack
+  // its own, so several can run side by side.
+  SERVER_PORT: emptyString(
+    zod
+      .preprocess(numberFromNumberOrNumberString, zod.number().int().min(1).max(65_535))
+      .optional(),
+  ),
 });
 
 const OtelModel = zod
@@ -536,6 +544,7 @@ export const env = {
     : undefined,
   general: {
     frontendUrl: general?.FRONTEND_URL,
+    serverPort: general?.SERVER_PORT ?? 4000,
   },
   devAuth: {
     enabled: devAuth.ALLOW_DEV_AUTH === '1',

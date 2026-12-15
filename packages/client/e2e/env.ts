@@ -40,7 +40,7 @@ export function assertE2eDatabase(): void {
   }
 }
 
-/** The GraphQL server's port. Fixed in `packages/server/src/index.ts`. */
+/** The GraphQL server's port: its default, since the suite does not set `SERVER_PORT`. */
 export const SERVER_PORT = 4000;
 export const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 export const GRAPHQL_URL = `${SERVER_URL}/graphql`;
