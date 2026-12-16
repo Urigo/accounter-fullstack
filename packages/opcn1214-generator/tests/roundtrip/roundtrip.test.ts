@@ -118,7 +118,7 @@ const VARIANTS: ReadonlyArray<[string, Report1214Input, GenerateOptions]> = [
     minimalInput({
       company: {
         fileNumber: '12344',
-        // 9 + the first 7 digits of 000012344 + check digit (main.withholdingFile.companyNumber).
+        // 9 digits starting with 9, with a valid check digit (main.withholdingFile.format).
         withholdingFileNumber: '900001231',
         fax: { prefix: '02', number: '7654321' },
       },
