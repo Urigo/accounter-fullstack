@@ -356,6 +356,12 @@ export function ChargeExtendedInfoView({
     [showDiscussionsOf],
   );
   const clearDiscussionItem = useCallback(() => setDiscussionItemKey(null), []);
+  // A charge with no discussions has no section until an item is picked: scroll once it is there.
+  useEffect(() => {
+    if (discussionItemKey !== null) {
+      discussionsItem.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [discussionItemKey]);
 
   useEffect(() => {
     if (hasDiscussions) {
@@ -525,9 +531,10 @@ export function ChargeExtendedInfoView({
             value={accordionItems}
             onValueChange={setAccordionItems}
           >
-            {/* Shown once the charge has a discussion; the first one is started from the
-                charge's actions menu. */}
-            {hasDiscussions && (
+            {/* Shown once the charge has a discussion, and while a document or transaction is
+                picked (its counter, or "Start Discussion" in its menu): the composer then starts
+                on it. The charge's own first discussion is started from its actions menu. */}
+            {(hasDiscussions || discussionItemKey !== null) && (
               <AccordionItem value="discussions" ref={discussionsItem}>
                 <AccordionTrigger>
                   <div className="flex flex-row items-center gap-2 justify-start w-full">

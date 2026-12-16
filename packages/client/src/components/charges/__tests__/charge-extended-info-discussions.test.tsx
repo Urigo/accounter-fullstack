@@ -270,4 +270,18 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
 
     expect(trigger.getAttribute('data-state')).toBe('open');
   });
+
+  it('shows the section, on the document, when a charge with none starts one from a document', () => {
+    render({ total: 0, open: 0 }, withItems);
+    expect(container.querySelector('[data-testid="discussions-section"]')).toBeNull();
+
+    act(() => documentsTableMock.mock.lastCall?.[0].discussions?.onOpen('doc-1'));
+
+    expect(container.querySelector('[data-testid="discussions-section"]')).not.toBeNull();
+    expect(sectionMock.mock.lastCall?.[0].itemKey).toBe('document:doc-1');
+
+    // Showing every discussion again leaves nothing to show: the section goes.
+    act(() => sectionMock.mock.lastCall?.[0].onClearItem?.());
+    expect(container.querySelector('[data-testid="discussions-section"]')).toBeNull();
+  });
 });
