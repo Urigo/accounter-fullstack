@@ -40,6 +40,7 @@ import { ChargeErrors } from './charge-errors.js';
 import { ChargeTransactionsTable } from './charge-transactions-table.js';
 import { BatchChargesExtendedInfoContext } from './charges-extended-info-loader.js';
 import { ChargeDiscussionsSection } from './discussions/charge-discussions-section.js';
+import { discussionItemsOf } from './discussions/discussion-items.js';
 import { ChargeBankDeposit } from './extended-info/bank-deposit.js';
 import { ChargeMatches } from './extended-info/charge-matches.js';
 import { ConversionInfo } from './extended-info/conversion-info.js';
@@ -315,8 +316,9 @@ export function ChargeExtendedInfoView({
   const isIncomeNoDocsCharge = (charge?.totalAmount?.raw ?? 0) > 0 && !hasReceipts;
   const hasAccountingDocs = hasInvoices || hasReceipts;
   const missingMatches = !hasAccountingDocs || !hasTransactions;
-  const discussionSummary = charge?.discussionSummary;
-  const hasDiscussions = !!discussionSummary?.total;
+  const discussionSummary = charge?.discussionSummary ?? { total: 0, open: 0 };
+  const hasDiscussions = discussionSummary.total > 0;
+  const discussionItems = useMemo(() => discussionItemsOf(charge), [charge]);
 
   useEffect(() => {
     if (hasDiscussions) {
@@ -469,27 +471,30 @@ export function ChargeExtendedInfoView({
             value={accordionItems}
             onValueChange={setAccordionItems}
           >
-            {hasDiscussions && discussionSummary && (
-              <AccordionItem value="discussions">
-                <AccordionTrigger>
-                  <div className="flex flex-row items-center gap-2 justify-start w-full">
-                    Discussions
-                    {discussionSummary.open > 0 && (
-                      <Badge
-                        variant="outline"
-                        className="border-amber-300 text-amber-800"
-                        data-discussions-open-count
-                      >
-                        {discussionSummary.open} open
-                      </Badge>
-                    )}
-                  </div>
-                </AccordionTrigger>
-                <AccordionContent>
-                  <ChargeDiscussionsSection chargeId={charge.id} summary={discussionSummary} />
-                </AccordionContent>
-              </AccordionItem>
-            )}
+            <AccordionItem value="discussions">
+              <AccordionTrigger>
+                <div className="flex flex-row items-center gap-2 justify-start w-full">
+                  Discussions
+                  {discussionSummary.open > 0 && (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-300 text-amber-800"
+                      data-discussions-open-count
+                    >
+                      {discussionSummary.open} open
+                    </Badge>
+                  )}
+                </div>
+              </AccordionTrigger>
+              <AccordionContent>
+                <ChargeDiscussionsSection
+                  chargeId={charge.id}
+                  summary={discussionSummary}
+                  items={discussionItems}
+                  onChange={onExtendedChange}
+                />
+              </AccordionContent>
+            </AccordionItem>
             {chargeType === 'ConversionCharge' && (
               <AccordionItem value="conversion">
                 <AccordionTrigger disabled={!hasTransactions}>Conversion Info</AccordionTrigger>
