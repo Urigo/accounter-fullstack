@@ -176,6 +176,7 @@ export default [
               'ChargeConnection',
               'ChargeEdge',
               'ChargeCounterpartySuggestion',
+              'ChargeGeneralFeesSuggestion',
               'ChargeMatch',
               'ChargeMatchesResult',
               'ChargeMetadata',

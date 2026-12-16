@@ -700,6 +700,12 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionChargesTableErrorsFields_charge on Charge {
         id
+        generalFeesSuggestion {
+          taxCategory {
+            id
+            name
+          }
+        }
         errorsLedger: ledger {
           exchangeRateGaps {
             entity {
