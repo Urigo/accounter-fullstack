@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiscussionKind, type StartDiscussionInput } from '../../../../gql/graphql.js';
 import { DiscussionComposer } from '../discussion-composer.js';
 import type { DiscussionItemOption } from '../discussion-items.js';
-import { CHARGE_ID } from './discussion-fixtures.js';
+import { BUSINESS_ID, CHARGE_ID } from './discussion-fixtures.js';
 import { chooseOption, submit, writeText } from './discussion-helpers.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 const renderComposer = (items: DiscussionItemOption[] = ITEMS): HTMLFormElement => {
-  act(() => root.render(<DiscussionComposer items={items} onStart={onStart} />));
+  act(() => root.render(<DiscussionComposer businessId={BUSINESS_ID} items={items} onStart={onStart} />));
   return container.querySelector<HTMLFormElement>('[data-discussion-composer]')!;
 };
 
@@ -163,7 +163,7 @@ describe('DiscussionComposer', () => {
   it('falls back to the charge when the picked item left the list', async () => {
     const form = renderComposer();
     chooseOption(itemSelect(), 'document:doc-1');
-    act(() => root.render(<DiscussionComposer items={[ITEMS[0]!]} onStart={onStart} />));
+    act(() => root.render(<DiscussionComposer businessId={BUSINESS_ID} items={[ITEMS[0]!]} onStart={onStart} />));
 
     writeText(form, 'Still here');
     await submit(form);

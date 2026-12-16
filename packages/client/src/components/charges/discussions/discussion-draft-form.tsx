@@ -9,8 +9,8 @@ import {
 } from 'react';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
-import { Textarea } from '@/components/ui/textarea.js';
 import { cn } from '@/lib/utils.js';
+import { MentionTextarea } from './mention-textarea.js';
 
 /** What the server accepts as the text of a message, after trimming. */
 export const MAX_DISCUSSION_LENGTH = 10_000;
@@ -30,6 +30,8 @@ export function discussionTextError(text: string): string | null {
 }
 
 type Props = {
+  /** The business of the discussion: whose members `@` offers to mention. */
+  businessId: string;
   /** Names the text box for assistive technology. */
   label: string;
   placeholder: string;
@@ -45,9 +47,11 @@ type Props = {
 
 /**
  * A text box with its send button, shared by the composer and the reply box. An empty or too long
- * text is refused here, with a message, before anything is sent. Cmd or Ctrl and Enter send.
+ * text is refused here, with a message, before anything is sent. Cmd or Ctrl and Enter send. Typing
+ * `@` offers the business's members to mention.
  */
 export function DiscussionDraftForm({
+  businessId,
   label,
   placeholder,
   submitLabel,
@@ -117,11 +121,12 @@ export function DiscussionDraftForm({
       <Label htmlFor={id} className="sr-only">
         {label}
       </Label>
-      <Textarea
+      <MentionTextarea
         id={id}
+        businessId={businessId}
         value={text}
-        onChange={event => {
-          setText(event.target.value);
+        onValueChange={value => {
+          setText(value);
           setError(null);
         }}
         onKeyDown={onKeyDown}

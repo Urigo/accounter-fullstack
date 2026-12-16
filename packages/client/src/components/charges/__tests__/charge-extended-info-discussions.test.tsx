@@ -8,6 +8,7 @@ import { ChargeExtendedInfoView } from '../charge-extended-info.js';
 
 type SectionProps = {
   chargeId: string;
+  businessId: string;
   summary: unknown;
   items: { key: string; label: string; item: unknown }[];
   onChange: () => void;
@@ -32,6 +33,7 @@ const charge = (discussionSummary: { total: number; open: number }, extra: objec
   ({
     __typename: 'CommonCharge',
     id: 'charge-1',
+    ownerId: 'business-1',
     metadata: {
       transactionsCount: 0,
       documentsCount: 0,
@@ -97,7 +99,11 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
     openDiscussions();
     expect(container.querySelector('[data-testid="discussions-section"]')).not.toBeNull();
     expect(sectionMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ chargeId: 'charge-1', summary: { total: 0, open: 0 } }),
+      expect.objectContaining({
+        chargeId: 'charge-1',
+        businessId: 'business-1',
+        summary: { total: 0, open: 0 },
+      }),
     );
   });
 

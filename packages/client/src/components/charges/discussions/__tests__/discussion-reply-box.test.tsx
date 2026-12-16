@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplyToDiscussionInput } from '../../../../gql/graphql.js';
 import { DiscussionReplyBox } from '../discussion-reply-box.js';
+import { BUSINESS_ID } from './discussion-fixtures.js';
 import { submit, writeText } from './discussion-helpers.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,7 +25,11 @@ afterEach(() => {
 });
 
 const renderBox = (discussionId = 'discussion-1'): HTMLFormElement => {
-  act(() => root.render(<DiscussionReplyBox discussionId={discussionId} onReply={onReply} />));
+  act(() =>
+    root.render(
+      <DiscussionReplyBox businessId={BUSINESS_ID} discussionId={discussionId} onReply={onReply} />,
+    ),
+  );
   return container.querySelector<HTMLFormElement>('[data-discussion-reply]')!;
 };
 
