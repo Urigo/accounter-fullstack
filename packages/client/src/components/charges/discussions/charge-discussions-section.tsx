@@ -65,8 +65,9 @@ type Props = {
  * each naming its item, with a composer to start one and a reply box under each. "Open" lists the
  * open issues; "All" lists every discussion, open issues first.
  *
- * The composer is always there. The discussions are fetched only when the charge's summary says
- * there are some, so expanding a charge with none sends no request. They are fetched again when
+ * The charge's details show the section only once the charge has a discussion; the first one is
+ * started from the charge's actions menu (`StartChargeDiscussionDialog`). The composer here starts
+ * more. The discussions are fetched only when the summary says there are some. They are fetched again when
  * the summary changes (a discussion was started, here or elsewhere) and after any change made
  * here: a reply, an edit or a removal change no count, and the rest may leave it as it was.
  * Resolve, reopen, change the kind, edit and remove show on each discussion and message where the

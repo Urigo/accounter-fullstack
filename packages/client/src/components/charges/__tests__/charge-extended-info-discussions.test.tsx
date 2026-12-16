@@ -108,26 +108,26 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
       ),
     );
 
-  const openDiscussions = (): void => {
-    const trigger = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button =>
-      button.textContent?.startsWith('Discussions'),
-    )!;
-    act(() => trigger.click());
-  };
-
-  it('is there for a charge with no discussions, closed, so that one can be started', () => {
+  it('is not there for a charge with no discussions: the first one starts from the actions menu', () => {
     render({ total: 0, open: 0 });
-    expect(container.textContent).toContain('Discussions');
+    expect(
+      [...container.querySelectorAll('button')].some(button =>
+        button.textContent?.startsWith('Discussions'),
+      ),
+    ).toBe(false);
     expect(container.querySelector('[data-discussions-open-count]')).toBeNull();
     expect(sectionMock).not.toHaveBeenCalled();
+  });
 
-    openDiscussions();
+  it('appears, open, once the charge has its first discussion', () => {
+    render({ total: 0, open: 0 });
+    render({ total: 1, open: 1 });
     expect(container.querySelector('[data-testid="discussions-section"]')).not.toBeNull();
     expect(sectionMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         chargeId: 'charge-1',
         businessId: 'business-1',
-        summary: { total: 0, open: 0 },
+        summary: { total: 1, open: 1 },
       }),
     );
   });
