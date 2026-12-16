@@ -112,7 +112,7 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
   and ports 4000 and 4183 free. See `e2e/README.md`.
-  `E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e` runs it beside a dev server on 4000.
+  `E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e` runs them beside a dev server on 4000.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports
   success.

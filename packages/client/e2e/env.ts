@@ -40,11 +40,12 @@ export function assertE2eDatabase(): void {
   }
 }
 
+/** The server's own default port, used when `E2E_SERVER_PORT` is unset. */
+export const DEFAULT_SERVER_PORT = 4000;
 /**
  * The GraphQL server's port: `E2E_SERVER_PORT`, else the server's own default (4000). The config
  * passes it to the server as `SERVER_PORT` and to the client build as its GraphQL URL.
  */
-export const DEFAULT_SERVER_PORT = 4000;
 export const SERVER_PORT = Number(process.env.E2E_SERVER_PORT || DEFAULT_SERVER_PORT);
 export const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 export const GRAPHQL_URL = `${SERVER_URL}/graphql`;
