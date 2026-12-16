@@ -84,10 +84,40 @@ export type StackState = {
   business: string;
   businessId: string;
   ownerUserId: string;
-  /** Process group leaders; `null` until started. */
-  pids: { server: number | null; client: number | null };
+  /** The server's and the client's process group leaders; `null` until started. */
+  processes: { server: TrackedProcess | null; client: TrackedProcess | null };
   createdAt: string;
 };
+
+/**
+ * A process the stack started: its id and its start time as `ps -o lstart=` gives it. An id
+ * alone is not enough to signal it later: after a reboot, or once ids wrap around, the same id
+ * can belong to an unrelated program.
+ */
+export type TrackedProcess = { pid: number; started: string };
+
+/**
+ * Parse `ps -o pgid= -o lstart= -p <pid>` (run with `LC_ALL=C`): the process group and the start
+ * time, whitespace collapsed. `null` for no output, which is what `ps` gives for no such process.
+ */
+export function parseProcessInfo(output: string): { pgid: number; started: string } | null {
+  const match = /^\s*(\d+)\s+(\S.*?)\s*$/.exec(output);
+  if (!match) {
+    return null;
+  }
+  return { pgid: Number(match[1]), started: match[2].replaceAll(/\s+/g, ' ') };
+}
+
+/**
+ * Whether `info` (from `parseProcessInfo`) is still the process the stack started: the same
+ * start time, and still the leader of its own process group, which `down` signals as a whole.
+ */
+export function isSameProcess(
+  tracked: TrackedProcess,
+  info: { pgid: number; started: string } | null,
+): boolean {
+  return info !== null && info.pgid === tracked.pid && info.started === tracked.started;
+}
 
 /** The URLs a stack serves. */
 export function stackUrls(state: Pick<StackState, 'serverPort' | 'clientPort'>) {
@@ -139,7 +169,7 @@ up      Run this checkout's stack, or report it if it is already running:
           5. start the server (yarn server:dev, with dev auth) and the client (vite) in the
              background, and wait until both answer.
         --name defaults to the checkout's folder name. --business names the tenant
-        (default "${DEFAULT_TENANT_NAME}").
+        (default: the stack's own, or "${DEFAULT_TENANT_NAME}" for a new stack).
 ls      List every stack: name, checkout, database, URLs and whether it is running.
 down    Stop a stack's server and client, drop its database (--keep-db keeps it) and forget it.
         --remove-worktree also runs git worktree remove on its checkout (never the main
@@ -156,7 +186,8 @@ export type StackCommand =
   | {
       command: 'up';
       name: string | undefined;
-      business: string;
+      /** `undefined` when not passed: `up` keeps the stack's own business, or the default. */
+      business: string | undefined;
       fresh: boolean;
       install: boolean;
       codegen: boolean;
@@ -197,7 +228,7 @@ export function parseStackArgs(argv: readonly string[]): StackCommand {
       if (name !== undefined) {
         assertStackName(name);
       }
-      const business = values.business?.trim() ?? DEFAULT_TENANT_NAME;
+      const business = values.business?.trim();
       if (business === '') {
         throw new Error('--business cannot be empty.');
       }

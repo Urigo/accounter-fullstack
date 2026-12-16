@@ -30,8 +30,11 @@ import pg from 'pg';
 import { assertLocalDatabaseOnly } from '../../packages/migrations/src/local-db-guard.js';
 import {
   clientEnv,
+  DEFAULT_TENANT_NAME,
   defaultStackName,
+  isSameProcess,
   isStackDatabaseName,
+  parseProcessInfo,
   parseStackArgs,
   pickSlot,
   postgresEnv,
@@ -44,6 +47,7 @@ import {
   USAGE,
   type StackConnection,
   type StackState,
+  type TrackedProcess,
 } from './options.js';
 
 /** Captured first, so nothing a module loads later can reach the children. */
@@ -107,9 +111,17 @@ function logPath(name: string, which: 'server' | 'client' | 'setup'): string {
   return join(STACKS_DIR, `${name}.${which}.log`);
 }
 
+function loadState(path: string): StackState {
+  const state = JSON.parse(readFileSync(path, 'utf8')) as StackState;
+  // A state file from before start times were recorded has bare ids, which cannot be told apart
+  // from a reused id: treat those processes as gone rather than risk signalling another program.
+  state.processes ??= { server: null, client: null };
+  return state;
+}
+
 function readState(name: string): StackState | undefined {
   const path = statePath(name);
-  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as StackState) : undefined;
+  return existsSync(path) ? loadState(path) : undefined;
 }
 
 function writeState(state: StackState): void {
@@ -123,7 +135,7 @@ function allStates(): StackState[] {
   }
   return readdirSync(STACKS_DIR)
     .filter(file => file.endsWith('.json'))
-    .map(file => JSON.parse(readFileSync(join(STACKS_DIR, file), 'utf8')) as StackState)
+    .map(file => loadState(join(STACKS_DIR, file)))
     .sort((a, b) => a.slot - b.slot);
 }
 
@@ -162,16 +174,19 @@ async function withLock<T>(work: () => Promise<T>): Promise<T> {
 
 // --- processes and ports -----------------------------------------------------------------------
 
-function isAlive(pid: number | null): boolean {
-  if (pid === null) {
-    return false;
-  }
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
+/** The process group and start time of `pid`, or `null` if there is no such process. */
+function processInfo(pid: number): { pgid: number; started: string } | null {
+  const result = spawnSync('ps', ['-o', 'pgid=', '-o', 'lstart=', '-p', String(pid)], {
+    // A fixed locale, so the start time reads the same on every call.
+    env: { ...BASE_ENV, LC_ALL: 'C' },
+    encoding: 'utf8',
+  });
+  return result.status === 0 ? parseProcessInfo(result.stdout) : null;
+}
+
+/** The process the stack started is still running: same id, same start time, same group. */
+function isAlive(tracked: TrackedProcess | null): boolean {
+  return tracked !== null && isSameProcess(tracked, processInfo(tracked.pid));
 }
 
 function answers(port: number, host: string): Promise<boolean> {
@@ -206,21 +221,24 @@ async function isPortFree(port: number): Promise<boolean> {
   return canListen(port);
 }
 
-/** Stop a process group: TERM, then KILL after ten seconds. */
-async function stopGroup(pid: number | null): Promise<void> {
-  if (!isAlive(pid)) {
+/**
+ * Stop a process group the stack started: TERM, then KILL after ten seconds. Does nothing unless
+ * its leader is still the process the stack started, so a reused id is never signalled.
+ */
+async function stopGroup(tracked: TrackedProcess | null): Promise<void> {
+  if (tracked === null || !isAlive(tracked)) {
     return;
   }
   const signal = (name: NodeJS.Signals) => {
     try {
-      process.kill(-pid!, name);
+      process.kill(-tracked.pid, name);
     } catch {
       // Already gone.
     }
   };
   signal('SIGTERM');
   const deadline = Date.now() + 10_000;
-  while (isAlive(pid) && Date.now() < deadline) {
+  while (isAlive(tracked) && Date.now() < deadline) {
     await new Promise(resolveWait => setTimeout(resolveWait, 200));
   }
   signal('SIGKILL');
@@ -289,7 +307,7 @@ function startDetached(
   command: string,
   args: string[],
   options: { cwd: string; env: NodeJS.ProcessEnv; log: string },
-): number {
+): TrackedProcess {
   const fd = openSync(options.log, 'a');
   writeFileSync(fd, `\n$ ${command} ${args.join(' ')}   (${new Date().toISOString()})\n`);
   const stdio: StdioOptions = ['ignore', fd, fd];
@@ -299,19 +317,20 @@ function startDetached(
   if (child.pid === undefined) {
     fail(`Could not start ${command} ${args.join(' ')}`);
   }
-  return child.pid;
+  // No start time means it already exited; an empty one never matches, so it reads as stopped.
+  return { pid: child.pid, started: processInfo(child.pid)?.started ?? '' };
 }
 
 async function waitFor(
   url: string,
-  pid: number,
+  tracked: TrackedProcess,
   timeoutMs: number,
   log: string,
   what: string,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (!isAlive(pid)) {
+    if (!isAlive(tracked)) {
       fail(`The ${what} stopped before it answered. Last lines of ${log}:\n${tail(log)}`);
     }
     try {
@@ -453,7 +472,21 @@ async function up(
   if (existing && resolve(existing.checkout) !== resolve(checkout)) {
     fail(`The stack "${name}" belongs to ${existing.checkout}. Pass --name <another name>.`);
   }
-  if (existing && isAlive(existing.pids.server) && isAlive(existing.pids.client)) {
+  if (
+    existing &&
+    options.business !== undefined &&
+    options.business !== existing.business &&
+    (isAlive(existing.processes.server) || isAlive(existing.processes.client))
+  ) {
+    fail(
+      `The stack "${name}" runs the business "${existing.business}". To switch it to ` +
+        `"${options.business}", run ${STACK_COMMAND} down ${name} first.`,
+    );
+  }
+  // Restarting keeps the stack's business: the tenant's ids come from its name, so another name
+  // would seed a second, empty business and sign in as its owner.
+  const business = options.business ?? existing?.business ?? DEFAULT_TENANT_NAME;
+  if (existing && isAlive(existing.processes.server) && isAlive(existing.processes.client)) {
     if (options.fresh) {
       fail(
         `The stack "${name}" is running. Run ${STACK_COMMAND} down ${name} first, then up --fresh.`,
@@ -464,8 +497,8 @@ async function up(
   }
   if (existing) {
     // Half running: start over with both.
-    await stopGroup(existing.pids.server);
-    await stopGroup(existing.pids.client);
+    await stopGroup(existing.processes.server);
+    await stopGroup(existing.processes.client);
   }
 
   // Reserve a slot before the slow work, so a second `up` running at the same time picks another.
@@ -495,10 +528,10 @@ async function up(
       database,
       serverPort: ports.server,
       clientPort: ports.client,
-      business: options.business,
+      business,
       businessId: existing?.businessId ?? '',
       ownerUserId: existing?.ownerUserId ?? '',
-      pids: { server: null, client: null },
+      processes: { server: null, client: null },
       createdAt: existing?.createdAt ?? new Date().toISOString(),
     };
     writeState(reserved);
@@ -532,8 +565,8 @@ async function up(
     log: setupLog,
   });
 
-  step(`Seeding the tenant "${options.business}"`);
-  const tenantOutput = capture('yarn', ['local:tenant', '--name', options.business, '--json'], {
+  step(`Seeding the tenant "${business}"`);
+  const tenantOutput = capture('yarn', ['local:tenant', '--name', business, '--json'], {
     cwd: checkout,
     env: dbEnv,
     log: setupLog,
@@ -558,14 +591,14 @@ async function up(
   const serverLog = logPath(name, 'server');
   const clientLog = logPath(name, 'client');
   step(`Starting the server on port ${state.serverPort} (log: ${serverLog})`);
-  state.pids.server = startDetached('yarn', ['workspace', '@accounter/server', 'dev'], {
+  state.processes.server = startDetached('yarn', ['workspace', '@accounter/server', 'dev'], {
     cwd: checkout,
     env: { ...BASE_ENV, ...serverEnv(CONNECTION, state) },
     log: serverLog,
   });
   writeState(state);
   step(`Starting the client on port ${state.clientPort} (log: ${clientLog})`);
-  state.pids.client = startDetached(
+  state.processes.client = startDetached(
     'yarn',
     ['workspace', '@accounter/client', 'dev', '--port', String(state.clientPort), '--strictPort'],
     { cwd: checkout, env: { ...BASE_ENV, ...clientEnv(state) }, log: clientLog },
@@ -577,17 +610,23 @@ async function up(
     step('Waiting for the server (it builds first)');
     await waitFor(
       `http://localhost:${state.serverPort}/ready`,
-      state.pids.server,
+      state.processes.server,
       SERVER_READY_TIMEOUT_MS,
       serverLog,
       'server',
     );
     step('Waiting for the client');
-    await waitFor(urls.client, state.pids.client, CLIENT_READY_TIMEOUT_MS, clientLog, 'client');
+    await waitFor(
+      urls.client,
+      state.processes.client,
+      CLIENT_READY_TIMEOUT_MS,
+      clientLog,
+      'client',
+    );
   } catch (error) {
-    await stopGroup(state.pids.server);
-    await stopGroup(state.pids.client);
-    state.pids = { server: null, client: null };
+    await stopGroup(state.processes.server);
+    await stopGroup(state.processes.client);
+    state.processes = { server: null, client: null };
     writeState(state);
     throw error;
   }
@@ -602,8 +641,8 @@ function ls(): void {
     return;
   }
   const rows = states.map(state => {
-    const server = isAlive(state.pids.server);
-    const client = isAlive(state.pids.client);
+    const server = isAlive(state.processes.server);
+    const client = isAlive(state.processes.client);
     const status = server && client ? 'running' : server || client ? 'partly running' : 'stopped';
     const urls = stackUrls(state);
     return [
@@ -665,8 +704,8 @@ async function down(
   }
 
   step(`Stopping the server and the client of "${state.name}"`);
-  await stopGroup(state.pids.server);
-  await stopGroup(state.pids.client);
+  await stopGroup(state.processes.server);
+  await stopGroup(state.processes.client);
 
   if (options.keepDb) {
     step(`Keeping ${state.database}`);

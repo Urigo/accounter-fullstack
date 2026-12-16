@@ -160,13 +160,15 @@ It installs, starts the dev Postgres if nothing answers on `localhost:5432`, cre
 `yarn local:tenant`, runs `yarn generate` and `yarn build:tools`, then starts `yarn server:dev` and
 the client in the background. When both answer it prints the database, the server and client URLs,
 the dev-auth owner and, the first time, the tenant's scraper API key. Running it again reports the
-running stack, or restarts one that stopped.
+running stack, or restarts one that stopped, with the same business unless `--business` names
+another.
 
-```sh
-yarn stack ls # every stack: slot, status, database, URLs, branch, checkout
-yarn stack logs [ [server < name > ] | client]
-yarn stack down [ < name > ]      # stop it, drop its database, forget it
-yarn stack down --remove-worktree # ... and git worktree remove the checkout (keeps the branch)
+```text
+yarn stack ls                                # every stack: slot, status, database, URLs, branch, checkout
+yarn stack logs [<name>] [server|client]
+yarn stack down [<name>] [--keep-db]         # stop it, drop its database, forget it
+yarn stack down [<name>] --remove-worktree [--force]
+                                             # ... and git worktree remove the checkout (keeps the branch)
 ```
 
 - **Name**: the checkout's folder name, or `--name <name>`. `down` and `logs` default to this
