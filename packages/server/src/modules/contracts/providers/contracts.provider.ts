@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
@@ -202,7 +203,7 @@ export class ContractsProvider {
 
   private async contractsByIds(ids: readonly string[]) {
     const contracts = await getContractsByIds.run({ ids }, this.db);
-    return ids.map(id => contracts.find(contract => contract.id === id));
+    return findByKeys(ids, contracts, contract => contract.id);
   }
 
   public getContractsByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -216,9 +217,7 @@ export class ContractsProvider {
       this.getContractsByIdLoader.prime(contract.id, contract);
     });
 
-    return adminBusinessIds.map(adminBusinessId =>
-      contracts.filter(contract => contract.owner_id === adminBusinessId),
-    );
+    return filterByKeys(adminBusinessIds, contracts, contract => contract.owner_id);
   }
 
   public getContractsByAdminBusinessIdLoader = new DataLoader(
@@ -230,7 +229,7 @@ export class ContractsProvider {
     contracts.map(contract => {
       this.getContractsByIdLoader.prime(contract.id, contract);
     });
-    return clientIds.map(clientId => contracts.filter(contract => contract.client_id === clientId));
+    return filterByKeys(clientIds, contracts, contract => contract.client_id);
   }
 
   public getContractsByClientIdLoader = new DataLoader((ids: readonly string[]) =>

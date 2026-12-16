@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { LedgerLockError } from '../../../shared/errors.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -342,7 +343,7 @@ export class LedgerProvider {
       },
       this.db,
     );
-    return ids.map(id => ledgerRecords.find(record => record.id === id));
+    return findByKeys(ids, ledgerRecords, record => record.id);
   }
 
   public getLedgerRecordsByIdLoader = new DataLoader((ledgerIds: readonly string[]) =>
@@ -358,7 +359,7 @@ export class LedgerProvider {
       },
       this.db,
     );
-    return ids.map(id => ledgerRecords.filter(record => record.charge_id === id));
+    return filterByKeys(ids, ledgerRecords, record => record.charge_id);
   }
 
   public getLedgerRecordsByChargesIdLoader = new DataLoader((keys: readonly string[]) =>

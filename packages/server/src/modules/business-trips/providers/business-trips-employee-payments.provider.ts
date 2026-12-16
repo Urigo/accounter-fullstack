@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -98,7 +99,7 @@ export class BusinessTripEmployeePaymentsProvider {
       },
       this.db,
     );
-    return chargeIds.map(id => businessTrips.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, businessTrips, record => record.charge_id);
   }
 
   public getBusinessTripEmployeePaymentsByChargeIdLoader = new DataLoader(

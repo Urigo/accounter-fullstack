@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   translateBenefitedIntangibleAssetWriteError,
@@ -78,7 +79,7 @@ export class BenefitedIntangibleAssetsProvider {
   private async batchAssetsByOwnerIds(ownerIds: readonly string[]) {
     const rows = await getBenefitedIntangibleAssetsByOwnerIds.run({ ownerIds }, this.db);
     // rows come ordered by from_year, development_start_date, id: filtering keeps that order per owner
-    return ownerIds.map(ownerId => rows.filter(row => row.owner_id === ownerId));
+    return filterByKeys(ownerIds, rows, row => row.owner_id);
   }
 
   /** The owner's assets, ordered by `from_year`, `development_start_date`. The owner ID must be lowercase. */

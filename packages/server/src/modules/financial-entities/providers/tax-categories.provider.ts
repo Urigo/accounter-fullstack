@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -241,11 +242,10 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return businessIds.map(
-      businessId =>
-        taxCategories.find(tc => tc.business_id === businessId) as unknown as
-          IGetAllTaxCategoriesResult | undefined, // TODO: temporary type casting, should be fixed later
-    );
+    // TODO: temporary type casting, should be fixed later
+    return findByKeys(businessIds, taxCategories, tc => tc.business_id) as unknown as (
+      IGetAllTaxCategoriesResult | undefined
+    )[];
   }
 
   public taxCategoryByBusinessIDsLoader = new DataLoader((businessIds: readonly string[]) =>
@@ -261,7 +261,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return ids.map(id => taxCategories.find(tc => tc.id === id));
+    return findByKeys(ids, taxCategories, tc => tc.id);
   }
 
   public taxCategoryByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -277,7 +277,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return sortCodes.map(sortCode => taxCategories.filter(tc => tc.sort_code === sortCode));
+    return filterByKeys(sortCodes, taxCategories, tc => tc.sort_code);
   }
 
   public taxCategoriesBySortCodeLoader = new DataLoader((sortCodes: readonly number[]) =>
@@ -321,7 +321,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return ownerIds.map(id => taxCategories.filter(tc => tc.financial_account_owner_id === id));
+    return filterByKeys(ownerIds, taxCategories, tc => tc.financial_account_owner_id);
   }
 
   public taxCategoryByFinancialAccountOwnerIdsLoader = new DataLoader((keys: readonly string[]) =>
@@ -335,9 +335,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return financialAccountIds.map(id =>
-      taxCategories.filter(tc => tc.financial_account_id === id),
-    );
+    return filterByKeys(financialAccountIds, taxCategories, tc => tc.financial_account_id);
   }
 
   public taxCategoryByFinancialAccountIdsLoader = new DataLoader((keys: readonly string[]) =>
@@ -347,10 +345,8 @@ export class TaxCategoriesProvider {
   private async batchBusinessIdsByTaxCategoryIds(taxCategoryIds: readonly string[]) {
     const matches = await getBusinessMatchesByTaxCategoryIds.run({ taxCategoryIds }, this.db);
     // The query orders by business name, so each bucket comes out sorted.
-    return taxCategoryIds.map(taxCategoryId =>
-      matches
-        .filter(match => match.tax_category_id === taxCategoryId)
-        .map(match => match.business_id),
+    return filterByKeys(taxCategoryIds, matches, match => match.tax_category_id).map(
+      categoryMatches => categoryMatches.map(match => match.business_id),
     );
   }
 
@@ -361,7 +357,7 @@ export class TaxCategoriesProvider {
 
   private async batchRevaluedTaxCategoriesByOwnerIds(ownerIds: readonly string[]) {
     const taxCategories = await getRevaluedTaxCategoriesByOwnerIds.run({ ownerIds }, this.db);
-    return ownerIds.map(id => taxCategories.filter(tc => tc.owner_id === id));
+    return filterByKeys(ownerIds, taxCategories, tc => tc.owner_id);
   }
 
   /**

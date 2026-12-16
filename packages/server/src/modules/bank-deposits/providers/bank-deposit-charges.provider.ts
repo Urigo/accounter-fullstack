@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -117,7 +118,7 @@ export class BankDepositChargesProvider {
       },
       this.db,
     );
-    return depositIds.map(id => transactions.filter(t => t.new_deposit_id === id));
+    return filterByKeys(depositIds, transactions, t => t.new_deposit_id);
   }
 
   public getTransactionsByBankDepositLoader = new DataLoader((keys: readonly string[]) =>
