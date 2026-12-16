@@ -277,6 +277,11 @@ type Scenario = {
   executions?: Record<string, SecurityExecutionRow>;
   /** The ingested history of the security across the owner's accounts, for sales and redemptions */
   history?: SecurityExecutionRow[];
+  /**
+   * Every execution of the owner, of every security: when set, a security's history is its own
+   * executions out of these, and a day's executions are looked up in them
+   */
+  portfolio?: SecurityExecutionRow[];
   /** Exchange rates; defaults to `RATES` */
   rates?: MockRate[];
   /**
@@ -307,14 +312,26 @@ function makeInjector(scenario: Scenario) {
       async () => new Map(Object.entries(scenario.executions ?? {})),
     ),
     getSecurityAccountHistory: vi.fn(async () => scenario.history ?? []),
-    getSecurityOwnerHistory: vi.fn(async () => scenario.history ?? []),
+    getSecurityOwnerHistory: vi.fn(async (execution: Pick<SecurityExecutionRow, 'security'>) =>
+      scenario.portfolio
+        ? scenario.portfolio.filter(row => row.security === execution.security)
+        : (scenario.history ?? []),
+    ),
+    getOwnerExecutionsByTradeDates: vi.fn(
+      async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
+        (scenario.portfolio ?? scenario.history ?? []).filter(
+          row => row.trade_date >= fromDate && row.trade_date <= toDate,
+        ),
+    ),
     getSecurityOwnerTransactionsByExecutionId: vi.fn(
-      async () =>
+      async (security: Pick<SecurityExecutionRow, 'security'>) =>
         new Map(
           Object.entries(
             scenario.acquisitionTransactions ??
               Object.fromEntries(
-                (scenario.history ?? [])
+                (scenario.portfolio?.filter(row => row.security === security.security) ??
+                  scenario.history ??
+                  [])
                   .filter(execution => execution.trade_type === TRADE_TYPES.buy)
                   .map(execution => [
                     execution.id,
@@ -1107,6 +1124,78 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(errors).toEqual([
         expect.stringContaining('reverses a cancelled sale of MOCK (US0000000001)'),
       ]);
+    });
+  });
+
+  describe('a fund series exchange', () => {
+    // 10 units of the old series bought on 15 Jan at 3.70, exchanged on 1 Feb for 10 units of the
+    // new series at no cash, which is redeemed on DAY for 1,100 at 3.50
+    const LOT_DAY: TimelessDateString = '2025-01-15';
+    const EXCHANGE_DAY: TimelessDateString = '2025-02-01';
+    const OLD_SERIES = '7654321';
+    const NEW_SERIES = '7654322';
+    const RATES_WITH_LOT: MockRate[] = [...RATES, [Currency.Usd, LOT_DAY, 3.7]];
+    const noCashLeg = (id: string, tradeType: string, security: string, price: string) =>
+      buildExecution({
+        id,
+        security,
+        isin: null,
+        trade_type: tradeType,
+        payment_type: 'הצעת רכש כפויה',
+        trade_date: EXCHANGE_DAY,
+        value_date: EXCHANGE_DAY,
+        nv: '10',
+        trade_price: price,
+        trade_gross_value_trade_currency: '0',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+      });
+    const redemption = () => redemptionExecution(10, 1100, { security: NEW_SERIES, isin: null });
+    const portfolio = () => [
+      { ...buyExecution('execution-buy', LOT_DAY, 10, 1000), isin: null },
+      noCashLeg('execution-out', 'העברה לחובת הפקדון', OLD_SERIES, '0'),
+      noCashLeg('execution-in', 'העברה לזכות הפקדון', NEW_SERIES, '110'),
+      redemption(),
+    ];
+
+    it('redeems the new series at the old series purchase cost and rate', async () => {
+      const transaction = buildTransaction({ id: 'transaction-redemption', amount: '1100' });
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: redemption() },
+        portfolio: portfolio(),
+        rates: RATES_WITH_LOT,
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(summarize)).toEqual([
+        {
+          ...baseCashInRecord(1100),
+          creditForeign1: usd(1000).foreign,
+          creditLocal1: usd(1000).local,
+          credit2: TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_GAIN,
+          creditForeign2: usd(100).foreign,
+          creditLocal2: usd(100).local,
+        },
+        // the lot is carried at the old series' purchase rate: 1,000 × (3.50 − 3.70)
+        localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 200),
+      ]);
+    });
+
+    it('says a reclassification is needed when the two series are held in different accounts', async () => {
+      const transaction = buildTransaction({ id: 'transaction-redemption', amount: '1100' });
+
+      const { errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: redemption() },
+        portfolio: portfolio(),
+        rates: RATES_WITH_LOT,
+        nonTradableSecurities: [OLD_SERIES],
+      });
+
+      expect(errors).toEqual([expect.stringContaining('needs a reclassification entry at cost')]);
     });
   });
 
