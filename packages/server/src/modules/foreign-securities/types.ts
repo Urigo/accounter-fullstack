@@ -55,6 +55,7 @@ export type {
 export type {
   IGetChargeIdsByExecutionIdsQuery,
   IGetExecutionIdsByChargeIdsQuery,
+  IGetUnlinkedCashlessRemovalsQuery,
   IGetUnlinkedDistributionsQuery,
   IInsertChargeSecurityExecutionQuery,
   IReplaceChargeSecurityExecutionsChargeIdQuery,
