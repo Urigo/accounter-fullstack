@@ -105,9 +105,17 @@ describe('bands', () => {
     expect(strict.employer).toBe(760);
   });
 
-  it('the reduced band is prorated by calendar days in a partial month', () => {
+  it('the reduced band applies in full in a partial month, unless prorating is asked for', () => {
     const rules = getRules('2026-04');
-    const bands = blBands({ rules, month: '2026-04', startDate: '2026-04-16' });
+    expect(
+      blBands({ rules, month: '2026-04', startDate: '2026-04-16' }).employeeReducedThreshold,
+    ).toBe(7703);
+    const bands = blBands({
+      rules,
+      month: '2026-04',
+      startDate: '2026-04-16',
+      prorateInPartialMonth: true,
+    });
     expect(bands.employeeReducedThreshold).toBeCloseTo(3851.5, 6);
     const r = blContributions(5000, rules.bituachLeumi.rates.regular, bands);
     expect(r).toEqual({
@@ -116,14 +124,15 @@ describe('bands', () => {
       nationalInsurance: 120,
       employer: Math.round(3851.5 * 0.0451 + 1148.5 * 0.076),
     });
-    expect(
-      blBands({ rules, month: '2026-04', startDate: '2026-04-16', prorateInPartialMonth: false })
-        .employeeReducedThreshold,
-    ).toBe(7703);
     // leaving mid-month too
     expect(
-      blBands({ rules, month: '2026-04', startDate: '2020-01-01', endDate: '2026-04-10' })
-        .employeeReducedThreshold,
+      blBands({
+        rules,
+        month: '2026-04',
+        startDate: '2020-01-01',
+        endDate: '2026-04-10',
+        prorateInPartialMonth: true,
+      }).employeeReducedThreshold,
     ).toBeCloseTo((7703 * 10) / 30, 6);
   });
 });
@@ -206,12 +215,19 @@ describe('in the payslip', () => {
     expect(slip.bituachLeumi.employer).toBe(1251);
   });
 
-  it('a joiner in the middle of the month gets a prorated band', () => {
+  it('a joiner in the middle of the month gets the full band', () => {
     const slip = calculatePayslip(
       salaryMonth({ ...man, startDate: '2026-04-16' }, '2026-04', 5000),
     );
-    expect(slip.bituachLeumi.employeeReducedThreshold).toBe(3851.5);
-    expect(slip.bituachLeumi.health).toBe(184);
+    expect(slip.bituachLeumi.employeeReducedThreshold).toBe(7703);
+    expect(slip.bituachLeumi.health).toBe(162);
+    const prorated = calculatePayslip(
+      salaryMonth({ ...man, startDate: '2026-04-16' }, '2026-04', 5000, {
+        options: { prorateReducedBandInPartialMonth: true },
+      }),
+    );
+    expect(prorated.bituachLeumi.employeeReducedThreshold).toBe(3851.5);
+    expect(prorated.bituachLeumi.health).toBe(184);
   });
 
   it('noReducedBand in the payslip', () => {
