@@ -314,11 +314,11 @@ export const RULE_CASES: { [K in RuleId]: RuleCase } = {
     pass: () => minimalInput({ company: { phone: { number: '1234567' } } }),
     path: 'company.phone.number',
   },
-  'main.withholdingFile.companyNumber': {
+  'main.withholdingFile.format': {
     kind: 'input',
-    // shopcn rejected 940000003 for company 514000009 and accepted 951400001 (FIX-2, A-28).
-    fail: () => minimalInput({ company: { withholdingFileNumber: '940000003' } }),
-    pass: () => minimalInput({ company: { withholdingFileNumber: '951400001' } }),
+    // Not 9 digits starting with 9; 921345674 is unrelated to the company's number.
+    fail: () => minimalInput({ company: { withholdingFileNumber: '851400009' } }),
+    pass: () => minimalInput({ company: { withholdingFileNumber: '921345674' } }),
     path: 'company.withholdingFileNumber',
   },
   'main.familyCompany.fileNumber': {
