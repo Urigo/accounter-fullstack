@@ -3,13 +3,12 @@ import type { IGetTransferFeeMergeCandidatesResult } from '../../types.js';
 import { buildTransferFeeMergePlans } from '../merge-transfer-fee-charges.helper.js';
 
 type Row = IGetTransferFeeMergeCandidatesResult;
-type Kind = 'FEE' | 'TO_OTHER' | 'OTHER_BANK' | 'VOUCHER';
+type Kind = 'FEE' | 'TO_OTHER' | 'OTHER_BANK';
 
 const DESCRIPTIONS: Record<Kind, string> = {
   FEE: 'עמ העברה/הפקדה TRANS/DEP FEE',
   TO_OTHER: "העברה לאחר ACME TR' TO OTH",
   OTHER_BANK: 'העברה מהבנק ACME TR OTH BNK',
-  VOUCHER: 'תשלום שובר-נט VOUCHER PYMNT',
 };
 
 let nextId = 0;
@@ -145,7 +144,7 @@ describe('buildTransferFeeMergePlans', () => {
       buildTransferFeeMergePlans([
         ...matchedPair('TO_OTHER', 'old-1', '2026-11-08', '-2.55', '491000001'),
         row('TO_OTHER', 'other-a', '2026-12-15', '-500.00', '499000448'),
-        row('VOUCHER', 'voucher', '2026-12-15', '-800.00', '344000001'),
+        row('OTHER_BANK', 'bank', '2026-12-15', '-800.00', '499000071'),
         row('FEE', 'fee-1', '2026-12-15', '-2.55', '34900661'),
       ]),
     ).toEqual([]);
@@ -169,15 +168,25 @@ describe('buildTransferFeeMergePlans', () => {
     ]);
   });
 
-  it('learns a price from a charge put together by hand only for a kind no reference vouches for', () => {
-    // A salary charge with two voucher payments and their two fees, none sharing a reference
-    const byHand = { charge_transaction_count: 4 };
+  it('learns nothing from fees put by hand into a charge without their transfers', () => {
+    // As on a payroll day: the day's transfer fees were put in the salary charge, whose voucher
+    // payments (no fee of their own, so not among the rows) do not count as transfers
+    const byHand = { charge_transaction_count: 6 };
     const salaryCharge = [
-      row('VOUCHER', 'salary', '2026-09-07', '-11000.00', '250001164', byHand),
-      row('VOUCHER', 'salary', '2026-09-07', '-11500.00', '250001177', byHand),
       row('FEE', 'salary', '2026-09-07', '-2.55', '25094992', byHand),
       row('FEE', 'salary', '2026-09-07', '-2.55', '25094994', byHand),
     ];
+
+    expect(
+      buildTransferFeeMergePlans([
+        ...salaryCharge,
+        row('TO_OTHER', 'other-a', '2026-12-10', '-500.00', '499000448'),
+        row('FEE', 'fee-1', '2026-12-10', '-2.55', '34000001'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('trusts the charges where fee and transfer share a reference over one put together by hand', () => {
     // A fee put with the wrong kind of transfer by hand: ignored, references say otherwise
     const mismatched = [
       row('TO_OTHER', 'wrong', '2026-11-20', '-8000.00', '456159483', {
@@ -189,17 +198,24 @@ describe('buildTransferFeeMergePlans', () => {
     expect(
       buildTransferFeeMergePlans([
         ...history(),
-        ...salaryCharge,
         ...mismatched,
-        row('VOUCHER', 'voucher', '2026-12-10', '-10900.00', '344001333'),
         row('TO_OTHER', 'other-a', '2026-12-10', '-500.00', '499000448'),
         row('FEE', 'fee-1', '2026-12-10', '-2.55', '34000001'),
-        row('FEE', 'fee-2', '2026-12-10', '-2.55', '34000003'),
       ]),
-    ).toEqual([
-      { reference: '34000001', baseChargeId: 'voucher', chargeIdsToMerge: ['fee-1'] },
-      { reference: '34000003', baseChargeId: 'other-a', chargeIdsToMerge: ['fee-2'] },
-    ]);
+    ).toEqual([{ reference: '34000001', baseChargeId: 'other-a', chargeIdsToMerge: ['fee-1'] }]);
+  });
+
+  it('uses a charge put together by hand when no reference vouches for the kind', () => {
+    const byHand = { charge_transaction_count: 2 };
+
+    expect(
+      buildTransferFeeMergePlans([
+        row('OTHER_BANK', 'manual', '2026-11-20', '-8000.00', '456159483', byHand),
+        row('FEE', 'manual', '2026-11-20', '-10.25', '12074692', byHand),
+        row('OTHER_BANK', 'bank', '2026-12-10', '-900.00', '499000071'),
+        row('FEE', 'fee-1', '2026-12-10', '-10.25', '34000001'),
+      ]),
+    ).toEqual([{ reference: '34000001', baseChargeId: 'bank', chargeIdsToMerge: ['fee-1'] }]);
   });
 
   it('plans nothing when no charge has shown what a transfer costs', () => {

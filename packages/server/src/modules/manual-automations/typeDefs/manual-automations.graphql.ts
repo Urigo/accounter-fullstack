@@ -45,7 +45,7 @@ export default gql`
     MERGE_CHARGES_BY_REFERENCE
     " merge each charge that holds only a SWIFT fee into the charge of its transfer "
     MERGE_SWIFT_CHARGES
-    " merge each charge that holds only a Poalim ILS transfer fee (TRANS/DEP FEE) with its own reference into the charge of a same-day transfer on the same account. The transfer is picked by its kind (to another account, to another bank, voucher payment), from what each kind cost in the fees already matched; a day is merged only when its fees and transfers pair up one to one "
+    " merge each charge that holds only a Poalim ILS transfer fee (TRANS/DEP FEE) with its own reference into the charge of a same-day transfer on the same account. The transfer is picked by its kind (to another account, to another bank; voucher payments carry no such fee), from what each kind cost in the fees already matched; a day is merged only when its fees and transfers pair up one to one "
     MERGE_TRANSFER_FEE_CHARGES
     " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
     ASSIGN_TRANSFER_ORDER_COUNTERPARTIES

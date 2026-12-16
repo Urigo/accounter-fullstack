@@ -184,50 +184,75 @@ const getSwiftMergeCandidates = sql<IGetSwiftMergeCandidatesQuery>`
 /**
  * The Poalim ILS rows the transfer-fee merge works from: every transfer/deposit fee
  * (`TRANS/DEP FEE`) and every outgoing transfer of a kind the bank charges that fee for (a transfer
- * to another account, a transfer to another bank, a voucher payment). The whole history comes back,
- * not only the unmerged rows: the pairs already in one charge are how `buildTransferFeeMergePlans`
- * learns what each kind of transfer costs.
+ * to another account, a transfer to another bank). The whole history comes back, not only the
+ * unmerged rows: the pairs already in one charge are how `buildTransferFeeMergePlans` learns what
+ * each kind of transfer costs.
+ *
+ * - Each kind is recognised by its Hebrew bank description as well as the English one: the Hebrew
+ *   comes from a column the bank always fills, the English from one it may leave empty.
+ * - Voucher payments (`VOUCHER PYMNT`) are left out. The bank charges them no transfer fee; the
+ *   fees found in charges with vouchers were put there by hand and belong to the same-day transfers.
+ * - A reference counts as shared when another transaction of the same account has it. Bank
+ *   references are short numbers, so the same one turns up on other accounts and cards by chance.
  */
 const getTransferFeeMergeCandidates = sql<IGetTransferFeeMergeCandidatesQuery>`
+  WITH candidates AS (
+    SELECT
+      t.id,
+      t.charge_id,
+      t.account_id,
+      t.event_date,
+      t.amount,
+      t.currency,
+      t.source_reference,
+      t.source_description,
+      CASE
+        WHEN t.source_description LIKE '%TRANS/DEP FEE%'
+          OR t.source_description LIKE '%עמ העברה/הפקדה%' THEN 'FEE'
+        WHEN t.source_description LIKE '%TR'' TO OTH%'
+          OR t.source_description LIKE '%העברה לאחר%' THEN 'TO_OTHER'
+        WHEN t.source_description LIKE '%TR OTH BNK%'
+          OR t.source_description LIKE '%העברה מהבנק%' THEN 'OTHER_BANK'
+      END AS kind
+    FROM accounter_schema.transactions t
+    WHERE t.owner_id = $ownerId
+      AND t.source_origin = 'POALIM'
+      AND t.currency = 'ILS'
+      AND t.amount < 0
+  ),
+  reference_counts AS (
+    SELECT t.account_id, t.source_reference, COUNT(*) AS transaction_count
+    FROM accounter_schema.transactions t
+    WHERE t.owner_id = $ownerId
+      AND (t.account_id, t.source_reference) IN (
+        SELECT c.account_id, c.source_reference FROM candidates c WHERE c.kind IS NOT NULL
+      )
+    GROUP BY t.account_id, t.source_reference
+  ),
+  charge_counts AS (
+    SELECT t.charge_id, COUNT(*) AS transaction_count
+    FROM accounter_schema.transactions t
+    WHERE t.charge_id IN (SELECT c.charge_id FROM candidates c WHERE c.kind IS NOT NULL)
+    GROUP BY t.charge_id
+  )
   SELECT
-    t.id,
-    t.charge_id,
-    t.account_id,
-    t.event_date,
-    t.amount,
-    t.currency,
-    t.source_reference,
-    t.source_description,
-    CASE
-      WHEN t.source_description LIKE '%TRANS/DEP FEE%' THEN 'FEE'
-      WHEN t.source_description LIKE '%TR'' TO OTH%' THEN 'TO_OTHER'
-      WHEN t.source_description LIKE '%TR OTH BNK%' THEN 'OTHER_BANK'
-      ELSE 'VOUCHER'
-    END AS kind,
-    (
-      SELECT COUNT(*)
-      FROM accounter_schema.transactions in_charge
-      WHERE in_charge.charge_id = t.charge_id
-    )::INT AS charge_transaction_count,
-    EXISTS (
-      SELECT 1
-      FROM accounter_schema.transactions other
-      WHERE other.owner_id = t.owner_id
-        AND other.source_reference = t.source_reference
-        AND other.id <> t.id
-    ) AS reference_shared
-  FROM accounter_schema.transactions t
-  WHERE t.owner_id = $ownerId
-    AND t.source_origin = 'POALIM'
-    AND t.currency = 'ILS'
-    AND t.amount < 0
-    AND (
-      t.source_description LIKE '%TRANS/DEP FEE%'
-      OR t.source_description LIKE '%TR'' TO OTH%'
-      OR t.source_description LIKE '%TR OTH BNK%'
-      OR t.source_description LIKE '%VOUCHER PYMNT%'
-    )
-  ORDER BY t.event_date, t.id;`;
+    c.id,
+    c.charge_id,
+    c.account_id,
+    c.event_date,
+    c.amount,
+    c.currency,
+    c.source_reference,
+    c.source_description,
+    c.kind,
+    COALESCE(cc.transaction_count, 0)::INT AS charge_transaction_count,
+    COALESCE(rc.transaction_count, 0) > 1 AS reference_shared
+  FROM candidates c
+  LEFT JOIN charge_counts cc ON cc.charge_id = c.charge_id
+  LEFT JOIN reference_counts rc
+    ON rc.account_id = c.account_id AND rc.source_reference = c.source_reference
+  WHERE c.kind IS NOT NULL
+  ORDER BY c.event_date, c.id;`;
 
 const flagForeignFeeTransactions = sql<IFlagForeignFeeTransactionsQuery>`
   UPDATE accounter_schema.transactions t

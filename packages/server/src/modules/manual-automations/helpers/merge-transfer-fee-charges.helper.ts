@@ -3,8 +3,11 @@ import type { MergeChargePlan } from './merge-charges-by-reference.helper.js';
 
 type Row = IGetTransferFeeMergeCandidatesResult;
 
-/** The kinds of outgoing transfer the bank charges a transfer fee for. */
-const TRANSFER_KINDS: ReadonlySet<string> = new Set(['TO_OTHER', 'OTHER_BANK', 'VOUCHER']);
+/**
+ * The kinds of outgoing transfer the bank charges a transfer fee for: to another account of the
+ * bank, and to another bank. Voucher payments are not among them (see the candidates query).
+ */
+const TRANSFER_KINDS: ReadonlySet<string> = new Set(['TO_OTHER', 'OTHER_BANK']);
 
 /** What one kind of transfer was seen to cost, in a charge that already holds fee and transfer. */
 type PriceEvidence = {
@@ -32,6 +35,8 @@ type PriceEvidence = {
  *   when there are as many of one as of the other. Among equals, which fee joins which transfer
  *   makes no difference to the books; they are paired in reference order to keep runs stable.
  * - A day with a transfer whose kind has no known price yet is left alone: its fee could be any.
+ * - Only the fee's own day is looked at. A fee the bank charged on a later day than its transfer
+ *   stays in its own charge.
  */
 export function buildTransferFeeMergePlans(rows: readonly Row[]): MergeChargePlan[] {
   const fees = rows.filter(row => row.kind === 'FEE');
