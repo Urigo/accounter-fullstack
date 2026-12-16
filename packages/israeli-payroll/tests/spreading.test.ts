@@ -155,13 +155,59 @@ describe('spreading in the payslip', () => {
     expect(slip.bituachLeumi.insurableThisMonth).toBe(10000);
   });
 
-  it('Form 102 includes the contributions on spread parts in the payment month', () => {
+  it('Form 102 reports the bonus on its own (code 03), with the contributions on its spread parts', () => {
     const slip = calculatePayslip(
       bonusMonth({ bituachLeumi: { priorMonths: history('2026-06', 11, 50000) } }),
     );
     const form = buildForm102('2026-06', [slip]);
-    expect(form.bituachLeumi.regular.contributions).toBe(Math.round(7378.634 + 4749.8573));
+    expect(form.bituachLeumi.regular.totalWages).toBe(50000);
+    expect(form.additionalPayments.regular.totalWages).toBe(60000);
+    expect(form.additionalPayments.regular.employeeCount).toBe(1);
+    const both =
+      form.bituachLeumi.regular.contributions + form.additionalPayments.regular.contributions;
+    expect(Math.abs(both - Math.round(7378.634 + 4749.8573))).toBeLessThanOrEqual(1);
+    expect(form.bituachLeumi.totalContributions).toBe(both);
+  });
+
+  it('an additional payment in the reduced band is reported in the code 03 band', () => {
+    const slip = calculatePayslip(
+      salaryMonth(man, '2026-06', 5000, {
+        payItems: [
+          { code: 'BASE_SALARY', amount: 5000 },
+          { code: 'CONVALESCENCE', amount: 2000 },
+        ],
+        bituachLeumi: { priorMonths: history('2026-06', 11, 5000) },
+      }),
+    );
+    const form = buildForm102('2026-06', [slip]);
+    expect(form.bituachLeumi.regular.totalWages).toBe(5000);
+    expect(form.bituachLeumi.regular.wagesInReducedBand).toBe(5000);
+    // spread over 12 months of 5,000: every share is in the reduced band
+    expect(form.additionalPayments.regular.totalWages).toBe(2000);
+    expect(form.additionalPayments.regular.wagesInReducedBand).toBeCloseTo(2000, 2);
+    // 2026 reduced rates: employee 1.04% + 3.23% health, employer 4.51%
+    expect(form.additionalPayments.regular.health).toBe(Math.round(2000 * 0.0323));
+    expect(form.additionalPayments.regular.contributions).toBe(
+      Math.round(2000 * (0.0104 + 0.0323 + 0.0451)),
+    );
+  });
+
+  it('a payslip computed before the split keeps everything in the regular report', () => {
+    const slip = calculatePayslip(
+      bonusMonth({ bituachLeumi: { priorMonths: history('2026-06', 11, 50000) } }),
+    );
+    const {
+      insurableRegular: _r,
+      additionalPayments: _a,
+      additionalReducedBandWages: _w,
+      additionalContributions: _c,
+      additionalHealth: _h,
+      ...older
+    } = slip.bituachLeumi;
+    const form = buildForm102('2026-06', [{ ...slip, bituachLeumi: older }]);
     expect(form.bituachLeumi.regular.totalWages).toBe(110000);
+    expect(form.bituachLeumi.regular.contributions).toBe(Math.round(7378.634 + 4749.8573));
+    expect(form.additionalPayments.regular.employeeCount).toBe(0);
   });
 });
 

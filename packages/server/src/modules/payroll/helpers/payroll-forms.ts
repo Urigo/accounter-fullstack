@@ -14,7 +14,7 @@ import {
   PayrollFormValidationError,
   pensionDepositFileName,
   renderForm101,
-  renderForm102,
+  renderForm102Reports,
   renderForm106,
   renderForm126Summary,
   renderPayslip,
@@ -755,12 +755,16 @@ export function form126FormData(params: {
 // ---------------------------------------------------------------------------------------------
 // Form 102
 
-/** Form 102 of a month, from its payslips as the calculator builds it. */
-export function form102FormData(params: {
+/**
+ * Form 102 of a month, from its payslips as the calculator builds it: the regular report (code 01)
+ * and, in a month with additional payments (convalescence pay, bonuses, wage differences), the
+ * report of those payments (code 03), which payroll software files apart from the month's pay.
+ */
+export function form102Reports(params: {
   employer: PayrollEmployer;
   month: YearMonth;
   payslips: readonly PayslipResult[];
-}): Form102Data {
+}): Form102Data[] {
   const { month, payslips } = params;
   const employer = employerDetails(params.employer, 'Form 102');
   const form = form102Of(month, payslips);
@@ -769,11 +773,19 @@ export function form102FormData(params: {
       payslips.filter(p => p.engine.bituachLeumi.form102Column === column),
       p => p.healthInsurance,
     );
+  const additional = form.additionalPayments;
+  const additionalOf = (index: 1 | 2 | 3) =>
+    index === 1
+      ? additional.regular
+      : index === 2
+        ? additional.controllingShareholders
+        : additional.other;
   const column = (
     data: (typeof form.bituachLeumi)['regular'],
     index: 1 | 2 | 3,
   ): Form102NationalInsuranceColumn => {
-    const health = columnHealth(index);
+    // the payslips' health, less the part on additional payments, which the code 03 report has
+    const health = round2(columnHealth(index) - additionalOf(index).health);
     return {
       employees: data.employeeCount,
       totalWages: data.totalWages,
@@ -782,30 +794,70 @@ export function form102FormData(params: {
       healthInsurance: health,
     };
   };
+  const additionalColumn = (
+    data: (typeof additional)['regular'],
+  ): Form102NationalInsuranceColumn => ({
+    employees: data.employeeCount,
+    totalWages: data.totalWages,
+    reducedRateWages: data.wagesInReducedBand,
+    nationalInsurance: round2(data.contributions - data.health),
+    healthInsurance: data.health,
+  });
   const { regular, controllingShareholders, other } = form.bituachLeumi;
   const settings = params.employer.settings;
-  return {
-    month,
-    reportCode: '01',
-    employer: {
-      ...employer,
-      ...(settings?.nationalInsuranceFileNumber
-        ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
-        : {}),
-    },
-    nationalInsurance: {
-      regular: column(regular, 1),
-      ...(controllingShareholders.employeeCount
-        ? { controllingShareholders: column(controllingShareholders, 2) }
-        : {}),
-      ...(other.employeeCount ? { other: column(other, 3) } : {}),
-    },
-    incomeTax: {
-      employees: form.incomeTax.employeeCount,
-      totalWages: form.incomeTax.totalSalaries,
-      taxWithheld: form.incomeTax.taxWithheld,
-    },
+  const reportEmployer = {
+    ...employer,
+    ...(settings?.nationalInsuranceFileNumber
+      ? { nationalInsuranceFileNumber: settings.nationalInsuranceFileNumber }
+      : {}),
   };
+  const reports: Form102Data[] = [
+    {
+      month,
+      reportCode: '01',
+      employer: reportEmployer,
+      nationalInsurance: {
+        regular: column(regular, 1),
+        ...(controllingShareholders.employeeCount
+          ? { controllingShareholders: column(controllingShareholders, 2) }
+          : {}),
+        ...(other.employeeCount ? { other: column(other, 3) } : {}),
+      },
+      incomeTax: {
+        employees: form.incomeTax.employeeCount,
+        totalWages: form.incomeTax.totalSalaries,
+        taxWithheld: form.incomeTax.taxWithheld,
+      },
+    },
+  ];
+  const paidAdditional =
+    additional.regular.employeeCount +
+    additional.controllingShareholders.employeeCount +
+    additional.other.employeeCount;
+  if (paidAdditional) {
+    reports.push({
+      month,
+      reportCode: '03',
+      employer: reportEmployer,
+      nationalInsurance: {
+        regular: additionalColumn(additional.regular),
+        ...(additional.controllingShareholders.employeeCount
+          ? { controllingShareholders: additionalColumn(additional.controllingShareholders) }
+          : {}),
+        ...(additional.other.employeeCount ? { other: additionalColumn(additional.other) } : {}),
+      },
+    });
+  }
+  return reports;
+}
+
+/** The regular Form 102 report of a month (code 01). */
+export function form102FormData(params: {
+  employer: PayrollEmployer;
+  month: YearMonth;
+  payslips: readonly PayslipResult[];
+}): Form102Data {
+  return form102Reports(params)[0];
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -871,7 +923,7 @@ export function renderPayrollForm(request: PayrollFormRequest): Promise<Uint8Arr
       case 'FORM_106':
         return renderForm106(form106FormData(request));
       case 'FORM_102':
-        return renderForm102(form102FormData(request));
+        return renderForm102Reports(form102Reports(request));
       case 'FORM_126':
         return renderForm126Summary(form126FormData(request));
     }

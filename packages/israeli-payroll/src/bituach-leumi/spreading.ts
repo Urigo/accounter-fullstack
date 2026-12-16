@@ -2,7 +2,7 @@ import { monthsBetween, yearOf, type YearMonth } from '../dates.js';
 import type { GetRulesOptions } from '../rules/index.js';
 import { getRules } from '../rules/index.js';
 import type { BlCategory } from '../rules/types.js';
-import { addRaw, blRaw, subRaw, type BlRaw } from './contributions.js';
+import { addRaw, blRaw, reducedBandWages, subRaw, type BlRaw } from './contributions.js';
 
 /** One earlier month as Bituach Leumi saw it, for spreading a later additional payment. */
 export interface BlMonthRecord {
@@ -94,8 +94,14 @@ export function contributionsOnEarlierMonths(input: {
   priorMonths: readonly BlMonthRecord[];
   defaultCategory: BlCategory;
   rulesOptions?: GetRulesOptions;
-}): { raw: BlRaw; perMonth: Array<Attribution & { raw: BlRaw }> } {
+}): {
+  raw: BlRaw;
+  perMonth: Array<Attribution & { raw: BlRaw }>;
+  /** The part of the attributions in those months' reduced band (the employee's). */
+  reducedWages: number;
+} {
   let raw: BlRaw = { employeeTotal: 0, health: 0, employer: 0 };
+  let reducedWages = 0;
   const perMonth: Array<Attribution & { raw: BlRaw }> = [];
   for (const a of input.attributions) {
     const record = input.priorMonths.find(p => p.month === a.month);
@@ -111,7 +117,8 @@ export function contributionsOnEarlierMonths(input: {
     };
     const diff = subRaw(blRaw(base + a.amount, rates, bands), blRaw(base, rates, bands));
     raw = addRaw(raw, diff);
+    reducedWages += reducedBandWages(base + a.amount, bands) - reducedBandWages(base, bands);
     perMonth.push({ ...a, raw: diff });
   }
-  return { raw, perMonth };
+  return { raw, perMonth, reducedWages };
 }

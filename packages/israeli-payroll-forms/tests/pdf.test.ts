@@ -18,6 +18,7 @@ import {
   payslipTotalDeductions,
   renderForm101,
   renderForm102,
+  renderForm102Reports,
   renderForm106,
   renderForm126Summary,
   renderPayslip,
@@ -180,6 +181,53 @@ describe('renderForm102', () => {
     expect(drawn).toContain('91,500.00');
     expect(drawn).toContain('28,031.22');
     expect(drawn).toContain('000000059');
+  });
+
+  it('renders a report of additional payments (code 03) without income tax', async () => {
+    const additional = {
+      ...exampleForm102,
+      reportCode: '03' as const,
+      controllingShareholders: undefined,
+      nationalInsurance: {
+        regular: {
+          employees: 2,
+          totalWages: 5034,
+          reducedRateWages: 0,
+          nationalInsurance: 383,
+          healthInsurance: 604,
+        },
+      },
+      incomeTax: undefined,
+    };
+    expect(form102Totals(additional)).toEqual({
+      nationalInsurance: 383,
+      healthInsurance: 604,
+      bituachLeumiTotal: 987,
+      incomeTax: 0,
+      total: 987,
+    });
+    const drawn = await texts(buildForm102(additional));
+    expect(drawn).toContain('דיווח על הפרשי שכר ותשלומים נוספים');
+    expect(drawn).not.toContain('ניכויים במקור – מס הכנסה');
+    expect(drawn).toContain('987.00');
+  });
+
+  it('still requires income tax on the regular report', async () => {
+    const error = await rejection(renderForm102({ ...exampleForm102, incomeTax: undefined }));
+    expect(error.issues[0].path).toBe('incomeTax');
+  });
+
+  it('renders the reports of a month in one PDF', async () => {
+    const additional = {
+      ...exampleForm102,
+      reportCode: '03' as const,
+      incomeTax: undefined,
+    };
+    const pdf = await parse(
+      await renderForm102Reports([exampleForm102, additional], { creationDate }),
+    );
+    expect(pdf.getPageCount()).toBe(2);
+    expect(pdf.getSubject()).toBe('Form 102 2026-03');
   });
 
   it('rejects wages that do not add up', async () => {
