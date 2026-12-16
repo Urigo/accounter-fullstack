@@ -13,6 +13,8 @@ import type {
   IGetReferenceMergeCandidatesQuery,
   IGetSwiftMergeCandidatesParams,
   IGetSwiftMergeCandidatesQuery,
+  IGetTransferFeeMergeCandidatesParams,
+  IGetTransferFeeMergeCandidatesQuery,
   IGetTransferOrdersForDocumentMatchParams,
   IGetTransferOrdersForDocumentMatchQuery,
   IGetUnpaidDocumentsForTransferMatchParams,
@@ -179,6 +181,54 @@ const getSwiftMergeCandidates = sql<IGetSwiftMergeCandidatesQuery>`
     OR (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%')
   ORDER BY f.charge_id;`;
 
+/**
+ * The Poalim ILS rows the transfer-fee merge works from: every transfer/deposit fee
+ * (`TRANS/DEP FEE`) and every outgoing transfer of a kind the bank charges that fee for (a transfer
+ * to another account, a transfer to another bank, a voucher payment). The whole history comes back,
+ * not only the unmerged rows: the pairs already in one charge are how `buildTransferFeeMergePlans`
+ * learns what each kind of transfer costs.
+ */
+const getTransferFeeMergeCandidates = sql<IGetTransferFeeMergeCandidatesQuery>`
+  SELECT
+    t.id,
+    t.charge_id,
+    t.account_id,
+    t.event_date,
+    t.amount,
+    t.currency,
+    t.source_reference,
+    t.source_description,
+    CASE
+      WHEN t.source_description LIKE '%TRANS/DEP FEE%' THEN 'FEE'
+      WHEN t.source_description LIKE '%TR'' TO OTH%' THEN 'TO_OTHER'
+      WHEN t.source_description LIKE '%TR OTH BNK%' THEN 'OTHER_BANK'
+      ELSE 'VOUCHER'
+    END AS kind,
+    (
+      SELECT COUNT(*)
+      FROM accounter_schema.transactions in_charge
+      WHERE in_charge.charge_id = t.charge_id
+    )::INT AS charge_transaction_count,
+    EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions other
+      WHERE other.owner_id = t.owner_id
+        AND other.source_reference = t.source_reference
+        AND other.id <> t.id
+    ) AS reference_shared
+  FROM accounter_schema.transactions t
+  WHERE t.owner_id = $ownerId
+    AND t.source_origin = 'POALIM'
+    AND t.currency = 'ILS'
+    AND t.amount < 0
+    AND (
+      t.source_description LIKE '%TRANS/DEP FEE%'
+      OR t.source_description LIKE '%TR'' TO OTH%'
+      OR t.source_description LIKE '%TR OTH BNK%'
+      OR t.source_description LIKE '%VOUCHER PYMNT%'
+    )
+  ORDER BY t.event_date, t.id;`;
+
 const flagForeignFeeTransactions = sql<IFlagForeignFeeTransactionsQuery>`
   UPDATE accounter_schema.transactions t
   SET is_fee = TRUE
@@ -305,6 +355,10 @@ export class ManualAutomationsProvider {
 
   public async getSwiftMergeCandidates(params: IGetSwiftMergeCandidatesParams) {
     return getSwiftMergeCandidates.run(params, this.db);
+  }
+
+  public async getTransferFeeMergeCandidates(params: IGetTransferFeeMergeCandidatesParams) {
+    return getTransferFeeMergeCandidates.run(params, this.db);
   }
 
   public async flagForeignFeeTransactions(params: IFlagForeignFeeTransactionsParams) {

@@ -33,6 +33,8 @@ export type ManualAutomationsRunView = {
   mergedCharges: MergedCharges[];
   /** SWIFT fee charges merged into the charges of their transfers */
   swiftMerges: MergedCharges[];
+  /** Bank transfer fee charges merged into the charges of their transfers */
+  transferFeeMerges: MergedCharges[];
   /** Invoice charges merged into the charges of the bank transfers that name them */
   transferDocumentMerges: MergedCharges[];
   /** Transactions that got their counterparty from the beneficiary of their bank transfer order */
@@ -52,6 +54,7 @@ export const AUTOMATION_STEPS = [
   ManualAutomationStep.FlagForeignFees,
   ManualAutomationStep.MergeChargesByReference,
   ManualAutomationStep.MergeSwiftCharges,
+  ManualAutomationStep.MergeTransferFeeCharges,
   ManualAutomationStep.AssignTransferOrderCounterparties,
   ManualAutomationStep.MergeTransferOrderDocuments,
   ManualAutomationStep.FillBusinessDetailsFromTransferOrders,
@@ -71,6 +74,7 @@ export function groupAutomationEvents(
       [ManualAutomationStep.FlagForeignFees]: PENDING_STEP,
       [ManualAutomationStep.MergeChargesByReference]: PENDING_STEP,
       [ManualAutomationStep.MergeSwiftCharges]: PENDING_STEP,
+      [ManualAutomationStep.MergeTransferFeeCharges]: PENDING_STEP,
       [ManualAutomationStep.AssignTransferOrderCounterparties]: PENDING_STEP,
       [ManualAutomationStep.MergeTransferOrderDocuments]: PENDING_STEP,
       [ManualAutomationStep.FillBusinessDetailsFromTransferOrders]: PENDING_STEP,
@@ -81,6 +85,7 @@ export function groupAutomationEvents(
     flaggedFees: [],
     mergedCharges: [],
     swiftMerges: [],
+    transferFeeMerges: [],
     transferDocumentMerges: [],
     assignedCounterparties: [],
     filledBusinessDetails: [],
@@ -108,6 +113,8 @@ export function groupAutomationEvents(
       case 'ChargesMergedByReference':
         if (runningStep === ManualAutomationStep.MergeSwiftCharges) {
           view.swiftMerges.push(event);
+        } else if (runningStep === ManualAutomationStep.MergeTransferFeeCharges) {
+          view.transferFeeMerges.push(event);
         } else if (runningStep === ManualAutomationStep.MergeTransferOrderDocuments) {
           view.transferDocumentMerges.push(event);
         } else if (runningStep === ManualAutomationStep.MergeDeelPaymentCharges) {
