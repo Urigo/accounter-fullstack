@@ -1,0 +1,289 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DiscussionContentState,
+  DiscussionKind,
+  DiscussionViewFieldsFragmentDoc,
+  type DiscussionViewFieldsFragment,
+} from '../../../../gql/graphql.js';
+import { makeFragmentData } from '../../../../gql/index.js';
+import {
+  ChargeDiscussionsSection,
+  type ChargeDiscussionsSummary,
+} from '../charge-discussions-section.js';
+import { DiscussionView } from '../discussion-view.js';
+import {
+  CHARGE_ID,
+  discussion,
+  discussionMessage,
+  FORMER_MEMBER,
+  MEMBER_TWO,
+  ON_INVOICE,
+  ON_TRANSACTION,
+} from './discussion-fixtures.js';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+type QueryOptions = { variables: Record<string, unknown>; pause?: boolean };
+
+const { useQueryMock, refetchMock } = vi.hoisted(() => ({
+  useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
+  refetchMock: vi.fn<(options?: unknown) => void>(),
+}));
+
+vi.mock('urql', () => ({ useQuery: useQueryMock }));
+
+type QueryState = { data?: unknown; fetching?: boolean; error?: unknown };
+
+const answer = (state: QueryState): void => {
+  useQueryMock.mockReturnValue([{ fetching: false, ...state }, refetchMock]);
+};
+
+const withDiscussions = (discussions: DiscussionViewFieldsFragment[]): QueryState => ({
+  data: { charge: { __typename: 'CommonCharge', id: CHARGE_ID, discussions } },
+});
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  useQueryMock.mockReset();
+  refetchMock.mockReset();
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const renderSection = (summary: ChargeDiscussionsSummary): void =>
+  act(() =>
+    root.render(
+      <MemoryRouter>
+        <ChargeDiscussionsSection chargeId={CHARGE_ID} summary={summary} />
+      </MemoryRouter>,
+    ),
+  );
+
+const shownIds = (): string[] =>
+  [
+    ...container.querySelectorAll<HTMLElement>(
+      '[role="tabpanel"]:not([hidden]) [data-discussion-id]',
+    ),
+  ].map(element => element.dataset['discussionId']!);
+
+const selectTab = (name: string): void => {
+  const tab = [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(element =>
+    element.textContent?.startsWith(name),
+  )!;
+  act(() => {
+    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  });
+};
+
+describe('ChargeDiscussionsSection', () => {
+  it('fetches nothing and shows nothing when the charge has no discussions', () => {
+    answer({});
+    renderSection({ total: 0, open: 0 });
+
+    expect(useQueryMock).toHaveBeenCalled();
+    for (const [options] of useQueryMock.mock.calls) {
+      expect(options.pause).toBe(true);
+    }
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('fetches the discussions of the charge when it has some, with a spinner meanwhile', () => {
+    answer({ fetching: true });
+    renderSection({ total: 1, open: 0 });
+
+    const [options] = useQueryMock.mock.calls.at(-1)!;
+    expect(options.pause).toBe(false);
+    expect(options.variables).toEqual({ chargeId: CHARGE_ID });
+    expect(container.querySelector('[data-discussion-id]')).toBeNull();
+    expect(container.innerHTML).not.toBe('');
+  });
+
+  it('says so when the discussions cannot be loaded', () => {
+    answer({ error: new Error('network') });
+    renderSection({ total: 2, open: 1 });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      'Could not load the discussions of this charge.',
+    );
+  });
+
+  it('opens on the open issues, and lists every discussion under All, open issues first', () => {
+    answer(
+      withDiscussions([
+        discussion('note', { kind: DiscussionKind.Note, isOpen: false }),
+        discussion('resolved', {
+          isOpen: false,
+          resolvedAt: '2026-03-04T09:00:00.000Z' as unknown as Date,
+          resolvedBy: MEMBER_TWO,
+        }),
+        discussion('open'),
+      ]),
+    );
+    renderSection({ total: 3, open: 1 });
+
+    expect(shownIds()).toEqual(['open']);
+    const tabs = [...container.querySelectorAll('[role="tab"]')].map(tab => tab.textContent);
+    expect(tabs).toEqual(['Open (1)', 'All (3)']);
+
+    selectTab('All');
+    expect(shownIds()).toEqual(['open', 'note', 'resolved']);
+  });
+
+  it('opens on All when nothing is open, and says when there are no open issues', () => {
+    answer(withDiscussions([discussion('note', { kind: DiscussionKind.Note, isOpen: false })]));
+    renderSection({ total: 1, open: 0 });
+
+    expect(shownIds()).toEqual(['note']);
+    selectTab('Open');
+    expect(shownIds()).toEqual([]);
+    expect(container.textContent).toContain('No open issues on this charge.');
+  });
+
+  it('reads the discussions again when the summary changes, and only then', () => {
+    answer(withDiscussions([discussion('open')]));
+    renderSection({ total: 1, open: 1 });
+    renderSection({ total: 1, open: 1 });
+    expect(refetchMock).not.toHaveBeenCalled();
+
+    renderSection({ total: 2, open: 1 });
+    expect(refetchMock).toHaveBeenCalledTimes(1);
+    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+});
+
+describe('DiscussionView', () => {
+  const renderView = (fields: DiscussionViewFieldsFragment): HTMLElement => {
+    act(() =>
+      root.render(
+        <MemoryRouter>
+          <DiscussionView data={makeFragmentData(fields, DiscussionViewFieldsFragmentDoc)} />
+        </MemoryRouter>,
+      ),
+    );
+    return container.querySelector<HTMLElement>('[data-discussion-id]')!;
+  };
+
+  const item = (): string | null | undefined =>
+    container.querySelector('[data-discussion-item]')?.textContent;
+
+  it('names the item it is on: the charge, a document, a transaction', () => {
+    renderView(discussion('d'));
+    expect(item()).toBe('The charge');
+
+    renderView(discussion('d', ON_INVOICE));
+    expect(item()).toBe('Tax Invoice 1042 · 2026-03-01');
+
+    renderView(discussion('d', ON_TRANSACTION));
+    expect(item()).toBe('Transaction · 2026-03-03 · -1,000.00 ₪ · Bank transfer');
+  });
+
+  it('names a deleted document by the label the server kept', () => {
+    renderView(discussion('d', { removedItemLabel: 'Receipt 77 of 2026-02-01' }));
+    expect(item()).toBe('Receipt 77 of 2026-02-01 (deleted)');
+  });
+
+  it('shows the kind, and the state of an issue only', () => {
+    renderView(discussion('d'));
+    expect(container.querySelector('[data-discussion-kind]')?.textContent).toBe('Issue');
+    expect(
+      container.querySelector('[data-discussion-state]')?.getAttribute('data-discussion-state'),
+    ).toBe('open');
+
+    renderView(discussion('d', { kind: DiscussionKind.Note, isOpen: false }));
+    expect(container.querySelector('[data-discussion-kind]')?.textContent).toBe('Note');
+    expect(container.querySelector('[data-discussion-state]')).toBeNull();
+  });
+
+  it('keeps a resolved issue with its messages, and says who resolved it', () => {
+    renderView(
+      discussion('d', {
+        isOpen: false,
+        resolvedAt: '2026-03-04T09:00:00.000Z' as unknown as Date,
+        resolvedBy: FORMER_MEMBER,
+        messages: [discussionMessage('m1'), discussionMessage('m2', { author: MEMBER_TWO })],
+      }),
+    );
+    expect(
+      container.querySelector('[data-discussion-state]')?.getAttribute('data-discussion-state'),
+    ).toBe('resolved');
+    expect(container.querySelector('[data-discussion-resolved-by]')?.textContent).toContain(
+      'Resolved by Former Member (former member)',
+    );
+    expect(container.querySelectorAll('[data-message-id]')).toHaveLength(2);
+  });
+
+  it('marks an edited message, a removed one without its text, and withheld text', () => {
+    renderView(
+      discussion('d', {
+        messages: [
+          discussionMessage('edited', {
+            content: 'Corrected text',
+            editedAt: '2026-03-02T10:00:00.000Z' as unknown as Date,
+          }),
+          discussionMessage('removed', {
+            content: null,
+            contentState: DiscussionContentState.Removed,
+            removedAt: '2026-03-02T11:00:00.000Z' as unknown as Date,
+          }),
+          discussionMessage('withheld', {
+            content: null,
+            contentState: DiscussionContentState.Withheld,
+            byAssistant: true,
+          }),
+        ],
+      }),
+    );
+    const message = (id: string): HTMLElement =>
+      container.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+
+    expect(message('edited').querySelector('[data-message-edited]')?.textContent).toBe('(edited)');
+    expect(message('edited').textContent).toContain('Corrected text');
+
+    expect(message('removed').querySelector('[data-message-removed]')).not.toBeNull();
+    expect(message('removed').querySelector('[data-message-edited]')).toBeNull();
+
+    expect(message('withheld').querySelector('[data-message-withheld]')).not.toBeNull();
+  });
+
+  it('marks a message an assistant wrote, under its member', () => {
+    renderView(
+      discussion('d', {
+        messages: [
+          discussionMessage('by-assistant', { byAssistant: true, author: MEMBER_TWO }),
+          discussionMessage('by-member'),
+        ],
+      }),
+    );
+    const byAssistant = container.querySelector('[data-message-id="by-assistant"]')!;
+    expect(byAssistant.querySelector('[data-assistant-mark]')?.textContent).toBe('via assistant');
+    expect(byAssistant.textContent).toContain('Member Two');
+    expect(
+      container.querySelector('[data-message-id="by-member"] [data-assistant-mark]'),
+    ).toBeNull();
+  });
+
+  it('renders the message text with its links and mentions', () => {
+    renderView(
+      discussion('d', {
+        messages: [
+          discussionMessage('m1', {
+            content: `Ask @[${MEMBER_TWO.name}](user:${MEMBER_TWO.userId}) about https://example.com/x`,
+          }),
+        ],
+      }),
+    );
+    expect(container.querySelector('[data-mention]')?.textContent).toBe('@Member Two');
+    expect(container.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});

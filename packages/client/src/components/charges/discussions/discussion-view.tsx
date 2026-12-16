@@ -1,0 +1,245 @@
+import type { ReactElement } from 'react';
+import { Bot } from 'lucide-react';
+import { Badge } from '@/components/ui/badge.js';
+import {
+  DiscussionContentState,
+  DiscussionKind,
+  DiscussionViewFieldsFragmentDoc,
+  DocumentType,
+  type DiscussionViewFieldsFragment,
+} from '../../../gql/graphql.js';
+import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { getDocumentNameFromType } from '../../../helpers/documents.js';
+import { DiscussionText } from './discussion-text.js';
+
+// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  fragment DiscussionViewFields on Discussion {
+    id
+    kind
+    isOpen
+    createdAt
+    removedItemLabel
+    onCharge {
+      id
+    }
+    onDocument {
+      id
+      documentType
+      ... on FinancialDocument {
+        serialNumber
+        date
+      }
+      ... on Unprocessed {
+        serialNumber
+        date
+      }
+    }
+    onTransaction {
+      id
+      eventDate
+      sourceDescription
+      amount {
+        formatted
+      }
+    }
+    startedBy {
+      userId
+      name
+      isFormerMember
+    }
+    resolvedAt
+    resolvedBy {
+      userId
+      name
+      isFormerMember
+    }
+    messages {
+      id
+      content
+      contentState
+      createdAt
+      editedAt
+      removedAt
+      byAssistant
+      author {
+        userId
+        name
+        isFormerMember
+      }
+    }
+  }
+`;
+
+type Person = DiscussionViewFieldsFragment['startedBy'];
+type Message = DiscussionViewFieldsFragment['messages'][number];
+
+export function formatDiscussionDate(value: Date | string): string {
+  return new Date(value).toLocaleString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function documentName(documentType: DocumentType | null | undefined): string {
+  try {
+    return getDocumentNameFromType(documentType ?? DocumentType.Unprocessed);
+  } catch {
+    return 'Document';
+  }
+}
+
+/**
+ * Which item a discussion is on, as the charge's details name it (F1): the charge itself, one of
+ * its documents or transactions, or a document that was deleted, by the label the server kept
+ * for it (L1).
+ */
+export function discussionItemLabel(discussion: DiscussionViewFieldsFragment): string {
+  if (discussion.removedItemLabel) {
+    return `${discussion.removedItemLabel} (deleted)`;
+  }
+  const document = discussion.onDocument;
+  if (document) {
+    const serialNumber = 'serialNumber' in document ? document.serialNumber : null;
+    const date = 'date' in document ? document.date : null;
+    return [[documentName(document.documentType), serialNumber].filter(Boolean).join(' '), date]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  const transaction = discussion.onTransaction;
+  if (transaction) {
+    return [
+      'Transaction',
+      transaction.eventDate,
+      transaction.amount.formatted,
+      transaction.sourceDescription,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return 'The charge';
+}
+
+function PersonName({ person }: { person: Person }): ReactElement {
+  return (
+    <span className="font-medium">
+      {person.name}
+      {person.isFormerMember && (
+        <span className="font-normal text-muted-foreground"> (former member)</span>
+      )}
+    </span>
+  );
+}
+
+function MessageBody({ message }: { message: Message }): ReactElement {
+  switch (message.contentState) {
+    case DiscussionContentState.Removed:
+      return (
+        <p className="italic text-muted-foreground" data-message-removed>
+          This message was removed.
+        </p>
+      );
+    case DiscussionContentState.Withheld:
+      return (
+        <p className="italic text-muted-foreground" data-message-withheld>
+          Written by an assistant. Its text is not shown to assistants.
+        </p>
+      );
+    default:
+      return <DiscussionText text={message.content ?? ''} />;
+  }
+}
+
+function DiscussionMessageView({ message }: { message: Message }): ReactElement {
+  return (
+    <li className="flex flex-col gap-1" data-message-id={message.id}>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <PersonName person={message.author} />
+        {message.byAssistant && (
+          <Badge variant="outline" className="gap-1" data-assistant-mark>
+            <Bot className="size-3" />
+            via assistant
+          </Badge>
+        )}
+        <span className="text-muted-foreground">{formatDiscussionDate(message.createdAt)}</span>
+        {message.editedAt && !message.removedAt && (
+          <span
+            className="text-muted-foreground"
+            title={`Edited ${formatDiscussionDate(message.editedAt)}`}
+            data-message-edited
+          >
+            (edited)
+          </span>
+        )}
+      </div>
+      <div className="text-sm">
+        <MessageBody message={message} />
+      </div>
+    </li>
+  );
+}
+
+type Props = {
+  data: FragmentType<typeof DiscussionViewFieldsFragmentDoc>;
+};
+
+/**
+ * One discussion of a charge, read-only: the item it is on, its kind and state, who started it
+ * and who resolved it, and its messages oldest first, with their "edited", "removed", withheld
+ * and assistant marks.
+ */
+export function DiscussionView({ data }: Props): ReactElement {
+  const discussion = getFragmentData(DiscussionViewFieldsFragmentDoc, data);
+  const isIssue = discussion.kind === DiscussionKind.Issue;
+
+  return (
+    <article
+      className="flex flex-col gap-3 rounded-md border p-3"
+      data-discussion-id={discussion.id}
+    >
+      <header className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold" data-discussion-item>
+            {discussionItemLabel(discussion)}
+          </span>
+          <Badge variant="secondary" data-discussion-kind>
+            {isIssue ? 'Issue' : 'Note'}
+          </Badge>
+          {isIssue &&
+            (discussion.isOpen ? (
+              <Badge
+                variant="outline"
+                className="border-amber-300 text-amber-800"
+                data-discussion-state="open"
+              >
+                Open
+              </Badge>
+            ) : (
+              <Badge variant="outline" data-discussion-state="resolved">
+                Resolved
+              </Badge>
+            ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Started by <PersonName person={discussion.startedBy} />,{' '}
+          {formatDiscussionDate(discussion.createdAt)}
+          {isIssue && !discussion.isOpen && discussion.resolvedBy && discussion.resolvedAt && (
+            <span data-discussion-resolved-by>
+              {' '}
+              · Resolved by <PersonName person={discussion.resolvedBy} />,{' '}
+              {formatDiscussionDate(discussion.resolvedAt)}
+            </span>
+          )}
+        </p>
+      </header>
+      <ol className="flex flex-col gap-3 border-l-2 pl-3">
+        {discussion.messages.map(message => (
+          <DiscussionMessageView key={message.id} message={message} />
+        ))}
+      </ol>
+    </article>
+  );
+}
