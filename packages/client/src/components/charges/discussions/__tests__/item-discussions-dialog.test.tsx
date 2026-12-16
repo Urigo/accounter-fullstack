@@ -11,6 +11,7 @@ import {
   type DiscussionViewFieldsFragment,
 } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
+import { onDiscussionsChanged } from '../discussion-changes.js';
 import { ItemDiscussionsDialog, type DiscussionTarget } from '../item-discussions-dialog.js';
 import {
   BUSINESS_ID,
@@ -107,8 +108,13 @@ const onChange = vi.fn<() => void>();
 
 let container: HTMLDivElement;
 let root: Root;
+/** Stands for the header's count: told whenever a discussion changed. */
+const changedElsewhere = vi.fn<() => void>();
+let stopListening: () => void;
 
 beforeEach(() => {
+  changedElsewhere.mockReset();
+  stopListening = onDiscussionsChanged(changedElsewhere);
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -120,6 +126,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  stopListening();
   act(() => root.unmount());
   container.remove();
 });
@@ -273,6 +280,8 @@ describe('ItemDiscussionsDialog: a document with no charge', () => {
     expect(refetchMock).toHaveBeenCalledTimes(1);
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
     expect(onChange).toHaveBeenCalledTimes(1);
+    // The header's count of open issues is told too.
+    expect(changedElsewhere).toHaveBeenCalledTimes(1);
   });
 
   it('starts a discussion on the transaction when it is one', async () => {
@@ -305,6 +314,7 @@ describe('ItemDiscussionsDialog: a document with no charge', () => {
 
     expect(refetchMock).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
+    expect(changedElsewhere).not.toHaveBeenCalled();
   });
 
   it('replies and resolves with the section’s actions, reading the discussions and the row again', async () => {
@@ -335,5 +345,6 @@ describe('ItemDiscussionsDialog: a document with no charge', () => {
     expect(resolveMock).toHaveBeenCalledWith({ discussionId: 'first' });
     expect(refetchMock).toHaveBeenCalledTimes(2);
     expect(onChange).toHaveBeenCalledTimes(2);
+    expect(changedElsewhere).toHaveBeenCalledTimes(2);
   });
 });

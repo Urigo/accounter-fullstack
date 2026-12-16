@@ -4,6 +4,7 @@ import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
 import { ChargeDiscussionsDocument, type StartDiscussionInput } from '../../../gql/graphql.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-items.js';
 import { DiscussionTabs, type DiscussionsTab } from './discussion-tabs.js';
@@ -127,6 +128,7 @@ export function ChargeDiscussionsSection({
       if (!started) {
         return false;
       }
+      notifyDiscussionsChanged();
       onChange();
       return true;
     },

@@ -260,6 +260,9 @@ export const ROUTES = {
     MISSING_INFO: '/charges/missing-info',
     LEDGER_VALIDATION: '/charges/ledger-validation',
     MATCHING: '/charges/matching',
+    /** The Discussions page: the open issues, or with `tab` every discussion. */
+    DISCUSSIONS: (tab?: 'open' | 'all') =>
+      tab && tab !== 'open' ? `/charges/discussions?tab=${tab}` : '/charges/discussions',
     MANUAL_AUTOMATIONS: '/charges/manual-automations',
     DETAIL: (chargeId: string) => `/charges/${chargeId}`,
   },

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMutation } from 'urql';
+import { notifyDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
 import {
   DeleteDocumentDocument,
   type DeleteDocumentMutation,
@@ -109,6 +110,8 @@ export const useDeleteDocument = (): UseDeleteDocument => {
       toast.loading(`Deleting ${documents.length} documents`, { id: notificationId });
       try {
         let deleted = 0;
+        // Whether a deleted document took discussions with it (one with no charge).
+        let removedDiscussions = false;
         const failures: string[] = [];
         const discussionsChanged: DocumentDiscussionsChanged[] = [];
         for (const { documentId, discussionsToDelete } of documents) {
@@ -121,6 +124,7 @@ export const useDeleteDocument = (): UseDeleteDocument => {
               failures.push(documentId);
             } else {
               deleted += 1;
+              removedDiscussions ||= (discussionsToDelete ?? 0) > 0;
             }
           } catch (e) {
             console.error(`Error deleting document ID [${documentId}]: ${e}`);
@@ -128,6 +132,10 @@ export const useDeleteDocument = (): UseDeleteDocument => {
           }
         }
 
+        if (removedDiscussions) {
+          // Discussions went with the documents: the open-issues counts read again, once.
+          notifyDiscussionsChanged();
+        }
         if (deleted === 0 && discussionsChanged.length === 0) {
           throw new Error(`None of the ${documents.length} documents could be deleted`);
         }
@@ -168,9 +176,23 @@ export const useDeleteDocument = (): UseDeleteDocument => {
     [mutate],
   );
 
+  const deleteDocument = useCallback(
+    async (variables: DeleteDocumentMutationVariables) => {
+      const result = await execute(variables);
+      if (result && !isDiscussionsChanged(result) && (variables.discussionsToDelete ?? 0) > 0) {
+        // A document with no charge took its discussions with it: the open-issues counts read
+        // again. A document in a charge passes none, since its discussions move up to the charge
+        // and the counts stay as they were.
+        notifyDiscussionsChanged();
+      }
+      return result;
+    },
+    [execute],
+  );
+
   return {
     fetching,
-    deleteDocument: execute,
+    deleteDocument,
     batchDeleteDocuments,
   };
 };

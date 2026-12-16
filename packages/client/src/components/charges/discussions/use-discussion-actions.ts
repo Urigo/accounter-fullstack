@@ -7,6 +7,7 @@ import { useReplyToDiscussion } from '../../../hooks/use-reply-to-discussion.js'
 import { useResolveDiscussion } from '../../../hooks/use-resolve-discussion.js';
 import { useSetDiscussionKind } from '../../../hooks/use-set-discussion-kind.js';
 import type { DiscussionActions } from './discussion-actions.js';
+import { notifyDiscussionsChanged } from './discussion-changes.js';
 
 /**
  * What a member can do to the discussions shown, wired to their mutations: replying, and the
@@ -14,7 +15,8 @@ import type { DiscussionActions } from './discussion-actions.js';
  * the section of a charge and the dialog of one document or transaction.
  *
  * `onChanged` is called after every change that went through: the discussions are read again by
- * whoever passes it, and so is whatever carries a count that may have moved.
+ * whoever passes it, and so is whatever carries a count that may have moved. The header's count of
+ * open issues is told as well, whoever the caller is.
  */
 export function useDiscussionActions({
   businessId,
@@ -40,6 +42,7 @@ export function useDiscussionActions({
       if (!done) {
         return false;
       }
+      notifyDiscussionsChanged();
       onChanged();
       return true;
     },
