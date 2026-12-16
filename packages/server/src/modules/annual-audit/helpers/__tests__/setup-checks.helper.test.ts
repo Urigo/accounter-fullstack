@@ -289,8 +289,21 @@ describe('buildAnnualAuditSetupChecks', () => {
       });
     });
 
-    it('rejects a number not 9 digits starting with 9, such as the company number', () => {
+    it('warns as missing when the field holds the company number, which the forms skip', () => {
       const result = buildAnnualAuditSetupChecks(withAdmin({ company_tax_id: COMPANY_NUMBER }));
+      expect(find(result.items, 'yearlyIds.withholdingFile.invalid')).toBeUndefined();
+      expect(find(result.items, 'yearlyIds.withholdingFile.missing')).toMatchObject({
+        severity: 'WARNING',
+        target: 'BUSINESS_ADMIN',
+      });
+      expect(find(result.items, 'yearlyIds.withholdingFile.missing')?.message).toContain(
+        `holds the company number (${COMPANY_NUMBER})`,
+      );
+      expect(result.status).toBe('COMPLETED');
+    });
+
+    it('rejects another number not 9 digits starting with 9', () => {
+      const result = buildAnnualAuditSetupChecks(withAdmin({ company_tax_id: '12345' }));
       expect(find(result.items, 'yearlyIds.withholdingFile.invalid')).toMatchObject({
         severity: 'ERROR',
         target: 'BUSINESS_ADMIN',
@@ -298,7 +311,16 @@ describe('buildAnnualAuditSetupChecks', () => {
       expect(find(result.items, 'yearlyIds.withholdingFile.invalid')?.message).toContain(
         'not 9 digits starting with 9',
       );
+      expect(find(result.items, 'yearlyIds.withholdingFile.missing')).toBeUndefined();
       expect(result.status).toBe('PENDING');
+    });
+
+    it('reports a malformed number next to the company number, as the forms would print it', () => {
+      const result = buildAnnualAuditSetupChecks(
+        withAdmin({ company_tax_id: COMPANY_NUMBER, tax_nikuim_pinkas_number: '12345' }),
+      );
+      expect(find(result.items, 'yearlyIds.withholdingFile.invalid')?.message).toContain('(12345)');
+      expect(find(result.items, 'yearlyIds.withholdingFile.missing')).toBeUndefined();
     });
 
     it('rejects a wrong check digit', () => {
@@ -403,24 +425,119 @@ describe('buildAnnualAuditSetupChecks', () => {
       expect(result.items.filter(item => item.area === 'PROFILE_1214')).toEqual([
         expect.objectContaining({
           checkId: 'profile1214.company.issues',
-          severity: 'WARNING',
+          severity: 'ERROR',
           target: 'REPORT_1214_COMPANY',
           details: ['No phone', 'No preparer'],
         }),
         expect.objectContaining({
           checkId: 'profile1214.declarations.issues',
+          severity: 'ERROR',
           target: 'REPORT_1214_DECLARATIONS',
           details: ['Answer 878', 'Answer 879'],
         }),
         expect.objectContaining({
           checkId: 'profile1214.otherDetails.issues',
+          severity: 'WARNING',
           target: 'REPORT_1214_OTHER_DETAILS',
           message: 'The 2025 form 1214 other details have 1 issue to fix.',
         }),
       ]);
     });
 
-    it('leaves out what other checks report, the amounts, the shareholders and notes', () => {
+    it('is a warning when every issue of a section is a warning', () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({
+          report1214Issues: [issue({ path: 'company.email', severity: 'warning' })],
+        }),
+      );
+      expect(find(result.items, 'profile1214.company.issues')?.severity).toBe('WARNING');
+      expect(result.status).toBe('COMPLETED');
+    });
+
+    it("holds the step back on a shareholder's issue, such as an ID failing its check digit", () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({
+          report1214Issues: [
+            issue({
+              ruleId: 'field.checkDigit',
+              path: 'shareholders[1].idNumber',
+              message: 'Shareholder 2: the ID fails its check digit',
+            }),
+          ],
+        }),
+      );
+      expect(find(result.items, 'profile1214.shareholders.issues')).toMatchObject({
+        severity: 'ERROR',
+        target: 'REPORT_1214_SHAREHOLDERS',
+        details: ['Shareholder 2: the ID fails its check digit'],
+      });
+      expect(result.status).toBe('PENDING');
+    });
+
+    it('surfaces the related companies, the R&D investments and the other details sections', () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({
+          report1214Issues: [
+            issue({ message: 'Related company ID invalid', path: 'relatedCompanies[0].idNumber' }),
+            issue({
+              message: 'R&D year out of range',
+              path: 'rdInvestments[0].year',
+              severity: 'warning',
+            }),
+            issue({ message: 'Other income code unknown', path: 'otherTaxableIncome[0].code' }),
+            issue({ message: 'Gains summary incomplete', path: 'capitalGainsSummary' }),
+            issue({ message: 'Qualifying company unanswered', path: 'qualifyingCompany' }),
+          ],
+        }),
+      );
+      expect(result.items.filter(item => item.area === 'PROFILE_1214')).toEqual([
+        expect.objectContaining({
+          checkId: 'profile1214.relatedCompanies.issues',
+          severity: 'ERROR',
+          target: 'REPORT_1214_RELATED_COMPANIES',
+          details: ['Related company ID invalid'],
+        }),
+        expect.objectContaining({
+          checkId: 'profile1214.otherDetails.issues',
+          severity: 'ERROR',
+          target: 'REPORT_1214_OTHER_DETAILS',
+          details: [
+            'Other income code unknown',
+            'Gains summary incomplete',
+            'Qualifying company unanswered',
+          ],
+        }),
+        expect.objectContaining({
+          checkId: 'profile1214.rdInvestments.issues',
+          severity: 'WARNING',
+          target: 'REPORT_1214_RD_INVESTMENTS',
+          details: ['R&D year out of range'],
+        }),
+      ]);
+    });
+
+    it('puts an issue of a section it does not know in a catch-all item, the amounts aside', () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({
+          report1214Issues: [
+            issue({ message: 'A new section is wrong', path: 'newSection[0].field' }),
+            issue({ message: 'The report as a whole is wrong', path: '' }),
+            issue({ message: 'Amount 010 is wrong', path: 'amounts["010"]' }),
+            issue({ message: 'Appendix amounts are wrong', path: 'foreignAppendix.amounts' }),
+          ],
+        }),
+      );
+      expect(result.items.filter(item => item.area === 'PROFILE_1214')).toEqual([
+        expect.objectContaining({
+          checkId: 'profile1214.other.issues',
+          severity: 'ERROR',
+          target: 'REPORT_1214',
+          details: ['A new section is wrong', 'The report as a whole is wrong'],
+        }),
+      ]);
+    });
+
+    it('leaves out what other checks report, the amounts and notes', () => {
       const result = buildAnnualAuditSetupChecks(
         completeFacts({
           report1214Issues: [
@@ -430,8 +547,10 @@ describe('buildAnnualAuditSetupChecks', () => {
             issue({ ruleId: 'main.withholdingFile.format', path: 'company.withholdingFileNumber' }),
             issue({ ruleId: 'field.checkDigit', path: 'company.withholdingFileNumber' }),
             issue({ path: 'amounts.010' }),
-            issue({ path: 'shareholders' }),
-            issue({ path: '' }),
+            issue({ path: 'amounts' }),
+            issue({ path: 'capitalGains[0].amounts' }),
+            // the shareholder checks sum the dividend rights themselves
+            issue({ ruleId: 'shareholders.dividendRights.total', path: 'shareholders' }),
             issue({ severity: 'info', path: 'company.email' }),
           ],
         }),
@@ -527,15 +646,50 @@ describe('buildAnnualAuditSetupChecks', () => {
       });
     });
 
-    it('is an error when a stated right does not total 100', () => {
+    it('is an error when the stated dividend rights do not total 100', () => {
       const result = buildAnnualAuditSetupChecks(
         completeFacts({ shareholders: [holder(50, 50, 10), holder(40, 50, 20)] }),
       );
-      expect(ids(result.items.filter(item => item.area === 'SHAREHOLDERS'))).toEqual([
-        'shareholders.dividendRights.total',
-        'shareholders.otherRights.total',
+      expect(result.items.filter(item => item.area === 'SHAREHOLDERS')).toEqual([
+        expect.objectContaining({ checkId: 'shareholders.dividendRights.total', severity: 'ERROR' }),
+        expect.objectContaining({ checkId: 'shareholders.otherRights.total', severity: 'WARNING' }),
       ]);
       expect(find(result.items, 'shareholders.dividendRights.total')?.message).toContain('90%');
+      expect(result.status).toBe('PENDING');
+    });
+
+    it('only warns when the voting or other rights do not total 100, as form 1214 accepts them', () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({ shareholders: [holder(60, 50, 10), holder(40, 40, 20)] }),
+      );
+      expect(result.items.filter(item => item.area === 'SHAREHOLDERS')).toEqual([
+        expect.objectContaining({
+          checkId: 'shareholders.votingRights.total',
+          severity: 'WARNING',
+          message: "The shareholders' voting rights for 2025 total 90%; they must total 100%.",
+        }),
+        expect.objectContaining({ checkId: 'shareholders.otherRights.total', severity: 'WARNING' }),
+      ]);
+      expect(result.status).toBe('COMPLETED');
+    });
+
+    it("does not double the 1214 report's own dividend rights total issue", () => {
+      const result = buildAnnualAuditSetupChecks(
+        completeFacts({
+          shareholders: [holder(50), holder(40)],
+          report1214Issues: [
+            {
+              ruleId: 'shareholders.dividendRights.total',
+              severity: 'error',
+              message: "The shareholders' dividend rights total 90%; they must total 100%.",
+              path: 'shareholders',
+            },
+          ],
+        }),
+      );
+      expect(ids(result.items.filter(item => item.severity !== 'INFO'))).toEqual([
+        'shareholders.dividendRights.total',
+      ]);
     });
 
     it('sums in hundredths, so float noise is not an error', () => {

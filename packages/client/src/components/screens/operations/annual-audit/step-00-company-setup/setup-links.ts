@@ -16,6 +16,8 @@ export function setupTargetHref(
     case 'BUSINESS_ADMIN':
     case 'TAX_INCENTIVES':
       return ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'admin');
+    case 'REPORT_1214':
+      return ROUTES.REPORTS.FORM_1214(year);
     case 'REPORT_1214_COMPANY':
       return `${ROUTES.REPORTS.FORM_1214(year)}#company`;
     case 'REPORT_1214_DECLARATIONS':
@@ -24,6 +26,10 @@ export function setupTargetHref(
       return `${ROUTES.REPORTS.FORM_1214(year)}#other-details`;
     case 'REPORT_1214_SHAREHOLDERS':
       return `${ROUTES.REPORTS.FORM_1214(year)}#shareholders`;
+    case 'REPORT_1214_RELATED_COMPANIES':
+      return `${ROUTES.REPORTS.FORM_1214(year)}#related-companies`;
+    case 'REPORT_1214_RD_INVESTMENTS':
+      return `${ROUTES.REPORTS.FORM_1214(year)}#rd-investments`;
     case 'REPORT_973':
       return ROUTES.REPORTS.FORM_973(year);
     case 'REPORT_901A':
@@ -40,10 +46,13 @@ export const SETUP_TARGET_LABELS: Record<AnnualAuditSetupTarget, string> = {
   BUSINESS_CONTACT: 'Business contact details',
   BUSINESS_ADMIN: 'Business admin settings',
   TAX_INCENTIVES: 'Tax incentives',
+  REPORT_1214: 'Form 1214',
   REPORT_1214_COMPANY: '1214 company details',
   REPORT_1214_DECLARATIONS: '1214 declarations',
   REPORT_1214_OTHER_DETAILS: '1214 other details',
   REPORT_1214_SHAREHOLDERS: 'Shareholders',
+  REPORT_1214_RELATED_COMPANIES: '1214 related companies',
+  REPORT_1214_RD_INVESTMENTS: '1214 R&D investments',
   REPORT_973: 'Form 973',
   REPORT_901A: 'Form 901א',
   WORKERS: 'Workers',

@@ -142,6 +142,8 @@ export default gql`
     BUSINESS_ADMIN
     " the business page, admin tab, tax incentives: the regimes and the benefited intangible assets "
     TAX_INCENTIVES
+    " the form 1214 report as a whole, for an issue of a section the setup step does not know "
+    REPORT_1214
     " the form 1214 report, company details section "
     REPORT_1214_COMPANY
     " the form 1214 report, declarations section "
@@ -150,6 +152,10 @@ export default gql`
     REPORT_1214_OTHER_DETAILS
     " the form 1214 report, shareholders section "
     REPORT_1214_SHAREHOLDERS
+    " the form 1214 report, related companies section "
+    REPORT_1214_RELATED_COMPANIES
+    " the form 1214 report, R&D investments section "
+    REPORT_1214_RD_INVESTMENTS
     " the form 973 report and its profile "
     REPORT_973
     " the form 901a report "

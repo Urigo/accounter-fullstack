@@ -183,6 +183,9 @@ describe('setupTargetHref', () => {
     expect(at('TAX_INCENTIVES')).toBe(`/businesses/${OWNER}?tab=admin`);
     expect(at('REPORT_1214_COMPANY')).toBe('/reports/1214?year=2025#company');
     expect(at('REPORT_1214_OTHER_DETAILS')).toBe('/reports/1214?year=2025#other-details');
+    expect(at('REPORT_1214_RELATED_COMPANIES')).toBe('/reports/1214?year=2025#related-companies');
+    expect(at('REPORT_1214_RD_INVESTMENTS')).toBe('/reports/1214?year=2025#rd-investments');
+    expect(at('REPORT_1214')).toBe('/reports/1214?year=2025');
     expect(at('REPORT_973')).toBe('/reports/973?year=2025');
     expect(at('REPORT_901A')).toBe('/reports/901a?year=2025');
     expect(at('WORKERS')).toBe('/workers');

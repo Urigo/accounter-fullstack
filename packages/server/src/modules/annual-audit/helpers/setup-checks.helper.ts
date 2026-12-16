@@ -47,10 +47,14 @@ export type SetupCheckTarget =
   | 'BUSINESS_CONTACT'
   | 'BUSINESS_ADMIN'
   | 'TAX_INCENTIVES'
+  /** The form 1214 page as a whole, for an issue of no known section. */
+  | 'REPORT_1214'
   | 'REPORT_1214_COMPANY'
   | 'REPORT_1214_DECLARATIONS'
   | 'REPORT_1214_OTHER_DETAILS'
   | 'REPORT_1214_SHAREHOLDERS'
+  | 'REPORT_1214_RELATED_COMPANIES'
+  | 'REPORT_1214_RD_INVESTMENTS'
   | 'REPORT_973'
   | 'REPORT_901A'
   | 'WORKERS'
@@ -324,7 +328,7 @@ function representativeChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
 // Yearly IDs
 // ---------------------------------------------------------------------------------------------
 
-/** The id of `year` in a `[{ year, id }]` JSON list; `undefined` when absent or unreadable. */
+/** How many ids of `year` a `[{ year, id }]` JSON list holds; 0 when absent or unreadable. */
 function annualIdCount(raw: unknown, year: number): number {
   const parsed = yearlyIdsSchema.safeParse(raw ?? []);
   if (!parsed.success) {
@@ -337,23 +341,29 @@ function withholdingFileChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
   const { year, business, adminBusiness, profile1214 } = facts;
   const items: SetupCheckItem[] = [];
   const override = text(profile1214.company.withholdingFileNumber);
-  // the admin business value the 1214 and 6111 read; a set but unusable value is still reported
-  const selected = selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number);
+  const companyNumber = text(business?.vat_number);
+  const adminValues = [adminBusiness?.company_tax_id, adminBusiness?.tax_nikuim_pinkas_number]
+    .map(value => text(value))
+    .filter((value): value is string => !!value);
+  // The admin business value the 1214 and 6111 read. A set but unusable value is still reported,
+  // since the forms would print it; the company's own number is skipped, as the forms skip it.
   const adminValue =
-    selected ??
-    [adminBusiness?.company_tax_id, adminBusiness?.tax_nikuim_pinkas_number]
-      .map(value => text(value))
-      .find(Boolean);
+    selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number) ??
+    adminValues.find(value => value !== companyNumber);
   const value = override ?? adminValue;
 
   if (!value) {
+    // the forms print no withholding file in either case, so both are the same warning
+    const holdsCompanyNumber = !!companyNumber && adminValues.includes(companyNumber);
     items.push(
       item(
         'yearlyIds.withholdingFile.missing',
         'YEARLY_IDS',
         'WARNING',
         'BUSINESS_ADMIN',
-        'The withholding tax file number (תיק ניכויים) is not set on the admin business.',
+        holdsCompanyNumber
+          ? `The withholding tax file number (תיק ניכויים) is not set on the admin business: its field holds the company number (${companyNumber}), not the withholding file (a 9-digit number starting with 9).`
+          : 'The withholding tax file number (תיק ניכויים) is not set on the admin business.',
       ),
     );
     return items;
@@ -469,7 +479,17 @@ const IDENTITY_1214_PATHS: ReadonlySet<string> = new Set([
 ]);
 const UNSUPPORTED_YEAR_RULE = 'accounter.taxYear.unsupported';
 
-/** The 1214 page sections an issue is fixed in, by the root of its path. */
+/**
+ * Rules the shareholder checks below already report, in their own words: the same total is summed
+ * there from the shareholders, so the report's issue would only double it.
+ */
+const SHAREHOLDER_1214_RULES: ReadonlySet<string> = new Set(['shareholders.dividendRights.total']);
+
+/**
+ * The 1214 page sections an issue is fixed in, by the root of its path (as the 1214 page groups
+ * them: `SECTION_BY_ROOT` of the client's `form-1214-report/issues.ts`). The amounts come from the
+ * books, so their issues are never read here (see `isAmountsPath`).
+ */
 const SECTIONS_1214 = [
   {
     key: 'company',
@@ -478,14 +498,38 @@ const SECTIONS_1214 = [
     label: 'company details',
   },
   {
+    key: 'shareholders',
+    roots: ['shareholders'],
+    target: 'REPORT_1214_SHAREHOLDERS',
+    label: 'shareholders',
+  },
+  {
     key: 'declarations',
     roots: ['declarations'],
     target: 'REPORT_1214_DECLARATIONS',
     label: 'declarations',
   },
   {
+    key: 'relatedCompanies',
+    roots: ['relatedCompanies'],
+    target: 'REPORT_1214_RELATED_COMPANIES',
+    label: 'related companies',
+  },
+  {
+    key: 'rdInvestments',
+    roots: ['rdInvestments'],
+    target: 'REPORT_1214_RD_INVESTMENTS',
+    label: 'R&D investments',
+  },
+  {
     key: 'otherDetails',
-    roots: ['bankAccount', 'attachments'],
+    roots: [
+      'bankAccount',
+      'attachments',
+      'otherTaxableIncome',
+      'capitalGainsSummary',
+      'qualifyingCompany',
+    ],
     target: 'REPORT_1214_OTHER_DETAILS',
     label: 'other details',
   },
@@ -495,6 +539,46 @@ const SECTIONS_1214 = [
   target: SetupCheckTarget;
   label: string;
 }>;
+
+/** Any other issue the build raises, so a form section the step does not know is not dropped. */
+const OTHER_1214_SECTION = {
+  key: 'other',
+  target: 'REPORT_1214',
+  label: 'other sections',
+} as const satisfies { key: string; target: SetupCheckTarget; label: string };
+
+/** The top-level member of an issue path (`shareholders[0].idNumber` -> `shareholders`). */
+function pathRoot(path: string): string {
+  return path.match(/^[A-Za-z]+/)?.[0] ?? '';
+}
+
+/**
+ * Whether an issue is about the amounts, which the books feed: the record 1000 amounts
+ * (`amounts`, `amounts["010"]`) or an appendix's own (`foreignAppendix.amounts`).
+ */
+function isAmountsPath(path: string): boolean {
+  return path.split('.').some(segment => segment.replace(/\[.*$/, '') === 'amounts');
+}
+
+/** One item for the issues of a 1214 section: an error when any of them is one. */
+function section1214Item(
+  year: number,
+  section: { key: string; target: SetupCheckTarget; label: string },
+  issues: ReadonlyArray<Report1214IssueProto>,
+): SetupCheckItem | undefined {
+  const messages = [...new Set(issues.map(issue => issue.message))];
+  if (messages.length === 0) {
+    return undefined;
+  }
+  return item(
+    `profile1214.${section.key}.issues`,
+    'PROFILE_1214',
+    issues.some(issue => issue.severity === 'error') ? 'ERROR' : 'WARNING',
+    section.target,
+    `The ${year} form 1214 ${section.label} have ${messages.length} issue${messages.length === 1 ? '' : 's'} to fix.`,
+    messages,
+  );
+}
 
 function profile1214Checks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
   const { year, profile1214, report1214Issues } = facts;
@@ -521,32 +605,28 @@ function profile1214Checks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
   const relevant = report1214Issues.filter(
     issue =>
       issue.severity !== 'info' &&
+      !isAmountsPath(issue.path) &&
       issue.ruleId !== 'main.withholdingFile.format' &&
       issue.path !== 'company.withholdingFileNumber' &&
       !IDENTITY_1214_RULES.has(issue.ruleId) &&
+      !SHAREHOLDER_1214_RULES.has(issue.ruleId) &&
       !(issue.ruleId === 'input.shape' && IDENTITY_1214_PATHS.has(issue.path)),
   );
+  const unmatched = new Set(relevant);
   for (const section of SECTIONS_1214) {
     const roots: readonly string[] = section.roots;
-    const messages = [
-      ...new Set(
-        relevant
-          .filter(issue => roots.includes(issue.path.match(/^[A-Za-z]+/)?.[0] ?? ''))
-          .map(issue => issue.message),
-      ),
-    ];
-    if (messages.length > 0) {
-      items.push(
-        item(
-          `profile1214.${section.key}.issues`,
-          'PROFILE_1214',
-          'WARNING',
-          section.target,
-          `The ${year} form 1214 ${section.label} have ${messages.length} issue${messages.length === 1 ? '' : 's'} to fix.`,
-          messages,
-        ),
-      );
+    const issues = relevant.filter(issue => roots.includes(pathRoot(issue.path)));
+    for (const issue of issues) {
+      unmatched.delete(issue);
     }
+    const sectionItem = section1214Item(year, section, issues);
+    if (sectionItem) {
+      items.push(sectionItem);
+    }
+  }
+  const otherItem = section1214Item(year, OTHER_1214_SECTION, [...unmatched]);
+  if (otherItem) {
+    items.push(otherItem);
   }
   return items;
 }
@@ -667,7 +747,8 @@ function shareholderChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
         item(
           `shareholders.${key}.total`,
           'SHAREHOLDERS',
-          'ERROR',
+          // form 1214 rejects only the dividend rights total (shareholders.dividendRights.total)
+          field === 'dividendRightsPercent' ? 'ERROR' : 'WARNING',
           'REPORT_1214_SHAREHOLDERS',
           `The shareholders' ${label} for ${year} total ${hundredths / 100}%; they must total 100%.`,
         ),
