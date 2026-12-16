@@ -233,6 +233,13 @@ function linkageByLot(lots: readonly ProfitLossFigures[]): number {
   return lots.reduce((sum, lot) => (lot.rate * lot.local > 0 ? sum + Math.abs(lot.rate) : sum), 0);
 }
 
+/** The candidate nearest the target; the first of those equally near */
+function nearest(candidates: readonly number[], target: number): number {
+  return candidates.reduce((best, candidate) =>
+    Math.abs(candidate - target) < Math.abs(best - target) ? candidate : best,
+  );
+}
+
 /**
  * Where a disposal's PnL, worked out at the bank's own rates, disagrees with the bank's report:
  * - its nominal PnL in shekels is the local PnL;
@@ -344,7 +351,11 @@ export function compareWithBankProfitLoss(params: {
       'REAL',
       lowerOfTwo(plain.total.price, plain.total.local),
       real,
-      capitalised ? realByLot(capitalised.lots) : undefined,
+      // of the readings with the commissions in the cost, the one nearest the bank's: lot by lot,
+      // or its nominal PnL less its signed linkage
+      capitalised
+        ? nearest([realByLot(capitalised.lots), capitalised.total.price], real)
+        : undefined,
     );
   }
   return mismatches;

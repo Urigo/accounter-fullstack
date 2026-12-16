@@ -300,6 +300,29 @@ describe('compareWithBankProfitLoss', () => {
         }),
       ).toEqual([]);
     });
+
+    it('reports the nearer reading with the commissions when the rate rose and the real PnL is off', () => {
+      // as above, the bank's real PnL a little beyond the tolerance from −930: lot by lot gives 0
+      // (a price loss against a nominal gain), nominal less signed linkage gives −930
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '14085',
+            nominal_profit_loss_linkage: '15015',
+            real_profit_loss_nis: '-935',
+          },
+          pnl: calculateDisposalPnL({
+            proceedsForeign: 150_000,
+            saleRate: 3.1,
+            lots: [{ units: 150_000, costForeign: 150_000, rate: 3 }],
+          }),
+          commissions: { disposalLocal: 465, lots: [{ local: 450, foreign: 150 }] },
+          isForeign: true,
+        }),
+      ).toEqual([
+        { field: 'REAL', ours: 0, oursWithCommissions: expect.closeTo(-930, 6), bank: -935 },
+      ]);
+    });
   });
 
   describe('a sale whose lots go different ways, which the bank works out lot by lot', () => {

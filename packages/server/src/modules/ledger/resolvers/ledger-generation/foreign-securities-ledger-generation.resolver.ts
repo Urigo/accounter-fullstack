@@ -237,7 +237,7 @@ function bankProfitLossProblems(params: {
     .join('; ');
   const describe = ({ field, ours, oursWithCommissions, bank }: BankProfitLossMismatch) => {
     const withCommissions =
-      oursWithCommissions != null && Math.abs(oursWithCommissions - ours) >= 0.005
+      oursWithCommissions != null && Math.abs(oursWithCommissions - ours) >= MIN_AMOUNT
         ? `, or ${formatStringifyAmount(oursWithCommissions)} ₪ with the purchase commissions in the cost and the ${params.kind === 'SALE' ? 'sale' : 'redemption'} commission off the proceeds`
         : '';
     switch (field) {
