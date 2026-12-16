@@ -12,11 +12,14 @@ import {
   authorNameOf,
   canChangeDiscussionKind,
   canEditDiscussionMessage,
+  decodeDiscussionCursor,
   DISCUSSION_MEMBER_ROLES,
   discussionCountScopes,
   discussionKindFromDb,
   discussionKindToDb,
   discussionPerson,
+  discussionSearchPattern,
+  encodeDiscussionCursor,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
@@ -25,6 +28,7 @@ import {
   UNKNOWN_MEMBER_NAME,
   validateDiscussionContent,
   validateDiscussionItem,
+  validateDiscussionsPageSize,
   visibleMessageContent,
 } from '../helpers/discussions.helper.js';
 import { discussionMembersOf, resolveMessageMentions } from '../helpers/mentions.helper.js';
@@ -109,6 +113,50 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
           .getDiscussionCounts(discussionCountScopes(authContext));
       } catch (error) {
         throw errorSimplifier('Failed to count the open issues', error);
+      }
+    },
+    discussions: async (_, { filter, first, after }, context) => {
+      const { injector } = context;
+      try {
+        const pageSize = validateDiscussionsPageSize(first ?? 50);
+        const offset = after == null ? 0 : decodeDiscussionCursor(after) + 1;
+        const authContext = await injector.get(AuthContextProvider).getAuthContext();
+        if (!authContext) {
+          throw new GraphQLError('Authentication required', {
+            extensions: { code: 'UNAUTHENTICATED' },
+          });
+        }
+
+        // `first: 0` asks how many match and for none of them. The total rides on the rows, so
+        // one row is still read, and dropped.
+        const window = await injector.get(DiscussionsProvider).listDiscussions(
+          discussionCountScopes(authContext),
+          {
+            openOnly: filter.openOnly === true,
+            mentionsMe: filter.mentionsMe === true,
+            textPattern: discussionSearchPattern(filter.text),
+            withholdAssistantText: isAssistantRequest(context),
+          },
+          { offset, limit: Math.max(pageSize, 1) },
+        );
+        const discussions = pageSize === 0 ? [] : window.discussions;
+        const edges = discussions.map((node, index) => ({
+          cursor: encodeDiscussionCursor(offset + index),
+          node,
+        }));
+        return {
+          edges,
+          pageInfo: {
+            hasNextPage: pageSize > 0 && offset + discussions.length < window.totalCount,
+            // A window past the end of the list still has discussions before it.
+            hasPreviousPage: offset > 0 && window.totalCount > 0,
+            startCursor: edges[0]?.cursor ?? null,
+            endCursor: edges.at(-1)?.cursor ?? null,
+          },
+          totalCount: window.totalCount,
+        };
+      } catch (error) {
+        throw errorSimplifier('Failed to list the discussions', error);
       }
     },
   },

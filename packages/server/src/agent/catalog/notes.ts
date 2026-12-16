@@ -211,6 +211,19 @@ export const notes: readonly Note[] = [
       'preview.',
   },
   {
+    id: 'discussions',
+    title: 'Discussions: comments, notes and open issues on charges, documents and transactions',
+    body:
+      'A discussion is a comment thread on one charge, document or transaction. A NOTE explains ' +
+      'a decision; an ISSUE is a question or work that stays open until a member resolves it. ' +
+      'One on a document or transaction follows it when it moves, so a charge shows its own and ' +
+      'those of the items it holds now (Charge.discussions); a deleted document leaves its ' +
+      'discussions on its charge. List or search them with searchDiscussions. An assistant can start one and reply (startDiscussion, ' +
+      'replyToDiscussion), marked as written by it for the member; it cannot resolve, reopen, ' +
+      'change the kind, edit or remove. Text that an assistant wrote reads WITHHELD to assistants ' +
+      'and is not searched for them.',
+  },
+  {
     id: 'paging',
     title: 'Paging: cursor connections, zero-based pages and lists with no paging',
     body:

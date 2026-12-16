@@ -36,6 +36,7 @@ import type {
   IGetDiscussionSummariesByTransactionIdsQuery,
   IInsertDiscussionMessageQuery,
   IInsertDiscussionQuery,
+  IListDiscussionsQuery,
   ILockDiscussionByIdInScopeQuery,
   ILockDiscussionMessageQuery,
   ILockDiscussionOfMessageInScopeQuery,
@@ -255,6 +256,43 @@ const getDiscussionCounts = sql<IGetDiscussionCountsQuery>`
       WHERE d.kind = 'issue' AND d.resolved_at IS NULL
     ) AS "open_issues_mentioning_me!";`;
 
+// The Discussions page (design section 8): the discussions of the businesses given that pass the
+// filters set, open issues first, then the one with the latest message first. Each filter reads
+// "flag IS NOT TRUE OR ..." (or "text IS NULL OR ..."), so a filter not set folds away before
+// planning. Mentions of the caller: from the mentions GIN index, each business matched with the
+// caller user id in it, as the header counts do. Text: an escaped ILIKE pattern on the message
+// content, from its trigram index. A removed message has null content and no mentions, so it
+// never matches; through an assistant, messages an assistant wrote do not match either (spec A1).
+// The total rides on every row, before the window is cut.
+const listDiscussions = sql<IListDiscussionsQuery>`
+  SELECT d.*, count(*) OVER ()::int AS "total_count!"
+  FROM accounter_schema.discussions d
+  WHERE d.owner_id = ANY ($ownerIds!::uuid[])
+    AND ($openOnly!::boolean IS NOT TRUE OR (d.kind = 'issue' AND d.resolved_at IS NULL))
+    AND ($mentionsMe!::boolean IS NOT TRUE OR d.id IN (
+      SELECT m.discussion_id
+      FROM unnest($memberOwnerIds!::uuid[], $memberUserIds!::uuid[]) AS me (owner_id, user_id)
+      JOIN accounter_schema.discussion_messages m
+        ON m.owner_id = me.owner_id AND m.mentions @> ARRAY[me.user_id]
+    ))
+    AND ($textPattern::text IS NULL OR d.id IN (
+      SELECT m.discussion_id
+      FROM accounter_schema.discussion_messages m
+      WHERE m.owner_id = ANY ($ownerIds!::uuid[])
+        AND m.content ILIKE '%' || $textPattern || '%'
+        AND ($withholdAssistantText!::boolean IS NOT TRUE OR m.agent_client IS NULL)
+    ))
+  ORDER BY
+    (d.kind = 'issue' AND d.resolved_at IS NULL) DESC,
+    (
+      SELECT max(m.created_at)
+      FROM accounter_schema.discussion_messages m
+      WHERE m.discussion_id = d.id
+    ) DESC NULLS LAST,
+    d.id DESC
+  OFFSET $offset!::int
+  LIMIT $limit!::int;`;
+
 // Oldest first. Ids are uuidv7, so the id breaks ties in the order of writing too.
 const getDiscussionMessagesByDiscussionIds = sql<IGetDiscussionMessagesByDiscussionIdsQuery>`
   SELECT *
@@ -350,6 +388,21 @@ const NO_DISCUSSIONS: DiscussionSummary = { total: 0, open: 0 };
 
 /** A business whose discussions the header counts, and the caller's user id in it. */
 export type DiscussionCountScope = { businessId: string; userId: string | null };
+
+/** What the Discussions page lists (spec V4, M1, S2). */
+export type DiscussionListFilter = {
+  /** Only open issues. */
+  openOnly: boolean;
+  /** Only discussions with a message that mentions the caller. */
+  mentionsMe: boolean;
+  /** An ILIKE pattern for the text searched, with its wildcards escaped; null searches nothing. */
+  textPattern: string | null;
+  /** True through an assistant: messages an assistant wrote are not searched (spec A1). */
+  withholdAssistantText: boolean;
+};
+
+/** One window of the listed discussions, and how many match in all. */
+export type DiscussionListWindow = { discussions: DiscussionRow[]; totalCount: number };
 
 /** The header counts (spec V4, M2). */
 export type DiscussionCounts = { openIssues: number; openIssuesMentioningMe: number };
@@ -806,5 +859,43 @@ export class DiscussionsProvider {
       openIssues: counts?.open_issues ?? 0,
       openIssuesMentioningMe: counts?.open_issues_mentioning_me ?? 0,
     };
+  }
+
+  /**
+   * The discussions of the businesses given that pass the filter (spec V4, M1, S2): `limit` of
+   * them from position `offset`, open issues first, then the latest message first, and how many
+   * match in all. Each business comes with the caller's user id in it, for `mentionsMe`; a null
+   * id mentions nobody.
+   */
+  public async listDiscussions(
+    scopes: readonly DiscussionCountScope[],
+    filter: DiscussionListFilter,
+    { offset, limit }: { offset: number; limit: number },
+  ): Promise<DiscussionListWindow> {
+    if (!scopes.length) {
+      return { discussions: [], totalCount: 0 };
+    }
+    const withUser = scopes.filter(
+      (scope): scope is { businessId: string; userId: string } => scope.userId !== null,
+    );
+    const run = (window: { offset: number; limit: number }) =>
+      listDiscussions.run(
+        {
+          ownerIds: scopes.map(scope => scope.businessId),
+          memberOwnerIds: withUser.map(scope => scope.businessId),
+          memberUserIds: withUser.map(scope => scope.userId),
+          ...filter,
+          ...window,
+        },
+        this.db,
+      );
+
+    const rows = await run({ offset, limit });
+    if (rows.length) {
+      return { discussions: rows, totalCount: rows[0]!.total_count };
+    }
+    // A window past the end has no row to carry the total: ask for the first one.
+    const [first] = offset > 0 ? await run({ offset: 0, limit: 1 }) : [];
+    return { discussions: [], totalCount: first?.total_count ?? 0 };
   }
 }
