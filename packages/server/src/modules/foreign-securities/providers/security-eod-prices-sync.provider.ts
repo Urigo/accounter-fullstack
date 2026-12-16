@@ -25,6 +25,7 @@ import {
   EodhdAuthError,
   EodhdClient,
   EodhdQuotaError,
+  EodhdUnavailableError,
 } from '../../app-providers/eodhd-client.js';
 import {
   chooseEodListing,
@@ -232,15 +233,33 @@ export type EodPricesSyncResult = {
   requestsShortOfHistory: number;
   /** Price requests still to send when the run stopped; 0 when it finished */
   pendingRequests: number;
-  /** Why the run stopped early: its request budget, or the provider's quota */
-  stoppedBy: 'BUDGET' | 'QUOTA' | null;
+  /**
+   * Why the run stopped early: its request budget, the provider's quota, the provider failing to
+   * answer (a network error, a timeout or a server error), or the caller's deadline
+   */
+  stoppedBy: EodSyncStop | null;
   /** Listings whose prices failed; the rest of the run went on */
   failures: EodSyncFailure[];
   /** True when EODHD is not configured or another instance holds the sync lock */
   skipped: boolean;
 };
 
-type EnsureOptions = { today: TimelessDateString; maxRequests: number };
+export type EodSyncStop = 'BUDGET' | 'QUOTA' | 'UNAVAILABLE' | 'DEADLINE';
+
+type EnsureOptions = {
+  today: TimelessDateString;
+  maxRequests: number;
+  /** Ends the run where it is: the requests not sent yet are left for a later run */
+  signal?: AbortSignal;
+};
+
+/**
+ * Provider fetches running in this process: the scheduled sync and request-time fetches share one
+ * client account, so a request does not fetch while another fetch may be asking for the same days
+ * (neither sees the other's fetched ranges until it commits). Another server instance can still
+ * overlap; what both store is the same closes.
+ */
+let fetchesInProgress = 0;
 
 const listingKey = (isin: string, wantedCurrency: string) => `${isin}|${wantedCurrency}`;
 
@@ -291,10 +310,12 @@ export class SecurityEodPricesSyncProvider {
         return { ...result, skipped: true };
       }
       lockStateUnknown = true;
+      fetchesInProgress++;
       try {
         const targets = await this.getHeldTargets(addDaysToTimelessDate(today, -1));
         return await this.ensurePrices(targets, { today, maxRequests: options.maxRequests });
       } finally {
+        fetchesInProgress--;
         await releaseEodSyncLock.run(undefined, lockClient);
         lockStateUnknown = false;
       }
@@ -324,13 +345,33 @@ export class SecurityEodPricesSyncProvider {
   }
 
   /**
+   * `ensurePrices`, unless the scheduled sync or another request is fetching in this process: then
+   * null, and the caller serves what is stored. For request-time fetches.
+   */
+  public async ensurePricesUnlessBusy(
+    targets: readonly EodTarget[],
+    options: EnsureOptions,
+  ): Promise<EodPricesSyncResult | null> {
+    if (fetchesInProgress > 0) {
+      return null;
+    }
+    fetchesInProgress++;
+    try {
+      return await this.ensurePrices(targets, options);
+    } finally {
+      fetchesInProgress--;
+    }
+  }
+
+  /**
    * Makes sure the closes of the targets' held days are stored: resolves each security's listing
    * (once), then asks the provider for the days never asked before. Stops early at the request
-   * budget or the provider's quota, keeping what it stored. A missing token or a refused one throws.
+   * budget, the provider's quota, an unavailable provider or the signal, keeping what it stored. A
+   * missing token or a refused one throws.
    */
   public async ensurePrices(
     targets: readonly EodTarget[],
-    { today, maxRequests }: EnsureOptions,
+    { today, maxRequests, signal }: EnsureOptions,
   ): Promise<EodPricesSyncResult> {
     const result = emptyResult();
     result.securities = targets.length;
@@ -339,8 +380,20 @@ export class SecurityEodPricesSyncProvider {
     }
     let budget = maxRequests;
 
-    const stop = (reason: 'BUDGET' | 'QUOTA') => {
+    const stop = (reason: EodSyncStop) => {
       result.stoppedBy ??= reason;
+    };
+    /** Whether an error ends the run; it also records why */
+    const endsRun = (error: unknown): boolean => {
+      if (error instanceof EodhdQuotaError) {
+        stop('QUOTA');
+        return true;
+      }
+      if (error instanceof EodhdUnavailableError) {
+        stop(signal?.aborted ? 'DEADLINE' : 'UNAVAILABLE');
+        return true;
+      }
+      return false;
     };
 
     // 1. Listings: stored, or looked up now
@@ -362,13 +415,16 @@ export class SecurityEodPricesSyncProvider {
         stop('BUDGET');
         break;
       }
+      if (signal?.aborted) {
+        stop('DEADLINE');
+        break;
+      }
       budget--;
       result.listingsLookedUp++;
       try {
-        listings.set(key, await this.lookUpListing(target));
+        listings.set(key, await this.lookUpListing(target, signal));
       } catch (error) {
-        if (error instanceof EodhdQuotaError) {
-          stop('QUOTA');
+        if (endsRun(error)) {
           break;
         }
         if (error instanceof EodhdAuthError) {
@@ -412,8 +468,8 @@ export class SecurityEodPricesSyncProvider {
         result.pendingRequests = requests.length - index;
         break;
       }
-      if (budget <= 0) {
-        stop('BUDGET');
+      if (budget <= 0 || signal?.aborted) {
+        stop(budget <= 0 ? 'BUDGET' : 'DEADLINE');
         result.pendingRequests = requests.length - index;
         break;
       }
@@ -425,6 +481,7 @@ export class SecurityEodPricesSyncProvider {
           unitBySymbol.get(symbol) ?? null,
           range,
           today,
+          signal,
         );
         result.pricesStored += fetched.stored;
         if (fetched.stored === 0) {
@@ -433,8 +490,7 @@ export class SecurityEodPricesSyncProvider {
           result.requestsShortOfHistory++;
         }
       } catch (error) {
-        if (error instanceof EodhdQuotaError) {
-          stop('QUOTA');
+        if (endsRun(error)) {
           result.pendingRequests = requests.length - index;
           break;
         }
@@ -506,8 +562,9 @@ export class SecurityEodPricesSyncProvider {
 
   private async lookUpListing(
     target: EodTarget,
+    signal?: AbortSignal,
   ): Promise<EodListingRef & { resolvedAt: TimelessDateString }> {
-    const found = chooseEodListing(await this.eodhd.searchByIsin(target.isin), {
+    const found = chooseEodListing(await this.eodhd.searchByIsin(target.isin, { signal }), {
       isin: target.isin,
       currency: target.currency,
       bankSymbol: target.bankSymbol,
@@ -559,8 +616,9 @@ export class SecurityEodPricesSyncProvider {
     listingCurrency: string | null,
     range: DateRange,
     today: TimelessDateString,
+    signal?: AbortSignal,
   ): Promise<{ stored: number; startsLate: boolean }> {
-    const prices = await this.eodhd.getEndOfDayPrices(symbol, range.from, range.to);
+    const prices = await this.eodhd.getEndOfDayPrices(symbol, range.from, range.to, { signal });
     const first = prices.at(0)?.date;
     const last = prices.at(-1)?.date;
     const received = first && last ? { first, last } : null;

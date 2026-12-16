@@ -360,6 +360,11 @@ const EodhdModel = zod.object({
   ),
   /** The most EODHD requests one sync run may make; each costs one call of the plan's daily quota */
   EODHD_SYNC_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(100)),
+  /**
+   * The most EODHD requests GraphQL requests may make in a day (UTC), per server process, to fetch
+   * prices the sync has not stored yet. 0 serves only stored prices.
+   */
+  EODHD_ON_DEMAND_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(20)),
 });
 
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
@@ -595,6 +600,7 @@ export const env = {
     apiToken: eodhd.EODHD_API_TOKEN,
     syncEnabled: eodhd.EODHD_SYNC_ENABLED === '1',
     maxRequestsPerSync: eodhd.EODHD_SYNC_MAX_REQUESTS,
+    maxOnDemandRequestsPerDay: eodhd.EODHD_ON_DEMAND_MAX_REQUESTS,
   },
   logging: {
     level: logging.SERVER_LOG_LEVEL,

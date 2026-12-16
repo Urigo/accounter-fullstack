@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearEodhdQuotaBlock,
   EodhdAuthError,
   EodhdClient,
   EodhdQuotaError,
+  EodhdUnavailableError,
   parseEodhdEodPrices,
   parseEodhdListings,
 } from '../eodhd-client.js';
@@ -23,6 +25,7 @@ const json = (body: unknown, status = 200) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  clearEodhdQuotaBlock();
 });
 
 describe('parsers', () => {
@@ -100,6 +103,7 @@ describe('EodhdClient', () => {
       .catch(error => error);
     expect(quotaError).toBeInstanceOf(EodhdQuotaError);
     expect(String(quotaError.message)).not.toContain(TOKEN);
+    clearEodhdQuotaBlock();
 
     const refused = clientWith(
       () => new Response('Only EOD data allowed for free users', { status: 403 }),
@@ -119,5 +123,67 @@ describe('EodhdClient', () => {
     expect((await client.searchByIsin('US46438F1012')).map(listing => listing.symbol)).toEqual([
       'IBIT.US',
     ]);
+  });
+
+  it('reads a server error, a network error and a passed deadline as unavailable', async () => {
+    const down = clientWith(() => new Response('Bad Gateway', { status: 502 }));
+    await expect(
+      down.client.getEndOfDayPrices('VOO.US', '2026-01-01', '2026-01-31'),
+    ).rejects.toBeInstanceOf(EodhdUnavailableError);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('fetch failed');
+      }),
+    );
+    const offline = new EodhdClient({ eodhd: { apiToken: TOKEN } } as never);
+    const networkError = await offline.searchByIsin('US0231351067').catch(error => error);
+    expect(networkError).toBeInstanceOf(EodhdUnavailableError);
+    expect(String(networkError.message)).not.toContain(TOKEN);
+
+    const late = clientWith(() => json([]));
+    await expect(
+      late.client.getEndOfDayPrices('VOO.US', '2026-01-01', '2026-01-31', {
+        signal: AbortSignal.abort(),
+      }),
+    ).rejects.toBeInstanceOf(EodhdUnavailableError);
+    expect(late.fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing more once EODHD says the quota is spent, until it resets', async () => {
+    const spent = clientWith(() => new Response('', { status: 402 }));
+    await expect(spent.client.searchByIsin('US0231351067')).rejects.toBeInstanceOf(
+      EodhdQuotaError,
+    );
+    // Any client of the process: the job and the requests share one account
+    const other = clientWith(() => json([]));
+    await expect(
+      other.client.getEndOfDayPrices('VOO.US', '2026-01-01', '2026-01-31'),
+    ).rejects.toBeInstanceOf(EodhdQuotaError);
+    expect(other.fetchMock).not.toHaveBeenCalled();
+
+    clearEodhdQuotaBlock();
+    await expect(
+      other.client.getEndOfDayPrices('VOO.US', '2026-01-01', '2026-01-31'),
+    ).resolves.toEqual([]);
+  });
+
+  it('blocks only a minute after a rate limit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const limited = clientWith(() => new Response('', { status: 429 }));
+      await expect(limited.client.searchByIsin('US0231351067')).rejects.toBeInstanceOf(
+        EodhdQuotaError,
+      );
+      const after = clientWith(() => json([]));
+      await expect(after.client.searchByIsin('US0231351067')).rejects.toBeInstanceOf(
+        EodhdQuotaError,
+      );
+      vi.setSystemTime(Date.now() + 61_000);
+      await expect(after.client.searchByIsin('US0231351067')).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

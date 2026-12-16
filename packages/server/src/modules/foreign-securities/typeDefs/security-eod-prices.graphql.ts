@@ -53,7 +53,7 @@ export default gql`
     requestsShortOfHistory: Int!
     " Price requests still to send when the run stopped; 0 when it finished "
     pendingRequests: Int!
-    " Why the run stopped early (BUDGET: its request budget; QUOTA: the provider's daily quota); null when it finished "
+    " Why the run stopped early (BUDGET: its request budget; QUOTA: the provider's daily quota; UNAVAILABLE: the provider failed to answer, a network error, timeout or server error; DEADLINE: the caller's time limit); null when it finished "
     stoppedBy: String
     " Listings whose prices could not be fetched "
     failures: [SecurityEodPricesSyncFailure!]!

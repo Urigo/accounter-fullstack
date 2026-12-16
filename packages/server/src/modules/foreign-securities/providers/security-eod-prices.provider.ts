@@ -1,28 +1,57 @@
 import DataLoader from 'dataloader';
-import { Injectable, Scope } from 'graphql-modules';
+import { Inject, Injectable, Scope } from 'graphql-modules';
 import { TENANT_TIMEZONE } from '../../../shared/constants.js';
 import { instantToTimelessDate } from '../../../shared/helpers/tenant-timezone.js';
 import {
   addDaysToTimelessDate,
   compareTimelessDates,
 } from '../../../shared/helpers/timeless-date.js';
-import type { TimelessDateString } from '../../../shared/types/index.js';
+import { ENVIRONMENT } from '../../../shared/tokens.js';
+import type { Environment, TimelessDateString } from '../../../shared/types/index.js';
 import { EodhdAuthError } from '../../app-providers/eodhd-client.js';
 import { heldPeriods, type DateRange } from '../helpers/security-eod-prices.helper.js';
 import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from './security-businesses.provider.js';
 import {
   SecurityEodPricesSyncProvider,
+  type EodPricesSyncResult,
   type EodTarget,
   type StoredEodPrice,
 } from './security-eod-prices-sync.provider.js';
 
 /**
- * The most provider requests one GraphQL operation may make on a miss. A page listing a portfolio
- * on a date the sync has not reached yet costs a search and a price request per security; the
- * rest waits for the daily sync.
+ * The most provider requests one GraphQL operation may make on a miss: a security bought since the
+ * last sync costs a search and a price request. The rest waits for the daily sync.
  */
-const MAX_REQUESTS_PER_OPERATION = 20;
+export const EOD_MAX_REQUESTS_PER_OPERATION = 5;
+
+/**
+ * How long one operation may wait on the provider in all. The operation holds its database
+ * connection (in a transaction) meanwhile, so this stays a few seconds: after it, what is stored
+ * is served and the requests not sent are left to the daily sync.
+ */
+export const EOD_OPERATION_DEADLINE_MS = 5000;
+
+/**
+ * Request-time provider requests spent today (UTC) by this process, against
+ * `EODHD_ON_DEMAND_MAX_REQUESTS`: the scheduled sync gets the rest of the plan's quota.
+ */
+const onDemandSpent = { day: '', requests: 0 };
+
+function onDemandRemaining(limit: number, now: Date): number {
+  const day = now.toISOString().slice(0, 10);
+  if (onDemandSpent.day !== day) {
+    onDemandSpent.day = day;
+    onDemandSpent.requests = 0;
+  }
+  return Math.max(0, limit - onDemandSpent.requests);
+}
+
+/** Resets the day's request-time spending: for tests */
+export function resetEodOnDemandSpending(): void {
+  onDemandSpent.day = '';
+  onDemandSpent.requests = 0;
+}
 
 export type SecurityEodPriceKey = { securityBusinessId: string; date: TimelessDateString };
 
@@ -43,6 +72,7 @@ export class SecurityEodPricesProvider {
     private securityBusinesses: SecurityBusinessesProvider,
     private foreignSecurities: ForeignSecuritiesProvider,
     private sync: SecurityEodPricesSyncProvider,
+    @Inject(ENVIRONMENT) private env: Pick<Environment, 'eodhd'>,
   ) {}
 
   public eodPriceLoader = new DataLoader<SecurityEodPriceKey, StoredEodPrice | null, string>(
@@ -94,21 +124,8 @@ export class SecurityEodPricesProvider {
 
     // Fetch what is missing for the held dates, then read everything from the store
     const toFetch = [...securities.values()].filter(target => target.held.length > 0);
-    if (toFetch.length > 0 && this.sync.isConfigured) {
-      try {
-        await this.sync.ensurePrices(toFetch, {
-          today,
-          maxRequests: MAX_REQUESTS_PER_OPERATION,
-        });
-      } catch (error) {
-        // A provider failure must not fail the page: what is stored is still served
-        console.error(
-          error instanceof EodhdAuthError
-            ? 'EODHD refused the request; check EODHD_API_TOKEN'
-            : 'Fetching EODHD prices failed',
-          error,
-        );
-      }
+    if (toFetch.length > 0) {
+      await this.fetchMissing(toFetch, today);
     }
 
     const listings = await this.sync.getListings(
@@ -136,6 +153,54 @@ export class SecurityEodPricesProvider {
       priced.map(({ key }, index) => [`${key.securityBusinessId}|${key.date}`, prices[index]]),
     );
     return keys.map(key => byKey.get(`${key.securityBusinessId}|${key.date}`) ?? null);
+  }
+
+  /**
+   * Asks the provider for the missing held dates, within this operation's share of the day's
+   * request-time budget and its deadline. Never throws: a provider failure leaves the stored
+   * prices to be served, and is logged.
+   */
+  private async fetchMissing(targets: EodTarget[], today: TimelessDateString): Promise<void> {
+    if (!this.sync.isConfigured) {
+      return;
+    }
+    const maxRequests = Math.min(
+      EOD_MAX_REQUESTS_PER_OPERATION,
+      onDemandRemaining(this.env.eodhd.maxOnDemandRequestsPerDay, new Date()),
+    );
+    if (maxRequests <= 0) {
+      return;
+    }
+    try {
+      const result = await this.sync.ensurePricesUnlessBusy(targets, {
+        today,
+        maxRequests,
+        signal: AbortSignal.timeout(EOD_OPERATION_DEADLINE_MS),
+      });
+      if (result) {
+        onDemandSpent.requests += result.listingsLookedUp + result.priceRequests;
+        logFetch(result);
+      }
+    } catch (error) {
+      // Only a refused token reaches here; the page is still served from what is stored
+      console.error(
+        error instanceof EodhdAuthError
+          ? 'EODHD refused the request; check EODHD_API_TOKEN'
+          : 'Fetching EODHD prices failed',
+        error,
+      );
+    }
+  }
+}
+
+function logFetch(result: EodPricesSyncResult): void {
+  if (result.stoppedBy && result.stoppedBy !== 'BUDGET') {
+    console.warn(
+      `EODHD request-time fetch stopped (${result.stoppedBy}); ${result.pendingRequests} requests left to the daily sync`,
+    );
+  }
+  for (const failure of result.failures) {
+    console.warn(`EODHD request-time fetch failed for ${failure.symbol}: ${failure.message}`);
   }
 }
 

@@ -70,6 +70,33 @@ export type EodhdEodPrice = {
 export class EodhdAuthError extends Error {}
 /** The plan's daily quota is spent (or the rate limit hit): stop and try again tomorrow */
 export class EodhdQuotaError extends Error {}
+/**
+ * EODHD could not answer: a network error, a timeout (or the caller's deadline), or a server error.
+ * The next request would most likely fail the same way, so a run stops at the first.
+ */
+export class EodhdUnavailableError extends Error {}
+
+/** A per-request deadline, or the caller's for a whole run, whichever ends first */
+export type EodhdRequestOptions = { signal?: AbortSignal };
+
+/**
+ * Until when EODHD has said its quota is spent, for the whole process: the scheduled job and every
+ * request share one client account. A request inside this window fails at once instead of
+ * spending a call on another 402. A spent daily quota is blocked until the next 00:00 UTC (when
+ * EODHD resets it), a rate limit (429) for a minute.
+ */
+let quotaBlockedUntil = 0;
+const RATE_LIMIT_BLOCK_MS = 60_000;
+
+/** Ends the quota block early: for tests, and after a plan upgrade without a restart */
+export function clearEodhdQuotaBlock(): void {
+  quotaBlockedUntil = 0;
+}
+
+function nextUtcMidnight(now: number): number {
+  const date = new Date(now);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1);
+}
 
 export function parseEodhdListings(payload: unknown): EodhdListing[] {
   const rows = zod.array(ListingSchema).parse(payload);
@@ -114,8 +141,11 @@ export class EodhdClient {
   }
 
   /** Every listing EODHD knows of a security, by ISIN. Empty when it has none. */
-  public async searchByIsin(isin: string): Promise<EodhdListing[]> {
-    const payload = await this.getJson(`/search/${encodeURIComponent(isin)}`, {});
+  public async searchByIsin(
+    isin: string,
+    options: EodhdRequestOptions = {},
+  ): Promise<EodhdListing[]> {
+    const payload = await this.getJson(`/search/${encodeURIComponent(isin)}`, {}, options);
     return parseEodhdListings(payload).filter(listing => !listing.isin || listing.isin === isin);
   }
 
@@ -127,19 +157,31 @@ export class EodhdClient {
     symbol: string,
     from: TimelessDateString,
     to: TimelessDateString,
+    options: EodhdRequestOptions = {},
   ): Promise<EodhdEodPrice[]> {
-    const payload = await this.getJson(`/eod/${encodeURIComponent(symbol)}`, {
-      from,
-      to,
-      period: 'd',
-      order: 'a',
-    });
+    const payload = await this.getJson(
+      `/eod/${encodeURIComponent(symbol)}`,
+      { from, to, period: 'd', order: 'a' },
+      options,
+    );
     return parseEodhdEodPrices(payload);
   }
 
-  private async getJson(path: string, params: Record<string, string>): Promise<unknown> {
+  private async getJson(
+    path: string,
+    params: Record<string, string>,
+    { signal }: EodhdRequestOptions,
+  ): Promise<unknown> {
     if (!this.apiToken) {
       throw new EodhdAuthError('EODHD is not configured: set EODHD_API_TOKEN');
+    }
+    if (Date.now() < quotaBlockedUntil) {
+      throw new EodhdQuotaError(
+        `EODHD quota spent until ${new Date(quotaBlockedUntil).toISOString()}; ${path} not sent`,
+      );
+    }
+    if (signal?.aborted) {
+      throw new EodhdUnavailableError(`Deadline passed before EODHD ${path} was sent`);
     }
     const url = new URL(`${EODHD_BASE_URL}${path}`);
     for (const [key, value] of Object.entries(params)) {
@@ -150,12 +192,14 @@ export class EodhdClient {
 
     let res: Response;
     try {
+      const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       res = await fetch(url, {
         headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
     } catch (error) {
-      throw new Error(`Failed fetching EODHD ${path}`, { cause: error });
+      // Built from the path only: the URL carries the token
+      throw new EodhdUnavailableError(`Failed fetching EODHD ${path}`, { cause: error });
     }
 
     if (res.status === 404) {
@@ -167,7 +211,15 @@ export class EodhdClient {
       throw new EodhdAuthError(`EODHD refused ${path} (${res.status}): ${detail}`);
     }
     if (res.status === 402 || res.status === 429) {
+      const now = Date.now();
+      quotaBlockedUntil = Math.max(
+        quotaBlockedUntil,
+        res.status === 402 ? nextUtcMidnight(now) : now + RATE_LIMIT_BLOCK_MS,
+      );
       throw new EodhdQuotaError(`EODHD quota or rate limit reached on ${path} (${res.status})`);
+    }
+    if (res.status >= 500) {
+      throw new EodhdUnavailableError(`EODHD responded with ${res.status} for ${path}`);
     }
     if (!res.ok) {
       throw new Error(`EODHD responded with ${res.status} for ${path}`);
@@ -178,6 +230,16 @@ export class EodhdClient {
         `EODHD returned a non-JSON response (${contentType || 'no content type'}) for ${path}`,
       );
     }
-    return res.json();
+    try {
+      return await res.json();
+    } catch (error) {
+      const name = (error as Error).name;
+      if (name === 'AbortError' || name === 'TimeoutError') {
+        throw new EodhdUnavailableError(`EODHD ${path} timed out while answering`, {
+          cause: error,
+        });
+      }
+      throw new Error(`EODHD returned malformed JSON for ${path}`, { cause: error });
+    }
   }
 }
