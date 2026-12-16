@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { ACME, EDITABLE, GLOBEX, MERGEABLE, TAGGABLE, WINDOW_SIZE } from './data.js';
+import { ACME, DISCUSSED, EDITABLE, GLOBEX, MERGEABLE, TAGGABLE, WINDOW_SIZE } from './data.js';
 import {
   chargeRow,
   chargesCount,
@@ -739,5 +739,70 @@ test.describe('edits in a row', () => {
       'UpdateChargeAccountantApproval',
     ]);
     expect(calls).toHaveLength(1);
+  });
+});
+
+/**
+ * The discussion counter in a row's "more info" cell. Its data is a deferred part of its own, read
+ * with the rows; the seed holds one charge with an open issue (on its invoice), one with only a
+ * note and a resolved issue, and one with no discussion.
+ */
+test.describe('discussion counters on the list', () => {
+  const [OPEN_ISSUE, QUIET, NONE] = DISCUSSED.descriptions as [string, string, string];
+  const DISCUSSED_FILTER = groupFilter(DISCUSSED);
+
+  const counterOf = (page: Page, description: string) =>
+    chargeRow(page, description).first().locator('[data-discussion-counter]');
+
+  test('shows how many issues are open, an outlined mark for notes only, and nothing otherwise', async ({
+    page,
+  }) => {
+    trackChargesList(page);
+    await page.goto(chargesUrl(DISCUSSED_FILTER));
+    await expectCharges(page, DISCUSSED.descriptions);
+
+    // Counted across the charge and its invoice: one open issue, two discussions in all.
+    const open = counterOf(page, OPEN_ISSUE);
+    await expect(open).toHaveAttribute('data-discussion-counter', 'open');
+    await expect(open).toHaveText('1');
+    await expect(open).toHaveAccessibleName('Discussions: 1 open issue, 2 discussions in all');
+
+    // A note and a resolved issue: the mark, with no number.
+    const quiet = counterOf(page, QUIET);
+    await expect(quiet).toHaveAttribute('data-discussion-counter', 'quiet');
+    await expect(quiet).toHaveText('');
+    await expect(quiet).toHaveAccessibleName('Discussions: 2 discussions, none open');
+
+    await expect(counterOf(page, NONE)).toHaveCount(0);
+  });
+
+  test('arrives with its own deferred part, after the rows', async ({ page }) => {
+    const proxy = await startHoldingProxy();
+    try {
+      let heldRequest: Request | undefined;
+      await page.route('**/graphql**', async route => {
+        if (!heldRequest && isChargesList(route.request())) {
+          heldRequest = route.request();
+          const target = new URL(route.request().url());
+          await route.continue({ url: `${proxy.url}${target.pathname}${target.search}` });
+          return;
+        }
+        await route.continue();
+      });
+      trackChargesList(page);
+
+      await page.goto(chargesUrl(DISCUSSED_FILTER));
+      await proxy.firstPartSent;
+      await expectCharges(page, DISCUSSED.descriptions);
+      await expect(counterOf(page, OPEN_ISSUE)).toHaveCount(0);
+
+      const done = requestDone(page, heldRequest!);
+      proxy.release();
+      await done;
+      await expect(counterOf(page, OPEN_ISSUE)).toHaveCount(1);
+      await expect(counterOf(page, QUIET)).toHaveCount(1);
+    } finally {
+      await proxy.close();
+    }
   });
 });

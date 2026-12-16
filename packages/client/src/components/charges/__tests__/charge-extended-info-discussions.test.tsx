@@ -11,11 +11,34 @@ type SectionProps = {
   businessId: string;
   summary: unknown;
   items: { key: string; label: string; item: unknown }[];
+  itemKey?: string | null;
+  onClearItem?: () => void;
   onChange: () => void;
 };
 
-const { sectionMock } = vi.hoisted(() => ({
+type ItemDiscussionsProps = {
+  summaries: ReadonlyMap<string, { total: number; open: number }>;
+  onOpen: (itemId: string) => void;
+};
+
+const { sectionMock, documentsTableMock, transactionsTableMock } = vi.hoisted(() => ({
   sectionMock: vi.fn<(props: SectionProps) => void>(),
+  documentsTableMock: vi.fn<(props: { discussions?: ItemDiscussionsProps }) => void>(),
+  transactionsTableMock: vi.fn<(props: { discussions?: ItemDiscussionsProps }) => void>(),
+}));
+
+// The tables are the ones under test only as far as what they are given.
+vi.mock('../../documents-table/index.js', () => ({
+  DocumentsTable: (props: { discussions?: ItemDiscussionsProps }): ReactElement => {
+    documentsTableMock(props);
+    return <div data-testid="documents-table" />;
+  },
+}));
+vi.mock('../../transactions-table/index.js', () => ({
+  TransactionsTable: (props: { discussions?: ItemDiscussionsProps }): ReactElement => {
+    transactionsTableMock(props);
+    return <div data-testid="transactions-table" />;
+  },
 }));
 
 vi.mock('../discussions/charge-discussions-section.js', () => ({
@@ -62,6 +85,8 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
     document.body.append(container);
     root = createRoot(container);
     sectionMock.mockReset();
+    documentsTableMock.mockReset();
+    transactionsTableMock.mockReset();
     onChange.mockReset();
   });
 
@@ -166,5 +191,83 @@ describe('ChargeExtendedInfoView: the Discussions section', () => {
     render({ total: 1, open: 0 });
     sectionMock.mock.lastCall?.[0].onChange();
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  /** A charge with one document and one transaction, each carrying its own counter. */
+  const withItems = {
+    metadata: {
+      transactionsCount: 1,
+      documentsCount: 1,
+      receiptsCount: 0,
+      invoicesCount: 1,
+      ledgerCount: 0,
+      miscExpensesCount: 0,
+      depreciationRecordsCount: 0,
+      depreciationDisposalsCount: 0,
+      isLedgerLocked: false,
+      openDocuments: false,
+    },
+    additionalDocuments: [
+      {
+        id: 'doc-1',
+        documentType: 'INVOICE',
+        serialNumber: '1042',
+        date: '2026-03-01',
+        discussionSummary: { total: 2, open: 1 },
+      },
+      { id: 'doc-2', documentType: 'RECEIPT', discussionSummary: { total: 0, open: 0 } },
+    ],
+    transactions: [
+      {
+        id: 'tx-1',
+        eventDate: '2026-03-03',
+        amount: { raw: -1000, formatted: '-1,000.00 ₪' },
+        sourceDescription: 'Bank transfer',
+        discussionSummary: { total: 1, open: 0 },
+      },
+    ],
+  };
+
+  it('gives the documents and transactions tables their counts, and a way to open the section', () => {
+    render({ total: 3, open: 1 }, withItems);
+
+    const documents = documentsTableMock.mock.lastCall?.[0].discussions;
+    expect(documents?.summaries.get('doc-1')).toEqual({ total: 2, open: 1 });
+    expect(documents?.summaries.get('doc-2')).toEqual({ total: 0, open: 0 });
+    const transactions = transactionsTableMock.mock.lastCall?.[0].discussions;
+    expect(transactions?.summaries.get('tx-1')).toEqual({ total: 1, open: 0 });
+  });
+
+  it('opens the section on a document when the counter on its row is pressed', () => {
+    render({ total: 3, open: 1 }, withItems);
+    expect(sectionMock.mock.lastCall?.[0].itemKey).toBeNull();
+
+    act(() => documentsTableMock.mock.lastCall?.[0].discussions?.onOpen('doc-1'));
+
+    expect(sectionMock.mock.lastCall?.[0].itemKey).toBe('document:doc-1');
+  });
+
+  it('opens the section on a transaction, and shows every discussion again when asked', () => {
+    render({ total: 3, open: 1 }, withItems);
+
+    act(() => transactionsTableMock.mock.lastCall?.[0].discussions?.onOpen('tx-1'));
+    expect(sectionMock.mock.lastCall?.[0].itemKey).toBe('transaction:tx-1');
+
+    act(() => sectionMock.mock.lastCall?.[0].onClearItem?.());
+    expect(sectionMock.mock.lastCall?.[0].itemKey).toBeNull();
+  });
+
+  it('opens a closed Discussions section when a counter is pressed', () => {
+    render({ total: 1, open: 0 }, { ...withItems, discussionSummary: { total: 1, open: 0 } });
+    // It opens by itself with the charge's discussions; close it first.
+    const trigger = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button =>
+      button.textContent?.startsWith('Discussions'),
+    )!;
+    act(() => trigger.click());
+    expect(trigger.getAttribute('data-state')).toBe('closed');
+
+    act(() => documentsTableMock.mock.lastCall?.[0].discussions?.onOpen('doc-1'));
+
+    expect(trigger.getAttribute('data-state')).toBe('open');
   });
 });

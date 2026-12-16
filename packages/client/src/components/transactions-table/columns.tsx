@@ -3,6 +3,10 @@ import type { ColumnDef } from '@tanstack/react-table';
 import type { ChargeType } from '@/helpers/charges.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { TransactionForTransactionsTableFieldsFragment } from '../../gql/graphql.js';
+import {
+  DiscussionCounter,
+  type DiscussionCounts,
+} from '../charges/discussions/discussion-counter.js';
 import { ChargeNavigateButton, EditMiniButton, InsertMiscExpenseModal } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -66,6 +70,8 @@ export type TransactionsTableRowType = TransactionForTransactionsTableFieldsFrag
    * securities only, on a foreign-securities trade.
    */
   chargeType?: ChargeType;
+  /** Set where the table sits in a charge's details: the counter and what it opens. */
+  discussions?: { summary: DiscussionCounts | undefined; onOpen: () => void };
 };
 
 export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableRowType>[] = [
@@ -234,6 +240,20 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
     },
   },
 ];
+
+/** The counter of a row's discussions, for the table inside a charge's details. */
+export const discussionsColumn: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableRowType> =
+  {
+    id: 'discussions',
+    header: () => <span className="sr-only">Discussions</span>,
+    enableSorting: false,
+    cell: ({ row }) => (
+      <DiscussionCounter
+        summary={row.original.discussions?.summary}
+        onOpen={row.original.discussions?.onOpen}
+      />
+    ),
+  };
 
 export const actionsColumn: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableRowType> = {
   accessorKey: 'id',

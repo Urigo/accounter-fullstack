@@ -173,6 +173,45 @@ describe('charges table row refetch', () => {
     expect(container.textContent).not.toContain('Suggested description');
   });
 
+  it('reads the discussion counter again with the row, so a change to a discussion shows on it', async () => {
+    const operations: string[] = [];
+    const client = makeClient(operations, {
+      UpdateCharge: () => ({
+        updateCharge: { __typename: 'UpdateChargeSuccessfulResult', charge: { id: 'charge-1' } },
+      }),
+      SimilarCharges: () => ({ similarCharges: [] }),
+      // The issue was resolved meanwhile: the charge keeps its discussions, with none open.
+      RefetchChargeForChargesTable: () => ({
+        charge: makeCharge({ discussionSummary: { total: 2, open: 0 } }),
+      }),
+    });
+
+    await renderTable(
+      client,
+      makeCharge({
+        discussionSummary: { total: 2, open: 1 },
+        validationData: { missingInfo: ['DESCRIPTION'] },
+        missingInfoSuggestions: { description: 'Suggested description', tags: [] },
+      }),
+    );
+    const counter = (): HTMLElement | null =>
+      container.querySelector<HTMLElement>('[data-discussion-counter]');
+    expect(counter()?.dataset.discussionCounter).toBe('open');
+    expect(counter()?.textContent).toBe('1');
+
+    // Any change that refetches the row: here, accepting a suggestion.
+    await click(confirmButtons()[0]!);
+
+    expect(operations).toContain('RefetchChargeForChargesTable');
+    expect(counter()?.dataset.discussionCounter).toBe('quiet');
+    expect(counter()?.textContent).toBe('');
+  });
+
+  it('shows no counter on a charge with no discussions', async () => {
+    await renderTable(makeClient([], {}), makeCharge({ discussionSummary: { total: 0, open: 0 } }));
+    expect(container.querySelector('[data-discussion-counter]')).toBeNull();
+  });
+
   it('keeps the row refetchable after the row data was replaced by an earlier refetch', async () => {
     const operations: string[] = [];
     let refetchCount = 0;

@@ -22,6 +22,30 @@ export type DiscussionItemOption = {
 
 export const CHARGE_ITEM_KEY = 'charge';
 
+/** The key of a document among the options of a charge's discussions. */
+export const documentItemKey = (documentId: string): string => `document:${documentId}`;
+
+/** The key of a transaction among the options of a charge's discussions. */
+export const transactionItemKey = (transactionId: string): string => `transaction:${transactionId}`;
+
+/**
+ * The key of the item a discussion is on, as the options of the charge name it. Null for a
+ * discussion whose document is gone: it moved up to the charge, and names its item by a label.
+ */
+export function discussionItemKeyOf(discussion: {
+  onCharge?: { id: string } | null;
+  onDocument?: { id: string } | null;
+  onTransaction?: { id: string } | null;
+}): string | null {
+  if (discussion.onDocument) {
+    return documentItemKey(discussion.onDocument.id);
+  }
+  if (discussion.onTransaction) {
+    return transactionItemKey(discussion.onTransaction.id);
+  }
+  return discussion.onCharge ? CHARGE_ITEM_KEY : null;
+}
+
 /** The options for a charge that has not brought its documents and transactions yet. */
 export function chargeOnlyItems(chargeId: string): DiscussionItemOption[] {
   return [{ key: CHARGE_ITEM_KEY, label: CHARGE_ITEM_LABEL, item: { chargeId } }];
@@ -45,7 +69,7 @@ export function discussionItemsOf(
     for (const documentData of documents ?? []) {
       const document = getFragmentData(TableDocumentsRowFieldsFragmentDoc, documentData);
       options.push({
-        key: `document:${document.id}`,
+        key: documentItemKey(document.id),
         label:
           documentItemLabel({
             documentType: document.documentType,
@@ -74,7 +98,7 @@ export function discussionItemsOf(
         transactionData,
       );
       options.push({
-        key: `transaction:${transaction.id}`,
+        key: transactionItemKey(transaction.id),
         label: transactionItemLabel({
           eventDate: transaction.eventDate,
           amountFormatted: transaction.amount.formatted,
