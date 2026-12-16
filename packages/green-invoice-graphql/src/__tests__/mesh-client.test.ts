@@ -109,6 +109,68 @@ describe('getMeshSDK', () => {
     expect(getFileUploadUrl?.fields).toMatchObject({ key: 'k', X_Amz_Date: '1' });
   });
 
+  it.each([
+    ['a mapped value', { paymentTerms: 30 }, '_30'],
+    ['no value', {}, null],
+    ['null', { paymentTerms: null }, null],
+  ])('reads a numeric enum with %s', async (_case, fields, expected) => {
+    const fetchFn = (async () =>
+      jsonResponse({ id: CLIENT_ID, name: 'ACME', ...fields })) as unknown as typeof fetch;
+    const { getClient } = await getMeshSDK({ authToken: 'token-a', fetch: fetchFn }).getClient_query(
+      { id: CLIENT_ID },
+    );
+    expect(getClient).toMatchObject({ paymentTerms: expected });
+  });
+
+  // The checks below pin behavior that `@omnigraph/json-schema` 0.113 broke and 0.114 restored
+  // (ardatan/graphql-mesh#10198). Green Invoice rejects a document or client sent with enum names.
+  it('sends numeric enum values as numbers and reads them back from union responses', async () => {
+    const bodies: Record<string, unknown> = {};
+    const fetchFn = (async (url: string, init: RequestInit) => {
+      const { pathname } = new URL(url);
+      bodies[pathname] = JSON.parse(String(init.body));
+      return pathname === '/api/v1/documents'
+        ? jsonResponse({ id: 'doc-1', lang: 'he', number: 7, signed: true, url: { he: 'h', origin: 'o' } })
+        : jsonResponse({ id: CLIENT_ID, name: 'ACME', paymentTerms: 30 });
+    }) as unknown as typeof fetch;
+    const sdk = getMeshSDK({ authToken: 'token-a', fetch: fetchFn });
+
+    const { addDocument } = await sdk.addDocument_mutation({
+      input: { type: '_305', vatType: '_0', lang: 'he', currency: 'ILS' },
+    });
+    const { addClient } = await sdk.addClient_mutation({
+      input: { name: 'ACME', paymentTerms: '_30' },
+    });
+
+    expect(bodies['/api/v1/documents']).toMatchObject({
+      type: 305,
+      vatType: 0,
+      lang: 'he',
+      currency: 'ILS',
+    });
+    expect(bodies['/api/v1/clients']).toMatchObject({ name: 'ACME', paymentTerms: 30 });
+    expect(addDocument).toMatchObject({ id: 'doc-1', number: 7 });
+    expect(addClient).toMatchObject({ id: CLIENT_ID, paymentTerms: '_30' });
+  });
+
+  it('reads a missing nested object as null', async () => {
+    const fetchFn = (async () =>
+      jsonResponse({ id: 'exp-1', amount: 117 })) as unknown as typeof fetch;
+    const { getExpense } = await getMeshSDK({
+      authToken: 'token-a',
+      fetch: fetchFn,
+    }).getExpense_query({ id: 'exp-1' });
+    expect(getExpense).toMatchObject({ amount: 117, supplier: null, accountingClassification: null });
+  });
+
+  it('rejects a numeric enum value it has no name for', async () => {
+    const fetchFn = (async () =>
+      jsonResponse({ id: CLIENT_ID, paymentTerms: 5 })) as unknown as typeof fetch;
+    await expect(
+      getMeshSDK({ authToken: 'token-a', fetch: fetchFn }).getClient_query({ id: CLIENT_ID }),
+    ).rejects.toThrow('cannot represent value: 5');
+  });
+
   it('maps configured status codes to response types and throws on unmapped errors', async () => {
     const sdk = getMeshSDK({ authToken: 'token-a', fetch: upstream.fetchFn });
 
