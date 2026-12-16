@@ -436,7 +436,6 @@ __metadata:
     inline-css: "npm:4.0.3"
     jose: "npm:6.3.0"
     json-bigint-patch: "npm:0.0.9"
-    node-cache: "npm:5.1.2"
     node-xlsx: "npm:0.25.0"
     nodemon: "npm:3.1.14"
     pg: "npm:8.23.1"
@@ -12777,13 +12776,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"clone@npm:2.x":
-  version: 2.1.2
-  resolution: "clone@npm:2.1.2"
-  checksum: 10c0/ed0601cd0b1606bc7d82ee7175b97e68d1dd9b91fd1250a3617b38d34a095f8ee0431d40a1a611122dcccb4f93295b4fdb94942aa763392b5fe44effa50c2d5e
-  languageName: node
-  linkType: hard
-
 "cloudflare@npm:5.2.0":
   version: 5.2.0
   resolution: "cloudflare@npm:5.2.0"
@@ -19773,15 +19765,6 @@ __metadata:
   dependencies:
     node-gyp: "npm:latest"
   checksum: 10c0/5cf5231e0da22b22862e6b593982a0e390ca89d022a9ac666c83deceecf20378cb8afe47c456ac1a58a9f62ef60099c950aec05814a287fdfd751d9d154fb12d
-  languageName: node
-  linkType: hard
-
-"node-cache@npm:5.1.2":
-  version: 5.1.2
-  resolution: "node-cache@npm:5.1.2"
-  dependencies:
-    clone: "npm:2.x"
-  checksum: 10c0/2f91907510a1276415ae5898269d0765934d5a4f3682c8b1b19964694a9b841c8bd791e1a125d1f89050f412e1da5dd982179d714252b3a7223abb05b8cb24d5
   languageName: node
   linkType: hard
 
