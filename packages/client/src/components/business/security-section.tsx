@@ -71,6 +71,12 @@ const securitySectionQuery = graphql`
         totalSold {
           formatted
         }
+        costBasis {
+          id
+          amount {
+            formatted
+          }
+        }
         historyStartDate
         lastExecutionDate
       }
@@ -179,6 +185,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <Stat label="Average cost" value={position.averageCost?.formatted ?? '—'} />
             <Stat label="Total bought" value={position.totalBought?.formatted ?? '—'} />
             <Stat label="Total sold" value={position.totalSold?.formatted ?? '—'} />
+            <Stat label="Cost of holding" value={position.costBasis?.amount.formatted ?? '—'} />
           </div>
           <div className="text-xs text-gray-400">
             {accountName && `In ${accountName} only. `}

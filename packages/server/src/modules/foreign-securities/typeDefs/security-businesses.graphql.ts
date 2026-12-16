@@ -129,9 +129,9 @@ export default gql`
     id: UUID!
     " Units held, from the executions alone "
     quantity: Float!
-    " Weighted average paid per unit bought; null when nothing was bought "
+    " Weighted average price paid per unit bought: what the buys paid over the units they bought, sales not taken off and units received at no cash cost (a dividend in kind, a transfer in) not counted. Not the cost of what is held; that is costBasis. Null when nothing was bought "
     averageCost: FinancialAmount
-    " Sum of the net values of the buys, in the security's trade currency, never converted; null when no execution was ingested "
+    " Total paid for buys: the sum of their net values, in the security's trade currency, never converted. Not the cost of what is held; that is costBasis. Null when no execution was ingested "
     totalBought: FinancialAmount
     " Sum of the net values of the sales and redemptions, in the security's trade currency; null when no execution was ingested "
     totalSold: FinancialAmount
@@ -139,11 +139,27 @@ export default gql`
     historyStartDate: TimelessDate
     " Trade date of the latest ingested execution "
     lastExecutionDate: TimelessDate
+    " The cost of the units held, what the holding cost (its cost basis, book cost): first in, first out over the security's whole history across the owner's accounts, as the ledger and capital gains compute it. Counts a dividend in kind at its gross value, takes off what sales and redemptions used, and leaves out cancelled buys and a buy the bank reversed the same day. Of one account only when the position was narrowed to it. Null when the position has no known currency "
+    costBasis: SecurityPositionCostBasis
     " What the position was worth on a date, how much it's worth at market: the units held at the end of that day, from the executions traded on or before it, times the bank's market price (share price, stock price or quote) on or before it (see SecurityBusiness.marketPrice). Valued per account and added up, each account counting a split from its own booking of it. Of one account only when the position was narrowed to it "
     marketValue(
       " The valuation date (YYYY-MM-DD), e.g. a balance sheet or report date "
       date: TimelessDate!
     ): SecurityMarketValue!
+  }
+
+  " The cost of the units a position holds, first in, first out "
+  type SecurityPositionCostBasis {
+    " The position's id: the security's business id "
+    id: UUID!
+    " What the units held with a known cost cost, in the security's trade currency, never converted "
+    amount: FinancialAmount!
+    " Units held whose cost is known: bought, or received as a dividend in kind, in the trade currency "
+    coveredQuantity: Float!
+    " Units held with no known cost, not in amount: transfers in from outside the owner's accounts, distributions other than a dividend in kind, units paid for in another currency "
+    unknownCostQuantity: Float!
+    " True when an account holding units has a history that starts mid-position (more units went out than were seen coming in), so amount may be short "
+    openingPositionUnknown: Boolean!
   }
 
   " A position's market value on a date "
