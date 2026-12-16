@@ -325,6 +325,48 @@ describe('compareWithBankProfitLoss', () => {
     });
   });
 
+  describe('a single lot whose rate PnL goes the other way from its local PnL', () => {
+    // 10 units bought for $1,000 at 3.70, sold for $1,100 at 3.60: price 100 × 3.60 = 360, rate
+    // 1,000 × (3.60 − 3.70) = −100, local 3,960 − 3,700 = 260. The rate loss is outweighed by the
+    // price gain, so lot by lot the lot adds no linkage (0), where the total comes to 100.
+    const sale = calculateDisposalPnL({
+      proceedsForeign: 1100,
+      saleRate: 3.6,
+      lots: [{ units: 10, costForeign: 1000, rate: 3.7 }],
+    });
+    const bank = {
+      nominal_profit_loss_nis: '260',
+      nominal_profit_loss_linkage: '0',
+      real_profit_loss_nis: '260',
+    };
+
+    it('agrees with a bank that reports no linkage, as the per-lot rule predicts', () => {
+      expect(compareWithBankProfitLoss({ execution: bank, pnl: sale, isForeign: true })).toEqual(
+        [],
+      );
+    });
+
+    it('still agrees with the linkage of the total rate PnL', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: { ...bank, nominal_profit_loss_linkage: '100' },
+          pnl: sale,
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
+
+    it('disagrees with a linkage that is neither', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: { ...bank, nominal_profit_loss_linkage: '50' },
+          pnl: sale,
+          isForeign: true,
+        }).map(({ field }) => field),
+      ).toEqual(['RATE']);
+    });
+  });
+
   describe('a sale whose lots go different ways, which the bank works out lot by lot', () => {
     // 3,000 units sold for $3,600 at 3.20, out of three lots of 1,000:
     // | lot | cost   | rate | price | rate PnL | local | real | linkage |
