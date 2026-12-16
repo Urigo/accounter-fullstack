@@ -24,6 +24,13 @@ export const UNKNOWN_MEMBER_NAME = 'Unknown member';
  */
 export const DISCUSSION_CONTENT_MAX_LENGTH = 10_000;
 
+/**
+ * The roles that make someone a member of a business's discussions (spec §3): who may read and
+ * write them, and who may be mentioned. The `@requiresAnyRole` directives of the module's typeDefs
+ * repeat this list as a literal.
+ */
+export const DISCUSSION_MEMBER_ROLES: readonly string[] = ['business_owner', 'accountant'];
+
 /** The `kind` column's values. */
 export type DiscussionKindDb = 'note' | 'issue';
 

@@ -1,13 +1,21 @@
 import { gql } from 'graphql-modules';
 
 export default gql`
+  extend type Query {
+    " The people who can be mentioned in a business's discussions (comment threads): its current owners and accountants, by name, for picking whom to mention. Former members are not listed and cannot be mentioned. To mention one in a message, write @[Name](user:<userId>) with their userId; the server writes in their current name. The business must be one this request reads, and the caller an owner or accountant of it "
+    discussionMembers(
+      " The business whose members to list: the business of the discussion being written "
+      businessId: UUID!
+    ): [DiscussionPerson!]! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
   extend type Mutation {
-    " Starts a discussion (a comment thread) on one charge, document or transaction, with its first message. A NOTE records why something was done, for whoever reviews it later; an ISSUE asks a question or names work still to do, and stays open until a member resolves it. Any owner or accountant may start one, and a message written through an assistant is marked as such. The item must belong to the business this request writes to. The text is stored trimmed, 1 to 10,000 characters. Does not change the charge or its accountant approval. Returns the new discussion "
+    " Starts a discussion (a comment thread) on one charge, document or transaction, with its first message. A NOTE records why something was done, for whoever reviews it later; an ISSUE asks a question or names work still to do, and stays open until a member resolves it. Any owner or accountant may start one, and a message written through an assistant is marked as such. The item must belong to the business this request writes to. The text is stored trimmed, 1 to 10,000 characters. Mention a member with @[Name](user:<userId>), a userId from discussionMembers: only current owners and accountants of the business can be mentioned, and the server writes in their current name. Does not change the charge or its accountant approval. Returns the new discussion "
     startDiscussion(input: StartDiscussionInput!): Discussion!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Replies to a discussion (a comment thread) on a charge, document or transaction: adds a message after the others. Any owner or accountant may reply, and a reply written through an assistant is marked as such. The discussion must belong to the business this request writes to. A reply does not reopen a resolved issue, and does not change the charge or its accountant approval. The text is stored trimmed, 1 to 10,000 characters. Returns the whole discussion, with the new message last "
+    " Replies to a discussion (a comment thread) on a charge, document or transaction: adds a message after the others. Any owner or accountant may reply, and a reply written through an assistant is marked as such. The discussion must belong to the business this request writes to. A reply does not reopen a resolved issue, and does not change the charge or its accountant approval. The text is stored trimmed, 1 to 10,000 characters. Mention a member with @[Name](user:<userId>), a userId from discussionMembers: only current owners and accountants of the business can be mentioned, and the server writes in their current name. Returns the whole discussion, with the new message last "
     replyToDiscussion(input: ReplyToDiscussionInput!): Discussion!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -28,11 +36,11 @@ export default gql`
       " NOTE to make it context that needs no answer; ISSUE to make it an open question or open work "
       kind: DiscussionKind!
     ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " Edits a message of a discussion (comment thread): replaces its text, and marks it as edited (DiscussionMessage.editedAt). Only the member who wrote it may, including a message an assistant wrote for them (see DiscussionMessage.isMine); the assistant mark stays. A removed message cannot be edited. The text is stored trimmed, 1 to 10,000 characters; the same text changes nothing. Does not change the discussion's state, the charge or its accountant approval. Not available to assistants: a member edits messages in Accounter. Returns the whole discussion "
+    " Edits a message of a discussion (comment thread): replaces its text, and marks it as edited (DiscussionMessage.editedAt). Only the member who wrote it may, including a message an assistant wrote for them (see DiscussionMessage.isMine); the assistant mark stays. A removed message cannot be edited. The text is stored trimmed, 1 to 10,000 characters; the same text changes nothing. The mentions become those of the new text. Mention a member with @[Name](user:<userId>), a userId from discussionMembers: only current owners and accountants of the business can be mentioned, and the server writes in their current name. Does not change the discussion's state, the charge or its accountant approval. Not available to assistants: a member edits messages in Accounter. Returns the whole discussion "
     editDiscussionMessage(
       " The message to edit (DiscussionMessage.id) "
       messageId: UUID!
-      " The new text: plain text, links allowed. 1 to 10,000 characters after trimming "
+      " The new text: plain text, links and mentions (@[Name](user:<userId>)) allowed. 1 to 10,000 characters after trimming "
       content: String!
     ): Discussion! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Removes (deletes) a message of a discussion (comment thread): its text is erased for good and cannot be brought back, and a removed marker stays in its place so the replies around it still make sense. Only the member who wrote it may, including a message an assistant wrote for them (see DiscussionMessage.isMine). Removing the first message keeps the discussion and its replies. Removing a message already removed changes nothing. Does not change the discussion's state, the charge or its accountant approval. Not available to assistants. Returns the whole discussion "
@@ -46,7 +54,7 @@ export default gql`
   input ReplyToDiscussionInput {
     " The discussion to reply to (Discussion.id) "
     discussionId: UUID!
-    " The reply: plain text, links allowed. 1 to 10,000 characters after trimming "
+    " The reply: plain text, links and mentions (@[Name](user:<userId>)) allowed. 1 to 10,000 characters after trimming "
     content: String!
   }
 
@@ -56,7 +64,7 @@ export default gql`
     item: DiscussionItemInput!
     " NOTE to explain a decision or give context; ISSUE for a question or work that needs an answer "
     kind: DiscussionKind!
-    " The first message: plain text, links allowed. 1 to 10,000 characters after trimming "
+    " The first message: plain text, links and mentions (@[Name](user:<userId>)) allowed. 1 to 10,000 characters after trimming "
     content: String!
   }
 
@@ -112,7 +120,7 @@ export default gql`
   " One message of a discussion: the first one or a reply "
   type DiscussionMessage {
     id: UUID!
-    " The text: plain text with links. Null when it was removed, or when it is withheld from this request (see contentState) "
+    " The text: plain text with links, and mentions of members written as @[Name](user:<userId>). Null when it was removed, or when it is withheld from this request (see contentState) "
     content: String
     " Whether content is shown: SHOWN, REMOVED by its author, or WITHHELD because an assistant wrote it and an assistant is reading it "
     contentState: DiscussionContentState!
@@ -140,7 +148,7 @@ export default gql`
     WITHHELD
   }
 
-  " A member of the business who wrote in a discussion, now or in the past "
+  " A member of the business who wrote in a discussion, now or in the past, or who can be mentioned in one "
   type DiscussionPerson {
     " The member's user id "
     userId: UUID!

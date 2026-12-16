@@ -65,8 +65,11 @@ const insertDiscussion = sql<IInsertDiscussionQuery>`
 
 const insertDiscussionMessage = sql<IInsertDiscussionMessageQuery>`
   INSERT INTO accounter_schema.discussion_messages
-    (owner_id, discussion_id, author_id, author_name, agent_client, content)
-  VALUES ($ownerId!, $discussionId!, $authorId!, $authorName!, $agentClient, $content!)
+    (owner_id, discussion_id, author_id, author_name, agent_client, content, mentions)
+  VALUES (
+    $ownerId!, $discussionId!, $authorId!, $authorName!, $agentClient, $content!,
+    $mentions!::uuid[]
+  )
   RETURNING *;`;
 
 // Each discussion with the charge it shows on now: its own charge, or the charge that holds its
@@ -153,10 +156,10 @@ const lockDiscussionMessage = sql<ILockDiscussionMessageQuery>`
   FOR UPDATE;`;
 
 // The conditions repeat the checks made on the locked row, so a write that slipped past them
-// touches no row and fails instead. The mentions stay as they are.
+// touches no row and fails instead. The mentions are those of the new text.
 const editDiscussionMessage = sql<IEditDiscussionMessageQuery>`
   UPDATE accounter_schema.discussion_messages
-  SET content = $content!, edited_at = now()
+  SET content = $content!, mentions = $mentions!::uuid[], edited_at = now()
   WHERE id = $messageId! AND owner_id = $ownerId! AND author_id = $authorId! AND removed_at IS NULL
   RETURNING *;`;
 
@@ -190,8 +193,10 @@ const getDiscussionMessagesByDiscussionIds = sql<IGetDiscussionMessagesByDiscuss
 export type StartDiscussionParams = {
   item: DiscussionItem;
   kind: DiscussionKindDb;
-  /** The first message, already trimmed and checked. */
+  /** The first message, already trimmed and checked, with its mention names rewritten. */
   content: string;
+  /** The members the message mentions, checked against the business (design §4). */
+  mentions: readonly string[];
   /** The acting member: who starts the discussion and writes its first message. */
   authorId: string;
   /** The author's name as it is now, kept for when they are no longer a member. */
@@ -206,8 +211,10 @@ export type StartDiscussionParams = {
 
 export type ReplyToDiscussionParams = {
   discussionId: string;
-  /** The reply, already trimmed and checked. */
+  /** The reply, already trimmed and checked, with its mention names rewritten. */
   content: string;
+  /** The members the reply mentions, checked against the business (design §4). */
+  mentions: readonly string[];
   /** The acting member, who writes the reply. */
   authorId: string;
   /** The author's name as it is now, kept for when they are no longer a member. */
@@ -256,8 +263,10 @@ type DiscussionMessageWriteScope = {
 };
 
 export type EditDiscussionMessageParams = DiscussionMessageWriteScope & {
-  /** The new text, already trimmed and checked. */
+  /** The new text, already trimmed and checked, with its mention names rewritten. */
   content: string;
+  /** The members the new text mentions, checked against the business (design §4). */
+  mentions: readonly string[];
 };
 
 export type RemoveDiscussionMessageParams = DiscussionMessageWriteScope;
@@ -328,6 +337,7 @@ export class DiscussionsProvider {
           authorName: params.authorName,
           agentClient: params.agentClient,
           content: params.content,
+          mentions: [...params.mentions],
         },
         client,
       );
@@ -368,6 +378,7 @@ export class DiscussionsProvider {
           authorName: params.authorName,
           agentClient: params.agentClient,
           content: params.content,
+          mentions: [...params.mentions],
         },
         client,
       );
@@ -516,7 +527,8 @@ export class DiscussionsProvider {
   /**
    * Replaces a message's text and marks it as edited, in one transaction with locking it. Only its
    * author may (spec E1, A4: an assistant's message is its member's, and keeps its mark). A removed
-   * message is refused. The same text changes nothing. Returns the message's discussion.
+   * message is refused. The same text changes nothing: the text compared is the one to store, with
+   * its mention names rewritten, and the mentions follow from it. Returns the message's discussion.
    */
   public async editDiscussionMessage(params: EditDiscussionMessageParams): Promise<DiscussionRow> {
     const edited = await this.db.transaction(async client => {
@@ -532,6 +544,7 @@ export class DiscussionsProvider {
           ownerId: message.owner_id,
           authorId: params.actorId,
           content: params.content,
+          mentions: [...params.mentions],
         },
         client,
       );
