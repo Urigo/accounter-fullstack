@@ -56,6 +56,9 @@ const MEMBER = makeUUID('user', 'discussions-member');
 const MEMBER_EMAIL = 'discussions-member@example.com';
 /** A member of A with no Auth0 profile and no invitation: no name is known for them. */
 const NAMELESS_MEMBER = makeUUID('user', 'discussions-nameless-member');
+/** A member of A who writes and then leaves the business. */
+const FORMER_MEMBER = makeUUID('user', 'discussions-former-member');
+const FORMER_MEMBER_EMAIL = 'discussions-former-member@example.com';
 
 const BANK_ACCOUNT = makeUUID('financial-account', 'discussions-bank');
 
@@ -70,7 +73,9 @@ const DOCUMENT = makeUUID('document', 'discussions-document');
 const STAYING_DOCUMENT = makeUUID('document', 'discussions-staying-document');
 /** Keeps SPLIT_CHARGE from being emptied when its transaction is split off. */
 const SPLIT_DOCUMENT = makeUUID('document', 'discussions-split-document');
-const ALL_DOCUMENTS = [DOCUMENT, STAYING_DOCUMENT, SPLIT_DOCUMENT];
+/** A document that is in no charge. */
+const UNCHARGED_DOCUMENT = makeUUID('document', 'discussions-uncharged-document');
+const ALL_DOCUMENTS = [DOCUMENT, STAYING_DOCUMENT, SPLIT_DOCUMENT, UNCHARGED_DOCUMENT];
 
 const TRANSACTION = makeUUID('transaction', 'discussions-transaction');
 const RAW_TRANSACTION_KEY = makeUUID('raw-transaction', 'discussions-raw-transaction');
@@ -263,7 +268,7 @@ async function insertCharge(client: PoolClient, id: string, ownerId: string) {
   );
 }
 
-async function insertDocument(client: PoolClient, id: string, chargeId: string) {
+async function insertDocument(client: PoolClient, id: string, chargeId: string | null) {
   await client.query(
     `INSERT INTO ${qualifyTable('documents')} (id, charge_id, owner_id) VALUES ($1, $2, $3)`,
     [id, chargeId, OWNER_A],
@@ -305,6 +310,7 @@ async function seedTestRows() {
     await insertDocument(client, DOCUMENT, CHARGE);
     await insertDocument(client, STAYING_DOCUMENT, CHARGE);
     await insertDocument(client, SPLIT_DOCUMENT, SPLIT_CHARGE);
+    await insertDocument(client, UNCHARGED_DOCUMENT, null);
 
     const {
       rows: [raw],
@@ -329,9 +335,11 @@ async function removeFixtures() {
     await client.query(`DELETE FROM ${qualifyTable('financial_accounts')} WHERE id = $1`, [
       BANK_ACCOUNT,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('invitations')} WHERE user_id = $1`, [MEMBER]);
+    await client.query(`DELETE FROM ${qualifyTable('invitations')} WHERE user_id = ANY($1)`, [
+      [MEMBER, FORMER_MEMBER],
+    ]);
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
-      [MEMBER, NAMELESS_MEMBER],
+      [MEMBER, NAMELESS_MEMBER, FORMER_MEMBER],
     ]);
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [OWNER_B]);
     await client.query(
@@ -592,5 +600,358 @@ describe('starting a discussion and reading it', () => {
       byAssistant: true,
       author: { userId: MEMBER, name: MEMBER_EMAIL },
     });
+  });
+});
+
+const DISCUSSION_FIELDS = /* GraphQL */ `
+  fragment ReadDiscussion on Discussion {
+    id
+    kind
+    isOpen
+    onCharge {
+      id
+    }
+    onDocument {
+      id
+    }
+    onTransaction {
+      id
+    }
+    charge {
+      id
+    }
+    startedBy {
+      userId
+      name
+      isFormerMember
+    }
+    messages {
+      content
+      contentState
+      byAssistant
+      createdAt
+      author {
+        userId
+        name
+        isFormerMember
+      }
+    }
+  }
+`;
+
+const REPLY = /* GraphQL */ `
+  mutation Reply($input: ReplyToDiscussionInput!) {
+    replyToDiscussion(input: $input) {
+      ...ReadDiscussion
+    }
+  }
+  ${DISCUSSION_FIELDS}
+`;
+
+/** For the second business, which has no admin context here: its charge cannot be read. */
+const REPLY_BRIEF = /* GraphQL */ `
+  mutation ReplyBrief($input: ReplyToDiscussionInput!) {
+    replyToDiscussion(input: $input) {
+      id
+    }
+  }
+`;
+
+const DOCUMENT_DISCUSSIONS = /* GraphQL */ `
+  query DocumentDiscussions($documentId: UUID!) {
+    documentById(documentId: $documentId) {
+      id
+      discussions {
+        ...ReadDiscussion
+      }
+    }
+  }
+  ${DISCUSSION_FIELDS}
+`;
+
+const TRANSACTION_DISCUSSIONS = /* GraphQL */ `
+  query TransactionDiscussions($transactionIds: [UUID!]!) {
+    transactionsByIDs(transactionIDs: $transactionIds) {
+      id
+      discussions {
+        ...ReadDiscussion
+      }
+    }
+  }
+  ${DISCUSSION_FIELDS}
+`;
+
+const CHARGE_DISCUSSIONS_WITH_PEOPLE = /* GraphQL */ `
+  query ChargeDiscussionsWithPeople($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      id
+      discussions {
+        ...ReadDiscussion
+      }
+    }
+  }
+  ${DISCUSSION_FIELDS}
+`;
+
+type Person = { userId: string; name: string; isFormerMember: boolean };
+type ReadDiscussion = Omit<DiscussionResult, 'startedBy' | 'messages' | 'removedItemLabel' | 'createdAt'> & {
+  startedBy: Person;
+  messages: Array<{
+    content: string | null;
+    contentState: string;
+    byAssistant: boolean;
+    createdAt: string;
+    author: Person;
+  }>;
+};
+
+async function reply(discussionId: string, content: string, options?: Parameters<typeof execute>[2]) {
+  return execute<{ replyToDiscussion: ReadDiscussion }>(
+    REPLY,
+    { input: { discussionId, content } },
+    options,
+  );
+}
+
+async function replyOk(discussionId: string, content: string, options?: Parameters<typeof execute>[2]) {
+  const result = await reply(discussionId, content, options);
+  expect(result.errors).toBeUndefined();
+  return result.data!.replyToDiscussion;
+}
+
+async function readChargeDiscussions(chargeId: string, options?: Parameters<typeof execute>[2]) {
+  const result = await execute<{ charge: { discussions: ReadDiscussion[] } }>(
+    CHARGE_DISCUSSIONS_WITH_PEOPLE,
+    { chargeId },
+    options,
+  );
+  expect(result.errors).toBeUndefined();
+  return result.data!.charge.discussions;
+}
+
+async function storedMessageCount(discussionId: string): Promise<number> {
+  return withSuperuserClient(async client => {
+    const { rows } = await client.query<{ count: string }>(
+      `SELECT count(*) FROM ${qualifyTable('discussion_messages')} WHERE discussion_id = $1`,
+      [discussionId],
+    );
+    return Number(rows[0]!.count);
+  });
+}
+
+const member: Person = { userId: MEMBER, name: MEMBER_EMAIL, isFormerMember: false };
+const namelessMember: Person = {
+  userId: NAMELESS_MEMBER,
+  name: 'Unknown member',
+  isFormerMember: false,
+};
+
+describe('replying to a discussion', () => {
+  it('returns the replies under the discussion, in the order written, with their authors (W4)', async () => {
+    const started = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which contract is this for?');
+
+    await replyOk(started.id, 'The one signed in March', { user: NAMELESS_MEMBER });
+    const replied = await replyOk(started.id, '  Thanks, that settles it  ');
+
+    // a reply leaves the issue open (spec §8.1)
+    expect(replied).toMatchObject({ id: started.id, kind: 'ISSUE', isOpen: true });
+    expect(replied.messages.map(({ content, author }) => ({ content, author }))).toEqual([
+      { content: 'Which contract is this for?', author: member },
+      { content: 'The one signed in March', author: namelessMember },
+      { content: 'Thanks, that settles it', author: member },
+    ]);
+    const times = replied.messages.map(message => Date.parse(message.createdAt));
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+
+    const [read] = await readChargeDiscussions(CHARGE);
+    expect(read!.messages).toEqual(replied.messages);
+  });
+
+  it("refuses a reply on another business's discussion (B1)", async () => {
+    const onB = await start({ chargeId: CHARGE_OF_B }, 'ISSUE', 'Asked in the second business', {
+      headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B },
+    });
+    expect(onB.errors).toBeUndefined();
+    const discussionId = onB.data!.startDiscussion.id;
+
+    const replyBrief = (content: string, options?: Parameters<typeof execute>[2]) =>
+      execute<{ replyToDiscussion: { id: string } }>(
+        REPLY_BRIEF,
+        { input: { discussionId, content } },
+        options,
+      );
+
+    // the member reads B, but this request writes to A
+    const refused = await replyBrief('Written on the wrong business');
+    expect(refused.data).toBeNull();
+    expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(refused.errors?.[0]?.message).toContain('another of your businesses');
+
+    expect(await storedMessageCount(discussionId)).toBe(1);
+
+    // the same member, writing for that business, can
+    const forB = await replyBrief('Written for the second business', {
+      headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B },
+    });
+    expect(forB.errors).toBeUndefined();
+    expect(forB.data?.replyToDiscussion.id).toBe(discussionId);
+    expect(await storedMessageCount(discussionId)).toBe(2);
+  });
+
+  it('answers NOT_FOUND for a discussion outside the read scope (B1)', async () => {
+    const onB = await start({ chargeId: CHARGE_OF_B }, 'ISSUE', 'Asked in the second business', {
+      headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B },
+    });
+    expect(onB.errors).toBeUndefined();
+    const discussionId = onB.data!.startDiscussion.id;
+
+    for (const options of [
+      // a member of A only
+      { user: NAMELESS_MEMBER },
+      // a member of both, whose request reads A only
+      { headers: { [BUSINESS_SCOPE_HEADER]: OWNER_A } },
+    ]) {
+      const refused = await execute(
+        REPLY_BRIEF,
+        { input: { discussionId, content: 'Not mine to answer' } },
+        options,
+      );
+      expect(refused.data).toBeNull();
+      expect(refused.errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
+    }
+    expect(await storedMessageCount(discussionId)).toBe(1);
+  });
+
+  it('marks a reply written through an assistant, and withholds it from assistants only (A1, A2)', async () => {
+    const assistant = { headers: { 'x-agent-client': 'accounter-mcp/test' } };
+    const started = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Asked by a person');
+    const fromAssistant = await replyOk(started.id, 'Answered through an assistant', assistant);
+
+    // the assistant's own response withholds the assistant's text too
+    expect(fromAssistant.messages.map(({ content, contentState, byAssistant }) => ({ content, contentState, byAssistant }))).toEqual([
+      { content: 'Asked by a person', contentState: 'SHOWN', byAssistant: false },
+      { content: null, contentState: 'WITHHELD', byAssistant: true },
+    ]);
+    expect(fromAssistant.messages[1]!.author).toEqual(member);
+
+    const [forPerson] = await readChargeDiscussions(CHARGE);
+    expect(forPerson!.messages[1]).toMatchObject({
+      content: 'Answered through an assistant',
+      contentState: 'SHOWN',
+      byAssistant: true,
+      author: member,
+    });
+  });
+});
+
+describe("members' names", () => {
+  it('shows a current member under their name as it is now', async () => {
+    const started = await startOk({ chargeId: CHARGE }, 'NOTE', 'Written before a rename');
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('discussion_messages')} SET author_name = 'An earlier name'
+         WHERE discussion_id = $1`,
+        [started.id],
+      ),
+    );
+
+    const [read] = await readChargeDiscussions(CHARGE);
+    expect(read!.startedBy).toEqual(member);
+    expect(read!.messages[0]!.author).toEqual(member);
+  });
+
+  it('keeps the name a member wrote under after they leave, and marks them as a former member', async () => {
+    await withSuperuserClient(async client => {
+      await client.query(
+        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+         VALUES ($1, $2, 'accountant')`,
+        [FORMER_MEMBER, OWNER_A],
+      );
+      await client.query(
+        `INSERT INTO ${qualifyTable('invitations')}
+           (business_id, email, role_id, user_id, token_hash, expires_at, accepted_at)
+         VALUES ($1, $2, 'accountant', $3, 'discussions-former-token', now() + interval '1 day', now())`,
+        [OWNER_A, FORMER_MEMBER_EMAIL, FORMER_MEMBER],
+      );
+    });
+    const started = await start({ chargeId: CHARGE }, 'ISSUE', 'Asked before leaving', {
+      user: FORMER_MEMBER,
+    });
+    expect(started.errors).toBeUndefined();
+    await replyOk(started.data!.startDiscussion.id, 'Answered by someone who stays');
+
+    await withSuperuserClient(client =>
+      client.query(
+        `DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1 AND business_id = $2`,
+        [FORMER_MEMBER, OWNER_A],
+      ),
+    );
+
+    const formerMember: Person = {
+      userId: FORMER_MEMBER,
+      name: FORMER_MEMBER_EMAIL,
+      isFormerMember: true,
+    };
+    const [read] = await readChargeDiscussions(CHARGE);
+    expect(read!.startedBy).toEqual(formerMember);
+    expect(read!.messages.map(message => message.author)).toEqual([formerMember, member]);
+  });
+});
+
+describe("a document's and a transaction's own discussions", () => {
+  it('lists the discussions on one document, and not those on its charge or other documents', async () => {
+    const onDocument = await startOk({ documentId: DOCUMENT }, 'ISSUE', 'Is this the final invoice?');
+    await startOk({ documentId: STAYING_DOCUMENT }, 'NOTE', 'About the other document');
+    await startOk({ chargeId: CHARGE }, 'NOTE', 'About the charge');
+
+    const result = await execute<{ documentById: { discussions: ReadDiscussion[] } }>(
+      DOCUMENT_DISCUSSIONS,
+      { documentId: DOCUMENT },
+    );
+    expect(result.errors).toBeUndefined();
+    const [discussion, ...others] = result.data!.documentById.discussions;
+    expect(others).toEqual([]);
+    expect(discussion).toMatchObject({
+      id: onDocument.id,
+      onDocument: { id: DOCUMENT },
+      charge: { id: CHARGE },
+      startedBy: member,
+    });
+    expect(discussion!.messages.map(message => message.content)).toEqual([
+      'Is this the final invoice?',
+    ]);
+  });
+
+  it('lists the discussions on a document that is in no charge', async () => {
+    const onDocument = await startOk({ documentId: UNCHARGED_DOCUMENT }, 'NOTE', 'Not booked yet');
+
+    const result = await execute<{ documentById: { discussions: ReadDiscussion[] } }>(
+      DOCUMENT_DISCUSSIONS,
+      { documentId: UNCHARGED_DOCUMENT },
+    );
+    expect(result.errors).toBeUndefined();
+    expect(result.data!.documentById.discussions).toMatchObject([
+      { id: onDocument.id, onDocument: { id: UNCHARGED_DOCUMENT }, charge: null },
+    ]);
+  });
+
+  it('lists the discussions on one transaction, and not those on its charge', async () => {
+    const onTransaction = await startOk({ transactionId: TRANSACTION }, 'ISSUE', 'Is this a refund?');
+    await startOk({ chargeId: SPLIT_CHARGE }, 'NOTE', 'About the charge');
+
+    const result = await execute<{ transactionsByIDs: Array<{ discussions: ReadDiscussion[] }> }>(
+      TRANSACTION_DISCUSSIONS,
+      { transactionIds: [TRANSACTION] },
+    );
+    expect(result.errors).toBeUndefined();
+    const [transaction] = result.data!.transactionsByIDs;
+    expect(transaction!.discussions).toMatchObject([
+      {
+        id: onTransaction.id,
+        isOpen: true,
+        onTransaction: { id: TRANSACTION },
+        charge: { id: SPLIT_CHARGE },
+      },
+    ]);
   });
 });

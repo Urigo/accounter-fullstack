@@ -5,6 +5,8 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   discussionItemNotFound,
   discussionItemOfAnotherBusiness,
+  discussionNotFound,
+  discussionOfAnotherBusiness,
   discussionWriteFailed,
   type DiscussionItem,
   type DiscussionKindDb,
@@ -12,9 +14,12 @@ import {
 import type {
   DiscussionMessageRow,
   DiscussionRow,
+  IGetDiscussionByIdInScopeQuery,
   IGetDiscussionItemOwnerQuery,
   IGetDiscussionMessagesByDiscussionIdsQuery,
   IGetDiscussionsByChargeIdsQuery,
+  IGetDiscussionsByDocumentIdsQuery,
+  IGetDiscussionsByTransactionIdsQuery,
   IInsertDiscussionMessageQuery,
   IInsertDiscussionQuery,
 } from '../types.js';
@@ -71,6 +76,25 @@ const getDiscussionsByChargeIds = sql<IGetDiscussionsByChargeIdsQuery>`
   JOIN accounter_schema.discussions d ON d.id = shown.id
   ORDER BY d.created_at, d.id;`;
 
+// One discussion, among the businesses the request may read. Row-level security limits it the
+// same way; the explicit scope keeps the answer the same on a connection that bypasses it.
+const getDiscussionByIdInScope = sql<IGetDiscussionByIdInScopeQuery>`
+  SELECT *
+  FROM accounter_schema.discussions
+  WHERE id = $discussionId! AND owner_id = ANY ($ownerIds!::uuid[]);`;
+
+const getDiscussionsByDocumentIds = sql<IGetDiscussionsByDocumentIdsQuery>`
+  SELECT *
+  FROM accounter_schema.discussions
+  WHERE document_id = ANY ($documentIds!::uuid[])
+  ORDER BY created_at, id;`;
+
+const getDiscussionsByTransactionIds = sql<IGetDiscussionsByTransactionIdsQuery>`
+  SELECT *
+  FROM accounter_schema.discussions
+  WHERE transaction_id = ANY ($transactionIds!::uuid[])
+  ORDER BY created_at, id;`;
+
 // Oldest first. Ids are uuidv7, so the id breaks ties in the order of writing too.
 const getDiscussionMessagesByDiscussionIds = sql<IGetDiscussionMessagesByDiscussionIdsQuery>`
   SELECT *
@@ -94,6 +118,36 @@ export type StartDiscussionParams = {
   /** The businesses this request may read. */
   readScope: readonly string[];
 };
+
+export type ReplyToDiscussionParams = {
+  discussionId: string;
+  /** The reply, already trimmed and checked. */
+  content: string;
+  /** The acting member, who writes the reply. */
+  authorId: string;
+  /** The author's name as it is now, kept for when they are no longer a member. */
+  authorName: string;
+  /** The `X-Agent-Client` of the request when an assistant writes it, else null. */
+  agentClient: string | null;
+  /** The one business this request may write to. */
+  writeTargetId: string;
+  /** The businesses this request may read. */
+  readScope: readonly string[];
+};
+
+function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string | null): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    if (key === null) {
+      continue;
+    }
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(row);
+    else groups.set(key, [row]);
+  }
+  return groups;
+}
 
 /**
  * Discussions on charges, documents and transactions (`docs/charge-discussions/design.md`). A
@@ -158,6 +212,47 @@ export class DiscussionsProvider {
 
     this.getMessagesByDiscussionIdLoader.clear(discussion.id);
     this.getDiscussionsByChargeIdLoader.clearAll();
+    this.getDiscussionsByDocumentIdLoader.clearAll();
+    this.getDiscussionsByTransactionIdLoader.clearAll();
+    return discussion;
+  }
+
+  /**
+   * Adds a reply to a discussion, in one transaction with reading the discussion. A discussion
+   * outside the businesses this request reads is not found; one of another business it reads is
+   * refused, since the reply would be written in that business.
+   */
+  public async replyToDiscussion(params: ReplyToDiscussionParams): Promise<DiscussionRow> {
+    const discussion = await this.db.transaction(async client => {
+      const [found] = await getDiscussionByIdInScope.run(
+        { discussionId: params.discussionId, ownerIds: [...params.readScope] },
+        client,
+      );
+      if (!found) {
+        throw discussionNotFound(params.discussionId);
+      }
+      if (found.owner_id !== params.writeTargetId) {
+        throw discussionOfAnotherBusiness(params.discussionId);
+      }
+
+      const [message] = await insertDiscussionMessage.run(
+        {
+          ownerId: found.owner_id,
+          discussionId: found.id,
+          authorId: params.authorId,
+          authorName: params.authorName,
+          agentClient: params.agentClient,
+          content: params.content,
+        },
+        client,
+      );
+      if (!message) {
+        throw discussionWriteFailed();
+      }
+      return found;
+    });
+
+    this.getMessagesByDiscussionIdLoader.clear(discussion.id);
     return discussion;
   }
 
@@ -166,15 +261,7 @@ export class DiscussionsProvider {
       { chargeIds: [...new Set(chargeIds)] },
       this.db,
     );
-    const byChargeId = new Map<string, DiscussionRow[]>();
-    for (const row of rows) {
-      if (!row.shown_on_charge_id) {
-        continue;
-      }
-      const bucket = byChargeId.get(row.shown_on_charge_id);
-      if (bucket) bucket.push(row);
-      else byChargeId.set(row.shown_on_charge_id, [row]);
-    }
+    const byChargeId = groupBy(rows, row => row.shown_on_charge_id);
     return chargeIds.map(id => byChargeId.get(id) ?? []);
   }
 
@@ -186,17 +273,40 @@ export class DiscussionsProvider {
     this.batchDiscussionsByChargeIds(chargeIds),
   );
 
+  private async batchDiscussionsByDocumentIds(documentIds: readonly string[]) {
+    const rows = await getDiscussionsByDocumentIds.run(
+      { documentIds: [...new Set(documentIds)] },
+      this.db,
+    );
+    const byDocumentId = groupBy(rows, row => row.document_id);
+    return documentIds.map(id => byDocumentId.get(id) ?? []);
+  }
+
+  /** The discussions on one document, oldest first. */
+  public getDiscussionsByDocumentIdLoader = new DataLoader((documentIds: readonly string[]) =>
+    this.batchDiscussionsByDocumentIds(documentIds),
+  );
+
+  private async batchDiscussionsByTransactionIds(transactionIds: readonly string[]) {
+    const rows = await getDiscussionsByTransactionIds.run(
+      { transactionIds: [...new Set(transactionIds)] },
+      this.db,
+    );
+    const byTransactionId = groupBy(rows, row => row.transaction_id);
+    return transactionIds.map(id => byTransactionId.get(id) ?? []);
+  }
+
+  /** The discussions on one transaction, oldest first. */
+  public getDiscussionsByTransactionIdLoader = new DataLoader((transactionIds: readonly string[]) =>
+    this.batchDiscussionsByTransactionIds(transactionIds),
+  );
+
   private async batchMessagesByDiscussionIds(discussionIds: readonly string[]) {
     const rows = await getDiscussionMessagesByDiscussionIds.run(
       { discussionIds: [...new Set(discussionIds)] },
       this.db,
     );
-    const byDiscussionId = new Map<string, DiscussionMessageRow[]>();
-    for (const row of rows) {
-      const bucket = byDiscussionId.get(row.discussion_id);
-      if (bucket) bucket.push(row);
-      else byDiscussionId.set(row.discussion_id, [row]);
-    }
+    const byDiscussionId = groupBy<DiscussionMessageRow>(rows, row => row.discussion_id);
     return discussionIds.map(id => byDiscussionId.get(id) ?? []);
   }
 

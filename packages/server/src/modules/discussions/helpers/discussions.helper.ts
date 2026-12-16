@@ -4,12 +4,16 @@ import type {
   DiscussionContentState,
   DiscussionItemInput,
   DiscussionKind,
+  DiscussionPerson,
 } from '../../../__generated__/types.js';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
-import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
+import {
+  BusinessUsersProvider,
+  type BusinessMemberName,
+} from '../../auth/providers/business-users.provider.js';
 
 /** Stored as the author's name when the member has none: no Auth0 profile and no invitation. */
 export const UNKNOWN_MEMBER_NAME = 'Unknown member';
@@ -184,6 +188,48 @@ export async function authorNameOf(
   return name?.trim() || UNKNOWN_MEMBER_NAME;
 }
 
+/** A person named in a discussion, as stored with what they wrote. */
+export type StoredDiscussionPerson = {
+  userId: string;
+  /** The name stored when they wrote (`author_name`, `resolved_by_name`). */
+  storedName: string;
+  /** The discussion's business: the one they are, or were, a member of. */
+  businessId: string;
+};
+
+/**
+ * How a person is shown (spec §8 item 5): a current member of the discussion's business under
+ * their name as it is now, so a rename shows; a former member under the name stored when they
+ * wrote, marked as former. A current member with no known name keeps the stored one.
+ *
+ * `member` is what `BusinessUsersProvider.getMemberNamesLoader` resolves to: null for a user who
+ * is not, or no longer, a member of the business.
+ */
+export function discussionPersonOf(
+  person: Pick<StoredDiscussionPerson, 'userId' | 'storedName'>,
+  member: BusinessMemberName | null,
+): DiscussionPerson {
+  if (!member) {
+    return { userId: person.userId, name: person.storedName, isFormerMember: true };
+  }
+  return {
+    userId: person.userId,
+    name: member.name?.trim() || person.storedName,
+    isFormerMember: false,
+  };
+}
+
+/** `discussionPersonOf`, with the membership looked up in a batch per request. */
+export async function discussionPerson(
+  injector: Injector,
+  person: StoredDiscussionPerson,
+): Promise<DiscussionPerson> {
+  const member = await injector
+    .get(BusinessUsersProvider)
+    .getMemberNamesLoader.load({ userId: person.userId, businessId: person.businessId });
+  return discussionPersonOf(person, member);
+}
+
 function describeItem(item: DiscussionItem): string {
   if (item.chargeId) return `Charge ID="${item.chargeId}"`;
   if (item.documentId) return `Document ID="${item.documentId}"`;
@@ -199,6 +245,21 @@ export function discussionItemNotFound(item: DiscussionItem): GraphQLError {
 export function discussionItemOfAnotherBusiness(item: DiscussionItem): GraphQLError {
   return new GraphQLError(
     `${describeItem(item)} belongs to another of your businesses, which this request cannot write to. Send the request for that business (X-Business-Scope) to discuss it`,
+    { extensions: { code: 'FORBIDDEN' } },
+  );
+}
+
+/** A discussion that does not exist, or is outside the businesses the request reads. */
+export function discussionNotFound(discussionId: string): GraphQLError {
+  return new GraphQLError(`Discussion ID="${discussionId}" not found`, {
+    extensions: { code: 'NOT_FOUND' },
+  });
+}
+
+/** A discussion the request reads but cannot write: it belongs to another of the member's businesses. */
+export function discussionOfAnotherBusiness(discussionId: string): GraphQLError {
+  return new GraphQLError(
+    `Discussion ID="${discussionId}" belongs to another of your businesses, which this request cannot write to. Send the request for that business (X-Business-Scope) to write in it`,
     { extensions: { code: 'FORBIDDEN' } },
   );
 }

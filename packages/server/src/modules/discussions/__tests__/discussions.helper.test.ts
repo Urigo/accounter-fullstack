@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import {
   DISCUSSION_CONTENT_MAX_LENGTH,
+  discussionPersonOf,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
@@ -114,5 +115,35 @@ describe('withholding assistant-written text from assistants', () => {
     expect(isAssistantRequest(request({ 'X-Agent-Client': 'accounter-mcp/1.0' }))).toBe(true);
     expect(isAssistantRequest(request({}))).toBe(false);
     expect(isAssistantRequest({})).toBe(false);
+  });
+});
+
+describe('discussionPersonOf: how a person in a discussion is named', () => {
+  const stored = { userId: ID, storedName: 'Ada Lovelace' };
+
+  it('names a current member by their name as it is now', () => {
+    expect(discussionPersonOf(stored, { name: 'Ada King' })).toEqual({
+      userId: ID,
+      name: 'Ada King',
+      isFormerMember: false,
+    });
+  });
+
+  it('keeps the stored name for a current member with no known name', () => {
+    for (const name of [null, '', '  ']) {
+      expect(discussionPersonOf(stored, { name })).toEqual({
+        userId: ID,
+        name: 'Ada Lovelace',
+        isFormerMember: false,
+      });
+    }
+  });
+
+  it('names a former member by the name stored when they wrote, marked as former', () => {
+    expect(discussionPersonOf(stored, null)).toEqual({
+      userId: ID,
+      name: 'Ada Lovelace',
+      isFormerMember: true,
+    });
   });
 });
