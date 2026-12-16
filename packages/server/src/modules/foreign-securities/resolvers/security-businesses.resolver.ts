@@ -16,7 +16,11 @@ import {
   tradeTypeToRaw,
   transactionTypeToRaw,
 } from '../helpers/security-execution-enums.helper.js';
-import { calculateSecurityPosition, isOpenPosition } from '../helpers/security-position.helper.js';
+import {
+  calculatePositionCostBasis,
+  calculateSecurityPosition,
+  isOpenPosition,
+} from '../helpers/security-position.helper.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
@@ -136,11 +140,13 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
 
       const holdings: SecurityHoldingProto[] = [];
       for (const securityBusiness of securityBusinesses) {
-        const executions = byAccount.filter(executionsByBusinessId.get(securityBusiness.id) ?? []);
+        const history = executionsByBusinessId.get(securityBusiness.id) ?? [];
+        const executions = byAccount.filter(history);
         const position: SecurityPositionWithIdProto = {
           id: securityBusiness.id,
           ...calculateSecurityPosition(executions),
           executions,
+          history,
           includesAccount: byAccount.includesAccount,
         };
 
@@ -193,6 +199,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
           id: businessId,
           ...calculateSecurityPosition(executions),
           executions,
+          history: allExecutions,
           includesAccount: byAccount.includesAccount,
         },
         allExecutions,
@@ -313,6 +320,24 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     totalSold: position => positionAmount(position.totalSold, position.currency),
     historyStartDate: position => position.historyStartDate,
     lastExecutionDate: position => position.lastExecutionDate,
+    costBasis: position => {
+      const costBasis = calculatePositionCostBasis(position.history, position.currency, execution =>
+        position.includesAccount({
+          bankNumber: execution.bank_number,
+          branchNumber: execution.branch_number,
+          accountNumber: execution.account_number,
+        }),
+      );
+      return (
+        costBasis && {
+          id: position.id,
+          amount: formatFinancialAmount(costBasis.amount, costBasis.currency),
+          coveredQuantity: costBasis.coveredQuantity,
+          unknownCostQuantity: costBasis.unknownCostQuantity,
+          openingPositionUnknown: costBasis.openingPositionUnknown,
+        }
+      );
+    },
   },
   LtdFinancialEntity: {
     securityInfo: async (business, _, { injector }) =>

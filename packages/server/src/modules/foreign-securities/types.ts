@@ -105,6 +105,11 @@ export type SecurityPositionWithIdProto = SecurityPositionProto & {
    * with, and what its value on a date is replayed from
    */
   executions: readonly SecurityExecutionRow[];
+  /**
+   * Every execution of the security across the owner's accounts, whatever account the position was
+   * narrowed to: what its cost is replayed from, so lots moved between accounts keep their cost
+   */
+  history: readonly SecurityExecutionRow[];
   /** Whether the position covers an account: every account, or only the one it was narrowed to */
   includesAccount: (account: AccountTuple) => boolean;
 };

@@ -1,6 +1,7 @@
-import { SecurityTradeType } from '../../../shared/enums.js';
+import { SecurityTradeType, type Currency } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { toSecurityTradeType } from './security-execution-enums.helper.js';
+import { calculateFifoHolding, type CostBasisExecution } from './security-cost-basis.helper.js';
+import { currencyOfSecurityLabel, toSecurityTradeType } from './security-execution-enums.helper.js';
 
 /**
  * How each kind of execution moves the holding. Cash-only actions — a dividend or an interest
@@ -31,8 +32,13 @@ export type PositionExecution = {
 export type SecurityPositionProto = {
   /** Units held, derived from the ingested executions alone. */
   quantity: number;
-  /** Weighted average price paid per unit bought, in the trade currency. Null with no buys. */
+  /**
+   * Weighted average price paid per unit bought, in the trade currency. Null with no buys. A
+   * "paid for" figure: units that came at no cash cost (a dividend in kind, a transfer in) are not
+   * in it, and neither are sales — the cost of what is held is `calculatePositionCostBasis`.
+   */
   averageCost: number | null;
+  /** What the buys paid, in the trade currency; a "paid for" figure like `averageCost` */
   totalBought: number;
   totalSold: number;
   /** The currency the amounts above are in — the trade currency the executions report. */
@@ -121,5 +127,51 @@ export function calculateSecurityPosition(
     currency,
     historyStartDate: historyStart,
     lastExecutionDate: lastExecution,
+  };
+}
+
+/** What the units still held cost, first in, first out */
+export type PositionCostBasis = {
+  /** The currency the cost is in: the position's */
+  currency: Currency;
+  /** What the units held with a known cost cost */
+  amount: number;
+  /** Units held with a known cost */
+  coveredQuantity: number;
+  /** Units held with no known cost: transfers in from outside, other distributions, other currencies */
+  unknownCostQuantity: number;
+  /** An account holding units has a history that starts mid-position, so the cost may be short */
+  openingPositionUnknown: boolean;
+};
+
+/**
+ * The cost of the units held after every execution, as the FIFO replay (`calculateFifoHolding`)
+ * has it — the figure the books carry. Unlike `totalBought` it counts a dividend in kind at its
+ * gross value, leaves out what sales took, and drops cancelled and reversed buys.
+ *
+ * `history` is every execution of the security across the owner's accounts, so lots moved between
+ * them keep their cost; `inAccount` narrows the holding to one account's lots. Null when the
+ * position's currency is not one we know, or there is no history.
+ */
+export function calculatePositionCostBasis(
+  history: readonly CostBasisExecution[],
+  currencyLabel: string | null,
+  inAccount?: (execution: CostBasisExecution) => boolean,
+): PositionCostBasis | null {
+  const currency = currencyOfSecurityLabel(currencyLabel);
+  if (!currency || history.length === 0) {
+    return null;
+  }
+  const lastDate = history.reduce<TimelessDateString>(
+    (latest, execution) => (execution.trade_date > latest ? execution.trade_date : latest),
+    history[0].trade_date,
+  );
+  const holding = calculateFifoHolding(history, lastDate, currency, inAccount);
+  return {
+    currency,
+    amount: holding.costForeign,
+    coveredQuantity: holding.coveredUnits,
+    unknownCostQuantity: holding.unknownCostUnits,
+    openingPositionUnknown: holding.openingPositionUnknown,
   };
 }
