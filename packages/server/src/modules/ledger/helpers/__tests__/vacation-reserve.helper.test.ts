@@ -41,7 +41,7 @@ const DEFAULT_EMPLOYEE: Employee = {
 const DEFAULT_SALARIES: SalaryRecord[] = [
   {
     employee_id: 'employee',
-    month: '2024-03',
+    month: '2024-12',
     job_percentage: '100',
     base_salary: '10000',
     global_additional_hours: '0',
@@ -161,14 +161,26 @@ describe('calculateVacationReserveAmount', () => {
     ['has no salary records', []],
     [
       'has no valid salary amount',
-      [monthly('employee', '2024-03', '2', { base_salary: '0', global_additional_hours: '0' })],
+      [monthly('employee', '2024-12', '2', { base_salary: '0', global_additional_hours: '0' })],
     ],
-    ['has no vacation days balance', [monthly('employee', '2024-03', null)]],
+    ['has no vacation days balance', [monthly('employee', '2024-12', null)]],
   ])('names the employee by ID, not first name, when it %s', async (_, salaries) => {
     const error = await errorFor(2024, { salaries });
 
     expect(error.message).toContain('employee');
     expect(error.message).not.toContain(EMPLOYEE_NAME);
+  });
+
+  it("reads only the requested year's salary records of the owner", async () => {
+    const { injector, getSalaryRecordsByDates } = makeInjector();
+
+    await calculateVacationReserveAmount(injector, 2024);
+
+    expect(getSalaryRecordsByDates).toHaveBeenCalledWith({
+      ownerId: 'owner',
+      fromDate: '2024-01',
+      toDate: '2024-12',
+    });
   });
 
   it('uses the year-end balance when it is steady, not the sum of monthly balances', async () => {
@@ -196,28 +208,50 @@ describe('calculateVacationReserveAmount', () => {
     ).toBe((9 - 20) * DAILY_WAGE);
   });
 
-  it('applies part-time once, through the salary', async () => {
+  it("values a part-timer's day at a full day's wage: the balance already carries the job %", async () => {
     const salaries = [
       monthly('employee', '2025-12', '10', { job_percentage: '50', base_salary: '10835' }),
     ];
 
-    // 10 days × (10,835 / 21.67 = 500), with no extra 50% factor on the days
-    expect(await reserveFor(2025, { salaries })).toBe(10 * 500);
+    // 10,835 / (21.67 × 50%) = 1,000 a day; the 10 days already accrued at 50%
+    expect(await reserveFor(2025, { salaries })).toBe(10 * 1000);
   });
 
-  it('values hourly employees by their hours in the latest month', async () => {
+  it("averages an hourly employee's pay over the year's last three months", async () => {
+    const hourly = (month: string, hours: string, balance: string | null = '5') =>
+      monthly('employee', month, balance, {
+        job_percentage: '0',
+        base_salary: undefined,
+        hourly_rate: '50',
+        hours,
+      });
+    // September is outside the average; December alone (30 hours) would understate it
+    const salaries = [
+      hourly('2025-09', '500'),
+      hourly('2025-10', '120'),
+      hourly('2025-11', '120'),
+      hourly('2025-12', '30', '6'),
+    ];
+
+    expect(await reserveFor(2025, { salaries })).toBe(
+      Math.round((6 * 50 * 90) / AVERAGE_MONTHLY_WORK_DAYS),
+    );
+  });
+
+  it('refuses an hourly employee with no hours in the last three months', async () => {
     const salaries = [
       monthly('employee', '2025-12', '6', {
         job_percentage: '0',
         base_salary: undefined,
         hourly_rate: '50',
-        hours: '91',
+        hours: '0',
       }),
     ];
 
-    expect(await reserveFor(2025, { salaries })).toBe(
-      Math.round((6 * 50 * 91) / AVERAGE_MONTHLY_WORK_DAYS),
-    );
+    const error = await errorFor(2025, { salaries });
+
+    expect(error.message).toContain('no valid salary amount at the end of 2025');
+    expect(error.message).toContain('employee');
   });
 
   it('releases the reserve of an employee who left during the year', async () => {
@@ -247,6 +281,41 @@ describe('calculateVacationReserveAmount', () => {
     ];
 
     expect(await reserveFor(2025, { employees, salaries })).toBe((10 + 3.5) * DAILY_WAGE);
+  });
+
+  it('refuses to use an earlier balance when the December payslip is not loaded yet', async () => {
+    const salaries = monthsOf(2025)
+      .slice(0, 11)
+      .map(month => monthly('employee', month, '10'));
+
+    const error = await errorFor(2025, { salaries });
+
+    expect(error.message).toContain('no 2025-12 payslip for employees: employee');
+  });
+
+  it('names an active employee with no payslip in the year (e.g. unpaid leave)', async () => {
+    const employees = [
+      DEFAULT_EMPLOYEE,
+      { business_id: 'on-leave', start_work_date: '2020-01-01', end_work_date: null },
+    ];
+    const salaries = [monthly('employee', '2025-12', '10')];
+
+    const error = await errorFor(2025, { employees, salaries });
+
+    expect(error.message).toContain('no 2025-12 payslip for employees: on-leave');
+  });
+
+  it('reports every kind of missing data in one error', async () => {
+    const employees = [
+      DEFAULT_EMPLOYEE,
+      { business_id: 'employee-b', start_work_date: '2020-01-01', end_work_date: null },
+    ];
+    const salaries = [monthly('employee-b', '2025-12', null)];
+
+    const error = await errorFor(2025, { employees, salaries });
+
+    expect(error.message).toContain('no 2025-12 payslip for employees: employee;');
+    expect(error.message).toContain('vacation days balance for employees: employee-b');
   });
 
   it('lists every employee whose year-end balance is missing', async () => {

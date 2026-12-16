@@ -43,14 +43,17 @@ export async function calculateVacationReserveAmount(injector: Injector, year: n
     vacationLedgerRecordsPromise,
   ]);
 
-  const employeeMap = new Map<
-    string,
-    {
-      employee: IGetEmployeesByEmployerResult;
-      latestSalary: IGetSalaryRecordsByDatesResult | null;
-    }
-  >();
   const yearEnd = endOfTimelessYear(year);
+  const decemberMonth = `${year}-12`;
+  // the last three months of the year, for averaging an hourly employee's pay
+  const averagingFromMonth = `${year}-10`;
+
+  type EmployeeYear = {
+    employee: IGetEmployeesByEmployerResult;
+    december: IGetSalaryRecordsByDatesResult | null;
+    lastMonths: IGetSalaryRecordsByDatesResult[];
+  };
+  const employeeMap = new Map<string, EmployeeYear>();
 
   // employees who left by year-end are excluded: their reserve is released through the delta
   for (const employee of employees) {
@@ -61,63 +64,73 @@ export async function calculateVacationReserveAmount(injector: Injector, year: n
       continue;
     }
 
-    employeeMap.set(employee.business_id, { employee, latestSalary: null });
+    employeeMap.set(employee.business_id, { employee, december: null, lastMonths: [] });
   }
 
   for (const salaryRecord of salaries) {
+    const entry = employeeMap.get(salaryRecord.employee_id);
     // skip if employee is not found
-    if (!employeeMap.has(salaryRecord.employee_id)) {
+    if (!entry) {
       continue;
     }
-    const employee = employeeMap.get(salaryRecord.employee_id)!;
     // skip if salary record outside of employee's employment dates
     const salaryMonthStart = `${salaryRecord.month}-01` as TimelessDateString;
-    if (employee.employee.start_work_date > endOfTimelessMonth(salaryMonthStart)) {
+    if (entry.employee.start_work_date > endOfTimelessMonth(salaryMonthStart)) {
       continue;
     }
-    if (employee.employee.end_work_date && employee.employee.end_work_date < salaryMonthStart) {
+    if (entry.employee.end_work_date && entry.employee.end_work_date < salaryMonthStart) {
       continue;
     }
 
-    if (!employee.latestSalary || salaryRecord.month > employee.latestSalary.month) {
-      employee.latestSalary = salaryRecord;
+    if (salaryRecord.month === decemberMonth) {
+      entry.december = salaryRecord;
+    }
+    if (salaryRecord.month >= averagingFromMonth) {
+      entry.lastMonths.push(salaryRecord);
     }
   }
 
   let vacationReserveAmount = 0;
+  const employeesWithoutDecemberPayslip: string[] = [];
   const employeesWithoutBalance: string[] = [];
+  const employeesWithoutPay: string[] = [];
 
-  for (const { employee, latestSalary } of employeeMap.values()) {
-    if (!latestSalary) {
-      throw new GraphQLError(`Employee ${employee.business_id} has no salary records in ${year}`);
+  for (const { employee, december, lastMonths } of employeeMap.values()) {
+    // The reserve is the balance on the December payslip, so that it covers the whole year. A
+    // later month's balance is never used, and an earlier one is not used in its place: an
+    // employee active at year-end with no December payslip (December payroll not loaded yet, or
+    // a whole year of unpaid leave) stops the calculation, so the gap is decided, not booked.
+    if (!december) {
+      employeesWithoutDecemberPayslip.push(employee.business_id);
+      continue;
     }
-    // the year-end payslip balance is the number of unused vacation days
-    if (latestSalary.vacation_days_balance == null || latestSalary.vacation_days_balance === '') {
+    if (december.vacation_days_balance == null || december.vacation_days_balance === '') {
       employeesWithoutBalance.push(employee.business_id);
       continue;
     }
-    const vacationDays = Number(latestSalary.vacation_days_balance);
+    const vacationDays = Number(december.vacation_days_balance);
 
-    // part-time is applied once, through the actual monthly pay
-    const isHourly =
-      Number.isNaN(Number(latestSalary.job_percentage)) ||
-      Number(latestSalary.job_percentage) === 0;
-    const monthlyPay = isHourly
-      ? Number(latestSalary.hourly_rate) * Number(latestSalary.hours)
-      : Number(latestSalary.base_salary) + Number(latestSalary.global_additional_hours);
-    if (!monthlyPay || Number.isNaN(monthlyPay)) {
-      throw new GraphQLError(
-        `Employee ${employee.business_id} has no valid salary amount for last month`,
-      );
+    const dailyWage = dailyWageOf(december, lastMonths);
+    if (dailyWage == null) {
+      employeesWithoutPay.push(employee.business_id);
+      continue;
     }
-    const dailySalary = monthlyPay / AVERAGE_MONTHLY_WORK_DAYS;
-    vacationReserveAmount += Math.round(vacationDays * dailySalary);
+    vacationReserveAmount += Math.round(vacationDays * dailyWage);
   }
 
-  if (employeesWithoutBalance.length) {
-    throw new GraphQLError(
-      `Missing ${year} year-end vacation days balance for employees: ${employeesWithoutBalance.join(', ')}`,
-    );
+  const problems = [
+    employeesWithoutDecemberPayslip.length
+      ? `no ${decemberMonth} payslip for employees: ${employeesWithoutDecemberPayslip.join(', ')}`
+      : null,
+    employeesWithoutBalance.length
+      ? `missing ${year} year-end vacation days balance for employees: ${employeesWithoutBalance.join(', ')}`
+      : null,
+    employeesWithoutPay.length
+      ? `no valid salary amount at the end of ${year} for employees: ${employeesWithoutPay.join(', ')}`
+      : null,
+  ].filter(Boolean);
+  if (problems.length) {
+    throw new GraphQLError(`Cannot calculate the ${year} vacation reserve: ${problems.join('; ')}`);
   }
 
   const prevVacationReserveAmount = vacationLedgerRecords.reduce((acc, record) => {
@@ -141,4 +154,41 @@ export async function calculateVacationReserveAmount(injector: Injector, year: n
   vacationReserveAmount -= prevVacationReserveAmount;
 
   return { vacationReserveAmount };
+}
+
+/**
+ * The value of one day of the employee's vacation balance, or null when the pay is missing.
+ *
+ * The balance is counted in the employee's own working days, scaled by job percentage: the
+ * payroll engine accrues the full-time yearly days × job % (`monthlyLeaveAccrual`). A part-timer
+ * at 50% who works half the days of the month earns half the pay over half the days, so a day is
+ * worth `pay / (AVERAGE_MONTHLY_WORK_DAYS × 50%)`, a full day's wage. Dividing the part-time pay
+ * by the full-time days would apply the job percentage a second time, on top of the balance.
+ *
+ * Hourly employees (job percentage 0) have no job percentage to scale by: their pay is averaged
+ * over the year's last three months (as vacation pay is for employees without a fixed monthly
+ * salary), so that one short December does not understate the reserve, and divided by the average
+ * monthly work days.
+ */
+function dailyWageOf(
+  december: IGetSalaryRecordsByDatesResult,
+  lastMonths: IGetSalaryRecordsByDatesResult[],
+): number | null {
+  const jobPercentage = Number(december.job_percentage);
+  const isHourly = Number.isNaN(jobPercentage) || jobPercentage === 0;
+
+  if (isHourly) {
+    const monthlyPays = lastMonths.map(record => Number(record.hourly_rate) * Number(record.hours));
+    if (monthlyPays.some(pay => Number.isNaN(pay))) {
+      return null;
+    }
+    const averagePay = monthlyPays.reduce((sum, pay) => sum + pay, 0) / monthlyPays.length;
+    return averagePay > 0 ? averagePay / AVERAGE_MONTHLY_WORK_DAYS : null;
+  }
+
+  const monthlyPay = Number(december.base_salary) + Number(december.global_additional_hours ?? 0);
+  if (!monthlyPay || Number.isNaN(monthlyPay)) {
+    return null;
+  }
+  return monthlyPay / ((AVERAGE_MONTHLY_WORK_DAYS * jobPercentage) / 100);
 }
