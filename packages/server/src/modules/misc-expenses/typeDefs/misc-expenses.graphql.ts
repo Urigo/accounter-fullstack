@@ -7,7 +7,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Updates one misc expense. Omitted or null fields are left as is, so a field cannot be cleared. fields.chargeId moves the expense to another charge; the former charge is deleted when that leaves it with no transactions, documents or misc expenses, which is not reported. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The charges involved drop from APPROVED to PENDING accountant status. The ledger is not regenerated: call regenerateLedgerRecords afterwards. Any failure is reported as one generic error. "
+    " Updates one misc expense. Omitted or null fields are left as is, so a field cannot be cleared. fields.chargeId moves the expense to another charge; the former charge is deleted when that leaves it with no transactions, documents or misc expenses and no discussions of its own, which is not reported. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The charges involved drop from APPROVED to PENDING accountant status. The ledger is not regenerated: call regenerateLedgerRecords afterwards. Any failure is reported as one generic error. "
     updateMiscExpense(
       id: UUID!
       " The values to set. Omitted or null fields are left as is "
@@ -25,7 +25,7 @@ export default gql`
       chargeId: UUID!
       expenses: [InsertMiscExpenseInput!]!
     ): Charge! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Deletes one misc expense. Its charge is deleted too when that leaves it with no transactions, documents or misc expenses, which is not reported; otherwise the charge drops from APPROVED to PENDING accountant status. Returns true even when no expense has that id. The ledger is not regenerated: call regenerateLedgerRecords afterwards. "
+    " Deletes one misc expense. Its charge is deleted too when that leaves it with no transactions, documents or misc expenses and no discussions of its own, which is not reported; otherwise the charge drops from APPROVED to PENDING accountant status. Returns true even when no expense has that id. The ledger is not regenerated: call regenerateLedgerRecords afterwards. "
     deleteMiscExpense(id: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

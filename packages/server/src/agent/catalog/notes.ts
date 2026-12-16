@@ -119,14 +119,15 @@ export const notes: readonly Note[] = [
     id: 'moving-between-charges',
     title: 'Moving a transaction or document to another charge: split, regroup and merge',
     body:
-      'To move bank transactions to another charge call updateTransactions with fields.chargeId; ' +
-      'to move a document call updateDocument with fields.chargeId. The all-zero UUID ' +
-      '(00000000-0000-0000-0000-000000000000) as chargeId creates a new charge: one for all the ' +
-      'listed transactions, or one for the document. That is how a charge is split. A move that ' +
-      'would leave a charge with no transactions, documents or misc expenses is refused, because ' +
-      'the empty charge would be deleted. To join two whole charges use mergeCharges, which asks ' +
-      'for a confirmation: the merged charges are deleted and the base charge keeps its own ' +
-      'description and tags. Run regenerateLedger on every charge involved afterwards.',
+      'To move bank transactions to another charge call updateTransactions with ' +
+      'fields.chargeId; to move a document call updateDocument with fields.chargeId. The ' +
+      'all-zero UUID (00000000-0000-0000-0000-000000000000) as chargeId creates a new charge: ' +
+      'one for all the listed transactions, or one for the document. A move that would leave a ' +
+      'charge with no transactions, documents or misc expenses is refused, as the empty charge ' +
+      'would be deleted; one with discussions of its own is kept. To join two whole charges use ' +
+      'mergeCharges, which asks for a confirmation: the merged charges are deleted and the base ' +
+      'charge keeps its own description and tags. Run regenerateLedger on every charge involved ' +
+      'afterwards.',
   },
   {
     id: 'ledger-regeneration',

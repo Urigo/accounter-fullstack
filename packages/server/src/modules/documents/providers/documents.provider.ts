@@ -611,15 +611,17 @@ export class DocumentsProvider {
     return result;
   }
 
-  public async deleteDocument(params: IDeleteDocumentParams) {
+  /** Pass `client` to run the delete in a transaction scope. */
+  public async deleteDocument(params: IDeleteDocumentParams, client?: PoolClient) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
       if (document?.charge_id) {
         this.getDocumentsByChargeIdLoader.clear(document.charge_id);
       }
-      this.invalidateById(params.documentId);
+      // awaited: inside a transaction scope, nothing may run after the scope has ended
+      await this.invalidateById(params.documentId);
     }
-    return deleteDocument.run(params, this.db);
+    return deleteDocument.run(params, client ?? this.db);
   }
 
   public async insertDocuments(params: IInsertDocumentsParams, dbConnection?: IDatabaseConnection) {
