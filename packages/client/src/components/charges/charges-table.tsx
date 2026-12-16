@@ -388,12 +388,14 @@ export const ChargesTable = ({
 
   // Controlled whenever a parent supplies the state; otherwise self-managed. When controlled
   // without a change handler (e.g. a read-only selection), fall back to a no-op setter so the
-  // passed state is still respected instead of being silently ignored.
+  // passed state is still respected instead of being silently ignored. Memoized: `removeCharge`
+  // depends on it, and every row gets that, so a new no-op on each render would change it each time.
   const isSelectionControlled = controlledRowSelection !== undefined;
   const rowSelection = isSelectionControlled ? controlledRowSelection : internalRowSelection;
-  const setRowSelection = isSelectionControlled
-    ? (onRowSelectionChange ?? (() => {}))
-    : setInternalRowSelection;
+  const setRowSelection = useMemo<OnChangeFn<RowSelectionState>>(
+    () => (isSelectionControlled ? (onRowSelectionChange ?? (() => {})) : setInternalRowSelection),
+    [isSelectionControlled, onRowSelectionChange],
+  );
 
   const [charges, setCharges] = useState<ChargeRow[]>([]);
 
