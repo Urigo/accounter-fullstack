@@ -143,6 +143,48 @@ yarn local:tenant --name "Acme Ltd"
   `ALLOW_DEV_AUTH=1`, as the printed command does. Never set that on a deployed server.
 - It creates no bank accounts or credit cards; add those as in step 7 of
   [Getting started](#getting-started) or through the app.
+- `yarn stack up` (below) runs it for you, on a database of the checkout's own.
+
+## Local stacks: one per worktree
+
+`yarn stack up` runs a database, a server and a client for the checkout it is run in, next to the
+stacks of other checkouts, so several branches can run at once. In a new worktree:
+
+```sh
+yarn install
+yarn stack up
+```
+
+It installs, starts the dev Postgres if nothing answers on `localhost:5432`, creates the database
+`accounter_stack_<name>`, applies the checkout's migrations, seeds a tenant with
+`yarn local:tenant`, runs `yarn generate` and `yarn build:tools`, then starts `yarn server:dev` and
+the client in the background. When both answer it prints the database, the server and client URLs,
+the dev-auth owner and, the first time, the tenant's scraper API key. Running it again reports the
+running stack, or restarts one that stopped.
+
+```sh
+yarn stack ls # every stack: slot, status, database, URLs, branch, checkout
+yarn stack logs [ [server < name > ] | client]
+yarn stack down [ < name > ]      # stop it, drop its database, forget it
+yarn stack down --remove-worktree # ... and git worktree remove the checkout (keeps the branch)
+```
+
+- **Name**: the checkout's folder name, or `--name <name>`. `down` and `logs` default to this
+  checkout's stack.
+- **Ports**: each stack takes a slot from 1 to 9. Its server listens on `4000 + 10 × slot`
+  (`SERVER_PORT`) and its client on `3001 + 10 × slot`; a slot whose ports another program holds is
+  skipped. The plain `yarn server:dev` and `yarn client:dev` keep 4000 and 3001.
+- **Isolation**: nothing reads the repo `.env`. The server and the client get every setting on their
+  command line: the stack's database and port, dev auth as the tenant's owner, Auth0, Hive and
+  tracing off, and the exchange-rate and price-index syncs off. The data is a fresh local tenant,
+  never a production copy.
+- **Database safety**: only the local docker Postgres is used, with no override, and `down` drops
+  only `accounter_stack_*` databases that a stack's state lists. `--keep-db` keeps it; `--fresh` on
+  `up` starts from an empty one.
+- **The dev container** is always started from the main checkout's `docker/docker-compose.dev.yml`.
+  Its data directory is relative to that file, so starting it from a worktree would recreate the
+  shared container on the worktree's empty data directory.
+- State and logs live in `~/.accounter-stacks` (`ACCOUNTER_STACKS_DIR` overrides).
 
 ## Authentication
 

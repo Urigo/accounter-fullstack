@@ -49,6 +49,7 @@
     "seed:reset-staging": "echo \"DESTRUCTIVE: Implement seed reset script as needed\"",
     "seed:staging-demo": "tsx scripts/seed-demo-data.ts",
     "setup": "yarn db:init && yarn generate",
+    "stack": "tsx scripts/stack/cli.ts",
     "test": "vitest run --project unit --project client",
     "test:client": "vitest run --project client",
     "test:demo-seed": "vitest run --project demo-seed",
