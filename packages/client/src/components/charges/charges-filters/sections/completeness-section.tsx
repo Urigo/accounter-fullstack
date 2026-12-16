@@ -31,6 +31,12 @@ const CHARGE_STATE: ToggleDef[] = [
     tooltip: 'Show only charges with documents that are currently open',
   },
   {
+    name: 'withOpenIssues',
+    label: 'With Open Issues',
+    tooltip:
+      'Show only charges with an unresolved issue, on the charge itself or on any of its documents or transactions',
+  },
+  {
     name: 'withMissingCounterparty',
     label: 'Missing Counterparty',
     tooltip:

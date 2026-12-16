@@ -230,6 +230,11 @@ describe('formValuesToFilter', () => {
     expect(formValuesToFilter({ ...base, missingInfo: [] }).missingInfo).toBeUndefined();
   });
 
+  it('carries "with open issues" and drops it when switched off', () => {
+    expect(formValuesToFilter({ ...base, withOpenIssues: true }).withOpenIssues).toBe(true);
+    expect(formValuesToFilter({ ...base, withOpenIssues: false }).withOpenIssues).toBeUndefined();
+  });
+
   it('rejects a missing-info value outside the enum', () => {
     expect(chargeFilterFormSchema.safeParse({ ...base, missingInfo: ['NOPE'] }).success).toBe(
       false,
@@ -253,6 +258,12 @@ describe('counts', () => {
       countCompleteness({ missingInfo: [MissingChargeInfo.Tags, MissingChargeInfo.Description] }),
     ).toBe(2);
     expect(countActiveFilters({ missingInfo: [MissingChargeInfo.Tags] })).toBe(1);
+  });
+
+  it('counts "with open issues" as a completeness filter', () => {
+    expect(countCompleteness({ withOpenIssues: true, withOpenDocuments: true })).toBe(2);
+    expect(countActiveFilters({ withOpenIssues: true })).toBe(1);
+    expect(countActiveFilters({ withOpenIssues: null })).toBe(0);
   });
 
   it('tolerates the generated filter shape, where every field may be null', () => {
@@ -289,11 +300,30 @@ describe('chargeFilterUrlSchema', () => {
       byChargeTypes: [ChargeType.Common],
       freeText: 'coffee',
       withoutInvoice: true,
+      withOpenIssues: true,
       missingInfo: [MissingChargeInfo.Counterparty, MissingChargeInfo.TaxCategory],
     });
+    expect(filter.withOpenIssues).toBe(true);
     expect(decode(filter)).toEqual(
       Object.fromEntries(Object.entries(filter).filter(([, value]) => value !== undefined)),
     );
+  });
+
+  it('reopens a reloaded "with open issues" filter with the switch on', () => {
+    const applied = normalizeFilter(
+      formValuesToFilter({ ...buildEmptyFormValues(), withOpenIssues: true }),
+    );
+    const reloaded = decode(applied);
+    expect(reloaded.withOpenIssues).toBe(true);
+    expect(filterToFormValues(reloaded, defaults)).toEqual({
+      ...buildEmptyFormValues(),
+      withOpenIssues: true,
+    });
+  });
+
+  it('falls back to no filter on a "with open issues" that is not a boolean', () => {
+    // The other fields of the link go too: an unknown key would be stripped instead.
+    expect(decode({ freeText: 'coffee', withOpenIssues: 'yes' })).toEqual({});
   });
 
   it('keeps the fields the form does not edit', () => {
