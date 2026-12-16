@@ -6,6 +6,7 @@ import {
   type Resolvers,
   type ResolversTypes,
 } from '../../../__generated__/types.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
 import { compareTimelessDates, formatFinancialAmount } from '../../../shared/helpers/index.js';
@@ -44,6 +45,8 @@ import type {
   LedgerModule,
 } from '../types.js';
 import { commonChargeLedgerResolver } from './common.resolver.js';
+
+const { error: logError } = getLogger(import.meta.url);
 
 // Resolve a ledger record's local currency from its OWNING business, so
 // multi-business reads format each record in the right currency. Falls back to
@@ -224,48 +227,63 @@ async function regenerateSingleChargeLedgerRecords(
     // Compared and written in one transaction, under the charge's lock: two regenerations of one
     // charge at once (or one beside a first read that stores the ledger) would otherwise both
     // compare against the same stored records and both write.
-    const outcome = await injector.get(TenantAwareDBClient).transaction(async client => {
-      const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
-      if (!storageLedgerRecords) {
-        throw new Error(`Charge with id ${chargeId} not found`);
-      }
+    const outcome = await injector
+      .get(TenantAwareDBClient)
+      .transaction(async client => {
+        const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
+        if (!storageLedgerRecords) {
+          throw new GraphQLError(`Charge with id ${chargeId} not found`);
+        }
 
-      const fullMatching = ledgerRecordsGenerationFullMatchComparison(
-        storageLedgerRecords,
-        records,
-      );
-      if (fullMatching.isFullyMatched) {
-        return { changed: false, records: storageLedgerRecords };
-      }
+        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
+          storageLedgerRecords,
+          records,
+        );
+        if (fullMatching.isFullyMatched) {
+          return { changed: false, records: storageLedgerRecords };
+        }
 
-      const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
-        fullMatching.unmatchedStorageRecords,
-        fullMatching.unmatchedNewRecords,
-      );
+        const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
+          fullMatching.unmatchedStorageRecords,
+          fullMatching.unmatchedNewRecords,
+        );
 
-      // A changed record is replaced: its stored version is deleted and the new one inserted.
-      const deletedIds = new Set([
-        ...toUpdate.filter(record => record.id !== EMPTY_UUID).map(record => record.id),
-        ...toRemove.map(record => record.id),
-      ]);
-      await ledgerProvider.deleteLedgerRecordsOnClient(
-        storageLedgerRecords.filter(record => deletedIds.has(record.id)),
-        client,
-      );
-      await ledgerProvider.insertLedgerRecords(
-        {
-          ledgerRecords: toUpdate.map(record => ({
-            ...(convertLedgerRecordToInput(
-              record,
-              ownerId,
-            ) as IInsertLedgerRecordsParams['ledgerRecords'][number]),
-            chargeId,
-          })),
-        },
-        client,
-      );
-      return { changed: true, records: toUpdate };
-    });
+        // A changed record is replaced: its stored version is deleted and the new one inserted.
+        const deletedIds = new Set([
+          ...toUpdate.filter(record => record.id !== EMPTY_UUID).map(record => record.id),
+          ...toRemove.map(record => record.id),
+        ]);
+        await ledgerProvider.deleteLedgerRecordsOnClient(
+          storageLedgerRecords.filter(record => deletedIds.has(record.id)),
+          client,
+        );
+        await ledgerProvider.insertLedgerRecords(
+          {
+            ledgerRecords: toUpdate.map(record => ({
+              ...(convertLedgerRecordToInput(
+                record,
+                ownerId,
+              ) as IInsertLedgerRecordsParams['ledgerRecords'][number]),
+              chargeId,
+            })),
+          },
+          client,
+        );
+        return { changed: true, records: toUpdate };
+      })
+      .catch(error => {
+        // A GraphQLError (a record locked by the ledger lock, a charge that is gone) is meant for the
+        // caller. Anything else is a storage failure: logged here, and answered with a generic message
+        // so database details (constraint and column names) stay out of the response.
+        if (error instanceof GraphQLError) {
+          throw error;
+        }
+        logError('Failed to store regenerated ledger records', {
+          chargeId,
+          error: serializeError(error),
+        });
+        throw new Error(`Failed to update ledger records for charge ID="${chargeId}"`);
+      });
 
     if (!outcome.changed) {
       return {

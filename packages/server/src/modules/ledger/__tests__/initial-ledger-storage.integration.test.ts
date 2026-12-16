@@ -7,6 +7,7 @@ import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { Currency } from '../../../shared/enums.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import { createLedgerTestContext } from '../../../test-utils/ledger-injector.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   convertToStorageInputRecord,
   storeInitialGeneratedRecords,
@@ -183,5 +184,29 @@ describe('Storing a charge’s first ledger', () => {
 
     expect(inserted).toEqual([]);
     expect(await storedCount()).toBe(2);
+  });
+
+  it('holds the charge’s records against the ledger lock until its write commits', async () => {
+    await newCharge();
+    await storeInitialGeneratedRecords(chargeId, records(), newContext().injector);
+    const context = newContext();
+
+    await context.injector.get(TenantAwareDBClient).transaction(async client => {
+      const stored = await context.injector.get(LedgerProvider).lockChargeLedger(chargeId, client);
+      expect(stored).toHaveLength(2);
+      expect(stored!.every(record => !record.locked)).toBe(true);
+
+      // The ledger lock is an UPDATE of the records from another request. It has to wait for this
+      // transaction, so the locked flags read above still hold when it deletes or replaces them.
+      await expect(
+        asOwner(async other => {
+          await other.query(`SET LOCAL lock_timeout = '300ms'`);
+          await other.query(
+            `UPDATE ${qualifyTable('ledger_records')} SET locked = TRUE WHERE charge_id = $1`,
+            [chargeId],
+          );
+        }),
+      ).rejects.toMatchObject({ code: '55P03' });
+    });
   });
 });

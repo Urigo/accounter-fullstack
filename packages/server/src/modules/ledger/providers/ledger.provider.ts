@@ -22,6 +22,7 @@ import type {
   IGetLedgerRecordsByFiltersQuery,
   IGetLedgerRecordsByFinancialEntityIdsQuery,
   IGetLedgerRecordsByIdsQuery,
+  IGetLedgerRecordsOfChargeForUpdateQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
   ILockChargeForLedgerWriteQuery,
@@ -287,6 +288,16 @@ const lockChargeForLedgerWrite = sql<ILockChargeForLedgerWriteQuery>`
   FOR NO KEY UPDATE;
 `;
 
+// Row locks on the charge's records until the transaction ends, so the ledger lock (an UPDATE of
+// these rows) cannot flag them between the check and the write.
+const getLedgerRecordsOfChargeForUpdate = sql<IGetLedgerRecordsOfChargeForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.ledger_records
+  WHERE charge_id = $chargeId!
+  AND owner_id = $ownerId!
+  FOR UPDATE;
+`;
+
 /**
  * Fallback cap for a filtered ledger search that names no `limit`. The table is
  * the largest in the schema, so an unbounded read is a foot-gun — a caller that
@@ -518,12 +529,16 @@ export class LedgerProvider {
   }
 
   /**
-   * Starts a write to one charge's ledger, inside a `transaction()` scope: locks the charge row until
-   * the scope ends, then reads the charge's stored records on the scope's client, past the
-   * DataLoader cache. Null when the charge is not there to lock (deleted, or not the request's).
+   * Starts a write to one charge's ledger, inside a `transaction()` scope: locks the charge row, then
+   * reads and locks the charge's stored records, on the scope's client and past the DataLoader
+   * cache. Both locks hold until the scope ends. Null when the charge is not there to lock (deleted,
+   * or not the request's).
    *
-   * Without it, two requests that read a charge's ledger and then write it both act on the same
-   * state and both write. No unique constraint can catch the second one: a charge has many records.
+   * The charge row lock makes ledger writers of one charge take turns: without it, two requests that
+   * read a charge's ledger and then write it both act on the same state and both write, and no
+   * unique constraint can catch the second one (a charge has many records). The record locks make
+   * the ledger lock (`LedgerRecordsLockProvider`, an UPDATE of the records that does not touch the
+   * charge) wait for the scope, so the `locked` flags read here still hold when the scope writes.
    */
   public async lockChargeLedger(
     chargeId: string,
@@ -534,7 +549,7 @@ export class LedgerProvider {
     if (!charge) {
       return null;
     }
-    return getLedgerRecordsByChargesIds.run({ chargeIds: [chargeId], ownerId }, client);
+    return getLedgerRecordsOfChargeForUpdate.run({ chargeId, ownerId }, client);
   }
 
   /**
@@ -567,8 +582,9 @@ export class LedgerProvider {
   }
 
   /**
-   * Deletes stored records on a `transaction()` scope's client, as read there by `lockChargeLedger`.
-   * Refuses the lot if any of them is flagged as locked or dated on or before the ledger lock date.
+   * Deletes stored records on a `transaction()` scope's client, as read and locked there by
+   * `lockChargeLedger`. Refuses the lot if any of them is flagged as locked or dated on or before
+   * the ledger lock date: their row locks keep the flag from changing until the scope ends.
    */
   public async deleteLedgerRecordsOnClient(
     records: readonly IGetLedgerRecordsByChargesIdsResult[],
