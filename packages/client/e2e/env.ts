@@ -40,14 +40,26 @@ export function assertE2eDatabase(): void {
   }
 }
 
-/** The GraphQL server's port: its default, since the suite does not set `SERVER_PORT`. */
-export const SERVER_PORT = 4000;
+/**
+ * The GraphQL server's port: `E2E_SERVER_PORT`, else the server's own default (4000). The config
+ * passes it to the server as `SERVER_PORT` and to the client build as its GraphQL URL.
+ */
+export const DEFAULT_SERVER_PORT = 4000;
+export const SERVER_PORT = Number(process.env.E2E_SERVER_PORT || DEFAULT_SERVER_PORT);
 export const SERVER_URL = `http://localhost:${SERVER_PORT}`;
 export const GRAPHQL_URL = `${SERVER_URL}/graphql`;
 
 /** `vite preview`'s port. Not Vite's 4173 default, so a preview left running elsewhere can't be reused. */
 export const CLIENT_PORT = Number(process.env.E2E_CLIENT_PORT || 4183);
 export const CLIENT_URL = `http://localhost:${CLIENT_PORT}`;
+
+/**
+ * Where the production client build goes. The API URL is inlined into the bundle, so a build is only
+ * good for the server port it was made for: the default port keeps `dist-e2e`, any other port gets
+ * its own folder, and `E2E_SKIP_CLIENT_BUILD=1` can't serve a build aimed at another server.
+ */
+export const CLIENT_BUILD_DIR =
+  SERVER_PORT === DEFAULT_SERVER_PORT ? 'dist-e2e' : `dist-e2e-${SERVER_PORT}`;
 
 /** The user every request authenticates as, through `X-Dev-Auth`. Seeded as the owner's member. */
 export const E2E_USER_ID = '00000000-0000-4000-8000-00000000e2e1';

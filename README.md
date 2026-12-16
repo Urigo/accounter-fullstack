@@ -234,7 +234,8 @@ The test suite is organized into three projects for efficiency:
 - **Demo seed E2E** (`yarn test:demo-seed`): Full seed-and-validate pipeline (slow, ~10-30s)
 - **Client browser E2E** (`yarn test:e2e`): Playwright against a production client build, the real
   server and its own seeded local database (`accounter_e2e`). Needs the server built and ports 4000
-  and 4183 free; see [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
+  and 4183 free (`E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move them); see
+  [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
 
 ### Replaying a change over a whole database
 
