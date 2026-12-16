@@ -50,8 +50,6 @@
   },
   "dependencies": {
     "dotenv": "18.0.10",
-    "graphql": "16.15.0",
-    "graphql-request": "7.4.0",
     "inline-css": "4.0.3",
     "playwright": "1.66.0",
     "postal-mime": "4.2.1",
@@ -60,6 +58,7 @@
   "devDependencies": {
     "@types/inline-css": "3.0.4",
     "@types/node": "26.6.6",
+    "graphql": "16.15.0",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
     "wrangler": "4.169.1"

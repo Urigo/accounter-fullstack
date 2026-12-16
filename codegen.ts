@@ -319,11 +319,10 @@ const config: CodegenConfig = {
       },
     },
     'packages/scraper-app/src/server/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           FileScalar: {
             input: 'File',
@@ -337,11 +336,10 @@ const config: CodegenConfig = {
       },
     },
     'packages/email-ingestion-gateway/src/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           UUID: {
             input: 'string',
@@ -351,8 +349,7 @@ const config: CodegenConfig = {
       },
     },
     // The MCP server calls the GraphQL API through its own read-only upstream
-    // client (not graphql-request), so it only needs the operation result and
-    // variables types — no SDK. `typescript-operations` is self-contained here:
+    // client, so it only needs the operation result and variables types — no SDK. `typescript-operations` is self-contained here:
     // it emits the referenced input/enum types alongside inline operation types,
     // giving tool handlers end-to-end inferred types in place of hand-written
     // interfaces.
