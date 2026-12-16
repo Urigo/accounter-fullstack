@@ -1,4 +1,4 @@
-import { useCallback, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import { Globe, Mail, MapPin, Phone, Plus, X } from 'lucide-react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
@@ -44,7 +44,7 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { DocumentType } from '@/gql/graphql.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { pcn874RecordEnum } from '@/helpers/index.js';
-import { formatIrsCode } from '@/helpers/irs-codes.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   hasNoDuplicateEmails,
@@ -517,24 +517,28 @@ function DefaultsSection({ form }: SectionProps) {
 
   const { setValue, control } = form;
 
-  // A sort code with a default IRS code replaces the business's own: the business follows the new
-  // default rather than keeping a copy of it.
-  const onSortCodeChangeUpdateIrsCode = useCallback(
-    (sortCode: string | null) => {
-      const sortCodeObj = sortCode
-        ? sortCodes.find(sc => Number(sc.key) === Number(sortCode))
-        : undefined;
-      if (sortCodeObj?.defaultIrsCode != null) {
-        setValue('irsCode', undefined, { shouldDirty: true });
-      }
-    },
-    [setValue, sortCodes],
-  );
-
   const [sortCodeKey, irsCode] = useWatch({ control, name: ['sortCode', 'irsCode'] });
   const selectedSortCode = sortCodeKey
     ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
     : undefined;
+
+  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
+  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
+  // `selectedSortCode` is still the one being replaced.
+  const onSortCodeChangeUpdateIrsCode = (sortCode: string | null): void => {
+    const nextSortCode = sortCode
+      ? sortCodes.find(sc => Number(sc.key) === Number(sortCode))
+      : undefined;
+    if (
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode,
+        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+        nextDefaultIrsCode: nextSortCode?.defaultIrsCode,
+      })
+    ) {
+      setValue('irsCode', undefined, { shouldDirty: true });
+    }
+  };
 
   return (
     <div className="space-y-4">

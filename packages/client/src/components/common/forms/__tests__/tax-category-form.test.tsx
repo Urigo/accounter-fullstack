@@ -65,6 +65,18 @@ vi.mock('../../inputs/sort-code-select.js', () => ({
           })
         }
       />
+      <button
+        type="button"
+        data-testid="pick-sort-code-without-default"
+        onClick={() =>
+          (onChange as unknown as (value: number, sortCode: unknown) => void)(950, {
+            id: 'sort-code-3',
+            key: 950,
+            name: 'Other',
+            defaultIrsCode: null,
+          })
+        }
+      />
     </>
   ),
 }));
@@ -431,6 +443,40 @@ describe('TaxCategoryForm', () => {
       render({ sortCode: null as never });
 
       expect(note()).toBeNull();
+    });
+
+    it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render({ irsCode: 2400 });
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+          .click(),
+      );
+
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+      });
+    });
+
+    it('keeps a deliberate override when the new sort code has no default', async () => {
+      updateTaxCategoryMock.mockResolvedValue({ id: taxCategory.id });
+      render();
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+          .click(),
+      );
+
+      await submit();
+      expect(updateTaxCategoryMock).toHaveBeenCalledWith({
+        taxCategoryId: 'tax-category-1',
+        fields: expect.objectContaining({ sortCode: 950, irsCode: 2300 }),
+      });
     });
 
     it("drops the category's own IRS code when a sort code with a default is picked", async () => {

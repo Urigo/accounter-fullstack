@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
-import { formatIrsCode } from '../../../helpers/irs-codes.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import {
   FormControl,
@@ -84,12 +84,17 @@ export function ModifyTaxCategoryFields({
                 ownerId={ownerId}
                 value={field.value}
                 onChange={(value, sortCode) => {
-                  field.onChange(value);
-                  // A sort code with a default IRS code replaces the category's own: the category
-                  // follows the new default rather than keeping a copy of it.
-                  if (sortCode?.defaultIrsCode != null) {
+                  // `selectedSortCode` is still the sort code being replaced
+                  if (
+                    shouldClearIrsCodeOnSortCodeChange({
+                      irsCode,
+                      previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+                      nextDefaultIrsCode: sortCode?.defaultIrsCode,
+                    })
+                  ) {
                     setValue('irsCode', null, { shouldDirty: true });
                   }
+                  field.onChange(value);
                 }}
                 onFetchingChange={setFetching}
                 formPart

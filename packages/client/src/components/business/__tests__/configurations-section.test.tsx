@@ -63,6 +63,13 @@ vi.mock('../../common/index.js', async importOriginal => ({
           onChange(900, { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 })
         }
       />
+      <button
+        type="button"
+        data-testid="pick-sort-code-without-default"
+        onClick={() =>
+          onChange(950, { id: 'sort-code-3', key: 950, name: 'Other', defaultIrsCode: null })
+        }
+      />
     </>
   ),
   TaxCategorySelect: (): ReactElement => <span />,
@@ -80,6 +87,7 @@ const userContext = {
 const sortCodes = [
   { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
   { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 },
+  { id: 'sort-code-3', key: 950, name: 'Other', defaultIrsCode: null },
 ];
 
 function business(irsCode: number | null) {
@@ -183,5 +191,38 @@ describe('ConfigurationsSection IRS code', () => {
         fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
       }),
     );
+  });
+
+  it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+    render(2400);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+        .click(),
+    );
+
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+      }),
+    );
+  });
+
+  it('keeps a deliberate override when the new sort code has no default', async () => {
+    render(2300);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+        .click(),
+    );
+
+    expect(note()).toBeNull();
+    await submit();
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 950 });
+    expect(fields).not.toHaveProperty('irsCode', null);
   });
 });

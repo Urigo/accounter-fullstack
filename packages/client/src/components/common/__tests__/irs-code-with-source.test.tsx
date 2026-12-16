@@ -2,11 +2,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
-import { IrsCodeCell } from '../columns.js';
+import { IrsCodeWithSource } from '../irs-code-with-source.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-describe('IrsCodeCell', () => {
+describe('IrsCodeWithSource', () => {
   let container: HTMLDivElement;
   let root: Root;
 
@@ -21,14 +21,26 @@ describe('IrsCodeCell', () => {
     container.remove();
   });
 
-  const render = (irsCode: number | null, sortCodeDefaultIrsCode: number | null): void =>
-    act(() => root.render(<IrsCodeCell row={{ irsCode, sortCodeDefaultIrsCode }} />));
+  const render = (
+    irsCode: number | null,
+    defaultIrsCode: number | null,
+    emptyLabel?: string,
+  ): void =>
+    act(() =>
+      root.render(
+        <IrsCodeWithSource
+          irsCode={irsCode}
+          defaultIrsCode={defaultIrsCode}
+          emptyLabel={emptyLabel}
+        />,
+      ),
+    );
 
   it("shows the sort code's default, muted, for a business without an IRS code", () => {
     render(null, 2400);
 
     expect(container.textContent).toBe(formatIrsCode(2400));
-    expect(container.querySelector('[title="Sort code default"]')).not.toBeNull();
+    expect(container.querySelector('[data-irs-code-source="derived"]')).not.toBeNull();
   });
 
   it("marks an IRS code equal to the sort code's default as redundant", () => {
@@ -44,9 +56,11 @@ describe('IrsCodeCell', () => {
     expect(container.textContent).not.toContain('Redundant');
   });
 
-  it('shows an em dash when there is neither', () => {
+  it('shows an em dash when there is neither, or the label given for that', () => {
     render(null, null);
-
     expect(container.textContent).toBe('—');
+
+    render(null, null, 'N/A');
+    expect(container.textContent).toBe('N/A');
   });
 });

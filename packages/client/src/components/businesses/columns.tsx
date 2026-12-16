@@ -1,4 +1,3 @@
-import type { ReactElement } from 'react';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -9,10 +8,9 @@ import {
   type Table,
 } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import { getIrsCodeSource } from '../../helpers/irs-codes.js';
 import { ROUTES } from '../../router/routes.js';
 import { DataTableColumnHeader } from '../common/data-table-column-header.js';
-import { IrsCodeLabel } from '../common/irs-code-label.js';
+import { IrsCodeWithSource } from '../common/irs-code-with-source.js';
 import { Badge } from '../ui/badge.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { BusinessRowActions } from './business-row-actions.js';
@@ -22,43 +20,6 @@ function formatDate(value: Date | null): string {
   // A failed `new Date(...)` parse yields an Invalid Date (truthy), which makes date-fns `format`
   // throw a RangeError and crash the row — guard on the timestamp being a real number.
   return value && !Number.isNaN(value.getTime()) ? format(value, 'dd/MM/yyyy') : '—';
-}
-
-/**
- * The IRS code a business reports under, marked when it is derived from the sort code's default
- * (the common case) or when the business's own code repeats that default.
- */
-export function IrsCodeCell({
-  row,
-}: {
-  row: Pick<BusinessTableRow, 'irsCode' | 'sortCodeDefaultIrsCode'>;
-}): ReactElement | string {
-  const source = getIrsCodeSource(row.irsCode, row.sortCodeDefaultIrsCode);
-  switch (source) {
-    case 'none':
-      return '—';
-    case 'derived':
-      return (
-        <span className="flex items-center gap-1 text-gray-500" title="Sort code default">
-          <IrsCodeLabel code={row.sortCodeDefaultIrsCode!} />
-        </span>
-      );
-    case 'redundant':
-      return (
-        <span className="flex items-center gap-1">
-          <IrsCodeLabel code={row.irsCode!} />
-          <Badge
-            variant="outline"
-            className="border-amber-500 text-amber-700"
-            title="The sort code already defaults to this IRS code: the override is redundant"
-          >
-            Redundant
-          </Badge>
-        </span>
-      );
-    case 'override':
-      return <IrsCodeLabel code={row.irsCode!} />;
-  }
 }
 
 /** Null-safe date sort comparator (missing dates sort first ascending). */
@@ -173,7 +134,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, BusinessTableRow>[
     // The IRS code the business reports under: its own, or else its sort code's default
     accessorFn: row => row.irsCode ?? row.sortCodeDefaultIrsCode,
     header: ({ column }) => <DataTableColumnHeader column={column} title="IRS code" />,
-    cell: ({ row }) => <IrsCodeCell row={row.original} />,
+    cell: ({ row }) => (
+      <IrsCodeWithSource
+        irsCode={row.original.irsCode}
+        defaultIrsCode={row.original.sortCodeDefaultIrsCode}
+      />
+    ),
   },
   {
     id: 'pcn874RecordType',

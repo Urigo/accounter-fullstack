@@ -12,6 +12,7 @@ import {
   formatIrsCode,
   getIrsCodeName,
   getIrsCodeSource,
+  shouldClearIrsCodeOnSortCodeChange,
   getIrsCodeOptions,
   isIrsSummaryCode,
 } from '../irs-codes.js';
@@ -149,5 +150,54 @@ describe('getIrsCodeSource', () => {
   it('is none when there is neither', () => {
     expect(getIrsCodeSource(null, null)).toBe('none');
     expect(getIrsCodeSource(undefined, undefined)).toBe('none');
+  });
+});
+
+describe('shouldClearIrsCodeOnSortCodeChange', () => {
+  it('clears the own IRS code when the new sort code has a default', () => {
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: 2300,
+        previousDefaultIrsCode: 2400,
+        nextDefaultIrsCode: 2500,
+      }),
+    ).toBe(true);
+  });
+
+  it("clears a copy of the previous sort code's default when the new sort code has none", () => {
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: 2400,
+        previousDefaultIrsCode: 2400,
+        nextDefaultIrsCode: null,
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps a deliberate override when the new sort code has no default', () => {
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: 2300,
+        previousDefaultIrsCode: 2400,
+        nextDefaultIrsCode: null,
+      }),
+    ).toBe(false);
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: 2300,
+        previousDefaultIrsCode: null,
+        nextDefaultIrsCode: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  it('has nothing to clear when there is no own IRS code', () => {
+    expect(
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode: null,
+        previousDefaultIrsCode: 2400,
+        nextDefaultIrsCode: 2500,
+      }),
+    ).toBe(false);
   });
 });

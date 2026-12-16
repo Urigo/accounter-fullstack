@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Info, Plus, Save, X } from 'lucide-react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
 import { Badge } from '@/components/ui/badge.js';
@@ -45,7 +45,7 @@ import {
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
-import { formatIrsCode } from '@/helpers/irs-codes.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
@@ -479,23 +479,27 @@ function DefaultSettingsSubSection({
 }: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // A sort code with a default IRS code replaces the business's own: the business follows the new
-  // default rather than keeping a copy of it.
-  const onSortCodeChangeUpdateIrsCode = useCallback(
-    (sortCode?: SortCodeOption | null) => {
-      if (sortCode?.defaultIrsCode != null) {
-        form.setValue('irsCode', null, { shouldDirty: true });
-      }
-    },
-    [form],
-  );
-
   // The select fetches the same sort codes: urql sends one request for both.
   const { sortCodes } = useGetSortCodes({ ownerId: business.ownerId });
   const [sortCodeKey, irsCode] = useWatch({ control: form.control, name: ['sortCode', 'irsCode'] });
   const selectedSortCode = sortCodeKey
     ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
     : undefined;
+
+  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
+  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
+  // `selectedSortCode` is still the one being replaced.
+  const onSortCodeChangeUpdateIrsCode = (sortCode?: SortCodeOption | null): void => {
+    if (
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode,
+        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+        nextDefaultIrsCode: sortCode?.defaultIrsCode,
+      })
+    ) {
+      form.setValue('irsCode', null, { shouldDirty: true });
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -512,8 +516,8 @@ function DefaultSettingsSubSection({
                   ownerId={business.ownerId}
                   value={field.value}
                   onChange={(sortCode, sortCodeObj) => {
-                    field.onChange(sortCode?.toString() ?? '');
                     onSortCodeChangeUpdateIrsCode(sortCodeObj);
+                    field.onChange(sortCode?.toString() ?? '');
                   }}
                   formPart
                   triggerClassName={dirtyFieldMarker(fieldState)}
