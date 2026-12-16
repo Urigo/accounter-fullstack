@@ -47,6 +47,24 @@ describe('handleUrqlError', () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
+  it('stays silent for a refused business scope', () => {
+    // The urql client heals it by dropping the saved scope; a toast per failed query would only
+    // pile up behind the app reloading.
+    handleUrqlError({
+      error: {
+        graphQLErrors: [
+          {
+            message: 'X-Business-Scope contains businesses outside your membership',
+            extensions: { code: 'FORBIDDEN', reason: 'BUSINESS_SCOPE_REJECTED' },
+          },
+        ],
+      },
+      operation: { kind: 'query' },
+    } as unknown as OperationResult);
+
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
   it('stays silent for a failing mutation', () => {
     // Mutations already toast through `handleCommonErrors`, which produces the
     // better message: entity-scoped, dismissible, and keyed so the loading
