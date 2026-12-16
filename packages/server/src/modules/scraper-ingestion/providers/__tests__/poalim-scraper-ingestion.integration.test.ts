@@ -96,8 +96,11 @@ beforeAll(async () => {
       businessesProvider,
       taxCategoriesProvider,
     ),
-    // Charges for stock distributions are covered by security-execution-charges.integration.test.ts
-    { ensureDistributionCharges: () => Promise.resolve([]) } as unknown as SecurityExecutionChargesProvider,
+    // Charges for stock distributions and cash-less removals are covered by security-execution-charges.integration.test.ts
+    {
+      ensureDistributionCharges: () => Promise.resolve([]),
+      ensureCashlessRemovalCharges: () => Promise.resolve([]),
+    } as unknown as SecurityExecutionChargesProvider,
     new ScraperAccountSetupProvider(dbClient, authContextProvider),
     new TransferOrdersProvider(dbClient),
   );

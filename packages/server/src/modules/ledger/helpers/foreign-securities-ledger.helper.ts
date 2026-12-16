@@ -600,7 +600,9 @@ export function getDistributionWithheldTax(execution: DistributionExecution): nu
 }
 
 /** The date a distribution is booked on: its value date, or the trade date when there is none */
-export function distributionValueDate(execution: DistributionExecution) {
+export function distributionValueDate(
+  execution: Pick<SecurityExecutionRow, 'trade_date' | 'value_date'>,
+) {
   return execution.value_date ?? execution.trade_date;
 }
 
@@ -650,6 +652,55 @@ export function buildDistributionEntry(params: {
     description: `Stock distribution: ${Number(execution.nv ?? 0)} × ${name}`,
     reference: execution.security,
     isCreditorCounterparty: true,
+    ownerId: params.ownerId,
+    currencyRate: isForeign ? rate : undefined,
+    chargeId: params.chargeId,
+  };
+}
+
+/**
+ * Units the bank removed with no cash (`isCashlessUnitExpiration`), that left the owner: their
+ * FIFO cost leaves the securities account for foreign securities fees, in the trade currency at
+ * the ledger's rate of the value date, as a distribution is booked. The bank's gross value is not
+ * what is booked: nothing was received for the units, so what the books lose is what they cost.
+ */
+export function buildCashlessRemovalEntry(params: {
+  execution: Pick<SecurityExecutionRow, 'id' | 'security' | 'symbol' | 'trade_date' | 'value_date'>;
+  /** The units removed */
+  units: number;
+  /** Their FIFO cost in the trade currency */
+  costForeign: number;
+  /** The securities account's tax category the units were held under, in the trade currency */
+  securitiesTaxCategoryId: string;
+  feesTaxCategoryId: string;
+  currency: Currency;
+  defaultLocalCurrency: Currency;
+  /** The ledger's rate from the trade currency to the local one; 1 for a local-currency trade */
+  rate: number;
+  ownerId: string;
+  chargeId: string;
+}): StrictLedgerProto {
+  const { execution, costForeign, currency, defaultLocalCurrency, rate } = params;
+  const isForeign = currency !== defaultLocalCurrency;
+  const local = isForeign ? costForeign * rate : costForeign;
+  const valueDate = distributionValueDate(execution);
+  const name = execution.symbol?.trim() || execution.security;
+
+  return {
+    id: execution.id,
+    invoiceDate: execution.trade_date,
+    valueDate,
+    exchangeRateDate: valueDate,
+    currency,
+    debitAccountID1: params.feesTaxCategoryId,
+    debitAmount1: isForeign ? costForeign : undefined,
+    localCurrencyDebitAmount1: local,
+    creditAccountID1: params.securitiesTaxCategoryId,
+    creditAmount1: isForeign ? costForeign : undefined,
+    localCurrencyCreditAmount1: local,
+    description: `Units removed without cash: ${params.units} × ${name}`,
+    reference: execution.security,
+    isCreditorCounterparty: false,
     ownerId: params.ownerId,
     currencyRate: isForeign ? rate : undefined,
     chargeId: params.chargeId,

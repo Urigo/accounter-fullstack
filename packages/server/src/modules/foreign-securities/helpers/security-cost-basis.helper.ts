@@ -334,7 +334,12 @@ type ReplayState = {
   lotsByAccount: Map<AccountKey, Lot[]>;
   /** Accounts whose history starts mid-position, by their own shortfall or lots moved in from one */
   openingUnknownAccounts: Set<AccountKey>;
+  /** Transfers out the replay explained, by execution id; one missing here left the owner */
+  explainedTransfersOut: Map<string, ExplainedTransferOut>;
 };
+
+/** How the replay explained a transfer out that did not take units out of the owner's hands */
+type ExplainedTransferOut = 'UNIT_RESTATEMENT' | 'MOVED_BETWEEN_ACCOUNTS';
 
 /**
  * Replays the live (uncancelled) executions `include` keeps, in FIFO order, into the lots each of
@@ -356,6 +361,7 @@ function replayLots(
   };
   const openingUnknownAccounts = new Set<AccountKey>();
   const pendingTransfers: PendingTransfer[] = [];
+  const explainedTransfersOut = new Map<string, ExplainedTransferOut>();
 
   const replayed = live.filter(include).sort(compareExecutions);
   for (const [order, execution] of replayed.entries()) {
@@ -398,6 +404,7 @@ function replayLots(
         );
         if (reverseSplit != null) {
           restateLots(lots, reverseSplit);
+          explainedTransfersOut.set(execution.id, 'UNIT_RESTATEMENT');
           break;
         }
         const taken = takeUnits(lots, units);
@@ -435,7 +442,9 @@ function replayLots(
         }
         // into this account at their purchase-order place; units the transfer out had no lot for
         // stay unknown
-        const [{ lots: moved, fromOpeningUnknown }] = pendingTransfers.splice(arrival, 1);
+        const [{ lots: moved, fromOpeningUnknown, execution: transferOut }] =
+          pendingTransfers.splice(arrival, 1);
+        explainedTransfersOut.set(transferOut.id, 'MOVED_BETWEEN_ACCOUNTS');
         const uncovered = units - sumUnits(moved);
         lots.push(...moved);
         if (uncovered > UNITS_EPSILON) {
@@ -459,7 +468,7 @@ function replayLots(
     }
   }
 
-  return { lotsByAccount, openingUnknownAccounts };
+  return { lotsByAccount, openingUnknownAccounts, explainedTransfersOut };
 }
 
 export function calculateFifoCostBasis(
@@ -584,4 +593,45 @@ export function calculateFifoHolding(
     }
   }
   return holding;
+}
+
+/**
+ * What a transfer out of units did, by the same replay the cost basis is worked out from:
+ * - `CANCELLED`: it is a cancellation, or the bank cancelled it (`pairCancellations`);
+ * - `UNIT_RESTATEMENT`: a reverse split restating the holding in place (`unitRestatementRatio`);
+ * - `MOVED_BETWEEN_ACCOUNTS`: a transfer in to another of the owner's accounts took its units in;
+ * - `AWAITING_TRANSFER_IN`: nothing took its units in yet, but one still may: `asOf` is within
+ *   `TRANSFER_PAIRING_WINDOW_DAYS` of it;
+ * - `LEFT_OWNER`: the units left the owner's hands. The cost basis consumes their lots, so a
+ *   removal with no cash leg has to book that cost out of the securities account itself.
+ *
+ * Null for an execution that is not a transfer out.
+ */
+export type UnitRemovalKind =
+  'CANCELLED' | ExplainedTransferOut | 'AWAITING_TRANSFER_IN' | 'LEFT_OWNER';
+
+export function classifyUnitRemoval(
+  history: readonly CostBasisExecution[],
+  removal: CostBasisExecution,
+  asOf: TimelessDateString,
+): UnitRemovalKind | null {
+  const tradeType = tryToSecurityTradeType(removal.trade_type);
+  if (tradeType == null || LOT_EFFECT[tradeType] !== 'TRANSFER_OUT') {
+    return null;
+  }
+  const all = [...history.filter(execution => execution.id !== removal.id), removal];
+  if (
+    isCancelledExecution(removal) ||
+    !pairCancellations(all).live.some(execution => execution.id === removal.id)
+  ) {
+    return 'CANCELLED';
+  }
+  // the lots' costs play no part in how a transfer is explained, so any currency does
+  const { explainedTransfersOut } = replayLots(all, () => true, Currency.Usd);
+  const explained = explainedTransfersOut.get(removal.id);
+  if (explained) {
+    return explained;
+  }
+  const windowEnd = addDaysToTimelessDate(removal.trade_date, TRANSFER_PAIRING_WINDOW_DAYS);
+  return compareTimelessDates(asOf, windowEnd) <= 0 ? 'AWAITING_TRANSFER_IN' : 'LEFT_OWNER';
 }
