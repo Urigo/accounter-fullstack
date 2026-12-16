@@ -325,12 +325,12 @@ function representativeChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
 // ---------------------------------------------------------------------------------------------
 
 /** The id of `year` in a `[{ year, id }]` JSON list; `undefined` when absent or unreadable. */
-function annualIdOf(raw: unknown, year: number): string | undefined {
+function annualIdCount(raw: unknown, year: number): number {
   const parsed = yearlyIdsSchema.safeParse(raw ?? []);
   if (!parsed.success) {
-    return undefined;
+    return 0;
   }
-  return text(parsed.data.find(entry => entry.year === year)?.id);
+  return parsed.data.filter(entry => entry.year === year && text(entry.id)).length;
 }
 
 function withholdingFileChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
@@ -408,27 +408,45 @@ function yearlyIdChecks(facts: AnnualAuditSetupFacts): SetupCheckItem[] {
   if (!adminBusiness) {
     return items;
   }
-  if (!annualIdOf(adminBusiness.tax_advances_ids, year)) {
-    items.push(
-      item(
-        'yearlyIds.taxAdvancesId.missing',
-        'YEARLY_IDS',
-        'WARNING',
-        'BUSINESS_ADMIN',
-        `No tax advances ID is recorded for ${year} on the admin business.`,
-      ),
-    );
-  }
-  if (!annualIdOf(adminBusiness.withholding_tax_annual_ids, year)) {
-    items.push(
-      item(
-        'yearlyIds.withholdingAnnualId.missing',
-        'YEARLY_IDS',
-        'WARNING',
-        'BUSINESS_ADMIN',
-        `No withholding tax annual ID is recorded for ${year} on the admin business.`,
-      ),
-    );
+  // The yearly tax advances and withholding IDs are payment references from the Tax Authority's
+  // vouchers. No annual form prints them and no computation reads them, so they are only noted.
+  const yearlyIds = [
+    {
+      raw: adminBusiness.tax_advances_ids,
+      name: 'tax advances ID',
+      missing: 'yearlyIds.taxAdvancesId.missing',
+      several: 'yearlyIds.taxAdvancesId.several',
+    },
+    {
+      raw: adminBusiness.withholding_tax_annual_ids,
+      name: 'withholding tax annual ID',
+      missing: 'yearlyIds.withholdingAnnualId.missing',
+      several: 'yearlyIds.withholdingAnnualId.several',
+    },
+  ] as const;
+  for (const { raw, name, missing, several } of yearlyIds) {
+    const count = annualIdCount(raw, year);
+    if (count === 0) {
+      items.push(
+        item(
+          missing,
+          'YEARLY_IDS',
+          'INFO',
+          'BUSINESS_ADMIN',
+          `No ${name} is recorded for ${year} on the admin business. No form uses it; it is a payment reference.`,
+        ),
+      );
+    } else if (count > 1) {
+      items.push(
+        item(
+          several,
+          'YEARLY_IDS',
+          'INFO',
+          'BUSINESS_ADMIN',
+          `${count} ${name}s are recorded for ${year} on the admin business; one is expected per year.`,
+        ),
+      );
+    }
   }
   return items;
 }

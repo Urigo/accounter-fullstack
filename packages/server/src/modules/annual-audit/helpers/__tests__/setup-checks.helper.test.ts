@@ -343,7 +343,7 @@ describe('buildAnnualAuditSetupChecks', () => {
       expect(ids(result.items)).toEqual(notes);
     });
 
-    it("warns about the year's missing tax advances and withholding annual IDs", () => {
+    it("notes the year's missing tax advances and withholding annual IDs", () => {
       const result = buildAnnualAuditSetupChecks(
         withAdmin({
           tax_advances_ids: [{ year: YEAR - 1, id: '111' }],
@@ -353,6 +353,27 @@ describe('buildAnnualAuditSetupChecks', () => {
       expect(ids(result.items.filter(item => item.area === 'YEARLY_IDS'))).toEqual([
         'yearlyIds.taxAdvancesId.missing',
         'yearlyIds.withholdingAnnualId.missing',
+      ]);
+      expect(
+        result.items.filter(item => item.area === 'YEARLY_IDS').map(item => item.severity),
+      ).toEqual(['INFO', 'INFO']);
+    });
+
+    it('notes several IDs recorded for the same year', () => {
+      const result = buildAnnualAuditSetupChecks(
+        withAdmin({
+          tax_advances_ids: [
+            { year: YEAR, id: '111' },
+            { year: YEAR, id: '222' },
+          ],
+          withholding_tax_annual_ids: [{ year: YEAR, id: '333' }],
+        }),
+      );
+      expect(result.items.filter(item => item.area === 'YEARLY_IDS')).toEqual([
+        expect.objectContaining({
+          checkId: 'yearlyIds.taxAdvancesId.several',
+          severity: 'INFO',
+        }),
       ]);
     });
   });
