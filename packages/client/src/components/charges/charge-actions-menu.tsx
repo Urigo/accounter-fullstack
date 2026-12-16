@@ -13,11 +13,10 @@ import {
 import type { ChargeType } from '@/helpers/index.js';
 import { ROUTES } from '@/router/routes.js';
 import { writeToClipboard } from '../../helpers/index.js';
-import { useDeleteCharge } from '../../hooks/use-delete-charge.js';
 import { DepreciationDisposalModal } from '../common/depreciation/depreciation-disposal-modal.js';
 import { Depreciation } from '../common/depreciation/index.js';
 import {
-  ConfirmationModal,
+  DeleteChargeButton,
   EditChargeModal,
   InsertDocumentModal,
   InsertMiscExpense,
@@ -64,7 +63,6 @@ export function ChargeActionsMenu({
   onDelete,
   isIncome,
 }: ChargeActionsMenuProps): ReactElement {
-  const { deleteCharge } = useDeleteCharge();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [depreciationOpened, setDepreciationOpened] = useState(false);
   const closeDepreciation = useCallback((): void => setDepreciationOpened(false), []);
@@ -83,17 +81,14 @@ export function ChargeActionsMenu({
     writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
   }, [chargeId]);
 
-  const handleDelete = useCallback(async (): Promise<void> => {
-    const deleted = await deleteCharge({
-      chargeId,
-    });
-    if (deleted && onDelete) {
+  const handleDeleted = useCallback((): void => {
+    if (onDelete) {
       // The charge is gone — let the host remove it rather than refetch it.
       onDelete();
       return;
     }
     onChange?.();
-  }, [chargeId, deleteCharge, onChange, onDelete]);
+  }, [onChange, onDelete]);
 
   return (
     <>
@@ -191,11 +186,12 @@ export function ChargeActionsMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ConfirmationModal
+      <DeleteChargeButton
+        chargeId={chargeId}
         open={confirmDeleteOpen}
         setOpen={setConfirmDeleteOpen}
-        onConfirm={handleDelete}
-        title="Are you sure you want to delete this charge?"
+        onDeleted={handleDeleted}
+        onFailed={onChange}
       />
       <PopUpModal
         modalSize="xl"
