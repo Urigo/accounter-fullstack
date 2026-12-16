@@ -22,6 +22,7 @@ import {
 } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
+import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../tags/providers/tags.provider.js';
 import { IGetTagsByIDsResult } from '../../../tags/types.js';
@@ -637,9 +638,45 @@ const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggest
   }
 };
 
+/**
+ * A charge made only of fee transactions (a fee charged and refunded, or a lone fee) has no
+ * counterparty and no documents, so as a derived COMMON charge it is reported as missing both.
+ * Booked as COMMON on the general fees tax category it needs neither: suggest that, while the
+ * charge's type is still derived.
+ */
+const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestion'] = async (
+  DbCharge,
+  _,
+  { injector },
+) => {
+  try {
+    if (DbCharge.type) {
+      return null;
+    }
+    const [transactions, adminContext] = await Promise.all([
+      injector.get(TransactionsProvider).transactionsByChargeIDLoader.load(DbCharge.id),
+      injector.get(AdminContextProvider).getVerifiedAdminContext(),
+    ]);
+    if (transactions.length === 0 || !transactions.every(transaction => transaction.is_fee)) {
+      return null;
+    }
+    const { generalFeeTaxCategoryId } = adminContext.general.taxCategories;
+    if (DbCharge.tax_category_id === generalFeeTaxCategoryId) {
+      return null;
+    }
+    const taxCategory = await injector
+      .get(TaxCategoriesProvider)
+      .taxCategoryByIdLoader.load(generalFeeTaxCategoryId);
+    return taxCategory ? { taxCategory } : null;
+  } catch (error) {
+    throw errorSimplifier('Unexpected error fetching the general fees suggestion', error);
+  }
+};
+
 const commonChargeFields: ChargesModule.ChargeResolvers = {
   missingInfoSuggestions: missingInfoSuggestions as ChargeResolvers['missingInfoSuggestions'],
   counterpartySuggestion,
+  generalFeesSuggestion,
 };
 
 export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {
