@@ -11,6 +11,7 @@ import { SecurityExecutionChargesProvider } from '../../foreign-securities/provi
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import { deleteCharges } from './delete-charges.helper.js';
 
@@ -38,7 +39,10 @@ async function needsSecuritiesChargeType(
   return !!charge && charge.type !== 'FOREIGN_SECURITIES';
 }
 
-/** Re-points everything a merged charge holds to the base charge, on the transaction `client`. */
+/**
+ * Re-points everything a merged charge holds to the base charge, on the transaction `client`: its
+ * records, and its own discussions (those on its documents and transactions follow their item).
+ */
 async function moveChargeRecords(
   replaceChargeID: string,
   assertChargeID: string,
@@ -56,10 +60,12 @@ async function moveChargeRecords(
     .get(BusinessTripEmployeePaymentsProvider)
     .replaceBusinessTripsEmployeePaymentsChargeId(params, client);
   await injector.get(SecurityExecutionChargesProvider).replaceChargeId(params, client);
+  await injector.get(ChargeDiscussionsProvider).replaceDiscussionsChargeId(params, client);
 }
 
 /**
- * Moves everything the charges in `chargeIdsToMerge` hold into `baseChargeID`, then deletes them.
+ * Moves everything the charges in `chargeIdsToMerge` hold into `baseChargeID`, their own
+ * discussions included, then deletes them.
  *
  * One transaction: if any step fails — a move, or deleting a merged charge (say, a row elsewhere
  * still references it) — nothing is moved and nothing is deleted. Called inside a caller's own
