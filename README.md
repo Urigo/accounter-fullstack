@@ -237,6 +237,32 @@ The test suite is organized into three projects for efficiency:
   and 4183 free (`E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move them); see
   [`packages/client/e2e/README.md`](packages/client/e2e/README.md)
 
+### Checking a change before you commit
+
+`yarn check:client` runs the local checks a client change needs, in order, and stops at the first
+failure (`--keep-going` runs them all): the GraphQL and Relay codegen, `tsc --noEmit` on the client,
+the Playwright suite's typecheck, the client vitest project, then ESLint and `prettier --check` on
+the files that differ from `origin/main`. Each step prints one line (name, PASS/FAIL, duration, and
+the file and test counts for vitest). The full output goes to
+`node_modules/.cache/check/<step>.log`; a failing step prints that path and the last ~30 lines that
+say what went wrong, such as the failing test names and assertion diffs.
+
+```sh
+yarn check:client                    # the whole client suite
+yarn check:client --related          # only tests related to the files changed against origin/main
+yarn check:client --changed <base>   # the same, against another base (also used for ESLint/Prettier)
+yarn check:client --build            # also run the production build
+yarn check:client --keep-going       # do not stop at the first failure
+```
+
+`yarn check:server` is the same for the server: codegen,
+`yarn workspace @accounter/server typecheck`, the unit tests related to the change (`--full` runs
+them all, integration tests never run here), then ESLint and Prettier. The e2e typecheck and the
+server typecheck need `yarn build:tools` and the SQL types from `yarn generate`; a missing one is
+reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
+needs no database; the server's `unit` project does connect to the local `accounter_test` database
+(see [Testing](#testing)).
+
 ### Replaying a change over a whole database
 
 `yarn ledger:replay --source <local database> --base origin/main --head <branch>` regenerates every

@@ -125,6 +125,16 @@ page, the tax category page and the VAT monthly report read through Relay instea
   `.mock.calls[0][0]` an empty tuple, which vitest ignores and `tsc` rejects. A failing `tsc` also
   skips `vite build` silently, leaving a stale `dist` behind for anything that inspects the bundle.
   Run `tsc --noEmit` alongside the suite.
+- **Run `yarn check:client` from the repo root before committing.** It runs `yarn generate:graphql`
+  (no database needed), `tsc --noEmit` on this package,
+  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then ESLint and
+  `prettier --check` on the files changed against `origin/main`, and prints one line per step. Full
+  output is in `node_modules/.cache/check/<step>.log`, whose path is printed only for a failing
+  step, with the failing test names and assertion diffs. Use `--related` (or `--changed <base>`) to
+  run only the tests related to your changes while iterating, `--build` to add
+  `yarn workspace @accounter/client build`, and `--keep-going` to see every failure. The e2e
+  typecheck needs `yarn build:tools` and the SQL types from `yarn generate` (a database); the step
+  says so when they are missing.
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
   and ports 4000 and 4183 free. See `e2e/README.md`.
