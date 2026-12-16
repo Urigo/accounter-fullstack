@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import {
   createClient,
   fetchExchange,
@@ -17,7 +18,7 @@ import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
-import { handleUrqlError } from './urql-error-handler.js';
+import { handleUrqlError, isBusinessScopeRejection } from './urql-error-handler.js';
 import { deferAbortFetch } from './urql-fetch.js';
 
 export type TokenCacheMode = 'on' | 'off';
@@ -164,6 +165,41 @@ export function setBusinessScope(ids: string[]): void {
     // ignore
   }
   resetUrqlClientAndNotify();
+}
+
+/**
+ * Drops the saved business scope after the server refused it.
+ *
+ * The scope outlives the session: it sits in `localStorage` under a key that is not per user, so a
+ * membership removed elsewhere (or another user signing in on this browser) leaves it naming a
+ * business the caller can no longer read. The server then rejects every scoped request, the boot
+ * read of the user context included, so the app cannot even render the switcher that would let the
+ * user pick another scope. Clearing it swaps the client, and the user context is read again
+ * across every business the caller still belongs to.
+ *
+ * Only for an operation that carried the app-wide scope: one that opted out (`SKIP_BUSINESS_SCOPE`)
+ * sent its own header, and clearing the global scope would not fix it. Deferred a tick, out of the
+ * result stream that is delivering the error, and checked again then, so the several operations
+ * that fail together clear it once.
+ */
+function dropRejectedBusinessScope(operation: Operation<unknown, AnyVariables> | undefined): void {
+  if (!businessScope) {
+    return;
+  }
+  if ((operation?.context as Record<string, unknown> | undefined)?.[SKIP_BUSINESS_SCOPE] === true) {
+    return;
+  }
+  queueMicrotask(() => {
+    if (!businessScope) {
+      return;
+    }
+    setBusinessScope([]);
+    toast.info('Business selection reset', {
+      description:
+        'Your saved business selection is no longer available to you, so all of your businesses are shown.',
+      duration: 8000,
+    });
+  });
 }
 
 /**
@@ -385,6 +421,9 @@ export function getUrqlClient(): Client {
       ...(import.meta.env.DEV ? [devtoolsExchange] : []),
       mapExchange({
         onResult(result) {
+          if (isBusinessScopeRejection(result)) {
+            dropRejectedBusinessScope(result.operation);
+          }
           handleUrqlError(result);
         },
       }),
