@@ -9,6 +9,7 @@ import type {
   IGetAllFinancialEntitiesQuery,
   IGetAllFinancialEntitiesResult,
   IGetFinancialEntitiesByIdsQuery,
+  IGetFinancialEntitiesUsedInYearQuery,
   IInsertFinancialEntitiesParams,
   IInsertFinancialEntitiesQuery,
   IReplaceFinancialEntitiesQuery,
@@ -27,6 +28,40 @@ const getFinancialEntitiesByIds = sql<IGetFinancialEntitiesByIdsQuery>`
 const getAllFinancialEntities = sql<IGetAllFinancialEntitiesQuery>`
     SELECT *
     FROM accounter_schema.financial_entities;`;
+
+// The entities in use in a calendar year: a debit or credit entity of a ledger record by its invoice
+// date (the date the yearly reports go by), the business of a transaction by its event date, the
+// debtor or creditor of a document by its date, or the debtor or creditor of a misc expense by its
+// invoice date. RLS scopes every source table to the current business scope.
+const getFinancialEntitiesUsedInYear = sql<IGetFinancialEntitiesUsedInYearQuery>`
+    SELECT fe.*
+    FROM accounter_schema.financial_entities fe
+    WHERE fe.id IN (
+      SELECT entity.id
+      FROM accounter_schema.ledger_records lr
+      CROSS JOIN LATERAL (
+        VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
+      ) AS entity(id)
+      WHERE lr.invoice_date >= make_date($year::INTEGER, 1, 1)
+        AND lr.invoice_date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT t.business_id
+      FROM accounter_schema.transactions t
+      WHERE t.event_date >= make_date($year::INTEGER, 1, 1)
+        AND t.event_date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT entity.id
+      FROM accounter_schema.documents d
+      CROSS JOIN LATERAL (VALUES (d.debtor_id), (d.creditor_id)) AS entity(id)
+      WHERE d.date >= make_date($year::INTEGER, 1, 1)
+        AND d.date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT entity.id
+      FROM accounter_schema.misc_expenses me
+      CROSS JOIN LATERAL (VALUES (me.debtor_id), (me.creditor_id)) AS entity(id)
+      WHERE me.invoice_date >= make_date($year::INTEGER, 1, 1)
+        AND me.invoice_date < make_date($year::INTEGER + 1, 1, 1)
+    );`;
 
 const updateFinancialEntity = sql<IUpdateFinancialEntityQuery>`
   UPDATE accounter_schema.financial_entities
@@ -143,6 +178,14 @@ export class FinancialEntitiesProvider {
     });
     this.allFinancialEntitiesCache = result;
     return result;
+  }
+
+  /**
+   * The entities in use in a calendar year: in a ledger record, transaction, document or misc
+   * expense of that year. See the query for the date each source goes by.
+   */
+  public getFinancialEntitiesUsedInYear(year: number): Promise<IGetAllFinancialEntitiesResult[]> {
+    return getFinancialEntitiesUsedInYear.run({ year }, this.db);
   }
 
   /** Returns a map of sort_code → entity ids, built once per request from the cached entity list. */
