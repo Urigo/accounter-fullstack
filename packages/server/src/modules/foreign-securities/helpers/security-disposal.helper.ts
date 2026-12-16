@@ -226,8 +226,9 @@ function profitLossFigures(
 /**
  * The bank's linkage, lot by lot: the size of each lot's rate PnL, counting a lot only when its
  * rate PnL goes the same way as its local PnL — a rate loss outweighed by a price gain counts for
- * nothing. Inferred from the bank's figures, not from its documentation; on a disposal whose lots
- * all go one way it is the size of the total rate PnL.
+ * nothing, even when the lot is the only one. Inferred from the bank's figures, not from its
+ * documentation; on a disposal whose lots' rate PnLs all go the same way as each other and as
+ * their lots' local PnLs it is the size of the total rate PnL.
  */
 function linkageByLot(lots: readonly ProfitLossFigures[]): number {
   return lots.reduce((sum, lot) => (lot.rate * lot.local > 0 ? sum + Math.abs(lot.rate) : sum), 0);
@@ -244,8 +245,9 @@ function linkageByLot(lots: readonly ProfitLossFigures[]): number {
  *
  * A figure agrees when any reading the bank is known to use matches it:
  * - in total, or lot by lot: the bank works out the linkage and the real PnL of each FIFO lot and
- *   adds them up (`linkageByLot`; the sum of each lot's `lowerOfTwo`), which only differs from the
- *   totals when the lots go different ways;
+ *   adds them up (`linkageByLot`; the sum of each lot's `lowerOfTwo`), which differs from the
+ *   totals when the lots go different ways, or when a lot's rate PnL goes the other way from its
+ *   local PnL (that lot adds no linkage, even when it is the only one);
  * - with the commissions left out, deducted, or capitalised (`CommissionTreatment`). On a bond the
  *   bank adds the purchase commission to the lot's cost and takes the redemption commission off the
  *   proceeds, so its linkage is (C + commission) × (R_s − R_lot) and its real PnL is the
