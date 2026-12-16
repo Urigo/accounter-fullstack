@@ -861,31 +861,14 @@ describe("members' names", () => {
   });
 
   it('keeps the name a member wrote under after they leave, and marks them as a former member', async () => {
-    await withSuperuserClient(async client => {
-      await client.query(
-        `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
-         VALUES ($1, $2, 'accountant')`,
-        [FORMER_MEMBER, OWNER_A],
-      );
-      await client.query(
-        `INSERT INTO ${qualifyTable('invitations')}
-           (business_id, email, role_id, user_id, token_hash, expires_at, accepted_at)
-         VALUES ($1, $2, 'accountant', $3, 'discussions-former-token', now() + interval '1 day', now())`,
-        [OWNER_A, FORMER_MEMBER_EMAIL, FORMER_MEMBER],
-      );
-    });
+    await addFormerMemberToA();
     const started = await start({ chargeId: CHARGE }, 'ISSUE', 'Asked before leaving', {
       user: FORMER_MEMBER,
     });
     expect(started.errors).toBeUndefined();
     await replyOk(started.data!.startDiscussion.id, 'Answered by someone who stays');
 
-    await withSuperuserClient(client =>
-      client.query(
-        `DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1 AND business_id = $2`,
-        [FORMER_MEMBER, OWNER_A],
-      ),
-    );
+    await removeFormerMemberFromA();
 
     const formerMember: Person = {
       userId: FORMER_MEMBER,
@@ -953,5 +936,354 @@ describe("a document's and a transaction's own discussions", () => {
         charge: { id: SPLIT_CHARGE },
       },
     ]);
+  });
+});
+
+const RESOLUTION_FIELDS = /* GraphQL */ `
+  fragment Resolution on Discussion {
+    id
+    kind
+    isOpen
+    resolvedAt
+    resolvedBy {
+      userId
+      name
+      isFormerMember
+    }
+    canChangeKind
+    messages {
+      content
+    }
+  }
+`;
+
+const RESOLVE = /* GraphQL */ `
+  mutation Resolve($discussionId: UUID!) {
+    resolveDiscussion(discussionId: $discussionId) {
+      ...Resolution
+    }
+  }
+  ${RESOLUTION_FIELDS}
+`;
+
+const REOPEN = /* GraphQL */ `
+  mutation Reopen($discussionId: UUID!) {
+    reopenDiscussion(discussionId: $discussionId) {
+      ...Resolution
+    }
+  }
+  ${RESOLUTION_FIELDS}
+`;
+
+const SET_KIND = /* GraphQL */ `
+  mutation SetKind($discussionId: UUID!, $kind: DiscussionKind!) {
+    setDiscussionKind(discussionId: $discussionId, kind: $kind) {
+      ...Resolution
+    }
+  }
+  ${RESOLUTION_FIELDS}
+`;
+
+const CHARGE_RESOLUTIONS = /* GraphQL */ `
+  query ChargeResolutions($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      id
+      discussions {
+        ...Resolution
+      }
+    }
+  }
+  ${RESOLUTION_FIELDS}
+`;
+
+type Resolution = {
+  id: string;
+  kind: 'NOTE' | 'ISSUE';
+  isOpen: boolean;
+  resolvedAt: string | null;
+  resolvedBy: Person | null;
+  canChangeKind: boolean;
+  messages: Array<{ content: string | null }>;
+};
+
+type Options = Parameters<typeof execute>[2];
+
+async function resolve(discussionId: string, options?: Options) {
+  return execute<{ resolveDiscussion: Resolution }>(RESOLVE, { discussionId }, options);
+}
+
+async function reopen(discussionId: string, options?: Options) {
+  return execute<{ reopenDiscussion: Resolution }>(REOPEN, { discussionId }, options);
+}
+
+async function setKind(discussionId: string, kind: 'NOTE' | 'ISSUE', options?: Options) {
+  return execute<{ setDiscussionKind: Resolution }>(SET_KIND, { discussionId, kind }, options);
+}
+
+function ok<T>(result: GraphQLResponse<T>): T {
+  expect(result.errors).toBeUndefined();
+  return result.data!;
+}
+
+async function resolutionsOf(chargeId: string, options?: Options) {
+  const result = await execute<{ charge: { discussions: Resolution[] } }>(
+    CHARGE_RESOLUTIONS,
+    { chargeId },
+    options,
+  );
+  return ok(result).charge.discussions;
+}
+
+/** The discussion row as stored, for what a refused write must leave unchanged. */
+async function storedDiscussion(discussionId: string) {
+  return withSuperuserClient(async client => {
+    const { rows } = await client.query<Record<string, unknown>>(
+      `SELECT kind, resolved_at, resolved_by, resolved_by_name, updated_at
+       FROM ${qualifyTable('discussions')} WHERE id = $1`,
+      [discussionId],
+    );
+    return rows[0];
+  });
+}
+
+/** Makes FORMER_MEMBER a member of A, named by the email they were invited with. */
+async function addFormerMemberToA() {
+  await withSuperuserClient(async client => {
+    await client.query(`DELETE FROM ${qualifyTable('invitations')} WHERE user_id = $1`, [
+      FORMER_MEMBER,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
+      FORMER_MEMBER,
+    ]);
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+       VALUES ($1, $2, 'accountant')`,
+      [FORMER_MEMBER, OWNER_A],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('invitations')}
+         (business_id, email, role_id, user_id, token_hash, expires_at, accepted_at)
+       VALUES ($1, $2, 'accountant', $3, 'discussions-former-token', now() + interval '1 day', now())`,
+      [OWNER_A, FORMER_MEMBER_EMAIL, FORMER_MEMBER],
+    );
+  });
+}
+
+async function removeFormerMemberFromA() {
+  await withSuperuserClient(client =>
+    client.query(
+      `DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1 AND business_id = $2`,
+      [FORMER_MEMBER, OWNER_A],
+    ),
+  );
+}
+
+describe('resolving and reopening an issue', () => {
+  it('shows who resolved it and when, and keeps it with its messages (R1, R4)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which contract is this for?');
+    const before = Date.now();
+
+    const resolved = ok(await resolve(issue.id, { user: NAMELESS_MEMBER })).resolveDiscussion;
+
+    expect(resolved).toMatchObject({
+      id: issue.id,
+      kind: 'ISSUE',
+      isOpen: false,
+      resolvedBy: namelessMember,
+      messages: [{ content: 'Which contract is this for?' }],
+    });
+    const resolvedAt = Date.parse(resolved.resolvedAt!);
+    expect(resolvedAt).toBeGreaterThanOrEqual(before - 1000);
+    expect(resolvedAt).toBeLessThanOrEqual(Date.now() + 1000);
+
+    const [read] = await resolutionsOf(CHARGE);
+    expect(read).toEqual({ ...resolved, canChangeKind: true });
+  });
+
+  it('reopens a resolved issue, clearing who resolved it (R2)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Is VAT right here?');
+    ok(await resolve(issue.id));
+
+    const reopened = ok(await reopen(issue.id, { user: NAMELESS_MEMBER })).reopenDiscussion;
+    expect(reopened).toMatchObject({ isOpen: true, resolvedAt: null, resolvedBy: null });
+    expect(await storedDiscussion(issue.id)).toMatchObject({
+      resolved_at: null,
+      resolved_by: null,
+      resolved_by_name: null,
+    });
+  });
+
+  it('refuses to resolve a resolved issue or a note, and to reopen an open issue', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Open question');
+    const note = await startOk({ chargeId: CHARGE }, 'NOTE', 'Some context');
+
+    const reopenOpen = await reopen(issue.id);
+    expect(reopenOpen.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(reopenOpen.errors?.[0]?.message).toContain('already open');
+
+    ok(await resolve(issue.id));
+    const stored = await storedDiscussion(issue.id);
+    const twice = await resolve(issue.id, { user: NAMELESS_MEMBER });
+    expect(twice.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(twice.errors?.[0]?.message).toContain('already resolved');
+    expect(await storedDiscussion(issue.id)).toEqual(stored);
+
+    for (const refused of [await resolve(note.id), await reopen(note.id)]) {
+      expect(refused.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+      expect(refused.errors?.[0]?.message).toContain('is a note');
+    }
+  });
+
+  it('leaves another issue on the same item open (R3)', async () => {
+    const first = await startOk({ documentId: DOCUMENT }, 'ISSUE', 'First question');
+    const second = await startOk({ documentId: DOCUMENT }, 'ISSUE', 'Second question');
+
+    ok(await resolve(first.id));
+
+    const read = await resolutionsOf(CHARGE);
+    expect(read.map(({ id, isOpen }) => ({ id, isOpen }))).toEqual([
+      { id: first.id, isOpen: false },
+      { id: second.id, isOpen: true },
+    ]);
+  });
+
+  it('is not reopened by a reply (spec §8.1)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which invoice is this?');
+    ok(await resolve(issue.id));
+
+    const replied = await replyOk(issue.id, 'Thanks, that settles it', { user: NAMELESS_MEMBER });
+    expect(replied.isOpen).toBe(false);
+
+    const [read] = await resolutionsOf(CHARGE);
+    expect(read).toMatchObject({ isOpen: false, resolvedBy: member });
+    expect(read!.messages).toHaveLength(2);
+  });
+
+  it('keeps the name of a resolver who left, marked as a former member', async () => {
+    await addFormerMemberToA();
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Resolved by someone who leaves');
+    ok(await resolve(issue.id, { user: FORMER_MEMBER }));
+    await removeFormerMemberFromA();
+
+    const [read] = await resolutionsOf(CHARGE);
+    expect(read!.resolvedBy).toEqual({
+      userId: FORMER_MEMBER,
+      name: FORMER_MEMBER_EMAIL,
+      isFormerMember: true,
+    });
+  });
+});
+
+describe("changing a discussion's kind", () => {
+  it('turns a note into an open issue (W5)', async () => {
+    const note = await startOk({ chargeId: CHARGE }, 'NOTE', 'This needs an answer after all');
+
+    const changed = ok(await setKind(note.id, 'ISSUE')).setDiscussionKind;
+    expect(changed).toMatchObject({ kind: 'ISSUE', isOpen: true, resolvedAt: null });
+  });
+
+  it('turns a resolved issue into a note that is no longer open or resolved (W5)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Only context, really');
+    const openIssue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Also only context');
+    ok(await resolve(issue.id, { user: NAMELESS_MEMBER }));
+
+    for (const id of [issue.id, openIssue.id]) {
+      const changed = ok(await setKind(id, 'NOTE')).setDiscussionKind;
+      expect(changed).toMatchObject({
+        kind: 'NOTE',
+        isOpen: false,
+        resolvedAt: null,
+        resolvedBy: null,
+      });
+    }
+    expect(await storedDiscussion(issue.id)).toMatchObject({
+      kind: 'note',
+      resolved_at: null,
+      resolved_by: null,
+      resolved_by_name: null,
+    });
+  });
+
+  it('refuses any member but the one who started it (W6)', async () => {
+    const note = await startOk({ chargeId: CHARGE }, 'NOTE', 'Started by the first member');
+    const stored = await storedDiscussion(note.id);
+
+    const [read] = await resolutionsOf(CHARGE, { user: NAMELESS_MEMBER });
+    expect(read!.canChangeKind).toBe(false);
+
+    const refused = await setKind(note.id, 'ISSUE', { user: NAMELESS_MEMBER });
+    expect(refused.data).toBeNull();
+    expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+    expect(refused.errors?.[0]?.message).toContain('Only the member who started');
+    expect(await storedDiscussion(note.id)).toEqual(stored);
+  });
+});
+
+describe('resolve, reopen and change kind across businesses (B1)', () => {
+  it("refuses another business's discussion and changes nothing", async () => {
+    const forB = { headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B } };
+    const onB = await start({ chargeId: CHARGE_OF_B }, 'ISSUE', 'Asked in the second business', forB);
+    expect(onB.errors).toBeUndefined();
+    const discussionId = onB.data!.startDiscussion.id;
+    const stored = await storedDiscussion(discussionId);
+
+    const brief = (mutation: string) => /* GraphQL */ `
+      mutation ($discussionId: UUID!) {
+        ${mutation}
+      }
+    `;
+    const attempts = [
+      brief('resolveDiscussion(discussionId: $discussionId) { id }'),
+      brief('reopenDiscussion(discussionId: $discussionId) { id }'),
+      brief('setDiscussionKind(discussionId: $discussionId, kind: NOTE) { id }'),
+    ];
+    for (const query of attempts) {
+      // the member reads B, but this request writes to A
+      const refused = await execute(query, { discussionId });
+      expect(refused.data).toBeNull();
+      expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+      expect(refused.errors?.[0]?.message).toContain('another of your businesses');
+
+      // a member of A only does not see it at all
+      const unseen = await execute(query, { discussionId }, { user: NAMELESS_MEMBER });
+      expect(unseen.errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
+    }
+    expect(await storedDiscussion(discussionId)).toEqual(stored);
+
+    // the same member, writing for that business, can
+    const resolved = await execute(attempts[0]!, { discussionId }, forB);
+    expect(resolved.errors).toBeUndefined();
+  });
+});
+
+describe('the charge itself (R5)', () => {
+  it('is not changed by any discussion mutation, nor is its accountant approval', async () => {
+    const chargeRow = () =>
+      withSuperuserClient(async client => {
+        const { rows } = await client.query<{ charge: Record<string, unknown> }>(
+          `SELECT to_jsonb(c) AS charge FROM ${qualifyTable('charges')} c WHERE id = $1`,
+          [CHARGE],
+        );
+        return rows[0]!.charge;
+      });
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('charges')} SET accountant_status = 'APPROVED' WHERE id = $1`,
+        [CHARGE],
+      ),
+    );
+    const before = await chargeRow();
+    expect(before['accountant_status']).toBe('APPROVED');
+
+    const onCharge = await startOk({ chargeId: CHARGE }, 'ISSUE', 'On the charge');
+    const onDocument = await startOk({ documentId: DOCUMENT }, 'NOTE', 'On its document');
+    await replyOk(onCharge.id, 'A reply');
+    ok(await resolve(onCharge.id));
+    ok(await reopen(onCharge.id));
+    ok(await setKind(onCharge.id, 'NOTE'));
+    ok(await setKind(onDocument.id, 'ISSUE'));
+    ok(await resolve(onDocument.id));
+
+    expect(await chargeRow()).toEqual(before);
   });
 });

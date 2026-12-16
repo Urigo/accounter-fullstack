@@ -95,6 +95,67 @@ export function isDiscussionOpen(row: { kind: string; resolved_at: Date | null }
   return row.kind === 'issue' && row.resolved_at === null;
 }
 
+/** What deciding whether a discussion may be resolved, reopened or re-kinded needs. */
+export type DiscussionStateRow = { id: string; kind: string; resolved_at: Date | null };
+
+/**
+ * Only an open issue can be resolved (spec R1): a note is never open, and a resolved issue
+ * stays resolved until it is reopened. A `BAD_USER_INPUT` error that says which it is.
+ */
+export function requireOpenIssue(discussion: DiscussionStateRow): void {
+  if (discussion.kind !== 'issue') {
+    throw badInput(
+      'discussionId',
+      `Discussion ID="${discussion.id}" is a note, which is never open or resolved. Only an issue can be resolved`,
+    );
+  }
+  if (discussion.resolved_at !== null) {
+    throw badInput(
+      'discussionId',
+      `Discussion ID="${discussion.id}" is already resolved. Reopen it first to resolve it again`,
+    );
+  }
+}
+
+/**
+ * Only a resolved issue can be reopened (spec R2). A `BAD_USER_INPUT` error that says why not.
+ */
+export function requireResolvedIssue(discussion: DiscussionStateRow): void {
+  if (discussion.kind !== 'issue') {
+    throw badInput(
+      'discussionId',
+      `Discussion ID="${discussion.id}" is a note, which is never open or resolved. Only a resolved issue can be reopened`,
+    );
+  }
+  if (discussion.resolved_at === null) {
+    throw badInput('discussionId', `Discussion ID="${discussion.id}" is already open`);
+  }
+}
+
+/**
+ * Whether a user may change a discussion's kind: only the member who started it (spec W5, W6).
+ * A caller with no user (an API key) never may.
+ */
+export function canChangeDiscussionKind(
+  discussion: { started_by: string },
+  userId: string | null,
+): boolean {
+  return userId !== null && discussion.started_by === userId;
+}
+
+/** `canChangeDiscussionKind`, or a `FORBIDDEN` error for anyone but the starter. */
+export function requireDiscussionStarter(
+  discussion: { id: string; started_by: string },
+  userId: string | null,
+): void {
+  if (!canChangeDiscussionKind(discussion, userId)) {
+    throw new GraphQLError(
+      `Only the member who started discussion ID="${discussion.id}" can change whether it is a note or an issue`,
+      { extensions: { code: 'FORBIDDEN' } },
+    );
+  }
+}
+
 /**
  * Whether the request comes through an assistant: it carries the `X-Agent-Client` header that
  * the MCP server sends. `context` is the resolver's context, which carries Yoga's `request`.

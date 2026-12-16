@@ -18,6 +18,7 @@ const messageFields = discussionsResolvers.DiscussionMessage as unknown as Recor
   string,
   AnyResolver
 >;
+const discussionFields = discussionsResolvers.Discussion as unknown as Record<string, AnyResolver>;
 
 const validInput = {
   item: { chargeId: CHARGE_ID },
@@ -28,6 +29,9 @@ const validInput = {
 let provider: {
   startDiscussion: ReturnType<typeof vi.fn>;
   replyToDiscussion: ReturnType<typeof vi.fn>;
+  resolveDiscussion: ReturnType<typeof vi.fn>;
+  reopenDiscussion: ReturnType<typeof vi.fn>;
+  setDiscussionKind: ReturnType<typeof vi.fn>;
 };
 let displayNames: { load: ReturnType<typeof vi.fn> };
 let memberNames: { load: ReturnType<typeof vi.fn> };
@@ -73,6 +77,25 @@ async function rejection(promise: unknown): Promise<GraphQLError> {
   throw new Error('expected the resolver to reject');
 }
 
+function discussionRow(fields: Record<string, unknown> = {}) {
+  return {
+    id: DISCUSSION_ID,
+    owner_id: OWNER,
+    charge_id: CHARGE_ID,
+    document_id: null,
+    transaction_id: null,
+    kind: 'issue',
+    resolved_at: null,
+    resolved_by: null,
+    resolved_by_name: null,
+    started_by: USER,
+    removed_item_label: null,
+    created_at: new Date('2026-03-01T10:00:00Z'),
+    updated_at: new Date('2026-03-01T10:00:00Z'),
+    ...fields,
+  };
+}
+
 function messageRow(agentClient: string | null) {
   return {
     id: '01900000-0000-7000-8000-000000000003',
@@ -94,6 +117,9 @@ beforeEach(() => {
   provider = {
     startDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
     replyToDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    resolveDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    reopenDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    setDiscussionKind: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
   };
   displayNames = { load: vi.fn().mockResolvedValue('Ada Lovelace') };
   memberNames = { load: vi.fn().mockResolvedValue({ name: 'Ada Lovelace' }) };
@@ -260,5 +286,129 @@ describe('DiscussionMessage text', () => {
       'Which contract is this for?',
     );
     expect(messageFields.byAssistant(byPerson, {}, viaAssistant, {})).toBe(false);
+  });
+});
+
+describe('resolveDiscussion', () => {
+  it('resolves it as the acting member, named in the business the request writes to', async () => {
+    await mutations.resolveDiscussion({}, { discussionId: DISCUSSION_ID }, context(USER), {});
+
+    expect(displayNames.load).toHaveBeenCalledWith({ userId: USER, businessId: OWNER });
+    expect(provider.resolveDiscussion).toHaveBeenCalledWith({
+      discussionId: DISCUSSION_ID,
+      resolverId: USER,
+      resolverName: 'Ada Lovelace',
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+
+  it('stores "Unknown member" for a resolver with no known name', async () => {
+    displayNames.load.mockResolvedValue(null);
+
+    await mutations.resolveDiscussion({}, { discussionId: DISCUSSION_ID }, context(USER), {});
+
+    expect(provider.resolveDiscussion).toHaveBeenCalledWith(
+      expect.objectContaining({ resolverName: UNKNOWN_MEMBER_NAME }),
+    );
+  });
+});
+
+describe('reopenDiscussion', () => {
+  it('reopens it in the business the request writes to', async () => {
+    await mutations.reopenDiscussion({}, { discussionId: DISCUSSION_ID }, context(USER), {});
+
+    expect(provider.reopenDiscussion).toHaveBeenCalledWith({
+      discussionId: DISCUSSION_ID,
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+});
+
+describe('setDiscussionKind', () => {
+  it('changes it on behalf of the acting member, who the provider checks is the starter', async () => {
+    await mutations.setDiscussionKind(
+      {},
+      { discussionId: DISCUSSION_ID, kind: 'NOTE' },
+      context(USER),
+      {},
+    );
+
+    expect(provider.setDiscussionKind).toHaveBeenCalledWith({
+      discussionId: DISCUSSION_ID,
+      kind: 'note',
+      actorId: USER,
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+});
+
+describe('resolve, reopen and change kind refuse an API key', () => {
+  it.each([
+    ['resolveDiscussion', { discussionId: DISCUSSION_ID }],
+    ['reopenDiscussion', { discussionId: DISCUSSION_ID }],
+    ['setDiscussionKind', { discussionId: DISCUSSION_ID, kind: 'ISSUE' }],
+  ] as const)('%s: FORBIDDEN, and nothing is written', async (name, args) => {
+    const error = await rejection(mutations[name]!({}, args, context('api-key:abc'), {}));
+
+    expect(error.extensions.code).toBe('FORBIDDEN');
+    expect(provider[name]).not.toHaveBeenCalled();
+  });
+});
+
+describe('Discussion.canChangeKind: only the member who started it (W5, W6)', () => {
+  const OTHER_USER = '00000000-0000-4000-8000-0000000007b2';
+
+  it('is true for the starter and false for any other member', async () => {
+    await expect(discussionFields.canChangeKind(discussionRow(), {}, context(USER), {})).resolves.toBe(
+      true,
+    );
+    await expect(
+      discussionFields.canChangeKind(discussionRow(), {}, context(OTHER_USER), {}),
+    ).resolves.toBe(false);
+  });
+
+  it('is false for an API key, and for a request through an assistant, which may not change it', async () => {
+    await expect(
+      discussionFields.canChangeKind(discussionRow(), {}, context('api-key:abc'), {}),
+    ).resolves.toBe(false);
+    await expect(
+      discussionFields.canChangeKind(discussionRow(), {}, context(USER, 'accounter-mcp/1.0'), {}),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('Discussion.resolvedBy and resolvedAt', () => {
+  const resolvedAt = new Date('2026-03-02T09:00:00Z');
+
+  it('are null while the issue is open', async () => {
+    const row = discussionRow();
+    expect(discussionFields.resolvedAt(row, {}, context(USER), {})).toBeNull();
+    await expect(discussionFields.resolvedBy(row, {}, context(USER), {})).resolves.toBeNull();
+  });
+
+  it('name the resolver as a current member, or under the stored name once they left', async () => {
+    const row = discussionRow({
+      resolved_at: resolvedAt,
+      resolved_by: USER,
+      resolved_by_name: 'Grace Hopper',
+    });
+    expect(discussionFields.resolvedAt(row, {}, context(USER), {})).toBe(resolvedAt);
+
+    await expect(discussionFields.resolvedBy(row, {}, context(USER), {})).resolves.toEqual({
+      userId: USER,
+      name: 'Ada Lovelace',
+      isFormerMember: false,
+    });
+    expect(memberNames.load).toHaveBeenCalledWith({ userId: USER, businessId: OWNER });
+
+    memberNames.load.mockResolvedValue(null);
+    await expect(discussionFields.resolvedBy(row, {}, context(USER), {})).resolves.toEqual({
+      userId: USER,
+      name: 'Grace Hopper',
+      isFormerMember: true,
+    });
   });
 });

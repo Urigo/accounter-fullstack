@@ -1,11 +1,15 @@
 import { GraphQLError } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import {
+  canChangeDiscussionKind,
   DISCUSSION_CONTENT_MAX_LENGTH,
   discussionPersonOf,
   isAssistantRequest,
   isDiscussionOpen,
   messageContentState,
+  requireDiscussionStarter,
+  requireOpenIssue,
+  requireResolvedIssue,
   validateDiscussionContent,
   validateDiscussionItem,
   visibleMessageContent,
@@ -145,5 +149,55 @@ describe('discussionPersonOf: how a person in a discussion is named', () => {
       name: 'Ada Lovelace',
       isFormerMember: true,
     });
+  });
+});
+
+describe('resolving and reopening: only an issue, and only from the other state', () => {
+  const openIssue = { id: ID, kind: 'issue', resolved_at: null };
+  const resolvedIssue = { id: ID, kind: 'issue', resolved_at: new Date() };
+  const note = { id: ID, kind: 'note', resolved_at: null };
+
+  it('resolves an open issue, and refuses a resolved issue or a note', () => {
+    expect(() => requireOpenIssue(openIssue)).not.toThrow();
+
+    const resolved = thrown(() => requireOpenIssue(resolvedIssue));
+    expect(resolved.extensions.code).toBe('BAD_USER_INPUT');
+    expect(resolved.message).toContain('already resolved');
+
+    const ofNote = thrown(() => requireOpenIssue(note));
+    expect(ofNote.extensions.code).toBe('BAD_USER_INPUT');
+    expect(ofNote.message).toContain('is a note');
+  });
+
+  it('reopens a resolved issue, and refuses an open issue or a note', () => {
+    expect(() => requireResolvedIssue(resolvedIssue)).not.toThrow();
+
+    const open = thrown(() => requireResolvedIssue(openIssue));
+    expect(open.extensions.code).toBe('BAD_USER_INPUT');
+    expect(open.message).toContain('already open');
+
+    const ofNote = thrown(() => requireResolvedIssue(note));
+    expect(ofNote.extensions.code).toBe('BAD_USER_INPUT');
+    expect(ofNote.message).toContain('is a note');
+  });
+});
+
+describe('changing the kind: only the member who started the discussion (W5, W6)', () => {
+  const discussion = { id: ID, started_by: ID };
+
+  it('lets the starter change it', () => {
+    expect(canChangeDiscussionKind(discussion, ID)).toBe(true);
+    expect(() => requireDiscussionStarter(discussion, ID)).not.toThrow();
+  });
+
+  it('refuses any other member with FORBIDDEN', () => {
+    expect(canChangeDiscussionKind(discussion, OTHER_ID)).toBe(false);
+    const error = thrown(() => requireDiscussionStarter(discussion, OTHER_ID));
+    expect(error.extensions.code).toBe('FORBIDDEN');
+    expect(error.message).toContain('Only the member who started');
+  });
+
+  it('is never open to a caller with no user', () => {
+    expect(canChangeDiscussionKind(discussion, null)).toBe(false);
   });
 });

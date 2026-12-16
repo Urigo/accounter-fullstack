@@ -2,11 +2,13 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
   authorNameOf,
+  canChangeDiscussionKind,
   discussionKindFromDb,
   discussionKindToDb,
   discussionPerson,
@@ -15,6 +17,7 @@ import {
   messageContentState,
   requestBusinesses,
   requireDiscussionAuthor,
+  UNKNOWN_MEMBER_NAME,
   validateDiscussionContent,
   validateDiscussionItem,
   visibleMessageContent,
@@ -117,6 +120,53 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         throw errorSimplifier('Failed to reply to the discussion', error);
       }
     },
+    resolveDiscussion: async (_, { discussionId }, { injector }) => {
+      try {
+        const resolverId = await requireDiscussionAuthor(injector);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+        // Looked up before the transaction opens: it may call Auth0. The discussion must belong
+        // to the write target, so that is the business the resolver is named in.
+        const resolverName = await authorNameOf(injector, resolverId, writeTargetId);
+
+        return await injector.get(DiscussionsProvider).resolveDiscussion({
+          discussionId,
+          resolverId,
+          resolverName,
+          writeTargetId,
+          readScope,
+        });
+      } catch (error) {
+        throw errorSimplifier('Failed to resolve the discussion', error);
+      }
+    },
+    reopenDiscussion: async (_, { discussionId }, { injector }) => {
+      try {
+        await requireDiscussionAuthor(injector);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+
+        return await injector
+          .get(DiscussionsProvider)
+          .reopenDiscussion({ discussionId, writeTargetId, readScope });
+      } catch (error) {
+        throw errorSimplifier('Failed to reopen the discussion', error);
+      }
+    },
+    setDiscussionKind: async (_, { discussionId, kind }, { injector }) => {
+      try {
+        const actorId = await requireDiscussionAuthor(injector);
+        const { writeTargetId, readScope } = await requestBusinesses(injector);
+
+        return await injector.get(DiscussionsProvider).setDiscussionKind({
+          discussionId,
+          kind: discussionKindToDb(kind),
+          actorId,
+          writeTargetId,
+          readScope,
+        });
+      } catch (error) {
+        throw errorSimplifier("Failed to change the discussion's kind", error);
+      }
+    },
   },
   Discussion: {
     id: discussion => discussion.id,
@@ -151,6 +201,25 @@ export const discussionsResolvers: DiscussionsModule.Resolvers = {
         storedName: first.author_name,
         businessId: discussion.owner_id,
       });
+    },
+    resolvedAt: discussion => discussion.resolved_at,
+    resolvedBy: async (discussion, _args, { injector }) => {
+      if (!discussion.resolved_by) {
+        return null;
+      }
+      return discussionPerson(injector, {
+        userId: discussion.resolved_by,
+        // set together with resolved_by (a CHECK of the table)
+        storedName: discussion.resolved_by_name ?? UNKNOWN_MEMBER_NAME,
+        businessId: discussion.owner_id,
+      });
+    },
+    canChangeKind: async (discussion, _args, context) => {
+      // setDiscussionKind is closed to assistants, so it is never open through one
+      if (isAssistantRequest(context)) {
+        return false;
+      }
+      return canChangeDiscussionKind(discussion, await getActingUserId(context.injector));
     },
     messages: (discussion, _args, { injector }) =>
       injector.get(DiscussionsProvider).getMessagesByDiscussionIdLoader.load(discussion.id),
