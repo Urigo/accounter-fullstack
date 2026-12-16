@@ -3,7 +3,9 @@ import {
   assertStackName,
   clientEnv,
   defaultStackName,
+  isSameProcess,
   isStackDatabaseName,
+  parseProcessInfo,
   parseStackArgs,
   pickSlot,
   serverEnv,
@@ -93,7 +95,8 @@ describe('parseStackArgs', () => {
     expect(parseStackArgs(['up'])).toEqual({
       command: 'up',
       name: undefined,
-      business: 'Local Business',
+      // Not filled in, so a restart can keep the business the stack already has.
+      business: undefined,
       fresh: false,
       install: true,
       codegen: true,
@@ -130,6 +133,31 @@ describe('parseStackArgs', () => {
     expect(() => parseStackArgs(['down', 'a', 'b'])).toThrow('Unexpected argument for down');
     expect(() => parseStackArgs(['ls', 'x'])).toThrow('Unexpected argument for ls');
     expect(() => parseStackArgs(['up', '--business', ' '])).toThrow('--business cannot be empty');
+  });
+});
+
+describe('tracked processes', () => {
+  const started = 'Wed Dec 16 09:55:25 2026';
+
+  it('reads the process group and start time ps prints', () => {
+    expect(parseProcessInfo(`  4242 ${started}\n`)).toEqual({ pgid: 4242, started });
+    expect(parseProcessInfo('4242 Wed Dec  6 09:55:25 2026')).toEqual({
+      pgid: 4242,
+      started: 'Wed Dec 6 09:55:25 2026',
+    });
+    expect(parseProcessInfo('')).toBeNull();
+  });
+
+  it('is the same process only with the same start time, still leading its own group', () => {
+    const tracked = { pid: 4242, started };
+    expect(isSameProcess(tracked, { pgid: 4242, started })).toBe(true);
+    // The id was reused after a reboot or a wrap-around: another program, never signalled.
+    expect(isSameProcess(tracked, { pgid: 4242, started: 'Thu Dec 17 08:00:00 2026' })).toBe(false);
+    // The id now belongs to a process in someone else's group.
+    expect(isSameProcess(tracked, { pgid: 99, started })).toBe(false);
+    expect(isSameProcess(tracked, null)).toBe(false);
+    // A start time that could not be read when it was started never matches.
+    expect(isSameProcess({ pid: 4242, started: '' }, { pgid: 4242, started })).toBe(false);
   });
 });
 
