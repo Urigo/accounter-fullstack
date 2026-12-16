@@ -832,7 +832,7 @@ test.describe('open issues in the header', () => {
     const results = page.locator('[data-discussion-result]');
     await expect(results).toHaveCount(1);
     await expect(results.first()).toContainText('Is this the invoice for this payment?');
-    await expect(results.first().getByRole('link', { name: 'Open the charge' })).toHaveAttribute(
+    await expect(results.first().getByRole('link', { name: /^Open charge: / })).toHaveAttribute(
       'href',
       /^\/charges\/[0-9a-f-]{36}$/,
     );

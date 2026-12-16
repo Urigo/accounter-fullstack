@@ -254,6 +254,11 @@ type Props = {
   actions?: DiscussionActions;
   /** Shown under the messages: the reply box. */
   children?: ReactNode;
+  /**
+   * Shown across the top of the card, above the item: where the discussion is, for a list that
+   * mixes discussions of many charges (the Discussions page). A charge's own section passes none.
+   */
+  context?: ReactNode;
 };
 
 /**
@@ -262,15 +267,16 @@ type Props = {
  * and assistant marks. What the caller passes as children shows under the messages. With
  * `actions`, the reader can also act on it, where the API allows.
  */
-export function DiscussionView({ data, actions, children }: Props): ReactElement {
+export function DiscussionView({ data, actions, children, context }: Props): ReactElement {
   const discussion = getFragmentData(DiscussionViewFieldsFragmentDoc, data);
   const isIssue = discussion.kind === DiscussionKind.Issue;
 
   return (
     <article
-      className="flex flex-col gap-3 rounded-md border p-3"
+      className="flex flex-col gap-3 overflow-hidden rounded-md border p-3"
       data-discussion-id={discussion.id}
     >
+      {context}
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold" data-discussion-item>

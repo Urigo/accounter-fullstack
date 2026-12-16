@@ -11,6 +11,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { makeFragmentData } from '../../../../gql/index.js';
 import { onDiscussionsChanged } from '../../../charges/discussions/discussion-changes.js';
+import { chargeStripParts } from '../../../charges/discussions/discussions-results.js';
 import {
   BUSINESS_ID,
   CHARGE_ID,
@@ -72,7 +73,16 @@ const edgeOf = (item: DiscussionViewFieldsFragment, noCharge: string[]) => ({
     ...makeFragmentData(item, DiscussionViewFieldsFragmentDoc),
     id: item.id,
     isOpen: item.isOpen,
-    charge: noCharge.includes(item.id) ? null : { id: CHARGE_ID, ownerId: BUSINESS_ID },
+    charge: noCharge.includes(item.id)
+      ? null
+      : {
+          id: CHARGE_ID,
+          ownerId: BUSINESS_ID,
+          userDescription: 'Hosting, March',
+          minEventDate: '2026-03-12',
+          totalAmount: { formatted: '₪1,200.00' },
+          counterparty: { id: 'counterparty-1', name: 'Acme Ltd' },
+        },
     onDocument: item.onDocument && { ...item.onDocument, ownerId: BUSINESS_ID },
     onTransaction: null,
   },
@@ -323,10 +333,15 @@ describe('DiscussionsPage: results', () => {
   it('links each discussion to its charge', () => {
     renderPage();
 
-    const link = container.querySelector<HTMLAnchorElement>(
-      '[data-discussion-id="first"]',
-    )!.closest('[data-discussion-result]')!.querySelector<HTMLAnchorElement>('a')!;
+    const card = container.querySelector<HTMLElement>('[data-discussion-id="first"]')!;
+    const link = card.querySelector<HTMLAnchorElement>('a[data-discussion-charge-link]')!;
     expect(link.getAttribute('href')).toBe(`/charges/${CHARGE_ID}`);
+    // Inside the card, above the item, naming the charge it leads to.
+    expect(card.firstElementChild).toBe(link);
+    expect(link.textContent).toBe('Acme Ltd · Hosting, March · 2026-03-12 · ₪1,200.00Open charge');
+    expect(link.getAttribute('aria-label')).toBe(
+      'Open charge: Acme Ltd · Hosting, March · 2026-03-12 · ₪1,200.00',
+    );
   });
 
   it('shows a discussion on a document in no charge, without a link', () => {
@@ -407,5 +422,20 @@ describe('DiscussionsPage: changes', () => {
     renderPage('/charges/discussions?tab=all');
 
     expect(container.querySelector('[data-action="resolve"]')).toBeNull();
+  });
+});
+
+describe('chargeStripParts', () => {
+  it('names a charge with no counterparty, and leaves out what it does not have', () => {
+    expect(
+      chargeStripParts({
+        id: 'charge-2',
+        ownerId: 'business-1',
+        userDescription: null,
+        minEventDate: '2026-03-12',
+        totalAmount: null,
+        counterparty: null,
+      }),
+    ).toEqual({ name: 'No counterparty', details: '2026-03-12' });
   });
 });

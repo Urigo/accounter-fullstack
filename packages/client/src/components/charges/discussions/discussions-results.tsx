@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { ArrowRight, Receipt, Unlink } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
@@ -31,6 +32,15 @@ import { DiscussionView } from './discussion-view.js';
           charge {
             id
             ownerId
+            userDescription
+            minEventDate
+            totalAmount {
+              formatted
+            }
+            counterparty {
+              id
+              name
+            }
           }
           onDocument {
             id
@@ -57,6 +67,60 @@ export function discussionBusinessId(node: Node): string | null {
   return node.charge?.ownerId ?? node.onDocument?.ownerId ?? node.onTransaction?.ownerId ?? null;
 }
 
+type ChargeOfResult = NonNullable<Node['charge']>;
+
+/** What names a charge on the strip: its counterparty, then its description, date and amount. */
+export function chargeStripParts(charge: ChargeOfResult): { name: string; details: string } {
+  return {
+    name: charge.counterparty?.name ?? 'No counterparty',
+    details: [charge.userDescription, charge.minEventDate, charge.totalAmount?.formatted]
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+/**
+ * The strip across the top of a result: the charge the discussion is in, as one link to it, or a
+ * plain "Not in a charge" for a document in none. It is inside the card, so it is plainly that
+ * card's, and it names the charge, so it says where the link leads.
+ */
+function ChargeStrip({ charge }: { charge: ChargeOfResult | null }): ReactElement {
+  const stripClass = '-mx-3 -mt-3 flex items-center gap-2 border-b px-3 py-1.5 text-sm';
+  if (!charge) {
+    return (
+      <div
+        className={`${stripClass} border-dashed text-muted-foreground`}
+        data-discussion-charge-link
+      >
+        <Unlink className="size-4 shrink-0" aria-hidden />
+        Not in a charge
+      </div>
+    );
+  }
+  const { name, details } = chargeStripParts(charge);
+  return (
+    <Link
+      to={ROUTES.CHARGES.DETAIL(charge.id)}
+      aria-label={`Open charge: ${[name, details].filter(Boolean).join(' · ')}`}
+      className={`${stripClass} group bg-muted/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+      data-discussion-charge-link
+    >
+      <Receipt className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 truncate">
+        <span className="font-medium">{name}</span>
+        {details && <span className="text-muted-foreground"> · {details}</span>}
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1 text-primary">
+        <span className="hidden sm:inline">Open charge</span>
+        <ArrowRight
+          className="size-4 transition-transform group-hover:translate-x-0.5"
+          aria-hidden
+        />
+      </span>
+    </Link>
+  );
+}
+
 type ResultProps = {
   node: Node;
   actions: DiscussionActions;
@@ -64,9 +128,9 @@ type ResultProps = {
 };
 
 /**
- * One result: the discussion, as the charge's section shows it and with the same actions, and where
- * to find it. A discussion on a document that is in no charge has no charge to link to; it is
- * marked as such, and everything can still be done to it here.
+ * One result: the discussion, as the charge's section shows it and with the same actions, under a
+ * strip that names its charge and links to it. A discussion on a document that is in no charge has
+ * no charge to link to; the strip says so, and everything can still be done to it here.
  */
 function DiscussionResult({ node, actions, onReply }: ResultProps): ReactElement {
   const businessId = discussionBusinessId(node);
@@ -76,20 +140,12 @@ function DiscussionResult({ node, actions, onReply }: ResultProps): ReactElement
     [actions, businessId],
   );
   return (
-    <div className="flex flex-col gap-1" data-discussion-result>
-      <div className="flex justify-end text-xs" data-discussion-charge-link>
-        {node.charge ? (
-          <Link
-            className="text-primary underline-offset-4 hover:underline"
-            to={ROUTES.CHARGES.DETAIL(node.charge.id)}
-          >
-            Open the charge
-          </Link>
-        ) : (
-          <span className="text-muted-foreground">Not in a charge</span>
-        )}
-      </div>
-      <DiscussionView data={node} actions={resultActions}>
+    <div data-discussion-result>
+      <DiscussionView
+        data={node}
+        actions={resultActions}
+        context={<ChargeStrip charge={node.charge ?? null} />}
+      >
         {businessId && (
           <DiscussionReplyBox businessId={businessId} discussionId={node.id} onReply={onReply} />
         )}
@@ -193,7 +249,7 @@ export function DiscussionsResults(props: Props): ReactElement {
     [],
   );
   return (
-    <div className="flex flex-col gap-3" data-discussions-results>
+    <div className="flex flex-col gap-4" data-discussions-results>
       {cursors.map((after, index) => (
         <DiscussionsResultsPage
           key={after ?? 'first'}
