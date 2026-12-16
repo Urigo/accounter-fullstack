@@ -525,33 +525,37 @@ export function ChargeExtendedInfoView({
             value={accordionItems}
             onValueChange={setAccordionItems}
           >
-            <AccordionItem value="discussions" ref={discussionsItem}>
-              <AccordionTrigger>
-                <div className="flex flex-row items-center gap-2 justify-start w-full">
-                  Discussions
-                  {discussionSummary.open > 0 && (
-                    <Badge
-                      variant="outline"
-                      className="border-amber-300 text-amber-800"
-                      data-discussions-open-count
-                    >
-                      {discussionSummary.open} open
-                    </Badge>
-                  )}
-                </div>
-              </AccordionTrigger>
-              <AccordionContent>
-                <ChargeDiscussionsSection
-                  chargeId={charge.id}
-                  businessId={charge.ownerId}
-                  summary={discussionSummary}
-                  items={discussionItems}
-                  itemKey={discussionItemKey}
-                  onClearItem={clearDiscussionItem}
-                  onChange={onExtendedChange}
-                />
-              </AccordionContent>
-            </AccordionItem>
+            {/* Shown once the charge has a discussion; the first one is started from the
+                charge's actions menu. */}
+            {hasDiscussions && (
+              <AccordionItem value="discussions" ref={discussionsItem}>
+                <AccordionTrigger>
+                  <div className="flex flex-row items-center gap-2 justify-start w-full">
+                    Discussions
+                    {discussionSummary.open > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 text-amber-800"
+                        data-discussions-open-count
+                      >
+                        {discussionSummary.open} open
+                      </Badge>
+                    )}
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <ChargeDiscussionsSection
+                    chargeId={charge.id}
+                    businessId={charge.ownerId}
+                    summary={discussionSummary}
+                    items={discussionItems}
+                    itemKey={discussionItemKey}
+                    onClearItem={clearDiscussionItem}
+                    onChange={onExtendedChange}
+                  />
+                </AccordionContent>
+              </AccordionItem>
+            )}
             {chargeType === 'ConversionCharge' && (
               <AccordionItem value="conversion">
                 <AccordionTrigger disabled={!hasTransactions}>Conversion Info</AccordionTrigger>

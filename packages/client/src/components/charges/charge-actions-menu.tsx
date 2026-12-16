@@ -6,6 +6,7 @@ import {
   FilePlus2,
   Link,
   ListPlus,
+  MessageSquarePlus,
   MoreVertical,
   PackageMinus,
   Trash,
@@ -35,6 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
+import { StartChargeDiscussionDialog } from './discussions/start-charge-discussion-dialog.js';
 
 // Loaded when opened: the payroll screens' code stays out of the charges screens' chunks.
 const FinalizeRunDialog = lazy(() =>
@@ -74,6 +76,9 @@ export function ChargeActionsMenu({
   const [previewIssueDocument, setPreviewIssueDocument] = useState(false);
   const [editingCharge, setEditingCharge] = useState(false);
   const [insertingDocument, setInsertingDocument] = useState(false);
+  const [startingDiscussion, setStartingDiscussion] = useState(false);
+  const closeStartDiscussion = useCallback((): void => setStartingDiscussion(false), []);
+  const discussionStarted = useCallback((): void => onChange?.(), [onChange]);
 
   const [uploadDocumentsOpen, setUploadDocumentsOpen] = useState(false);
 
@@ -121,6 +126,10 @@ export function ChargeActionsMenu({
           <DropdownMenuItem onSelect={onCopyLink}>
             <Link className="size-4" />
             Copy Charge Link
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setStartingDiscussion(true)}>
+            <MessageSquarePlus className="size-4" />
+            Start Discussion
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setConfirmDeleteOpen(true)}>
             <Trash className="size-4" />
@@ -269,6 +278,11 @@ export function ChargeActionsMenu({
         chargeId={editingCharge ? chargeId : undefined}
         close={() => setEditingCharge(false)}
         onChange={onChange}
+      />
+      <StartChargeDiscussionDialog
+        chargeId={startingDiscussion ? chargeId : null}
+        onClose={closeStartDiscussion}
+        onStarted={discussionStarted}
       />
       <InsertDocumentModal
         chargeId={insertingDocument ? chargeId : undefined}
