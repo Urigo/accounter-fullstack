@@ -355,6 +355,40 @@ describe('dev auth bypass', () => {
   });
 });
 
+describe('server port', () => {
+  const KEYS = ['SERVER_PORT', ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it('listens on 4000 by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '' });
+    expect(env.general.serverPort).toBe(4000);
+  });
+
+  it('honours an explicit port', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '4020' });
+    expect(env.general.serverPort).toBe(4020);
+  });
+
+  it.each(['0', '65536', 'abc', '40.5'])('rejects SERVER_PORT=%s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, SERVER_PORT: value })).rejects.toBeDefined();
+  });
+});
+
 describe('graphql operation limits', () => {
   const VARIABLES = {
     depth: 'GRAPHQL_MAX_DEPTH',
