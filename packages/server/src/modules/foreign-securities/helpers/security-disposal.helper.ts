@@ -450,6 +450,11 @@ export function isDisposalExecution(execution: Pick<SecurityExecutionRow, 'trade
   return tradeType === SecurityTradeType.Sell || tradeType === SecurityTradeType.Redemption;
 }
 
+/** The cost basis' notes for the accountant's review, as sentences to append to a message */
+function reviewNote(costBasis: FifoCostBasis): string {
+  return (costBasis.reviewNotes ?? []).map(note => ` ${note}`).join('');
+}
+
 /**
  * Why the FIFO purchase cost of a disposal, or of units removed with no cash, cannot be worked out,
  * or null when it can
@@ -492,7 +497,7 @@ export function costBasisProblem(
     return `Could not find the purchase of ${costBasis.missingUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed}: ${history}. Scrape older securities transactions to complete it.${bankNote}`;
   }
   if (costBasis.unknownCostUnits > 0) {
-    return `${costBasis.unknownCostUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed} have no known purchase cost: they arrived by a transfer in that no transfer out from another of the owner's accounts pairs with (same units, within ${TRANSFER_PAIRING_WINDOW_DAYS} days), by a distribution other than a dividend in kind, or were bought or distributed in another currency.${bankNote}`;
+    return `${costBasis.unknownCostUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed} have no known purchase cost: they arrived by a transfer in that no transfer out from another of the owner's accounts pairs with (same units, within ${TRANSFER_PAIRING_WINDOW_DAYS} days), by a distribution other than a dividend in kind, or were bought or distributed in another currency.${reviewNote(costBasis)}${bankNote}`;
   }
   return null;
 }
