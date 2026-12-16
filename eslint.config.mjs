@@ -305,6 +305,9 @@ export default [
               'ScraperMissingAccount',
               'ScraperUploadResult',
               'SecuritiesYearEndPrices',
+              'SecurityEodPrice',
+              'SecurityEodPricesSyncFailure',
+              'SecurityEodPricesSyncResult',
               'Shaam6111Header',
               'Shaam6111ReportEntry',
               'Shaam6111Validation',
@@ -519,6 +522,9 @@ export default [
       // Global CBS price-index reference data (no owner_id); the sync also runs outside DI
       'packages/server/src/modules/price-indexes/providers/price-index-sync.provider.ts',
       'packages/server/src/modules/price-indexes/providers/price-indexes.provider.ts',
+      // Global EODHD day-end prices (no owner_id); the sync also runs outside DI, and reads every
+      // tenant's holdings in a READ ONLY transaction with the read scope widened
+      'packages/server/src/modules/foreign-securities/providers/security-eod-prices-sync.provider.ts',
       'packages/server/src/modules/vat/providers/vat.provider.ts',
       // email-ingestion-ingest.provider.ts uses raw pool intentionally: the ingest endpoint is
       // called with gateway_control_plane auth (empty businessId), so TenantAwareDBClient would
