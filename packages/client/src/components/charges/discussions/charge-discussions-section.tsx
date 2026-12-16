@@ -1,15 +1,22 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import {
   ChargeDiscussionsDocument,
   type ChargeDiscussionsQuery,
+  type DiscussionKind,
   type ReplyToDiscussionInput,
   type StartDiscussionInput,
 } from '../../../gql/graphql.js';
+import { useEditDiscussionMessage } from '../../../hooks/use-edit-discussion-message.js';
+import { useRemoveDiscussionMessage } from '../../../hooks/use-remove-discussion-message.js';
+import { useReopenDiscussion } from '../../../hooks/use-reopen-discussion.js';
 import { useReplyToDiscussion } from '../../../hooks/use-reply-to-discussion.js';
+import { useResolveDiscussion } from '../../../hooks/use-resolve-discussion.js';
+import { useSetDiscussionKind } from '../../../hooks/use-set-discussion-kind.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import type { DiscussionItemOption } from './discussion-items.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
@@ -57,11 +64,13 @@ function DiscussionList({
   discussions,
   empty,
   onReply,
+  actions,
 }: {
   businessId: string;
   discussions: readonly DiscussionItem[];
   empty: string;
   onReply: (input: ReplyToDiscussionInput) => Promise<boolean>;
+  actions: DiscussionActions;
 }): ReactElement {
   if (discussions.length === 0) {
     return <p className="py-2 text-sm text-muted-foreground">{empty}</p>;
@@ -69,7 +78,7 @@ function DiscussionList({
   return (
     <div className="flex flex-col gap-3">
       {discussions.map(discussion => (
-        <DiscussionView key={discussion.id} data={discussion}>
+        <DiscussionView key={discussion.id} data={discussion} actions={actions}>
           <DiscussionReplyBox
             businessId={businessId}
             discussionId={discussion.id}
@@ -88,8 +97,10 @@ function DiscussionList({
  *
  * The composer is always there. The discussions are fetched only when the charge's summary says
  * there are some, so expanding a charge with none sends no request. They are fetched again when
- * the summary changes (a discussion was started, here or elsewhere) and after a reply, which
- * changes no count.
+ * the summary changes (a discussion was started, here or elsewhere) and after any change made
+ * here: a reply, an edit or a removal change no count, and the rest may leave it as it was.
+ * Resolve, reopen, change the kind, edit and remove show on each discussion and message where the
+ * API allows them.
  */
 export function ChargeDiscussionsSection({
   chargeId,
@@ -107,6 +118,11 @@ export function ChargeDiscussionsSection({
   const [tab, setTab] = useState<Tab>(summary.open > 0 ? 'open' : 'all');
   const { startDiscussion } = useStartDiscussion();
   const { replyToDiscussion } = useReplyToDiscussion();
+  const { resolveDiscussion } = useResolveDiscussion();
+  const { reopenDiscussion } = useReopenDiscussion();
+  const { setDiscussionKind } = useSetDiscussionKind();
+  const { editDiscussionMessage } = useEditDiscussionMessage();
+  const { removeDiscussionMessage } = useRemoveDiscussionMessage();
 
   // The summary arrives with the charge's details, which are read again after every change to
   // the charge. A different count means the discussions changed: read them again.
@@ -149,6 +165,40 @@ export function ChargeDiscussionsSection({
     [replyToDiscussion, refetch, onChange],
   );
 
+  // Resolving, reopening and changing the kind move the open count, which the charge's details
+  // carry; editing and removing move none. Either way the discussions are read again here, since
+  // a change can leave the counts as they were (a resolved issue turned into a note), and the
+  // charge's details are read again for the counts that did move.
+  const actions = useMemo<DiscussionActions>(() => {
+    const changed = (done: unknown): boolean => {
+      if (!done) {
+        return false;
+      }
+      refetch({ requestPolicy: 'network-only' });
+      onChange();
+      return true;
+    };
+    return {
+      businessId,
+      onResolve: async discussionId => changed(await resolveDiscussion({ discussionId })),
+      onReopen: async discussionId => changed(await reopenDiscussion({ discussionId })),
+      onSetKind: async (discussionId: string, kind: DiscussionKind) =>
+        changed(await setDiscussionKind({ discussionId, kind })),
+      onEditMessage: async (messageId, content) =>
+        changed(await editDiscussionMessage({ messageId, content })),
+      onRemoveMessage: async messageId => changed(await removeDiscussionMessage({ messageId })),
+    };
+  }, [
+    businessId,
+    refetch,
+    onChange,
+    resolveDiscussion,
+    reopenDiscussion,
+    setDiscussionKind,
+    editDiscussionMessage,
+    removeDiscussionMessage,
+  ]);
+
   const discussions = data?.charge.discussions;
 
   let list: ReactElement | null = null;
@@ -168,6 +218,7 @@ export function ChargeDiscussionsSection({
             discussions={open}
             empty="No open issues on this charge."
             onReply={reply}
+            actions={actions}
           />
         </TabsContent>
         <TabsContent value="all">
@@ -176,6 +227,7 @@ export function ChargeDiscussionsSection({
             discussions={all}
             empty="No discussions on this charge."
             onReply={reply}
+            actions={actions}
           />
         </TabsContent>
       </Tabs>

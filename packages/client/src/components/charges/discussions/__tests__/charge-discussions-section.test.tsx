@@ -31,11 +31,26 @@ import { chooseOption, submit, writeText } from './discussion-helpers.js';
 
 type QueryOptions = { variables: Record<string, unknown>; pause?: boolean };
 
-const { useQueryMock, refetchMock, startMock, replyMock } = vi.hoisted(() => ({
+const {
+  useQueryMock,
+  refetchMock,
+  startMock,
+  replyMock,
+  resolveMock,
+  reopenMock,
+  setKindMock,
+  editMock,
+  removeMock,
+} = vi.hoisted(() => ({
   useQueryMock: vi.fn<(options: QueryOptions) => unknown>(),
   refetchMock: vi.fn<(options?: unknown) => void>(),
   startMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
   replyMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  resolveMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  reopenMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  setKindMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  editMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+  removeMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
@@ -44,6 +59,22 @@ vi.mock('../../../../hooks/use-start-discussion.js', () => ({
 }));
 vi.mock('../../../../hooks/use-reply-to-discussion.js', () => ({
   useReplyToDiscussion: () => ({ fetching: false, replyToDiscussion: replyMock }),
+}));
+
+vi.mock('../../../../hooks/use-resolve-discussion.js', () => ({
+  useResolveDiscussion: () => ({ fetching: false, resolveDiscussion: resolveMock }),
+}));
+vi.mock('../../../../hooks/use-reopen-discussion.js', () => ({
+  useReopenDiscussion: () => ({ fetching: false, reopenDiscussion: reopenMock }),
+}));
+vi.mock('../../../../hooks/use-set-discussion-kind.js', () => ({
+  useSetDiscussionKind: () => ({ fetching: false, setDiscussionKind: setKindMock }),
+}));
+vi.mock('../../../../hooks/use-edit-discussion-message.js', () => ({
+  useEditDiscussionMessage: () => ({ fetching: false, editDiscussionMessage: editMock }),
+}));
+vi.mock('../../../../hooks/use-remove-discussion-message.js', () => ({
+  useRemoveDiscussionMessage: () => ({ fetching: false, removeDiscussionMessage: removeMock }),
 }));
 
 type QueryState = { data?: unknown; fetching?: boolean; error?: unknown };
@@ -74,6 +105,11 @@ beforeEach(() => {
   refetchMock.mockReset();
   startMock.mockReset();
   replyMock.mockReset();
+  resolveMock.mockReset();
+  reopenMock.mockReset();
+  setKindMock.mockReset();
+  editMock.mockReset();
+  removeMock.mockReset();
   onChange.mockReset();
 });
 
@@ -275,6 +311,115 @@ describe('ChargeDiscussionsSection: writing', () => {
     writeText(replyBox, 'Hello');
     await submit(replyBox);
 
+    expect(refetchMock).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChargeDiscussionsSection: actions', () => {
+  const MINE = { isMine: true, content: 'Is this the right invoice?' };
+  const mineIn = (id: string): ReturnType<typeof discussion> =>
+    discussion(id, {
+      canChangeKind: true,
+      messages: [discussionMessage(`${id}-m1`, MINE)],
+    });
+
+  const click = async (selector: string): Promise<void> => {
+    await act(async () => {
+      container.querySelector<HTMLElement>(selector)!.click();
+    });
+  };
+
+  const expectReadAgain = (): void => {
+    expect(refetchMock).toHaveBeenCalledTimes(1);
+    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  };
+
+  it('resolves the discussion it was clicked on, then reads the discussions and the charge again', async () => {
+    answer(withDiscussions([discussion('first'), discussion('second')]));
+    resolveMock.mockResolvedValue({ id: 'second' });
+    renderSection({ total: 2, open: 2 });
+
+    await click('[data-discussion-id="second"] [data-action="resolve"]');
+
+    expect(resolveMock).toHaveBeenCalledWith({ discussionId: 'second' });
+    expectReadAgain();
+  });
+
+  it('reopens a resolved issue, then reads again', async () => {
+    answer(
+      withDiscussions([
+        discussion('done', {
+          isOpen: false,
+          resolvedAt: '2026-03-04T09:00:00.000Z' as unknown as Date,
+          resolvedBy: MEMBER_TWO,
+        }),
+      ]),
+    );
+    reopenMock.mockResolvedValue({ id: 'done' });
+    renderSection({ total: 1, open: 0 });
+
+    await click('[data-action="reopen"]');
+
+    expect(reopenMock).toHaveBeenCalledWith({ discussionId: 'done' });
+    expectReadAgain();
+  });
+
+  it('changes the kind, then reads again even though the counts may stay as they were', async () => {
+    answer(withDiscussions([mineIn('d')]));
+    setKindMock.mockResolvedValue({ id: 'd' });
+    renderSection({ total: 1, open: 1 });
+
+    await click('[data-action="change-kind"]');
+
+    expect(setKindMock).toHaveBeenCalledWith({ discussionId: 'd', kind: DiscussionKind.Note });
+    expectReadAgain();
+  });
+
+  it('sends the edited text of a message, then reads again', async () => {
+    answer(withDiscussions([mineIn('d')]));
+    editMock.mockResolvedValue({ id: 'd' });
+    renderSection({ total: 1, open: 1 });
+
+    await click('[data-action="edit"]');
+    const form = container.querySelector('[data-message-edit]')!;
+    writeText(form, 'Is this the right credit note?');
+    await submit(form);
+
+    expect(editMock).toHaveBeenCalledWith({
+      messageId: 'd-m1',
+      content: 'Is this the right credit note?',
+    });
+    expectReadAgain();
+  });
+
+  it('removes a message only after the user confirms, then reads again', async () => {
+    answer(withDiscussions([mineIn('d')]));
+    removeMock.mockResolvedValue({ id: 'd' });
+    renderSection({ total: 1, open: 1 });
+
+    await click('[data-action="remove"]');
+    expect(removeMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+        .find(button => button.textContent === 'Remove message')!
+        .click();
+    });
+
+    expect(removeMock).toHaveBeenCalledWith({ messageId: 'd-m1' });
+    expectReadAgain();
+  });
+
+  it('reads nothing again after an action that did not go through', async () => {
+    answer(withDiscussions([mineIn('d')]));
+    resolveMock.mockResolvedValue(undefined);
+    renderSection({ total: 1, open: 1 });
+
+    await click('[data-action="resolve"]');
+
+    expect(resolveMock).toHaveBeenCalledTimes(1);
     expect(refetchMock).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
   });
