@@ -1,0 +1,146 @@
+import { gql } from 'graphql-modules';
+
+export default gql`
+  extend type Mutation {
+    " Starts a discussion (a comment thread) on one charge, document or transaction, with its first message. A NOTE records why something was done, for whoever reviews it later; an ISSUE asks a question or names work still to do, and stays open until a member resolves it. Any owner or accountant may start one, and a message written through an assistant is marked as such. The item must belong to the business this request writes to. The text is stored trimmed, 1 to 10,000 characters. Does not change the charge or its accountant approval. Returns the new discussion "
+    startDiscussion(input: StartDiscussionInput!): Discussion!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+  }
+
+  " What startDiscussion needs: the item to discuss, the kind of discussion and its first message "
+  input StartDiscussionInput {
+    " The charge, document or transaction the discussion is about. Set exactly one of its fields "
+    item: DiscussionItemInput!
+    " NOTE to explain a decision or give context; ISSUE for a question or work that needs an answer "
+    kind: DiscussionKind!
+    " The first message: plain text, links allowed. 1 to 10,000 characters after trimming "
+    content: String!
+  }
+
+  " The one item a discussion is attached to. Set exactly one field "
+  input DiscussionItemInput {
+    " A charge: the discussion is on the charge itself, and stays on it when its documents or transactions move "
+    chargeId: UUID
+    " A document (invoice, receipt...): the discussion follows the document, and shows on whichever charge holds it "
+    documentId: UUID
+    " A bank or card transaction: the discussion follows the transaction, and shows on whichever charge holds it "
+    transactionId: UUID
+  }
+
+  " Whether a discussion records reasoning or asks for an answer "
+  enum DiscussionKind {
+    " A note: explains a decision or gives context. It is never open or resolved "
+    NOTE
+    " An issue: a question or work to do. It is open until a member resolves it "
+    ISSUE
+  }
+
+  " A discussion (comment thread) about one charge, document or transaction of a business: a first message and any replies. A note explains a decision; an issue is a question or open work "
+  type Discussion {
+    id: UUID!
+    " NOTE or ISSUE "
+    kind: DiscussionKind!
+    " True for an issue that is still open (not resolved). Always false for a note "
+    isOpen: Boolean!
+    " The charge the discussion was written on, when it is on a charge itself; null when it is on a document or a transaction "
+    onCharge: Charge
+    " The document the discussion was written on, when it is on a document; null otherwise "
+    onDocument: Document
+    " The transaction the discussion was written on, when it is on a transaction; null otherwise "
+    onTransaction: Transaction
+    " The charge the discussion shows on now: its own charge, or the charge that holds its document or transaction today. Null for a document that is not in any charge "
+    charge: Charge
+    " For a discussion whose document was deleted and that moved up to the document's charge: which document it was (its type, number and date). Null otherwise "
+    removedItemLabel: String
+    " When the discussion was started "
+    createdAt: DateTime!
+    " The member who started the discussion "
+    startedBy: DiscussionPerson!
+    " The messages, oldest first: the first message, then the replies "
+    messages: [DiscussionMessage!]!
+  }
+
+  " One message of a discussion: the first one or a reply "
+  type DiscussionMessage {
+    id: UUID!
+    " The text: plain text with links. Null when it was removed, or when it is withheld from this request (see contentState) "
+    content: String
+    " Whether content is shown: SHOWN, REMOVED by its author, or WITHHELD because an assistant wrote it and an assistant is reading it "
+    contentState: DiscussionContentState!
+    " When the message was written "
+    createdAt: DateTime!
+    " The member who wrote the message, or for whom an assistant wrote it "
+    author: DiscussionPerson!
+    " True when an AI assistant wrote the message on its author's behalf "
+    byAssistant: Boolean!
+  }
+
+  " Whether a discussion message's text is shown to the one reading it "
+  enum DiscussionContentState {
+    " The text is in content "
+    SHOWN
+    " Its author removed the message: the text is gone, and the message stays only to keep the replies in place "
+    REMOVED
+    " An AI assistant wrote the message, and this request comes through an assistant: the text is not given to assistants. People see it "
+    WITHHELD
+  }
+
+  " A member of the business who wrote in a discussion "
+  type DiscussionPerson {
+    " The member's user id "
+    userId: UUID!
+    " The member's name when they wrote it; Unknown member when no name was known "
+    name: String!
+  }
+
+  extend interface Charge {
+    " The discussions (notes and issues, open or resolved) shown on the charge: those on the charge itself, and those on every document and transaction it holds now. Oldest first; each one says which item it is on "
+    discussions: [Discussion!]!
+  }
+
+  extend type CommonCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type FinancialCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type ConversionCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type SalaryCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type InternalTransferCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type DividendCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type BusinessTripCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type MonthlyVatCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type BankDepositCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type CreditcardBankCharge {
+    discussions: [Discussion!]!
+  }
+
+  extend type ForeignSecuritiesCharge {
+    discussions: [Discussion!]!
+  }
+`;

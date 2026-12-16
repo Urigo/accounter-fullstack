@@ -1,0 +1,211 @@
+import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
+import type {
+  DiscussionContentState,
+  DiscussionItemInput,
+  DiscussionKind,
+} from '../../../__generated__/types.js';
+import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
+import { agentClientOfContext } from '../../agent/helpers/agent-feedback.helper.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
+import { BusinessUsersProvider } from '../../auth/providers/business-users.provider.js';
+
+/** Stored as the author's name when the member has none: no Auth0 profile and no invitation. */
+export const UNKNOWN_MEMBER_NAME = 'Unknown member';
+
+/**
+ * Longest message, in characters (code points) after trimming. The CHECK constraint of
+ * `discussion_messages` (`2026-12-20T10-01-00.discussion-tables`) repeats it.
+ */
+export const DISCUSSION_CONTENT_MAX_LENGTH = 10_000;
+
+/** The `kind` column's values. */
+export type DiscussionKindDb = 'note' | 'issue';
+
+/** The one item a discussion is on: exactly one id is set, the other two are null. */
+export type DiscussionItem = {
+  chargeId: string | null;
+  documentId: string | null;
+  transactionId: string | null;
+};
+
+/** What a message's text looks like to the request reading it. */
+export type DiscussionMessageContentRow = {
+  content: string | null;
+  removed_at: Date | null;
+  agent_client: string | null;
+};
+
+function badInput(field: string, message: string): GraphQLError {
+  return new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT', field } });
+}
+
+/** Exactly one of the item's three ids, or a `BAD_USER_INPUT` error that says which to send. */
+export function validateDiscussionItem(item: DiscussionItemInput): DiscussionItem {
+  const validated: DiscussionItem = {
+    chargeId: item.chargeId ?? null,
+    documentId: item.documentId ?? null,
+    transactionId: item.transactionId ?? null,
+  };
+  const count = Object.values(validated).filter(id => id !== null).length;
+  if (count !== 1) {
+    throw badInput(
+      'item',
+      `A discussion is on exactly one item: set one of item.chargeId, item.documentId or item.transactionId (${count} were set)`,
+    );
+  }
+  return validated;
+}
+
+/**
+ * The message text as it is stored: trimmed, 1 to 10,000 characters. A violation is a
+ * `BAD_USER_INPUT` error that names the limit, so the text can be fixed and sent again.
+ */
+export function validateDiscussionContent(content: string): string {
+  const text = content.trim();
+  if (!text) {
+    throw badInput('content', 'The message is empty. Write what the discussion is about');
+  }
+  // Characters as Postgres counts them for the CHECK: code points, not UTF-16 code units.
+  const { length } = Array.from(text);
+  if (length > DISCUSSION_CONTENT_MAX_LENGTH) {
+    throw badInput(
+      'content',
+      `The message is ${length} characters long. The limit is ${DISCUSSION_CONTENT_MAX_LENGTH}`,
+    );
+  }
+  return text;
+}
+
+export function discussionKindToDb(kind: DiscussionKind): DiscussionKindDb {
+  return kind === 'ISSUE' ? 'issue' : 'note';
+}
+
+export function discussionKindFromDb(kind: string): DiscussionKind {
+  return kind === 'issue' ? 'ISSUE' : 'NOTE';
+}
+
+/** An issue nobody has resolved yet. A note is never open. */
+export function isDiscussionOpen(row: { kind: string; resolved_at: Date | null }): boolean {
+  return row.kind === 'issue' && row.resolved_at === null;
+}
+
+/**
+ * Whether the request comes through an assistant: it carries the `X-Agent-Client` header that
+ * the MCP server sends. `context` is the resolver's context, which carries Yoga's `request`.
+ */
+export function isAssistantRequest(context: unknown): boolean {
+  return agentClientOfContext(context) !== null;
+}
+
+/**
+ * Whether a message's text is shown to the request reading it (design §7, spec A1):
+ * - `REMOVED` once its author removed it: the text is gone from the database;
+ * - `WITHHELD` when an assistant wrote it and an assistant is reading it. Text another agent wrote
+ *   would reach this one as if it were instructions;
+ * - `SHOWN` otherwise. People see every message.
+ */
+export function messageContentState(
+  message: DiscussionMessageContentRow,
+  assistantRequest: boolean,
+): DiscussionContentState {
+  if (message.removed_at !== null || message.content === null) {
+    return 'REMOVED';
+  }
+  if (assistantRequest && message.agent_client !== null) {
+    return 'WITHHELD';
+  }
+  return 'SHOWN';
+}
+
+/** The text the request may read: null unless its state is `SHOWN`. */
+export function visibleMessageContent(
+  message: DiscussionMessageContentRow,
+  assistantRequest: boolean,
+): string | null {
+  return messageContentState(message, assistantRequest) === 'SHOWN' ? message.content : null;
+}
+
+/**
+ * Every write records the member who made it, so it needs a user behind the caller. An API key
+ * has none (`getActingUserId` resolves it to null) and is refused.
+ */
+export async function requireDiscussionAuthor(injector: Injector): Promise<string> {
+  const userId = await getActingUserId(injector);
+  if (!userId) {
+    throw new GraphQLError('Discussions are written by a signed-in member; an API key cannot', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+  return userId;
+}
+
+/**
+ * The businesses of the request: the one it writes to (the same rule its database session is
+ * opened with) and the ones it reads.
+ */
+export async function requestBusinesses(
+  injector: Injector,
+): Promise<{ writeTargetId: string; readScope: string[] }> {
+  const authContext = await injector.get(AuthContextProvider).getAuthContext();
+  if (!authContext) {
+    throw new GraphQLError('Authentication required', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
+  const writeTargetId = resolveWriteTargetBusinessId(
+    authContext.tenant.businessId,
+    authContext.activeReadScope,
+  );
+  if (!writeTargetId) {
+    throw new GraphQLError('Discussions belong to a business, and this request acts for none', {
+      extensions: { code: 'FORBIDDEN' },
+    });
+  }
+  const readScope = authContext.activeReadScope?.businessIds.length
+    ? authContext.activeReadScope.businessIds
+    : [writeTargetId];
+  return { writeTargetId, readScope };
+}
+
+/**
+ * The member's name as it is now in a business, to store with what they write: it is still
+ * shown once they are no longer a member. "Unknown member" when none is known.
+ */
+export async function authorNameOf(
+  injector: Injector,
+  userId: string,
+  businessId: string,
+): Promise<string> {
+  const name = await injector
+    .get(BusinessUsersProvider)
+    .getUserDisplayNamesLoader.load({ userId, businessId });
+  return name?.trim() || UNKNOWN_MEMBER_NAME;
+}
+
+function describeItem(item: DiscussionItem): string {
+  if (item.chargeId) return `Charge ID="${item.chargeId}"`;
+  if (item.documentId) return `Document ID="${item.documentId}"`;
+  return `Transaction ID="${item.transactionId}"`;
+}
+
+export function discussionItemNotFound(item: DiscussionItem): GraphQLError {
+  return new GraphQLError(`${describeItem(item)} not found`, {
+    extensions: { code: 'NOT_FOUND' },
+  });
+}
+
+export function discussionItemOfAnotherBusiness(item: DiscussionItem): GraphQLError {
+  return new GraphQLError(
+    `${describeItem(item)} belongs to another of your businesses, which this request cannot write to. Send the request for that business (X-Business-Scope) to discuss it`,
+    { extensions: { code: 'FORBIDDEN' } },
+  );
+}
+
+/** A write that touched no row: never reported as a success. */
+export function discussionWriteFailed(): GraphQLError {
+  return new GraphQLError('The discussion was not saved: the write changed nothing', {
+    extensions: { code: 'INTERNAL_SERVER_ERROR' },
+  });
+}
