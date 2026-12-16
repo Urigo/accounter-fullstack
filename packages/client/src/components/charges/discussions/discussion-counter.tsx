@@ -23,6 +23,24 @@ export type ItemDiscussions = {
   onOpen: (itemId: string) => void;
 };
 
+/**
+ * The counters of a screen's rows, from the `discussionSummary` its query reads next to them (the
+ * rows' own fragments leave it out: other screens read them too), and what pressing one does.
+ */
+export function itemDiscussionsOf(
+  items: readonly { id: string; discussionSummary?: DiscussionCounts | null }[],
+  onOpen: (itemId: string) => void,
+): ItemDiscussions {
+  return {
+    summaries: new Map(
+      items.flatMap(({ id, discussionSummary }) =>
+        discussionSummary ? [[id, discussionSummary] as const] : [],
+      ),
+    ),
+    onOpen,
+  };
+}
+
 type Props = {
   /** From `discussionSummary`. Nothing is shown until it arrives, or while it counts none. */
   summary: DiscussionCounts | null | undefined;

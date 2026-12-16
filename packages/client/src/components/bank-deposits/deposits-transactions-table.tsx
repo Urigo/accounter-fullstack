@@ -13,6 +13,11 @@ import {
   DepositTransactionFieldsFragmentDoc,
   SharedDepositTransactionsDocument,
 } from '../../gql/graphql.js';
+import {
+  DiscussionCounter,
+  itemDiscussionsOf,
+  type ItemDiscussions,
+} from '../charges/discussions/discussion-counter.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
@@ -30,6 +35,10 @@ import { buildDepositTableRows } from './utils.js';
         id
         transactions {
           id
+          discussionSummary {
+            total
+            open
+          }
           ...DepositTransactionFields
         }
       }
@@ -92,6 +101,11 @@ type Props = {
    * this token changes so both the source and the target deposit refresh.
    */
   reassignToken?: number;
+  /**
+   * Adds a discussions counter on each transaction row, and what pressing it does. Left out where
+   * the table is shown inside a charge's details, which has its own Discussions section.
+   */
+  onOpenDiscussions?: (transactionId: string) => void;
 };
 
 export function DepositsTransactionsTable({
@@ -100,6 +114,7 @@ export function DepositsTransactionsTable({
   enableChargeLink = false,
   refetch,
   reassignToken,
+  onOpenDiscussions,
 }: Props): ReactElement {
   const { userContext } = useContext(UserContext);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: false }]);
@@ -137,6 +152,16 @@ export function DepositsTransactionsTable({
   // Keep a stable reference across refetches so the table only re-renders when
   // the transactions actually changed, avoiding a "blink" on background refetch.
   const tableData = useStableValue(computedTableData);
+
+  // The counts come with the transactions, next to the rows: the realized rows (interest, tax,
+  // revaluation) are not transactions and have none.
+  const discussions: ItemDiscussions | undefined = useMemo(
+    () =>
+      onOpenDiscussions && data?.deposit
+        ? itemDiscussionsOf(data.deposit.metadata.transactions, onOpenDiscussions)
+        : undefined,
+    [data, onOpenDiscussions],
+  );
 
   const columnsWithActions: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[] =
     useMemo(() => {
@@ -184,8 +209,27 @@ export function DepositsTransactionsTable({
             ]
           : [];
 
-      return [...baseColumns, ...actionColumns];
+      const discussionColumns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[] =
+        discussions
+          ? [
+              {
+                id: 'discussions',
+                header: () => <span className="sr-only">Discussions</span>,
+                enableSorting: false,
+                cell: ({ row }) =>
+                  row.original.kind === 'transaction' ? (
+                    <DiscussionCounter
+                      summary={discussions.summaries.get(row.original.id)}
+                      onOpen={() => discussions.onOpen(row.original.id)}
+                    />
+                  ) : null,
+              },
+            ]
+          : [];
+
+      return [...baseColumns, ...discussionColumns, ...actionColumns];
     }, [
+      discussions,
       enableReassign,
       enableChargeLink,
       depositId,
