@@ -3,7 +3,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { ClassificationDataDocument } from '../../../gql/graphql.js';
+import { parseUsedInYear, withUsedInYear } from '../../../helpers/used-in-year.js';
 import { UserContext } from '../../../providers/index.js';
+import { UsedInYearSelect } from '../../common/inputs/used-in-year-select.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
@@ -24,14 +26,14 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query ClassificationData($ownerId: String!) {
+  query ClassificationData($ownerId: String!, $usedInYear: Int) {
     allSortCodesByBusiness(ownerId: $ownerId) {
       id
       key
       name
       defaultIrsCode
     }
-    allFinancialEntities {
+    allFinancialEntities(usedInYear: $usedInYear) {
       nodes {
         __typename
         id
@@ -56,10 +58,13 @@ export function Classification(): ReactElement {
   const ownerId = userContext?.context.adminBusinessId;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: ClassificationTab = searchParams.get('tab') === 'sort' ? 'sort' : 'irs';
+  // Only the entities in use in this year: in a ledger record, transaction, document or misc
+  // expense of it. The sort codes are listed whatever the year.
+  const usedInYear = useMemo(() => parseUsedInYear(searchParams), [searchParams]);
 
   const [{ data, fetching, error }, refetch] = useQuery({
     query: ClassificationDataDocument,
-    variables: { ownerId: ownerId! },
+    variables: { ownerId: ownerId!, usedInYear },
     pause: !ownerId,
   });
 
@@ -143,6 +148,12 @@ export function Classification(): ReactElement {
       { replace: true },
     );
 
+  // A new history entry, unlike a tab switch: a different year is a different list to go back from.
+  const onUsedInYearChange = useCallback(
+    (year: number | undefined): void => setSearchParams(prev => withUsedInYear(prev, year)),
+    [setSearchParams],
+  );
+
   let content: ReactElement;
   if (error && !data) {
     content = (
@@ -194,12 +205,15 @@ export function Classification(): ReactElement {
       title="Classification"
       description="Sort businesses and tax categories into IRS codes and sort codes, and give sort codes a default IRS code, by dragging them onto the tree"
     >
-      <Tabs value={tab} onValueChange={onTabChange}>
-        <TabsList>
-          <TabsTrigger value="irs">IRS codes</TabsTrigger>
-          <TabsTrigger value="sort">Sort codes</TabsTrigger>
-        </TabsList>
-      </Tabs>
+      <div className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <Tabs value={tab} onValueChange={onTabChange}>
+          <TabsList>
+            <TabsTrigger value="irs">IRS codes</TabsTrigger>
+            <TabsTrigger value="sort">Sort codes</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        <UsedInYearSelect value={usedInYear} onChange={onUsedInYearChange} className="w-32" />
+      </div>
       {content}
     </PageLayout>
   );
