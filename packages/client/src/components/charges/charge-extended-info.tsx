@@ -62,6 +62,7 @@ import { ExchangeRates } from './extended-info/exchange-rates.js';
 import { ForeignSecuritiesInfo } from './extended-info/foreign-securities-info.js';
 import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
+import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -564,6 +565,7 @@ export function ChargeExtendedInfoView({
                 </AccordionContent>
               </AccordionItem>
             )}
+            {chargeType === 'FinancialCharge' && <YearEndChargeInfo chargeId={charge.id} />}
             {chargeType === 'FinancialCharge' && (
               <AccordionItem value="exchangeRates">
                 <AccordionTrigger disabled={!exchangeRatesAreReady}>
