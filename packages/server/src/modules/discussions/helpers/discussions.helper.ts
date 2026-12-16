@@ -156,6 +156,44 @@ export function requireDiscussionStarter(
   }
 }
 
+/** What deciding whether a message may be edited or removed needs. */
+export type DiscussionMessageStateRow = { id: string; author_id: string; removed_at: Date | null };
+
+/**
+ * Whether a user may edit or remove a message: only its author (spec E1, E2). A message an
+ * assistant wrote was written for its member, who is its author, so it counts as theirs (A4). A
+ * caller with no user (an API key) never may.
+ */
+export function canEditDiscussionMessage(
+  message: Pick<DiscussionMessageStateRow, 'author_id'>,
+  userId: string | null,
+): boolean {
+  return userId !== null && message.author_id === userId;
+}
+
+/** `canEditDiscussionMessage`, or a `FORBIDDEN` error for anyone but the author. */
+export function requireMessageAuthor(
+  message: Pick<DiscussionMessageStateRow, 'id' | 'author_id'>,
+  userId: string | null,
+): void {
+  if (!canEditDiscussionMessage(message, userId)) {
+    throw new GraphQLError(
+      `Only the member who wrote message ID="${message.id}" can edit or remove it`,
+      { extensions: { code: 'FORBIDDEN' } },
+    );
+  }
+}
+
+/** A removed message has no text left to edit: a `BAD_USER_INPUT` error that says so. */
+export function requireLiveMessage(message: DiscussionMessageStateRow): void {
+  if (message.removed_at !== null) {
+    throw badInput(
+      'messageId',
+      `Message ID="${message.id}" was removed, and its text is gone. A removed message cannot be edited`,
+    );
+  }
+}
+
 /**
  * Whether the request comes through an assistant: it carries the `X-Agent-Client` header that
  * the MCP server sends. `context` is the resolver's context, which carries Yoga's `request`.
@@ -321,6 +359,21 @@ export function discussionNotFound(discussionId: string): GraphQLError {
 export function discussionOfAnotherBusiness(discussionId: string): GraphQLError {
   return new GraphQLError(
     `Discussion ID="${discussionId}" belongs to another of your businesses, which this request cannot write to. Send the request for that business (X-Business-Scope) to write in it`,
+    { extensions: { code: 'FORBIDDEN' } },
+  );
+}
+
+/** A message that does not exist, or is outside the businesses the request reads. */
+export function discussionMessageNotFound(messageId: string): GraphQLError {
+  return new GraphQLError(`Discussion message ID="${messageId}" not found`, {
+    extensions: { code: 'NOT_FOUND' },
+  });
+}
+
+/** A message the request reads but cannot write: it belongs to another of the member's businesses. */
+export function discussionMessageOfAnotherBusiness(messageId: string): GraphQLError {
+  return new GraphQLError(
+    `Discussion message ID="${messageId}" belongs to another of your businesses, which this request cannot write to. Send the request for that business (X-Business-Scope) to change it`,
     { extensions: { code: 'FORBIDDEN' } },
   );
 }

@@ -1283,7 +1283,359 @@ describe('the charge itself (R5)', () => {
     ok(await setKind(onCharge.id, 'NOTE'));
     ok(await setKind(onDocument.id, 'ISSUE'));
     ok(await resolve(onDocument.id));
+    const [firstMessage, replyMessage] = await messagesOf(onCharge.id);
+    ok(await editMessage(firstMessage!.id, 'On the charge, edited'));
+    ok(await removeMessage(replyMessage!.id));
 
     expect(await chargeRow()).toEqual(before);
+  });
+});
+
+const MESSAGE_STATE_FIELDS = /* GraphQL */ `
+  fragment MessageState on Discussion {
+    id
+    kind
+    isOpen
+    startedBy {
+      userId
+    }
+    messages {
+      id
+      content
+      contentState
+      byAssistant
+      isMine
+      editedAt
+      removedAt
+      author {
+        userId
+      }
+    }
+  }
+`;
+
+const EDIT_MESSAGE = /* GraphQL */ `
+  mutation EditMessage($messageId: UUID!, $content: String!) {
+    editDiscussionMessage(messageId: $messageId, content: $content) {
+      ...MessageState
+    }
+  }
+  ${MESSAGE_STATE_FIELDS}
+`;
+
+const REMOVE_MESSAGE = /* GraphQL */ `
+  mutation RemoveMessage($messageId: UUID!) {
+    removeDiscussionMessage(messageId: $messageId) {
+      ...MessageState
+    }
+  }
+  ${MESSAGE_STATE_FIELDS}
+`;
+
+const CHARGE_MESSAGE_STATES = /* GraphQL */ `
+  query ChargeMessageStates($chargeId: UUID!) {
+    charge(chargeId: $chargeId) {
+      id
+      discussions {
+        ...MessageState
+      }
+    }
+  }
+  ${MESSAGE_STATE_FIELDS}
+`;
+
+type MessageState = {
+  id: string;
+  kind: 'NOTE' | 'ISSUE';
+  isOpen: boolean;
+  startedBy: { userId: string };
+  messages: Array<{
+    id: string;
+    content: string | null;
+    contentState: string;
+    byAssistant: boolean;
+    isMine: boolean;
+    editedAt: string | null;
+    removedAt: string | null;
+    author: { userId: string };
+  }>;
+};
+
+async function editMessage(messageId: string, content: string, options?: Options) {
+  return execute<{ editDiscussionMessage: MessageState }>(
+    EDIT_MESSAGE,
+    { messageId, content },
+    options,
+  );
+}
+
+async function removeMessage(messageId: string, options?: Options) {
+  return execute<{ removeDiscussionMessage: MessageState }>(REMOVE_MESSAGE, { messageId }, options);
+}
+
+/** The discussions on CHARGE, as the given caller reads them. */
+async function messageStatesOf(options?: Options) {
+  const result = await execute<{ charge: { discussions: MessageState[] } }>(
+    CHARGE_MESSAGE_STATES,
+    { chargeId: CHARGE },
+    options,
+  );
+  return ok(result).charge.discussions;
+}
+
+/** One discussion's messages, as the member reads them. */
+async function messagesOf(discussionId: string, options?: Options) {
+  const discussion = (await messageStatesOf(options)).find(({ id }) => id === discussionId);
+  expect(discussion).toBeDefined();
+  return discussion!.messages;
+}
+
+/** The message row as stored: the database, not the API, is what must have lost the text. */
+async function storedMessage(messageId: string) {
+  return withSuperuserClient(async client => {
+    const { rows } = await client.query<{
+      content: string | null;
+      mentions: string[];
+      agent_client: string | null;
+      edited_at: Date | null;
+      removed_at: Date | null;
+    }>(
+      `SELECT content, mentions::text[] AS mentions, agent_client, edited_at, removed_at
+       FROM ${qualifyTable('discussion_messages')} WHERE id = $1`,
+      [messageId],
+    );
+    return rows[0];
+  });
+}
+
+/** Mentions are written by step 9; set here to see what an edit and a removal do to them. */
+async function setStoredMentions(messageId: string, mentions: string[]) {
+  await withSuperuserClient(client =>
+    client.query(
+      `UPDATE ${qualifyTable('discussion_messages')} SET mentions = $2::uuid[] WHERE id = $1`,
+      [messageId, mentions],
+    ),
+  );
+}
+
+function expectRecent(timestamp: string | null, since: number) {
+  expect(timestamp).not.toBeNull();
+  const at = Date.parse(timestamp!);
+  expect(at).toBeGreaterThanOrEqual(since - 1000);
+  expect(at).toBeLessThanOrEqual(Date.now() + 1000);
+}
+
+describe('editing a message', () => {
+  it('shows the edit as edited, to everyone, and keeps its mentions (E1)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which contract is this for?');
+    await replyOk(issue.id, 'The one signed in March', { user: NAMELESS_MEMBER });
+    const [first, answer] = await messagesOf(issue.id);
+    await setStoredMentions(first!.id, [NAMELESS_MEMBER]);
+    const before = Date.now();
+
+    const edited = ok(
+      await editMessage(first!.id, '  Which contract is this for, March or April?  '),
+    ).editDiscussionMessage;
+
+    expect(edited).toMatchObject({ id: issue.id, kind: 'ISSUE', isOpen: true });
+    expect(edited.messages[0]).toMatchObject({
+      id: first!.id,
+      content: 'Which contract is this for, March or April?',
+      contentState: 'SHOWN',
+      isMine: true,
+      removedAt: null,
+    });
+    expectRecent(edited.messages[0]!.editedAt, before);
+    // the other messages are untouched
+    expect(edited.messages[1]).toEqual(answer);
+
+    // another member sees it edited too, and cannot edit it
+    const [read] = await messageStatesOf({ user: NAMELESS_MEMBER });
+    expect(read!.messages[0]).toEqual({ ...edited.messages[0], isMine: false });
+    expect(read!.messages[1]!.isMine).toBe(true);
+
+    expect(await storedMessage(first!.id)).toMatchObject({
+      content: 'Which contract is this for, March or April?',
+      mentions: [NAMELESS_MEMBER],
+      removed_at: null,
+    });
+  });
+
+  it('refuses empty text and a removed message', async () => {
+    const note = await startOk({ chargeId: CHARGE }, 'NOTE', 'Some context');
+    const [message] = await messagesOf(note.id);
+
+    const empty = await editMessage(message!.id, '   ');
+    expect(empty.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+
+    ok(await removeMessage(message!.id));
+    const stored = await storedMessage(message!.id);
+    const removed = await editMessage(message!.id, 'Back again');
+    expect(removed.data).toBeNull();
+    expect(removed.errors?.[0]?.extensions?.code).toBe('BAD_USER_INPUT');
+    expect(removed.errors?.[0]?.message).toContain('was removed');
+    expect(await storedMessage(message!.id)).toEqual(stored);
+  });
+});
+
+describe('removing a message', () => {
+  it('erases its text and mentions from the database and keeps the replies around it (E2)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Is VAT right here?');
+    await replyOk(issue.id, 'I think it is zero-rated');
+    await replyOk(issue.id, 'It is, the client is abroad', { user: NAMELESS_MEMBER });
+    const [, middle] = await messagesOf(issue.id);
+    await setStoredMentions(middle!.id, [NAMELESS_MEMBER]);
+    const before = Date.now();
+
+    const removed = ok(await removeMessage(middle!.id)).removeDiscussionMessage;
+
+    expect(removed.messages.map(({ content, contentState }) => ({ content, contentState }))).toEqual([
+      { content: 'Is VAT right here?', contentState: 'SHOWN' },
+      { content: null, contentState: 'REMOVED' },
+      { content: 'It is, the client is abroad', contentState: 'SHOWN' },
+    ]);
+    expect(removed.messages[1]).toMatchObject({ id: middle!.id, isMine: true, author: { userId: MEMBER } });
+    expectRecent(removed.messages[1]!.removedAt, before);
+
+    const stored = await storedMessage(middle!.id);
+    expect(stored).toMatchObject({ content: null, mentions: [] });
+    expect(stored!.removed_at).not.toBeNull();
+
+    // removing it again changes nothing
+    const again = ok(await removeMessage(middle!.id)).removeDiscussionMessage;
+    expect(again.messages[1]).toEqual(removed.messages[1]);
+    expect(await storedMessage(middle!.id)).toEqual(stored);
+
+    const [read] = await messageStatesOf({ user: NAMELESS_MEMBER });
+    expect(read!.messages[1]).toMatchObject({ content: null, contentState: 'REMOVED', isMine: false });
+  });
+
+  it('keeps the discussion and its replies when the first message is removed (E3)', async () => {
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Which invoice is this?');
+    await replyOk(issue.id, 'The one from the supplier', { user: NAMELESS_MEMBER });
+    const [first] = await messagesOf(issue.id);
+
+    ok(await removeMessage(first!.id));
+
+    const [read] = await messageStatesOf();
+    expect(read).toMatchObject({
+      id: issue.id,
+      kind: 'ISSUE',
+      isOpen: true,
+      startedBy: { userId: MEMBER },
+    });
+    expect(read!.messages.map(({ content, contentState }) => ({ content, contentState }))).toEqual([
+      { content: null, contentState: 'REMOVED' },
+      { content: 'The one from the supplier', contentState: 'SHOWN' },
+    ]);
+    expect(await storedMessageCount(issue.id)).toBe(2);
+  });
+});
+
+describe("a message an assistant wrote for a member (A4)", () => {
+  it('is edited and removed by that member as their own, and keeps its assistant mark', async () => {
+    const assistant = { headers: { 'x-agent-client': 'accounter-mcp/test' } };
+    const issue = await startOk({ chargeId: CHARGE }, 'ISSUE', 'Asked by a person');
+    await replyOk(issue.id, 'Answered through an assistant', assistant);
+
+    const [, byAssistant] = await messagesOf(issue.id);
+    expect(byAssistant).toMatchObject({ byAssistant: true, isMine: true, author: { userId: MEMBER } });
+    // through an assistant, which may not edit or remove, it is not offered
+    const [viaAssistant] = await messageStatesOf(assistant);
+    expect(viaAssistant!.messages[1]).toMatchObject({ byAssistant: true, isMine: false });
+
+    const edited = ok(await editMessage(byAssistant!.id, 'Corrected by the member'))
+      .editDiscussionMessage;
+    expect(edited.messages[1]).toMatchObject({
+      content: 'Corrected by the member',
+      byAssistant: true,
+      isMine: true,
+    });
+    expect(edited.messages[1]!.editedAt).not.toBeNull();
+    expect(await storedMessage(byAssistant!.id)).toMatchObject({
+      content: 'Corrected by the member',
+      agent_client: 'accounter-mcp/test',
+    });
+
+    const removed = ok(await removeMessage(byAssistant!.id)).removeDiscussionMessage;
+    expect(removed.messages[1]).toMatchObject({
+      content: null,
+      contentState: 'REMOVED',
+      byAssistant: true,
+    });
+    expect(await storedMessage(byAssistant!.id)).toMatchObject({
+      content: null,
+      agent_client: 'accounter-mcp/test',
+    });
+  });
+});
+
+describe('who may edit or remove a message', () => {
+  it('refuses any member but its author, and changes nothing (E1, E2)', async () => {
+    const note = await startOk({ chargeId: CHARGE }, 'NOTE', 'Written by the first member');
+    const [message] = await messagesOf(note.id);
+    const stored = await storedMessage(message!.id);
+
+    for (const refused of [
+      await editMessage(message!.id, 'Rewritten by someone else', { user: NAMELESS_MEMBER }),
+      await removeMessage(message!.id, { user: NAMELESS_MEMBER }),
+    ]) {
+      expect(refused.data).toBeNull();
+      expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+      expect(refused.errors?.[0]?.message).toContain('Only the member who wrote');
+    }
+    expect(await storedMessage(message!.id)).toEqual(stored);
+  });
+
+  it("refuses another business's message, and one that does not exist (B1)", async () => {
+    const forB = { headers: { [BUSINESS_SCOPE_HEADER]: OWNER_B } };
+    const onB = await execute<{ startDiscussion: { messages: Array<{ id: string }> } }>(
+      /* GraphQL */ `
+        mutation StartOnB($input: StartDiscussionInput!) {
+          startDiscussion(input: $input) {
+            messages {
+              id
+            }
+          }
+        }
+      `,
+      { input: { item: { chargeId: CHARGE_OF_B }, kind: 'NOTE', content: 'Written in B' } },
+      forB,
+    );
+    const [message] = ok(onB).startDiscussion.messages;
+    const stored = await storedMessage(message!.id);
+
+    const brief = {
+      edit: /* GraphQL */ `
+        mutation ($messageId: UUID!) {
+          editDiscussionMessage(messageId: $messageId, content: "Rewritten") { id }
+        }
+      `,
+      remove: /* GraphQL */ `
+        mutation ($messageId: UUID!) {
+          removeDiscussionMessage(messageId: $messageId) { id }
+        }
+      `,
+    };
+    for (const query of [brief.edit, brief.remove]) {
+      // the member reads B, but this request writes to A
+      const refused = await execute(query, { messageId: message!.id });
+      expect(refused.data).toBeNull();
+      expect(refused.errors?.[0]?.extensions?.code).toBe('FORBIDDEN');
+      expect(refused.errors?.[0]?.message).toContain('another of your businesses');
+
+      // a member of A only does not see it at all
+      const unseen = await execute(query, { messageId: message!.id }, { user: NAMELESS_MEMBER });
+      expect(unseen.errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
+
+      const missing = await execute(query, { messageId: EMPTY_UUID });
+      expect(missing.errors?.[0]?.extensions?.code).toBe('NOT_FOUND');
+    }
+    expect(await storedMessage(message!.id)).toEqual(stored);
+
+    // the same member, writing for that business, can
+    const edited = await execute(brief.edit, { messageId: message!.id }, forB);
+    expect(edited.errors).toBeUndefined();
+    expect(await storedMessage(message!.id)).toMatchObject({ content: 'Rewritten' });
   });
 });

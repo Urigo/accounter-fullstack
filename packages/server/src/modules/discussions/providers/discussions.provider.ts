@@ -7,10 +7,14 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   discussionItemNotFound,
   discussionItemOfAnotherBusiness,
+  discussionMessageNotFound,
+  discussionMessageOfAnotherBusiness,
   discussionNotFound,
   discussionOfAnotherBusiness,
   discussionWriteFailed,
   requireDiscussionStarter,
+  requireLiveMessage,
+  requireMessageAuthor,
   requireOpenIssue,
   requireResolvedIssue,
   type DiscussionItem,
@@ -19,6 +23,7 @@ import {
 import type {
   DiscussionMessageRow,
   DiscussionRow,
+  IEditDiscussionMessageQuery,
   IGetDiscussionByIdInScopeQuery,
   IGetDiscussionItemOwnerQuery,
   IGetDiscussionMessagesByDiscussionIdsQuery,
@@ -28,6 +33,9 @@ import type {
   IInsertDiscussionMessageQuery,
   IInsertDiscussionQuery,
   ILockDiscussionByIdInScopeQuery,
+  ILockDiscussionMessageQuery,
+  ILockDiscussionOfMessageInScopeQuery,
+  IRemoveDiscussionMessageQuery,
   IReopenDiscussionQuery,
   IResolveDiscussionQuery,
   ISetDiscussionKindQuery,
@@ -122,6 +130,44 @@ const setDiscussionKind = sql<ISetDiscussionKindQuery>`
   WHERE id = $discussionId! AND owner_id = $ownerId! AND started_by = $startedBy!
   RETURNING *;`;
 
+// The discussion a message is in, among the businesses the request may read, locked until the
+// transaction ends. Locked before the message (below), in the order a discussion's deletion takes
+// them, so the two cannot deadlock.
+const lockDiscussionOfMessageInScope = sql<ILockDiscussionOfMessageInScopeQuery>`
+  SELECT d.*
+  FROM accounter_schema.discussions d
+  WHERE d.id = (
+    SELECT m.discussion_id
+    FROM accounter_schema.discussion_messages m
+    WHERE m.id = $messageId! AND m.owner_id = ANY ($ownerIds!::uuid[])
+  )
+  AND d.owner_id = ANY ($ownerIds!::uuid[])
+  FOR UPDATE;`;
+
+// The message itself, locked: who wrote it and whether it was removed cannot change before the
+// write that follows.
+const lockDiscussionMessage = sql<ILockDiscussionMessageQuery>`
+  SELECT *
+  FROM accounter_schema.discussion_messages
+  WHERE id = $messageId! AND discussion_id = $discussionId! AND owner_id = $ownerId!
+  FOR UPDATE;`;
+
+// The conditions repeat the checks made on the locked row, so a write that slipped past them
+// touches no row and fails instead. The mentions stay as they are.
+const editDiscussionMessage = sql<IEditDiscussionMessageQuery>`
+  UPDATE accounter_schema.discussion_messages
+  SET content = $content!, edited_at = now()
+  WHERE id = $messageId! AND owner_id = $ownerId! AND author_id = $authorId! AND removed_at IS NULL
+  RETURNING *;`;
+
+// Erases the text and the mentions with it, as the table's CHECK requires of a removed message
+// (design §3.2): nothing can find the text afterwards.
+const removeDiscussionMessage = sql<IRemoveDiscussionMessageQuery>`
+  UPDATE accounter_schema.discussion_messages
+  SET content = NULL, mentions = '{}', removed_at = now()
+  WHERE id = $messageId! AND owner_id = $ownerId! AND author_id = $authorId! AND removed_at IS NULL
+  RETURNING *;`;
+
 const getDiscussionsByDocumentIds = sql<IGetDiscussionsByDocumentIdsQuery>`
   SELECT *
   FROM accounter_schema.discussions
@@ -197,6 +243,24 @@ export type SetDiscussionKindParams = DiscussionWriteScope & {
   /** The acting member: only the one who started the discussion may change its kind. */
   actorId: string;
 };
+
+/** Which message to write, and on whose behalf: the acting member and the businesses of the request. */
+type DiscussionMessageWriteScope = {
+  messageId: string;
+  /** The acting member: only the message's author may edit or remove it. */
+  actorId: string;
+  /** The one business this request may write to. */
+  writeTargetId: string;
+  /** The businesses this request may read. */
+  readScope: readonly string[];
+};
+
+export type EditDiscussionMessageParams = DiscussionMessageWriteScope & {
+  /** The new text, already trimmed and checked. */
+  content: string;
+};
+
+export type RemoveDiscussionMessageParams = DiscussionMessageWriteScope;
 
 function groupBy<T>(rows: readonly T[], keyOf: (row: T) => string | null): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -339,6 +403,35 @@ export class DiscussionsProvider {
     return found;
   }
 
+  /**
+   * Reads and locks a message this request may write, and its discussion, inside the caller's
+   * transaction. One outside the businesses the request reads is not found; one of another
+   * business it reads is refused, since the write would land in that business.
+   */
+  private async lockWritableMessage(
+    client: PoolClient,
+    { messageId, writeTargetId, readScope }: DiscussionMessageWriteScope,
+  ): Promise<{ discussion: DiscussionRow; message: DiscussionMessageRow }> {
+    const [discussion] = await lockDiscussionOfMessageInScope.run(
+      { messageId, ownerIds: [...readScope] },
+      client,
+    );
+    if (!discussion) {
+      throw discussionMessageNotFound(messageId);
+    }
+    if (discussion.owner_id !== writeTargetId) {
+      throw discussionMessageOfAnotherBusiness(messageId);
+    }
+    const [message] = await lockDiscussionMessage.run(
+      { messageId, discussionId: discussion.id, ownerId: discussion.owner_id },
+      client,
+    );
+    if (!message) {
+      throw discussionMessageNotFound(messageId);
+    }
+    return { discussion, message };
+  }
+
   /** The discussion lists hold each discussion's state; a write makes them stale. */
   private clearDiscussionLists() {
     this.getDiscussionsByChargeIdLoader.clearAll();
@@ -418,6 +511,67 @@ export class DiscussionsProvider {
     });
     this.clearDiscussionLists();
     return changed;
+  }
+
+  /**
+   * Replaces a message's text and marks it as edited, in one transaction with locking it. Only its
+   * author may (spec E1, A4: an assistant's message is its member's, and keeps its mark). A removed
+   * message is refused. The same text changes nothing. Returns the message's discussion.
+   */
+  public async editDiscussionMessage(params: EditDiscussionMessageParams): Promise<DiscussionRow> {
+    const edited = await this.db.transaction(async client => {
+      const { discussion, message } = await this.lockWritableMessage(client, params);
+      requireMessageAuthor(message, params.actorId);
+      requireLiveMessage(message);
+      if (message.content === params.content) {
+        return discussion;
+      }
+      const [updated] = await editDiscussionMessage.run(
+        {
+          messageId: message.id,
+          ownerId: message.owner_id,
+          authorId: params.actorId,
+          content: params.content,
+        },
+        client,
+      );
+      if (!updated) {
+        throw discussionWriteFailed();
+      }
+      return discussion;
+    });
+    this.getMessagesByDiscussionIdLoader.clear(edited.id);
+    this.clearDiscussionLists();
+    return edited;
+  }
+
+  /**
+   * Removes a message, in one transaction with locking it: its text and mentions are erased from
+   * the database, and the row stays so the replies keep their place (spec E2, E3; design §3.2).
+   * Only its author may (A4). Removing a removed message changes nothing. Returns the message's
+   * discussion, which stays even when its first message is removed.
+   */
+  public async removeDiscussionMessage(
+    params: RemoveDiscussionMessageParams,
+  ): Promise<DiscussionRow> {
+    const removedFrom = await this.db.transaction(async client => {
+      const { discussion, message } = await this.lockWritableMessage(client, params);
+      requireMessageAuthor(message, params.actorId);
+      if (message.removed_at !== null) {
+        return discussion;
+      }
+      const [removed] = await removeDiscussionMessage.run(
+        { messageId: message.id, ownerId: message.owner_id, authorId: params.actorId },
+        client,
+      );
+      if (!removed) {
+        throw discussionWriteFailed();
+      }
+      return discussion;
+    });
+    this.getMessagesByDiscussionIdLoader.clear(removedFrom.id);
+    this.clearDiscussionLists();
+    return removedFrom;
   }
 
   private async batchDiscussionsByChargeIds(chargeIds: readonly string[]) {

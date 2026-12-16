@@ -32,6 +32,8 @@ let provider: {
   resolveDiscussion: ReturnType<typeof vi.fn>;
   reopenDiscussion: ReturnType<typeof vi.fn>;
   setDiscussionKind: ReturnType<typeof vi.fn>;
+  editDiscussionMessage: ReturnType<typeof vi.fn>;
+  removeDiscussionMessage: ReturnType<typeof vi.fn>;
 };
 let displayNames: { load: ReturnType<typeof vi.fn> };
 let memberNames: { load: ReturnType<typeof vi.fn> };
@@ -120,6 +122,8 @@ beforeEach(() => {
     resolveDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
     reopenDiscussion: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
     setDiscussionKind: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    editDiscussionMessage: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
+    removeDiscussionMessage: vi.fn().mockResolvedValue({ id: DISCUSSION_ID }),
   };
   displayNames = { load: vi.fn().mockResolvedValue('Ada Lovelace') };
   memberNames = { load: vi.fn().mockResolvedValue({ name: 'Ada Lovelace' }) };
@@ -410,5 +414,106 @@ describe('Discussion.resolvedBy and resolvedAt', () => {
       name: 'Grace Hopper',
       isFormerMember: true,
     });
+  });
+});
+
+const MESSAGE_ID = '01900000-0000-7000-8000-000000000003';
+
+describe('editDiscussionMessage', () => {
+  it('edits it on behalf of the acting member, who the provider checks is the author', async () => {
+    await mutations.editDiscussionMessage(
+      {},
+      { messageId: MESSAGE_ID, content: '  The contract signed in April  ' },
+      context(USER),
+      {},
+    );
+
+    expect(provider.editDiscussionMessage).toHaveBeenCalledWith({
+      messageId: MESSAGE_ID,
+      content: 'The contract signed in April',
+      actorId: USER,
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+
+  it('refuses empty text', async () => {
+    const error = await rejection(
+      mutations.editDiscussionMessage(
+        {},
+        { messageId: MESSAGE_ID, content: '  ' },
+        context(USER),
+        {},
+      ),
+    );
+
+    expect(error.extensions.code).toBe('BAD_USER_INPUT');
+    expect(provider.editDiscussionMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('removeDiscussionMessage', () => {
+  it('removes it on behalf of the acting member, who the provider checks is the author', async () => {
+    await mutations.removeDiscussionMessage({}, { messageId: MESSAGE_ID }, context(USER), {});
+
+    expect(provider.removeDiscussionMessage).toHaveBeenCalledWith({
+      messageId: MESSAGE_ID,
+      actorId: USER,
+      writeTargetId: OWNER,
+      readScope: [OWNER, OTHER_OWNER],
+    });
+  });
+});
+
+describe('edit and remove refuse an API key', () => {
+  it.each([
+    ['editDiscussionMessage', { messageId: MESSAGE_ID, content: 'New text' }],
+    ['removeDiscussionMessage', { messageId: MESSAGE_ID }],
+  ] as const)('%s: FORBIDDEN, and nothing is written', async (name, args) => {
+    const error = await rejection(mutations[name]!({}, args, context('api-key:abc'), {}));
+
+    expect(error.extensions.code).toBe('FORBIDDEN');
+    expect(provider[name]).not.toHaveBeenCalled();
+  });
+});
+
+describe('DiscussionMessage.isMine: only its author (E1, E2, A4)', () => {
+  const OTHER_USER = '00000000-0000-4000-8000-0000000007b2';
+
+  it('is true for the author and false for any other member', async () => {
+    await expect(messageFields.isMine(messageRow(null), {}, context(USER), {})).resolves.toBe(true);
+    await expect(
+      messageFields.isMine(messageRow(null), {}, context(OTHER_USER), {}),
+    ).resolves.toBe(false);
+  });
+
+  it("is true for the member an assistant wrote the message for, who edits it as their own (A4)", async () => {
+    const byAssistant = messageRow('accounter-mcp/1.0');
+    await expect(messageFields.isMine(byAssistant, {}, context(USER), {})).resolves.toBe(true);
+    expect(messageFields.byAssistant(byAssistant, {}, context(USER), {})).toBe(true);
+  });
+
+  it('is false for an API key, and for a request through an assistant, which may not edit or remove', async () => {
+    await expect(
+      messageFields.isMine(messageRow(null), {}, context('api-key:abc'), {}),
+    ).resolves.toBe(false);
+    await expect(
+      messageFields.isMine(messageRow(null), {}, context(USER, 'accounter-mcp/1.0'), {}),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('DiscussionMessage.editedAt and removedAt', () => {
+  it('are null until the message is edited or removed, then say when', () => {
+    const row = messageRow(null);
+    expect(messageFields.editedAt(row, {}, context(USER), {})).toBeNull();
+    expect(messageFields.removedAt(row, {}, context(USER), {})).toBeNull();
+
+    const editedAt = new Date('2026-03-02T09:00:00Z');
+    const removedAt = new Date('2026-03-03T09:00:00Z');
+    const removed = { ...row, content: null, edited_at: editedAt, removed_at: removedAt };
+    expect(messageFields.editedAt(removed, {}, context(USER), {})).toBe(editedAt);
+    expect(messageFields.removedAt(removed, {}, context(USER), {})).toBe(removedAt);
+    expect(messageFields.contentState(removed, {}, context(USER), {})).toBe('REMOVED');
   });
 });
