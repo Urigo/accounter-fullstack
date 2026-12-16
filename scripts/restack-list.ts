@@ -35,8 +35,8 @@ function parseArgs(argv: string[]): Args {
     else if (arg === '--main') args.main = argv[++i] ?? '';
     else if (arg === '--expect-commits') args.expectCommits = Number(argv[++i]);
     else if (arg.startsWith('-')) fail(`Unknown option ${arg}\n${USAGE}`);
-    else if (!args.prefix) args.prefix = arg.replace(/\/+$/, '');
-    else fail(`Unexpected argument ${arg}\n${USAGE}`);
+    else if (args.prefix) fail(`Unexpected argument ${arg}\n${USAGE}`);
+    else args.prefix = arg.replace(/\/+$/, '');
   }
   if (!args.prefix) fail(USAGE);
   if (!args.main) fail(`--main needs a branch name\n${USAGE}`);
