@@ -46,7 +46,7 @@ export type ChargesListCall = {
 };
 
 /** The screen's query, and the one that loads each further window. */
-const LIST_OPERATIONS = new Set(['AllChargesScreenQuery', 'ChargesListPaginationQuery']);
+const LIST_OPERATIONS = new Set(['FilteredChargesQuery', 'ChargesListPaginationQuery']);
 
 /** The position a list cursor names (see `encodeChargeCursor` on the server). */
 function positionOf(cursor: unknown): number {

@@ -14,7 +14,8 @@ src/relay/
   use-store-query.ts     reads a query that way
   environment.tsx        the store, and <RelayProvider> for a screen that uses it
   mirrored-query.ts      reads a Relay copy of a urql query, in the shape urql's useQuery gives
-  all-charges/           the All Charges screen
+  all-charges/           the All Charges screen, and its list (filtered-charges.tsx), which the
+                         Charges tab of the business and tax category pages shows too
   mirrored/              Relay copies of urql queries (written by a command)
   __generated__/         compiled artifacts (git-ignored)
 ```
