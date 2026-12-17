@@ -240,6 +240,7 @@ import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync f
 import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-12-07T12-00-00.tax-incentive-regimes.js';
 import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
 import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
+import migration_2026_12_07T22_00_00_admin_business_1214_company_details from './actions/2026-12-07T22-00-00.admin-business-1214-company-details.js';
 import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
 import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
 import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
@@ -558,6 +559,7 @@ export const MIGRATIONS = [
   migration_2026_12_20T10_01_00_discussion_tables,
   migration_2026_12_20T10_02_00_rls_discussion_tables,
   migration_2026_12_20T11_00_00_security_eod_prices,
+  migration_2026_12_07T22_00_00_admin_business_1214_company_details,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

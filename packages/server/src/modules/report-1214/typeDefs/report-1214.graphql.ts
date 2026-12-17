@@ -24,6 +24,8 @@ export default gql`
     year: Int!
     " The stored form 1214 profile of the year (empty defaults when nothing is saved) "
     profile: Report1214Profile!
+    " The company details the DB gives for the year (business, admin business and its withholding tax annual ID for the year), which the report uses where the profile saves no company override "
+    companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
     " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes, replaced by the profile's overrides "
@@ -32,6 +34,27 @@ export default gql`
     validation: Report1214Validation!
     " The file to upload to SHAAM. Null (with a REPORT_1214_VALIDATION_FAILED error) while validation has errors, so the other fields still resolve "
     file: Report1214File
+  }
+
+  " Form 1214 company details as the DB gives them for a tax year; null where the DB has no value "
+  type Report1214CompanyDetails {
+    " Hebrew name of the business, else its name "
+    registeredName: String
+    " The business phone number, when it parses as an Israeli number form 1214 accepts "
+    phone: Report1214Phone
+    " The admin business fax number, when it parses as an Israeli number form 1214 accepts "
+    fax: Report1214Phone
+    email: String
+    " The admin business line of business (תיאור העיסוק) "
+    occupationDescription: String
+    " The admin business mailing address, else the business address "
+    mailingAddress: String
+    " The business address (Hebrew address first), composed with its city and zip code "
+    businessAddress: String
+    " The admin business books address; no fallback "
+    booksAddress: String
+    " The admin business withholding tax annual ID of the year, else the withholding file the 6111 report picks "
+    withholdingFileNumber: String
   }
 
   " Where a form 1214 amount comes from "
