@@ -14,6 +14,11 @@ import { setUrqlAccessTokenProvider } from './providers/urql.js';
 // A tab opened before a deploy reloads when it asks for a chunk the new build no longer has.
 installStaleChunkReload();
 
+// All Charges, the business page and the tax category page read through Relay, whose code is not in
+// this chunk. Fetch it now, beside the rest of the start-up, so their route loaders don't wait for
+// it. A failure here is harmless: the loader imports it again.
+import('./relay/mirrored-query.js').catch(() => undefined);
+
 const rootElement = document.getElementById('root');
 const root = createRoot(rootElement!);
 const isDevAuthEnabled = import.meta.env.VITE_DEV_AUTH === '1';
