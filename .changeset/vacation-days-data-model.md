@@ -1,6 +1,7 @@
 ---
 '@accounter/server': minor
 '@accounter/client': minor
+'@accounter/mcp-server': patch
 ---
 
 Vacation and sick days get one meaning per column, and the vacation reserve is rebuilt on them.
@@ -17,9 +18,16 @@ Vacation and sick days get one meaning per column, and the vacation reserve is r
   (a recorded balance, an opening balance or the start of work), with the statutory accrual for the
   employee's seniority, job share and week. An imported month with no leave no longer reads as a
   balance of 0.
-- The reserve values each employee's balance at a full-time day's wage (21.67 working days a month
-  for a 5-day week, 25 for a 6-day week), floors a negative balance at 0, and fails with one error
-  naming every employee whose balance cannot be known. `vacationReserveSchedule(year)` shows the
-  calculation line by line. The provision does not include the employer's costs on vacation pay.
+- The reserve values each employee's balance at a full-time day's wage, checked against their
+  December salary record (an active employee without one stops the reserve). Monthly staff are
+  valued at their regular pay (the employment terms when December is prorated or unpaid), over
+  21.67 working days a month for a 5-day week or 25 for a 6-day week; hourly staff at the higher of
+  their 3-month and 12-month average hourly pay, times a full day. The employer's costs on that pay
+  (Bituach Leumi, pension, severance under section 14, training fund) are added, from each
+  employee's December record. A business can set the two divisors and a flat employer cost rate
+  in its admin context (`vacationReserveDivisorFiveDayWeek`, `vacationReserveDivisorSixDayWeek`,
+  `vacationReserveEmployerCostRate`; 0 leaves employer costs out). A negative balance is floored
+  at 0, and one error names every employee whose provision cannot be calculated.
+  `vacationReserveSchedule(year)` shows the calculation line by line.
 - The salary record form has separate fields for days accrued, taken, redeemed and the month-end
   balance. `addedVacationDays` is deprecated in favour of `vacationDaysAccrued`.

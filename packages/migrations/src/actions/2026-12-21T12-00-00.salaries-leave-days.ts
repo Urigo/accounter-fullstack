@@ -26,6 +26,8 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * - `employee_leave_balances`: an employee's vacation and sick balances at the end of a month, for
  *   history that does not start at the employee's start date (an opening balance), or to correct
  *   it. Tenant RLS as `2026-12-17T11-00-00.payroll-tables`.
+ * - `businesses_admin`: three optional vacation reserve settings, the working days in a month for
+ *   the daily wage of a 5-day and a 6-day week, and a flat employer cost rate.
  *
  * Existing rows:
  * - A row with a payslip of a FINALIZED payroll run for the same owner, employee and month was
@@ -67,11 +69,15 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  *   DROP COLUMN vacation_days_taken, DROP COLUMN vacation_days_redeemed,
  *   DROP COLUMN sickness_days_taken, DROP COLUMN sickness_days_accrued, DROP COLUMN source;
  * DROP TABLE accounter_schema.employee_leave_balances;
- * DELETE FROM accounter_schema.migration WHERE name = '2026-12-21T10-00-00.salaries-leave-days.sql';
+ * ALTER TABLE accounter_schema.businesses_admin
+ *   DROP COLUMN vacation_reserve_divisor_five_day_week,
+ *   DROP COLUMN vacation_reserve_divisor_six_day_week,
+ *   DROP COLUMN vacation_reserve_employer_cost_rate;
+ * DELETE FROM accounter_schema.migration WHERE name = '2026-12-21T12-00-00.salaries-leave-days.sql';
  * ```
  */
 export default {
-  name: '2026-12-21T10-00-00.salaries-leave-days.sql',
+  name: '2026-12-21T12-00-00.salaries-leave-days.sql',
   run: async ({ connection }) => {
     await connection.query(sql.unsafe`
       DO $$
@@ -136,7 +142,7 @@ export default {
         'salaries',
         s.employee_id::text || ':' || s.month,
         jsonb_build_object(
-          'migration', '2026-12-21T10-00-00.salaries-leave-days',
+          'migration', '2026-12-21T12-00-00.salaries-leave-days',
           'owner_id', s.owner_id,
           'employee_id', s.employee_id,
           'month', s.month,
@@ -282,6 +288,36 @@ export default {
           AS RESTRICTIVE
           FOR UPDATE
           USING (owner_id = accounter_schema.get_current_business_id());
+    `);
+
+    // Vacation reserve settings of the business. All optional: null keeps the defaults.
+    await connection.query(sql.unsafe`
+      ALTER TABLE accounter_schema.businesses_admin
+        ADD COLUMN IF NOT EXISTS vacation_reserve_divisor_five_day_week numeric(6, 2),
+        ADD COLUMN IF NOT EXISTS vacation_reserve_divisor_six_day_week numeric(6, 2),
+        ADD COLUMN IF NOT EXISTS vacation_reserve_employer_cost_rate numeric(6, 3);
+
+      ALTER TABLE accounter_schema.businesses_admin
+        DROP CONSTRAINT IF EXISTS businesses_admin_vacation_reserve_divisors_check,
+        DROP CONSTRAINT IF EXISTS businesses_admin_vacation_reserve_employer_cost_rate_check;
+      ALTER TABLE accounter_schema.businesses_admin
+        ADD CONSTRAINT businesses_admin_vacation_reserve_divisors_check CHECK (
+          (vacation_reserve_divisor_five_day_week IS NULL
+            OR vacation_reserve_divisor_five_day_week BETWEEN 1 AND 31)
+          AND (vacation_reserve_divisor_six_day_week IS NULL
+            OR vacation_reserve_divisor_six_day_week BETWEEN 1 AND 31)
+        ),
+        ADD CONSTRAINT businesses_admin_vacation_reserve_employer_cost_rate_check CHECK (
+          vacation_reserve_employer_cost_rate IS NULL
+          OR vacation_reserve_employer_cost_rate BETWEEN 0 AND 100
+        );
+
+      COMMENT ON COLUMN accounter_schema.businesses_admin.vacation_reserve_divisor_five_day_week IS
+        'Working days in a month for the vacation reserve daily wage of an employee with a 5-day week. Null: 21.67.';
+      COMMENT ON COLUMN accounter_schema.businesses_admin.vacation_reserve_divisor_six_day_week IS
+        'Working days in a month for the vacation reserve daily wage of an employee with a 6-day week. Null: 25.';
+      COMMENT ON COLUMN accounter_schema.businesses_admin.vacation_reserve_employer_cost_rate IS
+        'Employer costs added to the vacation reserve, in percent of the vacation pay, for every employee (0 leaves them out). Null: derived per employee from the December salary record.';
     `);
 
     // Counts only: no names, ids or amounts in the deploy log.

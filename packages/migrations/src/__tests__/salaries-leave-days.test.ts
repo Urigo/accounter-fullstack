@@ -1,7 +1,7 @@
 import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
-import salariesLeaveDays from '../actions/2026-12-21T10-00-00.salaries-leave-days.js';
+import salariesLeaveDays from '../actions/2026-12-21T12-00-00.salaries-leave-days.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -263,7 +263,7 @@ describe('salaries leave days migration', () => {
         entity: 'salaries',
         entity_id: `${MANUAL}:2025-01`,
         details: {
-          migration: '2026-12-21T10-00-00.salaries-leave-days',
+          migration: '2026-12-21T12-00-00.salaries-leave-days',
           owner_id: OWNER,
           employee_id: MANUAL,
           month: '2025-01',
@@ -298,6 +298,38 @@ describe('salaries leave days migration', () => {
         `),
       ),
     ).rejects.toMatchObject({ cause: { constraint: 'salaries_source_check' } });
+  });
+
+  it('adds the optional vacation reserve settings, within their ranges', async () => {
+    await asSuperuser(connection =>
+      connection.query(sql.unsafe`
+        UPDATE accounter_schema.businesses_admin
+        SET vacation_reserve_divisor_five_day_week = 22,
+          vacation_reserve_divisor_six_day_week = 26,
+          vacation_reserve_employer_cost_rate = 0
+        WHERE id = ${OWNER}
+      `),
+    );
+    await expect(
+      asSuperuser(connection =>
+        connection.query(sql.unsafe`
+          UPDATE accounter_schema.businesses_admin SET vacation_reserve_divisor_five_day_week = 0
+          WHERE id = ${OWNER}
+        `),
+      ),
+    ).rejects.toMatchObject({
+      cause: { constraint: 'businesses_admin_vacation_reserve_divisors_check' },
+    });
+    await expect(
+      asSuperuser(connection =>
+        connection.query(sql.unsafe`
+          UPDATE accounter_schema.businesses_admin SET vacation_reserve_employer_cost_rate = 120
+          WHERE id = ${OWNER}
+        `),
+      ),
+    ).rejects.toMatchObject({
+      cause: { constraint: 'businesses_admin_vacation_reserve_employer_cost_rate_check' },
+    });
   });
 
   it('forces row level security again, and on the new table', async () => {

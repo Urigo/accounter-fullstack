@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The vacation reserve (provision for unused vacation days) at the end of a year, employee by employee: the schedule behind the vacation reserve charge. Each line shows where the balance starts (a recorded month-end balance, an opening balance, or the start of work), the days accrued, taken and redeemed after it, the year-end days, the daily wage and the provision. Lines that cannot be calculated list their problems (the charge's ledger then fails with them); warnings need a look but do not stop it. Amounts are in the business's local currency and exclude the employer's costs on vacation pay "
+    " The vacation reserve (provision for unused vacation days) at the end of a year, employee by employee: the schedule behind the vacation reserve charge. Each line shows where the balance starts (a recorded month-end balance, an opening balance, or the start of work), the days accrued, taken and redeemed after it, the year-end days, the daily wage (checked against the December salary record), the vacation pay, the employer costs on it and the provision. Lines that cannot be calculated list their problems (the charge's ledger then fails with them); warnings need a look but do not stop it. Amounts are in the business's local currency. The divisor and the employer cost rate can be set in the admin context (vacationReserveDivisorFiveDayWeek, vacationReserveDivisorSixDayWeek, vacationReserveEmployerCostRate) "
     vacationReserveSchedule(
       " the calendar year whose end the reserve is at "
       year: Int!
@@ -59,15 +59,23 @@ export default gql`
     redeemed: Float!
     " the year-end balance; null when it cannot be known "
     days: Float
-    " work days a week, from the employment terms (5 when none): sets the daily wage divisor "
+    " work days a week, from the employment terms (5 when none): sets the daily wage divisor and an hourly worker's hours a day "
     workDaysPerWeek: Int!
-    " the month of the salary record the daily wage comes from "
+    " the December (YYYY-MM) the daily wage is checked against; null when there is no December salary record "
     wageMonth: String
-    " a full-time day's wage "
+    " a full-time day's wage: the regular monthly pay over the job share and the working days, or for an hourly worker the higher of the 3-month and 12-month average hourly pay times a full day "
     dailyWage: Float
     " how the daily wage was calculated "
     dailyWageBasis: String
-    " the provision: days × daily wage, never below 0; null when it cannot be calculated "
+    " days × daily wage, before employer costs; null when it cannot be calculated "
+    vacationPay: Float
+    " the employer's costs on vacation pay, in percent: the business's flat rate, or the employee's own from the December salary record (Bituach Leumi, pension, severance under section 14, training fund) "
+    employerCostRate: Float
+    " how the employer cost rate was set "
+    employerCostBasis: String
+    " vacation pay × the employer cost rate "
+    employerCosts: Float
+    " the provision: vacation pay plus employer costs, never below 0; null when it cannot be calculated "
     amount: Float
     " what stops the line from being calculated "
     problems: [String!]!

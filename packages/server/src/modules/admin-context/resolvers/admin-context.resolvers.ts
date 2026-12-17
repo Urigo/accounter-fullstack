@@ -54,6 +54,15 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           'ledgerLock cannot be set here; use lockLedgerRecords or unlockLedger',
         );
       }
+      for (const [field, value, min, max] of [
+        ['vacationReserveDivisorFiveDayWeek', context.vacationReserveDivisorFiveDayWeek, 1, 31],
+        ['vacationReserveDivisorSixDayWeek', context.vacationReserveDivisorSixDayWeek, 1, 31],
+        ['vacationReserveEmployerCostRate', context.vacationReserveEmployerCostRate, 0, 100],
+      ] as const) {
+        if (value != null && !(value >= min && value <= max)) {
+          throw new GraphQLError(`${field} must be between ${min} and ${max}`);
+        }
+      }
       // the foreign-securities inputs are stored in securities_context, which has no foreign keys:
       // validate them the way updateSecuritiesContext does
       await validateSecuritiesContextPatch(injector, {
@@ -499,6 +508,12 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
             dbAdminContext.salaries.vacationReserveTaxCategoryId,
           )
         : null,
+    vacationReserveDivisorFiveDayWeek: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveDivisorFiveDayWeek,
+    vacationReserveDivisorSixDayWeek: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveDivisorSixDayWeek,
+    vacationReserveEmployerCostRate: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveEmployerCostRate,
     poalimBusiness: async (dbAdminContext, _, { injector }) =>
       dbAdminContext.financialAccounts.poalimBusinessId
         ? fetchBusiness(

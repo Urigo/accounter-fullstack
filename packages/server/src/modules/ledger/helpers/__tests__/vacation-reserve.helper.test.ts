@@ -6,16 +6,15 @@ import { EmployeeFactsProvider } from '../../../payroll/providers/employee-facts
 import { EmployeesProvider } from '../../../salaries/providers/employees.provider.js';
 import { LeaveBalancesProvider } from '../../../salaries/providers/leave-balances.provider.js';
 import { SalariesProvider } from '../../../salaries/providers/salaries.provider.js';
-import {
-  AVERAGE_MONTHLY_WORK_DAYS,
-  AVERAGE_MONTHLY_WORK_HOURS,
-} from '../../../../shared/constants.js';
+import { AVERAGE_MONTHLY_WORK_DAYS } from '../../../../shared/constants.js';
 import { LedgerProvider } from '../../providers/ledger.provider.js';
 import {
   buildVacationReserveSchedule,
   calculateVacationReserveAmount,
-  fullTimeDailyWage,
-  MONTHLY_WORK_DAYS_SIX_DAY_WEEK,
+  DEFAULT_DIVISOR_SIX_DAY_WEEK,
+  employerCostRate,
+  vacationDailyWage,
+  type VacationReserveSettings,
 } from '../vacation-reserve.helper.js';
 
 /* All names, IDs and amounts below are made up. */
@@ -51,6 +50,24 @@ function year(employee: string, y: number, fields: Row = {}): Row[] {
   );
 }
 
+interface Terms {
+  effective_from: string;
+  work_days_per_week: number;
+  pay_basis: string;
+  base_salary: string;
+  global_overtime_amount: string | null;
+  job_percentage: string;
+}
+
+const TERMS: Terms = {
+  effective_from: '2024-01',
+  work_days_per_week: 5,
+  pay_basis: 'MONTHLY',
+  base_salary: '10000',
+  global_overtime_amount: null,
+  job_percentage: '100',
+};
+
 interface Employee {
   business_id: string;
   start_work_date: string;
@@ -61,9 +78,13 @@ function makeInjector(params: {
   salaries: Row[];
   employees?: Employee[];
   openings?: Row[];
-  terms?: Record<string, { effective_from: string; work_days_per_week: number }[]>;
+  terms?: Record<string, Partial<Terms>[]>;
+  funds?: Record<string, { effective_from: string; fund_kind: string; section_14: boolean }[]>;
   ledger?: Row[];
+  /** The business's settings; employer costs are left out unless a test sets them. */
+  settings?: Partial<VacationReserveSettings>;
 }) {
+  const settings = { employerCostRate: 0, ...params.settings };
   const employees = (params.employees ?? [{ business_id: 'employee', start_work_date: '2024-01-01' }]).map(
     employee => ({ first_name: EMPLOYEE_NAME, end_work_date: null, ...employee }),
   );
@@ -76,6 +97,9 @@ function makeInjector(params: {
           salaries: {
             vacationReserveExpensesTaxCategoryId: 'vacation-expenses',
             vacationReserveTaxCategoryId: 'vacation-reserve',
+            vacationReserveDivisorFiveDayWeek: settings.divisorFiveDayWeek ?? null,
+            vacationReserveDivisorSixDayWeek: settings.divisorSixDayWeek ?? null,
+            vacationReserveEmployerCostRate: settings.employerCostRate,
           },
         }),
       },
@@ -90,7 +114,11 @@ function makeInjector(params: {
       EmployeeFactsProvider,
       {
         termsByWorkerLoader: () => ({
-          load: async (id: string) => params.terms?.[id] ?? [],
+          load: async (id: string) =>
+            (params.terms?.[id] ?? []).map(version => ({ ...TERMS, ...version })),
+        }),
+        fundAccountsByWorkerLoader: () => ({
+          load: async (id: string) => params.funds?.[id] ?? [],
         }),
       },
     ],
@@ -240,7 +268,7 @@ describe('calculateVacationReserveAmount', () => {
     expect(schedule.totalReserve).toBe(Math.round(9 * DAILY));
   });
 
-  it('reserves an hourly employee by hours share and a full-time day of the hourly rate', async () => {
+  it('reserves an hourly employee by hours share and a full day of the average hourly pay', async () => {
     const salaries = year('employee', 2024, {
       job_percentage: '0',
       hours: '91',
@@ -248,7 +276,8 @@ describe('calculateVacationReserveAmount', () => {
       base_salary: '4550',
     });
     const schedule = await buildVacationReserveSchedule(makeInjector({ salaries }), 2024);
-    const daily = (50 * AVERAGE_MONTHLY_WORK_HOURS) / AVERAGE_MONTHLY_WORK_DAYS;
+    // a full day of a 42-hour, 5-day week
+    const daily = 50 * 8.4;
     expect(schedule.lines[0].days).toBeCloseTo(6, 2);
     expect(schedule.totalReserve).toBe(Math.round(6 * daily));
   });
@@ -264,7 +293,7 @@ describe('calculateVacationReserveAmount', () => {
     );
     const [line] = schedule.lines;
     expect(line.workDaysPerWeek).toBe(6);
-    expect(line.dailyWage).toBeCloseTo(10_000 / MONTHLY_WORK_DAYS_SIX_DAY_WEEK, 2);
+    expect(line.dailyWage).toBeCloseTo(10_000 / DEFAULT_DIVISOR_SIX_DAY_WEEK, 2);
     // a 6-day week earns 14 working days a year in the first years
     expect(line.days).toBeCloseTo(14, 2);
   });
@@ -345,46 +374,211 @@ describe('calculateVacationReserveAmount', () => {
     ]);
   });
 
-  it('names the employee by id when the last salary record has no valid amount', async () => {
+  it('names the employee by id when the December salary record has no regular pay', async () => {
     const salaries = year('employee', 2024);
     salaries[11].base_salary = '0';
     const error = await calculateVacationReserveAmount(makeInjector({ salaries }), 2024).catch(
       (e: unknown) => e,
     );
     expect((error as GraphQLError).message).toContain(
-      'employee employee: the salary record of 2024-12 has no valid salary amount',
+      'employee employee: the salary record of 2024-12 has no regular pay',
     );
+  });
+
+  it('checks the wage against December: no earlier month stands in for a missing one', async () => {
+    const salaries = year('employee', 2024).slice(0, 11);
+    const error = await calculateVacationReserveAmount(makeInjector({ salaries }), 2024).catch(
+      (e: unknown) => e,
+    );
+    expect((error as GraphQLError).message).toContain(
+      'employee employee: no salary record for 2024-12',
+    );
+  });
+
+  it('values a balance at the wage of December, not of a later or other month', async () => {
+    const salaries = year('employee', 2024).map((row, i) =>
+      i === 11 ? row : { ...row, base_salary: '8000' },
+    );
+    const schedule = await buildVacationReserveSchedule(makeInjector({ salaries }), 2024);
+    expect(schedule.lines[0].wageMonth).toBe('2024-12');
+    expect(schedule.lines[0].dailyWage).toBeCloseTo(DAILY, 2);
+  });
+
+  it('values a prorated or unpaid December at the wage of the employment terms', async () => {
+    const prorated = year('employee', 2024);
+    prorated[11].base_salary = '4000';
+    const fromTerms = await buildVacationReserveSchedule(
+      makeInjector({ salaries: prorated, terms: { employee: [{}] } }),
+      2024,
+    );
+    expect(fromTerms.lines[0].dailyWage).toBeCloseTo(DAILY, 2);
+    expect(fromTerms.lines[0].warnings).toEqual([]);
+
+    const unpaid = year('employee', 2024);
+    unpaid[11].base_salary = '0';
+    const onLeave = await buildVacationReserveSchedule(
+      makeInjector({ salaries: unpaid, terms: { employee: [{ base_salary: '12000' }] } }),
+      2024,
+    );
+    expect(onLeave.lines[0].dailyWage).toBeCloseTo(12_000 / AVERAGE_MONTHLY_WORK_DAYS, 2);
+    expect(onLeave.lines[0].warnings[0]).toContain('has no regular pay');
+    expect(onLeave.totalReserve).not.toBeNull();
+  });
+
+  it('averages hourly pay: the higher of the last 3 months and the year', async () => {
+    const hourly = (rate: string) => ({
+      job_percentage: '0',
+      hours: '182',
+      hourly_rate: rate,
+      base_salary: String(Number(rate) * 182),
+    });
+    const raised = year('employee', 2024).map((row, i) => ({
+      ...row,
+      ...hourly(i >= 9 ? '60' : '40'),
+    }));
+    const lastThree = await buildVacationReserveSchedule(
+      makeInjector({ salaries: raised }),
+      2024,
+    );
+    expect(lastThree.lines[0].dailyWage).toBeCloseTo(60 * 8.4, 2);
+
+    const cut = year('employee', 2024).map((row, i) => ({
+      ...row,
+      ...hourly(i >= 9 ? '40' : '60'),
+    }));
+    // a short December does not lower it either
+    cut[11].hours = '10';
+    const wholeYear = await buildVacationReserveSchedule(makeInjector({ salaries: cut }), 2024);
+    const yearAverage = (9 * 182 * 60 + 2 * 182 * 40 + 10 * 40) / (11 * 182 + 10);
+    expect(wholeYear.lines[0].dailyWage).toBeCloseTo(yearAverage * 8.4, 2);
+    expect(wholeYear.lines[0].dailyWageBasis).toContain('of the year');
+  });
+
+  it('divides by the business’s working days when it sets them', async () => {
+    const schedule = await buildVacationReserveSchedule(
+      makeInjector({
+        employees: [
+          { business_id: 'five', start_work_date: '2024-01-01' },
+          { business_id: 'six', start_work_date: '2024-01-01' },
+        ],
+        salaries: [...year('five', 2024), ...year('six', 2024)],
+        terms: { six: [{ work_days_per_week: 6 }] },
+        settings: { divisorFiveDayWeek: 22, divisorSixDayWeek: 26 },
+      }),
+      2024,
+    );
+    const [five, six] = schedule.lines;
+    expect(five.dailyWage).toBeCloseTo(10_000 / 22, 2);
+    expect(six.dailyWage).toBeCloseTo(10_000 / 26, 2);
+  });
+
+  it('adds each employee’s employer costs from the December record by default', async () => {
+    const salaries = year('employee', 2024).map(row => ({
+      ...row,
+      social_security_amount_employer: '760',
+      pension_employer_amount: '650',
+      pension_employer_percentage: 6.5,
+      compensations_employer_amount: '833',
+      compensations_employer_percentage: 8.33,
+      training_fund_employer_amount: '750',
+      training_fund_employer_percentage: 7.5,
+    })) as unknown as Row[];
+    const schedule = await buildVacationReserveSchedule(
+      makeInjector({ salaries, settings: { employerCostRate: null } }),
+      2024,
+    );
+    const [line] = schedule.lines;
+    expect(line.employerCostRate).toBeCloseTo(7.6 + 6.5 + 8.33 + 7.5, 2);
+    expect(line.vacationPay).toBe(Math.round(12 * DAILY));
+    expect(line.employerCosts).toBe(Math.round((line.vacationPay! * line.employerCostRate!) / 100));
+    expect(line.amount).toBe(line.vacationPay! + line.employerCosts!);
+
+    const noSection14 = await buildVacationReserveSchedule(
+      makeInjector({
+        salaries,
+        settings: { employerCostRate: null },
+        funds: {
+          employee: [{ effective_from: '2024-01', fund_kind: 'PENSION', section_14: false }],
+        },
+      }),
+      2024,
+    );
+    expect(noSection14.lines[0].employerCostRate).toBeCloseTo(7.6 + 6.5 + 7.5, 2);
+    expect(noSection14.lines[0].employerCostBasis).toContain('severance not included');
+  });
+
+  it('uses the business’s flat employer cost rate when it sets one', async () => {
+    const schedule = await buildVacationReserveSchedule(
+      makeInjector({ salaries: year('employee', 2024), settings: { employerCostRate: 15 } }),
+      2024,
+    );
+    expect(schedule.lines[0].amount).toBe(
+      Math.round(12 * DAILY) + Math.round(Math.round(12 * DAILY) * 0.15),
+    );
+  });
+
+  it('warns when the December record has no employer contributions to derive costs from', async () => {
+    const schedule = await buildVacationReserveSchedule(
+      makeInjector({ salaries: year('employee', 2024), settings: { employerCostRate: null } }),
+      2024,
+    );
+    expect(schedule.lines[0].employerCosts).toBe(0);
+    expect(schedule.lines[0].warnings).toEqual([
+      'the salary record of 2024-12 has no employer contributions: no employer costs are added',
+    ]);
   });
 });
 
-describe('fullTimeDailyWage', () => {
-  it('scales part-time pay back to a full-time day', () => {
-    expect(
-      fullTimeDailyWage(
-        {
-          job_percentage: '50',
-          hours: null,
-          hourly_rate: null,
-          base_salary: '5000',
-          global_additional_hours: '1000',
-        },
-        5,
-      )?.dailyWage,
-    ).toBeCloseTo(12_000 / AVERAGE_MONTHLY_WORK_DAYS, 4);
+describe('vacationDailyWage', () => {
+  const row = (month: string, fields: Row = {}) =>
+    salary('employee', month, fields) as never;
+
+  it('falls back to the hourly rate of the terms only when no month has hours', () => {
+    const wage = vacationDailyWage({
+      year: 2024,
+      rows: [row('2024-12', { job_percentage: '0', hours: '0', hourly_rate: '55' })],
+      terms: [{ ...TERMS, pay_basis: 'HOURLY', base_salary: '50' }],
+      workDaysPerWeek: 5,
+    });
+    expect(wage).toMatchObject({ dailyWage: 50 * 8.4 });
+    expect('warnings' in wage && wage.warnings[0]).toContain('no hours were recorded in 2024');
   });
 
-  it('has no wage without an amount', () => {
+  it('has no wage for an hourly worker with no hours and no terms', () => {
     expect(
-      fullTimeDailyWage(
-        {
-          job_percentage: '0',
-          hours: '10',
-          hourly_rate: null,
-          base_salary: null,
-          global_additional_hours: null,
-        },
-        5,
-      ),
-    ).toBeNull();
+      vacationDailyWage({
+        year: 2024,
+        rows: [row('2024-12', { job_percentage: '0', hours: '0', base_salary: null })],
+        terms: [],
+        workDaysPerWeek: 5,
+      }),
+    ).toEqual({ problem: 'no hours with an hourly rate were recorded in 2024, to average the hourly pay' });
+  });
+
+  it('takes a 6-day week’s hourly day as 7 hours', () => {
+    expect(
+      vacationDailyWage({
+        year: 2024,
+        rows: [row('2024-12', { job_percentage: '0', hours: '100', hourly_rate: '50' })],
+        terms: [],
+        workDaysPerWeek: 6,
+      }),
+    ).toMatchObject({ dailyWage: 350 });
+  });
+});
+
+describe('employerCostRate', () => {
+  it('has no derived rate without a December record', () => {
+    expect(employerCostRate({ decemberRow: undefined })).toBeNull();
+  });
+
+  it('reads a record without rates as amounts over the base salary', () => {
+    const result = employerCostRate({
+      decemberRow: salary('employee', '2024-12', {
+        pension_employer_amount: '650',
+        compensations_employer_amount: '833',
+      }) as never,
+    });
+    expect(result?.rate).toBeCloseTo(6.5 + 8.33, 2);
   });
 });

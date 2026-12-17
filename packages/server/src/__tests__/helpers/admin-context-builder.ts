@@ -135,6 +135,9 @@ export async function buildAdminContextFromDb(
       recoveryReserveTaxCategoryId: null,
       vacationReserveExpensesTaxCategoryId: null,
       vacationReserveTaxCategoryId: null,
+      vacationReserveDivisorFiveDayWeek: null,
+      vacationReserveDivisorSixDayWeek: null,
+      vacationReserveEmployerCostRate: null,
     },
     businessTrips: { 
       businessTripTaxCategoryId: null, 

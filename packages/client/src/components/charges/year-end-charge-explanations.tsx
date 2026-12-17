@@ -441,8 +441,9 @@ export const CHARGE_EXPLANATIONS: Record<
     description: "Adjusts the provision for employees' unused vacation days.",
     logic: [
       `Covers employees still employed after 31/12/${year}, from all their salary records up to December ${year}.`,
-      'Counts the vacation days earned by seniority at 31/12 (12 a year for the first 5 years, 17 a year for years 6 to 8, 23 a year from the 9th) together with the vacation day balances on the payslips.',
-      "Scales them by the employee's average job percentage over all payslips, and values them at the daily salary: the last month's base salary and global overtime (or hourly rate times average monthly hours), over average monthly work days.",
+      'Walks each vacation balance forward to 31/12 from the latest known balance (a payslip balance, an opening balance or the start of work), adding the statutory accrual by seniority and job share and subtracting the days taken and redeemed.',
+      `Values the days at a full-time day's wage, checked against the December ${year} salary record: the regular monthly pay (base salary and global overtime) over the job share and the month's working days (21.67 for a 5-day week, 25 for a 6-day week, unless set), or for hourly staff the higher of the 3-month and 12-month average hourly pay times a full day.`,
+      "Adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record unless a flat rate is set.",
       'Books only the change from the reserve already in the ledger before 31/12: an increase debits the vacation reserve expenses and credits the reserve, a decrease does the reverse.',
     ],
     accounts: [
