@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
+import { graphql } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -9,10 +10,8 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  Currency,
-  type BusinessTransactionsFilter,
-} from '../../gql/graphql.js';
+import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 import { useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
@@ -29,8 +28,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { getAllColumns, getInitialColumnVisibility } from './business-extended-info-columns.js';
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
-import { graphql } from 'react-relay';
-import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 
 const businessExtendedInfoQuery = graphql`
   query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
@@ -118,7 +115,8 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
 
   const { fromDate, ownerIds, toDate } = filter ?? {};
   // Another period keeps the table in place until its rows are in.
-  const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(businessExtendedInfoQuery,
+  const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
     {
       filters: {
         fromDate,

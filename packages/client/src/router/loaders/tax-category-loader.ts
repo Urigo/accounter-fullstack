@@ -11,7 +11,8 @@ import { redirectToEntityType } from './redirect-to-entity-type.js';
 export async function taxCategoryLoader({ params, request }: LoaderFunctionArgs) {
   const { taxCategoryId } = validateTaxCategoryParams(params);
 
-  const { taxCategoryQuery } = await import('../../components/screens/tax-categories/tax-category.js');
+  const { taxCategoryQuery } =
+    await import('../../components/screens/tax-categories/tax-category.js');
   const data = await loadFinancialEntity<
     import('../../relay/__generated__/TaxCategoryQuery.graphql.js').TaxCategoryQuery
   >(taxCategoryQuery, { taxCategoryId });

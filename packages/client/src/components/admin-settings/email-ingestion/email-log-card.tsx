@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
@@ -18,14 +19,13 @@ import {
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSectionQuery } from '@/relay/section-query.js';
 import { ROUTES } from '@/router/routes.js';
+import type { EmailLogCardQuery } from '../../../relay/__generated__/EmailLogCardQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import {
   describeEmailLogEntry,
   isEmailLogProblem,
   type EmailLogOutcome,
 } from './email-log-reason.js';
-import { graphql } from 'react-relay';
-import type { EmailLogCardQuery } from '../../../relay/__generated__/EmailLogCardQuery.graphql.js';
 
 const emailLogCardQuery = graphql`
   query EmailLogCardQuery(
@@ -129,7 +129,8 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  const [{ data, fetching, error }, refetch] = useSectionQuery<EmailLogCardQuery>(emailLogCardQuery,
+  const [{ data, fetching, error }, refetch] = useSectionQuery<EmailLogCardQuery>(
+    emailLogCardQuery,
     { businessId, filter: { problemsOnly }, limit, offset: 0 },
     // It reports its own failures (useQueryErrorToast); a new filter or page size keeps the rows
     // in place until the new ones are in.

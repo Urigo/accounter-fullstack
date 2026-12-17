@@ -1,14 +1,14 @@
 import { useMemo } from 'react';
+import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
+import type { LedgerSectionQuery } from '../../../relay/__generated__/LedgerSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { LedgerTable } from '../../ledger-table';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { LedgerTruncationNotice } from '../ledger-truncation-notice.js';
 import { useEntityYear, type EntityYear } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
-import { graphql } from 'react-relay';
-import type { LedgerSectionQuery } from '../../../relay/__generated__/LedgerSectionQuery.graphql.js';
-import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 
 /** Equal to the server's default, stated here so the truncation notice knows its threshold */
 export const LEDGER_SECTION_LIMIT = 10_000;

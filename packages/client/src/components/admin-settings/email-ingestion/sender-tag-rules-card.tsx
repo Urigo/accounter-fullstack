@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { ComboBox } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -19,9 +20,8 @@ import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSetEmailIngestionSenderTagRuleActive } from '@/hooks/use-set-email-ingestion-sender-tag-rule-active.js';
 import { useSectionQuery } from '@/relay/section-query.js';
-import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
-import { graphql } from 'react-relay';
 import type { SenderTagRulesCardQuery } from '../../../relay/__generated__/SenderTagRulesCardQuery.graphql.js';
+import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
 const senderTagRulesCardQuery = graphql`
   query SenderTagRulesCardQuery($businessId: UUID) {
@@ -42,7 +42,8 @@ const senderTagRulesCardQuery = graphql`
  * email, i.e. whoever sent or forwarded it to the business's ingest address.
  */
 export function SenderTagRulesCard({ businessId }: { businessId: string }): ReactElement {
-  const [{ data, fetching, error }, refetch] = useSectionQuery<SenderTagRulesCardQuery>(senderTagRulesCardQuery,
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SenderTagRulesCardQuery>(
+    senderTagRulesCardQuery,
     { businessId },
     { quiet: true },
   );

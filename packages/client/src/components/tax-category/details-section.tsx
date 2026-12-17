@@ -1,7 +1,7 @@
 import { useContext, type ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { UserContext } from '@/providers/index.js';
-import { graphql, useFragment } from 'react-relay';
 import type { TaxCategoryFormFieldsFragmentDoc } from '../../gql/graphql.js';
 import type { FragmentType } from '../../gql/index.js';
 import type { DetailsSection_taxCategory$key } from '../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
@@ -46,7 +46,9 @@ export function DetailsSection({ taxCategory: key, onSaved }: Props): ReactEleme
       <CardContent>
         <TaxCategoryForm
           data={taxCategory as FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>}
-          readOnly={!canEdit} onSaved={onSaved} />
+          readOnly={!canEdit}
+          onSaved={onSaved}
+        />
       </CardContent>
     </Card>
   );

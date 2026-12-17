@@ -1,12 +1,12 @@
 import type { ReactElement } from 'react';
 import { Building2, ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import {
   ROUTES,
   TAX_CATEGORY_DEFAULT_TAB,
   TAX_CATEGORY_TAB_LABELS,
   type TaxCategoryTab,
 } from '@/router/routes.js';
-import { graphql, useFragment } from 'react-relay';
 import type { TaxCategory_entity$key } from '../../relay/__generated__/TaxCategory_entity.graphql.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';

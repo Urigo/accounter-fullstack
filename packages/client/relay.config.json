@@ -4,12 +4,7 @@
   "language": "typescript",
   "artifactDirectory": "./src/relay/__generated__",
   "eagerEsModules": true,
-  "excludes": [
-    "**/node_modules/**",
-    "**/__generated__/**",
-    "**/__tests__/**",
-    "**/src/gql/**"
-  ],
+  "excludes": ["**/node_modules/**", "**/__generated__/**", "**/__tests__/**", "**/src/gql/**"],
   "noFutureProofEnums": true,
   "requireCustomScalarTypes": true,
   "customScalarTypes": {

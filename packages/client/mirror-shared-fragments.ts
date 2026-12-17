@@ -97,7 +97,11 @@ export function mirrorFragment(document: DocumentNode, fragment: string): Fragme
     }),
   });
 
-  return { ...root, name: name(sharedFragmentName(fragment)), selectionSet: copy(root.selectionSet) };
+  return {
+    ...root,
+    name: name(sharedFragmentName(fragment)),
+    selectionSet: copy(root.selectionSet),
+  };
 }
 
 const indent = (text: string, spaces: number): string =>
