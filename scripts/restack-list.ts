@@ -78,7 +78,8 @@ function commitCount(number: number): number {
   return Number(run('gh', ['api', `repos/{owner}/{repo}/pulls/${number}`, '--jq', '.commits']));
 }
 
-function fetchStack(prefix: string): StackPr[] {
+/** The stack's PRs from one `gh pr list` call, without commit counts (a call per PR). */
+function listStack(prefix: string): StackPr[] {
   const out = run('gh', [
     'pr',
     'list',
@@ -99,11 +100,20 @@ function fetchStack(prefix: string): StackPr[] {
       base: pr.baseRefName,
       head: pr.headRefName,
       headSha: pr.headRefOid,
-      commits: commitCount(pr.number),
+      commits: null,
       mergeable: pr.mergeable,
       mergedAt: pr.mergedAt,
       url: pr.url,
     }));
+}
+
+/**
+ * Commit counts for the open PRs only: a merged step's count is of no use and costs a call.
+ * `--wait` does not refresh them (see `settle`), so a count read right after a push can be stale:
+ * run the command again.
+ */
+function withCommitCounts(prs: StackPr[]): StackPr[] {
+  return prs.map(pr => (pr.state === 'OPEN' ? { ...pr, commits: commitCount(pr.number) } : pr));
 }
 
 /** Local branch -> the worktree directory it is checked out in (the main checkout included). */
@@ -133,14 +143,17 @@ function sleep(seconds: number) {
 
 const args = parseArgs(process.argv.slice(2));
 
-let prs = fetchStack(args.prefix);
+let prs = listStack(args.prefix);
 if (prs.length === 0) fail(`No PRs found with head branches under ${args.prefix}/`);
+prs = withCommitCounts(prs);
 
 // GitHub computes mergeability lazily after a push: ask again while an open PR still says UNKNOWN.
+// Only the one `gh pr list` call is repeated; the commit counts already read are kept.
 for (let attempt = 0; args.wait && attempt < 6; attempt++) {
   if (!prs.some(pr => pr.state === 'OPEN' && pr.mergeable === 'UNKNOWN')) break;
   sleep(5);
-  prs = fetchStack(args.prefix);
+  const counts = new Map(prs.map(pr => [pr.number, pr.commits]));
+  prs = listStack(args.prefix).map(pr => ({ ...pr, commits: counts.get(pr.number) ?? null }));
 }
 
 const ordered = orderStack(prs);
@@ -198,7 +211,7 @@ if (args.json) {
       strip(row.branch),
       strip(row.base),
       short(row.sha),
-      String(row.commits),
+      row.commits === null ? '-' : String(row.commits),
       row.mergeable,
       short(row.localSha),
       row.checkedOutIn ? row.checkedOutIn.split('/').at(-1)! : '-',
