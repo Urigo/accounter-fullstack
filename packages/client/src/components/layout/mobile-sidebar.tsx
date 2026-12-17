@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { MenuIcon } from 'lucide-react';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
@@ -19,7 +20,10 @@ export function MobileSidebar(): JSX.Element {
   const [open, setOpen] = useState(false);
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
-  const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
+  const pageLoaded = useAfterPageLoad();
+  const newAgentFeedback = useNewAgentFeedbackCount({
+    pause: viewer?.isSuperAdmin !== true || !pageLoaded,
+  });
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 
   // Create enhanced sidelinks with modal actions

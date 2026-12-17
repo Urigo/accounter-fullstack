@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { useQuery } from 'urql';
 import { HeaderSyncStatusDocument } from '../../gql/graphql.js';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import {
@@ -86,7 +87,10 @@ export function formatAgo(date: Date, now: Date): string {
  * scrape ran: a scrape that found nothing new leaves the time as it was.
  */
 export function SyncStatus(): ReactElement | null {
-  const [{ data }] = useQuery({ query: HeaderSyncStatusDocument });
+  const [{ data }] = useQuery({
+    query: HeaderSyncStatusDocument,
+    pause: !useAfterPageLoad(),
+  });
 
   if (!data) {
     return null;
