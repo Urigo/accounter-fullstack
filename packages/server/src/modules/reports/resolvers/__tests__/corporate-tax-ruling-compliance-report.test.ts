@@ -25,6 +25,7 @@ const entities = [
   entity('salary-2', 931),
   entity('tools', 925),
   entity('revenue', 810),
+  entity('other-8xx', 820),
   entity('office', 940),
   entity('supplier', 600),
   entity('no-code', null),
@@ -49,6 +50,8 @@ function record(overrides: Record<string, unknown>) {
 const records = [
   // revenue 10,000 (credit side)
   record({ charge_id: 'c1', credit_entity1: 'revenue', credit_local_amount1: '10000', debit_entity1: 'supplier', debit_local_amount1: '10000' }),
+  // an 8xx sort code that is not on the P&L Revenue line (800, 810): not income
+  record({ charge_id: 'c13', credit_entity1: 'other-8xx', credit_local_amount1: '4000', debit_entity1: 'supplier', debit_local_amount1: '4000' }),
   // local development 1,000
   record({ charge_id: 'c2', debit_entity1: LOCAL, debit_local_amount1: '1000', credit_entity1: 'supplier', credit_local_amount1: '1000' }),
   // foreign development 300
@@ -110,7 +113,7 @@ describe('corporateTaxRulingComplianceReport', () => {
     expect(report.researchAndDevelopmentExpenses.raw).toBe(900 + 300 + 200 + 50 + 120 + 500);
     expect(report.totalIncome.raw).toBe(10000);
     expect([...report.chargeIds].toSorted()).toEqual(
-      ['c1', 'c10', 'c11', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'].toSorted(),
+      ['c1', 'c10', 'c11', 'c13', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'].toSorted(),
     );
   });
 });
