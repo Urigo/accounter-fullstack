@@ -2,7 +2,6 @@ import { useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -16,8 +15,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { EmailIngestionLogDocument, type EmailIngestionLogQuery } from '@/gql/graphql.js';
+import { type EmailIngestionLogQuery } from '@/gql/graphql.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
+import { useMirroredQuery } from '@/relay/mirrored-query.js';
+import { emailIngestionLogQuery } from '@/relay/mirrored/email-ingestion-log.js';
 import { ROUTES } from '@/router/routes.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import {
@@ -129,10 +130,13 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: EmailIngestionLogDocument,
-    variables: { businessId, filter: { problemsOnly }, limit, offset: 0 },
-  });
+  const [{ data, fetching, error }, refetch] = useMirroredQuery(
+    emailIngestionLogQuery,
+    { businessId, filter: { problemsOnly }, limit, offset: 0 },
+    // It reports its own failures (useQueryErrorToast); a new filter or page size keeps the rows
+    // in place until the new ones are in.
+    { quiet: true, keepPreviousData: true },
+  );
   useQueryErrorToast(error, 'email log');
 
   const items = data?.emailIngestionLog.items ?? [];
@@ -165,7 +169,7 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
             variant="ghost"
             size="icon"
             aria-label="Refresh the email log"
-            onClick={() => refetch({ requestPolicy: 'network-only' })}
+            onClick={() => refetch()}
           >
             <RefreshCw className="size-4" />
           </Button>

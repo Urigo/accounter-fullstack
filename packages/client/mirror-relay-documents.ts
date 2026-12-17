@@ -41,6 +41,18 @@ export const MIRRORED_QUERIES = [
   'RecentBusinessIssuedDocuments',
   'FinancialEntityLedgerSection',
   'BusinessLedgerInfo',
+  'BusinessSecuritySection',
+  'ClientContractsSection',
+  'ClientIntegrationsSectionGreenInvoice',
+  'ContractBasedDocumentDraft',
+  'IsraeliCorporationLookup',
+  'AdminFinancialAccountsSection',
+  'SecuritiesSettingsSection',
+  'DepreciationSettingsSection',
+  'TaxIncentivesSection',
+  'BenefitedIntangibleAssetsSection',
+  'EmailIngestionSenderTagRules',
+  'EmailIngestionLog',
 ] as const;
 
 export const MIRRORED_DIR = path.join(import.meta.dirname, 'src/relay/mirrored');

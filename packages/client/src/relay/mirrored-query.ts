@@ -44,6 +44,9 @@ export async function fetchMirroredQuery<Data, Variables extends object>(
   }).toPromise()) as Data;
 }
 
+/** Same as `QUIET_REQUEST` in `network.ts`, which this module does not import. */
+const QUIET = { metadata: { quiet: true } };
+
 export type MirroredQueryResult<Data> = {
   /** The data, from the store or the server; undefined until there is any. */
   data: Data | undefined;
@@ -98,12 +101,17 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * It needs no `<RelayProvider>`: it reads the current environment itself. The variables need not be
  * memoized; a change in their value is a new read, which shows nothing of the last one, unless
  * `keepPreviousData` is set (as urql does): then the last read's data stays until the new one is in,
- * for a section whose own controls change the variables (a year, an account).
+ * for a section whose own controls change the variables (a year, an account). `quiet` leaves
+ * failures to the caller: they show in `error`, with no toast.
  */
 export function useMirroredQuery<Data, Variables extends object>(
   query: MirroredQuery<Data, Variables>,
   variables: Variables,
-  { pause = false, keepPreviousData = false }: { pause?: boolean; keepPreviousData?: boolean } = {},
+  {
+    pause = false,
+    keepPreviousData = false,
+    quiet = false,
+  }: { pause?: boolean; keepPreviousData?: boolean; quiet?: boolean } = {},
 ): [MirroredQueryResult<Data>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
   const variablesKey = JSON.stringify(stableCopy(variables));
@@ -129,6 +137,7 @@ export function useMirroredQuery<Data, Variables extends object>(
       ? null
       : fetchQuery(environment, query, operation.request.variables, {
           fetchPolicy: 'network-only',
+          networkCacheConfig: quiet ? QUIET : undefined,
         }).subscribe({
           start: () => setOwn(previous => ({ ...resultOf(previous, operation), fetching: true })),
           next: () => {
@@ -148,7 +157,7 @@ export function useMirroredQuery<Data, Variables extends object>(
       updates.dispose();
       hold.dispose();
     };
-  }, [environment, query, current, pause]);
+  }, [environment, query, current, pause, quiet]);
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
@@ -156,6 +165,7 @@ export function useMirroredQuery<Data, Variables extends object>(
     try {
       await fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
+        networkCacheConfig: quiet ? QUIET : undefined,
       }).toPromise();
       const { data } = environment.lookup(operation.fragment);
       setOwn(previous => ({
@@ -171,7 +181,7 @@ export function useMirroredQuery<Data, Variables extends object>(
         fetching: false,
       }));
     }
-  }, [environment, query, current]);
+  }, [environment, query, current, quiet]);
 
   // A result of an earlier read (other variables, another environment) is not this one's.
   const mine = own?.operation === current.operation ? own : null;

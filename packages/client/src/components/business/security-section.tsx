@@ -1,5 +1,4 @@
 import { useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -9,8 +8,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
+import { useMirroredQuery } from '../../relay/mirrored-query.js';
+import { businessSecuritySectionQuery } from '../../relay/mirrored/business-security-section.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
@@ -100,10 +100,12 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [{ data, fetching }, refetch] = useQuery({
-    query: BusinessSecuritySectionDocument,
-    variables: { businessId, financialAccountId: accountId },
-  });
+  // Another account keeps the section in place until its numbers are in.
+  const [{ data, fetching }, refetch] = useMirroredQuery(
+    businessSecuritySectionQuery,
+    { businessId, financialAccountId: accountId },
+    { keepPreviousData: true },
+  );
   const { fetching: updatingTradability, updateSecurityBusinessTradability } =
     useUpdateSecurityBusinessTradability();
 
@@ -146,7 +148,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
                     businessId,
                     isTradable: group === MARKETABLE,
                   });
-                  refetch({ requestPolicy: 'network-only' });
+                  refetch();
                 }}
               >
                 <SelectTrigger id="security-group" className="w-52">
@@ -188,7 +190,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
         isTradable={security.isTradable}
         currencyCode={security.currencyCode ?? null}
         prices={security.prices}
-        onChange={() => refetch({ requestPolicy: 'network-only' })}
+        onChange={() => refetch()}
       />
 
       <Card>

@@ -1,17 +1,14 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { BadgeCheck, CircleAlert, Landmark, MapPin, SearchX, WandSparkles } from 'lucide-react';
-import { useQuery } from 'urql';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Spinner } from '@/components/ui/spinner.js';
-import {
-  IsraeliCorporationLookupDocument,
-  type IsraeliCorporationLookupQuery,
-} from '@/gql/graphql.js';
+import { type IsraeliCorporationLookupQuery } from '@/gql/graphql.js';
 import { formatTimelessDate } from '@/helpers/dates.js';
 import { isValidIsraeliId, normalizeIsraeliId } from '@/helpers/israeli-id.js';
 import { cn } from '@/lib/utils.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '@/providers/urql-error-handler.js';
+import { useMirroredQuery } from '@/relay/mirrored-query.js';
+import { israeliCorporationLookupQuery } from '@/relay/mirrored/israeli-corporation-lookup.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -255,13 +252,15 @@ export function IsraeliCorporationLookup({
     };
   }, [lookupId]);
 
-  const [{ data, fetching, error }] = useQuery({
-    query: IsraeliCorporationLookupDocument,
-    variables: { corporationNumber: debouncedId ?? '' },
-    pause: !debouncedId || debouncedId !== lookupId,
-    // The component shows its own notice when the registry can't be reached
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-  });
+  const [{ data, fetching, error }] = useMirroredQuery(
+    israeliCorporationLookupQuery,
+    { corporationNumber: debouncedId ?? '' },
+    {
+      pause: !debouncedId || debouncedId !== lookupId,
+      // The component shows its own notice when the registry can't be reached
+      quiet: true,
+    },
+  );
 
   if (invalidMessage) {
     return (

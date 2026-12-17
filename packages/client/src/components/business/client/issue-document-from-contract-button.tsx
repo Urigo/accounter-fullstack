@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState, type ComponentProps, type ReactElement } from 'react';
 import { format, subMonths } from 'date-fns';
 import { Receipt } from 'lucide-react';
-import { useQuery } from 'urql';
 import {
   AccounterLoader,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
   type PreviewDocumentInput,
 } from '@/components/common/index.js';
 import { EditIssueDocumentContent } from '@/components/screens/documents/issue-documents/edit-issue-document-modal.js';
-import { ContractBasedDocumentDraftDocument, NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
+import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { contractBasedDocumentDraftQuery } from '../../../relay/mirrored/contract-based-document-draft.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -41,20 +42,15 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
   const { issueDocuments } = useIssueMonthlyDocuments();
   const issueMonth = format(subMonths(new Date(), 1), 'yyyy-MM-dd') as TimelessDateString;
 
-  const [{ data, fetching }, fetchDrafts] = useQuery({
-    query: ContractBasedDocumentDraftDocument,
-    variables: {
+  // Opening the dialog fetches the drafts, unless they were fetched in the last 30 seconds.
+  const [{ data, fetching }] = useMirroredQuery(
+    contractBasedDocumentDraftQuery,
+    {
       issueMonth,
       contractId,
     },
-    pause: !isDialogOpen,
-  });
-
-  useEffect(() => {
-    if (isDialogOpen) {
-      fetchDrafts();
-    }
-  }, [isDialogOpen, fetchDrafts]);
+    { pause: !isDialogOpen },
+  );
 
   useEffect(() => {
     if (data?.periodicalDocumentDraftsByContracts?.length) {

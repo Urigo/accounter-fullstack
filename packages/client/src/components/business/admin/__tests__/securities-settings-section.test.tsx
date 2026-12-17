@@ -13,7 +13,11 @@ const { useQueryMock, refetchMock, updateSecuritiesContextMock } = vi.hoisted(()
   >(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../../relay/mirrored-query.js', () => ({
+  useMirroredQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
+}));
 
 vi.mock('@/hooks/use-get-tax-categories.js', () => ({
   useGetTaxCategories: () => ({
@@ -237,7 +241,7 @@ describe('SecuritiesSettingsSection', () => {
     expect(updateSecuritiesContextMock.mock.calls[0][0]).toEqual({
       input: { taxCategories: [{ key: 'LOCAL_DIVIDEND_INCOME', taxCategoryId: 'tc-other' }] },
     });
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledWith();
     // the business did not change, so the user context is left alone
     expect(refreshUserContext).not.toHaveBeenCalled();
   });

@@ -10,17 +10,17 @@ import {
   Unlink,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import {
   ClientIntegrationsSectionFragmentDoc,
-  ClientIntegrationsSectionGreenInvoiceDocument,
   type ClientIntegrationsInput,
 } from '@/gql/graphql.js';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { clientIntegrationsSectionGreenInvoiceQuery } from '../../../relay/mirrored/client-integrations-section-green-invoice.js';
 import {
   Accordion,
   AccordionContent,
@@ -136,14 +136,18 @@ export function IntegrationsSection({ data, refetchBusiness }: Props) {
   const { updateClient } = useUpdateClient();
 
   const [{ data: greenInvoiceData, fetching: fetchingGreenInvoice }, fetchGreenInvoiceClient] =
-    useQuery({
-      query: ClientIntegrationsSectionGreenInvoiceDocument,
-      variables: {
+    useMirroredQuery(
+      clientIntegrationsSectionGreenInvoiceQuery,
+      {
         clientId: business?.id ?? '',
       },
-      pause:
-        !integrations?.greenInvoiceInfo || !business?.id || !openSections.includes('green-invoice'),
-    });
+      {
+        pause:
+          !integrations?.greenInvoiceInfo ||
+          !business?.id ||
+          !openSections.includes('green-invoice'),
+      },
+    );
   const greenInvoiceClient = greenInvoiceData?.greenInvoiceClient;
   const hiveClient = integrations?.hiveId;
 

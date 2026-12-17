@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { Calendar, ExternalLink, LinkIcon } from 'lucide-react';
-import { useQuery, type UseQueryExecute } from 'urql';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { ClientContractsSectionDocument, type ClientContractsSectionQuery } from '@/gql/graphql.js';
+import { type ClientContractsSectionQuery } from '@/gql/graphql.js';
 import {
   formatAmountWithCurrency,
   getDocumentNameFromType,
@@ -12,6 +11,8 @@ import {
   standardPlan,
 } from '@/helpers/index.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { clientContractsSectionQuery } from '../../../relay/mirrored/client-contracts-section.js';
 import {
   ModifyContractDialog,
   type ContractFormValues,
@@ -68,11 +69,8 @@ interface Props {
 }
 
 export function ContractsSection({ clientId }: Props) {
-  const [{ data, fetching }, refetch] = useQuery({
-    query: ClientContractsSectionDocument,
-    variables: {
-      clientId,
-    },
+  const [{ data, fetching }, refetch] = useMirroredQuery(clientContractsSectionQuery, {
+    clientId,
   });
 
   const contracts = useMemo(() => {
@@ -117,7 +115,7 @@ function ContractCard({
 }: {
   clientId: string;
   contract: ClientContractsSectionQuery['contractsByClient'][number];
-  refetch: UseQueryExecute;
+  refetch: () => Promise<void>;
 }) {
   const isActive = !!contract.isActive;
 

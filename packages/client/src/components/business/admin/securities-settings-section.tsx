@@ -1,6 +1,5 @@
 import { useContext, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { CandlestickChart, Info, Save, X } from 'lucide-react';
-import { useQuery } from 'urql';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -14,7 +13,6 @@ import {
 } from '@/components/ui/card.js';
 import { Separator } from '@/components/ui/separator.js';
 import {
-  SecuritiesSettingsSectionDocument,
   type SecuritiesContextInput,
   type SecuritiesSettingsSectionQuery,
   type SecuritiesTaxCategoryKey,
@@ -26,6 +24,8 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateSecuritiesContext } from '@/hooks/use-update-securities-context.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { securitiesSettingsSectionQuery } from '../../../relay/mirrored/securities-settings-section.js';
 import {
   SECURITIES_TAX_CATEGORY_LABELS,
   SecuritiesTaxCategoryDialog,
@@ -157,9 +157,7 @@ export function SecuritiesSettingsSection({ adminBusinessId }: Props): ReactElem
 
 function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
   const { refreshUserContext } = useContext(UserContext);
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: SecuritiesSettingsSectionDocument,
-  });
+  const [{ data, fetching, error }, refetch] = useMirroredQuery(securitiesSettingsSectionQuery, {});
   const context = data?.adminContext.securitiesContext;
   const stored = useMemo(() => toSettings(context), [context]);
 
@@ -203,7 +201,7 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
     [selectableTaxCategories, context],
   );
 
-  const reload = () => refetch({ requestPolicy: 'network-only' });
+  const reload = () => refetch();
 
   async function onSave() {
     if (!changedInput) {

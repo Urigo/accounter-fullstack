@@ -3,13 +3,10 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
-import {
-  AdminFinancialAccountsSectionDocument,
-  PrivateOrBusinessType,
-  type AdminFinancialAccountsSectionQuery,
-} from '@/gql/graphql.js';
+import { PrivateOrBusinessType, type AdminFinancialAccountsSectionQuery } from '@/gql/graphql.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { adminFinancialAccountsSectionQuery } from '../../../relay/mirrored/admin-financial-accounts-section.js';
 import {
   parseAccountPrefill,
   parseEditAccountLink,
@@ -115,11 +112,8 @@ interface Props {
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
 
-  const [{ data, fetching }, refetch] = useQuery({
-    query: AdminFinancialAccountsSectionDocument,
-    variables: {
-      adminId,
-    },
+  const [{ data, fetching }, refetch] = useMirroredQuery(adminFinancialAccountsSectionQuery, {
+    adminId,
   });
 
   useEffect(() => {

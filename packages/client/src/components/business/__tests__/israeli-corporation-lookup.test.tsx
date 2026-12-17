@@ -8,8 +8,10 @@ const { useQueryMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../relay/mirrored-query.js', () => ({
+  useMirroredQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
 }));
 
 type QueryArgs = { variables: { corporationNumber: string }; pause: boolean };
@@ -100,7 +102,7 @@ describe('IsraeliCorporationLookup', () => {
       variables: { corporationNumber: '516232675' },
       pause: false,
       // failures show an inline notice, not the global error toast
-      context: { suppressErrorToast: true },
+      quiet: true,
     });
     const text = container.textContent;
     expect(text).toContain('הגילדה למוצרי תוכנה בע"מ');

@@ -1,6 +1,5 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
-import { useQuery } from 'urql';
 import { ComboBox } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -14,12 +13,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { EmailIngestionSenderTagRulesDocument } from '@/gql/graphql.js';
 import { useCreateEmailIngestionSenderTagRule } from '@/hooks/use-create-email-ingestion-sender-tag-rule.js';
 import { useDeleteEmailIngestionSenderTagRule } from '@/hooks/use-delete-email-ingestion-sender-tag-rule.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSetEmailIngestionSenderTagRuleActive } from '@/hooks/use-set-email-ingestion-sender-tag-rule-active.js';
+import { useMirroredQuery } from '@/relay/mirrored-query.js';
+import { emailIngestionSenderTagRulesQuery } from '@/relay/mirrored/email-ingestion-sender-tag-rules.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -42,12 +42,13 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
  * email, i.e. whoever sent or forwarded it to the business's ingest address.
  */
 export function SenderTagRulesCard({ businessId }: { businessId: string }): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: EmailIngestionSenderTagRulesDocument,
-    variables: { businessId },
-  });
+  const [{ data, fetching, error }, refetch] = useMirroredQuery(
+    emailIngestionSenderTagRulesQuery,
+    { businessId },
+    { quiet: true },
+  );
   useQueryErrorToast(error, 'sender tag rules');
-  const reload = () => refetch({ requestPolicy: 'network-only' });
+  const reload = () => refetch();
 
   const { selectableTags, fetching: fetchingTags } = useGetTags();
   const { createSenderTagRule, fetching: creating } = useCreateEmailIngestionSenderTagRule();

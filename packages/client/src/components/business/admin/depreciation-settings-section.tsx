@@ -1,6 +1,5 @@
 import { useContext, useMemo, useState, type ReactElement } from 'react';
 import { Save, TrendingDown } from 'lucide-react';
-import { useQuery } from 'urql';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -12,16 +11,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card.js';
-import {
-  DepreciationSettingsSectionDocument,
-  type AdminContextInput,
-  type DepreciationSettingsSectionQuery,
-} from '@/gql/graphql.js';
+import { type AdminContextInput, type DepreciationSettingsSectionQuery } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { depreciationSettingsSectionQuery } from '../../../relay/mirrored/depreciation-settings-section.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -140,9 +137,10 @@ export function DepreciationSettingsSection({ adminBusinessId }: Props): ReactEl
 }
 
 function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: DepreciationSettingsSectionDocument,
-  });
+  const [{ data, fetching, error }, refetch] = useMirroredQuery(
+    depreciationSettingsSectionQuery,
+    {},
+  );
   const context = data?.adminContext;
   const [edits, setEdits] = useState<Partial<Record<SettingInput, string>>>({});
   const { updateDepreciationSettings, fetching: saving } = useUpdateDepreciationSettings();
@@ -165,7 +163,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
     });
     if (result) {
       setEdits({});
-      refetch({ requestPolicy: 'network-only' });
+      refetch();
     }
   };
 

@@ -1,6 +1,5 @@
 import { useContext, useState, type ReactElement } from 'react';
 import { Award, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useQuery } from 'urql';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   AlertDialog,
@@ -42,7 +41,6 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import {
-  TaxIncentivesSectionDocument,
   type DevelopmentArea,
   type TaxIncentiveApprovalAuthority,
   type TaxIncentiveApprovalStatus,
@@ -56,6 +54,8 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { taxIncentivesSectionQuery } from '../../../relay/mirrored/tax-incentives-section.js';
 import { BenefitedIntangibleAssetsCard } from './benefited-intangible-assets-section.js';
 import {
   APPROVAL_AUTHORITY_OPTIONS,
@@ -150,16 +150,15 @@ export function TaxIncentivesSection({ adminBusinessId }: Props): ReactElement |
 type Editing = { kind: 'new' } | { kind: 'edit'; regime: Regime };
 
 function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: TaxIncentivesSectionDocument,
-    variables: { adminBusinessId },
+  const [{ data, fetching, error }, refetch] = useMirroredQuery(taxIncentivesSectionQuery, {
+    adminBusinessId,
   });
   const regimes = data?.adminBusiness.taxIncentiveRegimes;
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Regime | null>(null);
   const { deleteTaxIncentiveRegime, fetching: deletingNow } = useDeleteTaxIncentiveRegime();
 
-  const reload = () => refetch({ requestPolicy: 'network-only' });
+  const reload = () => refetch();
 
   const onConfirmDelete = async () => {
     if (!deleting) {
