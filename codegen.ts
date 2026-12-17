@@ -81,6 +81,8 @@ const config: CodegenConfig = {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
+          AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
+          AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
@@ -143,6 +145,8 @@ const config: CodegenConfig = {
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
           DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
+          Discussion: '../modules/discussions/types.js#DiscussionRow',
+          DiscussionMessage: '../modules/discussions/types.js#DiscussionMessageRow',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           DocumentSuggestions: '../shared/types#DocumentSuggestionsProto',
           DynamicReportComment: '../modules/reports/types.js#IGetCommentsByThreadIdsResult',
@@ -240,6 +244,9 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#SecurityYearEndHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
+          SecurityEodPrice: '../modules/foreign-securities/types.js#SecurityEodPriceProto',
+          SecurityEodPricesSyncResult:
+            '../modules/foreign-securities/types.js#SecurityEodPricesSyncResultProto',
           SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:

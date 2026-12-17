@@ -77,24 +77,32 @@ export const NewBranchDialog = forwardRef<NewBranchDialogRef, Props>(function Ne
             Create a new branch in the {newBranchTarget === 'bank' ? 'Bank' : 'Report'} panel.
           </DialogDescription>
         </DialogHeader>
-        <div className="py-4">
-          <Label htmlFor="new-branch-name">Branch Name</Label>
-          <Input
-            id="new-branch-name"
-            value={newBranchName}
-            onChange={e => setNewBranchName(e.target.value)}
-            className="mt-2"
-            placeholder="Enter branch name..."
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setNewBranchDialogOpen(false)}>
-            Cancel
-          </Button>
-          <Button onClick={handleAddBranchSubmit} disabled={!newBranchName.trim()}>
-            Create
-          </Button>
-        </DialogFooter>
+        <form
+          className="grid gap-4"
+          onSubmit={e => {
+            e.preventDefault();
+            handleAddBranchSubmit();
+          }}
+        >
+          <div className="py-4">
+            <Label htmlFor="new-branch-name">Branch Name</Label>
+            <Input
+              id="new-branch-name"
+              value={newBranchName}
+              onChange={e => setNewBranchName(e.target.value)}
+              className="mt-2"
+              placeholder="Enter branch name..."
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setNewBranchDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!newBranchName.trim()}>
+              Create
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

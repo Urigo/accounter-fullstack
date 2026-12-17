@@ -183,6 +183,8 @@ function bankProfitLossProblems(params: {
   history: readonly SecurityExecutionRow[];
   costBasis: FifoCostBasis;
   proceedsForeign: number;
+  /** The currency the disposal was paid in, which its lots' costs are in */
+  currency: Currency;
   isForeign: boolean;
 }): string[] {
   const { execution, costBasis, isForeign } = params;
@@ -201,17 +203,25 @@ function bankProfitLossProblems(params: {
     saleRate,
     lots: costBasis.lots.map((lot, index) => ({ ...lot, rate: lotRates[index]! })),
   });
-  const lotsCommission = costBasis.lots.reduce((sum, lot) => {
+  // each lot's share of its purchase's commission, by units: in shekels, and in the lot's currency
+  // when the purchase reports it in that currency
+  const lotCommissions = costBasis.lots.map(lot => {
     const acquisition = historyById.get(lot.executionId);
     const units = Number(acquisition?.nv);
-    return acquisition && units > 0
-      ? sum + (commissionLocal(acquisition) * lot.units) / units
-      : sum;
-  }, 0);
+    if (!acquisition || !Number.isFinite(units) || units <= 0) {
+      return { local: 0, foreign: 0 };
+    }
+    const share = lot.units / units;
+    const foreign =
+      currencyOfLabel(acquisition.trade_currency) === params.currency
+        ? Math.abs(toAmount(acquisition.trade_commission_value_trade_currency))
+        : 0;
+    return { local: commissionLocal(acquisition) * share, foreign: foreign * share };
+  });
   const mismatches = compareWithBankProfitLoss({
     execution,
     pnl,
-    commissionsLocal: commissionLocal(execution) + lotsCommission,
+    commissions: { disposalLocal: commissionLocal(execution), lots: lotCommissions },
     isForeign,
   });
   if (!mismatches.length) {
@@ -225,14 +235,18 @@ function bankProfitLossProblems(params: {
         `${lot.units} bought on ${lot.tradeDate} for ${formatStringifyAmount(lot.costForeign)} at ${lotRates[index]}`,
     )
     .join('; ');
-  const describe = ({ field, ours, bank }: BankProfitLossMismatch) => {
+  const describe = ({ field, ours, oursWithCommissions, bank }: BankProfitLossMismatch) => {
+    const withCommissions =
+      oursWithCommissions != null && Math.abs(oursWithCommissions - ours) >= MIN_AMOUNT
+        ? `, or ${formatStringifyAmount(oursWithCommissions)} ₪ with the purchase commissions in the cost and the ${params.kind === 'SALE' ? 'sale' : 'redemption'} commission off the proceeds`
+        : '';
     switch (field) {
       case 'NOMINAL':
-        return `a nominal profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪`;
+        return `a nominal profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪${withCommissions}`;
       case 'RATE':
-        return `linkage of ${formatStringifyAmount(bank)} ₪ (the size of the exchange-rate profit/loss, which it reports without a sign), where its FIFO lots come to an exchange-rate profit/loss of ${formatStringifyAmount(ours)} ₪`;
+        return `linkage of ${formatStringifyAmount(bank)} ₪ (the size of the exchange-rate profit/loss, which it reports without a sign), where its FIFO lots come to an exchange-rate profit/loss of ${formatStringifyAmount(ours)} ₪${withCommissions}`;
       case 'REAL':
-        return `a real profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪ (the lower of the price and nominal profit/loss)`;
+        return `a real profit/loss of ${formatStringifyAmount(bank)} ₪, where its FIFO lots come to ${formatStringifyAmount(ours)} ₪ (the lower of the price and nominal profit/loss)${withCommissions}`;
     }
   };
   return mismatches.map(
@@ -453,6 +467,7 @@ async function disposalLedgerEntries(params: {
     history,
     costBasis,
     proceedsForeign,
+    currency: cashCurrency,
     isForeign,
   })) {
     params.errors.add(problem);

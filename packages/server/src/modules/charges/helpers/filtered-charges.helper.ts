@@ -218,6 +218,7 @@ async function fetchChargesWindow(
         withoutReceipt: filters?.withoutReceipt,
         withoutDocuments: filters?.withoutDocuments,
         withOpenDocuments: filters?.withOpenDocuments,
+        withOpenIssues: filters?.withOpenIssues,
         withoutTransactions: filters?.withoutTransactions,
         withoutLedger: filters?.withoutLedger,
         withoutTags: filters?.withoutTags,

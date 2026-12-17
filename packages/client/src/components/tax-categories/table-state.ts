@@ -32,20 +32,10 @@ const SORTABLE_COLUMN_IDS = new Set([
  * URL query param holding the "used in year" filter: only the tax categories in a ledger record of
  * that year. The annual audit links here with it set.
  */
-export const TAX_CATEGORIES_USED_IN_YEAR_PARAM = 'usedInYear';
-
-/**
- * Reads the "used in year" filter from the URL. Like the table state it comes from a pasted link,
- * so anything that is not a calendar year reads as no filter.
- */
-export function parseUsedInYear(params: URLSearchParams): number | undefined {
-  const raw = params.get(TAX_CATEGORIES_USED_IN_YEAR_PARAM);
-  if (!raw || !/^\d{1,4}$/.test(raw)) {
-    return undefined;
-  }
-  const year = Number(raw);
-  return year >= 1 ? year : undefined;
-}
+export {
+  USED_IN_YEAR_PARAM as TAX_CATEGORIES_USED_IN_YEAR_PARAM,
+  parseUsedInYear,
+} from '../../helpers/used-in-year.js';
 
 /** URL query-param keys owned by the tax categories table. */
 export const TAX_CATEGORIES_TABLE_PARAM_KEYS = ['page', 'pageSize', 'sort'] as const;

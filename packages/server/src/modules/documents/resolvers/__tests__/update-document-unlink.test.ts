@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_UUID } from '../../../../shared/constants.js';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
 import { deleteCharges } from '../../../charges/helpers/delete-charges.helper.js';
+import { ChargeDiscussionsProvider } from '../../../charges/providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { BusinessTripEmployeePaymentsProvider } from '../../../business-trips/providers/business-trips-employee-payments.provider.js';
 import { DepreciationDisposalsProvider } from '../../../depreciation/providers/depreciation-disposals.provider.js';
@@ -81,6 +82,10 @@ function contextWithSoleDocument({ transactions = [] }: { transactions?: unknown
       }
       if (token === MiscExpensesProvider) {
         return { getExpensesByChargeIdLoader: byChargeId([]) };
+      }
+      if (token === ChargeDiscussionsProvider) {
+        // the former charge has no discussions of its own, so nothing keeps it
+        return { discussionIdsByChargeIdLoader: byChargeId([]) };
       }
       if (
         [

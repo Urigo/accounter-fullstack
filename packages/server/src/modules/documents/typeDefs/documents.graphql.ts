@@ -64,7 +64,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Updates fields of one document: type, serial number, date, amount, VAT, creditor and debtor, charge link and more. Omitted or null fields are left as is. Every call also marks the document as reviewed. Moving it to another charge deletes the former charge when that leaves it with no transactions, documents or misc expenses, and reports it in deletedChargeId. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The document's charge, and the charge it is moved to, drop from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
+    " Updates fields of one document: type, serial number, date, amount, VAT, creditor and debtor, charge link and more. Omitted or null fields are left as is. Every call also marks the document as reviewed. Moving it to another charge deletes the former charge when that leaves it with no transactions, documents or misc expenses, unless the charge has discussions of its own (it is then kept), and reports it in deletedChargeId. The document's discussions move with it. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The document's charge, and the charge it is moved to, drop from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
     updateDocument(
       documentId: UUID!
       " The values to set. Omitted or null fields are left as is "
@@ -73,8 +73,12 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Deletes one document record. The stored file itself is not removed from file storage. Cannot be undone. When the document was the last thing on its charge (no transactions, documents or misc expenses left), that charge is deleted too and reported in deletedChargeId; otherwise the charge drops from APPROVED to PENDING accountant status. An unknown id is an error. "
-    deleteDocument(documentId: UUID!): DeleteDocumentResult!
+    " Deletes one document record. The stored file itself is not removed from file storage. Cannot be undone. The document's discussions (comments, notes and issues people wrote on it) are kept: they move to its charge, labelled with the document they were on. A document with no charge has nowhere to move them, so they are deleted with it, with all their messages, but only when discussionsToDelete says how many there are: otherwise it is refused with an error whose extensions carry code DISCUSSIONS_TO_DELETE_MISMATCH and discussions, the actual number. The discussions and the document go in one transaction; a refused or failed delete changes nothing. When the document was the last thing on its charge (no transactions, documents or misc expenses left) and the charge has no discussions of its own, counting those just moved to it, that charge is deleted too and reported in deletedChargeId; otherwise the charge is kept and drops from APPROVED to PENDING accountant status. An unknown id is an error. "
+    deleteDocument(
+      documentId: UUID!
+      " for a document with no charge: how many discussions will be deleted with it, as shown to the user; omit or 0 when it has none. Any other number than the actual one is refused, and the error states the actual number. Ignored for a document on a charge, whose discussions move to the charge and are not deleted "
+      discussionsToDelete: Int
+    ): DeleteDocumentResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
@@ -142,7 +146,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true, external: true)
-    " Splits a charge by its documents: every document of the charge that is not listed in documentIdsToKeep is moved to a new charge of its own. The original charge is deleted when that leaves it with no transactions, documents or misc expenses; otherwise it drops from APPROVED to PENDING accountant status. Returns the original charge (unless deleted) followed by the new charges, or an empty list when there was nothing to move. Not one database transaction. To move a single document use updateDocument with fields.chargeId. "
+    " Splits a charge by its documents: every document of the charge that is not listed in documentIdsToKeep is moved to a new charge of its own. The original charge is deleted when that leaves it with no transactions, documents or misc expenses, unless it has discussions of its own; otherwise it is kept and drops from APPROVED to PENDING accountant status. Returns the original charge (unless deleted) followed by the new charges, or an empty list when there was nothing to move. Not one database transaction. To move a single document use updateDocument with fields.chargeId. "
     chargeSpreadDocuments(
       chargeId: UUID!
       " Documents that stay on the charge. Omitted or empty: every document is moved out "
@@ -464,7 +468,7 @@ export default gql`
     success: Boolean!
     " the charge the deleted document belonged to, if any "
     chargeId: UUID
-    " set when that charge became empty and was deleted along with the document "
+    " set when that charge became empty, with no discussions of its own, and was deleted along with the document "
     deletedChargeId: UUID
   }
 

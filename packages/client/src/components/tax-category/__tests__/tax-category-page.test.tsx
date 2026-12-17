@@ -17,6 +17,10 @@ vi.mock('../../../hooks/use-update-tax-category.js', () => ({
   useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
 }));
 
+vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
+  useGetSortCodes: () => ({ fetching: false, refresh: vi.fn(), sortCodes: [], selectableSortCodes: [] }),
+}));
+
 vi.mock('../../common/inputs/sort-code-select.js', () => ({
   SortCodeSelect: ({ value }: { value?: number | string | null }) => (
     <span data-testid="sort-code-select">{value}</span>
@@ -74,7 +78,7 @@ const employeeContext = {
 
 type Overrides = Partial<{
   name: string;
-  sortCode: { id: string; key: number; name: string } | null;
+  sortCode: { id: string; key: number; name: string; defaultIrsCode?: number | null } | null;
   irsCode: number | null;
   taxExcluded: boolean;
   revalueAtYearEnd: boolean;
@@ -199,6 +203,32 @@ describe('TaxCategoryPage', () => {
       render({ irsCode: null, sortCode: null });
 
       expect(facts()).toEqual(['Sort code—', 'IRS code—', 'SinceJan 2022']);
+    });
+
+    it("shows the sort code's default IRS code, marked as such, for a category without one", () => {
+      render({
+        irsCode: null,
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2400 (sort code default)');
+    });
+
+    it("marks an IRS code equal to the sort code's default as a redundant override", () => {
+      render({
+        irsCode: 2400,
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2400 (redundant override)');
+    });
+
+    it("marks an IRS code that differs from the sort code's default as an override", () => {
+      render({
+        sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+      });
+
+      expect(facts()).toContain('IRS code2300 (override)');
     });
   });
 

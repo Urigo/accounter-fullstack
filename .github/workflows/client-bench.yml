@@ -48,7 +48,6 @@ jobs:
       E2E_POSTGRES_USER: postgres
       E2E_POSTGRES_PASSWORD: postgres
       E2E_POSTGRES_DB: accounter_e2e
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
     steps:
       - name: Checkout
@@ -66,8 +65,23 @@ jobs:
       # The base client is built from its own checkout, with its own dependencies and generated
       # documents, so it is exactly what the base branch ships. Its folder is set here, not in the
       # job's `env`: that cannot read the `runner` context, and GitHub rejects the whole file.
+      #
+      # The base is the first parent of the merge commit checked out above: the base branch commit
+      # that head is the pull request merged into. Not `pull_request.base.sha`: GitHub recomputes the
+      # merge commit when the job starts, against the base branch as it is then, while the event
+      # keeps the base of when it fired. A job that waited in the queue while the base branch moved
+      # then compared head against an older base, and blamed the pull request for every commit in
+      # between. The checkout is shallow, so `HEAD^1` cannot be resolved; the merge commit's object
+      # still names its parents.
       - name: Checkout Base
         run: |
+          BASE_SHA="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')"
+          if [ -z "$BASE_SHA" ]; then
+            echo "Cannot find the base commit: HEAD has no parent" >&2
+            exit 1
+          fi
+          echo "Benchmarking against base $BASE_SHA"
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           echo "BASE_DIR=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           BASE_DIR="$RUNNER_TEMP/base"
           git fetch --no-tags --depth=1 origin "$BASE_SHA"

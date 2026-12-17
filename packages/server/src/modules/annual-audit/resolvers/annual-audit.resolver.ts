@@ -1,6 +1,15 @@
 import { errorSimplifier } from '../../../shared/errors.js';
+import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
+import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditModule } from '../types.js';
+
+/**
+ * The roles that may read the annual audit setup checks. The typeDefs' `@requiresAnyRole`
+ * directive repeats this list as a literal and must be kept in sync with it.
+ */
+const ANNUAL_AUDIT_ROLES = ['business_owner', 'accountant'] as const;
 
 export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
   Query: {
@@ -10,6 +19,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       } catch (error) {
         throw errorSimplifier(
           `Failed to get annual audit opening balance status for owner ${ownerId}, year ${year}`,
+          error,
+        );
+      }
+    },
+    annualAuditSetupChecks: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
+      try {
+        const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        const facts = await loadAnnualAuditSetupFacts(injector, ownerId, year);
+        const { status, items } = buildAnnualAuditSetupChecks(facts);
+        return { ownerId, year, status, items: items.map(item => ({ ...item, ownerId, year })) };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to get the annual audit setup checks for owner ${requestedOwnerId}, year ${year}`,
           error,
         );
       }
@@ -88,6 +113,16 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
+  },
+  AnnualAuditSetupChecks: {
+    id: result => `${result.ownerId}:${result.year}`,
+    ownerId: result => result.ownerId,
+    year: result => result.year,
+    status: result => result.status,
+    items: result => result.items,
+  },
+  AnnualAuditSetupCheck: {
+    id: check => `${check.ownerId}:${check.year}:${check.checkId}`,
   },
   AnnualAuditStepStatusInfo: {
     evidence: stepStatus => stepStatus.evidence ?? null,

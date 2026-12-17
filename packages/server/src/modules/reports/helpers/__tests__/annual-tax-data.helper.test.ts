@@ -1,18 +1,22 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
+import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { IGetAllSortCodesResult } from '../../../sort-codes/types.js';
 import { loadAnnualTaxData } from '../annual-tax-data.helper.js';
-import { calculateTaxAmounts } from '../tax.helper.js';
+import { calculateYearTax } from '../tax.helper.js';
 
-vi.mock('../tax.helper.js', async importOriginal => ({
-  ...(await importOriginal<typeof import('../tax.helper.js')>()),
-  calculateTaxAmounts: vi.fn(async () => ({ taxableIncomeAmount: 1234 })),
-}));
+vi.mock('../tax.helper.js', async importOriginal => {
+  const original = await importOriginal<typeof import('../tax.helper.js')>();
+  return { ...original, calculateYearTax: vi.fn(original.calculateYearTax) };
+});
 
 const OWNER_ID = 'owner';
 
@@ -59,6 +63,26 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
     [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    // read by the tax computation (`calculateTaxAmounts`)
+    [
+      AdminContextProvider,
+      {
+        getVerifiedAdminContext: async () => ({
+          general: { taxCategories: {} },
+          foreignSecurities: { taxCategories: {} },
+        }),
+      },
+    ],
+    [
+      CorporateTaxesProvider,
+      {
+        getCorporateTaxesByDateLoader: {
+          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
+        },
+      },
+    ],
+    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   return { injector, getLedgerRecordsByDates };
@@ -66,7 +90,7 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
 
 describe('loadAnnualTaxData', () => {
   beforeEach(() => {
-    vi.mocked(calculateTaxAmounts).mockClear();
+    vi.mocked(calculateYearTax).mockClear();
   });
 
   it("reads the owner's books up to the end of the year", async () => {
@@ -138,15 +162,14 @@ describe('loadAnnualTaxData', () => {
     const { injector } = fakeInjector();
     const data = await loadAnnualTaxData(injector, OWNER_ID, 2025);
 
-    expect(calculateTaxAmounts).toHaveBeenCalledOnce();
-    expect(calculateTaxAmounts).toHaveBeenCalledWith(
+    expect(calculateYearTax).toHaveBeenCalledOnce();
+    expect(calculateYearTax).toHaveBeenCalledWith(
       injector,
       2025,
-      data.decoratedLedgerRecords,
-      900,
-      -600,
-      4100,
+      data.decoratedLedgerByYear,
+      data.profitLossByYear,
     );
-    expect(data.taxAmounts).toEqual({ taxableIncomeAmount: 1234 });
+    // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
+    expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
   });
 });

@@ -8,6 +8,7 @@ import {
   Image,
   Link as LinkIcon,
   ListPlus,
+  MessageSquarePlus,
   MoreVertical,
   ScanText,
   Trash,
@@ -124,6 +125,14 @@ export function DocumentActionsMenu({
             <ScanText className="size-4" />
             Re-run OCR
           </DropdownMenuItem>
+          {/* Only where the table shows discussions: it opens the document's discussions, with a
+              composer to start one. */}
+          {document.discussions && (
+            <DropdownMenuItem onSelect={document.discussions.onOpen}>
+              <MessageSquarePlus className="size-4" />
+              Start Discussion
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 

@@ -41,6 +41,11 @@ const ChargesLedgerValidation = lazyScreen(() =>
     default: m.ChargesLedgerValidation,
   })),
 );
+const Discussions = lazyScreen(() =>
+  import('../components/screens/charges/discussions.js').then(m => ({
+    default: m.DiscussionsPage,
+  })),
+);
 const ChargeMatchingReviewScreen = lazyScreen(() =>
   import('../components/charge-matching/index.js').then(m => ({
     default: m.ChargeMatchingReviewScreen,
@@ -435,6 +440,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: 'Ledger Validation',
                       breadcrumb: 'Ledger Validation',
+                    },
+                  },
+                  {
+                    path: 'discussions',
+                    element: withSuspense(Discussions, <PageSkeleton />),
+                    handle: {
+                      title: 'Discussions',
+                      breadcrumb: 'Discussions',
                     },
                   },
                   {

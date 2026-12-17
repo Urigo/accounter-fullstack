@@ -33,61 +33,74 @@ export default gql`
     missingInfoSuggestions: ChargeSuggestions
     " a counterparty for the charge's transactions that have none (fees aside). Null when there are none, or when the per-transaction suggestions do not agree on one business "
     counterpartySuggestion: ChargeCounterpartySuggestion
+    " a quick fix for a charge whose transactions are all bank fees (a fee charged and refunded, a lone fee): book it as a COMMON charge on the general fees tax category, which needs no counterparty, documents or VAT. Null unless the charge has no stored type, has transactions and every one of them is a fee, and does not already carry the general fees tax category "
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type CommonCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type FinancialCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type ConversionCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type SalaryCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type InternalTransferCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type DividendCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type BusinessTripCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type MonthlyVatCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type BankDepositCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type ForeignSecuritiesCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   extend type CreditcardBankCharge {
     missingInfoSuggestions: ChargeSuggestions
     counterpartySuggestion: ChargeCounterpartySuggestion
+    generalFeesSuggestion: ChargeGeneralFeesSuggestion
   }
 
   " a counterparty suggested for the transactions of a charge that have none "
@@ -96,6 +109,12 @@ export default gql`
     counterparty: FinancialEntity!
     " the charge's transactions without a counterparty, which the suggestion is for "
     transactionIds: [UUID!]!
+  }
+
+  " Booking suggested for a charge made only of fee transactions. Nothing is applied: write it with updateCharge (type COMMON, defaultTaxCategoryID set to taxCategory.id), then call regenerateLedgerRecords "
+  type ChargeGeneralFeesSuggestion {
+    " the general fees tax category of the admin context "
+    taxCategory: TaxCategory!
   }
 
   " Suggested values for a charge that lacks tags or a description. Nothing is applied: write them with updateCharge "

@@ -22,7 +22,8 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  * Facts read off `insertTaxCategory` that shape it:
  *
  * - The owner is the business the request is scoped to (the write target), not an input.
- * - With a `sortCode` and no `irsCode`, the IRS code is filled from the sort code's default.
+ * - With a `sortCode` and no `irsCode`, the category stores no IRS code and follows the sort
+ *   code's default (the reports fall back to it); `irsCode` is only for an override.
  * - `isActive` defaults to true, `taxExcluded` and `revalueAtYearEnd` to false.
  * - It is not transactional: the financial entity is inserted first and the tax-category row
  *   second, and a failure on the second leaves the first behind. Upstream does not refuse a
@@ -50,10 +51,17 @@ const createTaxCategoryInput = z.object({
     .optional()
     .describe(
       'Sort-code key the tax category is grouped under (resolve with accounter_list_sort_codes; ' +
-        'e.g. the banks’ sort code for a bank account). When given without irsCode, upstream ' +
-        'fills the IRS code from the sort code’s default.',
+        'e.g. the banks’ sort code for a bank account). When given without irsCode, the ' +
+        'category follows the sort code’s default IRS code.',
     ),
-  irsCode: z.number().int().optional().describe('IRS code (Israeli tax authority).'),
+  irsCode: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'IRS code (Israeli tax authority), overriding the sort code’s default. Leave it out ' +
+        'unless the category differs from its sort code’s default.',
+    ),
   hashavshevetName: z
     .string()
     .min(1)
@@ -190,7 +198,8 @@ export const createTaxCategoryTool: ToolDefinition<typeof createTaxCategoryInput
     'fields the Tax Categories page offers — `sortCode`, `irsCode`, `taxExcluded` (default ' +
     'false), `revalueAtYearEnd` (default false), `isActive` (default true) — and ' +
     '`hashavshevetName`. With a `sortCode` and no ' +
-    '`irsCode`, the IRS code comes from the sort code’s default. A name the business already ' +
+    '`irsCode`, the category follows the sort code’s default IRS code (its `irsCode` stays ' +
+    'null). A name the business already ' +
     'has is refused with the existing id, so a retry cannot create a duplicate. If upstream ' +
     'reports an error, look the name up with `accounter_list_tax_categories` before calling ' +
     'again: the upstream insert is not atomic and a partial record may exist. The echo under ' +

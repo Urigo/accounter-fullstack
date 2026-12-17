@@ -71,20 +71,28 @@ describe('getMeshSDK logging', () => {
   it.each([
     ['DEBUG', '1'],
     ['LOG_LEVEL', 'debug'],
-  ])('logs no token, headers or response body with %s=%s', async (name, value) => {
+  ])('logs no upstream request with %s=%s', async (name, value) => {
     process.env[name] = value;
-
-    expectNothingSensitive(await callAndCaptureLogs());
-  });
-
-  it('logs the upstream request only when GREEN_INVOICE_LOG_LEVEL opts in to debug', async () => {
-    process.env['GREEN_INVOICE_LOG_LEVEL'] = 'debug';
 
     const logged = await callAndCaptureLogs();
 
-    expect(logged).toContain('Fetching');
-    expect(logged).toContain(TOKEN);
+    expect(logged).not.toContain('Connect GET');
+    expectNothingSensitive(logged);
   });
+
+  it.each(['debug', 'trace'])(
+    'logs the upstream request, without token, headers or body, at GREEN_INVOICE_LOG_LEVEL=%s',
+    async level => {
+      process.env['GREEN_INVOICE_LOG_LEVEL'] = level;
+
+      const logged = await callAndCaptureLogs();
+
+      expect(logged).toContain(
+        `Connect GET https://api.greeninvoice.co.il/api/v1/clients/${CLIENT_ID}`,
+      );
+      expectNothingSensitive(logged);
+    },
+  );
 
   it('falls back to info, with a warning, for an unknown GREEN_INVOICE_LOG_LEVEL', async () => {
     process.env['GREEN_INVOICE_LOG_LEVEL'] = 'verbose';

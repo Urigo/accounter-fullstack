@@ -16,8 +16,8 @@ import type { Report1214CompanyOverridesData } from '../../report-1214/types.js'
  * is, in one place, so the forms cannot drift apart. Where each fact lives:
  *
  * - name, file number (`vat_number`), address, phone, email: the business (`businesses`);
- * - assessing office, incorporation date (`registration_date`), tax representative: the admin
- *   business (`businesses_admin`);
+ * - assessing office, incorporation date (`registration_date`), tax representative, line of
+ *   business (`occupation_description`): the admin business (`businesses_admin`);
  * - the year's 1214 profile overrides the registered name, the business address, the email and the
  *   occupation description (the company details the company files with the tax authority).
  *
@@ -54,6 +54,7 @@ export type CompanyIdentityAdminBusiness = Partial<
     | 'tax_assessing_office'
     | 'tax_representative_name'
     | 'tax_representative_license'
+    | 'occupation_description'
   >
 >;
 
@@ -90,7 +91,10 @@ export interface CompanyIdentity {
   phone?: string;
   /** The 1214 profile's email, else `businesses.email` (trimmed). */
   email?: string;
-  /** The 1214 profile's occupation description (trimmed). */
+  /**
+   * The line of business: the 1214 profile's occupation description, else
+   * `businesses_admin.occupation_description` (trimmed).
+   */
   occupationDescription?: string;
   /** The tax assessing office (`businesses_admin.tax_assessing_office`, trimmed). */
   assessingOffice?: string;
@@ -156,7 +160,8 @@ export function resolveCompanyIdentity({
     address: businessAddressOverride ?? booksAddress,
     phone: text(business?.phone_number),
     email: text(profile1214?.email) ?? text(business?.email),
-    occupationDescription: text(profile1214?.occupationDescription),
+    occupationDescription:
+      text(profile1214?.occupationDescription) ?? text(adminBusiness?.occupation_description),
     assessingOffice: text(adminBusiness?.tax_assessing_office),
     incorporationDate: adminBusiness?.registration_date ?? undefined,
     taxRepresentativeName: adminBusiness?.tax_representative_name,

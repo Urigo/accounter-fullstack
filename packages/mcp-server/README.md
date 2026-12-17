@@ -521,7 +521,7 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   businesses and financial accounts are booked to. Mirrors `InsertTaxCategoryInput` (`name`,
   `sortCode`, `irsCode`, `hashavshevetName`, `taxExcluded`, `revalueAtYearEnd`, `isActive`): the Tax
   Categories page's fields plus `hashavshevetName`. The owner is the write target. With a `sortCode`
-  and no `irsCode`, upstream fills the IRS code from the sort code's default. Upstream
+  and no `irsCode`, the category stores no IRS code and follows the sort code's default. Upstream
   `insertTaxCategory` is not atomic (financial entity first, tax-category row second) and does not
   refuse a duplicate name, so the tool reads the owner's tax categories first and refuses an exact
   (case-insensitive) match with the existing id.
@@ -540,10 +540,11 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   businesses, tax categories and tag the ledger uses for each role (the VAT authority, the bank,
   card and wallet businesses it treats as internal wallets, `payoneerBusinessId` for Payoneer fee
   rows, the fee, exchange-rate, depreciation, salary and reserve tax categories, …), the default
-  currencies, `locality`, `ledgerLock`, `dateEstablished` and `initialAccounterYear`. Mirrors
-  `AdminContextInput` except `ownerId` (upstream updates the scoped business, the write target) and
-  the two deprecated foreign-securities fields (`updateSecuritiesContext` owns them). Upstream
-  writes every column as `COALESCE($new, column)`, so only the fields passed change and none can be
+  currencies, `locality`, `dateEstablished` and `initialAccounterYear`. Mirrors `AdminContextInput`
+  except `ownerId` (upstream updates the scoped business, the write target), the two deprecated
+  foreign-securities fields (`updateSecuritiesContext` owns them) and `ledgerLock` (upstream refuses
+  it here: the lock date moves only through `lockLedgerRecords` and `unlockLedger`). Upstream writes
+  every column as `COALESCE($new, column)`, so only the fields passed change and none can be
   cleared; a call that sets nothing is refused before any round trip. The result reads each field it
   set back off the mutation's return value, `{ id, name }` for an id field. Unlike the other write
   tools it requires the **`business_owner`** role, because upstream `updateAdminContext` does
@@ -593,9 +594,10 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   for field (the same fields as create, all optional, plus the required `businessId`), sending only
   what was passed, with the write target as `ownerId`. Upstream writes every column as
   `COALESCE($new, column)`, so a field cannot be cleared and the tool exposes no `null`; each
-  `suggestions` list given replaces the stored list; a new `sortCode` does not refill `irsCode` (it
-  does on insert); and for a client linked to Green Invoice the helper pushes address, city, zip,
-  country and phone there too. A call that changes nothing is refused before any round trip.
+  `suggestions` list given replaces the stored list; a new `sortCode` leaves a stored `irsCode` in
+  place (without one, the business follows the sort code's default); and for a client linked to
+  Green Invoice the helper pushes address, city, zip, country and phone there too. A call that
+  changes nothing is refused before any round trip.
 
 - **`accounter_set_transfer_beneficiary_business`** — set (or, with `businessId: null`, clear) the
   business a saved transfer beneficiary is, through `setBankTransferBeneficiaryBusiness`. Later

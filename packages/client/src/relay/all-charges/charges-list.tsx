@@ -32,6 +32,7 @@ import {
 import type { ChargeExpansion_charge$key } from '../__generated__/ChargeExpansion_charge.graphql.js';
 import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { ChargeRowsDiscussions_charge$data } from '../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import type { ChargeRowsRefetchQuery } from '../__generated__/ChargeRowsRefetchQuery.graphql.js';
 import type { ChargesList_query$key } from '../__generated__/ChargesList_query.graphql.js';
 import type { ChargesListPaginationQuery } from '../__generated__/ChargesListPaginationQuery.graphql.js';
@@ -63,6 +64,7 @@ import { useStoreFragments } from '../use-store-fragment.js';
 import { chargeExpansionQuery } from './charge-expansion.js';
 import {
   chargeRowDeferredFragment,
+  chargeRowDiscussionsFragment,
   chargeRowRefetchQuery,
   chargeRowsFragment,
   toChargeRow,
@@ -101,6 +103,7 @@ const chargesListFragment = graphql`
           id
           ...ChargeRows_charges
           ...ChargeRowsDeferred_charge @defer
+          ...ChargeRowsDiscussions_charge @defer
         }
       }
     }
@@ -157,6 +160,17 @@ export function ChargesList({
         deferredParts.flatMap(deferred => (deferred ? [[deferred.id, deferred] as const] : [])),
       ),
     [deferredParts],
+  );
+
+  // Each row's discussion counter, once it has arrived. A part of its own, so it shows as soon as
+  // it is in, whether or not the slower fields above are.
+  const discussionParts = useStoreFragments<ChargeRowsDiscussions_charge$data>(
+    chargeRowDiscussionsFragment,
+    nodes,
+  );
+  const discussionsById = useMemo(
+    () => new Map(discussionParts.flatMap(part => (part ? [[part.id, part] as const] : []))),
+    [discussionParts],
   );
 
   // Reads a charge again from the server after an edit: its row, and its details as well when
@@ -220,19 +234,24 @@ export function ChargesList({
     () =>
       rowsData.map(charge => {
         const refresh = (): void => refreshCharge(charge.id, false);
-        return toChargeRow(charge, deferredById.get(charge.id), {
-          onChange: refresh,
-          // An edit whose mutation handed the row back: it goes into the store, and the row
-          // follows the store. The mutation itself ran through urql, like every other.
-          onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
-          onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
-          // An action on the row that changes what its details show (a document dropped on it).
-          // The open details are fetched again too.
-          onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
-          onDelete: () => removeRow(charge.id),
-        });
+        return toChargeRow(
+          charge,
+          deferredById.get(charge.id),
+          {
+            onChange: refresh,
+            // An edit whose mutation handed the row back: it goes into the store, and the row
+            // follows the store. The mutation itself ran through urql, like every other.
+            onSaved: saved => (saved ? writeSavedCharge(environment, saved) : refresh()),
+            onApprovalSaved: status => writeAccountantApproval(environment, charge.id, status),
+            // An action on the row that changes what its details show (a document dropped on it).
+            // The open details are fetched again too.
+            onChangeWithExpansion: detailsOpen => refreshCharge(charge.id, detailsOpen),
+            onDelete: () => removeRow(charge.id),
+          },
+          discussionsById.get(charge.id),
+        );
       }),
-    [rowsData, deferredById, environment, refreshCharge, removeRow],
+    [rowsData, deferredById, discussionsById, environment, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, so they are there when it is

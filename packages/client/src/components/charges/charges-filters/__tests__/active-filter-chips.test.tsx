@@ -118,3 +118,11 @@ describe('ActiveFilterChips missing info', () => {
     expect(labels).toEqual(['Missing Documents', 'Missing Tax Category']);
   });
 });
+
+describe('ActiveFilterChips open issues', () => {
+  it('shows a chip for "with open issues", beside "with open documents"', () => {
+    renderWith({ withOpenDocuments: true, withOpenIssues: true });
+    const labels = [...container.querySelectorAll('span.truncate')].map(node => node.textContent);
+    expect(labels).toEqual(['With open documents', 'With open issues']);
+  });
+});

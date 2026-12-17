@@ -407,6 +407,30 @@ describe('BusinessUsersProvider.getUserDisplayNamesLoader', () => {
     expect(mockAuth0Provider.getUserProfileById).not.toHaveBeenCalled();
   });
 
+  it('tells a member with no known name from a non-member, sharing one query with display names', async () => {
+    mockDb.query.mockResolvedValueOnce({
+      // user-1 is a member of B1 with no Auth0 identity and no invitation; GONE is no member.
+      rows: [membershipRow(U1, B1, null)],
+      rowCount: 1,
+    });
+
+    const provider = buildDisplayNameProvider();
+    const [members, names] = await Promise.all([
+      provider.getMemberNamesLoader.loadMany([
+        { userId: U1, businessId: B1 },
+        { userId: GONE, businessId: B1 },
+      ]),
+      provider.getUserDisplayNamesLoader.loadMany([
+        { userId: U1, businessId: B1 },
+        { userId: GONE, businessId: B1 },
+      ]),
+    ]);
+
+    expect(members).toEqual([{ name: null }, null]);
+    expect(names).toEqual([null, null]);
+    expect(mockDb.query).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves malformed ids to null without querying', async () => {
     await expect(
       buildDisplayNameProvider().getUserDisplayNamesLoader.load({

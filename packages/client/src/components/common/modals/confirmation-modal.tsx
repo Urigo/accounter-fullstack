@@ -4,12 +4,14 @@ import {
   useState,
   type Dispatch,
   type ReactElement,
+  type ReactNode,
   type SetStateAction,
 } from 'react';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -18,6 +20,10 @@ import {
 
 interface Props {
   title: string;
+  /** More about what confirming does, under the title */
+  description?: ReactNode;
+  /** Holds Confirm back, for instance while what the description states is still loading */
+  confirmDisabled?: boolean;
   labels?: { cancel?: string; confirm?: string };
   onConfirm: () => void;
   onClose?: () => void;
@@ -29,6 +35,8 @@ interface Props {
 export function ConfirmationModal({
   labels = { cancel: 'Cancel', confirm: 'Confirm' },
   title,
+  description,
+  confirmDisabled = false,
   onConfirm,
   onClose,
   children,
@@ -63,7 +71,10 @@ export function ConfirmationModal({
         </DialogTrigger>
       )}
       <DialogContent className="sm:max-w-[425px]">
-        <DialogHeader>{title && <DialogTitle>{title}</DialogTitle>}</DialogHeader>
+        <DialogHeader>
+          {title && <DialogTitle>{title}</DialogTitle>}
+          {description && <DialogDescription>{description}</DialogDescription>}
+        </DialogHeader>
 
         <DialogFooter>
           <Button
@@ -85,6 +96,7 @@ export function ConfirmationModal({
               onConfirm();
             }}
             variant="default"
+            disabled={confirmDisabled}
           >
             {labels.confirm}
           </Button>

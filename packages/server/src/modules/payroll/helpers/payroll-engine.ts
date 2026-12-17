@@ -865,8 +865,14 @@ export function form102Totals(
   return {
     employeeCount: form.incomeTax.employeeCount,
     controllingShareholderCount: controllingShareholders.employeeCount,
+    // both reports: the regular one and the one of additional payments (code 03)
     nationalInsuranceBase: round2(
-      regular.totalWages + controllingShareholders.totalWages + other.totalWages,
+      regular.totalWages +
+        controllingShareholders.totalWages +
+        other.totalWages +
+        form.additionalPayments.regular.totalWages +
+        form.additionalPayments.controllingShareholders.totalWages +
+        form.additionalPayments.other.totalWages,
     ),
     nationalInsuranceEmployee: sum(payslip => payslip.nationalInsuranceEmployee),
     nationalInsuranceEmployer: sum(payslip => payslip.nationalInsuranceEmployer),

@@ -1,0 +1,228 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  BusinessConfigurationSectionFragmentDoc,
+  type UpdateBusinessMutationVariables,
+} from '../../../gql/graphql.js';
+import { makeFragmentData } from '../../../gql/index.js';
+import { formatIrsCode } from '../../../helpers/irs-codes.js';
+import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import { ConfigurationsSection } from '../configurations-section.js';
+
+/**
+ * The IRS code of the business configuration: a business follows its sort code's default IRS code
+ * unless it sets its own, and the form says which, flags an own code that repeats the default,
+ * and clears it on request.
+ */
+
+const { updateBusinessMock, sortCodesMock } = vi.hoisted(() => ({
+  updateBusinessMock: vi.fn<(variables: UpdateBusinessMutationVariables) => Promise<unknown>>(),
+  sortCodesMock: {
+    current: [] as Array<{ id: string; key: number; name: string; defaultIrsCode: number | null }>,
+  },
+}));
+
+vi.mock('../../../hooks/use-update-business.js', () => ({
+  useUpdateBusiness: () => ({ fetching: false, updateBusiness: updateBusinessMock }),
+}));
+
+vi.mock('../../../hooks/use-get-tags.js', () => ({
+  useGetTags: () => ({ fetching: false, selectableTags: [], tags: [] }),
+}));
+
+vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
+  useGetSortCodes: () => ({
+    fetching: false,
+    refresh: vi.fn(),
+    sortCodes: sortCodesMock.current,
+    selectableSortCodes: [],
+  }),
+}));
+
+vi.mock('../../clients/modify-client-dialog.js', () => ({
+  ModifyClientDialog: (): ReactElement => <span />,
+}));
+
+vi.mock('../../common/index.js', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  /** Picks a sort code the way the real select does once the sort codes are loaded */
+  SortCodeSelect: ({
+    value,
+    onChange,
+  }: {
+    value?: string | number | null;
+    onChange: (value: number, sortCode: unknown) => void;
+  }): ReactElement => (
+    <>
+      <span data-testid="sort-code-select">{value}</span>
+      <button
+        type="button"
+        data-testid="pick-sort-code"
+        onClick={() =>
+          onChange(900, { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 })
+        }
+      />
+      <button
+        type="button"
+        data-testid="pick-sort-code-without-default"
+        onClick={() =>
+          onChange(950, { id: 'sort-code-3', key: 950, name: 'Other', defaultIrsCode: null })
+        }
+      />
+    </>
+  ),
+  TaxCategorySelect: (): ReactElement => <span />,
+  MultiSelect: (): ReactElement => <span />,
+  SimilarChargesByBusinessModal: (): null => null,
+}));
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const userContext = {
+  username: 'user',
+  context: { adminBusinessId: 'admin-business' },
+} as unknown as UserInfo;
+
+const sortCodes = [
+  { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
+  { id: 'sort-code-2', key: 900, name: 'Travel', defaultIrsCode: 2500 },
+  { id: 'sort-code-3', key: 950, name: 'Other', defaultIrsCode: null },
+];
+
+function business(irsCode: number | null) {
+  return makeFragmentData(
+    {
+      __typename: 'LtdFinancialEntity' as const,
+      id: 'business-1',
+      pcn874RecordType: null,
+      irsCode,
+      isActive: true,
+      ownerId: 'owner-1',
+      optionalVAT: false,
+      exemptDealer: false,
+      isReceiptEnough: false,
+      isDocumentsOptional: false,
+      sortCode: { id: 'sort-code-1', key: 880, defaultIrsCode: 2400 },
+      taxCategory: null,
+      suggestions: null,
+      clientInfo: null,
+    },
+    BusinessConfigurationSectionFragmentDoc,
+  ) as Parameters<typeof ConfigurationsSection>[0]['data'];
+}
+
+describe('ConfigurationsSection IRS code', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+    updateBusinessMock.mockReset().mockResolvedValue({ id: 'business-1' });
+    sortCodesMock.current = sortCodes;
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const render = (irsCode: number | null): void =>
+    act(() =>
+      root.render(
+        <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
+          <ConfigurationsSection data={business(irsCode)} />
+        </UserContext.Provider>,
+      ),
+    );
+
+  const note = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-testid="irs-code-source"]');
+
+  const submit = async (): Promise<void> => {
+    await act(async () => {
+      container
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+  };
+
+  it("says the IRS code is derived from the sort code's default when the business has none", () => {
+    render(null);
+
+    expect(note()?.dataset.source).toBe('derived');
+    expect(note()?.textContent).toBe(`Derived from sort code Supplies (880): ${formatIrsCode(2400)}`);
+  });
+
+  it("names the sort code's default that a different IRS code overrides", () => {
+    render(2300);
+
+    expect(note()?.dataset.source).toBe('override');
+    expect(note()?.textContent).toContain(formatIrsCode(2400));
+  });
+
+  it('flags a redundant override, and clears it on save', async () => {
+    render(2400);
+    expect(note()?.dataset.source).toBe('redundant');
+
+    act(() => note()!.querySelector('button')!.click());
+    expect(note()?.dataset.source).toBe('derived');
+
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        businessId: 'business-1',
+        fields: expect.objectContaining({ irsCode: null }),
+      }),
+    );
+  });
+
+  it("drops the business's own IRS code when a sort code with a default is picked", async () => {
+    render(2300);
+
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+
+    expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fields: expect.objectContaining({ sortCode: 900, irsCode: null }),
+      }),
+    );
+  });
+
+  it("drops a copy of the previous sort code's default when the new sort code has none", async () => {
+    render(2400);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+        .click(),
+    );
+
+    await submit();
+    expect(updateBusinessMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fields: expect.objectContaining({ sortCode: 950, irsCode: null }),
+      }),
+    );
+  });
+
+  it('keeps a deliberate override when the new sort code has no default', async () => {
+    render(2300);
+
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-testid="pick-sort-code-without-default"]')!
+        .click(),
+    );
+
+    expect(note()).toBeNull();
+    await submit();
+    const { fields } = updateBusinessMock.mock.calls[0]![0];
+    expect(fields).toMatchObject({ sortCode: 950 });
+    expect(fields).not.toHaveProperty('irsCode', null);
+  });
+});

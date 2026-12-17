@@ -104,6 +104,8 @@ type ManualAutomationsProviderMock = {
   getReferenceMergeCandidates: ReturnType<typeof vi.fn>;
   /** No SWIFT charges to merge when left out */
   getSwiftMergeCandidates?: ReturnType<typeof vi.fn>;
+  /** No transfer fee charges to merge when left out */
+  getTransferFeeMergeCandidates?: ReturnType<typeof vi.fn>;
   /** No transfers naming invoices when left out */
   getTransferOrdersForDocumentMatch?: ReturnType<typeof vi.fn>;
   getUnpaidDocumentsForTransferMatch?: ReturnType<typeof vi.fn>;
@@ -130,6 +132,7 @@ function buildInjector(
       ManualAutomationsProvider,
       {
         getSwiftMergeCandidates: vi.fn().mockResolvedValue([]),
+        getTransferFeeMergeCandidates: vi.fn().mockResolvedValue([]),
         getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
         getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
         getAddressSuggestionDismissals: vi.fn().mockResolvedValue(new Map()),
@@ -259,6 +262,8 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
+      'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
@@ -311,6 +316,7 @@ describe('runManualAutomations', () => {
       'FLAG_FOREIGN_FEES:FAILED',
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
       'MERGE_SWIFT_CHARGES:SKIPPED',
+      'MERGE_TRANSFER_FEE_CHARGES:SKIPPED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SKIPPED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
@@ -408,6 +414,8 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SUCCEEDED',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
+      'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
@@ -531,6 +539,8 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:COMPLETED_WITH_ERRORS',
       'MERGE_SWIFT_CHARGES:RUNNING',
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
+      'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
+      'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
@@ -549,6 +559,91 @@ describe('runManualAutomations', () => {
       errors: ['Failed to merge reference "REF-1" into charge ID=charge-a: locked'],
     });
   });
+  it('merges a bank transfer fee charge into the charge of its transfer', async () => {
+    const charges = [buildCharge('transfer'), buildCharge('fee'), buildCharge('earlier')];
+    const row = (overrides: Record<string, unknown>) => ({
+      account_id: 'account-1',
+      currency: 'ILS',
+      event_date: '2026-12-15',
+      charge_transaction_count: 1,
+      reference_shared: false,
+      ...overrides,
+    });
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        getTransferFeeMergeCandidates: vi.fn().mockResolvedValue([
+          // an earlier charge with fee and transfer under one reference: what the kind costs
+          row({
+            id: 'earlier-transfer',
+            charge_id: 'earlier',
+            kind: 'TO_OTHER',
+            amount: '-800.00',
+            event_date: '2026-11-08',
+            source_reference: '491000001',
+            source_description: "ACME TR' TO OTH",
+            charge_transaction_count: 2,
+            reference_shared: true,
+          }),
+          row({
+            id: 'earlier-fee',
+            charge_id: 'earlier',
+            kind: 'FEE',
+            amount: '-2.55',
+            event_date: '2026-11-08',
+            source_reference: '491000001',
+            source_description: 'TRANS/DEP FEE',
+            charge_transaction_count: 2,
+            reference_shared: true,
+          }),
+          row({
+            id: 'transfer-tx',
+            charge_id: 'transfer',
+            kind: 'TO_OTHER',
+            amount: '-500.00',
+            source_reference: '499000448',
+            source_description: "ACME TR' TO OTH",
+          }),
+          row({
+            id: 'fee-tx',
+            charge_id: 'fee',
+            kind: 'FEE',
+            amount: '-2.55',
+            source_reference: '34900661',
+            source_description: 'TRANS/DEP FEE',
+          }),
+        ]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+      },
+      charges,
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(['fee'], 'transfer', injector);
+    expect(events).toContainEqual({
+      __typename: 'ChargesMergedByReference',
+      reference: '34900661',
+      baseCharge: charges[0],
+      mergedCharges: [
+        {
+          id: 'fee',
+          description: 'TRANS/DEP FEE',
+          date: '2026-12-15',
+          amount: expect.objectContaining({ raw: -2.55, currency: 'ILS' }),
+        },
+      ],
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        step: 'MERGE_TRANSFER_FEE_CHARGES',
+        state: 'SUCCEEDED',
+        affectedCount: 1,
+      }),
+    );
+  });
+
   it('merges a SWIFT fee charge into its transfer charge', async () => {
     const charges = [buildCharge('transfer'), buildCharge('swift')];
     const injector = buildInjector(
