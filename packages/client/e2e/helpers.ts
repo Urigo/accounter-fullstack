@@ -127,12 +127,28 @@ export function trackChargesList(page: Page): ChargesListCall[] {
   return calls;
 }
 
-/** Records the name of every GraphQL operation the page sends from now on, in order. */
+/**
+ * The header's and sidebar's own reads: counts and badges. The app sends them once the page's
+ * requests are done and the browser is idle (`useAfterPageLoad`), so they can land at any point
+ * of a test, and are none of what it exercises.
+ */
+const HEADER_OPERATIONS = new Set([
+  'HeaderAttentionCount',
+  'HeaderSyncStatus',
+  'DiscussionOpenIssues',
+  'NewAgentFeedbackCount',
+  'MyMemberships',
+]);
+
+/**
+ * Records the name of every GraphQL operation the page sends from now on, in order, apart from the
+ * header's own reads (`HEADER_OPERATIONS`).
+ */
 export function trackOperations(page: Page): string[] {
   const names: string[] = [];
   page.on('request', request => {
     const name = graphqlOperation(request)?.operationName;
-    if (name) {
+    if (name && !HEADER_OPERATIONS.has(name)) {
       names.push(name);
     }
   });
