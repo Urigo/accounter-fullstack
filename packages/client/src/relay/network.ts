@@ -7,6 +7,7 @@ import {
   type Variables,
 } from 'relay-runtime';
 import { toast } from 'sonner';
+import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -126,16 +127,18 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
     const isQuery = request.operationKind === 'query';
 
     const send = async (): Promise<Response> =>
-      fetch(resolveGraphQLUrl(), {
-        method: 'POST',
-        headers: {
-          ...(await getAuthHeaders()),
-          'content-type': 'application/json',
-          accept: INCREMENTAL_ACCEPT,
-        },
-        body: JSON.stringify({ operationName: request.name, query: request.text, variables }),
-        signal: abort.signal,
-      });
+      trackGraphqlRequest(
+        fetch(resolveGraphQLUrl(), {
+          method: 'POST',
+          headers: {
+            ...(await getAuthHeaders()),
+            'content-type': 'application/json',
+            accept: INCREMENTAL_ACCEPT,
+          },
+          body: JSON.stringify({ operationName: request.name, query: request.text, variables }),
+          signal: abort.signal,
+        }),
+      );
 
     const run = async (): Promise<void> => {
       noteFetched(request.name, variables);
