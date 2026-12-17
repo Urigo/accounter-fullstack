@@ -71,8 +71,9 @@ and work days a week) and subtracts what was taken and redeemed. Days are full w
 employee's week: a part-timer accrues by job share and takes full days. When no balance can be
 reached, the balance is unknown, never 0. The payroll engine and the vacation reserve
 (`vacationReserveSchedule`) share this walk (`salaries/helpers/leave-balance.helper.ts`); the
-reserve values the year-end balance at a full-time day's wage and does not include the employer's
-costs.
+reserve values the year-end balance at a full-time day's wage checked against the December salary
+record (hourly staff: the higher of the 3-month and 12-month average hourly pay) and adds the
+employer's costs on that pay, from the December record or a flat rate set in the admin context.
 
 ## Payroll run
 

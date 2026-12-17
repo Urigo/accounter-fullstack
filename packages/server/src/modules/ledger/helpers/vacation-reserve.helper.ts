@@ -1,11 +1,13 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import {
-  AVERAGE_MONTHLY_WORK_DAYS,
-  AVERAGE_MONTHLY_WORK_HOURS,
-} from '../../../shared/constants.js';
+import { AVERAGE_MONTHLY_WORK_DAYS } from '../../../shared/constants.js';
 import { endOfTimelessYear, getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type {
+  IGetFundAccountsByWorkerIdsResult,
+  IGetTermsByWorkerIdsResult,
+} from '../../payroll/__generated__/employee-facts.types.js';
+import { salaryRowGross } from '../../payroll/helpers/ytd-state.helper.js';
 import { EmployeeFactsProvider } from '../../payroll/providers/employee-facts.provider.js';
 import {
   describeLeaveIssue,
@@ -22,15 +24,33 @@ import { SalariesProvider } from '../../salaries/providers/salaries.provider.js'
 import type { IGetSalaryRecordsByDatesResult } from '../../salaries/types.js';
 import { LedgerProvider } from '../providers/ledger.provider.js';
 
-/**
- * Working days in a month for a daily wage: 21.67 for a 5-day week, 25 for a 6-day week (the usual
- * Israeli divisors). A balance is counted in the working days of the employee's week, so the wage
- * must be divided by the same week.
- */
-export const MONTHLY_WORK_DAYS_SIX_DAY_WEEK = 25;
+/** Working days in a month for the daily wage of a 5-day week, when the business sets none. */
+export const DEFAULT_DIVISOR_FIVE_DAY_WEEK = AVERAGE_MONTHLY_WORK_DAYS;
+/** Working days in a month for the daily wage of a 6-day week, when the business sets none. */
+export const DEFAULT_DIVISOR_SIX_DAY_WEEK = 25;
+/** The full-time week, in hours: an hourly worker's full day is this over the days of the week. */
+export const FULL_TIME_WEEKLY_HOURS = 42;
 
-export function monthlyWorkDays(workDaysPerWeek: number): number {
-  return workDaysPerWeek >= 6 ? MONTHLY_WORK_DAYS_SIX_DAY_WEEK : AVERAGE_MONTHLY_WORK_DAYS;
+/** The business's vacation reserve settings (admin context); null keeps the default. */
+export interface VacationReserveSettings {
+  divisorFiveDayWeek: number | null;
+  divisorSixDayWeek: number | null;
+  /** Percent of the vacation pay, for every employee. Null: derived per employee. */
+  employerCostRate: number | null;
+}
+
+/**
+ * Working days in a month that a monthly wage is divided by: the business's setting for the
+ * employee's week, else 21.67 for a 5-day week and 25 for a 6-day week. A balance is counted in
+ * the working days of the employee's week, so the wage is divided by the same week.
+ */
+export function monthlyWorkDays(
+  workDaysPerWeek: number,
+  settings?: Pick<VacationReserveSettings, 'divisorFiveDayWeek' | 'divisorSixDayWeek'>,
+): number {
+  return workDaysPerWeek >= 6
+    ? (settings?.divisorSixDayWeek ?? DEFAULT_DIVISOR_SIX_DAY_WEEK)
+    : (settings?.divisorFiveDayWeek ?? DEFAULT_DIVISOR_FIVE_DAY_WEEK);
 }
 
 export interface VacationReserveLineProto {
@@ -44,12 +64,19 @@ export interface VacationReserveLineProto {
   /** Year-end vacation balance in full working days; null when it cannot be known. */
   days: number | null;
   workDaysPerWeek: number;
-  /** The month of the salary record the wage comes from. */
+  /** The month of the salary record the wage is checked against: December of the year. */
   wageMonth: string | null;
-  /** A full-time day's wage; null without a valid salary record. */
+  /** A full-time day's wage; null when it cannot be calculated. */
   dailyWage: number | null;
   dailyWageBasis: string | null;
-  /** The provision for the employee: never below 0. Null when it cannot be calculated. */
+  /** Days × daily wage, before employer costs; null when it cannot be calculated. */
+  vacationPay: number | null;
+  /** Employer costs on the vacation pay, in percent; null when they cannot be calculated. */
+  employerCostRate: number | null;
+  employerCostBasis: string | null;
+  /** Vacation pay × the employer cost rate. */
+  employerCosts: number | null;
+  /** The provision: vacation pay plus employer costs, never below 0. Null when it cannot be calculated. */
   amount: number | null;
   problems: string[];
   warnings: string[];
@@ -67,39 +94,225 @@ export interface VacationReserveScheduleProto {
   change: number | null;
 }
 
-/**
- * The daily wage of a full-time day, from one salary record. The balance accrues by job share, so a
- * part-timer's pay is scaled back up to full time here and job share is applied once.
- * - Monthly: (base salary + global overtime) / job share / monthly working days.
- * - Hourly (job percentage 0): the hourly rate × a full-time month's hours / monthly working days.
- */
-export function fullTimeDailyWage(
-  row: Pick<
-    IGetSalaryRecordsByDatesResult,
-    'job_percentage' | 'hours' | 'hourly_rate' | 'base_salary' | 'global_additional_hours'
-  >,
-  workDaysPerWeek: number,
-): { dailyWage: number; basis: string } | null {
-  const divisor = monthlyWorkDays(workDaysPerWeek);
-  const percentage = Number(row.job_percentage);
-  if (Number.isFinite(percentage) && percentage > 0) {
-    const share = rowJobShare(row);
-    const monthly = Number(row.base_salary ?? 0) + Number(row.global_additional_hours ?? 0);
-    if (!Number.isFinite(monthly) || monthly <= 0 || share <= 0) {
-      return null;
+type SalaryRow = IGetSalaryRecordsByDatesResult;
+type TermsVersion = Pick<
+  IGetTermsByWorkerIdsResult,
+  'effective_from' | 'base_salary' | 'global_overtime_amount' | 'job_percentage' | 'pay_basis'
+>;
+
+const num = (value: string | number | null | undefined): number => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** The version of effective-dated rows (YYYY-MM or YYYY-MM-DD `effective_from`) in force in a month. */
+function versionInMonth<T extends { effective_from: string }>(
+  versions: readonly T[],
+  month: string,
+): T | null {
+  let current: T | null = null;
+  for (const version of versions) {
+    const from = version.effective_from.slice(0, 7);
+    if (from <= month && (!current || from > current.effective_from.slice(0, 7))) {
+      current = version;
     }
+  }
+  return current;
+}
+
+/** Pay per hour over salary records: Σ(rate × hours) / Σ hours; null without hours. */
+export function averageHourlyRate(rows: readonly SalaryRow[]): number | null {
+  let pay = 0;
+  let hours = 0;
+  for (const row of rows) {
+    const rate = num(row.hourly_rate);
+    const worked = num(row.hours);
+    if (rate > 0 && worked > 0) {
+      pay += rate * worked;
+      hours += worked;
+    }
+  }
+  return hours > 0 ? pay / hours : null;
+}
+
+type WageResult = { dailyWage: number; basis: string; warnings: string[] } | { problem: string };
+
+/**
+ * The daily wage of a full-time day at the end of `year` (the balance accrues by job share, so a
+ * part-timer is valued at a full-time day and job share is applied once).
+ *
+ * The employee must have a salary record for December of the year: no earlier month stands in
+ * for it, since a missing December means payroll is not complete.
+ * - Hourly (job percentage 0 in December, or hourly employment terms): the higher of the average
+ *   hourly pay of the last 3 months and of the year (Annual Leave Law, section 10), times a full
+ *   day of a 42-hour week. The hourly rate of the terms is used only when no month has hours.
+ * - Monthly: the regular monthly pay, base salary plus global overtime, over the job share, over
+ *   the month's working days. Bonuses, gifts, recovery pay and expenses are not regular pay. With
+ *   monthly employment terms in force in December, the higher of the terms and the December record
+ *   is taken: December may be prorated (a hire of the month, unpaid days, unpaid or maternity
+ *   leave), and the terms are the wage the days will be paid at.
+ */
+export function vacationDailyWage(params: {
+  year: number;
+  /** The employee's salary records of the year. */
+  rows: readonly SalaryRow[];
+  /** The employee's employment terms versions. */
+  terms: readonly TermsVersion[];
+  workDaysPerWeek: number;
+  settings?: Pick<VacationReserveSettings, 'divisorFiveDayWeek' | 'divisorSixDayWeek'>;
+}): WageResult {
+  const { year, rows, workDaysPerWeek, settings } = params;
+  const december = `${year}-12`;
+  const decemberRow = rows.find(row => row.month.slice(0, 7) === december);
+  if (!decemberRow) {
     return {
-      dailyWage: monthly / share / divisor,
-      basis: `(base salary + global overtime) / job share ${share} / ${divisor} working days`,
+      problem: `no salary record for ${december}: the daily wage is checked against the December salary record`,
     };
   }
-  const rate = Number(row.hourly_rate);
-  if (!Number.isFinite(rate) || rate <= 0) {
-    return null;
+  const terms = versionInMonth(params.terms, december);
+  const divisor = monthlyWorkDays(workDaysPerWeek, settings);
+  const termsShare = terms ? num(terms.job_percentage) / 100 : 0;
+
+  const decemberPercentage = Number(decemberRow.job_percentage);
+  const hourly =
+    terms?.pay_basis === 'HOURLY' ||
+    !Number.isFinite(decemberPercentage) ||
+    decemberPercentage <= 0;
+  if (hourly) {
+    const hoursPerDay = round2(FULL_TIME_WEEKLY_HOURS / workDaysPerWeek);
+    const lastThree = averageHourlyRate(rows.filter(row => row.month.slice(0, 7) >= `${year}-10`));
+    const wholeYear = averageHourlyRate(rows);
+    const rate = Math.max(lastThree ?? 0, wholeYear ?? 0);
+    if (rate > 0) {
+      const which = (lastThree ?? 0) >= (wholeYear ?? 0) ? 'last 3 months' : 'year';
+      return {
+        dailyWage: rate * hoursPerDay,
+        basis: `average hourly pay of the ${which} ${round2(rate)} (the higher of the last 3 months and the year) × ${hoursPerDay} hours a day`,
+        warnings: [],
+      };
+    }
+    if (terms?.pay_basis === 'HOURLY' && num(terms.base_salary) > 0) {
+      return {
+        dailyWage: num(terms.base_salary) * hoursPerDay,
+        basis: `hourly rate of the employment terms from ${terms.effective_from.slice(0, 7)} × ${hoursPerDay} hours a day`,
+        warnings: [
+          `no hours were recorded in ${year}: valued at the hourly rate of the employment terms`,
+        ],
+      };
+    }
+    return {
+      problem: `no hours with an hourly rate were recorded in ${year}, to average the hourly pay`,
+    };
+  }
+
+  const recordShare = rowJobShare(decemberRow);
+  const recordMonthly = num(decemberRow.base_salary) + num(decemberRow.global_additional_hours);
+  const fromRecord = recordMonthly > 0 && recordShare > 0 ? recordMonthly / recordShare : null;
+  const termsMonthly = num(terms?.base_salary) + num(terms?.global_overtime_amount);
+  const fromTerms =
+    terms?.pay_basis === 'MONTHLY' && termsMonthly > 0 && termsShare > 0
+      ? termsMonthly / termsShare
+      : null;
+
+  if (fromTerms !== null && (fromRecord === null || fromTerms > fromRecord)) {
+    return {
+      dailyWage: fromTerms / divisor,
+      basis: `(base salary + global overtime of the employment terms from ${terms!.effective_from.slice(0, 7)}) / job share ${termsShare} / ${divisor} working days`,
+      warnings:
+        fromRecord === null
+          ? [
+              `the salary record of ${december} has no regular pay (unpaid or maternity leave?): valued at the wage of the employment terms`,
+            ]
+          : [],
+    };
+  }
+  if (fromRecord !== null) {
+    return {
+      dailyWage: fromRecord / divisor,
+      basis: `(base salary + global overtime of ${december}) / job share ${recordShare} / ${divisor} working days`,
+      warnings: [],
+    };
   }
   return {
-    dailyWage: (rate * AVERAGE_MONTHLY_WORK_HOURS) / divisor,
-    basis: `hourly rate × ${AVERAGE_MONTHLY_WORK_HOURS} hours / ${divisor} working days`,
+    problem: `the salary record of ${december} has no regular pay (base salary) for the daily wage, and no monthly employment terms give one`,
+  };
+}
+
+/**
+ * The employer's costs on vacation pay, in percent: the business's flat rate when set, otherwise
+ * the employee's own from the December salary record. Vacation pay is salary, so the employer
+ * pays Bituach Leumi, pension, severance and training fund on it:
+ * - Bituach Leumi: the employer's amount over the month's insurable pay (gross plus imputed
+ *   income), an average of the reduced and full rates.
+ * - Pension, severance and training fund: the employer's rate on the record, or the amount over
+ *   the base salary when the record has no rate.
+ * - Severance only under section 14: without it, severance is a liability of its own on the final
+ *   salary, and adding it here would count it twice. Taken as section 14 unless the employee's
+ *   pension fund account says otherwise.
+ * Health tax is the employee's alone.
+ */
+export function employerCostRate(params: {
+  decemberRow: SalaryRow | undefined;
+  /** The pension fund account in force in December, when recorded. */
+  pensionAccount?: Pick<IGetFundAccountsByWorkerIdsResult, 'section_14'> | null;
+  settings?: Pick<VacationReserveSettings, 'employerCostRate'>;
+}): { rate: number; basis: string; warnings: string[] } | null {
+  const { decemberRow, pensionAccount, settings } = params;
+  if (settings?.employerCostRate != null) {
+    return {
+      rate: settings.employerCostRate,
+      basis:
+        settings.employerCostRate === 0
+          ? 'employer costs left out (business setting)'
+          : 'the business’s employer cost rate',
+      warnings: [],
+    };
+  }
+  if (!decemberRow) {
+    return null;
+  }
+  const base = num(decemberRow.base_salary);
+  const rateOf = (amount: string | null, percentage: number | null): number => {
+    if (percentage != null && percentage > 0 && num(amount) > 0) {
+      return percentage;
+    }
+    return base > 0 ? (num(amount) / base) * 100 : 0;
+  };
+  const insurable = salaryRowGross(decemberRow) + num(decemberRow.zkufot);
+  const nationalInsurance =
+    insurable > 0 ? (num(decemberRow.social_security_amount_employer) / insurable) * 100 : 0;
+  const pension = rateOf(
+    decemberRow.pension_employer_amount,
+    decemberRow.pension_employer_percentage,
+  );
+  const section14 = pensionAccount?.section_14 !== false;
+  const severance = section14
+    ? rateOf(
+        decemberRow.compensations_employer_amount,
+        decemberRow.compensations_employer_percentage,
+      )
+    : 0;
+  const trainingFund = rateOf(
+    decemberRow.training_fund_employer_amount,
+    decemberRow.training_fund_employer_percentage,
+  );
+  const rate = round2(nationalInsurance + pension + severance + trainingFund);
+  const parts = [
+    `Bituach Leumi ${round2(nationalInsurance)}%`,
+    `pension ${round2(pension)}%`,
+    section14 ? `severance ${round2(severance)}%` : 'severance not included (no section 14)',
+    `training fund ${round2(trainingFund)}%`,
+  ];
+  return {
+    rate,
+    basis: `employer contributions of ${decemberRow.month.slice(0, 7)}: ${parts.join(', ')}`,
+    warnings:
+      rate === 0
+        ? [
+            `the salary record of ${decemberRow.month.slice(0, 7)} has no employer contributions: no employer costs are added`,
+          ]
+        : [],
   };
 }
 
@@ -108,8 +321,8 @@ export function fullTimeDailyWage(
  * vacation balance (walked from the latest known balance, see `walkLeaveBalance`), the daily wage
  * and the provision. Leavers are not in it: their reserve is released through the change.
  *
- * The provision is the balance times a full-time day's wage. It does not include the employer's
- * costs on vacation pay (Bituach Leumi, pension and severance).
+ * The provision is the balance times a full-time day's wage (see `vacationDailyWage`), plus the
+ * employer's costs on that pay (see `employerCostRate`).
  */
 export async function buildVacationReserveSchedule(
   injector: Injector,
@@ -117,8 +330,19 @@ export async function buildVacationReserveSchedule(
 ): Promise<VacationReserveScheduleProto> {
   const {
     ownerId,
-    salaries: { vacationReserveTaxCategoryId, vacationReserveExpensesTaxCategoryId },
+    salaries: {
+      vacationReserveTaxCategoryId,
+      vacationReserveExpensesTaxCategoryId,
+      vacationReserveDivisorFiveDayWeek,
+      vacationReserveDivisorSixDayWeek,
+      vacationReserveEmployerCostRate,
+    },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const settings: VacationReserveSettings = {
+    divisorFiveDayWeek: vacationReserveDivisorFiveDayWeek ?? null,
+    divisorSixDayWeek: vacationReserveDivisorSixDayWeek ?? null,
+    employerCostRate: vacationReserveEmployerCostRate ?? null,
+  };
   if (!vacationReserveTaxCategoryId) {
     throw new GraphQLError(`Vacation reserves tax category is not set`);
   }
@@ -145,11 +369,17 @@ export async function buildVacationReserveSchedule(
       getTimelessDateYear(employee.start_work_date) <= year &&
       !(employee.end_work_date && employee.end_work_date <= yearEnd),
   );
-  const termsLists = await Promise.all(
-    employees.map(employee =>
-      injector.get(EmployeeFactsProvider).termsByWorkerLoader(ownerId).load(employee.business_id),
+  const facts = injector.get(EmployeeFactsProvider);
+  const [termsLists, fundLists] = await Promise.all([
+    Promise.all(
+      employees.map(employee => facts.termsByWorkerLoader(ownerId).load(employee.business_id)),
     ),
-  );
+    Promise.all(
+      employees.map(employee =>
+        facts.fundAccountsByWorkerLoader(ownerId).load(employee.business_id),
+      ),
+    ),
+  ]);
 
   const lines: VacationReserveLineProto[] = employees.map((employee, index) => {
     const startDate = String(employee.start_work_date);
@@ -174,29 +404,49 @@ export async function buildVacationReserveSchedule(
     const problems = walk.problems.map(describeLeaveIssue);
     const warnings = walk.warnings.map(describeLeaveIssue);
 
-    const latest = rows.reduce<IGetSalaryRecordsByDatesResult | null>(
-      (found, record) => (!found || record.month > found.month ? record : found),
-      null,
-    );
     const workDaysPerWeek = workDaysOf(throughMonth);
-    const wage = latest ? fullTimeDailyWage(latest, workDaysPerWeek) : null;
-    if (!latest) {
-      problems.push('no salary record to take the daily wage from');
-    } else if (!wage) {
-      problems.push(
-        `the salary record of ${latest.month} has no valid salary amount for the daily wage`,
-      );
+    const yearRows = rows.filter(row => row.month.slice(0, 4) === String(year));
+    const decemberRow = yearRows.find(row => row.month.slice(0, 7) === throughMonth);
+    const wage = vacationDailyWage({
+      year,
+      rows: yearRows,
+      terms: termsLists[index],
+      workDaysPerWeek,
+      settings,
+    });
+    let dailyWage: number | null = null;
+    let dailyWageBasis: string | null = null;
+    if ('problem' in wage) {
+      problems.push(wage.problem);
+    } else {
+      dailyWage = wage.dailyWage;
+      dailyWageBasis = wage.basis;
+      warnings.push(...wage.warnings);
+    }
+    const pensionAccount = versionInMonth(
+      fundLists[index].filter(account => account.fund_kind === 'PENSION'),
+      throughMonth,
+    );
+    const costs = employerCostRate({ decemberRow, pensionAccount, settings });
+    if (costs) {
+      warnings.push(...costs.warnings);
     }
 
+    let vacationPay: number | null = null;
+    let employerCosts: number | null = null;
     let amount: number | null = null;
-    if (!problems.length && walk.balance !== null && wage) {
+    if (!problems.length && walk.balance !== null && dailyWage !== null && costs) {
       if (walk.balance < 0) {
         warnings.push(
           `the vacation balance is negative (${walk.balance} days): advance leave is not offset against other employees, so the provision is 0`,
         );
+        vacationPay = 0;
+        employerCosts = 0;
         amount = 0;
       } else {
-        amount = Math.round(walk.balance * wage.dailyWage);
+        vacationPay = Math.round(walk.balance * dailyWage);
+        employerCosts = Math.round((vacationPay * costs.rate) / 100);
+        amount = vacationPay + employerCosts;
       }
     }
 
@@ -210,9 +460,13 @@ export async function buildVacationReserveSchedule(
       redeemed: walk.redeemed,
       days: walk.balance,
       workDaysPerWeek,
-      wageMonth: latest?.month ?? null,
-      dailyWage: wage ? Math.round(wage.dailyWage * 100) / 100 : null,
-      dailyWageBasis: wage?.basis ?? null,
+      wageMonth: decemberRow ? throughMonth : null,
+      dailyWage: dailyWage === null ? null : round2(dailyWage),
+      dailyWageBasis,
+      vacationPay,
+      employerCostRate: costs?.rate ?? null,
+      employerCostBasis: costs?.basis ?? null,
+      employerCosts,
       amount,
       problems,
       warnings,

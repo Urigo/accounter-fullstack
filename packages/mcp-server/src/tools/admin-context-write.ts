@@ -126,6 +126,9 @@ export const ADMIN_CONTEXT_VALUE_FIELDS = [
   'locality',
   'dateEstablished',
   'initialAccounterYear',
+  'vacationReserveDivisorFiveDayWeek',
+  'vacationReserveDivisorSixDayWeek',
+  'vacationReserveEmployerCostRate',
 ] as const;
 
 /** `AdminContextInput` fields the tool leaves out; see the module comment for why. */
@@ -186,6 +189,30 @@ const updateAdminContextInput = z.object({
     .max(2200)
     .optional()
     .describe('The first year the business’s books are kept in Accounter.'),
+  vacationReserveDivisorFiveDayWeek: z
+    .number()
+    .min(1)
+    .max(31)
+    .optional()
+    .describe(
+      'Working days in a month the vacation reserve divides a monthly wage by, for a 5-day week (21.67 when never set).',
+    ),
+  vacationReserveDivisorSixDayWeek: z
+    .number()
+    .min(1)
+    .max(31)
+    .optional()
+    .describe(
+      'Working days in a month the vacation reserve divides a monthly wage by, for a 6-day week (25 when never set).',
+    ),
+  vacationReserveEmployerCostRate: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      'Employer costs added to the vacation reserve, in percent of the vacation pay, for every employee; 0 leaves them out. When never set, each employee’s rate is derived from their December salary record.',
+    ),
 });
 type UpdateAdminContextInput = z.infer<typeof updateAdminContextInput>;
 
@@ -215,6 +242,9 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
       locality
       dateEstablished
       initialAccounterYear
+      vacationReserveDivisorFiveDayWeek
+      vacationReserveDivisorSixDayWeek
+      vacationReserveEmployerCostRate
       vatBusiness {
         id
         name
@@ -553,7 +583,9 @@ export const updateAdminContextTool: ToolDefinition<typeof updateAdminContextInp
     'internal wallets), `swiftBusinessId`, `vatBusinessId`, `feeTaxCategoryId`, the VAT, ' +
     'exchange rate, depreciation, salary and reserve tax categories, `businessTripTagId` — plus ' +
     '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, ' +
-    '`dateEstablished` and `initialAccounterYear`. Ids come from `accounter_list_businesses`, ' +
+    '`dateEstablished`, `initialAccounterYear` and the vacation reserve settings ' +
+    '(`vacationReserveDivisorFiveDayWeek`, `vacationReserveDivisorSixDayWeek`, ' +
+    '`vacationReserveEmployerCostRate`). Ids come from `accounter_list_businesses`, ' +
     '`accounter_list_tax_categories` and `accounter_list_tags`. Only the fields you pass change; ' +
     'no field can be cleared through this tool. The ledger lock date is not set here. Requires the `business_owner` role. Resending the same call is ' +
     'safe. Each row under `fields` is `{ field, value }` for a field you set, read back after ' +
