@@ -13,7 +13,7 @@ import { validateLedgerRecordParams } from '../helpers/ledger-validation.helper.
 import type {
   IDeleteLedgerRecordsByChargeIdsQuery,
   IDeleteLedgerRecordsQuery,
-  IGetLedgerBalanceToDateQuery,
+  IGetLedgerBalancesBeforeDateQuery,
   IGetLedgerRecordsByChargesIdsQuery,
   IGetLedgerRecordsByChargesIdsResult,
   IGetLedgerRecordsByDatesParams,
@@ -103,24 +103,28 @@ const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
 
 // Every one of the four entity slots contributes to the balance, so all four are
 // summed. UNION ALL rather than UNION: two ledger sides that happen to share an
-// entity, amount and date are two real movements, and deduplicating them would
-// drop one of them from the sum.
-const getLedgerBalanceToDate = sql<IGetLedgerBalanceToDateQuery>`
-    WITH grouped_entities AS (SELECT credit_entity1 AS entity_id, credit_local_amount1 AS amount, invoice_date
-                              FROM accounter_schema.ledger_records
+// entity and an amount are two real movements, and deduplicating them would
+// drop one of them from the sum. The owner filter is explicit: the request's RLS
+// read scope can span several businesses, and their books must not be added up.
+const getLedgerBalancesBeforeDate = sql<IGetLedgerBalancesBeforeDateQuery>`
+    WITH owner_records AS (SELECT *
+                           FROM accounter_schema.ledger_records
+                           WHERE owner_id = $ownerId
+                             AND invoice_date < $beforeDate),
+         grouped_entities AS (SELECT credit_entity1 AS entity_id, credit_local_amount1 AS amount
+                              FROM owner_records
                               UNION ALL
-                              SELECT credit_entity2, credit_local_amount2, invoice_date
-                              FROM accounter_schema.ledger_records
+                              SELECT credit_entity2, credit_local_amount2
+                              FROM owner_records
                               UNION ALL
-                              SELECT debit_entity1, debit_local_amount1 * -1, invoice_date
-                              FROM accounter_schema.ledger_records
+                              SELECT debit_entity1, debit_local_amount1 * -1
+                              FROM owner_records
                               UNION ALL
-                              SELECT debit_entity2, debit_local_amount2 * -1, invoice_date
-                              FROM accounter_schema.ledger_records)
+                              SELECT debit_entity2, debit_local_amount2 * -1
+                              FROM owner_records)
     SELECT entity_id, sum(amount)
     FROM grouped_entities
-    WHERE invoice_date < $date
-      AND entity_id IS NOT NULL
+    WHERE entity_id IS NOT NULL
     GROUP BY entity_id;`;
 
 const updateLedgerRecord = sql<IUpdateLedgerRecordQuery>`
@@ -448,8 +452,18 @@ export class LedgerProvider {
     });
   }
 
-  public getLedgerBalanceToDate(date: TimelessDateString) {
-    return getLedgerBalanceToDate.run({ date }, this.db);
+  /**
+   * Each account's balance (credit minus debit, in local currency) from the owner's ledger records
+   * dated strictly before `beforeDate`. For an opening balance on 1 January pass that 1 January:
+   * a record dated 31 December of the year before, the day year-end revaluations and accruals are
+   * booked, belongs to the opening. The owner defaults to the admin context's.
+   */
+  public async getLedgerBalancesBeforeDate(params: {
+    beforeDate: TimelessDateString;
+    ownerId?: string | null;
+  }) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    return getLedgerBalancesBeforeDate.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
   /**
