@@ -7,7 +7,7 @@ import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-featu
 import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
 import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/RecentBusinessDocsQuery.graphql.js';
-import { useSectionQuery } from '../../../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { columns, type DocumentsTableRowType } from '../../../documents-table/columns.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
@@ -42,6 +42,17 @@ type RowType = DocumentsTableRowType & {
     externalId?: string;
   };
 };
+
+/** Fetches the business's documents before they are shown (see `prefetchSectionQuery`). */
+export function prefetchRecentBusinessDocs(
+  businessId: string,
+  limit?: number,
+): Promise<void> | null {
+  return prefetchSectionQuery<RecentBusinessDocsQuery>(recentBusinessDocsQuery, {
+    businessId,
+    limit,
+  });
+}
 
 interface RecentBusinessDocsProps {
   businessId: string;

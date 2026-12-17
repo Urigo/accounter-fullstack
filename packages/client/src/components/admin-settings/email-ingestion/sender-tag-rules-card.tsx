@@ -19,7 +19,7 @@ import { useDeleteEmailIngestionSenderTagRule } from '@/hooks/use-delete-email-i
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSetEmailIngestionSenderTagRuleActive } from '@/hooks/use-set-email-ingestion-sender-tag-rule-active.js';
-import { useSectionQuery } from '@/relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '@/relay/section-query.js';
 import type { SenderTagRulesCardQuery } from '../../../relay/__generated__/SenderTagRulesCardQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
@@ -41,6 +41,11 @@ const senderTagRulesCardQuery = graphql`
  * Rules that tag every charge created from incoming mail by who sent it: the From address of the
  * email, i.e. whoever sent or forwarded it to the business's ingest address.
  */
+/** Fetches the card's rules before it is shown (see `prefetchSectionQuery`). */
+export function prefetchSenderTagRulesCard(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<SenderTagRulesCardQuery>(senderTagRulesCardQuery, { businessId });
+}
+
 export function SenderTagRulesCard({ businessId }: { businessId: string }): ReactElement {
   const [{ data, fetching, error }, refetch] = useSectionQuery<SenderTagRulesCardQuery>(
     senderTagRulesCardQuery,

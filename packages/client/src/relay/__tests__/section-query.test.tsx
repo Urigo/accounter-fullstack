@@ -12,7 +12,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
 import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
-import { fetchSectionQuery, useSectionQuery, type SectionQueryResult } from '../section-query.js';
+import {
+  fetchSectionQuery,
+  prefetchSectionQuery,
+  useSectionQuery,
+  type SectionQueryResult,
+} from '../section-query.js';
 import { noteFetched } from '../network.js';
 
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
@@ -179,5 +184,65 @@ describe('useSectionQuery', () => {
     await answerPending();
     expect(container.textContent).toBe('Travel');
     expect(seen.at(-1)?.fetching).toBe(false);
+  });
+});
+
+// Each test uses its own ids: what was sent when is kept by the module, from one test to the next.
+describe('prefetchSectionQuery', () => {
+  it('fetches into the store for a section that opens later, which then sends nothing', async () => {
+    names['tc-3'] = 'Prefetched';
+    const request = prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+      taxCategoryId: 'tc-3',
+    });
+    expect(request).not.toBeNull();
+    expect(requests).toEqual([{ taxCategoryId: 'tc-3' }]);
+    await request;
+    // The network layer notes a request as it sends it; this test's network does not.
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-3' });
+    // What the server has now: the section shows what was prefetched, without asking.
+    names['tc-3'] = 'Changed since';
+    requests.length = 0;
+
+    await render('tc-3');
+
+    expect(requests).toEqual([]);
+    expect(seen[0]).toMatchObject({ fetching: false });
+    expect(container.textContent).toBe('Prefetched');
+  });
+
+  it('sends nothing for what went out a moment ago, or is on its way', () => {
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-4' });
+
+    expect(
+      prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-4' }),
+    ).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  // The network layer notes what it sends in Relay's form, where a variable left out is null.
+  it('takes a variable left undefined as the null that was sent', () => {
+    noteFetched('TaxCategoryQuery', { taxCategoryId: null });
+
+    expect(
+      prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+        taxCategoryId: undefined as unknown as string,
+      }),
+    ).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  it('resolves once the data is in, not before', async () => {
+    delayAnswers = true;
+    let done = false;
+    void prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+      taxCategoryId: 'tc-5',
+    })?.then(() => {
+      done = true;
+    });
+    await act(async () => undefined);
+    expect(done).toBe(false);
+
+    await answerPending();
+    expect(done).toBe(true);
   });
 });

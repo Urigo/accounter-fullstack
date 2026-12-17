@@ -25,6 +25,7 @@ import { LoadingOverlay } from '../../components/ui/overlay.js';
 import type { ChargeFilter } from '../../gql/graphql.js';
 import { getRelayEnvironment } from '../environment.js';
 import { noteFetched, wasSentRecently } from '../network.js';
+import { prefetchSectionQuery } from '../section-query.js';
 import { CHARGES_WINDOW_SIZE, ChargesList, type ChargesListHandle } from './charges-list.js';
 
 /**
@@ -66,6 +67,17 @@ export function preloadFilteredCharges(filter: Partial<ChargeFilter>): void {
     // The screen reports a failure when it reads the query.
     error: () => undefined,
   });
+}
+
+/**
+ * Fetches a filter's first window for a list about to show it, when it was not fetched a moment ago
+ * (see `prefetchSectionQuery`). The list reads it from the store and sends nothing.
+ */
+export function prefetchFilteredCharges(filter: Partial<ChargeFilter>): Promise<void> | null {
+  return prefetchSectionQuery<FilteredChargesQuery>(
+    filteredChargesQuery,
+    filteredChargesVariables(filter),
+  );
 }
 
 /** The button that expands every charge of the list, or collapses them all. */

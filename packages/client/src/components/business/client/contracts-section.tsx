@@ -12,7 +12,7 @@ import {
 } from '@/helpers/index.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
 import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
-import { useSectionQuery } from '../../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
   ModifyContractDialog,
   type ContractFormValues,
@@ -66,6 +66,11 @@ function convertContractDataToFormValues(
 
 interface Props {
   clientId: string;
+}
+
+/** Fetches the client's contracts before the tab opens (see `prefetchSectionQuery`). */
+export function prefetchContractsSection(clientId: string): Promise<void> | null {
+  return prefetchSectionQuery<ContractsSectionQuery>(contractsSectionQuery, { clientId });
 }
 
 export function ContractsSection({ clientId }: Props) {

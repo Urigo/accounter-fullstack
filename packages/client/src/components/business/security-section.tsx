@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/select.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
 import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
-import { useSectionQuery } from '../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
@@ -98,6 +98,14 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
     <div className="text-lg font-semibold">{value}</div>
   </div>
 );
+
+/** Fetches the tab as it opens, on all accounts (see `prefetchSectionQuery`). */
+export function prefetchSecuritySection(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<SecuritySectionQuery>(securitySectionQuery, {
+    businessId,
+    financialAccountId: null,
+  });
+}
 
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);

@@ -22,28 +22,39 @@ import {
   type BusinessTab,
 } from '@/router/routes.js';
 import type { Business_entity$key } from '../../relay/__generated__/Business_entity.graphql.js';
-import { EmailLogCard } from '../admin-settings/email-ingestion/email-log-card.js';
-import { SenderTagRulesCard } from '../admin-settings/email-ingestion/sender-tag-rules-card.js';
+import {
+  EmailLogCard,
+  prefetchEmailLogCard,
+} from '../admin-settings/email-ingestion/email-log-card.js';
+import {
+  prefetchSenderTagRulesCard,
+  SenderTagRulesCard,
+} from '../admin-settings/email-ingestion/sender-tag-rules-card.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
+import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
+import { prefetchAll } from '../financial-entity/use-prefetch-tabs.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
-import { FinancialAccountsSection } from './admin/financial-account-section.js';
+import {
+  FinancialAccountsSection,
+  prefetchFinancialAccountsSection,
+} from './admin/financial-account-section.js';
 import { SecuritiesSettingsSection } from './admin/securities-settings-section.js';
 import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
 import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
 import { ChartsSection } from './client/charts-section.js';
-import { ContractsSection } from './client/contracts-section.js';
+import { ContractsSection, prefetchContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
 import { ConfigurationsSection } from './configurations-section.js';
 import { ContactInfoSection } from './contact-info-section.js';
-import { DocumentsSection } from './documents-section.js';
-import { SecuritySection } from './security-section.js';
-import { TransactionsSection } from './transactions-section.js';
+import { DocumentsSection, prefetchDocumentsSection } from './documents-section.js';
+import { prefetchSecuritySection, SecuritySection } from './security-section.js';
+import { prefetchTransactionsSection, TransactionsSection } from './transactions-section.js';
 
 const entityFragment = graphql`
   fragment Business_entity on Business {
@@ -79,6 +90,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
   const business = useFragment(entityFragment, entity);
 
   const roles = getBusinessRoles(business);
+  const prefetch = useEntityTabPrefetches(business.id, 'all');
 
   const tabs: EntityTab<BusinessTab>[] = [
     {
@@ -95,6 +107,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'charges',
+      prefetch: prefetch.charges,
       label: BUSINESS_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
@@ -106,24 +119,28 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'transactions',
+      prefetch: () => prefetchTransactionsSection(business.id),
       label: BUSINESS_TAB_LABELS.transactions,
       icon: ArrowLeftRight,
       content: <TransactionsSection businessId={business.id} />,
     },
     {
       value: 'documents',
+      prefetch: () => prefetchDocumentsSection(business.id),
       label: BUSINESS_TAB_LABELS.documents,
       icon: FileText,
       content: <DocumentsSection businessId={business.id} />,
     },
     {
       value: 'ledger',
+      prefetch: prefetch.ledger,
       label: BUSINESS_TAB_LABELS.ledger,
       icon: Notebook,
       content: <LedgerSection entityId={business.id} defaultYear="all" />,
     },
     {
       value: 'balance',
+      prefetch: prefetch.balance,
       label: BUSINESS_TAB_LABELS.balance,
       icon: ChartLine,
       content: (
@@ -136,6 +153,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'security',
+      prefetch: () => prefetchSecuritySection(business.id),
       label: BUSINESS_TAB_LABELS.security,
       icon: CandlestickChart,
       enabled: isBusinessTabEnabled('security', roles),
@@ -144,6 +162,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'contracts',
+      prefetch: () => prefetchContractsSection(business.id),
       label: BUSINESS_TAB_LABELS.contracts,
       icon: FileCheck,
       enabled: isBusinessTabEnabled('contracts', roles),
@@ -170,6 +189,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'accounts',
+      prefetch: () => prefetchFinancialAccountsSection(business.id),
       label: BUSINESS_TAB_LABELS.accounts,
       icon: Wallet,
       enabled: isBusinessTabEnabled('accounts', roles),
@@ -191,6 +211,8 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
     },
     {
       value: 'admin-config',
+      prefetch: () =>
+        prefetchAll(prefetchSenderTagRulesCard(business.id), prefetchEmailLogCard(business.id)),
       label: BUSINESS_TAB_LABELS['admin-config'],
       icon: Shield,
       enabled: isBusinessTabEnabled('admin-config', roles),

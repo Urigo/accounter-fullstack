@@ -1,7 +1,7 @@
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import type { TransactionsSectionQuery } from '../../relay/__generated__/TransactionsSectionQuery.graphql.js';
-import { useSectionQuery } from '../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { TransactionsTable } from '../transactions-table';
 import { DownloadCSV } from '../transactions-table/download-csv';
@@ -17,6 +17,11 @@ const transactionsSectionQuery = graphql`
 `;
 interface Props {
   businessId: string;
+}
+
+/** Fetches the tab's transactions before it opens (see `prefetchSectionQuery`). */
+export function prefetchTransactionsSection(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<TransactionsSectionQuery>(transactionsSectionQuery, { businessId });
 }
 
 export function TransactionsSection({ businessId }: Props) {

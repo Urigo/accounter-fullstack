@@ -12,7 +12,7 @@ import {
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
 import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
-import { useSectionQuery } from '../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -76,9 +76,31 @@ export type ExtendedLedger = Extract<
   [currencyBalance: string]: number;
 };
 
+type ExtendedInfoFilter = Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+
 interface Props {
   businessID: string;
-  filter?: Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+  filter?: ExtendedInfoFilter;
+}
+
+/** The table's query variables. Its prefetch builds the same ones. */
+function businessExtendedInfoVariables(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): BusinessExtendedInfoQuery['variables'] {
+  const { fromDate, ownerIds, toDate } = filter ?? {};
+  return { filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] } };
+}
+
+/** Fetches the table's ledger records before it is shown (see `prefetchSectionQuery`). */
+export function prefetchBusinessExtendedInfo(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): Promise<void> | null {
+  return prefetchSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
+    businessExtendedInfoVariables(businessID, filter),
+  );
 }
 
 const STORAGE_KEY_PREFIX = 'businessLedger';
@@ -113,18 +135,10 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     }
   }, [sorting]);
 
-  const { fromDate, ownerIds, toDate } = filter ?? {};
   // Another period keeps the table in place until its rows are in.
   const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
     businessExtendedInfoQuery,
-    {
-      filters: {
-        fromDate,
-        ownerIds,
-        toDate,
-        businessIDs: [businessID],
-      },
-    },
+    businessExtendedInfoVariables(businessID, filter),
     { keepPreviousData: true },
   );
 

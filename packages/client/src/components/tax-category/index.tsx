@@ -12,6 +12,7 @@ import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-pag
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
+import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
 import { BusinessesSection } from './businesses-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
@@ -36,6 +37,8 @@ interface Props {
 
 export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
   const taxCategory = useFragment(entityFragment, entity);
+  const defaultYear = new Date().getFullYear();
+  const prefetch = useEntityTabPrefetches(taxCategory.id, defaultYear);
 
   const tabs: EntityTab<TaxCategoryTab>[] = [
     {
@@ -46,6 +49,7 @@ export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
     },
     {
       value: 'charges',
+      prefetch: prefetch.charges,
       label: TAX_CATEGORY_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
@@ -57,13 +61,15 @@ export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
     },
     {
       value: 'ledger',
+      prefetch: prefetch.ledger,
       label: TAX_CATEGORY_TAB_LABELS.ledger,
       icon: Notebook,
       // A category collects records for years on end, so it opens on the current year
-      content: <LedgerSection entityId={taxCategory.id} defaultYear={new Date().getFullYear()} />,
+      content: <LedgerSection entityId={taxCategory.id} defaultYear={defaultYear} />,
     },
     {
       value: 'balance',
+      prefetch: prefetch.balance,
       label: TAX_CATEGORY_TAB_LABELS.balance,
       icon: ChartLine,
       // Like the ledger, it opens on the current year: the balance loads every matching charge
@@ -71,7 +77,7 @@ export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
         <BalanceSection
           entityId={taxCategory.id}
           fullscreenHref={ROUTES.TAX_CATEGORIES.DETAIL_LEDGER(taxCategory.id)}
-          defaultYear={new Date().getFullYear()}
+          defaultYear={defaultYear}
         />
       ),
     },

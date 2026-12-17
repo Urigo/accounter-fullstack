@@ -2,12 +2,12 @@ import { useMemo } from 'react';
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import type { LedgerSectionQuery } from '../../../relay/__generated__/LedgerSectionQuery.graphql.js';
-import { useSectionQuery } from '../../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { LedgerTable } from '../../ledger-table';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { LedgerTruncationNotice } from '../ledger-truncation-notice.js';
-import { useEntityYear, type EntityYear } from '../use-entity-year.js';
+import { useEntityYear, type EntityYear, type EntityYearRange } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
 
 /** Equal to the server's default, stated here so the truncation notice knows its threshold */
@@ -37,6 +37,36 @@ const ledgerSectionQuery = graphql`
   }
 `;
 
+/** The section's query variables. Its prefetch builds the same ones. */
+function ledgerSectionVariables(
+  entityId: string,
+  ownerIds: string[] | undefined,
+  range: EntityYearRange | null,
+): LedgerSectionQuery['variables'] {
+  return {
+    financialEntityIds: [entityId],
+    ownerIds,
+    fromAnyDate: range?.fromDate,
+    toAnyDate: range?.toDate,
+    limit: LEDGER_SECTION_LIMIT,
+  };
+}
+
+/**
+ * Fetches the section for a year range (null for all years) before it opens (see
+ * `prefetchSectionQuery`).
+ */
+export function prefetchLedgerSection(
+  entityId: string,
+  ownerIds: string[] | undefined,
+  range: EntityYearRange | null,
+): Promise<void> | null {
+  return prefetchSectionQuery<LedgerSectionQuery>(
+    ledgerSectionQuery,
+    ledgerSectionVariables(entityId, ownerIds, range),
+  );
+}
+
 interface Props {
   /** Any financial entity: a business or a tax category */
   entityId: string;
@@ -59,13 +89,7 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
   const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
   const variables = useMemo(
-    () => ({
-      financialEntityIds: [entityId],
-      ownerIds,
-      fromAnyDate: range?.fromDate,
-      toAnyDate: range?.toDate,
-      limit: LEDGER_SECTION_LIMIT,
-    }),
+    () => ledgerSectionVariables(entityId, ownerIds, range),
     [ownerIds, entityId, range],
   );
 

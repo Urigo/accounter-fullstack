@@ -1,5 +1,16 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { RecentBusinessDocs } from '../common/documents/issue-document/recent-business-docs.js';
+import {
+  prefetchRecentBusinessDocs,
+  RecentBusinessDocs,
+} from '../common/documents/issue-document/recent-business-docs.js';
+
+/** The most documents the tab lists. */
+const DOCUMENTS_LIMIT = 1000;
+
+/** Fetches the tab's documents before it opens. */
+export function prefetchDocumentsSection(businessId: string): Promise<void> | null {
+  return prefetchRecentBusinessDocs(businessId, DOCUMENTS_LIMIT);
+}
 
 interface Props {
   businessId: string;
@@ -19,7 +30,11 @@ export function DocumentsSection({ businessId }: Props) {
         </div>
       </CardHeader>
       <CardContent>
-        <RecentBusinessDocs businessId={businessId} linkedDocumentIds={[]} limit={1000} />
+        <RecentBusinessDocs
+          businessId={businessId}
+          linkedDocumentIds={[]}
+          limit={DOCUMENTS_LIMIT}
+        />
       </CardContent>
     </Card>
   );

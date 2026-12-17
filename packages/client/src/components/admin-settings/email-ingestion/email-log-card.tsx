@@ -17,7 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
-import { useSectionQuery } from '@/relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '@/relay/section-query.js';
 import { ROUTES } from '@/router/routes.js';
 import type { EmailLogCardQuery } from '../../../relay/__generated__/EmailLogCardQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -125,13 +125,30 @@ function OutcomeBadge({ entry }: { entry: LogEntry }): ReactElement {
  * What happened to each email sent to the business's ingest address: whether it became a charge
  * and, when it did not, why. Kept for 180 days.
  */
+/** The card's query variables: one page of the log, from the top. */
+function emailLogVariables(
+  businessId: string,
+  problemsOnly: boolean,
+  limit: number,
+): EmailLogCardQuery['variables'] {
+  return { businessId, filter: { problemsOnly }, limit, offset: 0 };
+}
+
+/** Fetches the card as it first shows, all emails (see `prefetchSectionQuery`). */
+export function prefetchEmailLogCard(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<EmailLogCardQuery>(
+    emailLogCardQuery,
+    emailLogVariables(businessId, false, PAGE_SIZE),
+  );
+}
+
 export function EmailLogCard({ businessId }: { businessId: string }): ReactElement {
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const [{ data, fetching, error }, refetch] = useSectionQuery<EmailLogCardQuery>(
     emailLogCardQuery,
-    { businessId, filter: { problemsOnly }, limit, offset: 0 },
+    emailLogVariables(businessId, problemsOnly, limit),
     // It reports its own failures (useQueryErrorToast); a new filter or page size keeps the rows
     // in place until the new ones are in.
     { quiet: true, keepPreviousData: true },

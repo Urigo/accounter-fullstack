@@ -13,6 +13,7 @@ import {
   ExpandAllButton,
   FilteredCharges,
   ListError,
+  prefetchFilteredCharges,
 } from '../../../relay/all-charges/filtered-charges.js';
 
 interface Props {
@@ -31,6 +32,14 @@ export function entityChargesFilter(
     byOwners: adminBusinessId ? [adminBusinessId] : undefined,
     sortBy: { field: ChargeSortByField.Date, asc: false },
   };
+}
+
+/** Fetches the tab's first window of charges before it opens. */
+export function prefetchEntityChargesSection(
+  entityId: string,
+  adminBusinessId: string | undefined,
+): Promise<void> | null {
+  return prefetchFilteredCharges(entityChargesFilter(entityId, adminBusinessId));
 }
 
 /**

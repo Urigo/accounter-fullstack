@@ -92,6 +92,18 @@ the page's query with `fetchSectionQuery`, which keeps the result in the store u
 reads it; `loadFinancialEntity` adds the 404 and the error page. A save refetches the page's query,
 and every component reading it follows the store.
 
+### Fetched before the tab is opened
+
+A tab of the business or tax category page that loads data of its own exports a prefetch
+(`prefetchLedgerSection`, …) that builds the same variables as the section, and the page gives it to
+the tab (`EntityTab.prefetch`). `use-prefetch-tabs.ts` calls it when the pointer heads for the tab's
+trigger from anywhere on the page, rests on it, presses it or focuses it; a fast sweep across the
+tab bar fetches nothing, and at most two tab prefetches wait at once. `prefetchSectionQuery` sends
+nothing for what went out in the last 30 seconds, and the section then reads the result from the
+store without a request. The aim is the one the charge rows use (`helpers/pointer-aim.ts`), on both
+axes. Tabs that read the page's query (Contact, Config) have nothing to prefetch; the admin cards
+(shown by role) and the Green Invoice lookup are not prefetched.
+
 ## Components shared with urql screens
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the

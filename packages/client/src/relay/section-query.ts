@@ -38,6 +38,39 @@ export async function fetchSectionQuery<TQuery extends OperationType>(
 /** Same as `QUIET_REQUEST` in `network.ts`, which this module does not import. */
 const QUIET = { metadata: { quiet: true } };
 
+/**
+ * Fetches a query nobody is reading yet, for a prefetch: a section the user is about to open reads
+ * it from the store with no request of its own (`useSectionQuery` takes data sent for less than
+ * `FRESH_MS` as it is). Nothing is sent when the same query and variables went out a moment ago,
+ * or are on their way: then it returns null. Otherwise it resolves once the data has arrived, or
+ * the request failed, which raises no toast: the section asks again when it opens, and reports.
+ */
+export function prefetchSectionQuery<TQuery extends OperationType>(
+  query: GraphQLTaggedNode,
+  variables: TQuery['variables'],
+  environment: Environment = getRelayEnvironment(),
+): Promise<void> | null {
+  // Relay's own form of the variables (a variable left out is null), which is what the network layer
+  // notes as sent: `{ from: undefined }` and `{ from: null }` are one request.
+  const operation = createOperationDescriptor(getRequest(query), variables);
+  if (wasSentRecently(operation.request.node.params.name, operation.request.variables)) {
+    return null;
+  }
+  const hold = environment.retain(operation);
+  setTimeout(() => hold.dispose(), PRELOAD_HOLD_MS);
+  return new Promise(resolve => {
+    fetchQuery(environment, query, operation.request.variables, {
+      fetchPolicy: 'network-only',
+      networkCacheConfig: QUIET,
+    }).subscribe({
+      // Its first part is what the section shows first; deferred parts follow on their own.
+      next: () => resolve(),
+      error: () => resolve(),
+      complete: () => resolve(),
+    });
+  });
+}
+
 export type SectionQueryResult<Data> = {
   /** The data, from the store or the server; undefined until there is any. */
   data: Data | undefined;

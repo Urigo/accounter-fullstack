@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
 import { PrivateOrBusinessType } from '@/gql/graphql.js';
 import type { FinancialAccountSectionQuery } from '../../../relay/__generated__/FinancialAccountSectionQuery.graphql.js';
-import { useSectionQuery } from '../../../relay/section-query.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
   parseAccountPrefill,
   parseEditAccountLink,
@@ -107,6 +107,13 @@ function convertFinancialAccountDataToFormValues(
 
 interface Props {
   adminId: string;
+}
+
+/** Fetches the owner's financial accounts before the tab opens (see `prefetchSectionQuery`). */
+export function prefetchFinancialAccountsSection(adminId: string): Promise<void> | null {
+  return prefetchSectionQuery<FinancialAccountSectionQuery>(financialAccountSectionQuery, {
+    adminId,
+  });
 }
 
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
