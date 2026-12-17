@@ -1,13 +1,11 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  BusinessConfigurationSectionFragmentDoc,
-  type UpdateBusinessMutationVariables,
-} from '../../../gql/graphql.js';
-import { makeFragmentData } from '../../../gql/index.js';
+import type { UpdateBusinessMutationVariables } from '../../../gql/graphql.js';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import type { ConfigurationsSection_business$key } from '../../../relay/__generated__/ConfigurationsSection_business.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
 import { ConfigurationsSection } from '../configurations-section.js';
 
 /**
@@ -21,6 +19,11 @@ const { updateBusinessMock, sortCodesMock } = vi.hoisted(() => ({
   sortCodesMock: {
     current: [] as Array<{ id: string; key: number; name: string; defaultIrsCode: number | null }>,
   },
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
 vi.mock('../../../hooks/use-update-business.js', () => ({
@@ -90,26 +93,23 @@ const sortCodes = [
   { id: 'sort-code-3', key: 950, name: 'Other', defaultIrsCode: null },
 ];
 
-function business(irsCode: number | null) {
-  return makeFragmentData(
-    {
-      __typename: 'LtdFinancialEntity' as const,
-      id: 'business-1',
-      pcn874RecordType: null,
-      irsCode,
-      isActive: true,
-      ownerId: 'owner-1',
-      optionalVAT: false,
-      exemptDealer: false,
-      isReceiptEnough: false,
-      isDocumentsOptional: false,
-      sortCode: { id: 'sort-code-1', key: 880, defaultIrsCode: 2400 },
-      taxCategory: null,
-      suggestions: null,
-      clientInfo: null,
-    },
-    BusinessConfigurationSectionFragmentDoc,
-  ) as Parameters<typeof ConfigurationsSection>[0]['data'];
+function business(irsCode: number | null): ConfigurationsSection_business$key {
+  return fragmentKey<ConfigurationsSection_business$key>({
+    __typename: 'LtdFinancialEntity',
+    id: 'business-1',
+    pcn874RecordType: null,
+    irsCode,
+    isActive: true,
+    ownerId: 'owner-1',
+    optionalVAT: false,
+    exemptDealer: false,
+    isReceiptEnough: false,
+    isDocumentsOptional: false,
+    sortCode: { id: 'sort-code-1', key: 880, defaultIrsCode: 2400 },
+    taxCategory: null,
+    suggestions: null,
+    clientInfo: null,
+  });
 }
 
 describe('ConfigurationsSection IRS code', () => {
@@ -133,7 +133,7 @@ describe('ConfigurationsSection IRS code', () => {
     act(() =>
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
-          <ConfigurationsSection data={business(irsCode)} />
+          <ConfigurationsSection business={business(irsCode)} />
         </UserContext.Provider>,
       ),
     );
@@ -153,7 +153,9 @@ describe('ConfigurationsSection IRS code', () => {
     render(null);
 
     expect(note()?.dataset.source).toBe('derived');
-    expect(note()?.textContent).toBe(`Derived from sort code Supplies (880): ${formatIrsCode(2400)}`);
+    expect(note()?.textContent).toBe(
+      `Derived from sort code Supplies (880): ${formatIrsCode(2400)}`,
+    );
   });
 
   it("names the sort code's default that a different IRS code overrides", () => {
@@ -182,7 +184,9 @@ describe('ConfigurationsSection IRS code', () => {
   it("drops the business's own IRS code when a sort code with a default is picked", async () => {
     render(2300);
 
-    act(() => container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click());
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-testid="pick-sort-code"]')!.click(),
+    );
 
     expect(note()?.textContent).toBe(`Derived from sort code Travel (900): ${formatIrsCode(2500)}`);
     await submit();

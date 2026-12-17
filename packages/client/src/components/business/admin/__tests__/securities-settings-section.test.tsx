@@ -8,14 +8,13 @@ import { SecuritiesSettingsSection } from '../securities-settings-section.js';
 const { useQueryMock, refetchMock, updateSecuritiesContextMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   refetchMock: vi.fn(),
-  updateSecuritiesContextMock: vi.fn<
-    (variables: { input: SecuritiesContextInput }) => Promise<unknown>
-  >(),
+  updateSecuritiesContextMock:
+    vi.fn<(variables: { input: SecuritiesContextInput }) => Promise<unknown>>(),
 }));
 
 // The component reads its query through Relay, in the shape urql's `useQuery` gives.
-vi.mock('../../../../relay/mirrored-query.js', () => ({
-  useMirroredQuery: (query: unknown, variables: unknown, options: object = {}) =>
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
     useQueryMock({ query, variables, ...options }),
 }));
 
@@ -59,7 +58,13 @@ type SelectStubProps = {
 };
 
 /** A native select in place of the popover combo box, so a test can pick an option directly */
-function SelectStub({ data = [], value, onChange, placeholder, numeric }: SelectStubProps & {
+function SelectStub({
+  data = [],
+  value,
+  onChange,
+  placeholder,
+  numeric,
+}: SelectStubProps & {
   numeric?: boolean;
 }): ReactElement {
   return (
@@ -100,9 +105,7 @@ vi.mock('../../../common/inputs/sort-code-select.js', () => ({
 
 // the dialog's own flows are covered with the charge quick-fix; here only its trigger matters
 vi.mock('../../../charges/securities-tax-category-dialog.js', async importOriginal => ({
-  ...(await importOriginal<
-    typeof import('../../../charges/securities-tax-category-dialog.js')
-  >()),
+  ...(await importOriginal<typeof import('../../../charges/securities-tax-category-dialog.js')>()),
   SecuritiesTaxCategoryDialog: ({ triggerLabel }: { triggerLabel?: string }) => (
     <button type="button">{triggerLabel}</button>
   ),
@@ -254,9 +257,11 @@ describe('SecuritiesSettingsSection', () => {
     render('business_owner');
 
     act(() =>
-      (rows().get('Foreign securities fees')!.querySelector(
-        'button[aria-label="Clear Foreign securities fees"]',
-      ) as HTMLButtonElement).click(),
+      (
+        rows()
+          .get('Foreign securities fees')!
+          .querySelector('button[aria-label="Clear Foreign securities fees"]') as HTMLButtonElement
+      ).click(),
     );
     choose(selectOf('Foreign securities business'), 'business-other');
     await act(async () => button('Save Changes').click());

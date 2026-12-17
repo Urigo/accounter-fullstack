@@ -6,8 +6,8 @@ import {
   TAX_CATEGORY_TAB_LABELS,
   type TaxCategoryTab,
 } from '@/router/routes.js';
-import { TaxCategoryPageFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
+import type { TaxCategory_entity$key } from '../../relay/__generated__/TaxCategory_entity.graphql.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
 import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
@@ -16,12 +16,11 @@ import { BusinessesSection } from './businesses-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment TaxCategoryPage on TaxCategory {
+const entityFragment = graphql`
+  fragment TaxCategory_entity on TaxCategory {
     id
-    ...TaxCategoryHeader
-    ...TaxCategoryFormFields
+    ...TaxCategoryHeader_taxCategory
+    ...DetailsSection_taxCategory
     businesses {
       id
       name
@@ -30,20 +29,20 @@ import { TaxCategoryHeader } from './tax-category-header.js';
 `;
 
 interface Props {
-  data: FragmentType<typeof TaxCategoryPageFragmentDoc>;
+  entity: TaxCategory_entity$key;
   /** Called once an edit was saved, so the screen can reload the category. */
   onSaved: () => void;
 }
 
-export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
-  const taxCategory = getFragmentData(TaxCategoryPageFragmentDoc, data);
+export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
+  const taxCategory = useFragment(entityFragment, entity);
 
   const tabs: EntityTab<TaxCategoryTab>[] = [
     {
       value: 'details',
       label: TAX_CATEGORY_TAB_LABELS.details,
       icon: Info,
-      content: <DetailsSection data={taxCategory} onSaved={onSaved} />,
+      content: <DetailsSection taxCategory={taxCategory} onSaved={onSaved} />,
     },
     {
       value: 'charges',
@@ -88,7 +87,7 @@ export function TaxCategoryPage({ data, onSaved }: Props): ReactElement {
 
   return (
     <EntityPageLayout
-      header={<TaxCategoryHeader data={taxCategory} />}
+      header={<TaxCategoryHeader taxCategory={taxCategory} />}
       tabs={tabs}
       defaultTab={TAX_CATEGORY_DEFAULT_TAB}
     />

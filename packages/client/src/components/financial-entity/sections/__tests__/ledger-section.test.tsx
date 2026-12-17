@@ -1,23 +1,23 @@
-import { print, type DocumentNode } from 'graphql';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
+import { getRequest, type GraphQLTaggedNode } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FinancialEntityLedgerSectionDocument } from '../../../../gql/graphql.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
 import { LEDGER_SECTION_LIMIT, LedgerSection } from '../ledger-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { useQueryMock, tableMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: { variables: Record<string, unknown> }) => unknown>(),
+  useQueryMock:
+    vi.fn<(options: { query: unknown; variables: Record<string, unknown> }) => unknown>(),
   tableMock: vi.fn<(props: { ledgerRecordsData: unknown[] }) => void>(),
 }));
 
 // The section reads its query through Relay, in the shape urql's `useQuery` gives.
-vi.mock('../../../../relay/mirrored-query.js', () => ({
-  useMirroredQuery: (query: unknown, variables: Record<string, unknown>) =>
-    useQueryMock({ query, variables } as { variables: Record<string, unknown> }),
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: Record<string, unknown>) =>
+    useQueryMock({ query, variables }),
 }));
 
 /** The business started using Accounter in 2020; the current year is 2026 */
@@ -173,10 +173,8 @@ describe('LedgerSection', () => {
   it('asks the server for the newest records first, so a capped result drops the oldest', () => {
     render();
 
-    // The query sent is the Relay copy of this one (`mirrored-documents.test.ts` checks the copy).
-    expect(print(FinancialEntityLedgerSectionDocument as unknown as DocumentNode)).toContain(
-      'newestFirst: true',
-    );
+    const query = useQueryMock.mock.calls.at(-1)![0].query as GraphQLTaggedNode;
+    expect(getRequest(query).params.text).toContain('newestFirst: true');
   });
 
   it('hands the records to the ledger table oldest first, reversing the newest-first result', () => {

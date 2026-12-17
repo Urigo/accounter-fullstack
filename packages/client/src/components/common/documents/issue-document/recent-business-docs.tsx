@@ -5,8 +5,7 @@ import { flexRender, useTable, type ColumnDef } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
-import { useMirroredQuery } from '../../../../relay/mirrored-query.js';
-import { recentBusinessIssuedDocumentsQuery } from '../../../../relay/mirrored/recent-business-issued-documents.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import { columns, type DocumentsTableRowType } from '../../../documents-table/columns.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import {
@@ -18,10 +17,12 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { EditDocumentModal } from '../../index.js';
+import { graphql } from 'react-relay';
+import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/RecentBusinessDocsQuery.graphql.js';
+import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query RecentBusinessIssuedDocuments($businessId: UUID!, $limit: Int) {
+const recentBusinessDocsQuery = graphql`
+  query RecentBusinessDocsQuery($businessId: UUID!, $limit: Int) {
     recentDocumentsByBusiness(businessId: $businessId, limit: $limit) {
       id
       ... on FinancialDocument {
@@ -31,7 +32,7 @@ import { EditDocumentModal } from '../../index.js';
           externalId
         }
       }
-      ...TableDocumentsRowFields
+      ...sharedFragments_TableDocumentsRowFields @relay(mask: false)
     }
   }
 `;
@@ -54,7 +55,7 @@ export function RecentBusinessDocs({
   limit,
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
-  const [{ data, fetching }] = useMirroredQuery(recentBusinessIssuedDocumentsQuery, {
+  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(recentBusinessDocsQuery, {
     businessId,
     limit,
   });
@@ -63,7 +64,7 @@ export function RecentBusinessDocs({
     (): RowType[] =>
       data?.recentDocumentsByBusiness
         ?.map(rawDocument => {
-          const doc = getFragmentData(TableDocumentsRowFieldsFragmentDoc, rawDocument);
+          const doc = getFragmentData(TableDocumentsRowFieldsFragmentDoc, asUrqlFragment(rawDocument));
           if (!doc) {
             return null;
           }

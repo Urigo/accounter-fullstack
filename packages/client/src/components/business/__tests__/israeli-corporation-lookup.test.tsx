@@ -1,16 +1,21 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IsraeliCorporationLookupQuery } from '../../../gql/graphql.js';
-import { IsraeliCorporationLookup, type RegistryFormFields } from '../israeli-corporation-lookup.js';
+import type { IsraeliCorporationLookupQuery as LookupOperation } from '../../../relay/__generated__/IsraeliCorporationLookupQuery.graphql.js';
+import {
+  IsraeliCorporationLookup,
+  type RegistryFormFields,
+} from '../israeli-corporation-lookup.js';
 
 const { useQueryMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
 }));
 
+type IsraeliCorporationLookupQuery = LookupOperation['response'];
+
 // The component reads its query through Relay, in the shape urql's `useQuery` gives.
-vi.mock('../../../relay/mirrored-query.js', () => ({
-  useMirroredQuery: (query: unknown, variables: unknown, options: object = {}) =>
+vi.mock('../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
     useQueryMock({ query, variables, ...options }),
 }));
 

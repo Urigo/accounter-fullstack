@@ -14,14 +14,14 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import {
   BUSINESS_DEFAULT_TAB,
   BUSINESS_TAB_LABELS,
   ROUTES,
   type BusinessTab,
 } from '@/router/routes.js';
-import { BusinessPageFragmentDoc } from '../../gql/graphql.js';
+import type { Business_entity$key } from '../../relay/__generated__/Business_entity.graphql.js';
 import { EmailLogCard } from '../admin-settings/email-ingestion/email-log-card.js';
 import { SenderTagRulesCard } from '../admin-settings/email-ingestion/sender-tag-rules-card.js';
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
@@ -45,9 +45,9 @@ import { DocumentsSection } from './documents-section.js';
 import { SecuritySection } from './security-section.js';
 import { TransactionsSection } from './transactions-section.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessPage on Business {
+const entityFragment = graphql`
+  fragment Business_entity on Business {
+    __typename
     id
     ... on LtdFinancialEntity {
       clientInfo {
@@ -60,25 +60,23 @@ import { TransactionsSection } from './transactions-section.js';
         id
       }
     }
-    ...ClientIntegrationsSection
-    ...BusinessHeader
-    ...BusinessContactSection
-    ...BusinessConfigurationSection
-    ...BusinessAdminSection
+    # Null for a business that is not a company; the integrations tab is a client's, and every
+    # client is one.
+    ...IntegrationsSection_business @alias(as: "company")
+    ...BusinessHeader_business
+    ...ContactInfoSection_business
+    ...ConfigurationsSection_business
+    ...AdminBusinessSection_business
   }
 `;
 
 interface Props {
-  data?: FragmentType<typeof BusinessPageFragmentDoc>;
+  entity: Business_entity$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export default function Business({ data, refetchBusiness }: Props): ReactElement {
-  const business = getFragmentData(BusinessPageFragmentDoc, data);
-
-  if (!business) {
-    return <div>Business not found</div>;
-  }
+export default function Business({ entity, refetchBusiness }: Props): ReactElement {
+  const business = useFragment(entityFragment, entity);
 
   const roles = getBusinessRoles(business);
 
@@ -87,13 +85,13 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       value: 'contact',
       label: BUSINESS_TAB_LABELS.contact,
       icon: Building2,
-      content: <ContactInfoSection data={business} refetchBusiness={refetchBusiness} />,
+      content: <ContactInfoSection business={business} refetchBusiness={refetchBusiness} />,
     },
     {
       value: 'config',
       label: BUSINESS_TAB_LABELS.config,
       icon: Settings,
-      content: <ConfigurationsSection data={business} refetchBusiness={refetchBusiness} />,
+      content: <ConfigurationsSection business={business} refetchBusiness={refetchBusiness} />,
     },
     {
       value: 'charges',
@@ -157,8 +155,8 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       icon: Plug,
       enabled: isBusinessTabEnabled('integrations', roles),
       // Its fragment exists on companies only. The tab is enabled for clients, all of them companies.
-      content: 'clientInfo' in business && (
-        <IntegrationsSection data={business} refetchBusiness={refetchBusiness} />
+      content: business.company && (
+        <IntegrationsSection business={business.company} refetchBusiness={refetchBusiness} />
       ),
     },
     {
@@ -184,7 +182,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
       enabled: isBusinessTabEnabled('admin', roles),
       content: (
         <div className="flex flex-col gap-4">
-          <AdminBusinessSection data={business} refetchBusiness={refetchBusiness} />
+          <AdminBusinessSection business={business} refetchBusiness={refetchBusiness} />
           <SecuritiesSettingsSection adminBusinessId={business.id} />
           <DepreciationSettingsSection adminBusinessId={business.id} />
           <TaxIncentivesSection adminBusinessId={business.id} />
@@ -208,7 +206,7 @@ export default function Business({ data, refetchBusiness }: Props): ReactElement
 
   return (
     <EntityPageLayout
-      header={<BusinessHeader data={business} />}
+      header={<BusinessHeader business={business} />}
       tabs={tabs}
       defaultTab={BUSINESS_DEFAULT_TAB}
     />

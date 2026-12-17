@@ -1,6 +1,6 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { businessScreenQuery } from '../../../relay/mirrored/business-screen.js';
+import { businessQuery } from '../../../components/screens/businesses/business.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { businessLoader } from '../business-loader.js';
 
@@ -8,7 +8,7 @@ const { fetchMock } = vi.hoisted(() => ({
   fetchMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }));
 
-vi.mock('../../../relay/mirrored-query.js', () => ({ fetchMirroredQuery: fetchMock }));
+vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
 const DATA = {
   financialEntity: { __typename: 'LtdFinancialEntity', id: 'business-1' },
@@ -46,7 +46,7 @@ describe('businessLoader', () => {
     await runLoader({ businessId: 'business-1' });
 
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      businessScreenQuery,
+      businessQuery,
       { businessId: 'business-1' },
       FAILURE_REPORTED_BY_CALLER,
     );

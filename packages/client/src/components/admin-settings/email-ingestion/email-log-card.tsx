@@ -15,10 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { type EmailIngestionLogQuery } from '@/gql/graphql.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
-import { useMirroredQuery } from '@/relay/mirrored-query.js';
-import { emailIngestionLogQuery } from '@/relay/mirrored/email-ingestion-log.js';
+import { useSectionQuery } from '@/relay/section-query.js';
 import { ROUTES } from '@/router/routes.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import {
@@ -26,10 +24,11 @@ import {
   isEmailLogProblem,
   type EmailLogOutcome,
 } from './email-log-reason.js';
+import { graphql } from 'react-relay';
+import type { EmailLogCardQuery } from '../../../relay/__generated__/EmailLogCardQuery.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EmailIngestionLog(
+const emailLogCardQuery = graphql`
+  query EmailLogCardQuery(
     $businessId: UUID!
     $filter: EmailIngestionLogFilter
     $limit: Int
@@ -82,7 +81,7 @@ import {
 
 const PAGE_SIZE = 25;
 
-type LogEntry = EmailIngestionLogQuery['emailIngestionLog']['items'][number];
+type LogEntry = EmailLogCardQuery['response']['emailIngestionLog']['items'][number];
 
 const OUTCOME_BADGE: Record<
   EmailLogOutcome,
@@ -130,8 +129,7 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
   const [problemsOnly, setProblemsOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
 
-  const [{ data, fetching, error }, refetch] = useMirroredQuery(
-    emailIngestionLogQuery,
+  const [{ data, fetching, error }, refetch] = useSectionQuery<EmailLogCardQuery>(emailLogCardQuery,
     { businessId, filter: { problemsOnly }, limit, offset: 0 },
     // It reports its own failures (useQueryErrorToast); a new filter or page size keeps the rows
     // in place until the new ones are in.

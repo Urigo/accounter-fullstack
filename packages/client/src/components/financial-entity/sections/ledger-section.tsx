@@ -1,19 +1,20 @@
 import { useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { financialEntityLedgerSectionQuery } from '../../../relay/mirrored/financial-entity-ledger-section.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { LedgerTable } from '../../ledger-table';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { LedgerTruncationNotice } from '../ledger-truncation-notice.js';
 import { useEntityYear, type EntityYear } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
+import { graphql } from 'react-relay';
+import type { LedgerSectionQuery } from '../../../relay/__generated__/LedgerSectionQuery.graphql.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 
 /** Equal to the server's default, stated here so the truncation notice knows its threshold */
 export const LEDGER_SECTION_LIMIT = 10_000;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query FinancialEntityLedgerSection(
+const ledgerSectionQuery = graphql`
+  query LedgerSectionQuery(
     $financialEntityIds: [UUID!]
     $ownerIds: [UUID!]
     $fromAnyDate: TimelessDate
@@ -31,7 +32,7 @@ export const LEDGER_SECTION_LIMIT = 10_000;
       }
     ) {
       id
-      ...LedgerRecordsTableFields
+      ...sharedFragments_LedgerRecordsTableFields @relay(mask: false)
     }
   }
 `;
@@ -69,7 +70,7 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
   );
 
   // Another year keeps the table in place until its records are in.
-  const [{ data, fetching }] = useMirroredQuery(financialEntityLedgerSectionQuery, variables, {
+  const [{ data, fetching }] = useSectionQuery<LedgerSectionQuery>(ledgerSectionQuery, variables, {
     keepPreviousData: true,
   });
 
@@ -106,7 +107,7 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
               <LedgerTruncationNotice limit={LEDGER_SECTION_LIMIT} />
             )}
             <div className="rounded-md border">
-              <LedgerTable ledgerRecordsData={records} />
+              <LedgerTable ledgerRecordsData={asUrqlFragment(records)} />
             </div>
           </>
         )}

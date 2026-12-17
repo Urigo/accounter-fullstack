@@ -15,8 +15,8 @@ const { useQueryMock, openMock } = vi.hoisted(() => ({
 }));
 
 // The component reads its query through Relay, in the shape urql's `useQuery` gives.
-vi.mock('../../../../relay/mirrored-query.js', () => ({
-  useMirroredQuery: (query: unknown, variables: unknown, options: object = {}) =>
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
     useQueryMock({ query, variables, ...options }),
 }));
 

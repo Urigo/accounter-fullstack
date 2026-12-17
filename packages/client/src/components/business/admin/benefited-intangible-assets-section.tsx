@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Cpu, Pencil, Plus, Trash2 } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import {
   AlertDialog,
@@ -38,15 +39,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import {
-  type BenefitedIntangibleAssetKind,
-  type BenefitedIntangibleAssetsSectionQuery,
-} from '@/gql/graphql.js';
+import type { BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
 import { useDeleteBenefitedIntangibleAsset } from '@/hooks/use-delete-benefited-intangible-asset.js';
 import { useInsertBenefitedIntangibleAsset } from '@/hooks/use-insert-benefited-intangible-asset.js';
 import { useUpdateBenefitedIntangibleAsset } from '@/hooks/use-update-benefited-intangible-asset.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { benefitedIntangibleAssetsSectionQuery } from '../../../relay/mirrored/benefited-intangible-assets-section.js';
+import type { BenefitedIntangibleAssetsSectionQuery } from '../../../relay/__generated__/BenefitedIntangibleAssetsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   ASSET_KIND_OPTIONS,
   assetKindLabel,
@@ -57,9 +55,8 @@ import {
 } from './benefited-intangible-asset-form.js';
 import { formatYearRange } from './tax-incentive-regime-form.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BenefitedIntangibleAssetsSection($adminBusinessId: UUID!) {
+const benefitedIntangibleAssetsSectionQuery = graphql`
+  query BenefitedIntangibleAssetsSectionQuery($adminBusinessId: UUID!) {
     adminBusiness(id: $adminBusinessId) {
       id
       taxIncentiveRegimes {
@@ -83,7 +80,7 @@ import { formatYearRange } from './tax-incentive-regime-form.js';
 `;
 
 type Asset =
-  BenefitedIntangibleAssetsSectionQuery['adminBusiness']['benefitedIntangibleAssets'][number];
+  BenefitedIntangibleAssetsSectionQuery['response']['adminBusiness']['benefitedIntangibleAssets'][number];
 
 type Props = {
   /** The admin business whose page this is */
@@ -111,10 +108,10 @@ type Editing = { kind: 'new' } | { kind: 'edit'; asset: Asset };
  * hidden until the business has a PTE or SPTE regime (in any year) or already has assets to manage.
  */
 export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): ReactElement | null {
-  const [{ data, fetching, error }, refetch] = useMirroredQuery(
-    benefitedIntangibleAssetsSectionQuery,
-    { adminBusinessId },
-  );
+  const [{ data, fetching, error }, refetch] =
+    useSectionQuery<BenefitedIntangibleAssetsSectionQuery>(benefitedIntangibleAssetsSectionQuery, {
+      adminBusinessId,
+    });
   const assets = data?.adminBusiness.benefitedIntangibleAssets;
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Asset | null>(null);

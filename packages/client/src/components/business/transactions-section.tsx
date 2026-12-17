@@ -1,16 +1,17 @@
+import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { useMirroredQuery } from '../../relay/mirrored-query.js';
-import { businessTransactionsSectionQuery } from '../../relay/mirrored/business-transactions-section.js';
+import type { TransactionsSectionQuery } from '../../relay/__generated__/TransactionsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { TransactionsTable } from '../transactions-table';
 import { DownloadCSV } from '../transactions-table/download-csv';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessTransactionsSection($businessId: UUID!) {
+const transactionsSectionQuery = graphql`
+  query TransactionsSectionQuery($businessId: UUID!) {
     transactionsByFinancialEntity(financialEntityID: $businessId) {
       id
-      ...TransactionForTransactionsTableFields
-      ...TransactionToDownloadForTransactionsTableFields
+      ...sharedFragments_TransactionForTransactionsTableFields @relay(mask: false)
+      ...sharedFragments_TransactionToDownloadForTransactionsTableFields @relay(mask: false)
     }
   }
 `;
@@ -19,7 +20,7 @@ interface Props {
 }
 
 export function TransactionsSection({ businessId }: Props) {
-  const [{ data, fetching }] = useMirroredQuery(businessTransactionsSectionQuery, {
+  const [{ data, fetching }] = useSectionQuery<TransactionsSectionQuery>(transactionsSectionQuery, {
     businessId,
   });
 
@@ -36,11 +37,13 @@ export function TransactionsSection({ businessId }: Props) {
             <CardDescription>Complete transaction history for this business</CardDescription>
           </div>
         </div>
-        <DownloadCSV rawTransactions={data?.transactionsByFinancialEntity ?? []} />
+        <DownloadCSV rawTransactions={asUrqlFragment(data?.transactionsByFinancialEntity ?? [])} />
       </CardHeader>
       <CardContent>
         <div className="rounded-md border">
-          <TransactionsTable transactionsProps={data?.transactionsByFinancialEntity ?? []} />
+          <TransactionsTable
+            transactionsProps={asUrqlFragment(data?.transactionsByFinancialEntity ?? [])}
+          />
         </div>
       </CardContent>
     </Card>

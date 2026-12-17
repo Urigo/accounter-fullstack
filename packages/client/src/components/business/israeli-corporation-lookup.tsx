@@ -1,18 +1,17 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { BadgeCheck, CircleAlert, Landmark, MapPin, SearchX, WandSparkles } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Spinner } from '@/components/ui/spinner.js';
-import { type IsraeliCorporationLookupQuery } from '@/gql/graphql.js';
 import { formatTimelessDate } from '@/helpers/dates.js';
 import { isValidIsraeliId, normalizeIsraeliId } from '@/helpers/israeli-id.js';
 import { cn } from '@/lib/utils.js';
-import { useMirroredQuery } from '@/relay/mirrored-query.js';
-import { israeliCorporationLookupQuery } from '@/relay/mirrored/israeli-corporation-lookup.js';
+import { useSectionQuery } from '@/relay/section-query.js';
+import type { IsraeliCorporationLookupQuery } from '../../relay/__generated__/IsraeliCorporationLookupQuery.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query IsraeliCorporationLookup($corporationNumber: String!) {
+const israeliCorporationLookupQuery = graphql`
+  query IsraeliCorporationLookupQuery($corporationNumber: String!) {
     israeliCorporation(corporationNumber: $corporationNumber) {
       id
       name
@@ -42,7 +41,9 @@ const LOOKUP_DEBOUNCE_MS = 500;
 /** The registry's status for an active company */
 const ACTIVE_STATUS = 'פעילה';
 
-type IsraeliCorporation = NonNullable<IsraeliCorporationLookupQuery['israeliCorporation']>;
+type IsraeliCorporation = NonNullable<
+  IsraeliCorporationLookupQuery['response']['israeliCorporation']
+>;
 
 /** Business form fields that can be filled from the registry */
 export const REGISTRY_FORM_FIELDS = ['localName', 'address', 'city', 'zipCode'] as const;
@@ -252,7 +253,7 @@ export function IsraeliCorporationLookup({
     };
   }, [lookupId]);
 
-  const [{ data, fetching, error }] = useMirroredQuery(
+  const [{ data, fetching, error }] = useSectionQuery<IsraeliCorporationLookupQuery>(
     israeliCorporationLookupQuery,
     { corporationNumber: debouncedId ?? '' },
     {

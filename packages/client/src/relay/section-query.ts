@@ -8,46 +8,37 @@ import {
   type Environment,
   type GraphQLTaggedNode,
   type OperationDescriptor,
+  type OperationType,
 } from 'relay-runtime';
 import { getRelayEnvironment, useCurrentRelayEnvironment } from './environment.js';
 import { wasSentRecently } from './network.js';
-
-declare const dataTypes: unique symbol;
-
-/**
- * A Relay copy of a urql query (`src/relay/mirrored/`, written by `mirror-relay-documents.ts`),
- * typed with the urql query's own result and variables.
- */
-export type MirroredQuery<Data, Variables> = GraphQLTaggedNode & {
-  readonly [dataTypes]?: [Data, Variables];
-};
 
 /** How long a result fetched for a screen that has not mounted yet is kept in the store. */
 const PRELOAD_HOLD_MS = 30_000;
 
 /**
- * Fetches a mirrored query, for a route loader, and keeps the result in the store long enough for
- * the screen to read it there instead of asking again.
+ * Fetches a query, for a route loader, and keeps the result in the store long enough for the screen
+ * to read it there instead of asking again.
  */
-export async function fetchMirroredQuery<Data, Variables extends object>(
-  query: MirroredQuery<Data, Variables>,
-  variables: Variables,
+export async function fetchSectionQuery<TQuery extends OperationType>(
+  query: GraphQLTaggedNode,
+  variables: TQuery['variables'],
   networkCacheConfig?: CacheConfig,
   environment: Environment = getRelayEnvironment(),
-): Promise<Data> {
+): Promise<TQuery['response']> {
   const operation = createOperationDescriptor(getRequest(query), variables);
   const hold = environment.retain(operation);
   setTimeout(() => hold.dispose(), PRELOAD_HOLD_MS);
   return (await fetchQuery(environment, query, variables, {
     fetchPolicy: 'network-only',
     networkCacheConfig,
-  }).toPromise()) as Data;
+  }).toPromise()) as TQuery['response'];
 }
 
 /** Same as `QUIET_REQUEST` in `network.ts`, which this module does not import. */
 const QUIET = { metadata: { quiet: true } };
 
-export type MirroredQueryResult<Data> = {
+export type SectionQueryResult<Data> = {
   /** The data, from the store or the server; undefined until there is any. */
   data: Data | undefined;
   /** Whether a request for it is under way. */
@@ -68,7 +59,7 @@ type OwnResult = {
   operation: OperationDescriptor;
   /** What the read before this one showed, for `keepPreviousData`. */
   previousData?: unknown;
-} & Partial<MirroredQueryResult<unknown>>;
+} & Partial<SectionQueryResult<unknown>>;
 
 /** The result of `operation`, started afresh when `previous` belongs to another read. */
 function resultOf(previous: OwnResult | null, operation: OperationDescriptor): OwnResult {
@@ -91,7 +82,8 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
 }
 
 /**
- * Reads a mirrored query through Relay, in the shape urql's `useQuery` gives: `[result, refetch]`.
+ * Reads the query of a section (a tab, a card) through Relay, in the shape urql's `useQuery` gives:
+ * `[result, refetch]`. Its fragments are read by the components that declare them (`useFragment`).
  *
  * What the store has is shown at once. It is used as it is when it was fetched in the last 30
  * seconds (as by the route loader); older data shows while a request brings it up to date, and with
@@ -104,15 +96,15 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * for a section whose own controls change the variables (a year, an account). `quiet` leaves
  * failures to the caller: they show in `error`, with no toast.
  */
-export function useMirroredQuery<Data, Variables extends object>(
-  query: MirroredQuery<Data, Variables>,
-  variables: Variables,
+export function useSectionQuery<TQuery extends OperationType>(
+  query: GraphQLTaggedNode,
+  variables: TQuery['variables'],
   {
     pause = false,
     keepPreviousData = false,
     quiet = false,
   }: { pause?: boolean; keepPreviousData?: boolean; quiet?: boolean } = {},
-): [MirroredQueryResult<Data>, () => Promise<void>] {
+): [SectionQueryResult<TQuery['response']>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
   const variablesKey = JSON.stringify(stableCopy(variables));
   // The value, not the object, decides when this is a new read.
@@ -187,8 +179,8 @@ export function useMirroredQuery<Data, Variables extends object>(
   const mine = own?.operation === current.operation ? own : null;
   const earlier = keepPreviousData ? resultOf(own, current.operation).previousData : undefined;
   const data = (mine && 'data' in mine ? mine.data : (current.stored ?? earlier)) as
-    Data | undefined;
-  const result: MirroredQueryResult<Data> = {
+    TQuery['response'] | undefined;
+  const result: SectionQueryResult<TQuery['response']> = {
     data,
     fetching: pause ? false : (mine?.fetching ?? !current.fresh),
     error: data === undefined ? mine?.error : undefined,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ComponentProps, type ReactElement } from 'react';
 import { format, subMonths } from 'date-fns';
 import { Receipt } from 'lucide-react';
+import { graphql } from 'react-relay';
 import {
   AccounterLoader,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
@@ -11,8 +12,9 @@ import { NewDocumentDraftFragmentDoc } from '@/gql/graphql.js';
 import { getFragmentData } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useIssueMonthlyDocuments } from '@/hooks/use-issue-monthly-documents.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { contractBasedDocumentDraftQuery } from '../../../relay/mirrored/contract-based-document-draft.js';
+import type { IssueDocumentFromContractButtonQuery } from '../../../relay/__generated__/IssueDocumentFromContractButtonQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { asUrqlFragment } from '../../../relay/shared-fragment-data.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -23,11 +25,10 @@ import {
   DialogTrigger,
 } from '../../ui/dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ContractBasedDocumentDraft($issueMonth: TimelessDate!, $contractId: UUID!) {
+const issueDocumentFromContractButtonQuery = graphql`
+  query IssueDocumentFromContractButtonQuery($issueMonth: TimelessDate!, $contractId: UUID!) {
     periodicalDocumentDraftsByContracts(issueMonth: $issueMonth, contractIds: [$contractId]) {
-      ...NewDocumentDraft
+      ...sharedFragments_NewDocumentDraft @relay(mask: false)
     }
   }
 `;
@@ -43,8 +44,8 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
   const issueMonth = format(subMonths(new Date(), 1), 'yyyy-MM-dd') as TimelessDateString;
 
   // Opening the dialog fetches the drafts, unless they were fetched in the last 30 seconds.
-  const [{ data, fetching }] = useMirroredQuery(
-    contractBasedDocumentDraftQuery,
+  const [{ data, fetching }] = useSectionQuery<IssueDocumentFromContractButtonQuery>(
+    issueDocumentFromContractButtonQuery,
     {
       issueMonth,
       contractId,
@@ -55,7 +56,10 @@ export const IssueDocumentFromContractModal = ({ contractId }: Props): ReactElem
   useEffect(() => {
     if (data?.periodicalDocumentDraftsByContracts?.length) {
       const draft = convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
-        getFragmentData(NewDocumentDraftFragmentDoc, data.periodicalDocumentDraftsByContracts[0]),
+        getFragmentData(
+          NewDocumentDraftFragmentDoc,
+          asUrqlFragment(data.periodicalDocumentDraftsByContracts[0]),
+        ),
       );
       setDocumentDraft(draft);
     } else if (data) {

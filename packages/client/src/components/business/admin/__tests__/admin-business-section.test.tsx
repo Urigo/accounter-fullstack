@@ -1,12 +1,19 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AdminBusinessSection_business$key } from '../../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
+import { fragmentKey } from '../../../../relay/testing.js';
 import { AdminBusinessSection } from '../admin-business-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { updateAdminBusinessMock } = vi.hoisted(() => ({
   updateAdminBusinessMock: vi.fn<(variables: unknown) => Promise<unknown>>(),
+}));
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
 }));
 
 vi.mock('@/hooks/use-update-admin-business.js', () => ({
@@ -16,7 +23,7 @@ vi.mock('@/hooks/use-update-admin-business.js', () => ({
   }),
 }));
 
-// The page reads this fragment through `getFragmentData`, which returns it unchanged at runtime
+// The fragment data, handed back as it is by the mocked `useFragment`
 const business = {
   __typename: 'LtdFinancialEntity',
   id: 'business-1',
@@ -56,7 +63,7 @@ describe('AdminBusinessSection', () => {
     await act(async () =>
       root.render(
         <AdminBusinessSection
-          data={business as unknown as Parameters<typeof AdminBusinessSection>[0]['data']}
+          business={fragmentKey<AdminBusinessSection_business$key>(business)}
           refetchBusiness={refetchBusiness}
         />,
       ),
@@ -92,9 +99,7 @@ describe('AdminBusinessSection', () => {
     const render = (data: typeof business) =>
       act(async () =>
         root.render(
-          <AdminBusinessSection
-            data={data as unknown as Parameters<typeof AdminBusinessSection>[0]['data']}
-          />,
+          <AdminBusinessSection business={fragmentKey<AdminBusinessSection_business$key>(data)} />,
         ),
       );
     await render(business);
@@ -111,7 +116,10 @@ describe('AdminBusinessSection', () => {
     expect(leavingAsks()).toBe(true);
 
     // What the page does after a save: it reads the business again, with the value stored
-    await render({ ...business, adminInfo: { ...business.adminInfo, taxAssessingOffice: 'Tel Aviv 3' } });
+    await render({
+      ...business,
+      adminInfo: { ...business.adminInfo, taxAssessingOffice: 'Tel Aviv 3' },
+    });
     expect(leavingAsks()).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ export default defineConfig({
   plugins: [
     relayCompiler({
       schema: path.resolve(import.meta.dirname, '../../schema.graphql'),
-      sourceDirectory: path.resolve(import.meta.dirname, './src/relay'),
+      sourceDirectory: path.resolve(import.meta.dirname, './src'),
       artifactDirectory: relayArtifacts,
     }),
     // Swaps each `graphql` tag for an import of its compiled artifact.

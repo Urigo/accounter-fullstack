@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { LinkIcon, Plus, Save, Shield, X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button.js';
@@ -25,12 +26,7 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import {
-  BusinessAdminSectionFragmentDoc,
-  type BusinessAdminSectionFragment,
-  type UpdateAdminBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import type { UpdateAdminBusinessInput } from '@/gql/graphql.js';
 import {
   dirtyFieldMarker,
   formatTimelessDateString,
@@ -40,12 +36,15 @@ import {
 } from '@/helpers/index.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
+import type {
+  AdminBusinessSection_business$data,
+  AdminBusinessSection_business$key,
+} from '../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessAdminSection on Business {
+const businessFragment = graphql`
+  fragment AdminBusinessSection_business on Business {
     __typename
     id
     ... on LtdFinancialEntity {
@@ -151,7 +150,7 @@ const LinkedSectionHeader = ({ href, children }: { href: string; children: React
 type AdminBusinessFormValues = z.infer<typeof adminBusinessFormSchema>;
 
 function BusinessAdminSectionFragmentToFormValues(
-  admin?: BusinessAdminSectionFragment,
+  admin?: AdminBusinessSection_business$data,
 ): Partial<AdminBusinessFormValues> {
   if (!admin || admin.__typename !== 'LtdFinancialEntity' || !admin.adminInfo) {
     return {};
@@ -159,15 +158,15 @@ function BusinessAdminSectionFragmentToFormValues(
 
   return {
     registrationDate: admin.adminInfo.registrationDate,
-    withholdingTaxAnnualIds: admin.adminInfo.withholdingTaxAnnualIds.sort(
+    withholdingTaxAnnualIds: [...admin.adminInfo.withholdingTaxAnnualIds].sort(
       (a, b) => b.year - a.year,
     ),
     withholdingTaxCompanyId: admin.adminInfo.withholdingTaxCompanyId ?? undefined,
-    socialSecurityEmployerIds: admin.adminInfo.socialSecurityEmployerIds.sort(
+    socialSecurityEmployerIds: [...admin.adminInfo.socialSecurityEmployerIds].sort(
       (a, b) => b.year - a.year,
     ),
     socialSecurityDeductionsId: admin.adminInfo.socialSecurityDeductionsId ?? undefined,
-    taxAdvancesAnnualIds: admin.adminInfo.taxAdvancesAnnualIds.sort((a, b) => b.year - a.year),
+    taxAdvancesAnnualIds: [...admin.adminInfo.taxAdvancesAnnualIds].sort((a, b) => b.year - a.year),
     taxAdvancesRates: admin.adminInfo.taxAdvancesRates?.map(rate => ({
       date: rate.date,
       rate: rate.rate * 100,
@@ -201,12 +200,15 @@ function convertFormDataToUpdateAdminBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessAdminSectionFragmentDoc>;
+  business: AdminBusinessSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function AdminBusinessSection({ data, refetchBusiness }: Props): React.ReactElement {
-  const admin = getFragmentData(BusinessAdminSectionFragmentDoc, data);
+export function AdminBusinessSection({
+  business: businessKey,
+  refetchBusiness,
+}: Props): React.ReactElement {
+  const admin = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     BusinessAdminSectionFragmentToFormValues(admin),
   );

@@ -413,6 +413,26 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         JOIN accounter_schema.transactions t ON t.id = d.transaction_id
         WHERE d.transaction_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
       ))
+      -- Charges that touch one of the businesses asked for, by a transaction, a document, a ledger
+      -- record or a misc expense. A superset of the business filter of step 3, which still decides
+      -- (it leaves out the owner). Without it, a business page aggregates every charge of the owner
+      -- and keeps a few of them at the end.
+      AND ($businessIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE business_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE credit_entity1 = ANY ($businessIds::UUID[])
+          OR credit_entity2 = ANY ($businessIds::UUID[])
+          OR debit_entity1 = ANY ($businessIds::UUID[])
+          OR debit_entity2 = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.misc_expenses
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
+      ))
       AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.transactions
       ))

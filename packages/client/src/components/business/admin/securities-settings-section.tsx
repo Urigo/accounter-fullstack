@@ -1,5 +1,6 @@
 import { useContext, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { CandlestickChart, Info, Save, X } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -12,11 +13,7 @@ import {
   CardTitle,
 } from '@/components/ui/card.js';
 import { Separator } from '@/components/ui/separator.js';
-import {
-  type SecuritiesContextInput,
-  type SecuritiesSettingsSectionQuery,
-  type SecuritiesTaxCategoryKey,
-} from '@/gql/graphql.js';
+import type { SecuritiesContextInput, SecuritiesTaxCategoryKey } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useGetTaxCategories } from '@/hooks/use-get-tax-categories.js';
@@ -24,8 +21,8 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateSecuritiesContext } from '@/hooks/use-update-securities-context.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { securitiesSettingsSectionQuery } from '../../../relay/mirrored/securities-settings-section.js';
+import type { SecuritiesSettingsSectionQuery } from '../../../relay/__generated__/SecuritiesSettingsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   SECURITIES_TAX_CATEGORY_LABELS,
   SecuritiesTaxCategoryDialog,
@@ -33,9 +30,8 @@ import {
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { SortCodeSelect } from '../../common/inputs/sort-code-select.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query SecuritiesSettingsSection {
+const securitiesSettingsSectionQuery = graphql`
+  query SecuritiesSettingsSectionQuery {
     adminContext {
       id
       securitiesContext {
@@ -67,7 +63,8 @@ const EDITOR_ROLES = new Set(['business_owner', 'accountant']);
 
 const TAX_CATEGORY_KEYS = Object.keys(SECURITIES_TAX_CATEGORY_LABELS) as SecuritiesTaxCategoryKey[];
 
-type SecuritiesContext = SecuritiesSettingsSectionQuery['adminContext']['securitiesContext'];
+type SecuritiesContext =
+  SecuritiesSettingsSectionQuery['response']['adminContext']['securitiesContext'];
 
 type Option = { value: string; label: string };
 
@@ -157,7 +154,10 @@ export function SecuritiesSettingsSection({ adminBusinessId }: Props): ReactElem
 
 function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
   const { refreshUserContext } = useContext(UserContext);
-  const [{ data, fetching, error }, refetch] = useMirroredQuery(securitiesSettingsSectionQuery, {});
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SecuritiesSettingsSectionQuery>(
+    securitiesSettingsSectionQuery,
+    {},
+  );
   const context = data?.adminContext.securitiesContext;
   const stored = useMemo(() => toSettings(context), [context]);
 

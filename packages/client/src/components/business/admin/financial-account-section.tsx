@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
+import { graphql } from 'react-relay';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
-import { PrivateOrBusinessType, type AdminFinancialAccountsSectionQuery } from '@/gql/graphql.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { adminFinancialAccountsSectionQuery } from '../../../relay/mirrored/admin-financial-accounts-section.js';
+import { PrivateOrBusinessType } from '@/gql/graphql.js';
+import type { FinancialAccountSectionQuery } from '../../../relay/__generated__/FinancialAccountSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   parseAccountPrefill,
   parseEditAccountLink,
@@ -19,9 +20,8 @@ import {
 } from '../../financial-accounts/modify-financial-account-dialog.js';
 import type { FinancialAccount } from '../../financial-accounts/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AdminFinancialAccountsSection($adminId: UUID!) {
+const financialAccountSectionQuery = graphql`
+  query FinancialAccountSectionQuery($adminId: UUID!) {
     financialAccountsByOwner(ownerId: $adminId) {
       id
       __typename
@@ -65,7 +65,7 @@ import type { FinancialAccount } from '../../financial-accounts/types.js';
 `;
 
 function convertFinancialAccountDataToFormValues(
-  account: AdminFinancialAccountsSectionQuery['financialAccountsByOwner'][number],
+  account: FinancialAccountSectionQuery['response']['financialAccountsByOwner'][number],
 ): FinancialAccount {
   return {
     id: account.id,
@@ -112,9 +112,12 @@ interface Props {
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
 
-  const [{ data, fetching }, refetch] = useMirroredQuery(adminFinancialAccountsSectionQuery, {
-    adminId,
-  });
+  const [{ data, fetching }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
+    financialAccountSectionQuery,
+    {
+      adminId,
+    },
+  );
 
   useEffect(() => {
     if (data?.financialAccountsByOwner) {

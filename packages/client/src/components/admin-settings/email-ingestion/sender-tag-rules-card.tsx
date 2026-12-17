@@ -18,13 +18,13 @@ import { useDeleteEmailIngestionSenderTagRule } from '@/hooks/use-delete-email-i
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSetEmailIngestionSenderTagRuleActive } from '@/hooks/use-set-email-ingestion-sender-tag-rule-active.js';
-import { useMirroredQuery } from '@/relay/mirrored-query.js';
-import { emailIngestionSenderTagRulesQuery } from '@/relay/mirrored/email-ingestion-sender-tag-rules.js';
+import { useSectionQuery } from '@/relay/section-query.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { graphql } from 'react-relay';
+import type { SenderTagRulesCardQuery } from '../../../relay/__generated__/SenderTagRulesCardQuery.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EmailIngestionSenderTagRules($businessId: UUID) {
+const senderTagRulesCardQuery = graphql`
+  query SenderTagRulesCardQuery($businessId: UUID) {
     emailIngestionSenderTagRules(businessId: $businessId) {
       id
       senderEmail
@@ -42,8 +42,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
  * email, i.e. whoever sent or forwarded it to the business's ingest address.
  */
 export function SenderTagRulesCard({ businessId }: { businessId: string }): ReactElement {
-  const [{ data, fetching, error }, refetch] = useMirroredQuery(
-    emailIngestionSenderTagRulesQuery,
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SenderTagRulesCardQuery>(senderTagRulesCardQuery,
     { businessId },
     { quiet: true },
   );

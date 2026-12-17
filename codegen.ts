@@ -1,5 +1,7 @@
 import type { CodegenConfig } from '@graphql-codegen/cli';
 
+const CLIENT_PLUCK = { globalGqlIdentifierName: [], modules: [] };
+
 const config: CodegenConfig = {
   overwrite: true,
   // The GraphQL codegen cache keys in .github/actions/setup/action.yml and
@@ -7,9 +9,14 @@ const config: CodegenConfig = {
   // globs. Update them together, or edits under a new glob reuse stale generated types.
   schema: './packages/server/src/modules/*/typeDefs/*.graphql.ts',
   documents: [
-    './packages/client/src/components/**/*.tsx',
-    './packages/client/src/hooks/**/*.ts',
-    './packages/client/src/providers/**/*.tsx',
+    // A client document is a template marked with a /* GraphQL */ comment. The client's `graphql`
+    // tags are Relay's (react-relay), compiled by the Relay compiler beside the component that
+    // reads them, so they are not plucked here: no global tag names and no tag modules.
+    {
+      './packages/client/src/components/**/*.tsx': { pluckConfig: CLIENT_PLUCK },
+      './packages/client/src/hooks/**/*.ts': { pluckConfig: CLIENT_PLUCK },
+      './packages/client/src/providers/**/*.tsx': { pluckConfig: CLIENT_PLUCK },
+    },
     './packages/client/**/*.graphql.ts',
     // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
     '!./packages/client/src/relay/**',

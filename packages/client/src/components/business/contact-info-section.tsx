@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Globe, Mail, MapPin, Phone, Plus, Save, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Badge } from '@/components/ui/badge.js';
@@ -23,12 +24,7 @@ import {
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import {
-  BusinessContactSectionFragmentDoc,
-  type BusinessContactSectionFragment,
-  type UpdateBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import type { UpdateBusinessInput } from '@/gql/graphql.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { dirtyFieldMarker, relevantDataPicker, type MakeBoolean } from '@/helpers/index.js';
 import { duplicateEmailError, hasNoDuplicateEmails } from '@/helpers/list-input-validation.js';
@@ -37,6 +33,10 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
 import { UserContext } from '@/providers/user-provider.js';
+import type {
+  ContactInfoSection_business$data,
+  ContactInfoSection_business$key,
+} from '../../relay/__generated__/ContactInfoSection_business.graphql.js';
 import { ComboBox } from '../common';
 import {
   IsraeliCorporationLookup,
@@ -44,9 +44,8 @@ import {
   type RegistryFormFields,
 } from './israeli-corporation-lookup.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessContactSection on Business {
+const businessFragment = graphql`
+  fragment ContactInfoSection_business on Business {
     __typename
     id
     ... on LtdFinancialEntity {
@@ -96,15 +95,15 @@ const contactInfoSchema = z.object({
 type ContactInfoFormValues = z.infer<typeof contactInfoSchema>;
 
 function ContactsSectionFragmentToFormValues(
-  business?: BusinessContactSectionFragment,
+  business?: ContactInfoSection_business$data,
 ): ContactInfoFormValues {
   if (!business || business.__typename !== 'LtdFinancialEntity') {
     return {} as ContactInfoFormValues;
   }
 
   return {
-    businessName: business.name,
-    locality: business.country?.code,
+    businessName: business.name ?? '',
+    locality: business.country?.code ?? '',
     localName: business.hebrewName ?? undefined,
     govId: business.governmentId ?? undefined,
     address: business.address ?? undefined,
@@ -118,7 +117,7 @@ function ContactsSectionFragmentToFormValues(
       ?.split(',')
       .map(email => email.trim())
       .filter(email => !!email),
-    billingEmails: business.clientInfo?.emails,
+    billingEmails: business.clientInfo?.emails ? [...business.clientInfo.emails] : undefined,
   };
 }
 
@@ -141,12 +140,12 @@ function convertFormDataToUpdateBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessContactSectionFragmentDoc>;
+  business: ContactInfoSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function ContactInfoSection({ data, refetchBusiness }: Props) {
-  const business = getFragmentData(BusinessContactSectionFragmentDoc, data);
+export function ContactInfoSection({ business: businessKey, refetchBusiness }: Props) {
+  const business = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     ContactsSectionFragmentToFormValues(business),
   );

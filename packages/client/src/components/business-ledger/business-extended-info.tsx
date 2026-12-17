@@ -11,11 +11,9 @@ import {
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import {
   Currency,
-  type BusinessLedgerInfoQuery,
   type BusinessTransactionsFilter,
 } from '../../gql/graphql.js';
-import { useMirroredQuery } from '../../relay/mirrored-query.js';
-import { businessLedgerInfoQuery } from '../../relay/mirrored/business-ledger-info.js';
+import { useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -31,10 +29,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { getAllColumns, getInitialColumnVisibility } from './business-extended-info-columns.js';
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
+import { graphql } from 'react-relay';
+import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessLedgerInfo($filters: BusinessTransactionsFilter) {
+const businessExtendedInfoQuery = graphql`
+  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
@@ -73,7 +72,7 @@ import { DownloadCSV } from './download-csv.js';
 `;
 
 export type ExtendedLedger = Extract<
-  BusinessLedgerInfoQuery['businessTransactionsFromLedgerRecords'],
+  BusinessExtendedInfoQuery['response']['businessTransactionsFromLedgerRecords'],
   { __typename?: 'BusinessTransactionsFromLedgerRecordsSuccessfulResult' }
 >['businessTransactions'][number] & {
   ilsBalance: number;
@@ -119,8 +118,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
 
   const { fromDate, ownerIds, toDate } = filter ?? {};
   // Another period keeps the table in place until its rows are in.
-  const [{ data, fetching }] = useMirroredQuery(
-    businessLedgerInfoQuery,
+  const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(businessExtendedInfoQuery,
     {
       filters: {
         fromDate,
@@ -134,13 +132,14 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
 
   const ledgerRecords = useMemo(
     () =>
-      data?.businessTransactionsFromLedgerRecords.__typename === 'CommonError'
-        ? []
-        : // Copy before sorting: the array belongs to urql's cache. Records sharing a date keep the
-          // server's order, so the running balances below are deterministic.
-          [...(data?.businessTransactionsFromLedgerRecords.businessTransactions ?? [])].sort(
-            (a, b) => a.invoiceDate.localeCompare(b.invoiceDate),
-          ),
+      data?.businessTransactionsFromLedgerRecords.__typename ===
+      'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
+        ? // Copy before sorting: the array belongs to Relay's store. Records sharing a date keep
+          // the server's order, so the running balances below are deterministic.
+          [...data.businessTransactionsFromLedgerRecords.businessTransactions].sort((a, b) =>
+            a.invoiceDate.localeCompare(b.invoiceDate),
+          )
+        : [],
     [data],
   );
 

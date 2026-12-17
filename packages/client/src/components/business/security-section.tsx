@@ -1,4 +1,5 @@
 import { useState, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -9,8 +10,9 @@ import {
   SelectValue,
 } from '@/components/ui/select.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
-import { useMirroredQuery } from '../../relay/mirrored-query.js';
-import { businessSecuritySectionQuery } from '../../relay/mirrored/business-security-section.js';
+import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
+import { useSectionQuery } from '../../relay/section-query.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
@@ -25,9 +27,8 @@ import { SecurityPricesCard } from '../securities/security-prices-card.js';
 const MARKETABLE = 'marketable';
 const LONG_TERM_INVESTMENTS = 'long-term-investments';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessSecuritySection($businessId: UUID!, $financialAccountId: UUID) {
+const securitySectionQuery = graphql`
+  query SecuritySectionQuery($businessId: UUID!, $financialAccountId: UUID) {
     securityBusinessHistory(businessId: $businessId, financialAccountId: $financialAccountId) {
       id
       accounts {
@@ -51,7 +52,7 @@ const LONG_TERM_INVESTMENTS = 'long-term-investments';
             currency
           }
         }
-        ...SecurityDescriptorFields
+        ...sharedFragments_SecurityDescriptorFields @relay(mask: false)
         identifiers {
           id
           type
@@ -80,7 +81,7 @@ const LONG_TERM_INVESTMENTS = 'long-term-investments';
         }
         execution {
           id
-          ...SecurityExecutionFields
+          ...sharedFragments_SecurityExecutionFields @relay(mask: false)
         }
       }
     }
@@ -101,8 +102,8 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);
   // Another account keeps the section in place until its numbers are in.
-  const [{ data, fetching }, refetch] = useMirroredQuery(
-    businessSecuritySectionQuery,
+  const [{ data, fetching }, refetch] = useSectionQuery<SecuritySectionQuery>(
+    securitySectionQuery,
     { businessId, financialAccountId: accountId },
     { keepPreviousData: true },
   );
@@ -135,7 +136,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             symbol={security.symbol}
             hebName={security.hebName}
           >
-            <SecurityDescriptorBadges security={security} />
+            <SecurityDescriptorBadges security={asUrqlFragment(security)} />
           </SecurityHeading>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
@@ -207,7 +208,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <SecurityExecutionsTable
               withChargeLink
               rows={executions.map(row => ({
-                execution: row.execution,
+                execution: asUrqlFragment(row.execution),
                 chargeId: row.charge?.id ?? null,
               }))}
             />

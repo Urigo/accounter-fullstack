@@ -1,45 +1,66 @@
 import type { ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { useLoaderData, useParams } from 'react-router-dom';
 import Business from '@/components/business/index.js';
-import type { BusinessScreenQuery } from '../../../gql/graphql.js';
-import { useMirroredQuery } from '../../../relay/mirrored-query.js';
-import { businessScreenQuery } from '../../../relay/mirrored/business-screen.js';
+import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
+import { RelayProvider } from '../../../relay/environment.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { validateBusinessParams } from '../../../router/types.js';
 
-// The fields of the page. It is sent through Relay, as its copy in `relay/mirrored/` (run
-// `yarn workspace @accounter/client mirror:relay` after changing it or a fragment it spreads).
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessScreen($businessId: UUID!) {
+/**
+ * The business page's query: the fields of the page's components, each a fragment declared beside
+ * the component that reads it, and the roles that decide which tabs the page has (read by the
+ * router for its breadcrumbs, before the page renders). The tabs that list records fetch them in
+ * queries of their own when they open.
+ */
+export const businessQuery = graphql`
+  query BusinessQuery($businessId: UUID!) {
     financialEntity(id: $businessId) {
       __typename
       id
-      ... on Business {
-        ...BusinessPage
+      ... on LtdFinancialEntity {
+        clientInfo {
+          id
+        }
+        adminInfo {
+          id
+        }
+        securityInfo {
+          id
+        }
       }
+      # Null for a tax category, which the loader turns into a redirect.
+      ...Business_entity @alias(as: "business")
     }
   }
 `;
 
+export type BusinessScreenData = BusinessQuery['response'];
+
 /**
- * Rendered from the route's loader (`businessLoader`), which runs this query through Relay. The
- * screen reads it from Relay's store, so a save that refetches it shows everywhere on the page.
+ * Rendered from the route's loader (`businessLoader`), which runs this query. The screen reads it
+ * from Relay's store, so a save that refetches it shows everywhere on the page.
  */
 export const BusinessScreen = (): ReactElement => {
-  const loaded = useLoaderData() as BusinessScreenQuery;
-  const [{ data }, refetch] = useMirroredQuery(
-    businessScreenQuery,
+  const loaded = useLoaderData() as BusinessScreenData;
+  const [{ data }, refetch] = useSectionQuery<BusinessQuery>(
+    businessQuery,
     // The variables the loader fetched with, so the read finds its result in the store.
     validateBusinessParams(useParams()),
   );
   const financialEntity = data?.financialEntity ?? loaded.financialEntity;
 
-  // The loader has already sent a tax category to its own page; this only narrows the type.
-  if (financialEntity.__typename === 'TaxCategory') {
+  if (!financialEntity.business) {
     return <div>Business not found</div>;
   }
 
-  // Keyed by the entity, so the tabs' own state (a charges page index, a merge selection) starts
-  // over when the route moves from one business to another.
-  return <Business key={financialEntity.id} data={financialEntity} refetchBusiness={refetch} />;
+  return (
+    <RelayProvider>
+      <Business
+        key={financialEntity.id}
+        entity={financialEntity.business}
+        refetchBusiness={refetch}
+      />
+    </RelayProvider>
+  );
 };

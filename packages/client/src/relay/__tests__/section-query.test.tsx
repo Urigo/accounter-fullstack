@@ -10,8 +10,9 @@ import {
   type Variables,
 } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { taxCategoryScreenQuery } from '../mirrored/tax-category-screen.js';
-import { fetchMirroredQuery, useMirroredQuery, type MirroredQueryResult } from '../mirrored-query.js';
+import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
+import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
+import { fetchSectionQuery, useSectionQuery, type SectionQueryResult } from '../section-query.js';
 import { noteFetched } from '../network.js';
 
 const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
@@ -67,12 +68,12 @@ function createEnvironment(): Environment {
 
 let root: Root;
 let container: HTMLDivElement;
-let seen: MirroredQueryResult<{ financialEntity: { name: string } }>[];
+let seen: SectionQueryResult<{ financialEntity: { name: string } }>[];
 let refetch: () => Promise<void>;
 
 function Reader({ id, keep = false }: { id: string; keep?: boolean }): ReactElement {
-  const [result, refetchIt] = useMirroredQuery(
-    taxCategoryScreenQuery,
+  const [result, refetchIt] = useSectionQuery<TaxCategoryQuery>(
+    taxCategoryQuery,
     { taxCategoryId: id },
     { keepPreviousData: keep },
   );
@@ -109,7 +110,7 @@ afterEach(() => {
   act(() => root.unmount());
 });
 
-describe('useMirroredQuery', () => {
+describe('useSectionQuery', () => {
   it('fetches what the store does not have, and reports it as fetching until it is in', async () => {
     await render('tc-1');
 
@@ -121,8 +122,8 @@ describe('useMirroredQuery', () => {
 
   // The route loader fetched it a moment ago: the screen shows it without asking again.
   it('reads what a loader fetched recently from the store, without a request', async () => {
-    await fetchMirroredQuery(taxCategoryScreenQuery, { taxCategoryId: 'tc-1' });
-    noteFetched('TaxCategoryScreenQuery', { taxCategoryId: 'tc-1' });
+    await fetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-1' });
     requests.length = 0;
 
     await render('tc-1');

@@ -1,6 +1,6 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { taxCategoryScreenQuery } from '../../../relay/mirrored/tax-category-screen.js';
+import { taxCategoryQuery } from '../../../components/screens/tax-categories/tax-category.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { taxCategoryLoader } from '../tax-category-loader.js';
 
@@ -8,7 +8,7 @@ const { fetchMock } = vi.hoisted(() => ({
   fetchMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }));
 
-vi.mock('../../../relay/mirrored-query.js', () => ({ fetchMirroredQuery: fetchMock }));
+vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
 const DATA = {
   financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'Office supplies' },
@@ -46,7 +46,7 @@ describe('taxCategoryLoader', () => {
     await runLoader({ taxCategoryId: 'tax-category-1' });
 
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      taxCategoryScreenQuery,
+      taxCategoryQuery,
       { taxCategoryId: 'tax-category-1' },
       FAILURE_REPORTED_BY_CALLER,
     );

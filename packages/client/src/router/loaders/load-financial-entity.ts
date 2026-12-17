@@ -1,4 +1,4 @@
-import type { MirroredQuery } from '../../relay/mirrored-query.js';
+import type { GraphQLTaggedNode, OperationType } from 'relay-runtime';
 
 type GraphQLError = { path?: readonly (string | number)[]; extensions?: { code?: unknown } };
 
@@ -20,17 +20,16 @@ const responseErrorsOf = (error: unknown): GraphQLError[] =>
  * Relay is imported here, not with the router: the router is in the first chunk of every screen.
  */
 export async function loadFinancialEntity<
-  Data extends { financialEntity?: unknown },
-  Variables extends object,
->(query: MirroredQuery<Data, Variables>, variables: Variables): Promise<Data> {
-  const [{ fetchMirroredQuery }, { FAILURE_REPORTED_BY_CALLER }] = await Promise.all([
-    import('../../relay/mirrored-query.js'),
+  TQuery extends OperationType & { response: { financialEntity?: unknown } },
+>(query: GraphQLTaggedNode, variables: TQuery['variables']): Promise<TQuery['response']> {
+  const [{ fetchSectionQuery }, { FAILURE_REPORTED_BY_CALLER }] = await Promise.all([
+    import('../../relay/section-query.js'),
     import('../../relay/network.js'),
   ]);
 
-  let data: Data | null | undefined;
+  let data: TQuery['response'] | null | undefined;
   try {
-    data = await fetchMirroredQuery(query, variables, FAILURE_REPORTED_BY_CALLER);
+    data = await fetchSectionQuery<TQuery>(query, variables, FAILURE_REPORTED_BY_CALLER);
   } catch (error) {
     // A failed request is not a missing entity: let the error boundary report it as an error.
     // The server reports an unknown id as NOT_FOUND, which is a 404 like any other miss.

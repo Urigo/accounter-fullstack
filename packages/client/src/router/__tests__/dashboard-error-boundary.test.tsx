@@ -12,16 +12,18 @@ const { queryMock, layout } = vi.hoisted(() => ({
 }));
 
 // The entity pages fetch through Relay: the same stand-in answers there, as urql's would.
-vi.mock('../../relay/mirrored-query.js', () => ({
-  fetchMirroredQuery: async (...args: unknown[]) =>
+vi.mock('../../relay/section-query.js', () => ({
+  fetchSectionQuery: async (...args: unknown[]) =>
     ((await queryMock(...args).toPromise()) as { data: unknown }).data,
-  useMirroredQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
+  useSectionQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
 }));
 
 vi.mock('../../providers/urql.js', () => ({
   getUrqlClient: () => ({ query: queryMock }),
   canSendAuthenticatedRequests: vi.fn(),
   getBusinessScopeIds: vi.fn(),
+  // The Relay environment drops its store with the urql client
+  onGraphqlClientReset: vi.fn(),
 }));
 
 // The screens read their data from the route loaders; their own query is paused then, and there is

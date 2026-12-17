@@ -24,7 +24,7 @@ export default gql`
       " a cursor from a previous edge or pageInfo.endCursor; omitted starts from the first charge. A cursor is a position in the list, so a charge added or removed between requests can repeat or skip one row "
       after: String
     ): ChargeConnection! @requiresAuth
-    " one object by its id, whatever its type; charges are the only objects that can be fetched this way today, and any other id, or a charge outside the read scope, gives null "
+    " one object by its id, whatever its type: a charge, a business or a tax category; any other id, or an object outside the read scope, gives null "
     node(id: ID!): Node @requiresAuth
     " several objects by id, in the order asked; null where node would give null "
     nodes(ids: [ID!]!): [Node]! @requiresAuth

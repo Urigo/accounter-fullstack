@@ -43,6 +43,12 @@ export type OperationSource = {
   minOperations: number;
   /** Relay documents: `@refetchable` fragments also yield the query Relay generates for them. */
   relay?: boolean;
+  /**
+   * Which templates are this source's, where two clients share a folder: the client keeps urql
+   * documents behind a GraphQL comment and Relay's in `graphql` tags, beside the same components.
+   * By default every GraphQL template is.
+   */
+  templates?: 'tagged' | 'untagged';
 };
 
 /**
@@ -54,14 +60,15 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
   {
     name: 'client (urql)',
     roots: ['packages/client/src'],
-    skip: ['packages/client/src/relay'],
+    templates: 'untagged',
     minOperations: 200,
   },
   {
     name: 'client (Relay)',
-    roots: ['packages/client/src/relay'],
+    roots: ['packages/client/src'],
+    templates: 'tagged',
     relay: true,
-    minOperations: 5,
+    minOperations: 20,
   },
   { name: 'scraper-app', roots: ['packages/scraper-app/src'], minOperations: 15 },
   {
@@ -127,6 +134,8 @@ function sourceFiles(repoRoot: string, directory: string, skip: readonly string[
 type GraphQLTemplate = {
   text: string;
   line: number;
+  /** Written as a tagged template (`graphql\`…\``), rather than marked by a comment or a call. */
+  tagged: boolean;
   /** An interpolation that is not between definitions, where dropping it would lose selections. */
   nestedInterpolation: boolean;
 };
@@ -183,7 +192,9 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
         nestedInterpolation ||= count(text, '{') !== count(text, '}');
         text += ` ${span.literal.text}`;
       }
+      const { parent } = node;
       templates.push({
+        tagged: ts.isTaggedTemplateExpression(parent) && parent.template === node,
         text,
         line: sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1,
         nestedInterpolation,
@@ -212,7 +223,10 @@ function collectDefinitions(repoRoot: string, source: OperationSource, problems:
     return sourceFiles(repoRoot, root, source.skip ?? []);
   });
   for (const file of files) {
-    const templates = graphqlTemplates(file, readFileSync(join(repoRoot, file), 'utf8'));
+    const templates = graphqlTemplates(file, readFileSync(join(repoRoot, file), 'utf8')).filter(
+      ({ tagged }) =>
+        source.templates === undefined || tagged === (source.templates === 'tagged'),
+    );
     for (const template of templates) {
       const where = `${file}:${template.line}`;
       if (template.nestedInterpolation) {
