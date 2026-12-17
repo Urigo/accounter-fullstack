@@ -31,9 +31,16 @@ export default defineConfig({
     react(),
     tailwindcss(),
     splitGraphqlDocuments(),
-    // All Charges is where the app opens: its chunks download with the page, not after it.
+    // All Charges is where the app opens: its chunks download with the page, not after it. The
+    // business and tax category pages also wait for their chunks (and the Relay code in them)
+    // before their loaders can send the page query.
     preloadRouteChunks([
       { path: '/charges', module: 'src/relay/all-charges/all-charges-screen.tsx' },
+      { path: '/businesses/:businessId', module: 'src/components/screens/businesses/business.tsx' },
+      {
+        path: '/tax-categories/:taxCategoryId',
+        module: 'src/components/screens/tax-categories/tax-category.tsx',
+      },
     ]),
     nodePolyfills({
       include: ['path', 'stream', 'util'],
