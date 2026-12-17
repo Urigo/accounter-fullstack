@@ -2131,6 +2131,53 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       ]);
     });
 
+    it("agrees with the bank's figures when it adds the purchase commission to the cost", async () => {
+      // $100,000 at par, bought at the bank's 3.60 with a $100 commission (₪360) and redeemed at
+      // 3.50: the bank reports nominal 350,000 − 360,000 − 360 = −10,360, linkage 100,100 × 0.10 =
+      // 10,010 and real −10,360 + 10,010 = −350, the commission at the redemption's rate
+      const purchaseRates: MockRate[] = [...RATES, [Currency.Usd, '2025-01-15', 3.6]];
+      const redemptionOf = () =>
+        redemptionExecution(100_000, 100_000, {
+          personal_currency_rate: '3.5',
+          trade_commission_value_trade_currency: '0',
+          nominal_profit_loss_nis: '-10360',
+          nominal_profit_loss_linkage: '10010',
+          real_profit_loss_nis: '-350',
+        });
+      const purchase = (commission: { foreign: string; local: string }) =>
+        buildExecution({
+          ...buyExecution('execution-buy', '2025-01-15', 100_000, 100_000),
+          personal_currency_rate: '3.6',
+          trade_commission_value_trade_currency: commission.foreign,
+          trade_commission_value_nis: commission.local,
+        });
+      const run = (commission: { foreign: string; local: string }) => {
+        const transaction = buildTransaction({ id: 'transaction-redemption', amount: '100000' });
+        const redemption = redemptionOf();
+        return generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: redemption },
+          history: [purchase(commission), redemption],
+          rates: purchaseRates,
+        });
+      };
+
+      const withCommission = await run({ foreign: '100', local: '360' });
+      const withoutCommission = await run({ foreign: '0', local: '0' });
+
+      expect(withCommission.errors).toEqual([]);
+      // without the commission, our linkage (10,000) and real PnL (0) are the bank's less it
+      expect(withoutCommission.errors).toEqual([
+        expect.stringContaining('a nominal profit/loss of -10,360.00 ₪'),
+        expect.stringContaining('linkage of 10,010.00 ₪'),
+        expect.stringContaining('a real profit/loss of -350.00 ₪'),
+      ]);
+      // the check only reads the commission: the ledger is booked from the lots either way
+      expect(withCommission.records.map(summarize)).toEqual(
+        withoutCommission.records.map(summarize),
+      );
+    });
+
     it('books a loss as a second debit', async () => {
       const transaction = buildTransaction({ id: 'transaction-redemption', amount: '1000' });
       const redemption = redemptionExecution(10, 1000);

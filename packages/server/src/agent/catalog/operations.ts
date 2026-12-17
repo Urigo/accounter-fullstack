@@ -473,13 +473,13 @@ mutation updateDocument($documentId: UUID!, $fields: UpdateDocumentFieldsInput!)
   {
     document: `
 """
-Delete one document, such as a duplicate invoice or a wrong upload. The record is removed for
-good; the stored file stays in file storage. When it was the last thing on its charge, the charge
-is deleted too and reported in deletedChargeId. Destructive: the first call returns a preview and
-a confirmation token, nothing is deleted until it is sent again with the token.
+Delete one document, such as a duplicate invoice or a wrong upload. Its discussions move to its
+charge; with no charge they go too, only if $discussionsToDelete is their number (the refusal
+states it). An emptied charge with no discussions is deleted and reported in deletedChargeId.
+Destructive: the first call returns a preview and a confirmation token.
 """
-mutation deleteDocument($documentId: UUID!) {
-  deleteDocument(documentId: $documentId) {
+mutation deleteDocument($documentId: UUID!, $discussionsToDelete: Int) {
+  deleteDocument(documentId: $documentId, discussionsToDelete: $discussionsToDelete) {
     success
     chargeId
     deletedChargeId
@@ -1131,9 +1131,8 @@ mutation createFinancialAccount($input: CreateFinancialAccountInput!) {
 """
 Set who fills the accounting roles of the business the request acts on: which business is the VAT
 authority or the tax authority, which tax category takes fees, exchange rate differences or
-salaries; also the local currency and ledger lock date. Business owners only. Omitted fields
-stay, nothing can be cleared, and context.ownerId is required but ignored. Read the roles with
-Query.adminContext.
+salaries; also the local currency. Business owners only. Omitted fields stay, nothing can be
+cleared, context.ownerId is required but ignored; ledgerLock is refused (see lockLedgerRecords).
 """
 mutation updateAdminContext($context: AdminContextInput!) {
   updateAdminContext(context: $context) {
@@ -1179,8 +1178,8 @@ mutation addMiscExpense($chargeId: UUID!, $fields: InsertMiscExpenseInput!) {
     document: `
 """
 Delete one misc expense. It returns true even when no expense has that id. Its charge is deleted
-too when that leaves it with no transactions, documents or misc expenses, and the result does not
-say so. Destructive: the first call returns a preview and a confirmation token. The ledger is not
+too when that leaves it with no transactions, documents, misc expenses or discussions, and the
+result does not say so. Destructive: the first call returns a preview and a confirmation token. The ledger is not
 regenerated: run regenerateLedger on the charge afterwards.
 """
 mutation deleteMiscExpense($id: UUID!) {
@@ -1320,6 +1319,92 @@ query securitiesChargeExecutions($chargeIds: [ID!]!) {
         }
       }
     }
+  }
+}`,
+  },
+
+  // ---------------------------------------------------------------------------------------------
+  // Discussions
+  // ---------------------------------------------------------------------------------------------
+  {
+    document: `
+"""
+Discussions (comments, notes, questions) on charges, documents and transactions: the open
+issues ($openOnly), the ones that mention me ($mentionsMe), or a search of the message text
+($text). Open issues first, then the latest message. No date range; charge links each to its
+charge. Text an assistant wrote reads WITHHELD. Next: pageInfo.endCursor as $after; $first: 0
+only counts.
+"""
+query searchDiscussions(
+  $openOnly: Boolean
+  $mentionsMe: Boolean
+  $text: String
+  $first: Int = 50
+  $after: String
+) {
+  discussions(
+    filter: { openOnly: $openOnly, mentionsMe: $mentionsMe, text: $text }
+    first: $first
+    after: $after
+  ) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        kind
+        isOpen
+        charge { id userDescription }
+        onDocument { id }
+        onTransaction { id }
+        removedItemLabel
+        resolvedAt
+        messages {
+          id
+          content
+          contentState
+          createdAt
+          byAssistant
+          author { userId name }
+        }
+      }
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Ask the accountant a question, leave a comment or add a note on one charge, document or
+transaction: $item sets exactly one of chargeId, documentId, transactionId. $kind ISSUE stays
+open until a member resolves it; NOTE explains a decision. Mention with @[Name](user:<userId>)
+from discussionMembers. Marked as the assistant's; its own text then reads WITHHELD.
+"""
+mutation startDiscussion(
+  $item: DiscussionItemInput!
+  $kind: DiscussionKind!
+  $content: String!
+) {
+  startDiscussion(input: { item: $item, kind: $kind, content: $content }) {
+    id
+    kind
+    isOpen
+    charge { id }
+  }
+}`,
+  },
+  {
+    document: `
+"""
+Reply to a discussion (a comment thread or question) on a charge, document or transaction: adds
+a message after the others. It does not reopen a resolved issue; only a member resolves or
+reopens. Mentions as in startDiscussion.
+"""
+mutation replyToDiscussion($discussionId: UUID!, $content: String!) {
+  replyToDiscussion(input: { discussionId: $discussionId, content: $content }) {
+    id
+    isOpen
+    messages { id createdAt byAssistant }
   }
 }`,
   },

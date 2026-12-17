@@ -2,6 +2,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
+import {
+  YearEndChargesContextDocument,
+  YearEndRevaluedTaxCategoriesDocument,
+} from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 
@@ -46,8 +50,39 @@ type Charges = {
   securitiesFairValueChargeRequired: boolean;
 };
 
-function render(charges: Charges) {
-  useQueryMock.mockReturnValue([
+/** The admin context the explanations read: only what a test sets, the rest unset */
+type ExplanationsContext = {
+  adminContext?: Record<string, unknown>;
+  taxCategories?: { id: string; ownerId: string; name: string; revalueAtYearEnd: boolean }[];
+};
+
+function render(charges: Charges, context?: ExplanationsContext) {
+  const contextResult = [
+    {
+      data: context
+        ? {
+            adminContext: {
+              id: 'owner',
+              defaultLocalCurrency: 'ILS',
+              securitiesContext: { id: 'owner-securities-context', taxCategories: [] },
+              ...context.adminContext,
+            },
+          }
+        : undefined,
+      fetching: false,
+      error: undefined,
+    },
+    vi.fn(),
+  ];
+  const taxCategoriesResult = [
+    {
+      data: context ? { taxCategories: context.taxCategories ?? [] } : undefined,
+      fetching: false,
+      error: undefined,
+    },
+    vi.fn(),
+  ];
+  const chargesResult = [
     {
       data: {
         annualFinancialCharges: {
@@ -66,7 +101,16 @@ function render(charges: Charges) {
       error: undefined,
     },
     vi.fn(),
-  ]);
+  ];
+  useQueryMock.mockImplementation(({ query }: { query: unknown }) => {
+    if (query === YearEndChargesContextDocument) {
+      return contextResult;
+    }
+    if (query === YearEndRevaluedTaxCategoriesDocument) {
+      return taxCategoriesResult;
+    }
+    return chargesResult;
+  });
   const statuses: StepStatus[] = [];
   container = document.createElement('div');
   document.body.append(container);
@@ -101,6 +145,17 @@ function rowOf(label: string): HTMLElement {
     throw new Error(`No row "${label}"`);
   }
   return row;
+}
+
+/** Shows the details of a charge's row */
+function openRow(label: string): HTMLElement {
+  const row = rowOf(label);
+  const toggle = row.querySelector<HTMLButtonElement>('button[aria-label^="Show how"]');
+  if (!toggle) {
+    throw new Error(`Row "${label}" has no details toggle`);
+  }
+  act(() => toggle.click());
+  return rowOf(label);
 }
 
 const EXISTING_REQUIRED = {
@@ -152,5 +207,111 @@ describe('Step04FinancialCharges, securities fair value charge', () => {
       ownerId: 'owner',
       date: '2024-12-31',
     });
+  });
+});
+
+describe('Step04FinancialCharges, charge descriptions', () => {
+  it('shows every charge collapsed, its details hidden until its row is opened', () => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    expect(container!.querySelectorAll('li')).toHaveLength(0);
+    expect(rowOf('Tax Expenses Charge').textContent).not.toContain('A loss year books no tax');
+
+    const row = openRow('Tax Expenses Charge');
+    expect(row.textContent).toContain('A loss year books no tax');
+    expect(rowOf('Depreciation Charge').querySelectorAll('li')).toHaveLength(0);
+
+    act(() =>
+      row.querySelector<HTMLButtonElement>('button[aria-label^="Hide how"]')!.click(),
+    );
+    expect(rowOf('Tax Expenses Charge').querySelectorAll('li')).toHaveLength(0);
+  });
+
+  it.each([
+    ['Revaluation Charge', 'exchange revaluation tax category'],
+    ['Tax Expenses Charge', 'A loss year books no tax'],
+    ['Securities Fair Value Charge', 'Reverses every entry on 1/1'],
+    ['Bank Deposits Revaluation Charge', 'foreign-currency bank deposits'],
+    ['Depreciation Charge', 'accumulated depreciation tax category'],
+    ['Recovery Reserve Charge', 'recovery day value'],
+    ['Vacation Reserve Charge', 'unused vacation days'],
+  ])('explains the logic of the %s', (label, logic) => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    const row = openRow(label);
+    expect(row.querySelectorAll('li').length).toBeGreaterThan(0);
+    expect(row.textContent).toContain(logic);
+  });
+
+  it('names the tax categories by their role while the admin context is unknown', () => {
+    render({ ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false });
+    expand();
+
+    const row = openRow('Securities Fair Value Charge');
+    expect(row.textContent).toContain('Fair value adjustment of marketable securities');
+    expect(row.textContent).not.toContain('not set');
+  });
+
+  it('links the securities fair value tax categories by their names, and flags an unset one', () => {
+    render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: true },
+      {
+        adminContext: {
+          securitiesContext: {
+            id: 'owner-securities-context',
+            taxCategories: [
+              {
+                id: 'a',
+                key: 'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT',
+                taxCategory: { id: 'tc-adjustment', name: 'Securities revaluation' },
+              },
+              {
+                id: 'g',
+                key: 'FOREIGN_SECURITIES_FAIR_VALUE_GAIN',
+                taxCategory: { id: 'tc-gain', name: 'Unrealized gains' },
+              },
+              { id: 'l', key: 'FOREIGN_SECURITIES_FAIR_VALUE_LOSS', taxCategory: null },
+            ],
+          },
+        },
+      },
+    );
+    expand();
+
+    const row = openRow('Securities Fair Value Charge');
+    const links = [...row.querySelectorAll('a')].map(link => [
+      link.textContent,
+      link.getAttribute('href'),
+    ]);
+    expect(links).toContainEqual(['Securities revaluation', '/tax-categories/tc-adjustment']);
+    expect(links).toContainEqual(['Unrealized gains', '/tax-categories/tc-gain']);
+    expect(row.textContent).toContain(
+      'Unrealized loss from fair value of marketable securities (not set)',
+    );
+  });
+
+  it("lists the business's own tax categories revalued at year end", () => {
+    render(
+      { ...EXISTING_REQUIRED, securitiesFairValueChargeRequired: false },
+      {
+        adminContext: {
+          exchangeRateRevaluationTaxCategory: { id: 'tc-reval', name: 'Exchange differences' },
+        },
+        taxCategories: [
+          { id: 'tc-1', ownerId: 'owner', name: 'Supplier credits', revalueAtYearEnd: true },
+          { id: 'tc-2', ownerId: 'owner', name: 'Office rent', revalueAtYearEnd: false },
+          { id: 'tc-3', ownerId: 'other', name: 'Other credits', revalueAtYearEnd: true },
+        ],
+      },
+    );
+    expand();
+
+    const row = openRow('Revaluation Charge');
+    expect(row.textContent).toContain('Exchange differences');
+    expect(row.textContent).toContain('Supplier credits');
+    expect(row.textContent).not.toContain('Office rent');
+    expect(row.textContent).not.toContain('Other credits');
   });
 });

@@ -285,6 +285,34 @@ const setOwnerBusiness = (columns: Partial<Record<keyof typeof OWNER_BUSINESS, s
     }
   });
 
+/** The owner's admin business company details: none set, the withholding file guessed as 6111 does */
+const NO_ADMIN_COMPANY_DETAILS = {
+  company_tax_id: WITHHOLDING_FILE_NUMBER as string | null,
+  fax: null,
+  occupation_description: null,
+  mailing_address: null,
+  books_address: null,
+};
+
+/** Sets the owner's company detail columns on `businesses_admin` and its withholding annual IDs */
+const setOwnerAdminBusiness = (
+  columns: Partial<Record<keyof typeof NO_ADMIN_COMPANY_DETAILS, string | null>>,
+  withholdingAnnualIds: Array<{ year: number; id: string }> = [],
+) =>
+  withSuperuserClient(async client => {
+    for (const [column, value] of Object.entries(columns)) {
+      await client.query(
+        `UPDATE ${qualifyTable('businesses_admin')} SET ${column} = $2 WHERE id = $1`,
+        [OWNER_ID, value],
+      );
+    }
+    await client.query(
+      `UPDATE ${qualifyTable('businesses_admin')} SET withholding_tax_annual_ids = $2::jsonb[]
+       WHERE id = $1`,
+      [OWNER_ID, withholdingAnnualIds.map(entry => JSON.stringify(entry))],
+    );
+  });
+
 async function removeReportData() {
   await withSuperuserClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1`, [
@@ -295,6 +323,7 @@ async function removeReportData() {
     ]);
   });
   await setOwnerBusiness(OWNER_BUSINESS);
+  await setOwnerAdminBusiness(NO_ADMIN_COMPANY_DETAILS);
 }
 
 /** Creates a company owner of its own, with a user who owns it */
@@ -502,6 +531,75 @@ describe('report1214', () => {
         votingRightsPercent: 40,
       },
     ]);
+  });
+
+  it('fills the company details from the admin business and the withholding annual ID of the year', async () => {
+    await updateProfile({ ...completeProfile, company: {} });
+    await setShareholders(shareholdersInput);
+    await setOwnerAdminBusiness(
+      {
+        // no company tax ID, so the 6111 guess finds nothing: the file number comes from the
+        // year's annual ID alone
+        company_tax_id: null,
+        fax: '03-7654321',
+        occupation_description: 'פיתוח תוכנה',
+        mailing_address: 'ת.ד. 1, חיפה',
+        books_address: 'משרד רואה החשבון',
+      },
+      [
+        { year: YEAR - 1, id: '951400019' },
+        { year: YEAR, id: WITHHOLDING_FILE_NUMBER },
+      ],
+    );
+
+    const data = await execute<{ report1214: { companyDbValues: Record<string, unknown> } }>(
+      /* GraphQL */ `
+        query Report1214CompanyDbValues($ownerId: UUID, $year: Int!) {
+          report1214(ownerId: $ownerId, year: $year) {
+            companyDbValues {
+              registeredName
+              phone {
+                prefix
+                number
+              }
+              fax {
+                prefix
+                number
+              }
+              email
+              occupationDescription
+              mailingAddress
+              businessAddress
+              booksAddress
+              withholdingFileNumber
+            }
+          }
+        }
+      `,
+      { ownerId: OWNER_ID, year: YEAR },
+    );
+    const expectedCompany = {
+      registeredName: 'חברה לדוגמה בע"מ',
+      phone: { prefix: '03', number: '1234567' },
+      fax: { prefix: '03', number: '7654321' },
+      email: 'office@example.com',
+      occupationDescription: 'פיתוח תוכנה',
+      mailingAddress: 'ת.ד. 1, חיפה',
+      businessAddress: BOOKS_ADDRESS,
+      booksAddress: 'משרד רואה החשבון',
+      // the year's annual ID, not the other year's
+      withholdingFileNumber: WITHHOLDING_FILE_NUMBER,
+    };
+    expect(data.report1214.companyDbValues).toEqual(expectedCompany);
+
+    const { report, errors } = await getReport();
+    expect(report.validation).toEqual({ isValid: true, errors: [], warnings: [] });
+    expect(errors).toEqual([]);
+    expect(parseFile(report.file!).parsed.report.company).toEqual({
+      ...expectedCompany,
+      fileNumber: COMPANY_NUMBER,
+      vatFileNumber: COMPANY_NUMBER,
+    });
   });
 
   it('lists the amounts: overrides, and code 165 computed from the R&D investments', async () => {

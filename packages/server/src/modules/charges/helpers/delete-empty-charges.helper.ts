@@ -10,6 +10,7 @@ import { SecurityExecutionChargesProvider } from '../../foreign-securities/provi
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
+import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import { deleteCharges } from './delete-charges.helper.js';
 
@@ -25,6 +26,12 @@ export interface RecordsLeavingCharge {
   miscExpenseIds?: ReadonlyArray<string | null | undefined>;
 }
 
+/** What a caller deleting a charge on purpose deletes with it; see `isChargeEmpty`. */
+interface DeletedWithCharge {
+  dismissSecurityExecutions?: boolean;
+  deleteDiscussions?: boolean;
+}
+
 /**
  * The loaders of everything that counts as the content of a charge, each with the kind of record
  * it loads when a move can take that kind out of the charge. One list, so that "is empty" and
@@ -32,7 +39,7 @@ export interface RecordsLeavingCharge {
  */
 function contentLoaders(
   injector: Injector,
-  dismissSecurityExecutions: boolean,
+  { dismissSecurityExecutions = false, deleteDiscussions = false }: DeletedWithCharge,
 ): Array<{ loader: ByChargeIdLoader; leaving?: keyof RecordsLeavingCharge }> {
   return [
     {
@@ -62,20 +69,29 @@ function contentLoaders(
               .linkedExecutionIdsByChargeIdLoader,
           },
         ]),
+    // A charge's own discussions: no move takes them out of it.
+    ...(deleteDiscussions
+      ? []
+      : [{ loader: injector.get(ChargeDiscussionsProvider).discussionIdsByChargeIdLoader }]),
   ];
 }
 
 /**
  * Whether a charge holds nothing: no transactions, documents or misc expenses, and none of the
  * other records that hang off a charge (salary records, business trip employee payments,
- * depreciation records, asset disposals, securities executions it books directly). Those are content of their own,
- * so a charge holding any of them is not empty. Records that only annotate a charge (tags, ledger
- * records, balance cancellations, …) are not counted: `deleteCharges` deletes them with the charge.
+ * depreciation records, asset disposals, securities executions it books directly), and no
+ * discussions of its own. Those are content of their own, so a charge holding any of them is not
+ * empty: a move that leaves a charge with only its discussions keeps the charge. Records that only
+ * annotate a charge (tags, ledger records, balance cancellations, …) are not counted:
+ * `deleteCharges` deletes them with the charge. Discussions on the charge's documents and
+ * transactions are not counted either: they belong to those items and follow them.
  *
- * `dismissSecurityExecutions` is for a user deleting the charge on purpose: the securities
- * executions it books directly then do not count, and deleting the charge dismisses them (their
- * link row keeps a NULL charge, so ingestion does not recreate the charge). Automatic cleanup must
- * never pass it — a charge holding only a stock distribution is not a ghost.
+ * `dismissSecurityExecutions` and `deleteDiscussions` are for a user deleting the charge on
+ * purpose (`deleteCharge`): what they name then does not count, because the delete takes it.
+ * Deleting the charge dismisses the securities executions it books directly (their link row keeps
+ * a NULL charge, so ingestion does not recreate the charge), and deletes its own discussions once
+ * the user has confirmed how many. Automatic cleanup must never pass either: a charge holding only
+ * a stock distribution, or only discussions, is not a ghost.
  *
  * The per-charge loader entries are cleared first, so the check reflects the
  * current DB state rather than what an earlier read in the same request cached
@@ -84,9 +100,9 @@ function contentLoaders(
 export async function isChargeEmpty(
   chargeId: string,
   injector: Injector,
-  { dismissSecurityExecutions = false }: { dismissSecurityExecutions?: boolean } = {},
+  deletedWithCharge: DeletedWithCharge = {},
 ): Promise<boolean> {
-  return wouldChargeBeEmpty(chargeId, {}, injector, dismissSecurityExecutions);
+  return wouldChargeBeEmpty(chargeId, {}, injector, deletedWithCharge);
 }
 
 /** Whether a charge would hold nothing once the given records left it. See `isChargeEmpty`. */
@@ -94,10 +110,10 @@ async function wouldChargeBeEmpty(
   chargeId: string,
   leaving: RecordsLeavingCharge,
   injector: Injector,
-  dismissSecurityExecutions = false,
+  deletedWithCharge: DeletedWithCharge = {},
 ): Promise<boolean> {
   const remaining = await Promise.all(
-    contentLoaders(injector, dismissSecurityExecutions).map(async ({ loader, leaving: kind }) => {
+    contentLoaders(injector, deletedWithCharge).map(async ({ loader, leaving: kind }) => {
       loader.clear(chargeId);
       const rows = await loader.load(chargeId);
       const gone = new Set(kind ? leaving[kind] : []);
@@ -147,7 +163,8 @@ export async function chargesEmptiedByMove(
  * this check, moving the last record out of a charge would be the same deletion with neither.
  *
  * Call it before the move, with the charges the records are on. Other callers are not affected:
- * for them the cleanup after the move stays as it is.
+ * for them the cleanup after the move stays as it is. A charge with discussions of its own is not
+ * left empty (`isChargeEmpty`): it is kept, so a move out of it is not refused.
  */
 export async function refuseAgentMoveThatEmptiesCharge(
   context: { injector: Injector; request?: Request },

@@ -15,7 +15,7 @@ import {
   type DecoratedLedgerRecord,
   type ProfitLossReportAmounts,
 } from './profit-and-loss.helper.js';
-import { calculateCumulativeRnDExpenses, calculateTaxAmounts } from './tax.helper.js';
+import { calculateTaxAmounts, calculateYearTax } from './tax.helper.js';
 
 export type { ProfitLossReportAmounts };
 export type TaxAmounts = Awaited<ReturnType<typeof calculateTaxAmounts>>;
@@ -40,7 +40,7 @@ export type AnnualTaxData = {
   profitLoss: ProfitLossReportAmounts;
   /** P&L amounts of `year` and the two years before it. */
   profitLossByYear: Map<number, ProfitLossReportAmounts>;
-  /** The year's R&D expenses, added back to profit for tax (positive). */
+  /** The year's R&D expenses for tax, added back to profit (positive); see `researchAndDevelopmentForTax`. */
   researchAndDevelopmentAddBack: number;
   /** A third of the R&D expenses of `year` and the two years before it (section 20A). */
   taxableCumulativeResearchAndDevelopment: number;
@@ -134,18 +134,13 @@ export async function loadAnnualTaxData(
     profitLossByYear.set(ledgerYear, amounts);
   }
   const { decoratedLedgerRecords, amounts: profitLoss } = yearsProfitLoss.get(year)!;
-  const { profitBeforeTax, researchAndDevelopmentExpenses } = profitLoss;
-  const researchAndDevelopmentAddBack = researchAndDevelopmentExpenses.amount * -1;
-  const taxableCumulativeResearchAndDevelopment =
-    calculateCumulativeRnDExpenses(year, decoratedLedgerByYear, profitLossByYear) / 3;
-  const taxAmounts = await calculateTaxAmounts(
+  const taxAmounts = await calculateYearTax(
     injector,
     year,
-    decoratedLedgerRecords,
-    researchAndDevelopmentAddBack,
-    taxableCumulativeResearchAndDevelopment,
-    profitBeforeTax.amount,
+    decoratedLedgerByYear,
+    profitLossByYear,
   );
+  const { researchAndDevelopmentAddBack, taxableCumulativeResearchAndDevelopment } = taxAmounts;
 
   return {
     year,

@@ -95,10 +95,10 @@ describe('edge cases', () => {
     expect(slip.benefits).toEqual([{ code: 'CAR', label: 'Car usage value', amount: 4960 }]);
   });
 
-  it('a leaver in the middle of the month: band prorated, months counted to date', () => {
+  it('a leaver in the middle of the month: full band, months counted to date', () => {
     const leaver = { ...man, endDate: '2026-06-15' };
     const slip = calculatePayslip(salaryMonth(leaver, '2026-06', 5000, { funds: { pension } }));
-    expect(slip.bituachLeumi.employeeReducedThreshold).toBe(3851.5);
+    expect(slip.bituachLeumi.employeeReducedThreshold).toBe(7703);
     expect(slip.incomeTax.monthsCounted).toBe(6);
     expect(
       warningCodes(calculatePayslip(salaryMonth(leaver, '2026-07', 0, { payItems: [] }))),

@@ -135,7 +135,8 @@ another system's figure. Excesses are insurable by default.
 - Ages switch in the birthday month (`ageTransition: 'monthAfter'` is the alternative).
 - `bituachLeumi.noReducedBand`: the employee has another, main employer that applies the reduced
   band. The employer here keeps its own reduced band by default (`employerKeepsReducedBand`).
-- In a partial month (a joiner or a leaver), the reduced band is prorated by calendar days.
+- In a partial month (a joiner or a leaver), the reduced band applies in full, as payroll software
+  reports it on Form 102. `prorateReducedBandInPartialMonth` prorates it by calendar days.
 - **Spreading additional payments** (regulation 5, from 2014):
   - A bonus, 13th salary, convalescence pay or similar of at least 25% of the minimum wage is
     divided equally over the payment month and up to 11 earlier months worked, across tax years.
@@ -147,7 +148,11 @@ another system's figure. Excesses are insurable by default.
   - `blSpreading: 'fillToMax'` and `'none'` are the alternatives.
 
 **Form 102.** Contributions are computed on each column's summed wages, as the form does, not by
-adding up the rounded payslips. `payslipSum` is kept for reconciliation.
+adding up the rounded payslips. `payslipSum` is kept for reconciliation. Additional payments
+(convalescence pay, bonuses, wage differences) are reported on their own, as payroll software files
+them: `bituachLeumi` is the regular report (code 01), without them, and `additionalPayments` is the
+report of additional payments (code 03), with them in full and the contributions on all their spread
+shares. `bituachLeumi.totalContributions` is the month's total, of both reports.
 
 **Credit points (Form 101).**
 
@@ -276,8 +281,8 @@ software was observed to do, rather than a published text, cite `observed_payrol
 ## Known gaps and open questions
 
 - **Not settled by a published text:**
-  - **Reduced band in a partial month.** Prorating it by calendar days follows observed payroll
-    software. BTL publishes no formula.
+  - **Reduced band in a partial month.** The full band follows payroll software (Tamal), as its Form
+    102 shows it. BTL publishes no formula.
   - **Age switch.** Whether an age-based BL category (18, retirement age, 70) applies from the
     birthday month or the month after is an option, `ageTransition`.
   - **3(ה3) severance test.** Whether the severance excess is tested monthly or annually is not

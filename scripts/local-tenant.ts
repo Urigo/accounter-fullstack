@@ -240,7 +240,11 @@ async function main(): Promise<void> {
   try {
     await assertMigrated(client);
     const result = await createTenant(client, args);
-    report(result, connection);
+    if (args.json) {
+      console.log(JSON.stringify(result));
+    } else {
+      report(result, connection);
+    }
   } finally {
     await client.end();
   }

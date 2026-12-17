@@ -108,6 +108,15 @@ export type UseApiMutationOptions<
    */
   errorDescription?: (error: unknown, variables: TVariables) => ReactNode;
   /**
+   * A refusal the caller handles itself instead of reporting it as an error, such as a delete the
+   * server refused with a number for the dialog to show and ask again. Called with the response's
+   * error before anything is reported: a value it returns is what `execute` resolves to, and the
+   * loading toast is dismissed with no error toast. Return `undefined` to report the error as usual.
+   * Only for a refusal that changed nothing: it also lifts the `dedupe` guard, so the call can be
+   * repeated at once.
+   */
+  refusal?: (error: CombinedError, variables: TVariables) => TResult | undefined;
+  /**
    * Blocks a repeat of this mutation with identical variables while the first call is in flight
    * and for `windowMs` after it settles — for non-idempotent writes with external effects, such as
    * issuing documents, where an accidental double submit cannot be undone. A blocked call sends no
@@ -198,6 +207,7 @@ export function useApiMutation<
         errorToast,
         errorDescription,
         dedupe,
+        refusal,
       } = optionsRef.current;
       const notificationId = resolve(optionsRef.current.notificationId, variables);
       const errorMessage = resolve(optionsRef.current.errorMessage, variables);
@@ -223,6 +233,14 @@ export function useApiMutation<
       let mayHaveRun = true;
       try {
         const res = await mutate(variables, context);
+
+        const refused = res.error && refusal ? refusal(res.error, variables) : undefined;
+        if (refused !== undefined) {
+          // A refusal is the server declining before it changed anything.
+          mayHaveRun = false;
+          toast.dismiss(notificationId);
+          return refused;
+        }
 
         // `handleCommonErrors` raises its own error toast and returns nothing when the response
         // carries an error, so a missing result is already reported to the user.

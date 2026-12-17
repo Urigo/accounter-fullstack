@@ -398,6 +398,21 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         JOIN accounter_schema.documents_issued di ON di.id = d.id
         WHERE di.status = 'OPEN'
       ))
+      -- Charges with an open issue on themselves, a document or a transaction, from the three
+      -- open-issue partial indexes of the discussions table. A document in no charge adds a NULL,
+      -- which IN ignores.
+      AND ($withOpenIssues::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT charge_id FROM accounter_schema.discussions
+        WHERE charge_id IS NOT NULL AND kind = 'issue' AND resolved_at IS NULL
+        UNION ALL
+        SELECT doc.charge_id FROM accounter_schema.discussions d
+        JOIN accounter_schema.documents doc ON doc.id = d.document_id
+        WHERE d.document_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
+        UNION ALL
+        SELECT t.charge_id FROM accounter_schema.discussions d
+        JOIN accounter_schema.transactions t ON t.id = d.transaction_id
+        WHERE d.transaction_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
+      ))
       AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.transactions
       ))
@@ -998,6 +1013,8 @@ export interface ChargesListFilters {
   withoutReceipt?: boolean | null;
   withoutDocuments?: boolean | null;
   withOpenDocuments?: boolean | null;
+  /** Charges with an open issue (a discussion) on themselves or on any item they hold */
+  withOpenIssues?: boolean | null;
   withoutTransactions?: boolean | null;
   withoutLedger?: boolean | null;
   withoutTags?: boolean | null;
@@ -1233,6 +1250,7 @@ export class ChargesProvider {
       withoutReceipt: filters.withoutReceipt ?? false,
       withoutDocuments: filters.withoutDocuments ?? false,
       withOpenDocuments: filters.withOpenDocuments ?? false,
+      withOpenIssues: filters.withOpenIssues ?? false,
       withoutTransactions: filters.withoutTransactions ?? false,
       withoutLedger: filters.withoutLedger ?? false,
       withoutTags: filters.withoutTags ?? false,

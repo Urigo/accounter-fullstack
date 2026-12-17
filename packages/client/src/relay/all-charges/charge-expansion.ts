@@ -42,6 +42,7 @@ export const chargeExpansionFragment = graphql`
   fragment ChargeExpansion_charge on Charge {
     id
     __typename
+    ownerId
     metadata {
       transactionsCount
       documentsCount
@@ -56,6 +57,10 @@ export const chargeExpansionFragment = graphql`
     }
     totalAmount {
       raw
+    }
+    discussionSummary {
+      total
+      open
     }
     ...ChargeExpansionDocumentsGalleryFields_charge @defer
     ...ChargeExpansionTableDocumentsFields_charge @defer
@@ -127,6 +132,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         additionalDocuments {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Document {
             id
             documentType
@@ -366,6 +375,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         transactions {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Transaction {
             id
             isFee
@@ -687,6 +700,12 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionChargesTableErrorsFields_charge on Charge {
         id
+        generalFeesSuggestion {
+          taxCategory {
+            id
+            name
+          }
+        }
         errorsLedger: ledger {
           exchangeRateGaps {
             entity {

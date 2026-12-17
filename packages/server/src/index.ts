@@ -15,9 +15,11 @@ import { createGraphQLApp } from './modules-app.js';
 import { BoiExchangeRatesClient } from './modules/app-providers/boi-exchange-rates-client.js';
 import { CbsPriceIndexClient } from './modules/app-providers/cbs-price-index-client.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
+import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { startTenantDbClientWatchdog } from './modules/app-providers/tenant-db-client.js';
 import { Auth0ManagementProvider } from './modules/auth/providers/auth0-management.provider.js';
 import { ExchangeRatesSyncProvider } from './modules/exchange-rates/providers/exchange-rates-sync.provider.js';
+import { SecurityEodPricesSyncProvider } from './modules/foreign-securities/providers/security-eod-prices-sync.provider.js';
 import { PriceIndexSyncProvider } from './modules/price-indexes/providers/price-index-sync.provider.js';
 import {
   logContextFields,
@@ -65,6 +67,11 @@ const PRICE_INDEX_SYNC_MINUTE_UTC = 0;
 // (00:30 in winter, 01:30 in summer) the day that just ended is in.
 const EXCHANGE_RATES_SYNC_HOUR_UTC = 22;
 const EXCHANGE_RATES_SYNC_MINUTE_UTC = 30;
+// EODHD loads a day's closes a few hours after each market shuts: Wall Street closes at 21:00 UTC
+// (20:00 in summer). The sync keeps only days before today in Israel, so by 03:10 UTC both the
+// European and the US closes of the day that just ended are in.
+const EODHD_SYNC_HOUR_UTC = 3;
+const EODHD_SYNC_MINUTE_UTC = 10;
 
 async function main() {
   // From SERVER_LOG_LEVEL (default `info`), never from `DEBUG`. One level for this server's own
@@ -276,6 +283,39 @@ async function main() {
     void runExchangeRatesSync();
   }
 
+  const securityEodPricesSync = new SecurityEodPricesSyncProvider(dbProvider, new EodhdClient(env));
+  const runSecurityEodPricesSync = async () => {
+    try {
+      const { failures, ...result } = await securityEodPricesSync.sync({
+        maxRequests: env.eodhd.maxRequestsPerSync,
+      });
+      logger.info('EODHD security prices sync complete', { ...result, failures: failures.length });
+      if (failures.length > 0) {
+        logger.error('EODHD security prices sync could not fetch some listings', { failures });
+      }
+    } catch (error) {
+      logger.error('EODHD security prices sync failed', { error });
+    }
+  };
+  const securityEodPricesSchedule =
+    env.eodhd.syncEnabled && securityEodPricesSync.isConfigured
+      ? scheduleDailyAtUtc(
+          EODHD_SYNC_HOUR_UTC,
+          EODHD_SYNC_MINUTE_UTC,
+          DAY_IN_MS,
+          runSecurityEodPricesSync,
+        )
+      : null;
+
+  if (securityEodPricesSchedule) {
+    logger.info('Scheduled EODHD security prices sync job', {
+      cron: `${EODHD_SYNC_MINUTE_UTC} ${EODHD_SYNC_HOUR_UTC} * * *`,
+      timezone: 'UTC',
+    });
+    // Backfills the held days of a fresh store and catches up after downtime, within the budget
+    void runSecurityEodPricesSync();
+  }
+
   const { application, transformedSchema } = await createGraphQLApp(env, pool);
 
   const yoga = createYoga({
@@ -353,6 +393,7 @@ async function main() {
     cleanupSchedule?.cancel();
     priceIndexSchedule?.cancel();
     exchangeRatesSchedule?.cancel();
+    securityEodPricesSchedule?.cancel();
     dbClientWatchdog.stop();
     poolMonitor?.stop();
 
@@ -419,10 +460,12 @@ async function main() {
 
   server.listen(
     {
-      port: 4000,
+      port: env.general.serverPort,
     },
     () => {
-      log('info', 'server-listening', { url: 'http://localhost:4000/graphql' });
+      log('info', 'server-listening', {
+        url: `http://localhost:${env.general.serverPort}/graphql`,
+      });
     },
   );
 }

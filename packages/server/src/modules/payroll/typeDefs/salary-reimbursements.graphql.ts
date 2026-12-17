@@ -8,11 +8,12 @@ export default gql`
       employeeId: UUID!
       reimbursedChargeId: UUID!
       amount: Float
-    ): Charge! @requiresAuth @requiresRole(role: "business_owner")
+    ): Charge! @requiresAuth @requiresRole(role: "business_owner") @agent
     " Remove a refund recorded on a salary charge. Regenerate the salary charge's ledger afterwards "
     removeSalaryReimbursement(id: UUID!): Charge!
       @requiresAuth
       @requiresRole(role: "business_owner")
+      @agent(destructive: true)
   }
 
   " an expense an employee paid for the business, refunded with a salary on top of the net salary "
@@ -36,7 +37,7 @@ export default gql`
   extend type SalaryCharge {
     " the expenses this charge's transfers refunded to employees, on top of their net salaries "
     reimbursements: [SalaryReimbursement!]!
-    " the employees' expenses still owed to them by other charges, that this charge may have refunded "
+    " the employees' expenses still owed to them by other charges, that this charge may have refunded: only expenses from the 12 months before the salary's month, of employees the charge paid more than their net. An older expense can still be refunded with reimburseExpenseWithSalary "
     reimbursementSuggestions: [SalaryReimbursementSuggestion!]!
   }
 `;

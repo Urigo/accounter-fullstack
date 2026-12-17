@@ -234,6 +234,46 @@ function fieldPaths(document: DocumentNode, fragmentName: string): Set<string> {
   return paths;
 }
 
+describe('the discussion counter of a row', () => {
+  const counter = { total: 2, open: 1 };
+
+  /** The counter as the list's deferred part files it. */
+  function environmentWithCounter(): Environment {
+    const environment = environmentForWrites();
+    writeSavedCharge(environment, saved());
+    environment.commitUpdate(store => {
+      const summary = store.create('client:charge-1:discussionSummary', 'DiscussionSummary');
+      summary.setValue(counter.total, 'total');
+      summary.setValue(counter.open, 'open');
+      store.get('charge-1')!.setLinkedRecord(summary, 'discussionSummary');
+    });
+    return environment;
+  }
+
+  // The counter is read apart from the row (`ChargeRowsDiscussions_charge`, deferred), and a
+  // charge mutation does not return it: an edit of the row must not wipe it from the store.
+  it('is left in the store by an edit of the row', () => {
+    const environment = environmentWithCounter();
+
+    writeSavedCharge(environment, saved({ userDescription: 'New chairs' }));
+
+    const store = records(environment);
+    expect(store['charge-1']).toMatchObject({
+      userDescription: 'New chairs',
+      discussionSummary: { __ref: 'client:charge-1:discussionSummary' },
+    });
+    expect(store['client:charge-1:discussionSummary']).toMatchObject(counter);
+  });
+
+  it('is not read by the row fragment, which the mutation result has to cover', () => {
+    const source = readFileSync(path.join(import.meta.dirname, '../charge-rows.ts'), 'utf8');
+    const row = [...source.matchAll(/graphql`([^`]*)`/g)]
+      .map(match => match[1]!)
+      .find(text => text.includes('fragment ChargeRows_charges'))!;
+    expect(row).not.toContain('discussionSummary');
+  });
+});
+
 describe('the row fragment and the mutation result', () => {
   // `writeSavedCharge` files a mutation's result as the row. A field the row reads that the
   // mutation does not return would be written as missing. If this fails, a field was added to

@@ -25,23 +25,29 @@ function roundHalf(n: number) {
   return Math.round(n * 2) / 2;
 }
 
-function vacationDaysPerYearsOfExperience(years: number) {
-  if (years >= 0 && years <= 5) {
+/**
+ * Cumulative vacation days earned over `years` of seniority (fractional: the caller passes days
+ * worked / 365). The yearly rate is 12 days for the first 5 years, 17 for years 6 to 8 and 23 from
+ * the 9th, and a part of a year earns its share of that year's rate, so the total is a continuous
+ * piecewise-linear function of seniority (60 days at 5 years, 111 at 8).
+ */
+export function vacationDaysPerYearsOfExperience(years: number) {
+  if (Number.isNaN(years) || years <= 0) {
+    return 0;
+  }
+  if (years <= 5) {
     return roundHalf(years * 12);
   }
   const firstFiveYearsVacationDays = 5 * 12;
-  if (years >= 6 && years <= 8) {
+  if (years <= 8) {
     const remainingYearsVacationDays = (years - 5) * 17;
     return roundHalf(firstFiveYearsVacationDays + remainingYearsVacationDays);
   }
-  if (years >= 9) {
-    const nextThreeYearsVacationDays = 3 * 17;
-    const remainingYearsVacationDays = (years - 8) * 23;
-    return roundHalf(
-      firstFiveYearsVacationDays + nextThreeYearsVacationDays + remainingYearsVacationDays,
-    );
-  }
-  return 0;
+  const nextThreeYearsVacationDays = 3 * 17;
+  const remainingYearsVacationDays = (years - 8) * 23;
+  return roundHalf(
+    firstFiveYearsVacationDays + nextThreeYearsVacationDays + remainingYearsVacationDays,
+  );
 }
 
 export async function calculateVacationReserveAmount(injector: Injector, year: number) {

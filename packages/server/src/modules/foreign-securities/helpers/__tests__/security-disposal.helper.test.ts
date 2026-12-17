@@ -118,8 +118,12 @@ describe('lowerOfTwo', () => {
 });
 
 describe('compareWithBankProfitLoss', () => {
-  // the single-lot sale above
-  const pnl = { pricePnL: 28.8, ratePnL: -80, localPnL: -51.2, proceedsLocal: 1468.8 };
+  // the single-lot sale above: price 28.8, rate −80, local −51.2
+  const pnl = calculateDisposalPnL({
+    proceedsForeign: 408,
+    saleRate: 3.6,
+    lots: [{ units: 400, costForeign: 400, rate: 3.8 }],
+  });
   const bank = {
     nominal_profit_loss_nis: '-51.2',
     nominal_profit_loss_linkage: '80',
@@ -127,9 +131,7 @@ describe('compareWithBankProfitLoss', () => {
   };
 
   it('agrees with a bank that reports a fall in the rate as a positive linkage and the lower of two', () => {
-    expect(
-      compareWithBankProfitLoss({ execution: bank, pnl, commissionsLocal: 0, isForeign: true }),
-    ).toEqual([]);
+    expect(compareWithBankProfitLoss({ execution: bank, pnl, isForeign: true })).toEqual([]);
   });
 
   it('agrees with a bank that reports a rise in the rate as a positive linkage', () => {
@@ -142,8 +144,11 @@ describe('compareWithBankProfitLoss', () => {
           nominal_profit_loss_linkage: '200',
           real_profit_loss_nis: '370',
         },
-        pnl: { pricePnL: 370, ratePnL: 200, localPnL: 570, proceedsLocal: 4070 },
-        commissionsLocal: 0,
+        pnl: calculateDisposalPnL({
+          proceedsForeign: 1100,
+          saleRate: 3.7,
+          lots: [{ units: 10, costForeign: 1000, rate: 3.5 }],
+        }),
         isForeign: true,
       }),
     ).toEqual([]);
@@ -154,7 +159,6 @@ describe('compareWithBankProfitLoss', () => {
       compareWithBankProfitLoss({
         execution: { ...bank, nominal_profit_loss_nis: '-52.5' },
         pnl,
-        commissionsLocal: 0,
         isForeign: true,
       }),
     ).toEqual([]);
@@ -169,12 +173,11 @@ describe('compareWithBankProfitLoss', () => {
           real_profit_loss_nis: '28.8',
         },
         pnl,
-        commissionsLocal: 0,
         isForeign: true,
       }),
     ).toEqual([
-      { field: 'NOMINAL', ours: -51.2, bank: -60 },
-      { field: 'RATE', ours: -80, bank: 95 },
+      { field: 'NOMINAL', ours: expect.closeTo(-51.2, 6), bank: -60 },
+      { field: 'RATE', ours: expect.closeTo(-80, 6), bank: 95 },
       { field: 'REAL', ours: 0, bank: 28.8 },
     ]);
   });
@@ -184,7 +187,7 @@ describe('compareWithBankProfitLoss', () => {
       compareWithBankProfitLoss({
         execution: { ...bank, nominal_profit_loss_nis: '-61.2' },
         pnl,
-        commissionsLocal: 10,
+        commissions: { disposalLocal: 10, lots: [{ local: 0, foreign: 0 }] },
         isForeign: true,
       }),
     ).toEqual([]);
@@ -198,8 +201,11 @@ describe('compareWithBankProfitLoss', () => {
           nominal_profit_loss_linkage: '12',
           real_profit_loss_nis: '88',
         },
-        pnl: { pricePnL: 100, ratePnL: 0, localPnL: 100, proceedsLocal: 1100 },
-        commissionsLocal: 0,
+        pnl: calculateDisposalPnL({
+          proceedsForeign: 1100,
+          saleRate: 1,
+          lots: [{ units: 10, costForeign: 1000, rate: 1 }],
+        }),
         isForeign: false,
       }),
     ).toEqual([]);
@@ -214,10 +220,222 @@ describe('compareWithBankProfitLoss', () => {
           real_profit_loss_nis: '0',
         },
         pnl,
-        commissionsLocal: 0,
         isForeign: true,
       }),
     ).toEqual([]);
+  });
+
+  describe('a bond whose purchase commission the bank adds to its cost', () => {
+    // bought at par for $150,000 at 3.20 with a $150 commission (₪480), redeemed at par for $150,000
+    // at 3.10 with a $150 commission (₪465). The bank:
+    // - nominal: 149,850 × 3.10 − 150,150 × 3.20 = −15,945
+    // - linkage: 150,150 × (3.20 − 3.10) = 15,015
+    // - real: −15,945 + 15,015 = −930, the commissions ($300 × 3.10)
+    const bond = calculateDisposalPnL({
+      proceedsForeign: 150_000,
+      saleRate: 3.1,
+      lots: [{ units: 150_000, costForeign: 150_000, rate: 3.2 }],
+    });
+    const commissions = { disposalLocal: 465, lots: [{ local: 480, foreign: 150 }] };
+    const bondBank = {
+      nominal_profit_loss_nis: '-15945',
+      nominal_profit_loss_linkage: '15015',
+      real_profit_loss_nis: '-930',
+    };
+
+    it('agrees on all three figures', () => {
+      expect(
+        compareWithBankProfitLoss({ execution: bondBank, pnl: bond, commissions, isForeign: true }),
+      ).toEqual([]);
+    });
+
+    it('disagrees on the linkage and the real PnL without the commissions', () => {
+      expect(
+        compareWithBankProfitLoss({ execution: bondBank, pnl: bond, isForeign: true }).map(
+          ({ field }) => field,
+        ),
+      ).toEqual(['NOMINAL', 'RATE', 'REAL']);
+    });
+
+    it('reports a difference beyond the tolerance, with our figures both with and without the commissions', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            ...bondBank,
+            nominal_profit_loss_linkage: '15100',
+            real_profit_loss_nis: '-1000',
+          },
+          pnl: bond,
+          commissions,
+          isForeign: true,
+        }),
+      ).toEqual([
+        {
+          field: 'RATE',
+          ours: expect.closeTo(-15_000, 6),
+          oursWithCommissions: expect.closeTo(-15_015, 6),
+          bank: 15_100,
+        },
+        { field: 'REAL', ours: 0, oursWithCommissions: expect.closeTo(-930, 6), bank: -1000 },
+      ]);
+    });
+
+    it('agrees with a real PnL of the commissions when the rate rose', () => {
+      // the same bond bought at 3.00 (commission ₪450): nominal 149,850 × 3.10 − 150,000 × 3.00
+      // − 450 = 14,085, linkage 150,150 × 0.10 = 15,015, real 14,085 − 15,015 = −930
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '14085',
+            nominal_profit_loss_linkage: '15015',
+            real_profit_loss_nis: '-930',
+          },
+          pnl: calculateDisposalPnL({
+            proceedsForeign: 150_000,
+            saleRate: 3.1,
+            lots: [{ units: 150_000, costForeign: 150_000, rate: 3 }],
+          }),
+          commissions: { disposalLocal: 465, lots: [{ local: 450, foreign: 150 }] },
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
+
+    it('reports the nearer reading with the commissions when the rate rose and the real PnL is off', () => {
+      // as above, the bank's real PnL a little beyond the tolerance from −930: lot by lot gives 0
+      // (a price loss against a nominal gain), nominal less signed linkage gives −930
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '14085',
+            nominal_profit_loss_linkage: '15015',
+            real_profit_loss_nis: '-935',
+          },
+          pnl: calculateDisposalPnL({
+            proceedsForeign: 150_000,
+            saleRate: 3.1,
+            lots: [{ units: 150_000, costForeign: 150_000, rate: 3 }],
+          }),
+          commissions: { disposalLocal: 465, lots: [{ local: 450, foreign: 150 }] },
+          isForeign: true,
+        }),
+      ).toEqual([
+        { field: 'REAL', ours: 0, oursWithCommissions: expect.closeTo(-930, 6), bank: -935 },
+      ]);
+    });
+  });
+
+  describe('a single lot whose rate PnL goes the other way from its local PnL', () => {
+    // 10 units bought for $1,000 at 3.70, sold for $1,100 at 3.60: price 100 × 3.60 = 360, rate
+    // 1,000 × (3.60 − 3.70) = −100, local 3,960 − 3,700 = 260. The rate loss is outweighed by the
+    // price gain, so lot by lot the lot adds no linkage (0), where the total comes to 100.
+    const sale = calculateDisposalPnL({
+      proceedsForeign: 1100,
+      saleRate: 3.6,
+      lots: [{ units: 10, costForeign: 1000, rate: 3.7 }],
+    });
+    const bank = {
+      nominal_profit_loss_nis: '260',
+      nominal_profit_loss_linkage: '0',
+      real_profit_loss_nis: '260',
+    };
+
+    it('agrees with a bank that reports no linkage, as the per-lot rule predicts', () => {
+      expect(compareWithBankProfitLoss({ execution: bank, pnl: sale, isForeign: true })).toEqual(
+        [],
+      );
+    });
+
+    it('still agrees with the linkage of the total rate PnL', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: { ...bank, nominal_profit_loss_linkage: '100' },
+          pnl: sale,
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
+
+    it('disagrees with a linkage that is neither', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: { ...bank, nominal_profit_loss_linkage: '50' },
+          pnl: sale,
+          isForeign: true,
+        }).map(({ field }) => field),
+      ).toEqual(['RATE']);
+    });
+  });
+
+  describe('a sale whose lots go different ways, which the bank works out lot by lot', () => {
+    // 3,000 units sold for $3,600 at 3.20, out of three lots of 1,000:
+    // | lot | cost   | rate | price | rate PnL | local | real | linkage |
+    // | 1   | $1,000 | 3.90 |   640 |     −700 |   −60 |    0 |     700 |
+    // | 2   | $1,100 | 3.25 |   320 |      −55 |   265 |  265 |       0 | (rate against local)
+    // | 3   | $1,000 | 3.00 |   640 |      200 |   840 |  640 |     200 |
+    // The bank: nominal 1,045, linkage 900, real 905. On the totals: linkage 555, real 1,045.
+    const sale = calculateDisposalPnL({
+      proceedsForeign: 3600,
+      saleRate: 3.2,
+      lots: [
+        { units: 1000, costForeign: 1000, rate: 3.9 },
+        { units: 1000, costForeign: 1100, rate: 3.25 },
+        { units: 1000, costForeign: 1000, rate: 3 },
+      ],
+    });
+
+    it('agrees with the per-lot linkage and real PnL', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '1045',
+            nominal_profit_loss_linkage: '900',
+            real_profit_loss_nis: '905',
+          },
+          pnl: sale,
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
+
+    it('still agrees with figures worked out on the totals', () => {
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '1045',
+            nominal_profit_loss_linkage: '555',
+            real_profit_loss_nis: '1045',
+          },
+          pnl: sale,
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
+
+    it('applies the capitalised commissions lot by lot', () => {
+      // $10 of commission on each lot, at its own rate; nothing on the sale. The lots' rate PnL
+      // becomes −707, −55.5 and 202, their local PnL −99, 232.5 and 810, so the linkage is
+      // 707 + 202 = 909 and the real PnL 0 + 232.5 (the local, below the price 288) + 608 = 840.5
+      expect(
+        compareWithBankProfitLoss({
+          execution: {
+            nominal_profit_loss_nis: '943.5',
+            nominal_profit_loss_linkage: '909',
+            real_profit_loss_nis: '840.5',
+          },
+          pnl: sale,
+          commissions: {
+            disposalLocal: 0,
+            lots: [
+              { local: 39, foreign: 10 },
+              { local: 32.5, foreign: 10 },
+              { local: 30, foreign: 10 },
+            ],
+          },
+          isForeign: true,
+        }),
+      ).toEqual([]);
+    });
   });
 });
 

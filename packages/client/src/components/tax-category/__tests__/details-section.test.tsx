@@ -20,6 +20,10 @@ vi.mock('../../../hooks/use-update-tax-category.js', () => ({
   useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
 }));
 
+vi.mock('../../../hooks/use-get-sort-codes.js', () => ({
+  useGetSortCodes: () => ({ fetching: false, refresh: vi.fn(), sortCodes: [], selectableSortCodes: [] }),
+}));
+
 vi.mock('../../common/inputs/sort-code-select.js', () => ({
   SortCodeSelect: ({ value }: { value?: number | string | null }) => (
     <span data-testid="sort-code-select">{value}</span>

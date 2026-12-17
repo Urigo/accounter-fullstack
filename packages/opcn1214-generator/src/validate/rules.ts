@@ -238,13 +238,13 @@ export const RULES = deepFreeze([
     specRef: { page: 6 },
   },
   {
-    id: 'main.withholdingFile.companyNumber',
+    id: 'main.withholdingFile.format',
     severity: 'error',
-    source: 'checker',
+    source: 'derived',
     scope: '1000',
     description:
-      'The withholding file number (1000@225) does not start with 9 and the first 7 digits of the company file number (1000@137, left-padded to 9 digits); its 9th digit is the check digit (field.checkDigit). SHAAM rejects the file.',
-    specRef: { page: 6, note: 'shopcn' },
+      'The withholding file number (1000@225) is not 9 digits starting with 9 (9, the 2-digit assessing-office code, a 5-digit serial and a check digit, which field.checkDigit checks). It is not derived from the company file number.',
+    specRef: { page: 6, note: 'Tax Authority form 126 file structure' },
   },
   {
     id: 'main.familyCompany.fileNumber',

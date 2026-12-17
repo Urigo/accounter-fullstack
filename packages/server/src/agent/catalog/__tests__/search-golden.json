@@ -613,6 +613,81 @@
         "listSortCodes",
         "Query.allSortCodes"
       ]
+    },
+    {
+      "scenario": 0,
+      "intent": "open issues that still need an answer",
+      "expect": [
+        "searchDiscussions",
+        "Query.discussions",
+        "DiscussionFilter.openOnly",
+        "Query.discussionCounts"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "comments that mention me",
+      "expect": [
+        "searchDiscussions",
+        "Query.discussions",
+        "DiscussionFilter.mentionsMe"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "search the comments for a word",
+      "expect": [
+        "searchDiscussions",
+        "Query.discussions",
+        "DiscussionFilter.text"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "add a comment to a charge",
+      "expect": [
+        "Mutation.startDiscussion"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "reply to a question on an invoice",
+      "expect": [
+        "Mutation.replyToDiscussion"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "how many open questions are there",
+      "expect": [
+        "Query.discussionCounts",
+        "searchDiscussions",
+        "Query.discussions"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "notes on a bank transaction",
+      "expect": [
+        "Transaction.discussions",
+        "searchDiscussions",
+        "Query.discussions",
+        "Charge.discussions"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "leave a comment on a charge asking the accountant a question",
+      "expect": [
+        "startDiscussion"
+      ]
+    },
+    {
+      "scenario": 0,
+      "intent": "ask the accountant a question about a document",
+      "expect": [
+        "startDiscussion"
+      ]
     }
   ],
   "negatives": [
@@ -772,12 +847,44 @@
         "regenerateLedger",
         "chargesLedgerStatus"
       ]
+    },
+    {
+      "intent": "list the open issues",
+      "first": [
+        "searchDiscussions"
+      ]
+    },
+    {
+      "intent": "discussions that mention me",
+      "first": [
+        "searchDiscussions"
+      ]
+    },
+    {
+      "intent": "search the comment threads",
+      "first": [
+        "searchDiscussions"
+      ]
+    },
+    {
+      "intent": "leave a comment on a charge asking the accountant a question",
+      "first": [
+        "startDiscussion"
+      ]
+    },
+    {
+      "intent": "ask the accountant a question about a document",
+      "first": [
+        "startDiscussion"
+      ]
     }
   ],
   "readOnly": [
     "ledger balance of a business",
     "documents of a supplier in a year",
     "which charges of the month still need attention",
-    "payroll charges of a year"
+    "payroll charges of a year",
+    "open issues that still need an answer",
+    "search the comments for a word"
   ]
 }

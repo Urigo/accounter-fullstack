@@ -104,6 +104,34 @@ describe('insertNewBusiness', () => {
     );
   });
 
+  it("stores no IRS code of its own for a business created with only a sort code", async () => {
+    insertBusiness.mockResolvedValue({ id: ENTITY_ID, country: 'USA' });
+
+    // The injector throws for any provider not listed, so the sort codes are not read either.
+    await callInsertNewBusiness(injector, { name: 'Vendor', country: 'USA', sortCode: 880 });
+
+    expect(insertFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ sortCode: 880, irsCode: null }),
+      txClient,
+    );
+  });
+
+  it('stores an IRS code the business is created with', async () => {
+    insertBusiness.mockResolvedValue({ id: ENTITY_ID, country: 'USA' });
+
+    await callInsertNewBusiness(injector, {
+      name: 'Vendor',
+      country: 'USA',
+      sortCode: 880,
+      irsCode: 2300,
+    });
+
+    expect(insertFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ sortCode: 880, irsCode: 2300 }),
+      txClient,
+    );
+  });
+
   it('rolls back and names the country when the country is unknown', async () => {
     insertBusiness.mockRejectedValue(
       Object.assign(new Error('violates foreign key constraint'), {
