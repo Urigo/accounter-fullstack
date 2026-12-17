@@ -23,6 +23,7 @@ import type {
   IGetLedgerRecordsByIdsQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
+  ILockChargeQuery,
   ILockLedgerRecordsOfChargesQuery,
   IReplaceLedgerRecordsChargeIdParams,
   IReplaceLedgerRecordsChargeIdQuery,
@@ -258,6 +259,14 @@ const lockLedgerRecordsOfCharges = sql<ILockLedgerRecordsOfChargesQuery>`
   FROM accounter_schema.ledger_records
   WHERE charge_id IN $$chargeIds
   AND owner_id = $ownerId
+  FOR UPDATE;
+`;
+
+const lockCharge = sql<ILockChargeQuery>`
+  SELECT id
+  FROM accounter_schema.charges
+  WHERE id = $chargeId!
+  AND owner_id = $ownerId!
   FOR UPDATE;
 `;
 
@@ -504,6 +513,41 @@ export class LedgerProvider {
     params.ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
     await this.assertNotLocked(params.ledgerRecords);
     return insertLedgerRecords.run(params, this.db);
+  }
+
+  /**
+   * Stores a charge's first ledger records, only if it has none yet. Returns the inserted records,
+   * or an empty list when the charge already had records and nothing was inserted.
+   *
+   * Absence cannot be locked, so the check and the insert run in one transaction that first locks
+   * the charge's row. Two generations of the same charge that run at once, in one request (two
+   * fields that validate the same new charge) or in two, then take turns: the second waits for the
+   * lock, reads the records the first inserted, and inserts nothing. The check reads the table, not
+   * the records DataLoader, whose cache may predate the first insert.
+   */
+  public async insertInitialLedgerRecords(
+    chargeId: string,
+    ledgerRecords: IInsertLedgerRecordsParams['ledgerRecords'],
+  ) {
+    if (ledgerRecords.length === 0) return [];
+
+    const { defaultLocalCurrency, ownerId } =
+      await this.adminContextProvider.getVerifiedAdminContext();
+    ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
+
+    const inserted = await this.db.transaction(async client => {
+      await lockCharge.run({ chargeId, ownerId }, client);
+      const existing = await getLedgerRecordsByChargesIds.run(
+        { chargeIds: [chargeId], ownerId },
+        client,
+      );
+      if (existing.length > 0) {
+        return [];
+      }
+      return insertLedgerRecords.run({ ledgerRecords }, client);
+    });
+    this.clearCache();
+    return inserted;
   }
 
   private async deleteLedgerRecordsByIds(ids: readonly string[]) {
