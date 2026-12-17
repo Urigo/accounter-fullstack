@@ -32,6 +32,7 @@ export {
 export {
   form102Totals,
   renderForm102,
+  renderForm102Reports,
   validateForm102,
   type Form102Data,
   type Form102NationalInsuranceColumn,

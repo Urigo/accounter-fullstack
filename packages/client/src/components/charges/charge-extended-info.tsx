@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+} from 'react';
 import { Image } from 'lucide-react';
 import { useQuery } from 'urql';
 import {
@@ -32,12 +40,20 @@ import { DocumentsTable } from '../documents-table/index.js';
 import { LedgerTable } from '../ledger-table/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
+import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { Collapsible, CollapsibleContent } from '../ui/collapsible.js';
 import { BankValueDateRestatementsNotice } from './bank-value-date-restatements/index.js';
 import { ChargeErrors } from './charge-errors.js';
 import { ChargeTransactionsTable } from './charge-transactions-table.js';
 import { BatchChargesExtendedInfoContext } from './charges-extended-info-loader.js';
+import { ChargeDiscussionsSection } from './discussions/charge-discussions-section.js';
+import type { ItemDiscussions } from './discussions/discussion-counter.js';
+import {
+  discussionItemsOf,
+  documentItemKey,
+  transactionItemKey,
+} from './discussions/discussion-items.js';
 import { ChargeBankDeposit } from './extended-info/bank-deposit.js';
 import { ChargeMatches } from './extended-info/charge-matches.js';
 import { ConversionInfo } from './extended-info/conversion-info.js';
@@ -46,6 +62,7 @@ import { ExchangeRates } from './extended-info/exchange-rates.js';
 import { ForeignSecuritiesInfo } from './extended-info/foreign-securities-info.js';
 import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
+import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -62,6 +79,7 @@ import { SalariesTable } from './extended-info/salaries-info.js';
   fragment ChargeExpansionFields on Charge {
     id
     __typename
+    ownerId
     metadata {
       transactionsCount
       documentsCount
@@ -76,6 +94,10 @@ import { SalariesTable } from './extended-info/salaries-info.js';
     }
     totalAmount {
       raw
+    }
+    discussionSummary {
+      total
+      open
     }
     ...DocumentsGalleryFields @defer
     ...TableDocumentsFields @defer
@@ -103,6 +125,10 @@ import { SalariesTable } from './extended-info/salaries-info.js';
     id
     additionalDocuments {
       id
+      discussionSummary {
+        total
+        open
+      }
       ...TableDocumentsRowFields
     }
   }
@@ -309,6 +335,42 @@ export function ChargeExtendedInfoView({
   const isIncomeNoDocsCharge = (charge?.totalAmount?.raw ?? 0) > 0 && !hasReceipts;
   const hasAccountingDocs = hasInvoices || hasReceipts;
   const missingMatches = !hasAccountingDocs || !hasTransactions;
+  const discussionSummary = charge?.discussionSummary ?? { total: 0, open: 0 };
+  const hasDiscussions = discussionSummary.total > 0;
+  const discussionItems = useMemo(() => discussionItemsOf(charge), [charge]);
+
+  // The counter on a document or transaction row opens the section on that item.
+  const [discussionItemKey, setDiscussionItemKey] = useState<string | null>(null);
+  const discussionsItem = useRef<HTMLDivElement>(null);
+  const showDiscussionsOf = useCallback((itemKey: string) => {
+    setDiscussionItemKey(itemKey);
+    setAccordionItems(items => (items.includes('discussions') ? items : [...items, 'discussions']));
+    // The section is at the top of the details, and the row that was pressed is far below it.
+    discussionsItem.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, []);
+  const showDiscussionsOfDocument = useCallback(
+    (documentId: string) => showDiscussionsOf(documentItemKey(documentId)),
+    [showDiscussionsOf],
+  );
+  const showDiscussionsOfTransaction = useCallback(
+    (transactionId: string) => showDiscussionsOf(transactionItemKey(transactionId)),
+    [showDiscussionsOf],
+  );
+  const clearDiscussionItem = useCallback(() => setDiscussionItemKey(null), []);
+  // A charge with no discussions has no section until an item is picked: scroll once it is there.
+  useEffect(() => {
+    if (discussionItemKey !== null) {
+      discussionsItem.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [discussionItemKey]);
+
+  useEffect(() => {
+    if (hasDiscussions) {
+      setAccordionItems(items =>
+        items.includes('discussions') ? items : [...items, 'discussions'],
+      );
+    }
+  }, [hasDiscussions]);
 
   useEffect(() => {
     if (hasTransactions) {
@@ -378,6 +440,23 @@ export function ChargeExtendedInfoView({
     TableDocumentsFieldsFragmentDoc,
     charge,
   );
+
+  // The counts of the documents come with the charge's details, next to the rows: not in the rows'
+  // own fragment, which other screens read too.
+  const documentDiscussions = useMemo<ItemDiscussions | undefined>(() => {
+    if (!docsAreReady) {
+      return undefined;
+    }
+    const documents = getFragmentData(TableDocumentsFieldsFragmentDoc, charge)?.additionalDocuments;
+    return {
+      summaries: new Map(
+        (documents ?? []).flatMap(({ id, discussionSummary }) =>
+          discussionSummary ? [[id, discussionSummary] as const] : [],
+        ),
+      ),
+      onOpen: showDiscussionsOfDocument,
+    };
+  }, [docsAreReady, charge, showDiscussionsOfDocument]);
 
   const ledgerRecordsAreReady = isFragmentReady(
     ChargeExpansionFieldsFragmentDoc,
@@ -453,6 +532,38 @@ export function ChargeExtendedInfoView({
             value={accordionItems}
             onValueChange={setAccordionItems}
           >
+            {/* Shown once the charge has a discussion, and while a document or transaction is
+                picked (its counter, or "Start Discussion" in its menu): the composer then starts
+                on it. The charge's own first discussion is started from its actions menu. */}
+            {(hasDiscussions || discussionItemKey !== null) && (
+              <AccordionItem value="discussions" ref={discussionsItem}>
+                <AccordionTrigger>
+                  <div className="flex flex-row items-center gap-2 justify-start w-full">
+                    Discussions
+                    {discussionSummary.open > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 text-amber-800"
+                        data-discussions-open-count
+                      >
+                        {discussionSummary.open} open
+                      </Badge>
+                    )}
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent>
+                  <ChargeDiscussionsSection
+                    chargeId={charge.id}
+                    businessId={charge.ownerId}
+                    summary={discussionSummary}
+                    items={discussionItems}
+                    itemKey={discussionItemKey}
+                    onClearItem={clearDiscussionItem}
+                    onChange={onExtendedChange}
+                  />
+                </AccordionContent>
+              </AccordionItem>
+            )}
             {chargeType === 'ConversionCharge' && (
               <AccordionItem value="conversion">
                 <AccordionTrigger disabled={!hasTransactions}>Conversion Info</AccordionTrigger>
@@ -465,6 +576,7 @@ export function ChargeExtendedInfoView({
                 </AccordionContent>
               </AccordionItem>
             )}
+            {chargeType === 'FinancialCharge' && <YearEndChargeInfo chargeId={charge.id} />}
             {chargeType === 'FinancialCharge' && (
               <AccordionItem value="exchangeRates">
                 <AccordionTrigger disabled={!exchangeRatesAreReady}>
@@ -495,6 +607,7 @@ export function ChargeExtendedInfoView({
                       transactionsProps={charge}
                       chargeType={chargeType}
                       onChange={onExtendedChange}
+                      onOpenDiscussions={showDiscussionsOfTransaction}
                     />
                   )}
                 </AccordionContent>
@@ -566,6 +679,7 @@ export function ChargeExtendedInfoView({
                       }
                       onChange={onExtendedChange}
                       onChargeDeleted={onExtendedChargeDeleted}
+                      discussions={documentDiscussions}
                     />
                   )}
                 </AccordionContent>

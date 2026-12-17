@@ -148,7 +148,7 @@ const createBusinessInput = z.object({
     .optional()
     .describe(
       'Sort-code key the business is grouped under (resolve with accounter_list_sort_codes). ' +
-        'When given without irsCode, upstream fills the IRS code from the sort code’s default.',
+        'When given without irsCode, the business follows the sort code’s default IRS code.',
     ),
   taxCategoryId: z
     .string()
@@ -157,7 +157,14 @@ const createBusinessInput = z.object({
     .describe(
       'Tax category its charges are booked to (resolve with accounter_list_tax_categories).',
     ),
-  irsCode: z.number().int().optional().describe('IRS code override (Israeli tax authority).'),
+  irsCode: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'IRS code (Israeli tax authority), overriding the sort code’s default. Leave it out ' +
+        'unless the business differs from its sort code’s default.',
+    ),
   pcn874RecordType: z
     .enum(PCN874_RECORD_TYPES)
     .optional()
@@ -394,8 +401,8 @@ export const createBusinessTool: ToolDefinition<typeof createBusinessInput> = {
  *   an omitted list is kept.
  * - `taxCategory` upserts the business's tax-category match for `ownerId` — the
  *   write target here.
- * - Unlike `insertNewBusiness`, a new `sortCode` does not refill `irsCode` from
- *   the sort code's default.
+ * - A new `sortCode` leaves a stored `irsCode` in place: the business follows the
+ *   new sort code's default only when it has no `irsCode` of its own.
  * - When the business is a client linked to Green Invoice, the helper then
  *   pushes the updated address, city, zip, country and phone to that client.
  * - The steps are not one transaction, but each field is a plain set, so
@@ -427,15 +434,22 @@ const updateBusinessInput = z.object({
     .int()
     .optional()
     .describe(
-      'Sort-code key (accounter_list_sort_codes). Unlike on create, this does not refill `irsCode`; ' +
-        'pass that too if it should change.',
+      'Sort-code key (accounter_list_sort_codes). A stored `irsCode` stays and overrides the new ' +
+        'sort code’s default; pass `irsCode` too if it should change.',
     ),
   taxCategoryId: z
     .string()
     .min(1)
     .optional()
     .describe('Tax category its charges are booked to (accounter_list_tax_categories).'),
-  irsCode: z.number().int().optional().describe('IRS code override (Israeli tax authority).'),
+  irsCode: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'IRS code (Israeli tax authority), overriding the sort code’s default. Leave it out ' +
+        'unless the business differs from its sort code’s default.',
+    ),
   pcn874RecordType: z.enum(PCN874_RECORD_TYPES).optional(),
   address: z.string().min(1).max(300).optional().describe('Street address.'),
   city: z.string().min(1).max(100).optional(),
@@ -614,7 +628,7 @@ export const updateBusinessTool: ToolDefinition<typeof updateBusinessInput> = {
     '`phoneNumber`, `website`, the `exemptDealer` / `optionalVat` / `isReceiptEnough` / ' +
     '`isDocumentsOptional` / `isActive` flags and `suggestions`. Only the fields you pass change; ' +
     'a field cannot be cleared through this tool. Each `suggestions` list you pass REPLACES the ' +
-    'stored one, so send the full list. A new `sortCode` does not refill `irsCode`. When the ' +
+    'stored one, so send the full list. A new `sortCode` leaves a stored `irsCode` in place. When the ' +
     'business is a client linked to Green Invoice, the address, city, zip, country and phone are ' +
     'pushed there too. Every field is a plain set, so resending the same call after an error is ' +
     'safe. The echo under `businesses` is the business as it now stands, alongside `businessId` ' +

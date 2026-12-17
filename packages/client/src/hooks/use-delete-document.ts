@@ -1,17 +1,23 @@
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMutation } from 'urql';
+import { notifyDiscussionsChanged } from '../components/charges/discussions/discussion-changes.js';
 import {
   DeleteDocumentDocument,
   type DeleteDocumentMutation,
   type DeleteDocumentMutationVariables,
 } from '../gql/graphql.js';
+import {
+  discussionsToDeleteMismatch,
+  isDiscussionsChanged,
+  type DiscussionsChanged,
+} from '../helpers/discussions-to-delete.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  mutation DeleteDocument($documentId: UUID!) {
-    deleteDocument(documentId: $documentId) {
+  mutation DeleteDocument($documentId: UUID!, $discussionsToDelete: Int) {
+    deleteDocument(documentId: $documentId, discussionsToDelete: $discussionsToDelete) {
       success
       chargeId
       deletedChargeId
@@ -21,21 +27,46 @@ import { useApiMutation } from './use-api-mutation.js';
 
 type DeleteDocumentResult = DeleteDocumentMutation['deleteDocument'];
 
+/** A document of a batch delete, with the number of its discussions the delete may take. */
+export type DocumentToDelete = Pick<
+  DeleteDocumentMutationVariables,
+  'documentId' | 'discussionsToDelete'
+>;
+
+/** A document of a batch the server refused because its discussions are not the number sent. */
+export type DocumentDiscussionsChanged = { documentId: string; discussions: number };
+
+export type BatchDeleteDocumentsResult = {
+  deleted: number;
+  failed: number;
+  /** Not deleted and not reported as failed: for the dialog to show their new number and ask again */
+  discussionsChanged: DocumentDiscussionsChanged[];
+};
+
 type UseDeleteDocument = {
   fetching: boolean;
+  /**
+   * Resolves to the result once the document is deleted, and to nothing when the delete failed
+   * (already reported). When the discussions of a document with no charge are not
+   * `discussionsToDelete`, nothing is deleted and nothing reported: it resolves to the actual
+   * number, for the dialog to show and ask again.
+   */
   deleteDocument: (
     variables: DeleteDocumentMutationVariables,
-  ) => Promise<DeleteDocumentResult | void>;
+  ) => Promise<DeleteDocumentResult | DiscussionsChanged | void>;
   /**
    * Delete several documents, reporting once for the batch rather than once per document.
    *
-   * There is no batch delete mutation server-side, so this issues one request per id. They are
-   * sequential on purpose: deleting a charge's last document deletes the charge too, and letting
-   * several of those race would have them fighting over the same charge rows.
+   * There is no batch delete mutation server-side, so this issues one request per id, each with its
+   * own `discussionsToDelete`. They are sequential on purpose: deleting a charge's last document
+   * deletes the charge too, and letting several of those race would have them fighting over the
+   * same charge rows.
+   *
+   * Resolves to nothing when no document was deleted and none was refused for its discussions.
    */
   batchDeleteDocuments: (
-    documentIds: string[],
-  ) => Promise<{ deleted: number; failed: number } | void>;
+    documents: DocumentToDelete[],
+  ) => Promise<BatchDeleteDocumentsResult | void>;
 };
 
 const NOTIFICATION_ID = 'deleteDocument';
@@ -49,16 +80,21 @@ export const useDeleteDocument = (): UseDeleteDocument => {
     notificationId: variables => `${NOTIFICATION_ID}-${variables.documentId}`,
     loadingMessage: 'Deleting Document',
     errorMessage: variables => `Error deleting document ID [${variables.documentId}]`,
-    select: data => {
+    select: (data): DeleteDocumentResult | DiscussionsChanged => {
       if (data.deleteDocument.success === false) {
         throw new Error('Unsuccessful deletion');
       }
       return data.deleteDocument;
     },
+    refusal: error => {
+      const discussions = discussionsToDeleteMismatch(error);
+      return discussions === null ? undefined : { discussionsChanged: discussions };
+    },
     successToast: result => ({
-      description: result.deletedChargeId
-        ? 'Document was deleted, along with its now-empty charge'
-        : 'Document was deleted',
+      description:
+        !isDiscussionsChanged(result) && result.deletedChargeId
+          ? 'Document was deleted, along with its now-empty charge'
+          : 'Document was deleted',
     }),
   });
 
@@ -68,20 +104,27 @@ export const useDeleteDocument = (): UseDeleteDocument => {
   const [, mutate] = useMutation(DeleteDocumentDocument);
 
   const batchDeleteDocuments = useCallback(
-    async (documentIds: string[]) => {
+    async (documents: DocumentToDelete[]) => {
       const message = 'Error deleting documents';
       const notificationId = `${NOTIFICATION_ID}-batch`;
-      toast.loading(`Deleting ${documentIds.length} documents`, { id: notificationId });
+      toast.loading(`Deleting ${documents.length} documents`, { id: notificationId });
       try {
         let deleted = 0;
+        // Whether a deleted document took discussions with it (one with no charge).
+        let removedDiscussions = false;
         const failures: string[] = [];
-        for (const documentId of documentIds) {
+        const discussionsChanged: DocumentDiscussionsChanged[] = [];
+        for (const { documentId, discussionsToDelete } of documents) {
           try {
-            const res = await mutate({ documentId });
-            if (res.error || res.data?.deleteDocument.success === false) {
+            const res = await mutate({ documentId, discussionsToDelete });
+            const discussions = discussionsToDeleteMismatch(res.error);
+            if (discussions !== null) {
+              discussionsChanged.push({ documentId, discussions });
+            } else if (res.error || res.data?.deleteDocument.success === false) {
               failures.push(documentId);
             } else {
               deleted += 1;
+              removedDiscussions ||= (discussionsToDelete ?? 0) > 0;
             }
           } catch (e) {
             console.error(`Error deleting document ID [${documentId}]: ${e}`);
@@ -89,13 +132,26 @@ export const useDeleteDocument = (): UseDeleteDocument => {
           }
         }
 
-        if (deleted === 0) {
-          throw new Error(`None of the ${documentIds.length} documents could be deleted`);
+        if (removedDiscussions) {
+          // Discussions went with the documents: the open-issues counts read again, once.
+          notifyDiscussionsChanged();
         }
-        if (failures.length > 0) {
+        if (deleted === 0 && discussionsChanged.length === 0) {
+          throw new Error(`None of the ${documents.length} documents could be deleted`);
+        }
+        if (deleted === 0 && failures.length === 0) {
+          // Every document was refused for its discussions: the dialog asks again, nothing to report.
+          toast.dismiss(notificationId);
+        } else if (failures.length > 0 || discussionsChanged.length > 0) {
+          const changed =
+            discussionsChanged.length > 0
+              ? ` ${discussionsChanged.length} wait for you to confirm their discussions again.`
+              : '';
           toast.warning('Partial success', {
             id: notificationId,
-            description: `${deleted}/${documentIds.length} documents deleted. ${failures.length} failed.`,
+            description: `${deleted}/${documents.length} documents deleted.${
+              failures.length > 0 ? ` ${failures.length} failed.` : ''
+            }${changed}`,
             duration: 100_000,
             closeButton: true,
           });
@@ -105,7 +161,7 @@ export const useDeleteDocument = (): UseDeleteDocument => {
             description: `${deleted} documents were deleted`,
           });
         }
-        return { deleted, failed: failures.length };
+        return { deleted, failed: failures.length, discussionsChanged };
       } catch (e) {
         console.error(`${message}: ${e}`);
         toast.error('Error', {
@@ -120,9 +176,23 @@ export const useDeleteDocument = (): UseDeleteDocument => {
     [mutate],
   );
 
+  const deleteDocument = useCallback(
+    async (variables: DeleteDocumentMutationVariables) => {
+      const result = await execute(variables);
+      if (result && !isDiscussionsChanged(result) && (variables.discussionsToDelete ?? 0) > 0) {
+        // A document with no charge took its discussions with it: the open-issues counts read
+        // again. A document in a charge passes none, since its discussions move up to the charge
+        // and the counts stay as they were.
+        notifyDiscussionsChanged();
+      }
+      return result;
+    },
+    [execute],
+  );
+
   return {
     fetching,
-    deleteDocument: execute,
+    deleteDocument,
     batchDeleteDocuments,
   };
 };

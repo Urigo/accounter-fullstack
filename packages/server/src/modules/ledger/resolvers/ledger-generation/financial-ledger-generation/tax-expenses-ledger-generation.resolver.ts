@@ -11,14 +11,9 @@ import { AdminContextProvider } from '../../../../admin-context/providers/admin-
 import { FinancialEntitiesProvider } from '../../../../financial-entities/providers/financial-entities.provider.js';
 import {
   decorateLedgerRecords,
-  getProfitLossReportAmounts,
   type DecoratedLedgerRecord,
 } from '../../../../reports/helpers/profit-and-loss.helper.js';
-import {
-  calculateCumulativeRnDExpenses,
-  calculateTaxAmounts,
-  computeDeferredTax,
-} from '../../../../reports/helpers/tax.helper.js';
+import { calculateYearTax, computeDeferredTax } from '../../../../reports/helpers/tax.helper.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../../helpers/misc-expenses-ledger.helper.js';
 import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js';
@@ -116,37 +111,10 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       decoratedLedgerByYear.get(year)?.push(decoratedRecord);
     });
 
-    const profitLossByYear = new Map<number, ReturnType<typeof getProfitLossReportAmounts>>();
-
-    function getProfitLossReportAmountsByYear(year: number) {
-      let amounts = profitLossByYear.get(year);
-      if (!amounts) {
-        const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
-        amounts = getProfitLossReportAmounts(decoratedLedgerRecords);
-        profitLossByYear.set(year, amounts);
-      }
-      return amounts;
-    }
-
-    const cumulativeResearchAndDevelopmentExpensesAmount = calculateCumulativeRnDExpenses(
-      year,
-      decoratedLedgerByYear,
-      profitLossByYear,
-    );
-
-    const taxableCumulativeResearchAndDevelopmentExpensesAmount =
-      cumulativeResearchAndDevelopmentExpensesAmount / 3;
-
-    const { researchAndDevelopmentExpenses, profitBeforeTax } =
-      getProfitLossReportAmountsByYear(year);
-
-    const { annualTaxExpenseAmount } = await calculateTaxAmounts(
+    const { annualTaxExpenseAmount } = await calculateYearTax(
       injector,
       year,
-      decoratedLedgerByYear.get(year) ?? [],
-      researchAndDevelopmentExpenses.amount * -1,
-      taxableCumulativeResearchAndDevelopmentExpensesAmount,
-      profitBeforeTax.amount,
+      decoratedLedgerByYear,
     );
 
     const errors = new Set<string>();

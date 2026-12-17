@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
+import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
@@ -22,10 +23,12 @@ export const financialEntitiesResolvers: FinancialEntitiesModule.Resolvers &
 
       return dbFe;
     },
-    allFinancialEntities: async (_, { page, limit }, { injector }) => {
-      const financialEntities = await injector
-        .get(FinancialEntitiesProvider)
-        .getAllFinancialEntities();
+    allFinancialEntities: async (_, { page, limit, usedInYear }, { injector }) => {
+      assertValidUsedInYear(usedInYear);
+      const provider = injector.get(FinancialEntitiesProvider);
+      const financialEntities = await (usedInYear == null
+        ? provider.getAllFinancialEntities()
+        : provider.getFinancialEntitiesUsedInYear(usedInYear));
 
       page ??= 1;
       let pageFinancialEntities = financialEntities.sort((a, b) =>

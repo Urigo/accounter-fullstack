@@ -100,6 +100,11 @@ describe('Query.allCharges filter forwarding', () => {
     expect(params.withoutTags).toBe(true);
   });
 
+  it('forwards the open-issues predicate', async () => {
+    expect((await paramsFor({ withOpenIssues: true })).withOpenIssues).toBe(true);
+    expect((await paramsFor({ withOpenDocuments: true })).withOpenIssues).toBeUndefined();
+  });
+
   it('forwards the missing-info reasons', async () => {
     const params = await paramsFor({
       missingInfo: [MissingChargeInfo.Vat, MissingChargeInfo.Description],

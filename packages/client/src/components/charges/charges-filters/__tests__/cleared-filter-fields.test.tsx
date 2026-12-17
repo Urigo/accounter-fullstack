@@ -202,6 +202,30 @@ describe('clearing a filter that was applied when the form opened', () => {
     expect(toggle()?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('turns "With Open Issues" on and off, beside "With Open Documents"', () => {
+    renderWith({}, control => <CompletenessSection control={control} />);
+    const labels = [...container.querySelectorAll('label')].map(node => node.textContent);
+    expect(labels.indexOf('With Open Issues')).toBe(labels.indexOf('With Open Documents') + 1);
+
+    const toggle = (): HTMLElement => {
+      const row = [...container.querySelectorAll('label')].find(
+        node => node.textContent === 'With Open Issues',
+      )?.parentElement?.parentElement;
+      const found = row?.querySelector<HTMLElement>('[role="switch"]');
+      expect(found, 'no "With Open Issues" switch').toBeTruthy();
+      return found!;
+    };
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+
+    act(() => toggle().dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('withOpenIssues')).toBe(true);
+    expect(toggle().getAttribute('aria-checked')).toBe('true');
+
+    act(() => toggle().dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(form.getValues('withOpenIssues')).toBeUndefined();
+    expect(toggle().getAttribute('aria-checked')).toBe('false');
+  });
+
   it('selects every missing-info item at once, and clears them again', () => {
     renderWith({ missingInfo: [missingInfoOptions[0].value] }, control => (
       <CompletenessSection control={control} />

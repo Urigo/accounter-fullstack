@@ -2,6 +2,7 @@ import { commitLocalUpdate, graphql } from 'react-relay';
 import { createOperationDescriptor, getRequest, type Environment } from 'relay-runtime';
 import type { ChargeRows_charges$data } from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { ChargeRowsDiscussions_charge$data } from '../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import type { CounterpartyProps } from '../../components/charges/cells/counterparty.js';
 import { getDateProps } from '../../components/charges/cells/date.js';
 import type { ChargeRow, SavedCharge } from '../../components/charges/charges-table.js';
@@ -114,6 +115,23 @@ export const chargeRowDeferredFragment = graphql`
 `;
 
 /**
+ * The discussion counter of a row (V1 to V3): how many discussions the charge shows, on itself and
+ * on the documents and transactions it holds, and how many are open issues. A deferred part of its
+ * own, so that the counter neither slows the rows' first paint nor waits for the slower ledger
+ * fields above. It stays out of `ChargeRows_charges`: a charge mutation's result does not carry it
+ * (see `writeSavedCharge`).
+ */
+export const chargeRowDiscussionsFragment = graphql`
+  fragment ChargeRowsDiscussions_charge on Charge {
+    id
+    discussionSummary {
+      total
+      open
+    }
+  }
+`;
+
+/**
  * One charge again from the server, for after an edit: its row, then the row's deferred parts, and
  * with `withDetails` its expanded details too (`charge-expansion.ts`), so that a charge whose
  * details are open is brought up to date in one request.
@@ -124,6 +142,7 @@ export const chargeRowRefetchQuery = graphql`
       # An alias each, as Relay asks for a fragment on Charge under a field that returns any Node.
       ...ChargeRows_charges @alias(as: "row")
       ...ChargeRowsDeferred_charge @alias(as: "deferred") @defer
+      ...ChargeRowsDiscussions_charge @alias(as: "discussions") @defer
       ...ChargeExpansion_charge @alias(as: "details") @include(if: $withDetails)
     }
   }
@@ -190,12 +209,14 @@ export type ChargeRowHandlers = Pick<
 
 /**
  * The cells' props for one charge. `deferred` is the charge's deferred part once it has arrived;
- * until then the row shows without a suggestion or a ledger verdict.
+ * until then the row shows without a suggestion or a ledger verdict. `discussions` is the
+ * counter's, which arrives on its own: until then the row shows no counter.
  */
 export function toChargeRow(
   charge: ChargeData,
   deferred: ChargeRowsDeferred_charge$data | undefined,
   handlers: ChargeRowHandlers,
+  discussions?: ChargeRowsDiscussions_charge$data,
 ): ChargeRow {
   const type = charge.__typename as ChargeRow['type'];
   const missing = (info: ChargeMissingInfo): boolean | undefined =>
@@ -305,6 +326,9 @@ export function toChargeRow(
             depreciationRecordsCount: charge.metadata.depreciationRecordsCount,
             invalidLedger: deferred?.metadata?.invalidLedger,
           }
+        : undefined,
+      discussions: discussions
+        ? { total: discussions.discussionSummary.total, open: discussions.discussionSummary.open }
         : undefined,
     },
     accountantApproval: charge.accountantApproval,

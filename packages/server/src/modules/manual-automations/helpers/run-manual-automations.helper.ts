@@ -39,6 +39,7 @@ import {
 } from './merge-charges-by-reference.helper.js';
 import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
+import { buildTransferFeeMergePlans } from './merge-transfer-fee-charges.helper.js';
 import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
 
 export type ManualAutomationEventProto =
@@ -155,6 +156,8 @@ export async function* runManualAutomations(
     ['FLAG_FOREIGN_FEES', flagForeignFees],
     ['MERGE_CHARGES_BY_REFERENCE', mergeChargesByReference],
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
+    // after the merge by reference, which takes the fees that share their transfer's reference
+    ['MERGE_TRANSFER_FEE_CHARGES', mergeTransferFeeCharges],
     ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
     // after the assignment, so the invoices are checked against the counterparty it set
     ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
@@ -233,6 +236,26 @@ async function* mergeSwiftCharges(
   // One row per fee and candidate transfer: keep each fee once for the snapshots
   const fees = [...new Map(candidates.map(candidate => [candidate.id, candidate])).values()];
   return yield* executeMergePlans(injector, plans, fees, chargeById, []);
+}
+
+/**
+ * Merges each charge that holds only a bank transfer fee into the charge of the same-day transfer
+ * it was charged for. See `buildTransferFeeMergePlans` for how the transfer is picked and when a
+ * fee is left alone.
+ */
+async function* mergeTransferFeeCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const rows = await injector.get(ManualAutomationsProvider).getTransferFeeMergeCandidates({
+    ownerId,
+  });
+  const plans = buildTransferFeeMergePlans(rows);
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  return yield* executeMergePlans(injector, plans, rows, chargeById, []);
 }
 
 /**

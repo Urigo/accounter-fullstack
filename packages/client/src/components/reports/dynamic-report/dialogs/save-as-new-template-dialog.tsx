@@ -92,24 +92,32 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
             <DialogTitle>Save as New Template</DialogTitle>
             <DialogDescription>Enter a name for the new template.</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="save-as-name">Template Name</Label>
-            <Input
-              id="save-as-name"
-              value={saveAsName}
-              onChange={e => setSaveAsName(e.target.value)}
-              className="mt-2"
-              placeholder="Enter template name..."
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSaveAsDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSaveAsSubmit} disabled={!saveAsName.trim()}>
-              Save
-            </Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={e => {
+              e.preventDefault();
+              void handleSaveAsSubmit();
+            }}
+          >
+            <div className="py-4">
+              <Label htmlFor="save-as-name">Template Name</Label>
+              <Input
+                id="save-as-name"
+                value={saveAsName}
+                onChange={e => setSaveAsName(e.target.value)}
+                className="mt-2"
+                placeholder="Enter template name..."
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setSaveAsDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!saveAsName.trim()}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     );

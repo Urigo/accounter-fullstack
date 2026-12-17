@@ -1,3 +1,5 @@
+import type { SetupCheckItem } from './helpers/setup-checks.helper.js';
+
 export type * from './__generated__/types.js';
 export type * from './__generated__/annual-audit.types.js';
 
@@ -48,4 +50,15 @@ export interface SetAnnualAuditWorkingTemplateInput {
   templateName?: string | null;
   /** Omitted = both reports */
   reportType?: AnnualAuditReportType | null;
+}
+
+/** GraphQL `AnnualAuditSetupCheck` parent: a check with the owner and year it was made for. */
+export type AnnualAuditSetupCheckProto = SetupCheckItem & { ownerId: string; year: number };
+
+/** GraphQL `AnnualAuditSetupChecks` parent. */
+export interface AnnualAuditSetupChecksProto {
+  ownerId: string;
+  year: number;
+  status: Extract<AnnualAuditStepStatus, 'COMPLETED' | 'PENDING'>;
+  items: AnnualAuditSetupCheckProto[];
 }

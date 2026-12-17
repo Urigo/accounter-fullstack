@@ -92,6 +92,7 @@ export function TaxCategoryForm({
               formManager={useFormManager}
               setFetching={setFetching}
               ownerId={taxCategory.ownerId ?? userContext?.context.adminBusinessId}
+              readOnly={readOnly}
             />
           </div>
         </fieldset>

@@ -104,7 +104,10 @@ export interface PayslipOptions {
   excessInsurable?: boolean;
   /** How Bituach Leumi spreads additional payments. Default `regulation5`. */
   blSpreading?: SpreadingMethod;
-  /** Prorate the reduced band by days in a partial month. Default true. */
+  /**
+   * Prorate the reduced band by calendar days in a partial month (a joiner or a leaver). Default
+   * false: the full band applies, as payroll software reports it on Form 102.
+   */
   prorateReducedBandInPartialMonth?: boolean;
   /** Keep the reduced band for the employer's share when another employer applies it. Default true. */
   employerKeepsReducedBand?: boolean;
@@ -239,6 +242,22 @@ export interface PayslipResult {
     attributions: Array<{ month: YearMonth; amount: number }>;
     /** Unrounded employee + employer contributions on those attributions (included above). */
     earlierMonthsContributions: number;
+    /**
+     * Insurable income of the month without additional payments: what Form 102 reports under
+     * report code 01. Absent on payslips computed before it was added.
+     */
+    insurableRegular?: number;
+    /**
+     * Additional payments paid this month (convalescence pay, bonuses, wage differences), in full:
+     * Form 102 reports them separately, under report code 03. Absent on older payslips.
+     */
+    additionalPayments?: number;
+    /** The part of those payments in the employee's reduced band, this month's and earlier months'. */
+    additionalReducedBandWages?: number;
+    /** Unrounded employee + employer contributions on those payments (included above). */
+    additionalContributions?: number;
+    /** The health insurance part of those contributions, unrounded. */
+    additionalHealth?: number;
   };
   pension: {
     wage: number;

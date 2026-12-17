@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChargeRows_charges$data } from '../../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../../__generated__/ChargeRowsDeferred_charge.graphql.js';
+import type { ChargeRowsDiscussions_charge$data } from '../../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import { toChargeRow, type ChargeRowHandlers } from '../charge-rows.js';
 
 type ChargeData = ChargeRows_charges$data[number];
@@ -52,6 +53,13 @@ const deferred = {
   ' $fragmentType': 'ChargeRowsDeferred_charge',
 } as unknown as ChargeRowsDeferred_charge$data;
 
+const discussions = (total: number, open: number) =>
+  ({
+    id: 'charge-1',
+    discussionSummary: { total, open },
+    ' $fragmentType': 'ChargeRowsDiscussions_charge',
+  }) as unknown as ChargeRowsDiscussions_charge$data;
+
 describe('toChargeRow', () => {
   it('gives every cell its props from the charge', () => {
     const row = toChargeRow(charge(), undefined, handlers);
@@ -96,6 +104,19 @@ describe('toChargeRow', () => {
       { id: 'tag-2', name: 'Furniture', namePath: undefined },
     ]);
     expect(after.moreInfo.info?.invalidLedger).toBe('DIFF');
+  });
+
+  it('shows no discussion counter until its part arrives, and then the counts', () => {
+    const before = toChargeRow(charge(), deferred, handlers);
+    expect(before.moreInfo.discussions).toBeUndefined();
+
+    // The counter is a part of its own: it does not wait for the ledger and suggestions part.
+    const withCounter = toChargeRow(charge(), undefined, handlers, discussions(3, 2));
+    expect(withCounter.moreInfo.discussions).toEqual({ total: 3, open: 2 });
+    expect(withCounter.moreInfo.info?.invalidLedger).toBeUndefined();
+
+    const quiet = toChargeRow(charge(), deferred, handlers, discussions(1, 0));
+    expect(quiet.moreInfo.discussions).toEqual({ total: 1, open: 0 });
   });
 
   it('validates the amount of a credit card charge only', () => {

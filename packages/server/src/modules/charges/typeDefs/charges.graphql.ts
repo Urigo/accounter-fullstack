@@ -67,8 +67,12 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Delete an empty charge. Refused with an error while the charge still has transactions, documents, misc expenses, salary records, business trip payments, depreciation records or asset disposals; move or delete those first. Returns true "
-    deleteCharge(chargeId: UUID!): Boolean!
+    " Delete an empty charge. Refused with an error while the charge still has transactions, documents, misc expenses, salary records, business trip payments, depreciation records or asset disposals; move or delete those first. A charge's own discussions (comments, notes and issues people wrote on it) are deleted with it, with all their messages, but only when discussionsToDelete says how many there are: otherwise it is refused with an error whose extensions carry code DISCUSSIONS_TO_DELETE_MISMATCH and discussions, the actual number. Everything is deleted in one transaction; a refused or failed delete changes nothing. Returns true "
+    deleteCharge(
+      chargeId: UUID!
+      " how many discussions of the charge's own will be deleted with it, as shown to the user; omit or 0 when it has none. Any other number than the actual one is refused, and the error states the actual number "
+      discussionsToDelete: Int
+    ): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)

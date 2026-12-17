@@ -11,6 +11,7 @@ import { env } from '../../../environment.js';
 import { createGraphQLApp } from '../../../modules-app.js';
 import { agentPlugins } from '../../../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
+import { ChargesProvider } from '../providers/charges.provider.js';
 
 /**
  * Deleting a charge is one transaction, end to end through the real application
@@ -19,11 +20,11 @@ import { dbCleanupPlugin } from '../../../plugins/db-cleanup-plugin.js';
  *
  * A charge is deleted with the records that only annotate it: its tags, business trip link, ledger
  * records, spread, unbalanced businesses, balance cancellations and bank deposit link. When the
- * final delete of the charge is refused — here by a row in a test-only table that references the
- * charge with ON DELETE RESTRICT, as the planned charge discussions will — the charge and every
- * one of those records must be left exactly as they were. The same holds when the deletion runs
- * inside a larger transaction (`mutation @atomic`): only the deletion's own savepoint rolls back,
- * and the rest of the operation commits.
+ * final delete of the charge is refused — here by a foreign key violation raised inside the
+ * deletion's own transaction, as a row referencing the charge with ON DELETE RESTRICT (the planned
+ * charge discussions) would — the charge and every one of those records must be left exactly as
+ * they were. The same holds when the deletion runs inside a larger transaction (`mutation @atomic`):
+ * only the deletion's own savepoint rolls back, and the rest of the operation commits.
  */
 
 // See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
@@ -80,11 +81,12 @@ const MOVED_DOCUMENT = makeUUID('document', 'delete-charges-moved-document');
 const ALL_DOCUMENTS = [MERGED_DOCUMENT, SECOND_MERGED_DOCUMENT, MOVED_DOCUMENT];
 
 /**
- * A schema of its own for the blocking table, so that suites that inspect every table of
- * `accounter_schema` never see it.
+ * Charges whose final delete is refused. The refusal is injected rather than set up in the
+ * database: a test-only table with a foreign key to `charges` would need DDL on `charges`, whose
+ * lock deadlocks the other suites that delete charges on the shared test database at the same time.
  */
-const BLOCKER_SCHEMA = 'delete_charges_integration_test';
-const BLOCKERS = `${BLOCKER_SCHEMA}.charge_references`;
+const blockedCharges = new Set<string>();
+const deleteChargesByIds = ChargesProvider.prototype.deleteChargesByIds;
 
 /** Every table holding a record that only annotates a charge, with the column naming the charge. */
 const ANNOTATIONS = [
@@ -235,17 +237,37 @@ async function insertDocument(client: PoolClient, id: string, chargeId: string) 
   );
 }
 
-/** Makes the final delete of a charge fail: a row that still references it. */
-async function blockDelete(chargeId: string) {
-  await withSuperuserClient(client =>
-    client.query(`INSERT INTO ${BLOCKERS} (charge_id) VALUES ($1)`, [chargeId]),
-  );
+/**
+ * Makes the final delete of the given charges fail the way a row still referencing them would:
+ * Postgres raises a foreign key violation on the deletion's own connection, after every annotation
+ * delete before it has run, and the transaction is aborted.
+ */
+function refuseDeletesOfBlockedCharges() {
+  vi.spyOn(ChargesProvider.prototype, 'deleteChargesByIds').mockImplementation(async function (
+    this: ChargesProvider,
+    params: Parameters<ChargesProvider['deleteChargesByIds']>[0],
+    client?: PoolClient,
+  ) {
+    if (params.chargeIds.some(id => !!id && blockedCharges.has(id))) {
+      if (!client) {
+        throw new Error('deleteCharges is expected to delete the charges on its transaction client');
+      }
+      await client.query(
+        `DO $$ BEGIN
+           RAISE foreign_key_violation USING MESSAGE = 'delete-charges test: charge is still referenced';
+         END $$`,
+      );
+    }
+    return deleteChargesByIds.call(this, params, client);
+  });
 }
 
-async function unblockDelete(chargeId: string) {
-  await withSuperuserClient(client =>
-    client.query(`DELETE FROM ${BLOCKERS} WHERE charge_id = $1`, [chargeId]),
-  );
+function blockDelete(chargeId: string) {
+  blockedCharges.add(chargeId);
+}
+
+function unblockDelete(chargeId: string) {
+  blockedCharges.delete(chargeId);
 }
 
 /**
@@ -294,7 +316,6 @@ async function documentChargeId(documentId: string): Promise<string | null> {
 
 async function removeTestRows() {
   await withSuperuserClient(async client => {
-    await client.query(`DELETE FROM ${BLOCKERS}`).catch(() => undefined);
     await client.query(`DELETE FROM ${qualifyTable('documents')} WHERE id = ANY($1)`, [
       ALL_DOCUMENTS,
     ]);
@@ -332,15 +353,6 @@ beforeAll(async () => {
   await db.ensureLatestSchema();
   await db.seedAdmin();
 
-  await withSuperuserClient(async client => {
-    await client.query(`DROP SCHEMA IF EXISTS ${BLOCKER_SCHEMA} CASCADE`);
-    await client.query(`CREATE SCHEMA ${BLOCKER_SCHEMA}`);
-    await client.query(
-      `CREATE TABLE ${BLOCKERS} (
-         charge_id uuid NOT NULL REFERENCES ${qualifyTable('charges')} (id) ON DELETE RESTRICT
-       )`,
-    );
-  });
   await removeTestRows();
   await removeFixtures();
 
@@ -392,6 +404,8 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await removeTestRows();
+  blockedCharges.clear();
+  refuseDeletesOfBlockedCharges();
   // the failures below are expected; their logs are noise here
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -403,7 +417,6 @@ afterAll(async () => {
   vi.restoreAllMocks();
   await removeTestRows();
   await removeFixtures();
-  await withSuperuserClient(client => client.query(`DROP SCHEMA IF EXISTS ${BLOCKER_SCHEMA} CASCADE`));
 });
 
 describe('deleting a charge in one transaction', () => {
@@ -427,7 +440,7 @@ describe('deleting a charge in one transaction', () => {
         await insertCharge(client, CHARGE, 'delete-charges: referenced charge');
         await annotateCharge(client, CHARGE);
       });
-      await blockDelete(CHARGE);
+      blockDelete(CHARGE);
       const before = await chargeSnapshot(CHARGE);
       expect(annotationCounts(before)).toEqual(ONE_OF_EACH);
 
@@ -437,7 +450,7 @@ describe('deleting a charge in one transaction', () => {
       expect(await chargeSnapshot(CHARGE)).toEqual(before);
 
       // once nothing references it any more, the same charge deletes cleanly
-      await unblockDelete(CHARGE);
+      unblockDelete(CHARGE);
       const retry = await execute<{ deleteCharge: boolean }>(DELETE_CHARGE, { chargeId: CHARGE });
       expect(retry.errors).toBeUndefined();
       expect(annotationCounts(await chargeSnapshot(CHARGE))).toEqual(NONE);
@@ -474,7 +487,7 @@ describe('deleting a charge in one transaction', () => {
 
     it('moves nothing, changes nothing and deletes nothing when deleting the merged charge fails', async () => {
       await seedMerge();
-      await blockDelete(MERGED_CHARGE);
+      blockDelete(MERGED_CHARGE);
       const mergedBefore = await chargeSnapshot(MERGED_CHARGE);
       const baseBefore = await chargeSnapshot(BASE_CHARGE);
 
@@ -500,7 +513,7 @@ describe('deleting a charge in one transaction', () => {
         await annotateCharge(client, SECOND_MERGED_CHARGE);
         await insertDocument(client, SECOND_MERGED_DOCUMENT, SECOND_MERGED_CHARGE);
       });
-      await blockDelete(SECOND_MERGED_CHARGE);
+      blockDelete(SECOND_MERGED_CHARGE);
       const before = await Promise.all(
         [BASE_CHARGE, MERGED_CHARGE, SECOND_MERGED_CHARGE].map(chargeSnapshot),
       );
@@ -555,7 +568,7 @@ describe('deleting a charge in one transaction', () => {
 
     it('keeps the emptied charge whole when its delete is refused, and the move still applies', async () => {
       await seedMove();
-      await blockDelete(MOVED_FROM_CHARGE);
+      blockDelete(MOVED_FROM_CHARGE);
       const before = await chargeSnapshot(MOVED_FROM_CHARGE);
 
       const result = await execute<{
@@ -574,7 +587,7 @@ describe('deleting a charge in one transaction', () => {
 
     it('inside a larger transaction, rolls back only the failed cleanup and commits the rest', async () => {
       await seedMove();
-      await blockDelete(MOVED_FROM_CHARGE);
+      blockDelete(MOVED_FROM_CHARGE);
       const before = await chargeSnapshot(MOVED_FROM_CHARGE);
 
       const result = await execute<{

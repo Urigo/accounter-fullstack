@@ -35,7 +35,6 @@ import {
   type Withholder,
   type WithholdingStatus,
 } from '../../src/model/input.js';
-import { expectedWithholdingFileNumber } from '../../src/validate/main-rules.js';
 import type { Improvement } from './builders.js';
 
 /** A source of uniform numbers in [0, 1). */
@@ -121,6 +120,11 @@ export function randomId9(rng: Rng): string {
   );
   const id = `${prefix}${israeliCheckDigit(prefix)}`;
   return small && chance(rng, 0.5) ? id.replace(/^0+/, '') : id;
+}
+
+function randomWithholdingFileNumber(rng: Rng): string {
+  const prefix = `9${randomDigits(rng, 7)}`;
+  return `${prefix}${israeliCheckDigit(prefix)}`;
 }
 
 function randomDigits(rng: Rng, length: number): string {
@@ -816,8 +820,8 @@ export function randomValidInput(seed: number): Report1214Input {
     company: compact({
       fileNumber,
       registeredName: randomText(rng, 50),
-      // main.withholdingFile.companyNumber: derived from the company file number (SPEC §15 A-28).
-      withholdingFileNumber: maybe(rng, () => expectedWithholdingFileNumber(fileNumber)),
+      // main.withholdingFile.format: 9 digits starting with 9, with a valid check digit.
+      withholdingFileNumber: maybe(rng, () => randomWithholdingFileNumber(rng)),
       vatFileNumber: maybe(rng, () => randomId9(rng)),
       occupationDescription: maybe(rng, () => randomText(rng, 50)),
       mailingAddress: randomAddress(rng),

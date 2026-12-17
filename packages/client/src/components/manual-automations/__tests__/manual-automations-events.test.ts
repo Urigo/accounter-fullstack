@@ -112,6 +112,19 @@ describe('groupAutomationEvents', () => {
     ]).description).toMatch(/^2 charges merged/);
   });
 
+  it('keeps the bank transfer fee merges apart from the other merges', () => {
+    const feeMerge: ManualAutomationsRunEvent = { ...merge, reference: '34901667' };
+    const view = groupAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ]);
+
+    expect(view.transferFeeMerges).toEqual([feeMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(view.swiftMerges).toEqual([]);
+  });
+
   it('collects the charges the Deel step pulled', () => {
     const view = groupAutomationEvents([
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Running),
