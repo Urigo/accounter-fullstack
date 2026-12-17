@@ -8,6 +8,7 @@ import {
   type ChargeFilter,
 } from '../../gql/graphql.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
@@ -50,6 +51,7 @@ export function AttentionBadge(): ReactElement | null {
   const [{ data }] = useQuery({
     query: HeaderAttentionCountDocument,
     variables: { filters },
+    pause: !useAfterPageLoad(),
   });
 
   const count = data?.charges.totalCount ?? 0;

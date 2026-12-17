@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { MessageSquareWarning } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOpenIssuesCount } from '../../hooks/use-open-issues-count.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
@@ -32,5 +33,5 @@ export function OpenIssuesBadgeView({ count }: { count: number }): ReactElement 
  * "to fix" badge beside it; the Discussions page shows the number always.
  */
 export function OpenIssuesBadge(): ReactElement | null {
-  return <OpenIssuesBadgeView count={useOpenIssuesCount()} />;
+  return <OpenIssuesBadgeView count={useOpenIssuesCount({ pause: !useAfterPageLoad() })} />;
 }

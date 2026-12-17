@@ -31,7 +31,7 @@
  *   --summary file       write a Markdown table (for `$GITHUB_STEP_SUMMARY`)
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, type Browser, type Page, type Request } from '@playwright/test';
 
 type Options = {
   targets: { label: string; url: string }[];
@@ -125,8 +125,10 @@ type Run = {
   /** The first row of charges is on screen. */
   firstRowMs: number;
   /**
-   * The screen is done: no GraphQL request has been in flight for `QUIET_MS`, which takes in the
-   * deferred row fields and the lookups the screen makes (filters, counterparties, tags).
+   * The screen is done: the last answer to one of its GraphQL requests, once none has been in
+   * flight for `QUIET_MS`. That takes in the deferred row fields and the lookups the screen makes
+   * (filters, counterparties, tags), but not the header's and sidebar's own reads
+   * (`HEADER_OPERATIONS`), which the app holds back until the page has loaded.
    */
   settledMs: number;
   /** Main-thread time beyond 50 ms per task, until settled (as in Total Blocking Time). */
@@ -156,6 +158,18 @@ const METRICS: { key: Metric; label: string; unit: string; gated: boolean }[] = 
 ];
 
 const QUIET_MS = 1000;
+
+/**
+ * The header's and sidebar's own reads: counts and badges, sent once the page's requests are done
+ * (`useAfterPageLoad`). They count as requests, but not towards when the screen settled.
+ */
+const HEADER_OPERATIONS = new Set([
+  'HeaderAttentionCount',
+  'HeaderSyncStatus',
+  'DiscussionOpenIssues',
+  'NewAgentFeedbackCount',
+  'MyMemberships',
+]);
 const TIMEOUT_MS = 60_000;
 
 /** Records, from the very start of the page, the moments the benchmark reads. */
@@ -203,6 +217,9 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
     const inFlight = new Set<unknown>();
     const lastEnd = { at: Date.now() };
     const operations: string[] = [];
+    // When the screen's own requests (not the header's) were answered, in epoch milliseconds.
+    const screenAnswers: number[] = [];
+    const screenRequests = new Set<Request>();
     const isGraphql = (requestUrl: string) => requestUrl.includes('/graphql');
     page.on('request', request => {
       if (isGraphql(request.url()) && request.method() === 'POST') {
@@ -214,11 +231,18 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
         }
         operations.push(name);
         inFlight.add(request);
+        if (!HEADER_OPERATIONS.has(name)) {
+          screenRequests.add(request);
+        }
       }
     });
-    const done = (request: unknown) => {
+    const done = (request: Request) => {
       if (inFlight.delete(request)) {
         lastEnd.at = Date.now();
+      }
+      if (screenRequests.delete(request)) {
+        const { startTime, responseEnd } = request.timing();
+        screenAnswers.push(responseEnd >= 0 ? startTime + responseEnd : Date.now());
       }
     };
     page.on('requestfinished', done);
@@ -236,14 +260,11 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
     );
     await waitForQuiet(page, inFlight, lastEnd);
 
-    const settled = await page.evaluate(() => {
+    const settled = await page.evaluate(answers => {
       const marks = (
         window as unknown as { __bench: { firstRow: number; longTasks: [number, number][] } }
       ).__bench;
-      const graphql = performance
-        .getEntriesByType('resource')
-        .filter(entry => entry.name.includes('/graphql')) as PerformanceResourceTiming[];
-      const settledAt = Math.max(marks.firstRow, ...graphql.map(entry => entry.responseEnd));
+      const settledAt = Math.max(marks.firstRow, ...answers.map(at => at - performance.timeOrigin));
       const blocking = marks.longTasks
         .filter(([start]) => start <= settledAt)
         .reduce((sum, [, duration]) => sum + Math.max(0, duration - 50), 0);
@@ -255,7 +276,7 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
         domNodes: document.getElementsByTagName('*').length,
         heapMb: memory ? memory.usedJSHeapSize / 1024 / 1024 : 0,
       };
-    });
+    }, screenAnswers);
 
     // The next window: scroll the last row into view and wait for more rows than before.
     const graphqlRequests = operations.length;
