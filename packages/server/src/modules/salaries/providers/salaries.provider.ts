@@ -79,7 +79,12 @@ const getPayrollRunStatusesForMonths = sql<IGetPayrollRunStatusesForMonthsQuery>
 const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
   INSERT INTO accounter_schema.salaries (
     owner_id,
-    added_vacation_days,
+    source,
+    vacation_days_accrued,
+    vacation_days_taken,
+    vacation_days_redeemed,
+    sickness_days_accrued,
+    sickness_days_taken,
     base_salary,
     bonus,
     charge_id,
@@ -120,7 +125,12 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     zkufot)
   VALUES $$salaryRecords(
     ownerId,
-    addedVacationDays,
+    source,
+    vacationDaysAccrued,
+    vacationDaysTaken,
+    vacationDaysRedeemed,
+    sicknessDaysAccrued,
+    sicknessDaysTaken,
     baseSalary,
     bonus,
     chargeId,
@@ -165,9 +175,29 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
 const updateSalaryRecord = sql<IUpdateSalaryRecordQuery>`
   UPDATE accounter_schema.salaries
   SET
-    added_vacation_days = COALESCE(
-      $addedVacationDays,
-      added_vacation_days
+    vacation_days_accrued = COALESCE(
+      $vacationDaysAccrued,
+      vacation_days_accrued
+    ),
+    vacation_days_taken = COALESCE(
+      $vacationDaysTaken,
+      vacation_days_taken
+    ),
+    vacation_days_redeemed = COALESCE(
+      $vacationDaysRedeemed,
+      vacation_days_redeemed
+    ),
+    sickness_days_accrued = COALESCE(
+      $sicknessDaysAccrued,
+      sickness_days_accrued
+    ),
+    sickness_days_taken = COALESCE(
+      $sicknessDaysTaken,
+      sickness_days_taken
+    ),
+    source = COALESCE(
+      source,
+      $source
     ),
     base_salary = COALESCE(
       $baseSalary,

@@ -251,11 +251,21 @@ describe('calculateWorkerMonth', () => {
     expect(payslip.pensionEmployer).toBeCloseTo(payslip.engine.pension.employer + 120, 2);
   });
 
-  it('accrues vacation and sick days from zero for a worker without history', () => {
-    const payslip = calculateWorkerMonth(workerMonth({ inputs: { vacationDays: 1 } }), ytd2026);
+  it('accrues vacation and sick days from zero for a worker hired this month', () => {
+    const payslip = calculateWorkerMonth(
+      workerMonth({ startDate: '2026-01-04', inputs: { vacationDays: 1 } }),
+      ytd2026,
+    );
     expect(payslip.vacationAccrued).toBeGreaterThan(0);
     expect(payslip.vacationBalance).toBeCloseTo(payslip.vacationAccrued! - 1, 4);
     expect(payslip.sickBalance).toBe(1.5);
+  });
+
+  it('leaves the balances unknown for a worker hired earlier with no history, instead of starting from 0', () => {
+    const payslip = calculateWorkerMonth(workerMonth({ inputs: { vacationDays: 1 } }), ytd2026);
+    expect(payslip.vacationAccrued).toBeGreaterThan(0);
+    expect(payslip.vacationBalance).toBeNull();
+    expect(payslip.sickBalance).toBeNull();
   });
 
   it('turns calculator input errors into a GraphQL error', () => {
