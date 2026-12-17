@@ -18,6 +18,7 @@ import type {
   IGetLedgerRecordsByChargesIdsResult,
   IGetLedgerRecordsByDatesParams,
   IGetLedgerRecordsByDatesQuery,
+  IGetLedgerRecordsByEntitiesQuery,
   IGetLedgerRecordsByFiltersParams,
   IGetLedgerRecordsByFiltersQuery,
   IGetLedgerRecordsByFinancialEntityIdsQuery,
@@ -59,6 +60,22 @@ const getLedgerRecordsByDates = sql<IGetLedgerRecordsByDatesQuery>`
     FROM accounter_schema.ledger_records
     WHERE invoice_date BETWEEN $fromDate AND $toDate
     AND owner_id = $ownerId;`;
+
+// Every record that names one of the entities in any of its four slots, with no cap: the balance
+// of an entity needs all of them. Unset filters are ignored, and row-level security keeps the
+// read inside the request's scope.
+const getLedgerRecordsByEntities = sql<IGetLedgerRecordsByEntitiesQuery>`
+    SELECT *
+    FROM accounter_schema.ledger_records
+    WHERE ($ownerIds::UUID[] IS NULL OR owner_id = ANY ($ownerIds::UUID[]))
+      AND ($entityIds::UUID[] IS NULL
+        OR credit_entity1 = ANY ($entityIds::UUID[])
+        OR credit_entity2 = ANY ($entityIds::UUID[])
+        OR debit_entity1 = ANY ($entityIds::UUID[])
+        OR debit_entity2 = ANY ($entityIds::UUID[]))
+      AND ($fromDate::DATE IS NULL OR invoice_date >= $fromDate::DATE)
+      AND ($toDate::DATE IS NULL OR invoice_date <= $toDate::DATE)
+    ORDER BY invoice_date, id;`;
 
 const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
     SELECT *
@@ -404,6 +421,34 @@ export class LedgerProvider {
   public async getLedgerRecordsByDates(params: IGetLedgerRecordsByDatesParams) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return getLedgerRecordsByDates.run(reassureOwnerIdExists(params, ownerId), this.db);
+  }
+
+  /**
+   * The ledger records that name any of `entityIds` (in any slot), by invoice date. Each filter
+   * that is unset or empty is ignored: no `entityIds` means every record in the scope. Unlike
+   * {@link getLedgerRecordsByFilters} it has no cap, since an entity's balance needs every record.
+   */
+  public getLedgerRecordsByEntities(params: {
+    ownerIds?: readonly string[] | null;
+    entityIds?: readonly string[] | null;
+    fromDate?: TimelessDateString | null;
+    toDate?: TimelessDateString | null;
+  }) {
+    const idsOrNull = (ids?: readonly string[] | null) => (ids?.length ? [...ids] : null);
+    return getLedgerRecordsByEntities
+      .run(
+        {
+          ownerIds: idsOrNull(params.ownerIds),
+          entityIds: idsOrNull(params.entityIds),
+          fromDate: params.fromDate ?? null,
+          toDate: params.toDate ?? null,
+        },
+        this.db,
+      )
+      .then(records => {
+        records.map(record => this.getLedgerRecordsByIdLoader.prime(record.id, record));
+        return records;
+      });
   }
 
   public getLedgerRecordsByFilters(params: LedgerRecordsFiltersParams) {
