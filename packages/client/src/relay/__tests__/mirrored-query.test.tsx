@@ -41,13 +41,25 @@ const answerFor = (id: string, name: string) => ({
 
 let names: Record<string, string>;
 const requests: Variables[] = [];
+/** When set, answers wait in `pending` until a test lets them through. */
+let delayAnswers: boolean;
+const pending: (() => void)[] = [];
 
 function createEnvironment(): Environment {
   return new Environment({
     network: Network.create((_request, variables) => {
       requests.push(variables);
       const id = variables.taxCategoryId as string;
-      return Observable.from(answerFor(id, names[id] ?? 'unknown') as GraphQLResponse);
+      const answer = answerFor(id, names[id] ?? 'unknown') as GraphQLResponse;
+      if (!delayAnswers) {
+        return Observable.from(answer);
+      }
+      return Observable.create(sink => {
+        pending.push(() => {
+          sink.next(answer);
+          sink.complete();
+        });
+      });
     }),
     store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
   });
@@ -58,21 +70,35 @@ let container: HTMLDivElement;
 let seen: MirroredQueryResult<{ financialEntity: { name: string } }>[];
 let refetch: () => Promise<void>;
 
-function Reader({ id }: { id: string }): ReactElement {
-  const [result, refetchIt] = useMirroredQuery(taxCategoryScreenQuery, { taxCategoryId: id });
+function Reader({ id, keep = false }: { id: string; keep?: boolean }): ReactElement {
+  const [result, refetchIt] = useMirroredQuery(
+    taxCategoryScreenQuery,
+    { taxCategoryId: id },
+    { keepPreviousData: keep },
+  );
   seen.push(result as (typeof seen)[number]);
   refetch = refetchIt;
   return <span>{result.data?.financialEntity.name ?? '-'}</span>;
 }
 
-async function render(id: string): Promise<void> {
-  await act(async () => root.render(<Reader id={id} />));
+async function render(id: string, keep = false): Promise<void> {
+  await act(async () => root.render(<Reader id={id} keep={keep} />));
+}
+
+async function answerPending(): Promise<void> {
+  await act(async () => {
+    for (const answer of pending.splice(0)) {
+      answer();
+    }
+  });
 }
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   current.environment = createEnvironment();
   names = { 'tc-1': 'Office supplies', 'tc-2': 'Travel' };
+  delayAnswers = false;
+  pending.length = 0;
   requests.length = 0;
   seen = [];
   container = document.createElement('div');
@@ -125,5 +151,32 @@ describe('useMirroredQuery', () => {
     expect(requests.at(-1)).toEqual({ taxCategoryId: 'tc-2' });
     expect(seen.map(result => result.data?.financialEntity.name)).not.toContain('Office supplies');
     expect(container.textContent).toBe('Travel');
+  });
+
+  it('shows nothing of the other read while the new one is under way', async () => {
+    await render('tc-1');
+    delayAnswers = true;
+    seen = [];
+
+    await render('tc-2');
+    expect(container.textContent).toBe('-');
+    expect(seen.at(-1)?.fetching).toBe(true);
+
+    await answerPending();
+    expect(seen.map(result => result.data?.financialEntity.name)).not.toContain('Office supplies');
+    expect(container.textContent).toBe('Travel');
+  });
+
+  it('with keepPreviousData, keeps the last read’s data until the new one is in', async () => {
+    await render('tc-1', true);
+    delayAnswers = true;
+
+    await render('tc-2', true);
+    expect(container.textContent).toBe('Office supplies');
+    expect(seen.at(-1)?.fetching).toBe(true);
+
+    await answerPending();
+    expect(container.textContent).toBe('Travel');
+    expect(seen.at(-1)?.fetching).toBe(false);
   });
 });

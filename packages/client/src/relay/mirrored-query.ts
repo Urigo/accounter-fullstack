@@ -61,7 +61,22 @@ type Plan = {
   fresh: boolean;
 };
 
-type OwnResult = { operation: OperationDescriptor } & Partial<MirroredQueryResult<unknown>>;
+type OwnResult = {
+  operation: OperationDescriptor;
+  /** What the read before this one showed, for `keepPreviousData`. */
+  previousData?: unknown;
+} & Partial<MirroredQueryResult<unknown>>;
+
+/** The result of `operation`, started afresh when `previous` belongs to another read. */
+function resultOf(previous: OwnResult | null, operation: OperationDescriptor): OwnResult {
+  if (previous?.operation === operation) {
+    return previous;
+  }
+  return {
+    operation,
+    previousData: previous && 'data' in previous ? previous.data : previous?.previousData,
+  };
+}
 
 function plan(environment: Environment, query: GraphQLTaggedNode, variables: object): Plan {
   const operation = createOperationDescriptor(getRequest(query), variables);
@@ -81,12 +96,14 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
  * written into it) show as they happen.
  *
  * It needs no `<RelayProvider>`: it reads the current environment itself. The variables need not be
- * memoized; a change in their value is a new read.
+ * memoized; a change in their value is a new read, which shows nothing of the last one, unless
+ * `keepPreviousData` is set (as urql does): then the last read's data stays until the new one is in,
+ * for a section whose own controls change the variables (a year, an account).
  */
 export function useMirroredQuery<Data, Variables extends object>(
   query: MirroredQuery<Data, Variables>,
   variables: Variables,
-  { pause = false }: { pause?: boolean } = {},
+  { pause = false, keepPreviousData = false }: { pause?: boolean; keepPreviousData?: boolean } = {},
 ): [MirroredQueryResult<Data>, () => Promise<void>] {
   const environment = useCurrentRelayEnvironment();
   const variablesKey = JSON.stringify(stableCopy(variables));
@@ -105,7 +122,7 @@ export function useMirroredQuery<Data, Variables extends object>(
     const hold = environment.retain(operation);
     const updates = environment.subscribe(environment.lookup(operation.fragment), snapshot => {
       if (!snapshot.isMissingData) {
-        setOwn(previous => ({ ...previous, operation, data: snapshot.data }));
+        setOwn(previous => ({ ...resultOf(previous, operation), data: snapshot.data }));
       }
     });
     const request = fresh
@@ -113,13 +130,18 @@ export function useMirroredQuery<Data, Variables extends object>(
       : fetchQuery(environment, query, operation.request.variables, {
           fetchPolicy: 'network-only',
         }).subscribe({
-          start: () => setOwn(previous => ({ ...previous, operation, fetching: true })),
+          start: () => setOwn(previous => ({ ...resultOf(previous, operation), fetching: true })),
           next: () => {
-            const snapshot = environment.lookup(operation.fragment);
-            setOwn({ operation, data: snapshot.data, fetching: false, error: undefined });
+            const { data } = environment.lookup(operation.fragment);
+            setOwn(previous => ({
+              ...resultOf(previous, operation),
+              data,
+              fetching: false,
+              error: undefined,
+            }));
           },
           error: (error: Error) =>
-            setOwn(previous => ({ ...previous, operation, error, fetching: false })),
+            setOwn(previous => ({ ...resultOf(previous, operation), error, fetching: false })),
         });
     return () => {
       request?.unsubscribe();
@@ -130,17 +152,21 @@ export function useMirroredQuery<Data, Variables extends object>(
 
   const refetch = useCallback(async (): Promise<void> => {
     const { operation } = current;
-    setOwn(previous => ({ ...previous, operation, fetching: true }));
+    setOwn(previous => ({ ...resultOf(previous, operation), fetching: true }));
     try {
       await fetchQuery(environment, query, operation.request.variables, {
         fetchPolicy: 'network-only',
       }).toPromise();
-      const snapshot = environment.lookup(operation.fragment);
-      setOwn({ operation, data: snapshot.data, fetching: false, error: undefined });
+      const { data } = environment.lookup(operation.fragment);
+      setOwn(previous => ({
+        ...resultOf(previous, operation),
+        data,
+        fetching: false,
+        error: undefined,
+      }));
     } catch (error) {
       setOwn(previous => ({
-        ...previous,
-        operation,
+        ...resultOf(previous, operation),
         error: error instanceof Error ? error : new Error(String(error)),
         fetching: false,
       }));
@@ -149,7 +175,9 @@ export function useMirroredQuery<Data, Variables extends object>(
 
   // A result of an earlier read (other variables, another environment) is not this one's.
   const mine = own?.operation === current.operation ? own : null;
-  const data = (mine && 'data' in mine ? mine.data : current.stored) as Data | undefined;
+  const earlier = keepPreviousData ? resultOf(own, current.operation).previousData : undefined;
+  const data = (mine && 'data' in mine ? mine.data : (current.stored ?? earlier)) as
+    Data | undefined;
   const result: MirroredQueryResult<Data> = {
     data,
     fetching: pause ? false : (mine?.fetching ?? !current.fresh),
