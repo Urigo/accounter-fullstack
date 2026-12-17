@@ -6,6 +6,7 @@ import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { CodeField } from './code-field.js';
 import { ManualAmountsDialog } from './manual-amounts-dialog.js';
+import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -97,6 +98,7 @@ export function TaxAdjustmentTab({
   onOverridesSaved,
 }: TaxAdjustmentTab) {
   const { taxAdjustment } = getFragmentData(Shaam6111DataContentTaxAdjustmentFragmentDoc, data);
+  const canEdit = useCanEditShaam6111Settings(businessId);
   const referenceReport = getFragmentData(
     Shaam6111DataContentTaxAdjustmentFragmentDoc,
     referenceData,
@@ -119,13 +121,15 @@ export function TaxAdjustmentTab({
       <div className="space-y-6" dir="rtl">
         <div className="flex justify-between items-center border-b pb-2">
           <h3 className="text-lg font-bold">נתוני דו"ח התאמה למס</h3>
-          <ManualAmountsDialog
-            businessId={businessId}
-            year={year}
-            lines={manualLines}
-            overrides={overrides}
-            onSaved={onOverridesSaved}
-          />
+          {canEdit && (
+            <ManualAmountsDialog
+              businessId={businessId}
+              year={year}
+              lines={manualLines}
+              overrides={overrides}
+              onSaved={onOverridesSaved}
+            />
+          )}
         </div>
 
         <div className="bg-emerald-50 p-4 rounded-md border-2 border-emerald-200">

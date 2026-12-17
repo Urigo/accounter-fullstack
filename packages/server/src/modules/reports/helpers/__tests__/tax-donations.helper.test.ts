@@ -1,0 +1,104 @@
+import type { Injector } from 'graphql-modules';
+import { describe, expect, it } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../../admin-context/types.js';
+import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
+import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
+import { calculateTaxAmounts } from '../tax.helper.js';
+
+/*
+ * Donations are not a deductible expense (they earn a section 46 credit instead), so the donations
+ * category of the admin context is added back to taxable income. All values are made up.
+ */
+
+const DONATIONS = 'tax-category-donations';
+const INCOME = 'tax-category-income';
+const BANK = 'bank-account';
+
+function adminContext(donationsTaxCategoryId: string | null): AdminContext {
+  return {
+    general: { taxCategories: { donationsTaxCategoryId } },
+    foreignSecurities: { taxCategories: {} },
+  } as unknown as AdminContext;
+}
+
+function mockInjector(sessionContext: AdminContext): Injector {
+  const providers = new Map<unknown, unknown>([
+    [AdminContextProvider, { getVerifiedAdminContext: async () => sessionContext }],
+    [
+      CorporateTaxesProvider,
+      {
+        getCorporateTaxesByDateLoader: {
+          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
+        },
+      },
+    ],
+    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
+  ]);
+  return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+}
+
+/** A record debiting one entity and crediting another, in shekels */
+function record(debit: string, credit: string, amount: number): DecoratedLedgerRecord {
+  const sortCode = (entity: string) => (entity === BANK ? 100 : entity === INCOME ? 800 : 900);
+  return {
+    debit_entity1: debit,
+    credit_entity1: credit,
+    debit_local_amount1: String(amount),
+    credit_local_amount1: String(amount),
+    debit_entity_sort_code1: sortCode(debit),
+    credit_entity_sort_code1: sortCode(credit),
+  } as unknown as DecoratedLedgerRecord;
+}
+
+const RECORDS = [record(BANK, INCOME, 1000), record(DONATIONS, BANK, 200)];
+// the books' profit is after the donation
+const PROFIT_BEFORE_TAX = 800;
+
+describe('calculateTaxAmounts with donations', () => {
+  it('adds donations back to taxable income', async () => {
+    const result = await calculateTaxAmounts(
+      mockInjector(adminContext(DONATIONS)),
+      2025,
+      RECORDS,
+      0,
+      0,
+      PROFIT_BEFORE_TAX,
+    );
+
+    expect(result.donations.amount).toBeCloseTo(200, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+  });
+
+  it('adds nothing back when no donations category is set', async () => {
+    const result = await calculateTaxAmounts(
+      mockInjector(adminContext(null)),
+      2025,
+      RECORDS,
+      0,
+      0,
+      PROFIT_BEFORE_TAX,
+    );
+
+    expect(result.donations.amount).toBe(0);
+    expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
+  });
+
+  it("uses the given admin context's category, not the session's", async () => {
+    const result = await calculateTaxAmounts(
+      mockInjector(adminContext(null)),
+      2025,
+      RECORDS,
+      0,
+      0,
+      PROFIT_BEFORE_TAX,
+      adminContext(DONATIONS),
+    );
+
+    expect(result.donations.amount).toBeCloseTo(200, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+  });
+});

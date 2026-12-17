@@ -41,6 +41,7 @@ import {
   profitAndLossMatchesBooks,
   retainedProfitFromProfitAndLoss,
   selectWithholdingTaxFileNumber,
+  SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE,
   SHAAM6111_MISSING_VAT_NUMBER_MESSAGE,
   type Shaam6111Entry,
   type Shaam6111Issue,
@@ -294,6 +295,12 @@ export async function getShaam6111Data(
     throw new Error(SHAAM6111_MISSING_VAT_NUMBER_MESSAGE);
   }
 
+  // Without its own admin context the tax computation would fall back to the session's categories
+  // (fines, gifts, donations, securities) and report another business's figures
+  if (!ownerAdminContext) {
+    throw new Error(SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE);
+  }
+
   const {
     ledgerRecords,
     ledgerByYear,
@@ -303,13 +310,7 @@ export async function getShaam6111Data(
     profitLoss: { profitBeforeTax },
     researchAndDevelopmentAddBack,
     taxAmounts,
-  } = await loadAnnualTaxData(
-    injector,
-    financialEntityId,
-    year,
-    undefined,
-    ownerAdminContext ?? undefined,
-  );
+  } = await loadAnnualTaxData(injector, financialEntityId, year, undefined, ownerAdminContext);
 
   const defaultIrsCodeBySortCode = new Map<string, number>();
   const sortCodeNames = new Map<number, string>();
@@ -330,7 +331,7 @@ export async function getShaam6111Data(
 
   // Declared dividends are debited to the admin context's dividend category: without an IRS code
   // of its own it is an appropriation of retained earnings (9980), never left out of the report
-  const dividendTaxCategoryId = ownerAdminContext?.dividends.dividendTaxCategoryId ?? null;
+  const dividendTaxCategoryId = ownerAdminContext.dividends.dividendTaxCategoryId ?? null;
   if (dividendTaxCategoryId && !irsCodeByEntity.has(dividendTaxCategoryId)) {
     irsCodeByEntity.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
   }

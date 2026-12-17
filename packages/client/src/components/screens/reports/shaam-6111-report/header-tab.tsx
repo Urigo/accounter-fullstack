@@ -21,6 +21,7 @@ import {
   getReportingMethodText,
 } from './header-labels.js';
 import { HeaderSettingsDialog } from './header-settings-dialog.js';
+import { useCanEditShaam6111Settings } from './use-can-edit-settings.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -88,16 +89,19 @@ export function HeaderTab({
 }: HeaderTabProps) {
   const { header } = getFragmentData(Shaam6111DataContentHeaderFragmentDoc, data);
   const business = getFragmentData(Shaam6111DataContentHeaderBusinessFragmentDoc, businessInfo);
+  const canEdit = useCanEditShaam6111Settings(businessId);
   return (
     <TabsContent value="header" className="border rounded-md p-4">
-      <div className="flex justify-end mb-4" dir="rtl">
-        <HeaderSettingsDialog
-          businessId={businessId}
-          year={year}
-          initialValues={header}
-          onSaved={onSettingsSaved}
-        />
-      </div>
+      {canEdit && (
+        <div className="flex justify-end mb-4" dir="rtl">
+          <HeaderSettingsDialog
+            businessId={businessId}
+            year={year}
+            initialValues={header}
+            onSaved={onSettingsSaved}
+          />
+        </div>
+      )}
       {warnings.length > 0 && (
         <Alert className="mb-4 border-amber-300 bg-amber-50 text-amber-900" dir="ltr">
           <AlertTriangle className="h-4 w-4 text-amber-700!" />
