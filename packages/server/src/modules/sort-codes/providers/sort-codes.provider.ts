@@ -6,6 +6,7 @@ import { sql } from '@pgtyped/runtime';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { standardSortCodeTaxTreatment } from '../helpers/tax-treatment.helper.js';
 import type {
   IGetAllSortCodesQuery,
   IGetAllSortCodesResult,
@@ -34,14 +35,14 @@ const getSortCodesByOwnerIds = sql<IGetSortCodesByOwnerIdsQuery>`
   WHERE sc.owner_id IN $$ownerIds;`;
 
 const insertSortCode = sql<IInsertSortCodeQuery>`
-    INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id)
-    VALUES ($name, $key, $defaultIrsCode, $ownerId)
+    INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
+    VALUES ($name, $key, $defaultIrsCode, $ownerId, $taxTreatment)
     RETURNING *;
   `;
 
 const insertSortCodes = sql<IInsertSortCodesQuery>`
-    INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id)
-    VALUES $$sortCodes(name, key, defaultIrsCode, ownerId)
+    INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
+    VALUES $$sortCodes(name, key, defaultIrsCode, ownerId, taxTreatment)
     ON CONFLICT (key, owner_id) DO NOTHING
     RETURNING *;
   `;
@@ -55,10 +56,31 @@ const updateSortCode = sql<IUpdateSortCodeQuery>`
     default_irs_code = COALESCE(
       $defaultIrsCode,
       default_irs_code
-    )
+    ),
+    tax_treatment = CASE
+      WHEN $setTaxTreatment::boolean THEN $taxTreatment::accounter_schema.sort_code_tax_treatment
+      ELSE tax_treatment
+    END
     WHERE key = $key AND owner_id = $ownerId
     RETURNING *;
   `;
+
+type TaxTreatment = IInsertSortCodeParams['taxTreatment'];
+
+type NewSortCode = Omit<IInsertSortCodesParams['sortCodes'][number], 'taxTreatment'> & {
+  taxTreatment?: TaxTreatment;
+};
+
+/** The tax treatment given, or, when it is undefined, the standard one of the key (null included). */
+function taxTreatmentOrStandard(
+  key: number | null | void | undefined,
+  taxTreatment: TaxTreatment | undefined,
+): TaxTreatment {
+  if (taxTreatment !== undefined) {
+    return taxTreatment;
+  }
+  return key == null ? null : standardSortCodeTaxTreatment(key);
+}
 
 @Injectable({
   scope: Scope.Operation,
@@ -118,20 +140,39 @@ export class SortCodesProvider {
     (keys: readonly { key: number; ownerId: string }[]) => this.batchSortCodesByIds(keys),
   );
 
+  /**
+   * Adds a sort code. Without a tax treatment (`taxTreatment` undefined) it gets the one of its key
+   * in the standard chart, if any; an explicit null adds it without one.
+   */
   public async addSortCode(params: IInsertSortCodeParams) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertSortCode.run(reassureOwnerIdExists(params, ownerId), this.db);
+    return insertSortCode.run(
+      reassureOwnerIdExists(
+        { ...params, taxTreatment: taxTreatmentOrStandard(params.key, params.taxTreatment) },
+        ownerId,
+      ),
+      this.db,
+    );
   }
 
-  public async addSortCodes(params: IInsertSortCodesParams, client?: PoolClient) {
+  /**
+   * Adds sort codes, skipping keys the owner already has. A sort code without a tax treatment
+   * (`taxTreatment` undefined) gets the one of its key in the standard chart, if any.
+   */
+  public async addSortCodes(params: { sortCodes: NewSortCode[] }, client?: PoolClient) {
     this.clearCache();
     const hasMissingOwnerId = params.sortCodes.some(sortCode => !sortCode.ownerId);
     const ownerId = hasMissingOwnerId
       ? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId
       : '';
-    params.sortCodes = params.sortCodes.map(sortCode => reassureOwnerIdExists(sortCode, ownerId));
-    return insertSortCodes.run(params, client ?? this.db);
+    const sortCodes: IInsertSortCodesParams['sortCodes'] = params.sortCodes.map(sortCode =>
+      reassureOwnerIdExists(
+        { ...sortCode, taxTreatment: taxTreatmentOrStandard(sortCode.key, sortCode.taxTreatment) },
+        ownerId,
+      ),
+    );
+    return insertSortCodes.run({ sortCodes }, client ?? this.db);
   }
 
   public async updateSortCode(params: IUpdateSortCodeParams) {
