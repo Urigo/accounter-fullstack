@@ -13,6 +13,8 @@ export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: St
   const fromDate = `${year}-01-01` as TimelessDateString;
   const toDate = `${year}-12-31` as TimelessDateString;
 
+  // A from date makes the report show opening and closing balances: balance-sheet accounts carry
+  // their balance forward, profit and loss accounts open at zero.
   const trialBalanceHref = useMemo(
     () =>
       ROUTES.REPORTS.TRIAL_BALANCE({
@@ -29,7 +31,7 @@ export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: St
       stepId="10"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="Download year-end trial balance CSV for future validations"
+      description="Download the year-end trial balance CSV (opening balance, the year's debit and credit, closing balance per account) for future validations"
       links={[{ label: 'Open Trial Balance Report', href: trialBalanceHref }]}
     />
   );

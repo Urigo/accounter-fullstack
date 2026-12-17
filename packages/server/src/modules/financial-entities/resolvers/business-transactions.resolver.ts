@@ -206,6 +206,27 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         .getVerifiedAdminContext();
       return formatFinancialAmount(rawSum[defaultLocalCurrency].total, defaultLocalCurrency);
     },
+    openingBalance: async (rawSum, _, { injector }) => {
+      if (rawSum.openingBalance == null) {
+        return null;
+      }
+      const { defaultLocalCurrency } = await injector
+        .get(AdminContextProvider)
+        .getVerifiedAdminContext();
+      return formatFinancialAmount(rawSum.openingBalance, defaultLocalCurrency);
+    },
+    closingBalance: async (rawSum, _, { injector }) => {
+      if (rawSum.openingBalance == null) {
+        return null;
+      }
+      const { defaultLocalCurrency } = await injector
+        .get(AdminContextProvider)
+        .getVerifiedAdminContext();
+      return formatFinancialAmount(
+        rawSum.openingBalance + rawSum[defaultLocalCurrency].total,
+        defaultLocalCurrency,
+      );
+    },
     foreignCurrenciesSum: async (rawSum, _, { injector }) => {
       const { defaultLocalCurrency } = await injector
         .get(AdminContextProvider)
