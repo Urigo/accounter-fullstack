@@ -540,10 +540,11 @@ The **write** tools below are only exposed when `MCP_ENABLE_WRITE_TOOLS=1`; see
   businesses, tax categories and tag the ledger uses for each role (the VAT authority, the bank,
   card and wallet businesses it treats as internal wallets, `payoneerBusinessId` for Payoneer fee
   rows, the fee, exchange-rate, depreciation, salary and reserve tax categories, …), the default
-  currencies, `locality`, `ledgerLock`, `dateEstablished` and `initialAccounterYear`. Mirrors
-  `AdminContextInput` except `ownerId` (upstream updates the scoped business, the write target) and
-  the two deprecated foreign-securities fields (`updateSecuritiesContext` owns them). Upstream
-  writes every column as `COALESCE($new, column)`, so only the fields passed change and none can be
+  currencies, `locality`, `dateEstablished` and `initialAccounterYear`. Mirrors `AdminContextInput`
+  except `ownerId` (upstream updates the scoped business, the write target), the two deprecated
+  foreign-securities fields (`updateSecuritiesContext` owns them) and `ledgerLock` (upstream refuses
+  it here: the lock date moves only through `lockLedgerRecords` and `unlockLedger`). Upstream writes
+  every column as `COALESCE($new, column)`, so only the fields passed change and none can be
   cleared; a call that sets nothing is refused before any round trip. The result reads each field it
   set back off the mutation's return value, `{ id, name }` for an id field. Unlike the other write
   tools it requires the **`business_owner`** role, because upstream `updateAdminContext` does

@@ -1131,9 +1131,8 @@ mutation createFinancialAccount($input: CreateFinancialAccountInput!) {
 """
 Set who fills the accounting roles of the business the request acts on: which business is the VAT
 authority or the tax authority, which tax category takes fees, exchange rate differences or
-salaries; also the local currency and ledger lock date. Business owners only. Omitted fields
-stay, nothing can be cleared, and context.ownerId is required but ignored. Read the roles with
-Query.adminContext.
+salaries; also the local currency. Business owners only. Omitted fields stay, nothing can be
+cleared, context.ownerId is required but ignored; ledgerLock is refused (see lockLedgerRecords).
 """
 mutation updateAdminContext($context: AdminContextInput!) {
   updateAdminContext(context: $context) {
