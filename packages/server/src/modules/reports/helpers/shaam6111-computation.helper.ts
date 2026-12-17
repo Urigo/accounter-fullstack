@@ -525,13 +525,19 @@ export type Shaam6111TaxAdjustmentInputs = {
   salaryExcessExpenses: number;
   /** Increase (decrease) in the vacation and recovery-pay provisions. */
   reserves: number;
-  /** Non-deductible linkage and financing expenses. */
+  /** Non-deductible linkage and financing expenses (financing expenses on tax debts). */
   nontaxableLinkage: number;
   /**
    * The unrealized securities fair value result taken out of taxable income: a gain as a negative
    * amount (a deduction), a loss as a positive one. Optional: 0 when absent.
    */
   securitiesFairValue?: number;
+  /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */
+  depreciation?: number;
+  /** Donations booked as expenses (positive add-back). */
+  donations?: number;
+  /** Manual amounts per line, which replace the computed ones; totals are recomputed. */
+  overrides?: ReadonlyMap<number, number>;
   /** Taxable income at the company's own (possibly preferred) rate. */
   taxableIncome: number;
   /** Whether the company's rate differs from the regular corporate tax rate. */
@@ -543,14 +549,30 @@ export type Shaam6111TaxAdjustmentInputs = {
   dividendsDistributed?: number;
 };
 
+/** Tax-adjustment lines that are always computed, and so can't take a manual amount. */
+const NON_OVERRIDABLE_TAX_ADJUSTMENT_CODES: ReadonlySet<number> = new Set([
+  100,
+  104,
+  ...TAX_ADJUSTMENT_SUMMARY_RULES.map(({ code }) => code),
+]);
+
+/** Whether a tax-adjustment line accepts a manual amount. */
+export function isOverridableTaxAdjustmentCode(code: number): boolean {
+  return code in TAX_ADJUSTMENT_CODE_NAMES && !NON_OVERRIDABLE_TAX_ADJUSTMENT_CODES.has(code);
+}
+
 /**
  * Tax adjustment section (חלק ב), in the same amounts the tax report (annual workflow step 13)
  * uses, spread over the form's lines the way the annual tax adjustment report (דוח התאמה למס)
  * presents them, each item gross:
+ * - 120 / 130 פחת בספרים / פחת לצרכי מס: the year's depreciation; equal while the book rates
+ *   follow the tax regulations
  * - 150 עלייה/ירידה בהפרשה לחופשה והבראה: the year's change in those provisions
- * - 190 הוצאות אחרות לתיאום: every addition: the R&D expenses of the books, fines,
- *   non-deductible gifts, excess travel and salary expenses, and any other item that adds to
- *   taxable income (non-deductible linkage, an unrealized securities loss)
+ * - 182 הוצאות מימון בגין חוב מס: non-deductible linkage and financing expenses, when they add to
+ *   taxable income (a net credit is a deduction in 200)
+ * - 183 הוצאות בגין תרומות: donations (a net refund is a deduction in 200)
+ * - 190 הוצאות אחרות לתיאום: every other addition: the R&D expenses of the books, fines,
+ *   non-deductible gifts, excess travel and salary expenses, an unrealized securities loss
  * - 200 הכנסות אחרות לתיאום: every deduction: the section 20A R&D deduction, non-taxable linkage
  *   income, an unrealized securities gain, a refund of excess expenses
  * - 110 הוצאות עודפות stays empty: excess expenses are part of 190, as in the tax adjustment report
@@ -558,8 +580,14 @@ export type Shaam6111TaxAdjustmentInputs = {
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
  * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
+ * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
+  // 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
+  // rounding leaves, stay with the other adjustments
+  const taxDebtFinancing = Math.max(Math.round(inputs.nontaxableLinkage), 0);
+  const donations = Math.max(Math.round(inputs.donations ?? 0), 0);
+  const depreciation = Math.round(inputs.depreciation ?? 0);
   const accountingProfit = inputs.profitAndLossTotal ?? Math.round(inputs.profitBeforeTax);
   /** Each adjustment with its sign: positive adds to taxable income, negative deducts from it. */
   const adjustments = [
@@ -569,7 +597,8 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
     inputs.untaxableGifts,
     inputs.businessTripsExcessExpenses,
     inputs.salaryExcessExpenses,
-    inputs.nontaxableLinkage,
+    inputs.nontaxableLinkage - taxDebtFinancing,
+    (inputs.donations ?? 0) - donations,
     inputs.securitiesFairValue ?? 0,
     // the books' profit is what the tax is computed on: carry the rounding difference along
     inputs.profitBeforeTax - accountingProfit,
@@ -584,15 +613,24 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   const map: CodeAmounts = new Map([
     [100, accountingProfit],
     [110, 0],
+    [120, depreciation],
+    [130, depreciation],
     [150, Math.round(inputs.reserves)],
+    [182, taxDebtFinancing],
+    [183, donations],
     [190, additionsRounded],
     [200, deductionsRounded],
   ]);
   // 2.6: with no IFRS adjustments, 104 equals 100
   map.set(104, map.get(100)!);
-  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
   map.set(510, inputs.hasPreferredTaxRate ? Math.max(Math.round(inputs.taxableIncome), 0) : 0);
   map.set(585, Math.max(Math.round(inputs.dividendsDistributed ?? 0), 0));
+  for (const [code, amount] of inputs.overrides ?? []) {
+    if (isOverridableTaxAdjustmentCode(code)) {
+      map.set(code, Math.round(amount));
+    }
+  }
+  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
 
   for (const [code, amount] of map) {
     map.set(code, amount + 0);

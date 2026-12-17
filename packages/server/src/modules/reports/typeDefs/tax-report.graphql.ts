@@ -36,6 +36,8 @@ export default gql`
     fines: ReportCommentary!
     " non-deductible gifts, added back: the admin context's untaxable gifts tax category "
     untaxableGifts: ReportCommentary!
+    " Donations (non-deductible; tax category set in the admin context) "
+    donations: ReportCommentary!
     " non-deductible business trip expenses, added back: the excess expenditure of the trips dated in the year, plus sort code 945 expenses on tax-excluded categories "
     businessTripsExcessExpensesAmount: FinancialAmount!
     " non-deductible salary expenses, added back: the admin context's salary excess expenses tax category "
