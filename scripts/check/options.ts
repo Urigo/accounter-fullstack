@@ -15,6 +15,15 @@ export const DEFAULT_BASE = 'origin/main';
 /** Failure excerpts are cut to about this many lines: the point is a short read. */
 export const EXCERPT_LINES = 30;
 
+/**
+ * The refs to try, in order, for the base. Only the default base falls back (a clone with no
+ * `origin/main` still has a `main`): a ref the caller named that does not resolve is an error, not
+ * a quiet comparison against a different, often stale, ref.
+ */
+export function baseCandidates(base: string): string[] {
+  return base === DEFAULT_BASE ? [base, 'main'] : [base];
+}
+
 export type CheckOptions = {
   target: CheckTarget;
   /** Run every step even after one fails. */
@@ -192,8 +201,9 @@ export function formatDuration(milliseconds: number): string {
   if (seconds < 60) {
     return `${seconds.toFixed(1)}s`;
   }
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}m${String(Math.round(seconds - minutes * 60)).padStart(2, '0')}s`;
+  const rounded = Math.round(seconds);
+  const minutes = Math.floor(rounded / 60);
+  return `${minutes}m${String(rounded % 60).padStart(2, '0')}s`;
 }
 
 export function formatStepLine(parts: {
