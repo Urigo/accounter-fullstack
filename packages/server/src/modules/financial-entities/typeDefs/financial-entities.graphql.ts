@@ -10,6 +10,8 @@ export default gql`
       page: Int
       " page size. Omit to get every entity in one page "
       limit: Int
+      " only the entities in use in this calendar year: a debit or credit entity of a ledger record by invoice date, the business of a transaction by event date, or the debtor or creditor of a document by its date or of a misc expense by its invoice date. Omit for every entity "
+      usedInYear: Int
     ): PaginatedFinancialEntities @requiresAuth
   }
 

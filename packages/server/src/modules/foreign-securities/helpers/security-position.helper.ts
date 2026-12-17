@@ -7,7 +7,7 @@ import { toSecurityTradeType } from './security-execution-enums.helper.js';
  * payment — leave the position untouched, which is why this is not the same map as the
  * matcher's cash direction.
  */
-const QUANTITY_DIRECTION: Record<SecurityTradeType, -1 | 0 | 1> = {
+export const QUANTITY_DIRECTION: Record<SecurityTradeType, -1 | 0 | 1> = {
   [SecurityTradeType.Buy]: 1,
   [SecurityTradeType.Sell]: -1,
   [SecurityTradeType.Redemption]: -1,
@@ -52,7 +52,7 @@ export type SecurityPositionProto = {
  * would keep every closed position in a holdings list. The threshold sits two orders of
  * magnitude below the four decimals the UI prints, so nothing visible on screen is ever hidden.
  */
-const QUANTITY_EPSILON = 1e-6;
+export const QUANTITY_EPSILON = 1e-6;
 
 /**
  * Whether anything is still held.

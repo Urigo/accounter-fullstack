@@ -30,6 +30,7 @@ import {
   IdCard,
   Landmark,
   ListChecks,
+  MessagesSquare,
   ParkingMeter,
   Percent,
   PiggyBank,
@@ -95,6 +96,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.CHARGES.MATCHING,
         icon: <Puzzle size={18} />,
+      },
+      {
+        title: 'Discussions',
+        label: '',
+        href: ROUTES.CHARGES.DISCUSSIONS(),
+        icon: <MessagesSquare size={18} />,
       },
       {
         title: 'Ledger Validation',

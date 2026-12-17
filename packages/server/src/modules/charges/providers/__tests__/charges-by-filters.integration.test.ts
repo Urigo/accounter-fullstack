@@ -1048,6 +1048,7 @@ describe('ChargesProvider.getChargesByFilters', () => {
           withoutDocuments: false,
           withoutTransactions: false,
           withOpenDocuments: false,
+          withOpenIssues: false,
           withoutLedger: false,
           withoutTags: false,
           withMissingCounterparty: false,

@@ -124,7 +124,7 @@ export { severancePay } from './labor/severance.js';
 
 // forms and audit
 export { buildForm102 } from './forms/form102.js';
-export type { Form102, Form102Column } from './forms/form102.js';
+export type { Form102, Form102AdditionalColumn, Form102Column } from './forms/form102.js';
 export { buildForm106, FORM_106_CODES } from './forms/form106.js';
 export type { Form106, Form106Field } from './forms/form106.js';
 export { buildForm126 } from './forms/form126.js';

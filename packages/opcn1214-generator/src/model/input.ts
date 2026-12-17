@@ -156,8 +156,8 @@ export interface CompanyDetails {
   /** 1000@175, ≤ 50 (SHAAM replaces it with the registry name if different). */
   registeredName: string;
   /**
-   * 1000@225 "תיק ניכויים": 9, the first 7 digits of `fileNumber` and a check digit (SPEC §15
-   * A-28; 514000009 → 951400001).
+   * 1000@225 "תיק ניכויים": 9 digits, `9`, the 2-digit assessing-office code, a 5-digit serial and a
+   * check digit (SPEC §15 A-28). It is not derived from `fileNumber`.
    */
   withholdingFileNumber?: string;
   /** 1000@234. */

@@ -44,11 +44,11 @@ describe.skipIf(!hasSchema)(needsSchema('agent search on golden intents'), () =>
     };
   };
 
-  it('has between 50 and 70 intents, each asked once', () => {
+  it('has between 50 and 80 intents, each asked once', () => {
     const intents = golden.intents.map(({ intent }) => intent);
 
     expect(intents.length).toBeGreaterThanOrEqual(50);
-    expect(intents.length).toBeLessThanOrEqual(70);
+    expect(intents.length).toBeLessThanOrEqual(80);
     expect(intents.filter((intent, index) => intents.indexOf(intent) !== index)).toEqual([]);
     expect(golden.negatives).toHaveLength(5);
   });

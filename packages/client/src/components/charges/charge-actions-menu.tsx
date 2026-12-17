@@ -6,6 +6,7 @@ import {
   FilePlus2,
   Link,
   ListPlus,
+  MessageSquarePlus,
   MoreVertical,
   PackageMinus,
   Trash,
@@ -13,11 +14,10 @@ import {
 import type { ChargeType } from '@/helpers/index.js';
 import { ROUTES } from '@/router/routes.js';
 import { writeToClipboard } from '../../helpers/index.js';
-import { useDeleteCharge } from '../../hooks/use-delete-charge.js';
 import { DepreciationDisposalModal } from '../common/depreciation/depreciation-disposal-modal.js';
 import { Depreciation } from '../common/depreciation/index.js';
 import {
-  ConfirmationModal,
+  DeleteChargeButton,
   EditChargeModal,
   InsertDocumentModal,
   InsertMiscExpense,
@@ -36,6 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
+import { StartChargeDiscussionDialog } from './discussions/start-charge-discussion-dialog.js';
 
 // Loaded when opened: the payroll screens' code stays out of the charges screens' chunks.
 const FinalizeRunDialog = lazy(() =>
@@ -64,7 +65,6 @@ export function ChargeActionsMenu({
   onDelete,
   isIncome,
 }: ChargeActionsMenuProps): ReactElement {
-  const { deleteCharge } = useDeleteCharge();
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [depreciationOpened, setDepreciationOpened] = useState(false);
   const closeDepreciation = useCallback((): void => setDepreciationOpened(false), []);
@@ -76,6 +76,9 @@ export function ChargeActionsMenu({
   const [previewIssueDocument, setPreviewIssueDocument] = useState(false);
   const [editingCharge, setEditingCharge] = useState(false);
   const [insertingDocument, setInsertingDocument] = useState(false);
+  const [startingDiscussion, setStartingDiscussion] = useState(false);
+  const closeStartDiscussion = useCallback((): void => setStartingDiscussion(false), []);
+  const discussionStarted = useCallback((): void => onChange?.(), [onChange]);
 
   const [uploadDocumentsOpen, setUploadDocumentsOpen] = useState(false);
 
@@ -83,17 +86,14 @@ export function ChargeActionsMenu({
     writeToClipboard(`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`);
   }, [chargeId]);
 
-  const handleDelete = useCallback(async (): Promise<void> => {
-    const deleted = await deleteCharge({
-      chargeId,
-    });
-    if (deleted && onDelete) {
+  const handleDeleted = useCallback((): void => {
+    if (onDelete) {
       // The charge is gone — let the host remove it rather than refetch it.
       onDelete();
       return;
     }
     onChange?.();
-  }, [chargeId, deleteCharge, onChange, onDelete]);
+  }, [onChange, onDelete]);
 
   return (
     <>
@@ -126,6 +126,10 @@ export function ChargeActionsMenu({
           <DropdownMenuItem onSelect={onCopyLink}>
             <Link className="size-4" />
             Copy Charge Link
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setStartingDiscussion(true)}>
+            <MessageSquarePlus className="size-4" />
+            Start Discussion
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setConfirmDeleteOpen(true)}>
             <Trash className="size-4" />
@@ -191,11 +195,12 @@ export function ChargeActionsMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      <ConfirmationModal
+      <DeleteChargeButton
+        chargeId={chargeId}
         open={confirmDeleteOpen}
         setOpen={setConfirmDeleteOpen}
-        onConfirm={handleDelete}
-        title="Are you sure you want to delete this charge?"
+        onDeleted={handleDeleted}
+        onFailed={onChange}
       />
       <PopUpModal
         modalSize="xl"
@@ -273,6 +278,11 @@ export function ChargeActionsMenu({
         chargeId={editingCharge ? chargeId : undefined}
         close={() => setEditingCharge(false)}
         onChange={onChange}
+      />
+      <StartChargeDiscussionDialog
+        chargeId={startingDiscussion ? chargeId : null}
+        onClose={closeStartDiscussion}
+        onStarted={discussionStarted}
       />
       <InsertDocumentModal
         chargeId={insertingDocument ? chargeId : undefined}

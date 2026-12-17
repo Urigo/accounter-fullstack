@@ -32,12 +32,29 @@ export const adminBusinessUpdateSchema = z
     taxRepresentativeLicense: z.string().trim().optional(),
     // undefined keeps the stored year, null clears it
     vcInvestmentYear: z.number().int().min(1900).max(2100).nullable().optional(),
+    fax: z.string().trim().optional(),
+    occupationDescription: z.string().trim().optional(),
+    mailingAddress: z.string().trim().optional(),
+    booksAddress: z.string().trim().optional(),
   })
   .strict();
 
 export type AdminBusinessUpdateSchema = z.infer<typeof adminBusinessUpdateSchema>;
 
 export const yearlyIdsSchema = z.array(yearlyIdSchema);
+
+/**
+ * The id stored for `year` in an annual-ids column (`withholding_tax_annual_ids` and the like),
+ * trimmed. Undefined when the year has no entry, its id is blank, or the column does not parse.
+ */
+export function selectAnnualId(annualIds: unknown, year: number): string | undefined {
+  const parsed = yearlyIdsSchema.safeParse(annualIds);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const id = parsed.data.find(entry => entry.year === year)?.id.trim();
+  return id || undefined;
+}
 
 export const taxAdvancesRatesSchema = z.array(taxAdvanceRateSchema);
 

@@ -240,6 +240,7 @@ import migration_2026_12_06T12_00_00_otsar_hahayal_creditcard_restatement_sync f
 import migration_2026_12_07T12_00_00_tax_incentive_regimes from './actions/2026-12-07T12-00-00.tax-incentive-regimes.js';
 import migration_2026_12_07T18_00_00_tax_incentive_regimes_overlap_trigger from './actions/2026-12-07T18-00-00.tax-incentive-regimes-overlap-trigger.js';
 import migration_2026_12_07T21_00_00_provider_credentials_tax_categories from './actions/2026-12-07T21-00-00.provider-credentials-tax-categories.js';
+import migration_2026_12_07T22_00_00_admin_business_1214_company_details from './actions/2026-12-07T22-00-00.admin-business-1214-company-details.js';
 import migration_2026_12_08T09_00_00_agent_feedback from './actions/2026-12-08T09-00-00.agent-feedback.js';
 import migration_2026_12_08T12_00_00_poalim_foreign_transfer_orders from './actions/2026-12-08T12-00-00.poalim-foreign-transfer-orders.js';
 import migration_2026_12_09T12_00_00_poalim_foreign_transfer_beneficiaries from './actions/2026-12-09T12-00-00.poalim-foreign-transfer-beneficiaries.js';
@@ -276,6 +277,10 @@ import migration_2026_12_19T10_00_00_deferred_tax_tax_categories from './actions
 import migration_2026_12_19T11_00_00_provider_key_netsuite from './actions/2026-12-19T11-00-00.provider-key-netsuite.js';
 import migration_2026_12_19T12_00_00_netsuite_links from './actions/2026-12-19T12-00-00.netsuite-links.js';
 import migration_2026_12_19T13_00_00_business_trip_names_per_owner from './actions/2026-12-19T13-00-00.business-trip-names-per-owner.js';
+import migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items from './actions/2026-12-20T10-00-00.index-owner-id-on-discussed-items.js';
+import migration_2026_12_20T10_01_00_discussion_tables from './actions/2026-12-20T10-01-00.discussion-tables.js';
+import migration_2026_12_20T10_02_00_rls_discussion_tables from './actions/2026-12-20T10-02-00.rls-discussion-tables.js';
+import migration_2026_12_20T11_00_00_security_eod_prices from './actions/2026-12-20T11-00-00.security-eod-prices.js';
 import migration_2026_12_20T12_00_00_netsuite_bank_feed_role from './actions/2026-12-20T12-00-00.netsuite-bank-feed-role.js';
 import { runMigrations } from './pg-migrator.js';
 
@@ -554,6 +559,11 @@ export const MIGRATIONS = [
   migration_2026_12_18T23_00_00_tax_category_revalue_at_year_end,
   migration_2026_12_19T09_00_00_index_transactions_latest_import,
   migration_2026_12_19T10_00_00_deferred_tax_tax_categories,
+  migration_2026_12_20T10_00_00_index_owner_id_on_discussed_items,
+  migration_2026_12_20T10_01_00_discussion_tables,
+  migration_2026_12_20T10_02_00_rls_discussion_tables,
+  migration_2026_12_20T11_00_00_security_eod_prices,
+  migration_2026_12_07T22_00_00_admin_business_1214_company_details,
   migration_2026_12_19T11_00_00_provider_key_netsuite,
   migration_2026_12_19T12_00_00_netsuite_links,
   migration_2026_12_19T13_00_00_business_trip_names_per_owner,

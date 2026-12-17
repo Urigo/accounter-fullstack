@@ -466,7 +466,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -499,6 +499,7 @@ export function ManualAutomationsView({
     flaggedFees,
     mergedCharges,
     swiftMerges,
+    transferFeeMerges,
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
@@ -586,6 +587,13 @@ export function ManualAutomationsView({
             itemsCount={swiftMerges.length}
           >
             <MergedChargesTable merges={swiftMerges} referenceHeader="SWIFT reference" />
+          </StepCard>
+          <StepCard
+            title="Bank transfer fees merged into their transfers"
+            step={steps[ManualAutomationStep.MergeTransferFeeCharges]}
+            itemsCount={transferFeeMerges.length}
+          >
+            <MergedChargesTable merges={transferFeeMerges} referenceHeader="Fee reference" />
           </StepCard>
           <StepCard
             title="Counterparties set from bank transfer orders"

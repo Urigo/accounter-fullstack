@@ -11,6 +11,7 @@ import type { ChargeType } from '../../../helpers/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
+import { DiscussionCounter, type DiscussionCounts } from '../discussions/discussion-counter.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -25,6 +26,10 @@ import { Indicator } from '../../ui/indicator.js';
     }
     validationData {
       missingInfo
+    }
+    discussionSummary {
+      total
+      open
     }
   }
 `;
@@ -42,6 +47,11 @@ export type MoreInfoProps = {
     depreciationRecordsCount: number;
     invalidLedger?: 'VALID' | 'DIFF' | 'INVALID';
   };
+  /**
+   * The charge's discussions, and those on the documents and transactions it holds. Undefined until
+   * they arrive (All Charges reads them as a deferred part of the row).
+   */
+  discussions?: DiscussionCounts;
 };
 
 export const MoreInfo = ({
@@ -49,6 +59,7 @@ export const MoreInfo = ({
   isTransactionsMissing,
   isDocumentsMissing,
   info,
+  discussions,
 }: MoreInfoProps): ReactElement => {
   const shouldHaveDocuments = useMemo((): boolean => {
     switch (type) {
@@ -142,6 +153,7 @@ export const MoreInfo = ({
       {counters.map(counter => (
         <Counter key={counter.name} {...counter} />
       ))}
+      <DiscussionCounter summary={discussions} />
     </div>
   );
 };

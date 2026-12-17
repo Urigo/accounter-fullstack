@@ -3,7 +3,8 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AnyVariables, TypedDocumentNode } from 'urql';
+import { GraphQLError } from 'graphql';
+import { CombinedError, type AnyVariables, type TypedDocumentNode } from 'urql';
 import {
   useApiMutation,
   type UseApiMutation,
@@ -337,6 +338,59 @@ describe('useApiMutation', () => {
       expect(result).toBeUndefined();
       expect(toastMock.success).not.toHaveBeenCalled();
       // `handleCommonErrors` raised the toast; the hook must not add a second one.
+      expect(toastMock.error).toHaveBeenCalledTimes(1);
+      consoleError.mockRestore();
+    });
+  });
+
+  describe('refusal', () => {
+    const refusalOptions = {
+      ...baseOptions,
+      select: (data: Data): boolean | { refused: string } => data.addTag,
+      refusal: (error: CombinedError) =>
+        error.graphQLErrors[0]?.extensions?.code === 'TAKEN' ? { refused: 'taken' } : undefined,
+    };
+
+    it('resolves to what `refusal` makes of the error, and reports nothing', async () => {
+      useMutationMock.mockReturnValue([
+        { fetching: false },
+        vi.fn().mockResolvedValue({
+          error: new CombinedError({
+            graphQLErrors: [new GraphQLError('Taken', { extensions: { code: 'TAKEN' } })],
+          }),
+        }),
+      ]);
+
+      const { current } = await renderHook(refusalOptions);
+
+      let result: boolean | { refused: string } | void = undefined;
+      await act(async () => {
+        result = await current().execute({ tagName: 'travel' });
+      });
+
+      expect(result).toEqual({ refused: 'taken' });
+      expect(toastMock.dismiss).toHaveBeenCalledWith('addTag');
+      expect(toastMock.error).not.toHaveBeenCalled();
+      expect(toastMock.success).not.toHaveBeenCalled();
+    });
+
+    it('reports an error `refusal` does not take', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      useMutationMock.mockReturnValue([
+        { fetching: false },
+        vi.fn().mockResolvedValue({
+          error: new CombinedError({ graphQLErrors: [new GraphQLError('Something else')] }),
+        }),
+      ]);
+
+      const { current } = await renderHook(refusalOptions);
+
+      let result: boolean | { refused: string } | void = true;
+      await act(async () => {
+        result = await current().execute({ tagName: 'travel' });
+      });
+
+      expect(result).toBeUndefined();
       expect(toastMock.error).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });

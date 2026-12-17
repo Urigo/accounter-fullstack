@@ -47,7 +47,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Updates the user-editable fields of one bank or card transaction: counterparty, charge link, debit date override and fee flag. Returns the transaction as it is after the update. Moving it to another charge deletes the former charge when that leaves it with no transactions, documents or misc expenses. That deletion is not reported here; use updateTransactions to get deletedChargeIds. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The transaction's charge, and the charge it is moved to, drop from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
+    " Updates the user-editable fields of one bank or card transaction: counterparty, charge link, debit date override and fee flag. Returns the transaction as it is after the update. Moving it to another charge deletes the former charge when that leaves it with no transactions, documents or misc expenses and no discussions of its own. That deletion is not reported here; use updateTransactions to get deletedChargeIds. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. The transaction's charge, and the charge it is moved to, drop from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
     updateTransaction(
       transactionId: UUID!
       " The values to set. Omitted or null fields are left as is "
@@ -56,7 +56,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Sets the same values on several bank or card transactions at once: counterparty, charge link, debit date override and fee flag. Use it to categorise a group of transactions or to gather them into one charge. Former charges left with no transactions, documents or misc expenses are deleted and listed in deletedChargeIds. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. Every former and new charge drops from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
+    " Sets the same values on several bank or card transactions at once: counterparty, charge link, debit date override and fee flag. Use it to categorise a group of transactions or to gather them into one charge. Former charges left with no transactions, documents or misc expenses, and with no discussions of their own, are deleted and listed in deletedChargeIds. A request that declares an agent client is refused a move that would leave the former charge empty: it has to use mergeCharges or deleteCharge, which ask for a confirmation. Every former and new charge drops from APPROVED to PENDING accountant status. Not one database transaction; failures come back as CommonError or as a GraphQL error. "
     updateTransactions(
       " The transactions to update. Ids that do not exist are skipped without an error, unless fields.chargeId is the all-zero UUID "
       transactionIds: [UUID!]!

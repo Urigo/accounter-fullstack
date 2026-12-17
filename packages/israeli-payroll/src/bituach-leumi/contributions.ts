@@ -71,8 +71,8 @@ export interface BlBands {
 }
 
 /**
- * The bands of a month. The reduced band is prorated by calendar days in a partial month
- * (observed in payroll software). An employee whose other employer applies the reduced band gets
+ * The bands of a month. The reduced band applies in full in a partial month, as payroll software
+ * (Tamal) reports it on Form 102; `prorateInPartialMonth` prorates it by calendar days. An employee whose other employer applies the reduced band gets
  * none here (section 345ב: only the main employer applies it); payroll software keeps it for the
  * employer's share.
  */
@@ -86,7 +86,7 @@ export function blBands(input: {
   employerKeepsReducedBand?: boolean;
 }): BlBands {
   let threshold = input.rules.bituachLeumi.reducedThreshold;
-  if (input.prorateInPartialMonth ?? true) {
+  if (input.prorateInPartialMonth ?? false) {
     const days = employedDaysInMonth(input.month, input.startDate, input.endDate);
     const total = daysInMonth(input.month);
     if (days > 0 && days < total) threshold = (threshold * days) / total;
@@ -118,6 +118,17 @@ export function blRaw(insurable: number, rates: BlRates, bands: BlBands): BlRaw 
     highE * (rates.employeeNiFull + rates.employeeHealthFull);
   const employer = lowR * rates.employerReduced + highR * rates.employerFull;
   return { employeeTotal, health, employer };
+}
+
+/** The part of an insurable income in the employee's reduced band. */
+export function reducedBandWages(
+  insurable: number,
+  bands: Pick<BlBands, 'employeeReducedThreshold' | 'maxInsurable'>,
+): number {
+  return Math.min(
+    Math.max(0, Math.min(insurable, bands.maxInsurable)),
+    bands.employeeReducedThreshold,
+  );
 }
 
 export const addRaw = (a: BlRaw, b: BlRaw): BlRaw => ({

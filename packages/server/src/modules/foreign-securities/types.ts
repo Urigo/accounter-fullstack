@@ -14,6 +14,10 @@ import type { AccountTuple } from './helpers/match-security-executions.helper.js
 import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
 import type { MarketPrice, MarketValueShare } from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
+import type {
+  EodPricesSyncResult,
+  StoredEodPrice,
+} from './providers/security-eod-prices-sync.provider.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/foreign-securities.types.js';
@@ -117,6 +121,8 @@ export type SecurityBankBalanceProto = ReconciledBankBalance & {
 
 /** A security's market price on a date, with the split adjustment that applies to it */
 export type SecurityMarketPriceProto = MarketPrice;
+export type SecurityEodPriceProto = StoredEodPrice;
+export type SecurityEodPricesSyncResultProto = EodPricesSyncResult;
 
 /** A position's market value on a date */
 export type SecurityMarketValueProto = {

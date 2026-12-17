@@ -1,11 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 import {
   assertE2eDatabase,
+  CLIENT_BUILD_DIR,
   CLIENT_PORT,
   CLIENT_URL,
   E2E_USER_ID,
   GRAPHQL_URL,
   postgresEnv,
+  SERVER_PORT,
   SERVER_URL,
 } from './env.js';
 
@@ -77,6 +79,7 @@ export default defineConfig({
         ...isolatedEnv,
         ...postgresEnv(),
         ALLOW_DEV_AUTH: '1',
+        SERVER_PORT: String(SERVER_PORT),
         CREDENTIALS_ENCRYPTION_KEY: '0'.repeat(64),
         PRICE_INDEX_SYNC_ENABLED: '0',
         EXCHANGE_RATES_SYNC_ENABLED: '0',
@@ -89,10 +92,13 @@ export default defineConfig({
       name: 'client',
       cwd: '..',
       // A production build, in its own folder so a regular `dist` (built against another API) is
-      // never served. `E2E_SKIP_CLIENT_BUILD=1` reuses the last e2e build while iterating on tests.
+      // never served, and one per server port (the API URL is inlined into the bundle).
+      // `E2E_SKIP_CLIENT_BUILD=1` reuses the last e2e build for this port while iterating on tests.
       command:
-        (process.env.E2E_SKIP_CLIENT_BUILD === '1' ? '' : 'yarn vite build --outDir dist-e2e && ') +
-        `yarn vite preview --outDir dist-e2e --port ${CLIENT_PORT} --strictPort`,
+        (process.env.E2E_SKIP_CLIENT_BUILD === '1'
+          ? ''
+          : `yarn vite build --outDir ${CLIENT_BUILD_DIR} && `) +
+        `yarn vite preview --outDir ${CLIENT_BUILD_DIR} --port ${CLIENT_PORT} --strictPort`,
       url: CLIENT_URL,
       reuseExistingServer: false,
       timeout: 240_000,

@@ -52,6 +52,7 @@ import { TaxCategoryBusinesses } from './tax-category-businesses.js';
         id
         key
         name
+        defaultIrsCode
       }
       irsCode
       taxExcluded
@@ -123,7 +124,8 @@ const createColumns = (
   },
   {
     id: 'irsCode',
-    accessorKey: 'irsCode',
+    // The IRS code the category reports under: its own, or else its sort code's default
+    accessorFn: row => row.irsCode ?? row.sortCode?.defaultIrsCode ?? null,
     cell: ({ row }) => <IrsCode data={row.original} />,
     header: ({ column }) => {
       return (

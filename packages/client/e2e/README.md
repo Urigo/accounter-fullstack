@@ -8,8 +8,8 @@ Each run:
 1. drops and recreates the e2e database (`accounter_e2e` by default), migrates it to the latest
    migration and seeds it (`seed-database.ts`, data in `data.ts`);
 2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`);
-3. builds the client into `dist-e2e` with `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves
-   it with `vite preview`;
+3. builds the client into `dist-e2e` (`dist-e2e-<port>` for a non-default `E2E_SERVER_PORT`) with
+   `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
 4. runs `*.e2e.ts` in Chromium.
 
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
@@ -41,13 +41,31 @@ yarn test:e2e
 Ports 4000 (server) and 4183 (client) must be free: neither server is reused, so a dev server
 pointed at another database can't be picked up by mistake.
 
+### Beside a dev server
+
+When something already holds 4000 (your own `yarn server:dev`, say), move the suite to other ports:
+
+```bash
+E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e
+```
+
+`E2E_SERVER_PORT` is passed to the server as `SERVER_PORT` and into the client build as its GraphQL
+URL. The client is built into `dist-e2e-<port>` for any port but 4000 (`dist-e2e` keeps the
+default), because the API URL is inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never
+serves a build aimed at another server. Pick ports outside the ones `yarn stack` hands out (servers
+on 4010–4090, clients on 3011–3091), the benchmark previews (4191, 4192) and the default pair; 4100
+and 4283 are clear of all of them. The suite does not take its ports from `yarn stack`: a stack's
+ports belong to its running server and client, and the suite always starts its own on a database of
+its own.
+
 Useful while iterating:
 
-- `E2E_SKIP_CLIENT_BUILD=1` serves the last `dist-e2e` build instead of building again (rebuild
-  after changing the client).
+- `E2E_SKIP_CLIENT_BUILD=1` serves the last build for the same server port (`dist-e2e`, or
+  `dist-e2e-<port>`) instead of building again (rebuild after changing the client).
 - `yarn test:e2e -g "back and forward"` runs matching tests; `--headed` or `--ui` shows the browser.
 - `E2E_POSTGRES_HOST`, `E2E_POSTGRES_PORT`, `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`,
-  `E2E_POSTGRES_DB` point at another local database; `E2E_CLIENT_PORT` moves the client.
+  `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
+  the server and the client.
 
 ## Writing tests
 
@@ -92,9 +110,10 @@ against the pull request's server, so a pull request that removes a field the ba
 queries fails the benchmark too; that is expected, and the job's other results still say whether the
 screen got slower.
 
-To compare two builds locally, build each with dev auth against the same server, serve each with
-`vite preview` from its own checkout (Vite allows one preview per project folder), and pass them as
-targets:
+The benchmark does not use `E2E_SERVER_PORT`: it takes the URLs of the previews you pass as targets,
+and the server port is whatever you inlined into each build with `GRAPHQL_URL`. To compare two
+builds locally, build each with dev auth against the same server, serve each with `vite preview`
+from its own checkout (Vite allows one preview per project folder), and pass them as targets:
 
 ```bash
 ALLOW_DEV_AUTH=1 DEV_AUTH_USER_ID=00000000-0000-4000-8000-00000000e2e1 GRAPHQL_URL=http://localhost:4000/graphql yarn workspace @accounter/client vite build --outDir dist-bench
