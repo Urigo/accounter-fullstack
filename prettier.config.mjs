@@ -105,6 +105,14 @@ const config = {
     },
     {
       /**
+       * NetSuite SuiteScript 2.0 runs ES5 only, where a trailing comma in a call's arguments is a
+       * syntax error. Keep trailing commas to arrays and objects there.
+       */
+      files: 'packages/netsuite-bank-feed/src/FileCabinet/**/*.js',
+      options: { trailingComma: 'es5' },
+    },
+    {
+      /**
        * PostgreSQL formatting options for prettier-plugin-sql.
        * - language: PostgreSQL dialect for SQL formatting
        * - keywordCase: Format SQL keywords to UPPERCASE for consistency

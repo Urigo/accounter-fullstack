@@ -37,6 +37,7 @@ const ROLE_LABELS: Record<string, string> = {
   employee: 'Employee',
   scraper: 'Scraper',
   gmail_listener: 'Gmail Listener',
+  netsuite_bank_feed: 'NetSuite Bank Feed',
 };
 
 const roleLabel = (roleId: string): string => ROLE_LABELS[roleId] ?? roleId;

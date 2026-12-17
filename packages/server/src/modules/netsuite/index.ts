@@ -1,4 +1,5 @@
 import { createModule } from 'graphql-modules';
+import { NetSuiteBankFeedProvider } from './providers/netsuite-bank-feed.provider.js';
 import { NetSuiteLinksProvider } from './providers/netsuite-links.provider.js';
 import { NetSuiteProvider } from './providers/netsuite.provider.js';
 import { netSuiteResolvers } from './resolvers/netsuite.resolvers.js';
@@ -11,7 +12,7 @@ export const netSuiteModule = createModule({
   dirname: __dirname,
   typeDefs: [netsuite],
   resolvers: [netSuiteResolvers],
-  providers: () => [NetSuiteProvider, NetSuiteLinksProvider],
+  providers: () => [NetSuiteProvider, NetSuiteLinksProvider, NetSuiteBankFeedProvider],
 });
 
 export * as NetSuiteTypes from './types.js';

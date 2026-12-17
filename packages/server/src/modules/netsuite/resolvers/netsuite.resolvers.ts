@@ -1,3 +1,7 @@
+import {
+  getBankFeedAccounts,
+  getBankFeedStatements,
+} from '../helpers/bank-feed-statements.helper.js';
 import { syncNetSuiteExpenseReports } from '../helpers/sync-expense-reports.helper.js';
 import { NetSuiteProvider } from '../providers/netsuite.provider.js';
 import type { NetsuiteModule } from '../types.js';
@@ -8,6 +12,9 @@ export const netSuiteResolvers: NetsuiteModule.Resolvers = {
       const accountId = await injector.get(NetSuiteProvider).getAccountId();
       return { id: accountId, accountId };
     },
+    netSuiteBankFeedAccounts: (_parent, _args, { injector }) => getBankFeedAccounts(injector),
+    netSuiteBankFeedTransactions: (_parent, { requests }, { injector }) =>
+      getBankFeedStatements(injector, requests),
   },
   Mutation: {
     syncNetSuiteExpenseReports: (_parent, { fromDate, toDate }, { injector }) =>

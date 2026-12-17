@@ -76,6 +76,8 @@ export default [
       '.yarn/',
       '**/*.pdf',
       '**/.claude/',
+      // NetSuite SuiteScript 2.0 (ES5 AMD modules); its tests parse it as ES5 and load it.
+      'packages/netsuite-bank-feed/src/FileCabinet/',
     ],
   },
   // @theguild entrypoint currently patches ESLint via @rushstack/eslint-patch,

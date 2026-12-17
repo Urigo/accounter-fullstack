@@ -64,11 +64,12 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 const API_KEY_ROLES = [
   { value: 'scraper', label: 'Scraper' },
   { value: 'gmail_listener', label: 'Gmail Listener' },
+  { value: 'netsuite_bank_feed', label: 'NetSuite Bank Feed' },
 ] as const;
 
 const formSchema = z.object({
   name: z.string().trim().min(1, 'Name is required'),
-  roleId: z.enum(['scraper', 'gmail_listener']),
+  roleId: z.enum(['scraper', 'gmail_listener', 'netsuite_bank_feed']),
 });
 
 type FormValues = z.infer<typeof formSchema>;
