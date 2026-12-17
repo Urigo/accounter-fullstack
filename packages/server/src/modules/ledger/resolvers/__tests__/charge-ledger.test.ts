@@ -1,5 +1,6 @@
 import type { GraphQLResolveInfo } from 'graphql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_CLIENT_HEADER } from '@accounter/yoga-plugin-agent-api';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { ledgerGenerationByCharge } from '../../helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../providers/ledger.provider.js';
@@ -33,7 +34,7 @@ const record = (id: string, invoiceDate: string) =>
   ({ id, charge_id: charge.id, invoice_date: invoiceDate }) as IGetLedgerRecordsByChargesIdsResult;
 
 /** One request: one LedgerProvider, whose stored records the generation fills in. */
-function request(initial: IGetLedgerRecordsByChargesIdsResult[]) {
+function request(initial: IGetLedgerRecordsByChargesIdsResult[], headers: HeadersInit = {}) {
   let stored = initial;
   const provider = new LedgerProvider({} as never, {} as never);
   provider.getLedgerRecordsByChargesIdLoader = {
@@ -41,6 +42,7 @@ function request(initial: IGetLedgerRecordsByChargesIdsResult[]) {
   } as unknown as LedgerProvider['getLedgerRecordsByChargesIdLoader'];
   const context = {
     injector: { get: (token: unknown) => (token === LedgerProvider ? provider : undefined) },
+    request: new Request('http://localhost/graphql', { headers }),
   } as unknown as GraphQLModules.ModuleContext;
   const store = (records: IGetLedgerRecordsByChargesIdsResult[]) => {
     stored = records;
@@ -98,5 +100,32 @@ describe('Charge.ledger', () => {
     vi.mocked(ledgerGenerationByCharge).mockRejectedValue(new Error('missing exchange rate'));
     const result = await resolveLedger(charge, { generateIfMissing: true }, context, info);
     expect(result.records).toEqual([]);
+  });
+
+  describe('for an agent', () => {
+    const agent = { [AGENT_CLIENT_HEADER]: 'claude' };
+
+    it('refuses generateIfMissing with a pointer to the read and to regenerateLedgerRecords', async () => {
+      const { context } = request([], agent);
+      const answer = resolveLedger(charge, { generateIfMissing: true }, context, info);
+      await expect(answer).rejects.toMatchObject({
+        extensions: { code: 'AGENT_CLOSED_ARGUMENT', chargeId: charge.id },
+      });
+      await expect(answer).rejects.toThrow(/regenerateLedgerRecords\(chargeIds: \["[^"]+"\]\)/);
+      expect(ledgerGenerationByCharge).not.toHaveBeenCalled();
+    });
+
+    it('refuses it for a charge that has records as well, so the answer does not vary', async () => {
+      const { context } = request([record('a', '2024-01-01')], agent);
+      await expect(
+        resolveLedger(charge, { generateIfMissing: true }, context, info),
+      ).rejects.toMatchObject({ extensions: { code: 'AGENT_CLOSED_ARGUMENT' } });
+    });
+
+    it('answers the plain read', async () => {
+      const { context } = request([record('a', '2024-01-01')], agent);
+      const result = await resolveLedger(charge, {}, context, info);
+      expect(result.records.map(r => r.id)).toEqual(['a']);
+    });
   });
 });

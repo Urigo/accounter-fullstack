@@ -1,4 +1,5 @@
-import type { GraphQLResolveInfo } from 'graphql';
+import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
+import { agentClientOf } from '@accounter/yoga-plugin-agent-api';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
@@ -6,6 +7,26 @@ import { LedgerProvider } from '../providers/ledger.provider.js';
 import { LedgerModule } from '../types.js';
 
 const { warn } = getLogger(import.meta.url);
+
+/**
+ * `generateIfMissing: true` stores ledger records from a read. Agents read through a query tool
+ * that is meant to change nothing, and a change to the books reaches them only through a mutation
+ * marked `@agent`, so the argument is closed to them. Refused before anything is generated, in
+ * every case (with a variable as well as a literal), so the answer does not depend on whether the
+ * charge happens to have records.
+ */
+function refuseAgentLedgerGeneration(
+  context: GraphQLModules.ModuleContext,
+  chargeId: string,
+): void {
+  if (!agentClientOf((context as { request?: Request }).request)) {
+    return;
+  }
+  throw new GraphQLError(
+    `Not applied: Charge.ledger(generateIfMissing: true) stores the charge's ledger, and agents change the books only through mutations. Ask for Charge.ledger without the argument to read the stored records (and validate, to see what a fresh generation would store), or call regenerateLedgerRecords(chargeIds: ["${chargeId}"]) to store the generated ledger.`,
+    { extensions: { code: 'AGENT_CLOSED_ARGUMENT', chargeId } },
+  );
+}
 
 /**
  * The charge's stored ledger records. With `generateIfMissing`, a charge with none has its ledger
@@ -22,6 +43,9 @@ async function loadChargeLedgerRecords(
   context: GraphQLModules.ModuleContext,
   info: GraphQLResolveInfo,
 ) {
+  if (generateIfMissing) {
+    refuseAgentLedgerGeneration(context, charge.id);
+  }
   const ledgerProvider = context.injector.get(LedgerProvider);
   const stored = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(charge.id);
   if (!generateIfMissing || stored.length > 0) {

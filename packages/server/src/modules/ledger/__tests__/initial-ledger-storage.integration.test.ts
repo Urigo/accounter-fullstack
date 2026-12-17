@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { buildAdminContextFromDb } from '../../../__tests__/helpers/admin-context-builder.js';
 import { TestDatabase } from '../../../__tests__/helpers/db-setup.js';
 import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
+import { LedgerLockError } from '../../../shared/errors.js';
 import { Currency } from '../../../shared/enums.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import { createLedgerTestContext } from '../../../test-utils/ledger-injector.js';
@@ -57,6 +58,15 @@ describe('Storing a charge’s first ledger', () => {
         [chargeId],
       );
       return Number(rows[0]!.count);
+    });
+
+  const storedIds = () =>
+    asOwner(async client => {
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT id FROM ${qualifyTable('ledger_records')} WHERE charge_id = $1 ORDER BY id`,
+        [chargeId],
+      );
+      return rows.map(row => row.id);
     });
 
   const newContext = () => createLedgerTestContext({ pool, moduleId: 'ledger', businessId: ownerId });
@@ -208,5 +218,33 @@ describe('Storing a charge’s first ledger', () => {
         }),
       ).rejects.toMatchObject({ code: '55P03' });
     });
+  });
+
+  it('rolls back a ledger write that meets a flagged record, inserts and all', async () => {
+    await newCharge();
+    await storeInitialGeneratedRecords(chargeId, records(), newContext().injector);
+    await asOwner(client =>
+      client.query(`UPDATE ${qualifyTable('ledger_records')} SET locked = TRUE WHERE charge_id = $1`, [
+        chargeId,
+      ]),
+    );
+    const before = await storedIds();
+    const { injector } = newContext();
+    const ledgerProvider = injector.get(LedgerProvider);
+
+    // As regenerateLedgerRecords writes: insert the new records, delete the replaced ones.
+    await expect(
+      injector.get(TenantAwareDBClient).transaction(async client => {
+        const stored = await ledgerProvider.lockChargeLedger(chargeId, client);
+        await ledgerProvider.insertLedgerRecords(
+          { ledgerRecords: records().map(record => convertToStorageInputRecord(record, ownerId)) },
+          client,
+        );
+        await ledgerProvider.deleteLedgerRecordsOnClient(stored!, client);
+      }),
+    ).rejects.toBeInstanceOf(LedgerLockError);
+
+    // The flagged records are still there, and the records inserted before the refusal are not.
+    expect(await storedIds()).toEqual(before);
   });
 });

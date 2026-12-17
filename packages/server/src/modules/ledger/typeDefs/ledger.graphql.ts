@@ -139,7 +139,7 @@ export default gql`
   extend interface Charge {
     " the charge's stored ledger records (newest invoice date first), with their balance and their validation against a fresh generation "
     ledger(
-      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge locked by the ledger lock or one that already has records. Default false: the stored records as they are "
+      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge locked by the ledger lock or one that already has records. Default false: the stored records as they are. Closed to agents: they read the stored ledger without it, and store one with regenerateLedgerRecords "
       generateIfMissing: Boolean = false
     ): Ledger!
   }

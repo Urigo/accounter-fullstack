@@ -294,6 +294,10 @@ async function regenerateSingleChargeLedgerRecords(
       };
     }
 
+    // The writes cleared the record cache before they committed: a read in between may have cached
+    // the records as they were.
+    ledgerProvider.clearCache();
+
     const degradedCharges = await degradeChargesAccountantApproval(injector, [chargeId]);
 
     return {
