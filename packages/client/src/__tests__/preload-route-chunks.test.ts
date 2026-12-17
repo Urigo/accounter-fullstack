@@ -58,4 +58,20 @@ describe('preloadScript', () => {
     expect(run('/charges/123')).toEqual([]);
     expect(run('/businesses')).toEqual([]);
   });
+  it('matches an id segment against a UUID, and nothing else', () => {
+    const links: string[] = [];
+    const open = (pathname: string) =>
+      runInNewContext(preloadScript({ '/businesses/:businessId': ['/assets/business.js'] }), {
+        location: { pathname },
+        document: {
+          createElement: () => ({ href: '' }),
+          head: { appendChild: (link: { href: string }) => links.push(`${pathname} ${link.href}`) },
+        },
+      });
+    open('/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/');
+    open('/businesses/ledger');
+    open('/businesses');
+    open('/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/extra');
+    expect(links).toEqual(['/businesses/bfe7ba3d-ff20-4f2a-8ece-6aa369b110af/ /assets/business.js']);
+  });
 });
