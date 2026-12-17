@@ -2,7 +2,7 @@
  * `yarn check:client` and `yarn check:server`: the local checks a change needs before it is
  * committed, run in order with one summary line per step.
  *
- * Every step's full output goes to `node_modules/.cache/check/<step>.log`. A failing step prints
+ * Every step's full output goes to `node_modules/.cache/check/<target>/<step>.log`. A failing step prints
  * that path and the few lines that say what went wrong, so a caller (often an AI agent) reads ten
  * lines instead of thousands. It stops at the first failure unless `--keep-going`.
  *
@@ -17,6 +17,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  baseCandidates,
   CHECK_USAGE,
   describeVitest,
   EXCERPT_LINES,
@@ -33,9 +34,14 @@ import {
 } from './options.js';
 
 const repoRoot = join(import.meta.dirname, '../..');
-const logDirectory = join(repoRoot, 'node_modules/.cache/check');
+// Per target: `check:client` and `check:server` share step names (codegen, vitest, ...), and a log
+// that two runs write at once is unreadable.
+function logDirectoryFor(target: string): string {
+  return join(repoRoot, 'node_modules/.cache/check', target);
+}
 
-type ChangedFiles = { mergeBase: string; files: string[] };
+/** `base` is the ref that was actually used, which is not always the one that was asked for. */
+type ChangedFiles = { base: string; mergeBase: string; files: string[] };
 
 type Planned =
   | { type: 'run'; args: string[]; env?: Record<string, string>; detail?: string }
@@ -66,7 +72,7 @@ function git(args: string[]): { ok: boolean; stdout: string } {
  * plus untracked files. Deleted files are left out; there is nothing to check in them.
  */
 function readChangedFiles(base: string): ChangedFiles {
-  const resolved = [base, 'main'].find(
+  const resolved = baseCandidates(base).find(
     ref => git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).ok,
   );
   if (resolved === undefined) {
@@ -87,7 +93,7 @@ function readChangedFiles(base: string): ChangedFiles {
   const files = [...new Set([...splitNul(tracked.stdout), ...splitNul(untracked.stdout)])]
     .filter(file => existsSync(join(repoRoot, file)))
     .sort();
-  return { mergeBase: sha, files };
+  return { base: resolved, mergeBase: sha, files };
 }
 
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
@@ -129,11 +135,11 @@ function vitestStep(project: 'client' | 'unit'): Step {
       if (!options.related) {
         return { type: 'run', args: ['vitest', 'run', '--project', project] };
       }
-      const { files } = changed();
+      const { files, base } = changed();
       if (files.length === 0) {
         return {
           type: 'skip',
-          reason: `no tests related to the change (nothing differs from ${options.base})`,
+          reason: `no tests related to the change (nothing differs from ${base})`,
         };
       }
       return {
@@ -311,7 +317,7 @@ type StepResult = { id: string; ok: boolean; durationMs: number };
 async function runStep(step: Step, context: Context): Promise<StepResult> {
   const started = Date.now();
   const elapsed = (): number => Date.now() - started;
-  const logFile = join(logDirectory, `${step.id}.log`);
+  const logFile = join(logDirectoryFor(context.options.target), `${step.id}.log`);
   const planned = step.plan(context);
 
   if (planned.type === 'skip') {
@@ -335,8 +341,15 @@ async function runStep(step: Step, context: Context): Promise<StepResult> {
   }
   const output = readFileSync(logFile, 'utf8');
   const ok = code === 0;
+  // A vitest run that printed no totals either found no related tests (and passed) or crashed
+  // before any test ran: only the first is worth a detail, the excerpt explains the second.
+  const vitestSummary = step.kind === 'vitest' ? parseVitestSummary(output) : null;
   const detail =
-    step.kind === 'vitest' ? describeVitest(parseVitestSummary(output)) : planned.detail;
+    step.kind === 'vitest'
+      ? vitestSummary || ok
+        ? describeVitest(vitestSummary)
+        : undefined
+      : planned.detail;
   console.log(
     formatStepLine({ status: ok ? 'PASS' : 'FAIL', id: step.id, durationMs: elapsed(), detail }),
   );
@@ -365,7 +378,7 @@ async function main(): Promise<number> {
     return 0;
   }
 
-  mkdirSync(logDirectory, { recursive: true });
+  mkdirSync(logDirectoryFor(options.target), { recursive: true });
   let changedFiles: ChangedFiles | undefined;
   const context: Context = {
     options,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baseCandidates,
   describeVitest,
   failureExcerpt,
   formatDuration,
@@ -63,6 +64,14 @@ describe('parseCheckArgs', () => {
     expect(() => parseCheckArgs(['client', '--changed', '--related'])).toThrow();
     expect(() => parseCheckArgs(['database'])).toThrow(/target/);
     expect(() => parseCheckArgs([])).toThrow(/target/);
+  });
+});
+
+describe('baseCandidates', () => {
+  it('falls back to main only for the default base', () => {
+    expect(baseCandidates('origin/main')).toEqual(['origin/main', 'main']);
+    expect(baseCandidates('origin/mian')).toEqual(['origin/mian']);
+    expect(baseCandidates('some-branch')).toEqual(['some-branch']);
   });
 });
 
@@ -236,6 +245,8 @@ describe('formatting', () => {
     expect(formatDuration(1234)).toBe('1.2s');
     expect(formatDuration(94_000)).toBe('1m34s');
     expect(formatDuration(3_605_000)).toBe('60m05s');
+    expect(formatDuration(119_600)).toBe('2m00s');
+    expect(formatDuration(179_700)).toBe('3m00s');
   });
 
   it('prints one aligned line per step', () => {

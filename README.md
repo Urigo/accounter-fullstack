@@ -244,8 +244,8 @@ failure (`--keep-going` runs them all): the GraphQL and Relay codegen, `tsc --no
 the Playwright suite's typecheck, the client vitest project, then ESLint and `prettier --check` on
 the files that differ from `origin/main`. Each step prints one line (name, PASS/FAIL, duration, and
 the file and test counts for vitest). The full output goes to
-`node_modules/.cache/check/<step>.log`; a failing step prints that path and the last ~30 lines that
-say what went wrong, such as the failing test names and assertion diffs.
+`node_modules/.cache/check/<target>/<step>.log`; a failing step prints that path and the last ~30
+lines that say what went wrong, such as the failing test names and assertion diffs.
 
 ```sh
 yarn check:client                    # the whole client suite
@@ -262,6 +262,10 @@ server typecheck need `yarn build:tools` and the SQL types from `yarn generate`;
 reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
 needs no database; the server's `unit` project does connect to the local `accounter_test` database
 (see [Testing](#testing)).
+
+Neither command regenerates the SQL types (`generate:sql` needs a database): after changing a query,
+run `yarn generate` as well. Run `check:client` and `check:server` one after the other, not in
+parallel; both rewrite the same generated files.
 
 ### Replaying a change over a whole database
 
