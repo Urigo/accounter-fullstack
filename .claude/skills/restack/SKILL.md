@@ -37,7 +37,7 @@ it.
 ```bash
 git status --short # must print nothing
 git fetch origin
-yarn restack:list 1 < prefix > --expect-commits
+yarn restack:list "<prefix>" --expect-commits 1
 ```
 
 The table lists every PR of the stack bottom first: state, base, head sha, commits, mergeable, the
@@ -118,7 +118,7 @@ ask the user.
 ## 3. Check before pushing
 
 ```bash
-git range-diff -s < old-base > .. < old-top-sha > origin/main..HEAD
+git range-diff -s "<old-base>..<old-top-sha>" origin/main..HEAD
 ```
 
 (After a fix, as in C, compare against the same old range.) Every moved commit showing `=` means the
@@ -171,13 +171,14 @@ A worktree on a detached HEAD needs nothing.
 ## 6. Verify and report
 
 ```bash
-yarn restack:list 1 --wait < prefix > --expect-commits
+yarn restack:list "<prefix>" --wait --expect-commits 1
 ```
 
 Every open PR must have the previous step's branch as its base (the lowest one `main`), `commits` 1,
 mergeable `MERGEABLE`, and the head sha you pushed. GitHub shows stale commit counts and `UNKNOWN`
-mergeability for a few seconds after a force-push: wait and rerun (`--wait` retries the `UNKNOWN`
-ones) before acting on either.
+mergeability for a few seconds after a force-push. `--wait` retries only the `UNKNOWN` mergeability
+(commit counts are read once, for open PRs): wait and run the command again before acting on a
+count.
 
 Report this table, then what was not done (local branches that are behind and the command for each,
 checks that were skipped, conflicts and how they were resolved):

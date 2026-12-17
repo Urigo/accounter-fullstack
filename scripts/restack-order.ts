@@ -9,7 +9,8 @@ export type StackPr = {
   base: string;
   head: string;
   headSha: string;
-  commits: number;
+  /** Null when not fetched: only open PRs get a count. */
+  commits: number | null;
   mergeable: string;
   mergedAt: string | null;
   url: string;
@@ -77,7 +78,11 @@ export function problemsIn(ordered: StackPr[], options: CheckOptions): Map<numbe
   for (const pr of ordered.filter(item => item.state === 'OPEN')) {
     const wantedBase = previous ? previous.head : options.mainBranch;
     if (pr.base !== wantedBase) add(pr, `base is ${pr.base}, expected ${wantedBase}`);
-    if (options.expectCommits !== undefined && pr.commits !== options.expectCommits) {
+    if (
+      options.expectCommits !== undefined &&
+      pr.commits !== null &&
+      pr.commits !== options.expectCommits
+    ) {
       add(pr, `${pr.commits} commits, expected ${options.expectCommits}`);
     }
     if (pr.mergeable === 'CONFLICTING') add(pr, 'conflicts');

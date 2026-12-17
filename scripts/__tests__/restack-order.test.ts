@@ -70,6 +70,11 @@ describe('problemsIn', () => {
     expect(problems.get(3)).toEqual(['mergeable UNKNOWN: recheck in a few seconds']);
   });
 
+  it('ignores PRs whose commits were not fetched', () => {
+    const ordered = orderStack([pr(1, 'a', 'main', { commits: null })]);
+    expect(problemsIn(ordered, options).size).toBe(0);
+  });
+
   it('skips the commit count check when none is expected', () => {
     const ordered = orderStack([pr(1, 'a', 'main', { commits: 3 })]);
     expect(problemsIn(ordered, { mainBranch: 'main' }).size).toBe(0);
