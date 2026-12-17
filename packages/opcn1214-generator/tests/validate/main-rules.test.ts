@@ -5,7 +5,7 @@ import { renderReport } from '../../src/file/assemble.js';
 import type { Report1214Input } from '../../src/model/input.js';
 import { runPipeline } from '../../src/pipeline.js';
 import type { Issue } from '../../src/validate/issue.js';
-import { earliestNoticeDate } from '../../src/validate/main-rules.js';
+import { earliestNoticeDate, withholdingFileNumberProblem } from '../../src/validate/main-rules.js';
 import type { RuleId } from '../../src/validate/rules.js';
 import {
   foreignAppendix,
@@ -758,6 +758,16 @@ describe('main.withholdingFile.format (SPEC §10.3, §15 A-28)', () => {
     expect(
       issuesOf(minimalInput({ company: { withholdingFileNumber: '95140000a' } }), RULE),
     ).toEqual([]);
+  });
+
+  it('checks a value on its own with withholdingFileNumberProblem', () => {
+    // the same verdicts as the report: format, then the check digit
+    expect(withholdingFileNumberProblem('921345674')).toBeNull();
+    expect(withholdingFileNumberProblem('951400001')).toBeNull();
+    expect(withholdingFileNumberProblem('921345675')).toBe('checkDigit');
+    for (const value of ['851400009', '140000000', '95140000a', '9213456741', ' 921345674', '']) {
+      expect(withholdingFileNumberProblem(value)).toBe('format');
+    }
   });
 
   it('is reported on parsed files too', () => {
