@@ -4,9 +4,9 @@ import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
+import { groupTrialBalance, trialBalanceTotals } from './trial-balance-groups.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
-import type { ExtendedSortCode } from './trial-balance-report-sort-code.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -33,22 +33,23 @@ import type { ExtendedSortCode } from './trial-balance-report-sort-code.js';
         formatted
         raw
       }
+      openingBalance {
+        formatted
+        raw
+      }
+      closingBalance {
+        formatted
+        raw
+      }
+    }
+    priorYearsResult {
+      formatted
+      raw
     }
   }
 `;
 
-function roundNearest100(num: number): number {
-  return Math.floor(num / 100) * 100;
-}
-
-export type SortCodeGroup = {
-  sortCodes: Record<number, ExtendedSortCode>;
-  totalCredit: number;
-  totalDebit: number;
-  credit: number;
-  debit: number;
-  sum: number;
-};
+export type { SortCodeGroup } from './trial-balance-groups.js';
 
 type Props = {
   data: FragmentType<typeof TrialBalanceTableFieldsFragmentDoc>;
@@ -57,66 +58,32 @@ type Props = {
 };
 
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
-  const { businessTransactionsSum } = getFragmentData(TrialBalanceTableFieldsFragmentDoc, data);
-  const sortCodesGroups = useMemo(() => {
-    const adjustedSortCodes: Record<number, SortCodeGroup> = {};
-
-    for (const record of businessTransactionsSum) {
-      // use default group if no sort code
-      record.business.sortCode ??= {
-        id: '-999',
-        key: -999,
-        name: 'Misc',
-      };
-      // ignore if no total sum
-      const sumIsZero =
-        !record.total.raw || (record.total.raw < 0.001 && record.total.raw > -0.001);
-      if (!filter.isShowZeroedAccounts && sumIsZero) {
-        continue;
-      }
-
-      const groupCode = roundNearest100(record.business.sortCode.key);
-      adjustedSortCodes[groupCode] ??= {
-        sortCodes: {},
-        totalCredit: 0,
-        totalDebit: 0,
-        credit: 0,
-        debit: 0,
-        sum: 0,
-      };
-      const group = adjustedSortCodes[groupCode];
-
-      group.sortCodes[record.business.sortCode.key] ??= {
-        ...record.business.sortCode,
-        totalCredit: 0,
-        totalDebit: 0,
-        records: [],
-        credit: 0,
-        debit: 0,
-        sum: 0,
-      };
-      const sortCode = group.sortCodes[record.business.sortCode.key];
-
-      sortCode.totalCredit += record.credit.raw;
-      sortCode.totalDebit += record.debit.raw;
-      sortCode.sum += record.total.raw;
-      group.totalCredit += record.credit.raw;
-      group.totalDebit += record.debit.raw;
-      group.sum += record.total.raw;
-
-      if (record.total.raw > 0) {
-        sortCode.credit += record.total.raw;
-        group.credit += record.total.raw;
-      } else {
-        sortCode.debit += record.total.raw;
-        group.debit += record.total.raw;
-      }
-
-      sortCode.records.push(record);
-    }
-
-    return adjustedSortCodes;
-  }, [businessTransactionsSum, filter.isShowZeroedAccounts]);
+  const { businessTransactionsSum, priorYearsResult } = getFragmentData(
+    TrialBalanceTableFieldsFragmentDoc,
+    data,
+  );
+  const withOpeningBalances = !!priorYearsResult;
+  const sortCodesGroups = useMemo(
+    () =>
+      groupTrialBalance(businessTransactionsSum, {
+        includeZeroedAccounts: !!filter.isShowZeroedAccounts,
+        includeZeroBalanceWithMovement: false,
+      }),
+    [businessTransactionsSum, filter.isShowZeroedAccounts],
+  );
+  // the CSV keeps every account that had movement, whatever the screen hides
+  const csvGroups = useMemo(
+    () =>
+      groupTrialBalance(businessTransactionsSum, {
+        includeZeroedAccounts: !!filter.isShowZeroedAccounts,
+        includeZeroBalanceWithMovement: true,
+      }),
+    [businessTransactionsSum, filter.isShowZeroedAccounts],
+  );
+  const totals = useMemo(
+    () => trialBalanceTotals(sortCodesGroups, priorYearsResult?.raw),
+    [sortCodesGroups, priorYearsResult?.raw],
+  );
 
   return (
     <Table>
@@ -125,12 +92,14 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
           <TableHead>Sort Code</TableHead>
           <TableHead>Account</TableHead>
           <TableHead>Account Name</TableHead>
+          {withOpeningBalances && <TableHead>Opening Balance</TableHead>}
           <TableHead>Total Debit</TableHead>
           <TableHead>Total Credit</TableHead>
-          <TableHead>Balance</TableHead>
+          <TableHead>{withOpeningBalances ? 'Closing Balance' : 'Balance'}</TableHead>
           <TableHead>
             <DownloadCSV
-              data={sortCodesGroups}
+              data={csvGroups}
+              priorYearsResult={priorYearsResult?.raw}
               fromDate={filter.fromDate ?? undefined}
               toDate={filter.toDate ?? undefined}
             />
@@ -145,36 +114,26 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
             group={group}
             filter={filter}
             isAllOpened={isAllOpened}
+            withOpeningBalances={withOpeningBalances}
           />
         ))}
+        {priorYearsResult && (
+          <TableRow className="bg-gray-100">
+            <TableCell colSpan={3}>Retained earnings (prior years)</TableCell>
+            <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+            <TableCell />
+            <TableCell />
+            <TableCell>{formatStringifyAmount(priorYearsResult.raw)}</TableCell>
+            <TableCell />
+          </TableRow>
+        )}
         <TableRow className="bg-gray-100">
           <TableCell colSpan={2}>Report total:</TableCell>
           <TableCell />
-          <TableCell>
-            (
-            {formatStringifyAmount(
-              Object.values(sortCodesGroups).reduce(
-                (totalDebit, row) => totalDebit + row.totalDebit,
-                0,
-              ),
-            )}
-            )
-          </TableCell>
-          <TableCell>
-            (
-            {formatStringifyAmount(
-              Object.values(sortCodesGroups).reduce(
-                (totalCredit, row) => totalCredit + row.totalCredit,
-                0,
-              ),
-            )}
-            )
-          </TableCell>
-          <TableCell colSpan={1}>
-            {formatStringifyAmount(
-              Object.values(sortCodesGroups).reduce((total, row) => total + row.sum, 0),
-            )}
-          </TableCell>
+          {withOpeningBalances && <TableCell>{formatStringifyAmount(totals.opening)}</TableCell>}
+          <TableCell>({formatStringifyAmount(totals.totalDebit)})</TableCell>
+          <TableCell>({formatStringifyAmount(totals.totalCredit)})</TableCell>
+          <TableCell colSpan={1}>{formatStringifyAmount(totals.sum)}</TableCell>
         </TableRow>
       </TableBody>
     </Table>
