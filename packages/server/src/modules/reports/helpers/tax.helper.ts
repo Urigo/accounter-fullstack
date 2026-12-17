@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
@@ -56,6 +57,8 @@ export async function calculateYearTax(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
+  /** The reported business's admin context; defaults to the logged-in one */
+  adminContext?: AdminContext,
 ) {
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
   let profitAndLoss = profitLossByYear.get(year);
@@ -79,6 +82,7 @@ export async function calculateYearTax(
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
+    adminContext,
   );
 
   return {
@@ -98,6 +102,8 @@ export async function calculateTaxAmounts(
   yearlyResearchAndDevelopmentExpensesAmount: number,
   threeYearsResearchAndDevelopmentExpensesForTax: number,
   profitBeforeTaxAmount: number,
+  /** The reported business's admin context; defaults to the logged-in one */
+  adminContext?: AdminContext,
 ) {
   const {
     general: {
@@ -105,10 +111,11 @@ export async function calculateTaxAmounts(
         fineTaxCategoryId,
         untaxableGiftsTaxCategoryId,
         salaryExcessExpensesTaxCategoryId,
+        donationsTaxCategoryId,
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
-  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
 
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
@@ -147,6 +154,11 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
+  // donations are not a deductible expense (they earn a section 46 credit instead)
+  const donationsFilter: FilteringOptions = {
+    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
+    negate: true,
+  };
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
       sortCode === RESERVES_SORT_CODE && !excludedTaxCategories.includes(financialEntityId),
@@ -183,6 +195,7 @@ export async function calculateTaxAmounts(
     nontaxableLinkage,
     specialTaxableIncome,
     securitiesFairValue,
+    donations,
   ] = recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
     untaxableGiftsFilter,
     finesFilter,
@@ -190,6 +203,7 @@ export async function calculateTaxAmounts(
     nontaxableLinkageFilter,
     specialTaxableIncomeFilter,
     securitiesFairValueFilter,
+    donationsFilter,
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
@@ -231,6 +245,7 @@ export async function calculateTaxAmounts(
     yearlyResearchAndDevelopmentExpensesAmount +
     fines.amount +
     untaxableGifts.amount +
+    donations.amount +
     businessTripsExcessExpensesAmount +
     salaryExcessExpensesAmount +
     reserves.amount +
@@ -260,6 +275,7 @@ export async function calculateTaxAmounts(
     researchAndDevelopmentExpensesForTax,
     fines,
     untaxableGifts,
+    donations,
     businessTripsExcessExpensesAmount,
     salaryExcessExpensesAmount,
     reserves,
