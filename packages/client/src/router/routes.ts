@@ -107,24 +107,36 @@ function getDepreciationReportParams(filter?: DepreciationReportFilter | null): 
   return params.size > 0 ? `?${params}` : '';
 }
 
-/** The tax report's search params: `?year=2024&referenceYear=2022&referenceYear=2023` */
-export const TAX_REPORT_YEAR_PARAM = 'year';
-export const TAX_REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
+/**
+ * The search params of the yearly reports that compare a report year with reference years (the
+ * tax report and the profit and loss report): `?year=2024&referenceYear=2022&referenceYear=2023`
+ */
+export const REPORT_YEAR_PARAM = 'year';
+export const REPORT_REFERENCE_YEAR_PARAM = 'referenceYear';
 
-export function getTaxReportSearchParams(
+export function getReportYearsSearchParams(
   year?: number,
   referenceYears: readonly number[] = [],
 ): URLSearchParams {
   const params = new URLSearchParams();
   if (year) {
-    params.set(TAX_REPORT_YEAR_PARAM, String(year));
+    params.set(REPORT_YEAR_PARAM, String(year));
   }
   for (const referenceYear of referenceYears) {
     if (referenceYear !== year) {
-      params.append(TAX_REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
+      params.append(REPORT_REFERENCE_YEAR_PARAM, String(referenceYear));
     }
   }
   return params;
+}
+
+function getReportYearsHref(
+  path: string,
+  year?: number,
+  referenceYears?: readonly number[],
+): string {
+  const params = getReportYearsSearchParams(year, referenceYears);
+  return params.size > 0 ? `${path}?${params}` : path;
 }
 
 function getTrialBalanceReportHref(filter?: TrialBalanceReportFilters | null): string {
@@ -320,12 +332,10 @@ export const ROUTES = {
     DYNAMIC_REPORT: (filter?: DynamicReportFiltersType | null) =>
       `/reports/dynamic-report${getDynamicReportParams(filter)}`,
     VAT_MONTHLY: '/reports/vat-monthly',
-    PROFIT_AND_LOSS: (year?: number) =>
-      year ? `/reports/profit-and-loss/${year}` : '/reports/profit-and-loss',
-    TAX: (year?: number, referenceYears?: readonly number[]) => {
-      const params = getTaxReportSearchParams(year, referenceYears);
-      return params.size > 0 ? `/reports/tax?${params}` : '/reports/tax';
-    },
+    PROFIT_AND_LOSS: (year?: number, referenceYears?: readonly number[]) =>
+      getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
+    TAX: (year?: number, referenceYears?: readonly number[]) =>
+      getReportYearsHref('/reports/tax', year, referenceYears),
     DEPRECIATION: (filter?: DepreciationReportFilter | null) =>
       `/reports/depreciation${getDepreciationReportParams(filter)}`,
     SHAAM_6111: '/reports/shaam-6111',
