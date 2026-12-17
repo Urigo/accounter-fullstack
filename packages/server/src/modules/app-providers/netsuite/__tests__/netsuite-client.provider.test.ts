@@ -8,6 +8,8 @@ import {
   netSuiteHost,
   NetSuiteClientProvider,
   netSuiteTokenUrl,
+  RequestLimiter,
+  retryDelayMs,
   SUITEQL_PAGE_SIZE,
 } from '../netsuite-client.provider.js';
 
@@ -45,6 +47,7 @@ const decodePart = (part: string) => JSON.parse(Buffer.from(part, 'base64url').t
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('netSuiteHost', () => {
@@ -228,5 +231,95 @@ describe('the token request', () => {
     expect(netSuiteTokenUrl('TSTDRV1234567')).toBe(
       'https://tstdrv1234567.suitetalk.api.netsuite.com/services/rest/auth/oauth2/v1/token',
     );
+  });
+});
+
+describe('NetSuite concurrency limit', () => {
+  it('retries a request NetSuite refused with 429', async () => {
+    vi.useFakeTimers();
+    let refusals = 2;
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      if (String(input) === TOKEN_URL) {
+        return jsonResponse({ access_token: 'access-token', expires_in: 3600 });
+      }
+      if (refusals-- > 0) {
+        return jsonResponse({ title: 'Too Many Requests', status: 429 }, 429);
+      }
+      return jsonResponse({ items: [{ links: [], id: '1' }], hasMore: false, count: 1, offset: 0 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const rows = buildClient().suiteQl('SELECT id FROM subsidiary');
+    await vi.runAllTimersAsync();
+
+    await expect(rows).resolves.toEqual([{ id: '1' }]);
+    // the token, two refusals and the answer
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("gives up with NetSuite's message when the account stays busy", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) =>
+        String(input) === TOKEN_URL
+          ? jsonResponse({ access_token: 'access-token', expires_in: 3600 })
+          : jsonResponse(
+              {
+                title: 'Too Many Requests',
+                status: 429,
+                'o:errorDetails': [
+                  {
+                    detail: 'Concurrent request limit exceeded.',
+                    'o:errorCode': 'CONCURRENCY_LIMIT_EXCEEDED',
+                  },
+                ],
+              },
+              429,
+            ),
+      ),
+    );
+
+    const rows = buildClient().suiteQl('SELECT id FROM subsidiary');
+    const assertion = expect(rows).rejects.toThrow(
+      'NetSuite API returned status 429: CONCURRENCY_LIMIT_EXCEEDED',
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+  });
+
+  it("waits as long as NetSuite's Retry-After asks, else doubles the wait", () => {
+    const withHeader = new Response(null, { status: 429, headers: { 'retry-after': '3' } });
+    const without = new Response(null, { status: 429 });
+    expect(retryDelayMs(withHeader, 0)).toBe(3000);
+    expect(retryDelayMs(without, 0)).toBe(500);
+    expect(retryDelayMs(without, 2)).toBe(2000);
+  });
+
+  it('runs no more tasks at once than its limit, in the order they came', async () => {
+    const limiter = new RequestLimiter(2);
+    let running = 0;
+    let most = 0;
+    const order: number[] = [];
+    const task = (n: number) => async () => {
+      running++;
+      most = Math.max(most, running);
+      order.push(n);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      running--;
+      return n;
+    };
+
+    const results = await Promise.all([1, 2, 3, 4, 5].map(n => limiter.run(task(n))));
+
+    expect(results).toEqual([1, 2, 3, 4, 5]);
+    expect(most).toBe(2);
+    expect(order).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('frees the slot of a task that failed', async () => {
+    const limiter = new RequestLimiter(1);
+    await expect(limiter.run(() => Promise.reject(new Error('boom')))).rejects.toThrow('boom');
+    await expect(limiter.run(async () => 'next')).resolves.toBe('next');
   });
 });

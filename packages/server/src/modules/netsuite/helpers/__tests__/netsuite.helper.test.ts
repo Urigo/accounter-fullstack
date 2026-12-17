@@ -143,6 +143,7 @@ describe('toExpenseLine', () => {
       memo: 'Copenhagen',
       hasReceipt: true,
       isNonReimbursable: false,
+      isCorporateCard: false,
       travelRecordId: '5',
       nonDeductibleAccountId: '612',
     });

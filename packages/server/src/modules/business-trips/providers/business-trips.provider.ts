@@ -216,6 +216,19 @@ export class BusinessTripsProvider {
     await deleteChargesBusinessTrips.run({ chargeIds }, client ?? this.db);
   }
 
+  /**
+   * Links a charge to a business trip, moving it from any trip it was on. Like
+   * `unlinkChargesFromBusinessTrips`, it reads nothing first, so that it can run inside a caller's
+   * `transaction()` scope without a DataLoader read.
+   */
+  public async linkChargeToBusinessTrip(chargeId: string, businessTripId: string) {
+    this.getBusinessTripsByChargeIdLoader.clear(chargeId);
+    this.getBusinessTripsByIdLoader.clearAll();
+    this.getChargeIdsByBusinessTripIdLoader.clearAll();
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    return updateChargeBusinessTrip.run({ chargeId, businessTripId, ownerId }, this.db);
+  }
+
   public async updateBusinessTrip(params: IUpdateBusinessTripParams) {
     if (params.businessTripId) {
       const chargeIds = await this.getChargeIdsByBusinessTripIdLoader.load(params.businessTripId);

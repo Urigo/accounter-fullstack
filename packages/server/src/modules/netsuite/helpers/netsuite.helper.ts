@@ -54,6 +54,8 @@ export type NetSuiteExpenseLine = {
   memo: string | null;
   hasReceipt: boolean;
   isNonReimbursable: boolean;
+  /** paid with a corporate card, so the company paid it and no one is reimbursed */
+  isCorporateCard: boolean;
   travelRecordId: string | null;
   nonDeductibleAccountId: string | null;
 };
@@ -114,6 +116,40 @@ export function expenseReportsQuery(fromDate: string, toDate: string): string {
   ORDER BY t.trandate DESC, t.id DESC`;
 }
 
+/** A Travel Record of the Israeli localization: one employee's trip */
+export type NetSuiteTravelRecord = {
+  id: string;
+  employeeId: string | null;
+  /** the destination country's name, as NetSuite shows it */
+  countryName: string | null;
+  city: string | null;
+  fromDate: TimelessDateString | null;
+  toDate: TimelessDateString | null;
+  comments: string | null;
+};
+
+/** Ids go into SuiteQL text, so only plain NetSuite internal ids (digits) are accepted */
+function suiteQlIds(ids: readonly string[]): string {
+  for (const id of ids) {
+    if (!/^\d+$/.test(id)) {
+      throw new Error(`Not a NetSuite internal id: ${id}`);
+    }
+  }
+  return ids.join(', ');
+}
+
+export function travelRecordsQuery(ids: readonly string[]): string {
+  return `
+  SELECT r.id, r.custrecord_travel_employee_name AS employee,
+    BUILTIN.DF(r.custrecord_travel_destination_country) AS countryname,
+    r.custrecord_travel_destination_city AS city,
+    TO_CHAR(r.custrecord_travel_from_date, 'YYYY-MM-DD') AS fromdate,
+    TO_CHAR(r.custrecord_travel_to_date, 'YYYY-MM-DD') AS todate,
+    r.custrecord_travel_free_text AS comments
+  FROM customrecord_il_travel_record r
+  WHERE r.id IN (${suiteQlIds(ids)})`;
+}
+
 /** A SuiteQL value as a string, or null where SuiteQL left the column out */
 function text(row: SuiteQlRow, column: string): string | null {
   const value = row[column];
@@ -139,6 +175,23 @@ function date(row: SuiteQlRow, column: string): TimelessDateString {
 
 function flag(row: SuiteQlRow, column: string): boolean {
   return text(row, column) === 'T';
+}
+
+function optionalDate(row: SuiteQlRow, column: string): TimelessDateString | null {
+  const value = text(row, column);
+  return value !== null && isStrictDate(value) ? value : null;
+}
+
+export function toTravelRecord(row: SuiteQlRow): NetSuiteTravelRecord {
+  return {
+    id: requiredText(row, 'id'),
+    employeeId: text(row, 'employee'),
+    countryName: text(row, 'countryname'),
+    city: text(row, 'city'),
+    fromDate: optionalDate(row, 'fromdate'),
+    toDate: optionalDate(row, 'todate'),
+    comments: text(row, 'comments'),
+  };
 }
 
 export function toSubsidiary(row: SuiteQlRow): NetSuiteSubsidiary {
@@ -226,6 +279,7 @@ export function toExpenseLine(
     memo: line.memo ?? null,
     hasReceipt: line.receipt ?? false,
     isNonReimbursable: line.isnonreimbursable ?? false,
+    isCorporateCard: line.corporatecreditcard ?? false,
     travelRecordId: line.custcol_il_travel?.id ?? null,
     nonDeductibleAccountId: line.custcol_nondeductible_account?.id ?? null,
   };
