@@ -18,6 +18,11 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
   businessId: string;
   /** Ledger fingerprint tuples collected from the records behind this sum */
   fingerprintTuples: string[];
+  /**
+   * Local-currency balance (credit minus debit) before the period, set only when opening balances
+   * were requested. Profit & loss accounts open at zero.
+   */
+  openingBalance?: number;
 };
 
 export type VatExtendedCharge = IGetChargesByIdsResult & {

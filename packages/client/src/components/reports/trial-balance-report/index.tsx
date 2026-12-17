@@ -46,6 +46,8 @@ export const TrialBalanceReport = (): ReactElement => {
         toDate: filter?.toDate,
         ownerIds: filter?.ownerIds,
         businessIDs: filter?.businessIDs,
+        // with a from date, show each account's opening and closing balance
+        includeOpeningBalances: !!filter?.fromDate,
       },
     },
   });

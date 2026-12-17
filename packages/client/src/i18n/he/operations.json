@@ -638,7 +638,7 @@
   "Upload Dynamic Report": "העלאת דו\"ח דינמי",
   "Review Tax Categories": "בדיקת קטגוריות מס",
   "Review Businesses": "בדיקת עסקים",
-  "Download year-end trial balance CSV for future validations": "הורדת קובץ CSV של מאזן הבוחן לסוף השנה לאימותים עתידיים",
+  "Download the year-end trial balance CSV (opening balance, the year's debit and credit, closing balance per account) for future validations": "הורדת קובץ CSV של מאזן הבוחן לסוף השנה (יתרת פתיחה, חובה וזכות של השנה ויתרת סגירה לכל חשבון) לאימותים עתידיים",
   "Open Trial Balance Report": "פתיחת דו\"ח מאזן בוחן",
   "Review and export the final depreciation report for the year": "בדיקה וייצוא של דו\"ח הפחת הסופי לשנה",
   "Open Depreciation Report": "פתיחת דו\"ח פחת",
