@@ -63,6 +63,7 @@ export const MISSING_CHARGE_INFO = [
   'TRANSACTIONS',
   'VAT',
   'TAX_CATEGORY',
+  'BANK_DEPOSIT',
 ] as const;
 
 /** Every `ChargeSortByField` in the schema. */

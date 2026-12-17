@@ -1,4 +1,5 @@
 export enum MissingChargeInfo {
+  BankDeposit = 'BANK_DEPOSIT',
   Counterparty = 'COUNTERPARTY',
   Description = 'DESCRIPTION',
   Documents = 'DOCUMENTS',
