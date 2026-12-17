@@ -18,7 +18,7 @@ import {
   shouldRevalidateEntityScreen,
   taxCategoryLoader,
 } from './loaders/index.js';
-import { ROUTES, TAX_REPORT_YEAR_PARAM } from './routes.js';
+import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
 import type { BreadcrumbContext } from './types.js';
 
 /**
@@ -154,6 +154,11 @@ const VatMonthlyReport = lazyScreen(() =>
 const ProfitAndLossReport = lazyScreen(() =>
   import('../components/reports/profit-and-loss-report/index.js').then(m => ({
     default: m.ProfitAndLossReport,
+  })),
+);
+const ProfitAndLossReportYearRedirect = lazyScreen(() =>
+  import('../components/reports/profit-and-loss-report/index.js').then(m => ({
+    default: m.ProfitAndLossReportYearRedirect,
   })),
 );
 const TaxReport = lazyScreen(() =>
@@ -661,16 +666,20 @@ export const routes: RouteObject[] = [
                       {
                         index: true,
                         element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
-                        handle: { title: 'Profit & Loss Report' },
-                      },
-                      {
-                        path: ':year',
-                        element: withSuspense(ProfitAndLossReport, <ReportSkeleton />),
                         handle: {
                           title: 'Profit & Loss Report',
-                          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loader data type varies by route
-                          breadcrumb: (data: any) => data?.year || 'Year',
+                          // the year the report shows: the current one when the URL names none
+                          breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
+                            String(
+                              parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ??
+                                new Date().getFullYear(),
+                            ),
                         },
+                      },
+                      {
+                        // the year used to be a path segment: old links redirect to `?year=`
+                        path: ':year',
+                        element: withSuspense(ProfitAndLossReportYearRedirect, <ReportSkeleton />),
                       },
                     ],
                   },
@@ -686,7 +695,7 @@ export const routes: RouteObject[] = [
                           // the year the report shows: the current one when the URL names none
                           breadcrumb: (_params: Params, { searchParams }: BreadcrumbContext) =>
                             String(
-                              parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ??
+                              parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ??
                                 new Date().getFullYear(),
                             ),
                         },
