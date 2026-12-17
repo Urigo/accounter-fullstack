@@ -373,6 +373,8 @@ function leafAmounts(
 
 /** The message of the error `getShaam6111Data` throws for a business without a VAT number. */
 export const SHAAM6111_MISSING_VAT_NUMBER_MESSAGE = 'Business does not have a VAT number';
+export const SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE =
+  'Business has no admin settings, so its tax categories are unknown. Set them up in the admin business settings before generating the 6111 report.';
 
 /**
  * The most a total can differ from the rounded total of its unrounded parts when it is summed from
