@@ -59,6 +59,7 @@ const TAIL = MIGRATIONS.slice(MIGRATIONS.length - TAIL_SIZE);
 const COLUMN_VALUES: Record<string, string> = {
   'email_ingestion_sender_tag_rules.sender_email': `'seed@example.com'`,
   'discussions.kind': `'issue'`,
+  'employee_leave_balances.as_of_month': `'2026-01'`,
 };
 
 /**
@@ -69,6 +70,7 @@ const EXTRA_COLUMNS: Record<string, string[]> = {
   transactions_raw_list: ['poalim_ils_id'],
   discussions: ['charge_id'],
   discussion_messages: ['content'],
+  employee_leave_balances: ['vacation_days'],
 };
 
 /**

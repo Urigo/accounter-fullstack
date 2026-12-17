@@ -229,6 +229,11 @@ const config: CodegenConfig = {
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
+          VacationReserveSchedule:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
+          VacationReserveLine:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveLineProto',
+          EmployeeLeaveBalance: '../modules/salaries/types.js#IGetLeaveBalancesByOwnerResult',
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',

@@ -103,6 +103,29 @@ function validateNumericCell(
   return cell;
 }
 
+/**
+ * A number from a row the sheet may not have: null when the row or the cell is missing. Used for
+ * figures that older sheets do not carry, such as the month-end vacation balance.
+ */
+function optionalNumericCell(
+  salaryData: ReturnType<typeof xlsx.parse<unknown[]>>[number]['data'],
+  category: string,
+  columnNum: number,
+): number | null {
+  const row = salaryData.find(row => Array.isArray(row) && row[1] === category);
+  if (!Array.isArray(row)) {
+    return null;
+  }
+  const cell = row[columnNum];
+  if (cell == null || cell === '') {
+    return null;
+  }
+  if (typeof cell !== 'number') {
+    throw new SalaryError(`Invalid ${category} in column ${columnNum + 1}: ${cell}`);
+  }
+  return cell;
+}
+
 export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['insertSalaryRecordsFromFile'] =
   async (_, { file, chargeId }, { injector }) => {
     try {
@@ -250,11 +273,18 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
           workDays: validateNumericCellWrapper('ימי עבודה'),
           hours: validateNumericCellWrapper('שעות עבודה'),
           jobPercentage: validateNumericCellWrapper('Job percentage') * 100,
-          vacationDaysBalance: -1 * validateNumericCellWrapper('ניצול חופשה', true),
-          sicknessDaysBalance: -1 * validateNumericCellWrapper('ניצול מחלה', true),
+          source: 'IMPORT',
+          // days used in the month, as the payslip summary shows them
+          vacationDaysTaken: validateNumericCellWrapper('ניצול חופשה', true),
+          sicknessDaysTaken: validateNumericCellWrapper('ניצול מחלה', true),
+          // month-end balances, when the sheet has those rows
+          vacationDaysBalance: optionalNumericCell(salaryData, 'יתרת חופשה', employeeColumn),
+          sicknessDaysBalance: optionalNumericCell(salaryData, 'יתרת מחלה', employeeColumn),
 
-          // not currently in use:
-          addedVacationDays: null,
+          // not in the sheet:
+          vacationDaysAccrued: null,
+          vacationDaysRedeemed: null,
+          sicknessDaysAccrued: null,
           reserveDutyPay: null,
           voluntaryDeductions: null,
         };
