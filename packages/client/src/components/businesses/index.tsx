@@ -83,6 +83,7 @@ const EMPTY_SORTING: SortingState = [];
             id
             key
             name
+            defaultIrsCode
           }
           taxCategory {
             id

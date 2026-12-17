@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { ArrowDown01 } from 'lucide-react';
 import { TaxCategoryHeaderFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { getIrsCodeSource } from '../../helpers/irs-codes.js';
 import {
   activeStatusBadge,
   EntityPageHeader,
@@ -23,6 +24,7 @@ import {
       id
       key
       name
+      defaultIrsCode
     }
   }
 `;
@@ -41,6 +43,44 @@ function SortCodeValue({
       {text}
     </span>
   );
+}
+
+/**
+ * The IRS code the category reports under: its own, or else its sort code's default, with a
+ * note saying which.
+ */
+function IrsCodeValue({
+  irsCode,
+  defaultIrsCode,
+}: {
+  irsCode: number | null | undefined;
+  defaultIrsCode: number | null | undefined;
+}): ReactElement | string {
+  const source = getIrsCodeSource(irsCode, defaultIrsCode);
+  switch (source) {
+    case 'none':
+      return NO_VALUE;
+    case 'derived':
+      return (
+        <span title="Derived from the sort code's default IRS code">
+          {defaultIrsCode} <span className="text-gray-500">(sort code default)</span>
+        </span>
+      );
+    case 'redundant':
+      return (
+        <span title="The category sets the IRS code its sort code already defaults to: the override is redundant">
+          {irsCode} <span className="text-amber-700">(redundant override)</span>
+        </span>
+      );
+    case 'override':
+      return defaultIrsCode == null ? (
+        String(irsCode)
+      ) : (
+        <span title={`Overrides the sort code's default IRS code, ${defaultIrsCode}`}>
+          {irsCode} <span className="text-gray-500">(override)</span>
+        </span>
+      );
+  }
 }
 
 interface Props {
@@ -73,7 +113,15 @@ export function TaxCategoryHeader({ data }: Props): ReactElement {
             NO_VALUE
           ),
         },
-        { label: 'IRS code', value: taxCategory.irsCode ?? NO_VALUE },
+        {
+          label: 'IRS code',
+          value: (
+            <IrsCodeValue
+              irsCode={taxCategory.irsCode}
+              defaultIrsCode={taxCategory.sortCode?.defaultIrsCode}
+            />
+          ),
+        },
         sinceFact(taxCategory.createdAt),
       ]}
     />

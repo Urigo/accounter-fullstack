@@ -62,7 +62,12 @@ vi.mock('../../common/index.js', async () => {
 const taxCategories = Array.from({ length: 45 }, (_, index) => ({
   id: `tax-category-${index}`,
   name: `Tax Category ${index}`,
-  sortCode: { id: `sort-code-${index}`, key: index, name: `Sort Code ${index}` },
+  sortCode: {
+    id: `sort-code-${index}`,
+    key: index,
+    name: `Sort Code ${index}`,
+    defaultIrsCode: null,
+  },
   irsCode: index,
   taxExcluded: index % 2 === 0,
   revalueAtYearEnd: false,

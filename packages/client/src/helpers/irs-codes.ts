@@ -67,3 +67,51 @@ export function getIrsCodeName(code: number | string): string | undefined {
 export function formatIrsCode(code: number | string): string {
   return `${getIrsCodeName(code) ?? 'Unknown'} (${code})`;
 }
+
+/**
+ * Where an entity's IRS code comes from, given its own IRS code and its sort code's default:
+ * - `derived`: it has none of its own and follows the sort code's default (the common case)
+ * - `redundant`: its own equals the sort code's default, so it overrides nothing
+ * - `override`: its own differs from the sort code's default, or the sort code has none
+ * - `none`: it has neither
+ */
+export type IrsCodeSource = 'derived' | 'redundant' | 'override' | 'none';
+
+export function getIrsCodeSource(
+  irsCode: number | string | null | undefined,
+  defaultIrsCode: number | null | undefined,
+): IrsCodeSource {
+  const own = irsCode === null || irsCode === undefined || irsCode === '' ? null : Number(irsCode);
+  if (own === null) {
+    return defaultIrsCode == null ? 'none' : 'derived';
+  }
+  return defaultIrsCode != null && own === defaultIrsCode ? 'redundant' : 'override';
+}
+
+/**
+ * Whether picking a new sort code should drop the entity's own IRS code, so it follows the new
+ * sort code's default:
+ * - when the new sort code has a default IRS code, which replaces the entity's own;
+ * - when the entity's own code is the previous sort code's default. That code was never a
+ *   deliberate override, but a copy of the default (stored before entities followed their sort
+ *   code), so it must not stay behind as an override of a sort code that has no default.
+ *
+ * A deliberate override is kept when the new sort code has no default.
+ */
+export function shouldClearIrsCodeOnSortCodeChange({
+  irsCode,
+  previousDefaultIrsCode,
+  nextDefaultIrsCode,
+}: {
+  irsCode: number | string | null | undefined;
+  previousDefaultIrsCode: number | null | undefined;
+  nextDefaultIrsCode: number | null | undefined;
+}): boolean {
+  if (irsCode === null || irsCode === undefined || irsCode === '') {
+    return false;
+  }
+  return (
+    nextDefaultIrsCode != null ||
+    (previousDefaultIrsCode != null && Number(irsCode) === previousDefaultIrsCode)
+  );
+}

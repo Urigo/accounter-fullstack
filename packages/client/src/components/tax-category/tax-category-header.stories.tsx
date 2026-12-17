@@ -12,7 +12,7 @@ const taxCategory = {
   taxExcluded: false,
   revalueAtYearEnd: false,
   irsCode: 2300,
-  sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies' },
+  sortCode: { id: 'sort-code-1', key: 880, name: 'Supplies', defaultIrsCode: 2400 },
 };
 
 const meta = {
@@ -50,5 +50,17 @@ export const NoSortCodeOrIrsCode: Story = {
       { ...taxCategory, sortCode: null, irsCode: null },
       TaxCategoryHeaderFragmentDoc,
     ),
+  },
+};
+
+export const IrsCodeDerivedFromSortCode: Story = {
+  args: {
+    data: makeFragmentData({ ...taxCategory, irsCode: null }, TaxCategoryHeaderFragmentDoc),
+  },
+};
+
+export const RedundantIrsCodeOverride: Story = {
+  args: {
+    data: makeFragmentData({ ...taxCategory, irsCode: 2400 }, TaxCategoryHeaderFragmentDoc),
   },
 };
