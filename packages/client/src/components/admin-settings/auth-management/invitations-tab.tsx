@@ -66,6 +66,7 @@ const ROLE_LABELS: Record<string, string> = {
   employee: 'Employee',
   scraper: 'Scraper',
   gmail_listener: 'Gmail Listener',
+  netsuite_bank_feed: 'NetSuite Bank Feed',
 };
 
 // Roles that make sense to assign to an invited human user.

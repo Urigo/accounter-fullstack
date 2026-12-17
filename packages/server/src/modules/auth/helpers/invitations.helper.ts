@@ -6,6 +6,7 @@ export const ALLOWED_ROLES = new Set([
   'employee',
   'scraper',
   'gmail_listener',
+  'netsuite_bank_feed',
 ]);
 
 type Auth0ErrorLike = Error & {
