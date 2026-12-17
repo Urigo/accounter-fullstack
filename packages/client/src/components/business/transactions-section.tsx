@@ -1,6 +1,6 @@
-import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { BusinessTransactionsSectionDocument } from '@/gql/graphql.js';
+import { useMirroredQuery } from '../../relay/mirrored-query.js';
+import { businessTransactionsSectionQuery } from '../../relay/mirrored/business-transactions-section.js';
 import { TransactionsTable } from '../transactions-table';
 import { DownloadCSV } from '../transactions-table/download-csv';
 
@@ -19,11 +19,8 @@ interface Props {
 }
 
 export function TransactionsSection({ businessId }: Props) {
-  const [{ data, fetching }] = useQuery({
-    query: BusinessTransactionsSectionDocument,
-    variables: {
-      businessId,
-    },
+  const [{ data, fetching }] = useMirroredQuery(businessTransactionsSectionQuery, {
+    businessId,
   });
 
   if (fetching) {

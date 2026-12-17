@@ -1,14 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  RecentBusinessIssuedDocumentsDocument,
-  TableDocumentsRowFieldsFragmentDoc,
-} from '../../../../gql/graphql.js';
+import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
+import { useMirroredQuery } from '../../../../relay/mirrored-query.js';
+import { recentBusinessIssuedDocumentsQuery } from '../../../../relay/mirrored/recent-business-issued-documents.js';
 import { columns, type DocumentsTableRowType } from '../../../documents-table/columns.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import {
@@ -56,12 +54,9 @@ export function RecentBusinessDocs({
   limit,
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
-  const [{ data, fetching }] = useQuery({
-    query: RecentBusinessIssuedDocumentsDocument,
-    variables: {
-      businessId,
-      limit,
-    },
+  const [{ data, fetching }] = useMirroredQuery(recentBusinessIssuedDocumentsQuery, {
+    businessId,
+    limit,
   });
 
   const rows = useMemo(

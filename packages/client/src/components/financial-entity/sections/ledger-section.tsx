@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { useQuery } from 'urql';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { FinancialEntityLedgerSectionDocument } from '@/gql/graphql.js';
+import { useMirroredQuery } from '../../../relay/mirrored-query.js';
+import { financialEntityLedgerSectionQuery } from '../../../relay/mirrored/financial-entity-ledger-section.js';
 import { LedgerTable } from '../../ledger-table';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { LedgerTruncationNotice } from '../ledger-truncation-notice.js';
@@ -68,9 +68,9 @@ export function LedgerSection({ entityId, defaultYear, minYear, maxYear }: Props
     [ownerIds, entityId, range],
   );
 
-  const [{ data, fetching }] = useQuery({
-    query: FinancialEntityLedgerSectionDocument,
-    variables,
+  // Another year keeps the table in place until its records are in.
+  const [{ data, fetching }] = useMirroredQuery(financialEntityLedgerSectionQuery, variables, {
+    keepPreviousData: true,
   });
 
   // The query asks for newest first, so that a result capped at the limit leaves out the oldest

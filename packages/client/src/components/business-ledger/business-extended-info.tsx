@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { useQuery } from 'urql';
 import {
   flexRender,
   useTable,
@@ -11,11 +10,12 @@ import {
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import {
-  BusinessLedgerInfoDocument,
   Currency,
   type BusinessLedgerInfoQuery,
   type BusinessTransactionsFilter,
 } from '../../gql/graphql.js';
+import { useMirroredQuery } from '../../relay/mirrored-query.js';
+import { businessLedgerInfoQuery } from '../../relay/mirrored/business-ledger-info.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -118,9 +118,10 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
   }, [sorting]);
 
   const { fromDate, ownerIds, toDate } = filter ?? {};
-  const [{ data, fetching }] = useQuery({
-    query: BusinessLedgerInfoDocument,
-    variables: {
+  // Another period keeps the table in place until its rows are in.
+  const [{ data, fetching }] = useMirroredQuery(
+    businessLedgerInfoQuery,
+    {
       filters: {
         fromDate,
         ownerIds,
@@ -128,7 +129,8 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
         businessIDs: [businessID],
       },
     },
-  });
+    { keepPreviousData: true },
+  );
 
   const ledgerRecords = useMemo(
     () =>

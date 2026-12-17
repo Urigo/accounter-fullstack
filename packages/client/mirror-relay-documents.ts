@@ -32,7 +32,16 @@ import {
  */
 
 /** The urql queries copied, by operation name. Each is exported as `<name>Document` by codegen. */
-export const MIRRORED_QUERIES = ['BusinessScreen', 'TaxCategoryScreen'] as const;
+export const MIRRORED_QUERIES = [
+  // The business and tax category pages
+  'BusinessScreen',
+  'TaxCategoryScreen',
+  // Their tabs
+  'BusinessTransactionsSection',
+  'RecentBusinessIssuedDocuments',
+  'FinancialEntityLedgerSection',
+  'BusinessLedgerInfo',
+] as const;
 
 export const MIRRORED_DIR = path.join(import.meta.dirname, 'src/relay/mirrored');
 
