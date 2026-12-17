@@ -1,21 +1,23 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
-import { TaxCategoryScreenDocument } from '../../gql/graphql.js';
+import type { FinancialEntityRef } from '../routes.js';
 import { validateTaxCategoryParams } from '../types.js';
 import { loadFinancialEntity } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
 
 /**
- * Tax category loader - prefetches the category before the screen renders
- * Used by: /tax-categories/:taxCategoryId route
- *
- * The id of a business, or of any other financial entity, belongs on the business page: it
- * redirects there.
+ * Starts the tax category page's query as the route is entered, so the page and its data load side
+ * by side. The query lives with the screen, whose module the route loads anyway.
  */
 export async function taxCategoryLoader({ params, request }: LoaderFunctionArgs) {
   const { taxCategoryId } = validateTaxCategoryParams(params);
 
-  const data = await loadFinancialEntity(TaxCategoryScreenDocument, { taxCategoryId });
-  redirectToEntityType(data.financialEntity, 'TaxCategory', request);
+  const { taxCategoryQuery } =
+    await import('../../components/screens/tax-categories/tax-category.js');
+  const data = await loadFinancialEntity<
+    import('../../relay/__generated__/TaxCategoryQuery.graphql.js').TaxCategoryQuery
+  >(taxCategoryQuery, { taxCategoryId });
+  // Relay types __typename as any string; the server sends one of the entity types.
+  redirectToEntityType(data.financialEntity as FinancialEntityRef, 'TaxCategory', request);
 
   return data;
 }

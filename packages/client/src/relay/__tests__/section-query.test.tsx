@@ -1,0 +1,248 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import {
+  Environment,
+  Network,
+  Observable,
+  RecordSource,
+  Store,
+  type GraphQLResponse,
+  type Variables,
+} from 'relay-runtime';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { taxCategoryQuery } from '../../components/screens/tax-categories/tax-category.js';
+import type { TaxCategoryQuery } from '../__generated__/TaxCategoryQuery.graphql.js';
+import {
+  fetchSectionQuery,
+  prefetchSectionQuery,
+  useSectionQuery,
+  type SectionQueryResult,
+} from '../section-query.js';
+import { noteFetched } from '../network.js';
+
+const { current } = vi.hoisted(() => ({ current: { environment: null as unknown } }));
+
+vi.mock('../environment.js', () => ({
+  getRelayEnvironment: () => current.environment,
+  useCurrentRelayEnvironment: () => current.environment,
+}));
+
+const answerFor = (id: string, name: string) => ({
+  data: {
+    financialEntity: {
+      __typename: 'TaxCategory',
+      id,
+      name,
+      createdAt: '2026-01-01T00:00:00Z',
+      isActive: true,
+      taxExcluded: false,
+      revalueAtYearEnd: false,
+      irsCode: null,
+      ownerId: 'owner-1',
+      sortCode: null,
+      businesses: [],
+    },
+  },
+});
+
+let names: Record<string, string>;
+const requests: Variables[] = [];
+/** When set, answers wait in `pending` until a test lets them through. */
+let delayAnswers: boolean;
+const pending: (() => void)[] = [];
+
+function createEnvironment(): Environment {
+  return new Environment({
+    network: Network.create((_request, variables) => {
+      requests.push(variables);
+      const id = variables.taxCategoryId as string;
+      const answer = answerFor(id, names[id] ?? 'unknown') as GraphQLResponse;
+      if (!delayAnswers) {
+        return Observable.from(answer);
+      }
+      return Observable.create(sink => {
+        pending.push(() => {
+          sink.next(answer);
+          sink.complete();
+        });
+      });
+    }),
+    store: new Store(new RecordSource(), { gcScheduler: () => undefined }),
+  });
+}
+
+let root: Root;
+let container: HTMLDivElement;
+let seen: SectionQueryResult<{ financialEntity: { name: string } }>[];
+let refetch: () => Promise<void>;
+
+function Reader({ id, keep = false }: { id: string; keep?: boolean }): ReactElement {
+  const [result, refetchIt] = useSectionQuery<TaxCategoryQuery>(
+    taxCategoryQuery,
+    { taxCategoryId: id },
+    { keepPreviousData: keep },
+  );
+  seen.push(result as (typeof seen)[number]);
+  refetch = refetchIt;
+  return <span>{result.data?.financialEntity.name ?? '-'}</span>;
+}
+
+async function render(id: string, keep = false): Promise<void> {
+  await act(async () => root.render(<Reader id={id} keep={keep} />));
+}
+
+async function answerPending(): Promise<void> {
+  await act(async () => {
+    for (const answer of pending.splice(0)) {
+      answer();
+    }
+  });
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  current.environment = createEnvironment();
+  names = { 'tc-1': 'Office supplies', 'tc-2': 'Travel' };
+  delayAnswers = false;
+  pending.length = 0;
+  requests.length = 0;
+  seen = [];
+  container = document.createElement('div');
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+});
+
+describe('useSectionQuery', () => {
+  it('fetches what the store does not have, and reports it as fetching until it is in', async () => {
+    await render('tc-1');
+
+    expect(requests).toEqual([{ taxCategoryId: 'tc-1' }]);
+    expect(seen[0]).toMatchObject({ data: undefined, fetching: true });
+    expect(seen.at(-1)).toMatchObject({ fetching: false });
+    expect(container.textContent).toBe('Office supplies');
+  });
+
+  // The route loader fetched it a moment ago: the screen shows it without asking again.
+  it('reads what a loader fetched recently from the store, without a request', async () => {
+    await fetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-1' });
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-1' });
+    requests.length = 0;
+
+    await render('tc-1');
+
+    expect(requests).toEqual([]);
+    expect(seen[0]).toMatchObject({ fetching: false });
+    expect(container.textContent).toBe('Office supplies');
+  });
+
+  it('shows the new data after a refetch', async () => {
+    await render('tc-1');
+    names['tc-1'] = 'Office equipment';
+
+    await act(async () => refetch());
+
+    expect(requests).toHaveLength(2);
+    expect(container.textContent).toBe('Office equipment');
+  });
+
+  it('reads again when the variables change, and never shows the other read’s data', async () => {
+    await render('tc-1');
+    seen = [];
+
+    await render('tc-2');
+
+    expect(requests.at(-1)).toEqual({ taxCategoryId: 'tc-2' });
+    expect(seen.map(result => result.data?.financialEntity.name)).not.toContain('Office supplies');
+    expect(container.textContent).toBe('Travel');
+  });
+
+  it('shows nothing of the other read while the new one is under way', async () => {
+    await render('tc-1');
+    delayAnswers = true;
+    seen = [];
+
+    await render('tc-2');
+    expect(container.textContent).toBe('-');
+    expect(seen.at(-1)?.fetching).toBe(true);
+
+    await answerPending();
+    expect(seen.map(result => result.data?.financialEntity.name)).not.toContain('Office supplies');
+    expect(container.textContent).toBe('Travel');
+  });
+
+  it('with keepPreviousData, keeps the last read’s data until the new one is in', async () => {
+    await render('tc-1', true);
+    delayAnswers = true;
+
+    await render('tc-2', true);
+    expect(container.textContent).toBe('Office supplies');
+    expect(seen.at(-1)?.fetching).toBe(true);
+
+    await answerPending();
+    expect(container.textContent).toBe('Travel');
+    expect(seen.at(-1)?.fetching).toBe(false);
+  });
+});
+
+// Each test uses its own ids: what was sent when is kept by the module, from one test to the next.
+describe('prefetchSectionQuery', () => {
+  it('fetches into the store for a section that opens later, which then sends nothing', async () => {
+    names['tc-3'] = 'Prefetched';
+    const request = prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+      taxCategoryId: 'tc-3',
+    });
+    expect(request).not.toBeNull();
+    expect(requests).toEqual([{ taxCategoryId: 'tc-3' }]);
+    await request;
+    // The network layer notes a request as it sends it; this test's network does not.
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-3' });
+    // What the server has now: the section shows what was prefetched, without asking.
+    names['tc-3'] = 'Changed since';
+    requests.length = 0;
+
+    await render('tc-3');
+
+    expect(requests).toEqual([]);
+    expect(seen[0]).toMatchObject({ fetching: false });
+    expect(container.textContent).toBe('Prefetched');
+  });
+
+  it('sends nothing for what went out a moment ago, or is on its way', () => {
+    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-4' });
+
+    expect(
+      prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-4' }),
+    ).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  // The network layer notes what it sends in Relay's form, where a variable left out is null.
+  it('takes a variable left undefined as the null that was sent', () => {
+    noteFetched('TaxCategoryQuery', { taxCategoryId: null });
+
+    expect(
+      prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+        taxCategoryId: undefined as unknown as string,
+      }),
+    ).toBeNull();
+    expect(requests).toEqual([]);
+  });
+
+  it('resolves once the data is in, not before', async () => {
+    delayAnswers = true;
+    let done = false;
+    void prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {
+      taxCategoryId: 'tc-5',
+    })?.then(() => {
+      done = true;
+    });
+    await act(async () => undefined);
+    expect(done).toBe(false);
+
+    await answerPending();
+    expect(done).toBe(true);
+  });
+});

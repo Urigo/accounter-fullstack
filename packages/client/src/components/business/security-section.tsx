@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
 import {
@@ -9,8 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select.js';
-import { BusinessSecuritySectionDocument } from '@/gql/graphql.js';
 import { useUpdateSecurityBusinessTradability } from '@/hooks/use-update-security-business-tradability.js';
+import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
+import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
@@ -25,9 +27,8 @@ import { SecurityPricesCard } from '../securities/security-prices-card.js';
 const MARKETABLE = 'marketable';
 const LONG_TERM_INVESTMENTS = 'long-term-investments';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessSecuritySection($businessId: UUID!, $financialAccountId: UUID) {
+const securitySectionQuery = graphql`
+  query SecuritySectionQuery($businessId: UUID!, $financialAccountId: UUID) {
     securityBusinessHistory(businessId: $businessId, financialAccountId: $financialAccountId) {
       id
       accounts {
@@ -51,7 +52,7 @@ const LONG_TERM_INVESTMENTS = 'long-term-investments';
             currency
           }
         }
-        ...SecurityDescriptorFields
+        ...sharedFragments_SecurityDescriptorFields @relay(mask: false)
         identifiers {
           id
           type
@@ -80,7 +81,7 @@ const LONG_TERM_INVESTMENTS = 'long-term-investments';
         }
         execution {
           id
-          ...SecurityExecutionFields
+          ...sharedFragments_SecurityExecutionFields @relay(mask: false)
         }
       }
     }
@@ -98,12 +99,22 @@ const Stat = ({ label, value }: { label: string; value: string }): ReactElement 
   </div>
 );
 
+/** Fetches the tab as it opens, on all accounts (see `prefetchSectionQuery`). */
+export function prefetchSecuritySection(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<SecuritySectionQuery>(securitySectionQuery, {
+    businessId,
+    financialAccountId: null,
+  });
+}
+
 export function SecuritySection({ businessId }: Props): ReactElement {
   const [accountId, setAccountId] = useState<string | null>(null);
-  const [{ data, fetching }, refetch] = useQuery({
-    query: BusinessSecuritySectionDocument,
-    variables: { businessId, financialAccountId: accountId },
-  });
+  // Another account keeps the section in place until its numbers are in.
+  const [{ data, fetching }, refetch] = useSectionQuery<SecuritySectionQuery>(
+    securitySectionQuery,
+    { businessId, financialAccountId: accountId },
+    { keepPreviousData: true },
+  );
   const { fetching: updatingTradability, updateSecurityBusinessTradability } =
     useUpdateSecurityBusinessTradability();
 
@@ -133,7 +144,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             symbol={security.symbol}
             hebName={security.hebName}
           >
-            <SecurityDescriptorBadges security={security} />
+            <SecurityDescriptorBadges security={asUrqlFragment(security)} />
           </SecurityHeading>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
@@ -146,7 +157,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
                     businessId,
                     isTradable: group === MARKETABLE,
                   });
-                  refetch({ requestPolicy: 'network-only' });
+                  refetch();
                 }}
               >
                 <SelectTrigger id="security-group" className="w-52">
@@ -188,7 +199,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
         isTradable={security.isTradable}
         currencyCode={security.currencyCode ?? null}
         prices={security.prices}
-        onChange={() => refetch({ requestPolicy: 'network-only' })}
+        onChange={() => refetch()}
       />
 
       <Card>
@@ -205,7 +216,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <SecurityExecutionsTable
               withChargeLink
               rows={executions.map(row => ({
-                execution: row.execution,
+                execution: asUrqlFragment(row.execution),
                 chargeId: row.charge?.id ?? null,
               }))}
             />

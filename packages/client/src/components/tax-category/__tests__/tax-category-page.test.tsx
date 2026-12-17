@@ -2,16 +2,22 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TaxCategoryPageFragmentDoc } from '../../../gql/graphql.js';
-import { makeFragmentData } from '../../../gql/index.js';
 import { formatIrsCode } from '../../../helpers/irs-codes.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
+import type { TaxCategory_entity$key } from '../../../relay/__generated__/TaxCategory_entity.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
 import { TaxCategoryPage } from '../index.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { updateTaxCategoryMock } = vi.hoisted(() => ({ updateTaxCategoryMock: vi.fn() }));
+
+// Every fragment of the page (its own, the header's, the details') reads the same plain data
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 vi.mock('../../../hooks/use-update-tax-category.js', () => ({
   useUpdateTaxCategory: () => ({ fetching: false, updateTaxCategory: updateTaxCategoryMock }),
@@ -87,10 +93,9 @@ type Overrides = Partial<{
   businesses: { id: string; name: string }[];
 }>;
 
-function taxCategory(overrides: Overrides = {}) {
-  return makeFragmentData(
-    {
-      __typename: 'TaxCategory' as const,
+function taxCategory(overrides: Overrides = {}): TaxCategory_entity$key {
+  return fragmentKey<TaxCategory_entity$key>({
+      __typename: 'TaxCategory',
       id: 'tax-category-1',
       ownerId: 'owner-1',
       name: 'Office supplies',
@@ -105,9 +110,7 @@ function taxCategory(overrides: Overrides = {}) {
         { id: 'business-2', name: 'Globex' },
       ],
       ...overrides,
-    },
-    TaxCategoryPageFragmentDoc,
-  );
+  });
 }
 
 describe('TaxCategoryPage', () => {
@@ -136,7 +139,7 @@ describe('TaxCategoryPage', () => {
         <MemoryRouter initialEntries={[url]}>
           <UserContext.Provider value={{ userContext: user, setUserContext: vi.fn() }}>
             <FiltersContext.Provider value={{ filtersContext: null, setFiltersContext: vi.fn() }}>
-              <TaxCategoryPage data={taxCategory(overrides)} onSaved={onSaved} />
+              <TaxCategoryPage entity={taxCategory(overrides)} onSaved={onSaved} />
             </FiltersContext.Provider>
           </UserContext.Provider>
         </MemoryRouter>,

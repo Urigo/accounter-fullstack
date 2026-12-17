@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
 import { Calendar, ExternalLink, LinkIcon } from 'lucide-react';
-import { useQuery, type UseQueryExecute } from 'urql';
+import { graphql } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { ClientContractsSectionDocument, type ClientContractsSectionQuery } from '@/gql/graphql.js';
 import {
   formatAmountWithCurrency,
   getDocumentNameFromType,
@@ -12,15 +11,16 @@ import {
   standardPlan,
 } from '@/helpers/index.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
+import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
   ModifyContractDialog,
   type ContractFormValues,
 } from '../../clients/contracts/modify-contract-dialog.js';
 import { IssueDocumentFromContractModal } from './issue-document-from-contract-button.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ClientContractsSection($clientId: UUID!) {
+const contractsSectionQuery = graphql`
+  query ContractsSectionQuery($clientId: UUID!) {
     contractsByClient(clientId: $clientId) {
       id
       purchaseOrders
@@ -43,11 +43,11 @@ import { IssueDocumentFromContractModal } from './issue-document-from-contract-b
 `;
 
 function convertContractDataToFormValues(
-  contract: ClientContractsSectionQuery['contractsByClient'][number],
+  contract: ContractsSectionQuery['response']['contractsByClient'][number],
 ): ContractFormValues {
   return {
     id: contract.id,
-    pos: contract.purchaseOrders ?? undefined,
+    pos: [...contract.purchaseOrders],
     startDate: contract.startDate,
     endDate: contract.endDate,
     paymentAmount: contract.amount.raw,
@@ -59,7 +59,8 @@ function convertContractDataToFormValues(
     subscriptionPlan: contract.plan ?? undefined,
     defaultRemark: contract.remarks ?? undefined,
     defaultDocumentType: contract.documentType ?? undefined,
-    operationsLimit: contract.operationsLimit,
+    // A BigInt, which arrives as JSON; the form has always held it as it came.
+    operationsLimit: contract.operationsLimit as unknown as bigint,
   };
 }
 
@@ -67,13 +68,18 @@ interface Props {
   clientId: string;
 }
 
+/** Fetches the client's contracts before the tab opens (see `prefetchSectionQuery`). */
+export function prefetchContractsSection(clientId: string): Promise<void> | null {
+  return prefetchSectionQuery<ContractsSectionQuery>(contractsSectionQuery, { clientId });
+}
+
 export function ContractsSection({ clientId }: Props) {
-  const [{ data, fetching }, refetch] = useQuery({
-    query: ClientContractsSectionDocument,
-    variables: {
+  const [{ data, fetching }, refetch] = useSectionQuery<ContractsSectionQuery>(
+    contractsSectionQuery,
+    {
       clientId,
     },
-  });
+  );
 
   const contracts = useMemo(() => {
     return [...(data?.contractsByClient ?? [])].sort(
@@ -116,8 +122,8 @@ function ContractCard({
   refetch,
 }: {
   clientId: string;
-  contract: ClientContractsSectionQuery['contractsByClient'][number];
-  refetch: UseQueryExecute;
+  contract: ContractsSectionQuery['response']['contractsByClient'][number];
+  refetch: () => Promise<void>;
 }) {
   const isActive = !!contract.isActive;
 
@@ -205,7 +211,7 @@ function ContractCard({
             className="text-sm font-medium"
             title={`${contract.operationsLimit.toLocaleString()} operations a month`}
           >
-            {formatCompactNumber(contract.operationsLimit)}
+            {formatCompactNumber(contract.operationsLimit as unknown as bigint)}
           </p>
         </div>
 

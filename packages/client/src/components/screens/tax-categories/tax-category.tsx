@@ -1,39 +1,57 @@
 import type { ReactElement } from 'react';
-import { useLoaderData, useRevalidator } from 'react-router-dom';
+import { graphql } from 'react-relay';
+import { useLoaderData, useParams } from 'react-router-dom';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
-import type { TaxCategoryScreenQuery } from '../../../gql/graphql.js';
+import type { TaxCategoryQuery } from '../../../relay/__generated__/TaxCategoryQuery.graphql.js';
+import { RelayProvider } from '../../../relay/environment.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import { validateTaxCategoryParams } from '../../../router/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query TaxCategoryScreen($taxCategoryId: UUID!) {
+/**
+ * The tax category page's query: the fields of the page's components, each a fragment declared
+ * beside the component that reads it, and the name the router shows as the page's title.
+ */
+export const taxCategoryQuery = graphql`
+  query TaxCategoryQuery($taxCategoryId: UUID!) {
     financialEntity(id: $taxCategoryId) {
       __typename
       id
       name
-      ... on TaxCategory {
-        ...TaxCategoryPage
-      }
+      # Null for a business, which the loader turns into a redirect.
+      ...TaxCategory_entity @alias(as: "taxCategory")
     }
   }
 `;
 
-/** Rendered from the route's loader (`taxCategoryLoader`), which runs this query. */
+export type TaxCategoryScreenData = TaxCategoryQuery['response'];
+
+/**
+ * Rendered from the route's loader (`taxCategoryLoader`), which runs this query. The screen reads
+ * it from Relay's store, so a save that refetches it shows everywhere on the page.
+ */
 export const TaxCategoryScreen = (): ReactElement => {
-  const { financialEntity } = useLoaderData() as TaxCategoryScreenQuery;
-  const { revalidate } = useRevalidator();
+  const loaded = useLoaderData() as TaxCategoryScreenData;
+  const [{ data }, refetch] = useSectionQuery<TaxCategoryQuery>(
+    taxCategoryQuery,
+    // The variables the loader fetched with, so the read finds its result in the store.
+    validateTaxCategoryParams(useParams()),
+  );
+  const financialEntity = data?.financialEntity ?? loaded.financialEntity;
 
   // The loader has already turned anything else into a 404.
-  if (financialEntity.__typename !== 'TaxCategory') {
+  if (!financialEntity.taxCategory) {
     return <div>Tax category not found</div>;
   }
 
-  // Keyed by the entity, so the tabs' own state (a charges page index, a merge selection) starts
-  // over when the route moves from one category to another.
+  // Keyed by the entity, so the tabs' own state (a merge selection) starts over when the route
+  // moves from one category to another.
   return (
-    <TaxCategoryPage
-      key={financialEntity.id}
-      data={financialEntity}
-      onSaved={() => void revalidate()}
-    />
+    <RelayProvider>
+      <TaxCategoryPage
+        key={financialEntity.id}
+        entity={financialEntity.taxCategory}
+        onSaved={() => void refetch()}
+      />
+    </RelayProvider>
   );
 };

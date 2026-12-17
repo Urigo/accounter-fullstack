@@ -1,7 +1,8 @@
 # Client Package
 
-React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. One screen, All Charges,
-reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) below.
+React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
+page and the tax category page read through Relay instead of urql: see
+[Relay](#relay-all-charges-business-and-tax-category-pages) below.
 
 ## Directory Structure
 
@@ -10,14 +11,16 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
 - `src/gql/` — generated GraphQL types (git-ignored)
-- `src/relay/` — everything that uses Relay, with its compiled artifacts in `__generated__/`
-  (git-ignored)
+- `src/relay/` — the Relay runtime and the All Charges screen, with the compiled artifacts of every
+  Relay document in `__generated__/` (git-ignored)
 - `src/helpers/` — utility functions
 - `src/lib/` — shared library code
 
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- Mark a urql document with a `/* GraphQL */` comment. A `graphql` tag is a Relay document: codegen,
+  the ESLint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
 - Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
@@ -36,12 +39,14 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
-## Relay (the All Charges screen)
+## Relay (All Charges, business and tax category pages)
 
-- All Charges (`src/relay/all-charges`) reads the server through Relay. Every other screen uses urql
-  as described above. `src/relay/README.md` has the rules; read it before touching that folder.
-- A Relay document is a `graphql` tag from `react-relay`, and it must live under `src/relay`:
-  `graphql-codegen` skips that folder and the Relay compiler reads nothing else.
+- All Charges (`src/relay/all-charges`), the business page and the tax category page read the server
+  through Relay. Every other screen uses urql as described above. `src/relay/README.md` has the
+  rules; read it before touching any of them.
+- A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
+  it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
+  its own (`useSectionQuery`). The Relay compiler reads all of `src`.
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
@@ -52,6 +57,13 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
+- Components the business page shares with urql screens (tables, the tax category form) keep their
+  urql fragments. Relay queries read those fields through generated copies
+  (`src/relay/shared-fragments.ts`). After changing one of those fragments, run
+  `yarn workspace @accounter/client mirror:fragments` and `yarn generate:relay`, or
+  `shared-fragments.test.ts` fails.
+- Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
+  plain data (`src/relay/testing.ts`).
 - The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
   row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
   `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge

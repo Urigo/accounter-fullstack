@@ -2,7 +2,7 @@ import { Suspense, type ComponentType, type ReactElement } from 'react';
 import { Navigate, type Params, type RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
-import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
+import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
@@ -966,7 +966,7 @@ export const routes: RouteObject[] = [
                     element: withSuspense(TaxCategoryScreen),
                     handle: {
                       // `data` is undefined when the loader threw: the failed match is still listed.
-                      title: (data?: TaxCategoryScreenQuery) =>
+                      title: (data?: TaxCategoryScreenData) =>
                         data?.financialEntity?.name ?? 'Tax Category',
                       breadcrumb: taxCategoryTabBreadcrumb,
                     },

@@ -4,7 +4,6 @@ import type { Resolvers } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
-import { isUUID } from '../../../shared/helpers/misc.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -35,6 +34,7 @@ import {
   fetchFilteredCharges,
 } from '../helpers/filtered-charges.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
+import { loadNode } from '../helpers/node.helper.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
@@ -185,25 +185,16 @@ export const chargesResolvers: ChargesModule.Resolvers &
     charges: async (_, { filters, first, after }, { injector }) => {
       return fetchChargesConnection(injector, { filters, first, after });
     },
-    // Charges are the only nodes so far, so an id is looked up as a charge. A second kind of node
-    // needs a way to tell which kind an id belongs to before it can be added here.
     node: async (_, { id }, { injector }) => {
-      // Anything but a UUID is a query error in the loader, and no charge either way.
-      if (!isUUID(id)) {
-        return null;
-      }
       try {
-        return (await injector.get(ChargesProvider).getChargeByIdLoader.load(id)) ?? null;
+        return await loadNode(id, injector);
       } catch (error) {
         throw errorSimplifier('Failed to fetch node by ID', error);
       }
     },
     nodes: async (_, { ids }, { injector }) => {
-      const loader = injector.get(ChargesProvider).getChargeByIdLoader;
       try {
-        return await Promise.all(
-          ids.map(async id => (isUUID(id) ? ((await loader.load(id)) ?? null) : null)),
-        );
+        return await Promise.all(ids.map(id => loadNode(id, injector)));
       } catch (error) {
         throw errorSimplifier('Failed to fetch nodes by ID', error);
       }

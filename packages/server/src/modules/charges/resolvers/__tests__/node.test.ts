@@ -1,12 +1,13 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
+import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
 import { chargesResolvers } from '../charges.resolver.js';
 
 /**
- * `Query.node` and `Query.nodes`: fetching an object again by its id alone. Charges are the only
- * nodes, so an id is looked up as a charge, and anything that is not one comes back as null
- * instead of failing the request.
+ * `Query.node` and `Query.nodes`: fetching an object again by its id alone. An id is looked up as a
+ * charge first, then as a business or tax category (`node.helper.test.ts`), and anything that is
+ * none of them comes back as null instead of failing the request.
  */
 
 const CHARGE_ID = '11111111-1111-4111-8111-111111111111';
@@ -18,6 +19,9 @@ function contextWithCharges(charges: Record<string, { id: string }>) {
     get: (token: unknown) => {
       if (token === ChargesProvider) {
         return { getChargeByIdLoader: { load } };
+      }
+      if (token === FinancialEntitiesProvider) {
+        return { getFinancialEntityByIdLoader: { load: async () => undefined } };
       }
       throw new Error('unexpected provider requested');
     },
