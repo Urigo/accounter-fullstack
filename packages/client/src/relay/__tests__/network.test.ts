@@ -1,7 +1,14 @@
 import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { INCREMENTAL_ACCEPT, type ResponsePart } from '../incremental-delivery.js';
-import { fetchGraphQL, forgetSent, lastSentAt, noteFetched, wasSentRecently } from '../network.js';
+import {
+  FAILURE_REPORTED_BY_CALLER,
+  fetchGraphQL,
+  forgetSent,
+  lastSentAt,
+  noteFetched,
+  wasSentRecently,
+} from '../network.js';
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
   getAuthHeaders: vi.fn<() => Promise<Record<string, string>>>(),
@@ -44,10 +51,10 @@ function multipart(parts: ResponsePart[]): Response {
 type Outcome = { responses: GraphQLResponse[]; error?: Error; completed: boolean };
 
 /** Runs an operation to its end and collects what Relay would receive. */
-function run(request: RequestParameters = QUERY): Promise<Outcome> {
+function run(request: RequestParameters = QUERY, cacheConfig: object = {}): Promise<Outcome> {
   return new Promise(resolve => {
     const outcome: Outcome = { responses: [], completed: false };
-    const observable = fetchGraphQL(request, { first: 30 }, {}) as unknown as {
+    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig) as unknown as {
       subscribe(observer: {
         next: (response: GraphQLResponse) => void;
         error: (error: Error) => void;
@@ -220,6 +227,27 @@ describe('fetchGraphQL', () => {
     await run();
 
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  // A route loader's failure is its error page or 404; an error beside data still needs the toast.
+  it('leaves a failure without data to a caller that reports it, but reports errors beside data', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(json({ data: null, errors: [{ message: 'Not found' }] }));
+    await run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const failing = run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    await vi.runAllTimersAsync();
+    await failing;
+    expect(toastError).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { charges: null }, errors: [{ message: 'Tag not found' }] }),
+    );
+    await run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith(
+      'Operation Error',
+      expect.objectContaining({ description: 'Tag not found' }),
+    );
   });
 
   it('sends a query again when the connection failed, and reports it when it keeps failing', async () => {

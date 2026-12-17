@@ -66,8 +66,16 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/**
+ * The current environment, and a new one when the user or scope changes. For code that reads Relay
+ * without a `<RelayProvider>` around it (`useMirroredQuery`).
+ */
+export function useCurrentRelayEnvironment(): Environment {
+  return useSyncExternalStore(subscribe, getRelayEnvironment);
+}
+
 /** Gives a screen the current environment, and a new one when the user or scope changes. */
 export function RelayProvider({ children }: { children: ReactNode }): ReactElement {
-  const current = useSyncExternalStore(subscribe, getRelayEnvironment);
+  const current = useCurrentRelayEnvironment();
   return <RelayEnvironmentProvider environment={current}>{children}</RelayEnvironmentProvider>;
 }

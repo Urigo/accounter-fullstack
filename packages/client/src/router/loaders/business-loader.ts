@@ -1,5 +1,4 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
-import { BusinessScreenDocument } from '../../gql/graphql.js';
 import { validateBusinessParams } from '../types.js';
 import { loadFinancialEntity } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
@@ -13,7 +12,10 @@ import { redirectToEntityType } from './redirect-to-entity-type.js';
 export async function businessLoader({ params, request }: LoaderFunctionArgs) {
   const { businessId } = validateBusinessParams(params);
 
-  const data = await loadFinancialEntity(BusinessScreenDocument, { businessId });
+  const data = await loadFinancialEntity(
+    (await import('../../relay/mirrored/business-screen.js')).businessScreenQuery,
+    { businessId },
+  );
   redirectToEntityType(data.financialEntity, 'Business', request);
 
   return data;

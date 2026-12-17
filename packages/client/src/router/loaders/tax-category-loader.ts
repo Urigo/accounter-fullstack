@@ -1,5 +1,4 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
-import { TaxCategoryScreenDocument } from '../../gql/graphql.js';
 import { validateTaxCategoryParams } from '../types.js';
 import { loadFinancialEntity } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
@@ -14,7 +13,10 @@ import { redirectToEntityType } from './redirect-to-entity-type.js';
 export async function taxCategoryLoader({ params, request }: LoaderFunctionArgs) {
   const { taxCategoryId } = validateTaxCategoryParams(params);
 
-  const data = await loadFinancialEntity(TaxCategoryScreenDocument, { taxCategoryId });
+  const data = await loadFinancialEntity(
+    (await import('../../relay/mirrored/tax-category-screen.js')).taxCategoryScreenQuery,
+    { taxCategoryId },
+  );
   redirectToEntityType(data.financialEntity, 'TaxCategory', request);
 
   return data;

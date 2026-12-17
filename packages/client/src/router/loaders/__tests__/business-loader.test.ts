@@ -1,28 +1,22 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
-import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BusinessScreenDocument } from '../../../gql/graphql.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../providers/urql-error-handler.js';
+import { businessScreenQuery } from '../../../relay/mirrored/business-screen.js';
+import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { businessLoader } from '../business-loader.js';
 
-const { queryMock } = vi.hoisted(() => ({
-  queryMock: vi.fn<(...args: unknown[]) => { toPromise: () => Promise<unknown> }>(),
+const { fetchMock } = vi.hoisted(() => ({
+  fetchMock: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }));
 
-vi.mock('../../../providers/urql.js', () => ({
-  getUrqlClient: () => ({ query: queryMock }),
-}));
+vi.mock('../../../relay/mirrored-query.js', () => ({ fetchMirroredQuery: fetchMock }));
 
-const { toastErrorMock } = vi.hoisted(() => ({ toastErrorMock: vi.fn() }));
-
-vi.mock('sonner', () => ({ toast: { error: toastErrorMock } }));
-
-const BUSINESS_DATA = {
+const DATA = {
   financialEntity: { __typename: 'LtdFinancialEntity', id: 'business-1' },
 };
 
-function answer(result: unknown): void {
-  queryMock.mockReturnValue({ toPromise: () => Promise.resolve(result) });
+/** The error Relay fails a response without data with: it carries the response's errors. */
+function noDataError(errors: unknown[]): Error {
+  return Object.assign(new Error('No data returned for operation'), { source: { errors } });
 }
 
 const runLoader = (params: Record<string, string | undefined>, path = '/businesses/x') =>
@@ -42,47 +36,30 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 
 describe('businessLoader', () => {
   beforeEach(() => {
-    queryMock.mockReset();
-    toastErrorMock.mockReset();
+    fetchMock.mockReset();
   });
 
-  it('asks for the financial entity under the id in the path, without the error toast', async () => {
-    answer({ data: BUSINESS_DATA });
+  // The error boundary reports every failure, and a miss is a page, so no toast on top of either.
+  it('asks Relay for the financial entity under the id in the path, reporting failures itself', async () => {
+    fetchMock.mockResolvedValue(DATA);
 
     await runLoader({ businessId: 'business-1' });
 
-    expect(queryMock).toHaveBeenCalledExactlyOnceWith(
-      BusinessScreenDocument,
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      businessScreenQuery,
       { businessId: 'business-1' },
-      SUPPRESS_ERROR_TOAST_CONTEXT,
+      FAILURE_REPORTED_BY_CALLER,
     );
   });
 
   it('returns the data for a business', async () => {
-    answer({ data: BUSINESS_DATA });
+    fetchMock.mockResolvedValue(DATA);
 
-    await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(BUSINESS_DATA);
-  });
-
-  // A nested field can fail (a suggestion naming a deleted tag) while the entity itself loads.
-  it('returns the data, and reports the error with a toast, when only a nested field failed', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    answer({
-      data: BUSINESS_DATA,
-      error: new CombinedError({
-        graphQLErrors: [{ message: 'Tag not found', path: ['financialEntity', 'suggestions'] }],
-      }),
-    });
-
-    await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(BUSINESS_DATA);
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      'Operation Error',
-      expect.objectContaining({ description: 'Tag not found' }),
-    );
+    await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(DATA);
   });
 
   it('redirects the id of a tax category to the tax category page, without the tab', async () => {
-    answer({ data: { financialEntity: { __typename: 'TaxCategory', id: 'x' } } });
+    fetchMock.mockResolvedValue({ financialEntity: { __typename: 'TaxCategory', id: 'x' } });
 
     const thrown = await rejection(runLoader({ businessId: 'x' }, '/businesses/x?tab=contact'));
 
@@ -92,7 +69,7 @@ describe('businessLoader', () => {
   });
 
   it('throws a 404 response when there is no such financial entity', async () => {
-    answer({ data: { financialEntity: null } });
+    fetchMock.mockResolvedValue({ financialEntity: null });
 
     const thrown = await rejection(runLoader({ businessId: 'missing' }));
 
@@ -101,23 +78,30 @@ describe('businessLoader', () => {
   });
 
   it('throws a 404 response when the server reports the id as NOT_FOUND', async () => {
-    answer({
-      data: null,
-      error: new CombinedError({
-        graphQLErrors: [
-          { message: 'not found', path: ['financialEntity'], extensions: { code: 'NOT_FOUND' } },
-        ],
-      }),
-    });
+    fetchMock.mockRejectedValue(
+      noDataError([
+        { message: 'not found', path: ['financialEntity'], extensions: { code: 'NOT_FOUND' } },
+      ]),
+    );
 
     const thrown = await rejection(runLoader({ businessId: 'missing' }));
 
+    expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(404);
   });
 
+  it('throws the error itself when NOT_FOUND comes from somewhere other than the entity', async () => {
+    const error = noDataError([
+      { message: 'not found', path: ['financialEntity', 'name'], extensions: { code: 'NOT_FOUND' } },
+    ]);
+    fetchMock.mockRejectedValue(error);
+
+    expect(await rejection(runLoader({ businessId: 'business-1' }))).toBe(error);
+  });
+
   it('throws the error itself, not a 404, when the request failed', async () => {
-    const error = new CombinedError({ networkError: new Error('offline') });
-    answer({ data: undefined, error });
+    const error = new Error('offline');
+    fetchMock.mockRejectedValue(error);
 
     expect(await rejection(runLoader({ businessId: 'business-1' }))).toBe(error);
   });
@@ -125,7 +109,8 @@ describe('businessLoader', () => {
   it('throws a 400 response when the id is missing from the path', async () => {
     const thrown = await rejection(runLoader({}));
 
+    expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(400);
-    expect(queryMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

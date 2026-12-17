@@ -1,7 +1,8 @@
 # Client Package
 
-React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. One screen, All Charges,
-reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) below.
+React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
+page and the tax category page read through Relay instead of urql: see
+[Relay](#relay-the-all-charges-screen) below.
 
 ## Directory Structure
 
@@ -52,6 +53,10 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
+- The business and tax category pages send their urql queries through Relay as generated copies
+  (`src/relay/mirrored/`, read with `useMirroredQuery`). After changing one of those queries or a
+  fragment it spreads, run `yarn workspace @accounter/client mirror:relay` and
+  `yarn generate:relay`, or `mirrored-documents.test.ts` fails.
 - The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
   row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
   `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge

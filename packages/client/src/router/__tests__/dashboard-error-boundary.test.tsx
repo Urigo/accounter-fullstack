@@ -11,6 +11,13 @@ const { queryMock, layout } = vi.hoisted(() => ({
   layout: { throws: false },
 }));
 
+// The entity pages fetch through Relay: the same stand-in answers there, as urql's would.
+vi.mock('../../relay/mirrored-query.js', () => ({
+  fetchMirroredQuery: async (...args: unknown[]) =>
+    ((await queryMock(...args).toPromise()) as { data: unknown }).data,
+  useMirroredQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
+}));
+
 vi.mock('../../providers/urql.js', () => ({
   getUrqlClient: () => ({ query: queryMock }),
   canSendAuthenticatedRequests: vi.fn(),

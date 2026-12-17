@@ -5,16 +5,24 @@ import { TaxCategoryScreen } from '../tax-category.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useLoaderDataMock, revalidateMock, pagePropsMock, mountMock } = vi.hoisted(() => ({
+const { useLoaderDataMock, useMirroredQueryMock, refetchMock, pagePropsMock, mountMock } = vi.hoisted(() => ({
   mountMock: vi.fn<(id: string) => void>(),
   useLoaderDataMock: vi.fn(),
-  revalidateMock: vi.fn(),
+  useMirroredQueryMock: vi.fn(),
+  refetchMock: vi.fn<() => Promise<void>>(),
   pagePropsMock: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({
   useLoaderData: useLoaderDataMock,
-  useRevalidator: () => ({ revalidate: revalidateMock, state: 'idle' }),
+  useParams: () => ({
+    taxCategoryId: (useLoaderDataMock() as { financialEntity: { id: string } }).financialEntity.id,
+  }),
+}));
+
+// The page query is read from Relay's store; the loader's result stands in until it is there.
+vi.mock('../../../../relay/mirrored-query.js', () => ({
+  useMirroredQuery: (...args: unknown[]) => [{ data: useMirroredQueryMock(...args) }, refetchMock],
 }));
 
 /** The page has its own tests; here only the props the screen hands it matter */
@@ -40,7 +48,8 @@ describe('TaxCategoryScreen', () => {
     document.body.append(container);
     root = createRoot(container);
     useLoaderDataMock.mockReset();
-    revalidateMock.mockReset().mockResolvedValue(undefined);
+    useMirroredQueryMock.mockReset().mockReturnValue(undefined);
+    refetchMock.mockReset().mockResolvedValue(undefined);
     pagePropsMock.mockReset();
     mountMock.mockReset();
   });
@@ -78,15 +87,25 @@ describe('TaxCategoryScreen', () => {
     expect(mountMock.mock.calls).toEqual([['tax-category-1'], ['tax-category-2']]);
   });
 
-  it('re-runs the route loader when the page reports a save', async () => {
-    useLoaderDataMock.mockReturnValue({
-      financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1' },
+  it('reads the page query with the id in the URL, and shows what the store has once it has it', () => {
+    useLoaderDataMock.mockReturnValue({ financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1' } });
+    useMirroredQueryMock.mockReturnValue({
+      financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'Saved' },
     });
+
+    render();
+
+    expect(useMirroredQueryMock.mock.lastCall![1]).toEqual({ taxCategoryId: 'tax-category-1' });
+    expect(lastProps().data).toEqual({ __typename: 'TaxCategory', id: 'tax-category-1', name: 'Saved' });
+  });
+
+  it('refetches the page query through Relay when the page reports a save', async () => {
+    useLoaderDataMock.mockReturnValue({ financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1' } });
     render();
 
     await act(async () => lastProps().onSaved());
 
-    expect(revalidateMock).toHaveBeenCalledTimes(1);
+    expect(refetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('renders no page for another kind of financial entity', () => {

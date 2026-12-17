@@ -1,9 +1,9 @@
 # Relay in the client
 
-One screen reads the server through [Relay](https://relay.dev): All Charges. Every other screen uses
-urql, as described in `packages/client/CLAUDE.md`. The two live side by side: each has its own
-documents, its own compiler and its own store, and they share the endpoint, the session and the
-business scope.
+Three screens read the server through [Relay](https://relay.dev): All Charges, the business page and
+the tax category page. Every other screen uses urql, as described in `packages/client/CLAUDE.md`.
+The two live side by side: each has its own documents, its own compiler and its own store, and they
+share the endpoint, the session and the business scope.
 
 Everything Relay lives in this folder.
 
@@ -13,7 +13,9 @@ src/relay/
   use-store-fragment.ts  reads fragments from the store without suspending
   use-store-query.ts     reads a query that way
   environment.tsx        the store, and <RelayProvider> for a screen that uses it
+  mirrored-query.ts      reads a Relay copy of a urql query, in the shape urql's useQuery gives
   all-charges/           the All Charges screen
+  mirrored/              Relay copies of urql queries (written by a command)
   __generated__/         compiled artifacts (git-ignored)
 ```
 
@@ -59,6 +61,34 @@ up fails its validation on Relay's own directives.
    screens that use it, and the store follows the user and the business scope: it is replaced
    whenever urql's client is.
 7. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
+
+## Copies of urql queries
+
+The business page and the tax category page send their queries through Relay, but the queries are
+written as urql queries beside the components that read them, with those components' fragments.
+`src/relay/mirrored/` holds a Relay copy of each, written by a command:
+
+```bash
+yarn workspace @accounter/client mirror:relay
+```
+
+```bash
+yarn generate:relay
+```
+
+Run both after changing one of those queries or a fragment it spreads; `mirrored-documents.test.ts`
+fails while a copy is out of date. The list of queries copied is `MIRRORED_QUERIES` in
+`mirror-relay-documents.ts`, which also says what the copy changes (fragments inlined, `@defer`
+dropped, the name).
+
+- The components keep reading the urql query's types and fields: the copy selects the same fields,
+  and the data has the same shape.
+- `useMirroredQuery` reads a copy the way urql's `useQuery` reads the query (`[result, refetch]`),
+  without a `<RelayProvider>`. What the store has shows at once: as it is when it was fetched in the
+  last 30 seconds (by a route loader, say), else while a request brings it up to date.
+- A route loader fetches the page's copy with `fetchMirroredQuery`, which keeps the result in the
+  store until the screen reads it. `loadFinancialEntity` adds the 404 and the error page.
+- A save refetches the page's query; every component reading it follows the store.
 
 ## The expanded details of a charge
 

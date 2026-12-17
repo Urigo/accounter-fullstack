@@ -37,6 +37,7 @@
     "preload-route-chunks.ts",
     "relay-compiler-plugin.ts",
     "mirror-charge-expansion.ts",
+    "mirror-relay-documents.ts",
     ".storybook/**/*",
     // Resolved from source through `paths` (and the matching aliases in `vite.config.ts` and the
     // root `vitest.config.ts`), so the client never needs the package's `dist`. `composite`

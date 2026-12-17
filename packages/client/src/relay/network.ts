@@ -115,9 +115,16 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
  */
 export const QUIET_REQUEST = { metadata: { quiet: true } } as const;
 
+/**
+ * `networkCacheConfig` for a request whose caller reports a failure that leaves no data itself (a
+ * route loader, whose error page or 404 says it): only errors beside data raise a toast.
+ */
+export const FAILURE_REPORTED_BY_CALLER = { metadata: { quietWithoutData: true } } as const;
+
 export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
   Observable.create<GraphQLResponse>(sink => {
     const quiet = cacheConfig?.metadata?.quiet === true;
+    const quietWithoutData = quiet || cacheConfig?.metadata?.quietWithoutData === true;
     const abort = new AbortController();
     // Set once the whole response was handed over. Relay then ends its subscription, which must
     // not abort the request: the browser may still be reading the response's closing bytes, and
@@ -157,7 +164,8 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
               retry = true;
               break;
             }
-            if (!quiet) {
+            const withoutData = !emitted && part.data == null;
+            if (!quiet && !(quietWithoutData && withoutData)) {
               reportGraphQLErrors(errors, request.operationKind === 'mutation');
             }
             const responses = toRelayResponses(part);
@@ -182,7 +190,7 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
             await sleep(RETRY_DELAY_MS * networkFailures);
             continue;
           }
-          if (!quiet) {
+          if (!quietWithoutData) {
             reportNetworkError(error);
           }
           sink.error(error instanceof Error ? error : new Error(String(error)));
