@@ -134,6 +134,8 @@ export function createLedgerTestContext(options: {
         }
         return exchangeProvider;
       }
+      case TenantAwareDBClient:
+        return tenantAwareDB;
       case LedgerProvider:
         return new LedgerProvider(tenantAwareDB, adminContextProvider);
       case UnbalancedBusinessesProvider:

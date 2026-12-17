@@ -1,0 +1,146 @@
+import type { GraphQLResolveInfo } from 'graphql';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLogWriter } from '../../../../observability/log.js';
+import { LedgerLockError } from '../../../../shared/errors.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import { ledgerGenerationByCharge } from '../../helpers/ledger-by-charge-type.helper.js';
+import { LedgerProvider } from '../../providers/ledger.provider.js';
+import type { IGetLedgerRecordsByChargesIdsResult } from '../../types.js';
+import { ledgerResolvers } from '../ledger.resolver.js';
+
+vi.mock('../../helpers/ledger-by-charge-type.helper.js', () => ({
+  ledgerGenerationByCharge: vi.fn(),
+}));
+vi.mock('../../helpers/ledger-lock.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../helpers/ledger-lock.js')>()),
+  isChargeLocked: vi.fn(async () => false),
+}));
+vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
+  degradeChargesAccountantApproval: vi.fn(async () => new Map()),
+}));
+
+/**
+ * `regenerateLedgerRecords` stores what changed in one transaction. A failure there is answered as a
+ * `CommonError` for that charge. A GraphQLError (a record locked by the ledger lock) keeps its
+ * message; any other failure is logged on the server and answered with a generic message, so a
+ * database error's details (constraint and column names) do not reach the client or an agent.
+ */
+
+type Regenerate = (
+  parent: unknown,
+  args: { chargeIds: string[] },
+  context: GraphQLModules.ModuleContext,
+  info: GraphQLResolveInfo,
+) => Promise<Array<{ __typename?: string; message?: string }>>;
+
+const regenerate = (ledgerResolvers.Mutation as unknown as { regenerateLedgerRecords: Regenerate })
+  .regenerateLedgerRecords;
+
+const chargeId = '00000000-0000-4000-8000-0000000000c3';
+const ownerId = '00000000-0000-4000-8000-0000000000b1';
+const info = {} as GraphQLResolveInfo;
+
+const generatedRecord = {
+  id: '00000000-0000-4000-8000-0000000000e1',
+  charge_id: chargeId,
+  owner_id: ownerId,
+  credit_entity1: '00000000-0000-4000-8000-0000000000f1',
+  credit_entity2: null,
+  credit_foreign_amount1: null,
+  credit_foreign_amount2: null,
+  credit_local_amount1: '100',
+  credit_local_amount2: null,
+  currency: 'ILS',
+  debit_entity1: '00000000-0000-4000-8000-0000000000f2',
+  debit_entity2: null,
+  debit_foreign_amount1: null,
+  debit_foreign_amount2: null,
+  debit_local_amount1: '100',
+  debit_local_amount2: null,
+  description: null,
+  invoice_date: '2024-03-10',
+  reference1: null,
+  value_date: '2024-03-10',
+} as unknown as IGetLedgerRecordsByChargesIdsResult;
+
+function contextWith(ledgerProvider: Partial<LedgerProvider>) {
+  const providers = new Map<unknown, unknown>([
+    [
+      AdminContextProvider,
+      { getVerifiedAdminContext: async () => ({ ownerId, ledgerLock: null }) },
+    ],
+    [ChargesProvider, { getChargeByIdLoader: { load: async () => ({ id: chargeId }) } }],
+    [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],
+    [LedgerProvider, ledgerProvider],
+  ]);
+  return {
+    injector: { get: (token: unknown) => providers.get(token) },
+  } as unknown as GraphQLModules.ModuleContext;
+}
+
+describe('regenerateLedgerRecords', () => {
+  let logged: string[];
+
+  beforeEach(() => {
+    logged = [];
+    setLogWriter(line => {
+      logged.push(line);
+    });
+    vi.mocked(ledgerGenerationByCharge).mockResolvedValue({
+      records: [generatedRecord],
+      charge: { id: chargeId },
+      balance: { isBalanced: true, unbalancedEntities: [], balanceSum: 0, financialEntities: [] },
+      errors: [],
+    } as never);
+  });
+
+  afterEach(() => {
+    setLogWriter();
+  });
+
+  it('logs a storage failure and answers with a generic message', async () => {
+    const databaseError = Object.assign(
+      new Error(
+        'insert or update on table "ledger_records" violates foreign key constraint "ledger_records_debit_entity1_fkey"',
+      ),
+      { code: '23503' },
+    );
+    const context = contextWith({
+      lockChargeLedger: async () => [],
+      deleteLedgerRecordsOnClient: async () => {},
+      insertLedgerRecords: vi.fn(async () => {
+        throw databaseError;
+      }),
+    });
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBe('CommonError');
+    expect(result?.message).toContain(`Failed to update ledger records for charge ID="${chargeId}"`);
+    expect(result?.message).not.toContain('ledger_records_debit_entity1_fkey');
+    const line = logged.find(entry => entry.includes('Failed to store regenerated ledger records'));
+    expect(line).toBeDefined();
+    expect(line).toContain(chargeId);
+    expect(line).toContain('ledger_records_debit_entity1_fkey');
+  });
+
+  it('answers a GraphQLError with its own message, as the caller is meant to see it', async () => {
+    const context = contextWith({
+      lockChargeLedger: async () => [],
+      deleteLedgerRecordsOnClient: async () => {
+        throw new LedgerLockError();
+      },
+      insertLedgerRecords: vi.fn(),
+    });
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBe('CommonError');
+    expect(result?.message).toContain('Cannot adjust locked ledger records');
+    expect(logged.some(entry => entry.includes('Failed to store regenerated ledger records'))).toBe(
+      false,
+    );
+  });
+});

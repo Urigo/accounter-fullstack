@@ -222,7 +222,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionChargeLedgerRecordsTableFields_charge on Charge {
         id
-        ledger {
+        ledger(generateIfMissing: true) {
           __typename
           records {
             id
@@ -706,7 +706,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             name
           }
         }
-        errorsLedger: ledger {
+        errorsLedger: ledger(generateIfMissing: true) {
           exchangeRateGaps {
             entity {
               id

@@ -15,14 +15,17 @@ import type {
   IDeleteLedgerRecordsQuery,
   IGetLedgerBalanceToDateQuery,
   IGetLedgerRecordsByChargesIdsQuery,
+  IGetLedgerRecordsByChargesIdsResult,
   IGetLedgerRecordsByDatesParams,
   IGetLedgerRecordsByDatesQuery,
   IGetLedgerRecordsByFiltersParams,
   IGetLedgerRecordsByFiltersQuery,
   IGetLedgerRecordsByFinancialEntityIdsQuery,
   IGetLedgerRecordsByIdsQuery,
+  IGetLedgerRecordsOfChargeForUpdateQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
+  ILockChargeForLedgerWriteQuery,
   ILockLedgerRecordsOfChargesQuery,
   IReplaceLedgerRecordsChargeIdParams,
   IReplaceLedgerRecordsChargeIdQuery,
@@ -276,6 +279,25 @@ const replaceLedgerRecordsChargeId = sql<IReplaceLedgerRecordsChargeIdQuery>`
   RETURNING *
 `;
 
+// Takes the charge row for the rest of the transaction. FOR NO KEY UPDATE makes ledger writers of
+// one charge wait for each other, and leaves inserts that only reference the charge free to go.
+const lockChargeForLedgerWrite = sql<ILockChargeForLedgerWriteQuery>`
+  SELECT id
+  FROM accounter_schema.charges
+  WHERE id = $chargeId!
+  FOR NO KEY UPDATE;
+`;
+
+// Row locks on the charge's records until the transaction ends, so the ledger lock (an UPDATE of
+// these rows) cannot flag them between the check and the write.
+const getLedgerRecordsOfChargeForUpdate = sql<IGetLedgerRecordsOfChargeForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.ledger_records
+  WHERE charge_id = $chargeId!
+  AND owner_id = $ownerId!
+  FOR UPDATE;
+`;
+
 /**
  * Fallback cap for a filtered ledger search that names no `limit`. The table is
  * the largest in the schema, so an unbounded read is a foot-gun — a caller that
@@ -496,14 +518,111 @@ export class LedgerProvider {
     return updateLedgerRecord.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
-  public async insertLedgerRecords(params: IInsertLedgerRecordsParams) {
+  public async insertLedgerRecords(params: IInsertLedgerRecordsParams, client?: PoolClient) {
     if (params.ledgerRecords.length === 0) return [];
 
     this.clearCache();
     const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
     params.ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
     await this.assertNotLocked(params.ledgerRecords);
-    return insertLedgerRecords.run(params, this.db);
+    return insertLedgerRecords.run(params, client ?? this.db);
+  }
+
+  /**
+   * Starts a write to one charge's ledger, inside a `transaction()` scope: locks the charge row, then
+   * reads and locks the charge's stored records, on the scope's client and past the DataLoader
+   * cache. Both locks hold until the scope ends. Null when the charge is not there to lock (deleted,
+   * or not the request's).
+   *
+   * The charge row lock makes ledger writers of one charge take turns: without it, two requests that
+   * read a charge's ledger and then write it both act on the same state and both write, and no
+   * unique constraint can catch the second one (a charge has many records). The record locks make
+   * the ledger lock (`LedgerRecordsLockProvider`, an UPDATE of the records that does not touch the
+   * charge) wait for the scope, so the `locked` flags read here still hold when the scope writes.
+   */
+  public async lockChargeLedger(
+    chargeId: string,
+    client: PoolClient,
+  ): Promise<IGetLedgerRecordsByChargesIdsResult[] | null> {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const [charge] = await lockChargeForLedgerWrite.run({ chargeId }, client);
+    if (!charge) {
+      return null;
+    }
+    return getLedgerRecordsOfChargeForUpdate.run({ chargeId, ownerId }, client);
+  }
+
+  /**
+   * Stores the first generated ledger of a charge, unless the charge already has records. The check
+   * and the insert run in one transaction under the charge's lock (see `lockChargeLedger`), so
+   * first reads of a charge that run at once (two fields of one response, a prefetch and a click,
+   * two tabs) store it once. Answers the records it inserted: none when the charge had records.
+   */
+  public async insertInitialLedgerRecords(
+    chargeId: string,
+    ledgerRecords: IInsertLedgerRecordsParams['ledgerRecords'],
+  ) {
+    if (ledgerRecords.length === 0) return [];
+
+    const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
+    ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
+    await this.assertNotLocked(ledgerRecords);
+    try {
+      return await this.db.transaction(async client => {
+        const stored = await this.lockChargeLedger(chargeId, client);
+        if (!stored || stored.length > 0) {
+          return [];
+        }
+        return insertLedgerRecords.run({ ledgerRecords }, client);
+      });
+    } finally {
+      // After the commit, not before: a read that ran meanwhile may have cached the empty ledger.
+      this.clearCache();
+    }
+  }
+
+  /**
+   * Deletes stored records on a `transaction()` scope's client, as read and locked there by
+   * `lockChargeLedger`. Refuses the lot if any of them is flagged as locked or dated on or before
+   * the ledger lock date: their row locks keep the flag from changing until the scope ends.
+   */
+  public async deleteLedgerRecordsOnClient(
+    records: readonly IGetLedgerRecordsByChargesIdsResult[],
+    client: PoolClient,
+  ) {
+    if (records.length === 0) return;
+    this.assertNotFlagged(records);
+    await this.assertNotLocked(
+      records.map(record => ({
+        ownerId: record.owner_id,
+        invoiceDate: record.invoice_date,
+        valueDate: record.value_date,
+      })),
+    );
+
+    this.clearCache();
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    await deleteLedgerRecords.run(
+      { ledgerRecordIds: records.map(record => record.id), ownerId },
+      client,
+    );
+  }
+
+  /** First-ledger generations started in this request, by charge id. See `generateInitialLedgerOnce`. */
+  private initialLedgerGenerations = new Map<string, Promise<void>>();
+
+  /**
+   * Runs `generate` once per charge in this request. Every field that asks for a charge's ledger to be
+   * generated if missing (`Charge.ledger(generateIfMissing: true)`, under any alias) waits for that one
+   * generation instead of running its own.
+   */
+  public generateInitialLedgerOnce(chargeId: string, generate: () => Promise<void>): Promise<void> {
+    let generation = this.initialLedgerGenerations.get(chargeId);
+    if (!generation) {
+      generation = generate();
+      this.initialLedgerGenerations.set(chargeId, generation);
+    }
+    return generation;
   }
 
   private async deleteLedgerRecordsByIds(ids: readonly string[]) {
