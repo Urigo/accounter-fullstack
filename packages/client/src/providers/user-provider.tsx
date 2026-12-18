@@ -103,7 +103,7 @@ export interface UserInfo extends User {
 
 // Map the (now multi-business) server payload to the client context shape,
 // deriving the legacy single-business fields used across the app today.
-function toUserInfoContext(
+export function toUserInfoContext(
   userContext: NonNullable<UserContextQuery['userContext']>,
 ): UserInfo['context'] {
   const memberships = userContext.memberships ?? [];

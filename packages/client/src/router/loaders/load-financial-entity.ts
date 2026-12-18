@@ -1,5 +1,7 @@
 import type { GraphQLTaggedNode, OperationType } from 'relay-runtime';
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
+import type { UserInfo } from '../../providers/user-provider.js';
+import { readLoaderUserContext } from './root-loader.js';
 
 type GraphQLError = { path?: readonly (string | number)[]; extensions?: { code?: unknown } };
 
@@ -20,6 +22,22 @@ const responseErrorsOf = (error: unknown): GraphQLError[] =>
  *
  * Relay is imported here, not with the router: the router is in the first chunk of every screen.
  */
+/**
+ * Starts the prefetch of the tab a page opens on, beside the page query: once the screen's module
+ * (which holds the tab prefetches) and the user context (their owner and year variables) are in.
+ * Both are already on their way: the loader imports the screen, and the root loader reads the user
+ * context. Nothing waits for it and every failure is dropped: the tab reads its data again when it
+ * opens.
+ */
+export function prefetchLandingTab<TScreen>(
+  screen: Promise<TScreen>,
+  prefetch: (screen: TScreen, context: UserInfo['context']) => Promise<unknown> | null,
+): void {
+  void Promise.all([screen, readLoaderUserContext()])
+    .then(([module, context]) => (context ? prefetch(module, context) : null))
+    .catch(() => undefined);
+}
+
 export async function loadFinancialEntity<
   TQuery extends OperationType & { response: { financialEntity?: unknown } },
 >(query: GraphQLTaggedNode, variables: TQuery['variables']): Promise<TQuery['response']> {

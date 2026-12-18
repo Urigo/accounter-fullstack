@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import type { FinancialEntityRef } from '../routes.js';
 import { validateTaxCategoryParams } from '../types.js';
-import { loadFinancialEntity } from './load-financial-entity.js';
+import { loadFinancialEntity, prefetchLandingTab } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
 
 /**
@@ -18,7 +18,12 @@ export async function taxCategoryLoader({ params, request }: LoaderFunctionArgs)
 
   // The screen's code downloads alongside the query: the query needs only its compiled document,
   // not the screen module that declares it.
-  void loadTaxCategoryScreen();
+  const screen = loadTaxCategoryScreen();
+  // The tab named in the URL fetches its data now too, instead of after the page has rendered.
+  const { searchParams } = new URL(request.url);
+  prefetchLandingTab(screen, (module, context) =>
+    module.prefetchTaxCategoryLandingTab(taxCategoryId, searchParams, context),
+  );
   const { default: taxCategoryQuery } =
     await import('../../relay/__generated__/TaxCategoryQuery.graphql.js');
   const data = await loadFinancialEntity<
