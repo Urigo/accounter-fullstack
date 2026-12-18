@@ -4,12 +4,12 @@ import {
   RecentBusinessDocs,
 } from '../common/documents/issue-document/recent-business-docs.js';
 
-/** The most documents the tab lists. */
-const DOCUMENTS_LIMIT = 1000;
+/** Documents the tab lists at first, and how many more each "Show more" adds. */
+const DOCUMENTS_PAGE_SIZE = 50;
 
-/** Fetches the tab's documents before it opens. */
+/** Fetches the tab's first page of documents before it opens. */
 export function prefetchDocumentsSection(businessId: string): Promise<void> | null {
-  return prefetchRecentBusinessDocs(businessId, DOCUMENTS_LIMIT);
+  return prefetchRecentBusinessDocs(businessId, DOCUMENTS_PAGE_SIZE);
 }
 
 interface Props {
@@ -31,9 +31,10 @@ export function DocumentsSection({ businessId }: Props) {
       </CardHeader>
       <CardContent>
         <RecentBusinessDocs
+          key={businessId}
           businessId={businessId}
           linkedDocumentIds={[]}
-          limit={DOCUMENTS_LIMIT}
+          pageSize={DOCUMENTS_PAGE_SIZE}
         />
       </CardContent>
     </Card>
