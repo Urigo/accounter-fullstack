@@ -8,11 +8,19 @@ import { redirectToEntityType } from './redirect-to-entity-type.js';
  * Starts the tax category page's query as the route is entered, so the page and its data load side
  * by side. The query lives with the screen, whose module the route loads anyway.
  */
+/** The tax category screen's module: the route's element and the loader both start it. */
+export function loadTaxCategoryScreen() {
+  return import('../../components/screens/tax-categories/tax-category.js');
+}
+
 export async function taxCategoryLoader({ params, request }: LoaderFunctionArgs) {
   const { taxCategoryId } = validateTaxCategoryParams(params);
 
-  const { taxCategoryQuery } =
-    await import('../../components/screens/tax-categories/tax-category.js');
+  // The screen's code downloads alongside the query: the query needs only its compiled document,
+  // not the screen module that declares it.
+  void loadTaxCategoryScreen();
+  const { default: taxCategoryQuery } =
+    await import('../../relay/__generated__/TaxCategoryQuery.graphql.js');
   const data = await loadFinancialEntity<
     import('../../relay/__generated__/TaxCategoryQuery.graphql.js').TaxCategoryQuery
   >(taxCategoryQuery, { taxCategoryId });

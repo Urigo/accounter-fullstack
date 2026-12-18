@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { Suspense, type ReactElement } from 'react';
 import { Building2, ChartLine, DollarSign, Info, Notebook } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import {
@@ -10,9 +10,10 @@ import {
 import type { TaxCategory_entity$key } from '../../relay/__generated__/TaxCategory_entity.graphql.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
-import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
+import { LazyEntityChargesSection } from '../financial-entity/sections/charges-section-loader.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
+import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { BusinessesSection } from './businesses-section.js';
 import { DetailsSection } from './details-section.js';
 import { TaxCategoryHeader } from './tax-category-header.js';
@@ -53,10 +54,12 @@ export function TaxCategoryPage({ entity, onSaved }: Props): ReactElement {
       label: TAX_CATEGORY_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
-        <EntityChargesSection
-          entityId={taxCategory.id}
-          description="Charges whose transactions, documents or ledger records reference this tax category"
-        />
+        <Suspense fallback={<AccounterBarSpinner />}>
+          <LazyEntityChargesSection
+            entityId={taxCategory.id}
+            description="Charges whose transactions, documents or ledger records reference this tax category"
+          />
+        </Suspense>
       ),
     },
     {

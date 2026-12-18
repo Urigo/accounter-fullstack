@@ -171,7 +171,11 @@ function useUserContextState(
   setUserContext: (userContext: UserInfo | null) => void;
   setDefaults: (defaults: Defaults) => void;
 } {
-  const [defaults, setDefaults] = useState<Defaults>(null);
+  // An answer the first render already has (the root loader's read, answered from the lookup cache)
+  // is taken here: the check below only sees reads that change after it.
+  const [defaults, setDefaults] = useState<Defaults>(() =>
+    !fetching && data ? data.userContext : null,
+  );
   const [read, setRead] = useState({ data, fetching });
   if (read.data !== data || read.fetching !== fetching) {
     setRead({ data, fetching });

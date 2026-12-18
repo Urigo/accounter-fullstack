@@ -1,4 +1,5 @@
 import type { GraphQLTaggedNode, OperationType } from 'relay-runtime';
+import { canSendAuthenticatedRequests } from '../../providers/urql.js';
 
 type GraphQLError = { path?: readonly (string | number)[]; extensions?: { code?: unknown } };
 
@@ -25,6 +26,9 @@ export async function loadFinancialEntity<
   const [{ fetchSectionQuery }, { FAILURE_REPORTED_BY_CALLER }] = await Promise.all([
     import('../../relay/section-query.js'),
     import('../../relay/network.js'),
+    // On a cold load the loader runs before the Auth0 bridge has a token: a query sent then is
+    // rejected and sent again. Without a session it goes anyway and starts the login as before.
+    canSendAuthenticatedRequests(),
   ]);
 
   let data: TQuery['response'] | null | undefined;

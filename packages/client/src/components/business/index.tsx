@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { lazy, Suspense, type ReactElement } from 'react';
 import {
   ArrowLeftRight,
   Building2,
@@ -33,10 +33,11 @@ import {
 import { ProviderIntegrations } from '../admin-settings/provider-integrations/index.js';
 import { EntityPageLayout, type EntityTab } from '../financial-entity/entity-page-layout.js';
 import { BalanceSection } from '../financial-entity/sections/balance-section.js';
-import { EntityChargesSection } from '../financial-entity/sections/charges-section.js';
+import { LazyEntityChargesSection } from '../financial-entity/sections/charges-section-loader.js';
 import { LedgerSection } from '../financial-entity/sections/ledger-section.js';
 import { useEntityTabPrefetches } from '../financial-entity/use-entity-tab-prefetches.js';
 import { prefetchAll } from '../financial-entity/use-prefetch-tabs.js';
+import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { AdminBusinessSection } from './admin/admin-business-section.js';
 import { DepreciationSettingsSection } from './admin/depreciation-settings-section.js';
 import {
@@ -47,7 +48,6 @@ import { SecuritiesSettingsSection } from './admin/securities-settings-section.j
 import { TaxIncentivesSection } from './admin/tax-incentives-section.js';
 import { BusinessHeader } from './business-header.js';
 import { getBusinessRoles, isBusinessTabEnabled } from './business-tabs.js';
-import { ChartsSection } from './client/charts-section.js';
 import { ContractsSection, prefetchContractsSection } from './client/contracts-section.js';
 import { IntegrationsSection } from './client/integrations-section.js';
 import { ConfigurationsSection } from './configurations-section.js';
@@ -55,6 +55,11 @@ import { ContactInfoSection } from './contact-info-section.js';
 import { DocumentsSection, prefetchDocumentsSection } from './documents-section.js';
 import { prefetchSecuritySection, SecuritySection } from './security-section.js';
 import { prefetchTransactionsSection, TransactionsSection } from './transactions-section.js';
+
+/** The charts carry the chart library (about 320 KB): loaded when the tab opens, not with the page. */
+const ChartsSection = lazy(() =>
+  import('./client/charts-section.js').then(module => ({ default: module.ChartsSection })),
+);
 
 const entityFragment = graphql`
   fragment Business_entity on Business {
@@ -111,10 +116,12 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
       label: BUSINESS_TAB_LABELS.charges,
       icon: DollarSign,
       content: (
-        <EntityChargesSection
-          entityId={business.id}
-          description="Recurring and one-time charges for this business"
-        />
+        <Suspense fallback={<AccounterBarSpinner />}>
+          <LazyEntityChargesSection
+            entityId={business.id}
+            description="Recurring and one-time charges for this business"
+          />
+        </Suspense>
       ),
     },
     {
@@ -185,7 +192,11 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
       enabled: isBusinessTabEnabled('charts', roles),
       // Reachable by a link only: it has never had a trigger.
       listed: false,
-      content: <ChartsSection />,
+      content: (
+        <Suspense fallback={<AccounterBarSpinner />}>
+          <ChartsSection />
+        </Suspense>
+      ),
     },
     {
       value: 'accounts',

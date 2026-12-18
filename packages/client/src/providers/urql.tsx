@@ -12,6 +12,7 @@ import {
 import { devtoolsExchange } from '@urql/devtools';
 import { authExchange } from '@urql/exchange-auth';
 import { retryExchange } from '@urql/exchange-retry';
+import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
@@ -398,8 +399,10 @@ export function getUrqlClient(): Client {
           handleUrqlError(result);
         },
       }),
-      // No cache exchange: an explicit `exchanges` array means urql installs none of its own, so
-      // every query goes to the network and a screen refetches after its own mutations.
+      // No document cache: an explicit `exchanges` array means urql installs none of its own, so
+      // a query goes to the network and a screen refetches after its own mutations. The exception
+      // is the user context and the lookup lists, which change only when someone edits them.
+      lookupCacheExchange(),
       authExchange(async utils => {
         if (!isDevAuthEnabled) {
           const initialToken = await getAccessToken();
