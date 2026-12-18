@@ -3,10 +3,16 @@ import { expect, test, type Page } from '@playwright/test';
 import { GLOBEX } from './data.js';
 import { e2eDatabase } from './env.js';
 import {
+  chargeRow,
+  chargesUrl,
   errorToasts,
+  graphqlOperation,
+  groupFilter,
+  HEADER_OPERATIONS,
   recordErrorToasts,
   settle,
   trackChargesList,
+  trackOperationCalls,
   trackOperations,
 } from './helpers.js';
 
@@ -139,4 +145,176 @@ test('a tab opened again shortly after sends nothing', async ({ page }) => {
   }
   await settle(page);
   expect(operations.slice(before)).toEqual([]);
+});
+
+// ── Loading order ──────────────────────────────────────────────────────────────
+
+/** One GraphQL request the page sent: its operation, and when it left and was answered. */
+type TimedRequest = { name: string; sentAt: number; doneAt: number | null };
+
+/** Records every GraphQL request from now on, the header's included, with its timing. */
+function trackTimeline(page: Page): TimedRequest[] {
+  const timeline: TimedRequest[] = [];
+  const open = new Map<unknown, TimedRequest>();
+  page.on('request', request => {
+    const name = graphqlOperation(request)?.operationName;
+    if (name) {
+      const entry = { name, sentAt: Date.now(), doneAt: null };
+      timeline.push(entry);
+      open.set(request, entry);
+    }
+  });
+  const done = (request: unknown) => {
+    const entry = open.get(request);
+    if (entry) {
+      entry.doneAt = Date.now();
+    }
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return timeline;
+}
+
+/** The JavaScript files the page has loaded from now on. */
+function trackScripts(page: Page): string[] {
+  const scripts: string[] = [];
+  page.on('response', response => {
+    if (response.request().resourceType() === 'script') {
+      scripts.push(new URL(response.url()).pathname);
+    }
+  });
+  return scripts;
+}
+
+test('a cold load sends each of its requests once', async ({ page }) => {
+  const operations = await openBusinessPage(page);
+
+  const count = (name: string) => operations.filter(operation => operation === name).length;
+  expect(count('BusinessQuery'), 'the page query').toBe(1);
+  expect(count('UserContext'), 'the user context').toBe(1);
+  // The Contact tab reads the page query; its country picker reads the (cached) country list.
+  // Anything more is a request the load did not send before.
+  expect(operations.toSorted(), 'what a load on the Contact tab sends').toEqual([
+    'AllCountries',
+    'BusinessQuery',
+    'UserContext',
+  ]);
+});
+
+test("the header's reads wait for the page's own", async ({ page }) => {
+  // Locally the page's requests are answered before the header's code has even loaded. Holding
+  // them back is what shows whether the header waits for them or only happens to come later.
+  await page.route('**/graphql**', async route => {
+    const name = graphqlOperation(route.request())?.operationName;
+    if (name === 'BusinessQuery' || name === 'LedgerSectionQuery') {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    await route.continue();
+  });
+  const timeline = trackTimeline(page);
+  trackChargesList(page);
+  await page.goto(businessUrl('ledger'));
+  await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
+  await expect
+    .poll(() => timeline.some(entry => HEADER_OPERATIONS.has(entry.name)), {
+      message: 'the header should read its counts once the page has loaded',
+    })
+    .toBe(true);
+  await settle(page);
+
+  const own = timeline.filter(entry => !HEADER_OPERATIONS.has(entry.name));
+  const header = timeline.filter(entry => HEADER_OPERATIONS.has(entry.name));
+  const pageDone = Math.max(...own.map(entry => entry.doneAt ?? Infinity));
+  const headerFirst = Math.min(...header.map(entry => entry.sentAt));
+  expect(
+    headerFirst,
+    `a header read (${header.map(entry => entry.name).join(', ')}) left before the page's ` +
+      `requests (${own.map(entry => entry.name).join(', ')}) were answered`,
+  ).toBeGreaterThanOrEqual(pageDone);
+});
+
+test("the landing tab's data leaves while the page query is still out", async ({ page }) => {
+  // Hold the page query back, so a tab that waits for it would visibly leave after it.
+  await page.route('**/graphql**', async route => {
+    if (graphqlOperation(route.request())?.operationName === 'BusinessQuery') {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    await route.continue();
+  });
+  const timeline = trackTimeline(page);
+  trackChargesList(page);
+  await page.goto(businessUrl('ledger'));
+  await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
+  await settle(page);
+
+  const pageQuery = timeline.find(entry => entry.name === 'BusinessQuery')!;
+  const tabQuery = timeline.find(entry => entry.name === 'LedgerSectionQuery')!;
+  expect(pageQuery.doneAt).not.toBeNull();
+  expect(tabQuery.sentAt, 'the Ledger query should not wait for the page query').toBeLessThan(
+    pageQuery.doneAt!,
+  );
+});
+
+test('the page code for a tab loads with the tab, not with the page', async ({ page }) => {
+  const scripts = trackScripts(page);
+  await openBusinessPage(page);
+  const chargesCode = () => scripts.filter(path => /\/charges-section-[^/]*\.js$/.test(path));
+  expect(chargesCode(), "the Charges tab's code on a load on Contact").toEqual([]);
+
+  await tabTrigger(page, 'Charges').hover();
+  await expect
+    .poll(chargesCode, { message: "resting on Charges should load the tab's code" })
+    .toHaveLength(1);
+});
+
+test('the Transactions tab reads its rows once, without the list of all businesses', async ({
+  page,
+}) => {
+  const operations = await openBusinessPage(page);
+  const before = operations.length;
+  await tabTrigger(page, 'Transactions').click();
+  await expect(page.getByRole('tabpanel').locator('table tbody tr').first()).toBeVisible();
+  await settle(page);
+
+  // Every seeded transaction has its counterparty, so no row needs the picker's list.
+  expect(operations.slice(before)).toEqual(['TransactionsSectionQuery']);
+});
+
+test('the Documents tab asks for one page of documents', async ({ page }) => {
+  const calls = trackOperationCalls(page, 'RecentBusinessDocs');
+  await openBusinessPage(page);
+  await tabTrigger(page, 'Documents').click();
+  await expect(tabTrigger(page, 'Documents')).toHaveAttribute('aria-selected', 'true');
+  await settle(page);
+
+  expect(calls).toHaveLength(1);
+  expect(calls[0].variables.limit, 'documents asked for at once').toBe(50);
+});
+
+test('lookup lists stay cached across a visit to All Charges', async ({ page }) => {
+  const operations = trackOperations(page);
+  trackChargesList(page);
+  await page.goto(businessUrl('ledger'));
+  await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
+  await settle(page);
+
+  // To All Charges and back, inside the app: the user context and the business's years are
+  // lookups, kept for a few minutes, so neither is read again.
+  // A history entry the router follows, as a link click would, without reloading the document.
+  await page.evaluate(
+    path => {
+      window.history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    },
+    chargesUrl(groupFilter(GLOBEX)),
+  );
+  await expect(chargeRow(page, GLOBEX.descriptions[0])).toBeVisible();
+  await settle(page);
+  await page.goBack();
+  await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
+  await settle(page);
+
+  const count = (name: string) => operations.filter(operation => operation === name).length;
+  expect(count('UserContext'), 'the user context').toBe(1);
+  expect(count('BusinessYearRange'), "the business's years").toBe(1);
 });

@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, type Page, type Request } from '@playwright/test';
 import { WINDOW_SIZE, type ChargeGroup } from './data.js';
 import { SERVER_URL } from './env.js';
+import { HEADER_OPERATIONS } from './header-operations.js';
 
 export type ChargesFilter = Record<string, unknown>;
 
@@ -127,19 +128,7 @@ export function trackChargesList(page: Page): ChargesListCall[] {
   return calls;
 }
 
-/**
- * The header's and sidebar's own reads: counts and badges. The app sends them once the page's
- * requests are done and the browser is idle (`useAfterPageLoad`), so they can land at any point
- * of a test, and are none of what it exercises.
- */
-const HEADER_OPERATIONS = new Set([
-  'HeaderAttentionCount',
-  'HeaderSyncStatus',
-  'HeaderReceiptsToIssueCount',
-  'DiscussionOpenIssues',
-  'NewAgentFeedbackCount',
-  'MyMemberships',
-]);
+export { HEADER_OPERATIONS };
 
 /**
  * Records the name of every GraphQL operation the page sends from now on, in order, apart from the
