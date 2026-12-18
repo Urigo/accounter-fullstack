@@ -10,11 +10,14 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   accountant_status,
   charge_type,
+  IAdvanceStoredMissingInfoUnaffectedByRatesQuery,
   IBatchUpdateAccountantApprovalQuery,
   IBatchUpdateChargesParams,
   IBatchUpdateChargesQuery,
   IDeleteChargesByIdsParams,
   IDeleteChargesByIdsQuery,
+  IDeleteMissingInfoDirtyMarksQuery,
+  IDeleteStoredMissingInfoOfOwnersQuery,
   IGenerateChargeParams,
   IGenerateChargeQuery,
   IGetChargesByFiltersParams,
@@ -24,8 +27,12 @@ import type {
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
   IGetChargesMissingInfoQuery,
+  IGetChargesWithStaleMissingInfoQuery,
+  IGetMissingInfoDirtyMarksQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  ILockStoredMissingInfoRefreshQuery,
+  IStoreMissingInfoQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
@@ -88,6 +95,87 @@ const getChargesMissingInfo = sql<IGetChargesMissingInfoQuery>`
       $chargeIds!::UUID[],
       $dividendPaymentBusinessIds!::UUID[]
     );`;
+
+/*
+ * The stored missing info (`charges_missing_info_store`, see its migration) and what marks it out
+ * of date. `refreshStoredMissingInfo` runs these in order before the charges list reads the store.
+ */
+const lockStoredMissingInfoRefresh = sql<ILockStoredMissingInfoRefreshQuery>`
+    SELECT pg_advisory_xact_lock(hashtext('charges_missing_info_store')) AS locked;`;
+
+const getMissingInfoDirtyMarks = sql<IGetMissingInfoDirtyMarksQuery>`
+    SELECT id, owner_id, charge_id
+    FROM accounter_schema.charges_missing_info_dirty
+    WHERE $ownerIds::UUID[] IS NULL OR owner_id = ANY ($ownerIds::UUID[]);`;
+
+const deleteStoredMissingInfoOfOwners = sql<IDeleteStoredMissingInfoOfOwnersQuery>`
+    DELETE FROM accounter_schema.charges_missing_info_store
+    WHERE owner_id = ANY ($ownerIds!::UUID[]);`;
+
+const advanceStoredMissingInfoUnaffectedByRates = sql<IAdvanceStoredMissingInfoUnaffectedByRatesQuery>`
+    UPDATE accounter_schema.charges_missing_info_store s
+    SET rates_generation = r.generation
+    FROM accounter_schema.charges_missing_info_rates r
+    WHERE s.rates_generation <> r.generation
+      AND ($ownerIds::UUID[] IS NULL OR s.owner_id = ANY ($ownerIds::UUID[]))
+      AND NOT EXISTS (
+        SELECT 1
+        FROM accounter_schema.documents d
+        WHERE d.charge_id = s.charge_id
+          AND d.type IN ('INVOICE', 'INVOICE_RECEIPT')
+          AND COALESCE(d.vat_amount, 0) <> 0
+          AND COALESCE(d.allocation_number, '') = ''
+          AND d.date >= '2025-01-01'
+      );`;
+
+const getChargesWithStaleMissingInfo = sql<IGetChargesWithStaleMissingInfoQuery>`
+    WITH version AS MATERIALIZED (
+      SELECT md5(
+        pg_get_functiondef('accounter_schema.charges_missing_info(uuid[],uuid[])'::regprocedure)
+        || pg_get_functiondef('accounter_schema.documents_allocation_status(uuid[])'::regprocedure)
+        || array_to_string($dividendPaymentBusinessIds!::UUID[], ',')
+      ) AS inputs_version
+    )
+    SELECT
+      version.inputs_version,
+      ARRAY(
+        SELECT c.id
+        FROM accounter_schema.charges c
+        LEFT JOIN accounter_schema.charges_missing_info_store s ON s.charge_id = c.id
+        CROSS JOIN accounter_schema.charges_missing_info_rates r
+        WHERE ($ownerIds::UUID[] IS NULL OR c.owner_id = ANY ($ownerIds::UUID[]))
+          AND (
+            s.charge_id IS NULL
+            OR s.inputs_version <> version.inputs_version
+            OR s.rates_generation <> r.generation
+            OR c.id = ANY ($dirtyChargeIds!::UUID[])
+          )
+        ORDER BY c.id
+      ) AS charge_ids
+    FROM version;`;
+
+const storeMissingInfo = sql<IStoreMissingInfoQuery>`
+    INSERT INTO accounter_schema.charges_missing_info_store
+      (charge_id, owner_id, missing_info, inputs_version, rates_generation, computed_at)
+    SELECT c.id, c.owner_id, COALESCE(mi.missing_info, '{}'), $inputsVersion!, r.generation, now()
+    FROM accounter_schema.charges c
+    CROSS JOIN accounter_schema.charges_missing_info_rates r
+    LEFT JOIN accounter_schema.charges_missing_info(
+      $chargeIds!::UUID[],
+      $dividendPaymentBusinessIds!::UUID[]
+    ) mi ON mi.charge_id = c.id
+    WHERE c.id = ANY ($chargeIds!::UUID[])
+    ORDER BY c.id
+    ON CONFLICT (charge_id) DO UPDATE SET
+      owner_id = EXCLUDED.owner_id,
+      missing_info = EXCLUDED.missing_info,
+      inputs_version = EXCLUDED.inputs_version,
+      rates_generation = EXCLUDED.rates_generation,
+      computed_at = EXCLUDED.computed_at;`;
+
+const deleteMissingInfoDirtyMarks = sql<IDeleteMissingInfoDirtyMarksQuery>`
+    DELETE FROM accounter_schema.charges_missing_info_dirty
+    WHERE id = ANY ($ids!::BIGINT[]);`;
 
 const getChargesByMissingRequiredInfo = sql<IGetChargesByMissingRequiredInfoQuery>`
     SELECT c.*
@@ -268,9 +356,10 @@ export function escapeLikePattern(text: string | null): string | null {
  * 3. `listed_charges`: one row per charge (`enriched_charges`), filtered by what needs the
  *    aggregates: counterparties, dates, income or expense, and whether its counterparty requires
  *    documents.
- * 4. `missing_info`: what each listed charge is missing, from `accounter_schema.charges_missing_info`
- *    (the same function `validateCharge` reads). Computed only when the `missingInfo` filter is
- *    set, and only for the listed charges.
+ * 4. Missing info: what each listed charge is missing, read from `charges_missing_info_store`, the
+ *    stored result of `accounter_schema.charges_missing_info` (the function `validateCharge` reads).
+ *    Joined only when the `missingInfo` filter is set; `getChargesByFilters` brings the store up to
+ *    date first (`refreshStoredMissingInfo`).
  *
  * The `excluded*` filters drop a charge when any of its businesses, tags, accounts or texts match.
  * `excludedBusinessIds` is wrapped in COALESCE because `NULL && array` is NULL, which would also
@@ -817,18 +906,6 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         ELSE FALSE
       END
       AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR ec.no_invoices_required IS FALSE)
-  ),
-
-  -- Step 4: missing info, only when the filter is set -------------------------------------------
-  -- accounter_schema.charges_missing_info is the one definition of what a charge is missing, which
-  -- the charge page reads too. It gets no charges when the filter is not set.
-  missing_info AS (
-    SELECT mi.charge_id, mi.missing_info
-    FROM accounter_schema.charges_missing_info(
-      ARRAY(SELECT lc.id FROM listed_charges lc WHERE $missingInfo::TEXT[] IS NOT NULL),
-      $dividendPaymentBusinessIds::UUID[]
-    ) mi
-    WHERE $missingInfo::TEXT[] IS NOT NULL
   )
 
   SELECT
@@ -837,7 +914,10 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     COUNT(*) OVER () AS total_count,
     mi.missing_info
   FROM listed_charges lc
-  LEFT JOIN missing_info mi ON mi.charge_id = lc.id
+  -- Step 4: what each charge is missing, only when the filter is set, from
+  -- charges_missing_info_store. The provider brings the store up to date before it runs this.
+  LEFT JOIN accounter_schema.charges_missing_info_store mi
+    ON $missingInfo::TEXT[] IS NOT NULL AND mi.charge_id = lc.id
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
   ORDER BY
     CASE WHEN $sortColumn = 'event_date' AND $asc = TRUE THEN (
@@ -1237,7 +1317,49 @@ export class ChargesProvider {
     return newCharge;
   }
 
-  public getChargesByFilters(filters: ChargesListFilters) {
+  /**
+   * Brings `charges_missing_info_store` up to date for the owners (every owner in the request's
+   * scope when none is given): recomputes the charges the triggers marked, those with no stored row,
+   * those stored under another definition of the rule, and those an exchange-rate change may affect,
+   * then deletes the marks it handled. Refreshes run one at a time, so two never fight over a row.
+   */
+  public async refreshStoredMissingInfo(ownerIds: readonly string[] | null): Promise<void> {
+    const owners = ownerIds?.length ? [...ownerIds] : null;
+    const dividendPaymentBusinessIds = [...DIVIDEND_PAYMENT_BUSINESS_IDS];
+    await this.db.transaction(async client => {
+      await lockStoredMissingInfoRefresh.run(undefined, client);
+      const marks = await getMissingInfoDirtyMarks.run({ ownerIds: owners }, client);
+      const wholeOwners = [...new Set(marks.filter(m => !m.charge_id).map(m => m.owner_id))];
+      if (wholeOwners.length) {
+        await deleteStoredMissingInfoOfOwners.run({ ownerIds: wholeOwners }, client);
+      }
+      await advanceStoredMissingInfoUnaffectedByRates.run({ ownerIds: owners }, client);
+      const [stale] = await getChargesWithStaleMissingInfo.run(
+        {
+          ownerIds: owners,
+          dividendPaymentBusinessIds,
+          dirtyChargeIds: [...new Set(marks.flatMap(m => (m.charge_id ? [m.charge_id] : [])))],
+        },
+        client,
+      );
+      const chargeIds = stale?.charge_ids ?? [];
+      if (stale?.inputs_version && chargeIds.length) {
+        await storeMissingInfo.run(
+          { chargeIds, dividendPaymentBusinessIds, inputsVersion: stale.inputs_version },
+          client,
+        );
+      }
+      if (marks.length) {
+        await deleteMissingInfoDirtyMarks.run({ ids: marks.map(m => m.id) }, client);
+      }
+    });
+  }
+
+  public async getChargesByFilters(filters: ChargesListFilters) {
+    // The missing-info filter reads the stored missing info: bring it up to date first.
+    if (filters.missingInfo?.length) {
+      await this.refreshStoredMissingInfo(idsOrNull(filters.ownerIds) as string[] | null);
+    }
     // Normalized here rather than at the callers: several resolvers build these filters, and this
     // is the one place in front of the SQL.
     const freeText = normalizeSearchText(filters.freeText);
@@ -1277,7 +1399,6 @@ export class ChargesProvider {
       withMissingCounterparty: filters.withMissingCounterparty ?? false,
       withInvoicePaymentCurrencyDiff: filters.withInvoicePaymentCurrencyDiff ?? false,
       withIncompleteTransfers: filters.withIncompleteTransfers ?? false,
-      dividendPaymentBusinessIds: [...DIVIDEND_PAYMENT_BUSINESS_IDS],
       sortColumn: filters.sortColumn ?? 'event_date',
       asc: filters.asc ?? false,
       // Unset means every matching charge; only the paged lists pass these.
