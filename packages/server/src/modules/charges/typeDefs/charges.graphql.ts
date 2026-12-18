@@ -440,7 +440,7 @@ export default gql`
 
   " fields that can be used to sort charges "
   enum ChargeSortByField {
-    " the charge's earliest transaction debit date (else event date, document date, ledger date): not the main date that ChargeFilter.fromDate and toDate test. In full: the earliest transaction debit date, else the earliest transaction event date, else the earliest document date, else the earliest ledger value date, else the earliest ledger invoice date, else the earliest date of a securities execution the charge books. Ties go by the main date (earliest document date, else earliest transaction event date), then by id. A charge with an invoice and a later payment is filtered by the invoice date and sorted by the debit date of the payment "
+    " the charge's earliest transaction debit date (else event date, document date, ledger date): not the main date that ChargeFilter.fromDate and toDate test. In full: the earliest debit date of its transactions other than fee lines (of all of them when every line is a fee: a SWIFT fee is booked on the day the transfer started, not the day the money arrived), else the earliest transaction event date, else the earliest document date, else the earliest ledger value date, else the earliest ledger invoice date, else the earliest date of a securities execution the charge books. Ties go by the main date (earliest document date, else earliest transaction event date), then by id. A charge with an invoice and a later payment is filtered by the invoice date and sorted by the debit date of the payment "
     DATE
     " the signed amount of the charge: its documents total, else the sum of its transactions (expenses are negative) "
     AMOUNT

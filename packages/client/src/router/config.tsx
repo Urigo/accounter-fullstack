@@ -138,6 +138,11 @@ const IssueDocuments = lazyScreen(() =>
     default: m.IssueDocuments,
   })),
 );
+const ReceiptsToIssue = lazyScreen(() =>
+  import('../components/screens/documents/receipts-to-issue.js').then(m => ({
+    default: m.ReceiptsToIssuePage,
+  })),
+);
 
 // Reports
 const TrialBalanceReport = lazyScreen(() =>
@@ -617,6 +622,14 @@ export const routes: RouteObject[] = [
                     handle: {
                       title: 'Issue Monthly Documents',
                       breadcrumb: 'Issue Monthly Documents',
+                    },
+                  },
+                  {
+                    path: 'receipts-to-issue',
+                    element: withSuspense(ReceiptsToIssue, <PageSkeleton />),
+                    handle: {
+                      title: 'Receipts to Issue',
+                      breadcrumb: 'Receipts to Issue',
                     },
                   },
                 ],

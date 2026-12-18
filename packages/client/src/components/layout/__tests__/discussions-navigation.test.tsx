@@ -29,3 +29,20 @@ describe('the Discussions page', () => {
     );
   });
 });
+
+describe('the Receipts to Issue page', () => {
+  it('is in the sidebar under Documents, and so in the command palette', () => {
+    const documents = sidelinks.find(link => link.title === 'Documents');
+
+    expect(documents?.sub?.find(sub => sub.title === 'Receipts to Issue')?.href).toBe(
+      ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(),
+    );
+    expect(navigablePages()).toContainEqual(
+      expect.objectContaining({
+        title: 'Receipts to Issue',
+        group: 'Documents',
+        href: ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(),
+      }),
+    );
+  });
+});
