@@ -421,8 +421,12 @@ export function getLinkedDocumentsAttributes(
 export function getDocumentDateOutOfTransactions(
   transactions: IGetTransactionsByChargeIdsResult[],
 ): TimelessDateString | undefined {
-  // the latest debit date; if there are none, use the current date
-  return maxTimelessDate(...transactions.map(tx => tx.debit_date)) ?? todayTimelessDate();
+  // the latest debit date, overridden where it was, as the charges list sorts by it; if there are
+  // none, use the current date
+  return (
+    maxTimelessDate(...transactions.map(tx => tx.debit_date_override ?? tx.debit_date)) ??
+    todayTimelessDate()
+  );
 }
 
 export async function deduceVatTypeFromBusiness(

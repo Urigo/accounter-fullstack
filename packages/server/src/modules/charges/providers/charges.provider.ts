@@ -512,6 +512,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       max(t.event_date) AS max_event_date,
       min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
       max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
+      -- The debit date the date sort goes by: that of the main lines, as fee lines (a SWIFT
+      -- transfer fee, booked on the day the transfer started) can carry another date. Only a
+      -- charge of fee lines alone goes by them.
+      CASE
+        WHEN bool_or(t.is_fee IS NOT TRUE)
+          THEN min(COALESCE(t.debit_date_override, t.debit_date)) FILTER (WHERE t.is_fee IS NOT TRUE)
+        ELSE min(COALESCE(t.debit_date_override, t.debit_date))
+      END AS min_main_debit_date,
       min(COALESCE(t.debit_timestamp, t.debit_date)) AS min_debit_timestamp,
       max(COALESCE(t.debit_timestamp, t.debit_date)) AS max_debit_timestamp,
       sum(t.amount) AS event_amount,
@@ -719,6 +727,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       tbc.max_event_date AS transactions_max_event_date,
       tbc.min_debit_date AS transactions_min_debit_date,
       tbc.max_debit_date AS transactions_max_debit_date,
+      tbc.min_main_debit_date AS transactions_min_main_debit_date,
       tbc.min_debit_timestamp AS transactions_min_debit_timestamp,
       tbc.max_debit_timestamp AS transactions_max_debit_timestamp,
       tbc.fee_excluded_event_amount AS transactions_fee_excluded_amount,
@@ -841,12 +850,12 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
   ORDER BY
     CASE WHEN $sortColumn = 'event_date' AND $asc = TRUE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END ASC,
     CASE WHEN $sortColumn = 'event_date' AND $asc = FALSE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END DESC,
