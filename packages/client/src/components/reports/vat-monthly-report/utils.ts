@@ -1,5 +1,5 @@
 import { format, subMonths } from 'date-fns';
-import type { Pcn874RecordType } from '../../../gql/graphql.js';
+import type { Pcn874RecordType, VatReportFilter } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 
 /**
@@ -9,6 +9,48 @@ import type { TimelessDateString } from '../../../helpers/index.js';
  */
 export function getDefaultVatReportMonth(): TimelessDateString {
   return format(subMonths(new Date(), 1), 'yyyy-MM-15') as TimelessDateString;
+}
+
+/** The URL parameter that holds the report's filter. */
+export const VAT_REPORT_FILTER_PARAM = 'vatMonthlyReportFilters';
+
+/**
+ * The filter the report opens on: the one in the URL (`VAT_REPORT_FILTER_PARAM`, as
+ * `URLSearchParams.get` returns it), else the user's admin business and the previous month. The
+ * route loader and the screen both read it here, so they ask for the same report.
+ */
+export function readVatReportFilter(
+  param: string | null,
+  adminBusinessId: string | undefined,
+): VatReportFilter {
+  if (param) {
+    try {
+      return JSON.parse(decodeURIComponent(param)) as VatReportFilter;
+    } catch {
+      // A broken parameter opens the default report.
+    }
+  }
+  return { financialEntityId: adminBusinessId ?? '', monthDate: getDefaultVatReportMonth() };
+}
+
+/**
+ * The report query's variables for a filter. One function for the route loader and the screen, so
+ * the screen joins the loader's request instead of sending its own.
+ */
+export function vatReportVariables(filter: VatReportFilter): {
+  filters: {
+    monthDate: VatReportFilter['monthDate'];
+    financialEntityId: string;
+    chargesType?: NonNullable<VatReportFilter['chargesType']>;
+  };
+} {
+  return {
+    filters: {
+      monthDate: filter.monthDate,
+      financialEntityId: filter.financialEntityId,
+      ...(filter.chargesType ? { chargesType: filter.chargesType } : {}),
+    },
+  };
 }
 
 export function getRecordTypeName(recordType: Pcn874RecordType): string {

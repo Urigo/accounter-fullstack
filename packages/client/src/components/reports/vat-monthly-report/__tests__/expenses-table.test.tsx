@@ -4,9 +4,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExpensesTable } from '../expenses-section/expenses-table.js';
 
-// The charge detail panel only mounts on expansion, but it pulls urql in through its imports.
-vi.mock('../../../charges/charge-extended-info.js', () => ({
-  ChargeExtendedInfo: () => null,
+// The table reads its records through Relay: `useFragment` hands back the plain fixture it is given
+// (see `src/relay/testing.ts`). The charge detail panel only mounts on expansion.
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
+vi.mock('../../../../relay/all-charges/row-expansion.js', () => ({
+  RowExpansion: () => null,
+}));
+
+vi.mock('../../../../relay/all-charges/charges-list.js', () => ({
+  useRefreshCharge: () => () => undefined,
 }));
 
 vi.mock('../cells/accountant-approval.js', () => ({
@@ -17,11 +27,8 @@ const EXPENSE_COUNT = 25;
 const AMOUNT_PER_ROW = 100;
 const VAT_PER_ROW = 17;
 
-/**
- * `getFragmentData` is the identity function at runtime under the codegen client preset, so plain
- * fixture objects stand in for masked fragments.
- */
 const expenses = Array.from({ length: EXPENSE_COUNT }, (_, index) => ({
+  id: `document-${index}:expense`,
   business: {
     __typename: 'LtdFinancialEntity',
     id: `business-${index}`,
@@ -55,10 +62,11 @@ beforeEach(() => {
     root.render(
       <MemoryRouter>
         <ExpensesTable
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- runtime-identity fragment masking
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
           data={{ expenses } as any}
           toggleMergeCharge={() => {}}
           mergeSelectedCharges={new Set()}
+          onReportChanged={() => undefined}
         />
       </MemoryRouter>,
     );
@@ -109,7 +117,7 @@ describe('VAT report expenses table', () => {
       root.render(
         <MemoryRouter>
           <ExpensesTable
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- runtime-identity fragment masking
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             data={
               {
                 expenses: [
@@ -122,6 +130,7 @@ describe('VAT report expenses table', () => {
             }
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
+            onReportChanged={() => undefined}
           />
         </MemoryRouter>,
       );

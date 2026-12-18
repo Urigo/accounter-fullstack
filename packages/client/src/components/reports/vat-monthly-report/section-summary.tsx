@@ -9,7 +9,7 @@ type RecordType = {
   taxReducedLocalAmount?: { raw: number } | null;
 };
 
-export const calculateSummary = (documents: RecordType[]) => {
+export const calculateSummary = (documents: readonly RecordType[]) => {
   const grouped = documents.reduce(
     (acc, doc) => {
       acc[doc.recordType] ||= {
@@ -38,7 +38,7 @@ export const calculateSummary = (documents: RecordType[]) => {
 };
 
 interface Props {
-  records: RecordType[];
+  records: readonly RecordType[];
 }
 
 export const SectionSummary = ({ records }: Props): ReactElement => {

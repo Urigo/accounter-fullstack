@@ -7,6 +7,7 @@ import {
   PanelTopClose,
   PanelTopOpen,
 } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -16,12 +17,9 @@ import {
 } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  VatReportExpensesFieldsFragmentDoc,
-  VatReportExpensesRowFieldsFragmentDoc,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import { ChargeExtendedInfo } from '../../../charges/charge-extended-info.js';
+import type { ExpensesTable_report$key } from '../../../../relay/__generated__/ExpensesTable_report.graphql.js';
+import { useRefreshCharge } from '../../../../relay/all-charges/charges-list.js';
+import { RowExpansion } from '../../../../relay/all-charges/row-expansion.js';
 import { Button } from '../../../ui/button.js';
 import {
   Table,
@@ -34,15 +32,49 @@ import {
 import { SectionSummary } from '../section-summary.js';
 import { columns, type ExpensesTableRowType } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportExpensesFields on VatReportResult {
+const expensesTableFragment = graphql`
+  fragment ExpensesTable_report on VatReportResult {
     expenses {
-      ...VatReportExpensesRowFields
+      id
+      ...AccountantApproval_record
+      business {
+        __typename
+        id
+        name
+      }
+      vatNumber
+      image
+      allocationNumber
+      documentSerial
+      documentDate
+      chargeDate
+      chargeId
+      amount {
+        formatted
+        raw
+      }
+      localAmount {
+        formatted
+        raw
+      }
+      localVat {
+        formatted
+        raw
+      }
+      foreignVatAfterDeduction {
+        formatted
+        raw
+      }
+      localVatAfterDeduction {
+        formatted
+        raw
+      }
       roundedLocalVatAfterDeduction {
+        formatted
         raw
       }
       taxReducedLocalAmount {
+        formatted
         raw
       }
       recordType
@@ -51,7 +83,9 @@ import { columns, type ExpensesTableRowType } from './columns.js';
 `;
 
 interface Props {
-  data?: FragmentType<typeof VatReportExpensesFieldsFragmentDoc>;
+  data: ExpensesTable_report$key;
+  /** A charge of the table was deleted: the report reads it again. */
+  onReportChanged: () => void;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
 }
@@ -60,10 +94,10 @@ export const ExpensesTable = ({
   data,
   toggleMergeCharge,
   mergeSelectedCharges,
+  onReportChanged,
 }: Props): ReactElement => {
-  const { expenses } = getFragmentData(VatReportExpensesFieldsFragmentDoc, data) ?? {
-    expenses: [],
-  };
+  const { expenses } = useFragment(expensesTableFragment, data);
+  const refreshCharge = useRefreshCharge();
   const [isOpened, setIsOpened] = useState(true);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({});
@@ -94,6 +128,7 @@ export const ExpensesTable = ({
     features: tableFeaturesConfig,
     data: tableData,
     columns,
+    getRowId: row => row.data.id,
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     onExpandedChange: setExpanded,
@@ -175,10 +210,7 @@ export const ExpensesTable = ({
             <TableBody>
               {table.getRowModel().rows?.length ? (
                 table.getRowModel().rows.map(row => {
-                  const expense = getFragmentData(
-                    VatReportExpensesRowFieldsFragmentDoc,
-                    row.original.data,
-                  );
+                  const expense = row.original.data;
                   return (
                     <Fragment key={row.id}>
                       <TableRow data-state={row.getIsSelected() && 'selected'}>
@@ -192,9 +224,12 @@ export const ExpensesTable = ({
                         <TableRow>
                           <TableCell colSpan={columns.length}>
                             <Card className="w-full shadow-lg">
-                              <ChargeExtendedInfo
-                                chargeID={expense.chargeId}
-                                fetching={!!expense}
+                              <RowExpansion
+                                chargeId={expense.chargeId}
+                                expandAll={false}
+                                batchDetails={undefined}
+                                onChange={() => refreshCharge(expense.chargeId, true)}
+                                onChargeDeleted={onReportChanged}
                               />
                             </Card>
                           </TableCell>

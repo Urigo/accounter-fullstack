@@ -1,8 +1,8 @@
 import { createColumnHelper } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
-import { VatReportExpensesRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import type { ExpensesTable_report$data } from '../../../../relay/__generated__/ExpensesTable_report.graphql.js';
 import {
   ChargeNavigateButton,
   FinancialEntityLink,
@@ -12,57 +12,11 @@ import {
 import { AccountantApproval } from '../cells/accountant-approval.js';
 import { getRecordTypeName } from '../utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportExpensesRowFields on VatReportRecord {
-    ...VatReportAccountantApprovalFields
-    business {
-      __typename
-      id
-      name
-    }
-    vatNumber
-    image
-    allocationNumber
-    documentSerial
-    documentDate
-    chargeDate
-    chargeId
-    # chargeAccountantReviewed
-    amount {
-      formatted
-      raw
-    }
-    localAmount {
-      formatted
-      raw
-    }
-    localVat {
-      formatted
-      raw
-    }
-    foreignVatAfterDeduction {
-      formatted
-      raw
-    }
-    localVatAfterDeduction {
-      formatted
-      raw
-    }
-    roundedLocalVatAfterDeduction {
-      formatted
-      raw
-    }
-    taxReducedLocalAmount {
-      formatted
-      raw
-    }
-    recordType
-  }
-`;
+/** One record of the table, as `ExpensesTable_report` reads it. */
+export type ExpensesRecord = ExpensesTable_report$data['expenses'][number];
 
 export type ExpensesTableRowType = {
-  data: FragmentType<typeof VatReportExpensesRowFieldsFragmentDoc>;
+  data: ExpensesRecord;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
   cumulativeVat: number;
@@ -74,7 +28,7 @@ const columnHelper = createColumnHelper<TableFeaturesConfig, ExpensesTableRowTyp
 export const columns = columnHelper.columns([
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.recordType;
     },
     {
@@ -88,21 +42,18 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.business?.name ?? '';
     },
     {
       id: 'business',
       header: 'Business',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <div className="flex flex-col gap-1">
             {expense.business?.id ? (
-              <FinancialEntityLink entity={expense.business} />
+              <FinancialEntityLink entity={expense.business as NamedFinancialEntityRef} />
             ) : (
               <span>{expense.business?.name}</span>
             )}
@@ -118,10 +69,7 @@ export const columns = columnHelper.columns([
     id: 'invoice',
     header: 'Invoice',
     cell: info => {
-      const expense = getFragmentData(
-        VatReportExpensesRowFieldsFragmentDoc,
-        info.row.original.data,
-      );
+      const expense = info.row.original.data;
       return expense.image ? (
         <a href={expense.image} target="_blank" rel="noreferrer">
           <img alt="missing img" src={expense.image} height={48} width={48} />
@@ -131,17 +79,14 @@ export const columns = columnHelper.columns([
   }),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.documentSerial ?? '';
     },
     {
       id: 'documentSerial',
       header: 'Invoice Serial#',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <div className="flex flex-col">
             <span>{info.getValue()}</span>
@@ -155,7 +100,7 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.documentDate ?? '';
     },
     {
@@ -166,7 +111,7 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.chargeDate ?? '';
     },
     {
@@ -177,68 +122,56 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.amount.raw ?? 0;
     },
     {
       id: 'amount',
       header: 'Amount',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return <span className="whitespace-nowrap">{expense.amount.formatted}</span>;
       },
     },
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.localAmount?.raw ?? 0;
     },
     {
       id: 'localAmount',
       header: 'Amount ₪',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return <span className="whitespace-nowrap">{expense.localAmount?.formatted}</span>;
       },
     },
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.localVat?.raw ?? 0;
     },
     {
       id: 'localVat',
       header: 'VAT',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return <span className="whitespace-nowrap">{expense.localVat?.formatted}</span>;
       },
     },
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.localVatAfterDeduction?.raw ?? 0;
     },
     {
       id: 'localVatAfterDeduction',
       header: 'VAT ₪',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <span className="whitespace-nowrap">{expense.localVatAfterDeduction?.formatted}</span>
         );
@@ -247,17 +180,14 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.foreignVatAfterDeduction?.raw ?? 0;
     },
     {
       id: 'foreignVatAfterDeduction',
       header: 'Actual VAT',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <span className="whitespace-nowrap">{expense.foreignVatAfterDeduction?.formatted}</span>
         );
@@ -266,17 +196,14 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.roundedLocalVatAfterDeduction?.raw ?? 0;
     },
     {
       id: 'roundedLocalVatAfterDeduction',
       header: 'Rounded VAT',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <span className="whitespace-nowrap">
             {expense.roundedLocalVatAfterDeduction?.formatted}
@@ -294,17 +221,14 @@ export const columns = columnHelper.columns([
   }),
   columnHelper.accessor(
     row => {
-      const expense = getFragmentData(VatReportExpensesRowFieldsFragmentDoc, row.data);
+      const expense = row.data;
       return expense.taxReducedLocalAmount?.raw ?? 0;
     },
     {
       id: 'taxReducedLocalAmount',
       header: 'Amount without VAT ₪',
       cell: info => {
-        const expense = getFragmentData(
-          VatReportExpensesRowFieldsFragmentDoc,
-          info.row.original.data,
-        );
+        const expense = info.row.original.data;
         return (
           <span className="whitespace-nowrap">{expense.taxReducedLocalAmount?.formatted}</span>
         );
@@ -322,10 +246,7 @@ export const columns = columnHelper.columns([
     id: 'accountantApproval',
     header: 'Accountant Approval',
     cell: info => {
-      const expense = getFragmentData(
-        VatReportExpensesRowFieldsFragmentDoc,
-        info.row.original.data,
-      );
+      const expense = info.row.original.data;
       return <AccountantApproval data={expense} />;
     },
   }),
@@ -333,10 +254,7 @@ export const columns = columnHelper.columns([
     id: 'actions',
     header: 'Edit',
     cell: info => {
-      const expense = getFragmentData(
-        VatReportExpensesRowFieldsFragmentDoc,
-        info.row.original.data,
-      );
+      const expense = info.row.original.data;
 
       return (
         <div className="flex flex-col gap-2">

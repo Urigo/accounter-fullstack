@@ -4,9 +4,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IncomeTable } from '../income-section/income-table.js';
 
-// The charge detail panel only mounts on expansion, but it pulls urql in through its imports.
-vi.mock('../../../charges/charge-extended-info.js', () => ({
-  ChargeExtendedInfo: () => null,
+// The table reads its records through Relay: `useFragment` hands back the plain fixture it is given
+// (see `src/relay/testing.ts`). The charge detail panel only mounts on expansion.
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
+vi.mock('../../../../relay/all-charges/row-expansion.js', () => ({
+  RowExpansion: () => null,
+}));
+
+vi.mock('../../../../relay/all-charges/charges-list.js', () => ({
+  useRefreshCharge: () => () => undefined,
 }));
 
 vi.mock('../cells/accountant-approval.js', () => ({
@@ -17,12 +27,9 @@ vi.mock('../cells/accountant-approval.js', () => ({
 
 type Business = { __typename: string; id: string; name: string };
 
-/**
- * `getFragmentData` is the identity function at runtime under the codegen client preset, so plain
- * fixture objects stand in for masked fragments.
- */
 function makeIncome(business: Business, index: number): Record<string, unknown> {
   return {
+    id: `document-${index}:income`,
     business,
     vatNumber: `1234${index}`,
     image: null,
@@ -62,10 +69,11 @@ describe('VAT report income table', () => {
       root.render(
         <MemoryRouter>
           <IncomeTable
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- runtime-identity fragment masking
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             data={{ income } as any}
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
+            onReportChanged={() => undefined}
           />
         </MemoryRouter>,
       );

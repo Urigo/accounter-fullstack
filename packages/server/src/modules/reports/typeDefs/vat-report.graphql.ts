@@ -57,7 +57,11 @@ export default gql`
 
   " a VAT report income or expense row: one document (invoice, invoice-receipt or credit invoice), not one charge. On a credit invoice every figure except amount is negated "
   type VatReportRecord {
-    " accountant approval status of the document's charge "
+    " stable id of the row: the document and its side of the report (income or expense). The same document reads the same on every report it appears in "
+    id: ID!
+    " the charge the document belongs to, with its own fields (accountant approval, tags, description). The client store keeps one charge record, so an edit to the charge shows on every row of it "
+    charge: Charge!
+    " accountant approval status of the document's charge. The same as charge.accountantApproval "
     chargeAccountantStatus: AccountantStatus
     " the charge the document belongs to. A charge with several documents in the month has several records, so count charges by distinct chargeId "
     chargeId: UUID!

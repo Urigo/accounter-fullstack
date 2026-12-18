@@ -1,12 +1,15 @@
+import { GraphQLError } from 'graphql';
 import type {
   QueryVatReportArgs,
   ResolverFn,
   ResolversParentTypes,
   ResolversTypes,
+  VatReportRecordResolvers,
   VatReportResultResolvers,
 } from '../../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import {
   getPcn874Totals,
   getVatReportSummaryRecords,
@@ -46,5 +49,22 @@ export const vatReportResultMapper: VatReportResultResolvers = {
       inputsCount: totals.inputsCount,
       totalVat: formatFinancialAmount(totals.totalVat, defaultLocalCurrency),
     };
+  },
+};
+
+/**
+ * The row's identity and its charge. A document is one row of the report, on one side of it: the
+ * id names both, so a client store keeps one record per row whichever month or filter asked for
+ * it (a document both sides of which are businesses of the user is an expense of one and an income
+ * of the other). `charge` hands the charge itself, so an edit to it shows on every row of it.
+ */
+export const vatReportRecordMapper: Pick<VatReportRecordResolvers, 'id' | 'charge'> = {
+  id: raw => `${raw.documentId}:${raw.isExpense ? 'expense' : 'income'}`,
+  charge: async (raw, _, { injector }) => {
+    const charge = await injector.get(ChargesProvider).getChargeByIdLoader.load(raw.chargeId);
+    if (!charge) {
+      throw new GraphQLError(`Charge ID="${raw.chargeId}" not found`);
+    }
+    return charge;
   },
 };

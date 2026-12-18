@@ -20,7 +20,9 @@ import {
   shouldRevalidateAllCharges,
   shouldRevalidateEntityScreen,
   shouldRevalidateRoot,
+  shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
+  vatMonthlyReportLoader,
 } from './loaders/index.js';
 import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
 import type { BreadcrumbContext } from './types.js';
@@ -670,6 +672,9 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'vat-monthly',
+                    // Starts the report's query without waiting for the screen; see the loader.
+                    loader: vatMonthlyReportLoader,
+                    shouldRevalidate: shouldRevalidateVatMonthlyReport,
                     element: withSuspense(VatMonthlyReport, <ReportSkeleton />),
                     handle: {
                       title: 'VAT Monthly Report',

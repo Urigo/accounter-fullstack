@@ -7,6 +7,7 @@ import {
   PanelTopClose,
   PanelTopOpen,
 } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -16,12 +17,9 @@ import {
 } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  VatReportIncomeFieldsFragmentDoc,
-  VatReportIncomeRowFieldsFragmentDoc,
-} from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
-import { ChargeExtendedInfo } from '../../../charges/charge-extended-info.js';
+import type { IncomeTable_report$key } from '../../../../relay/__generated__/IncomeTable_report.graphql.js';
+import { useRefreshCharge } from '../../../../relay/all-charges/charges-list.js';
+import { RowExpansion } from '../../../../relay/all-charges/row-expansion.js';
 import { Button } from '../../../ui/button.js';
 import {
   Table,
@@ -34,12 +32,29 @@ import {
 import { SectionSummary } from '../section-summary.js';
 import { columns, type IncomeTableRowType } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportIncomeFields on VatReportResult {
+const incomeTableFragment = graphql`
+  fragment IncomeTable_report on VatReportResult {
     income {
-      ...VatReportIncomeRowFields
+      id
+      ...AccountantApproval_record
+      chargeId
+      business {
+        __typename
+        id
+        name
+      }
+      vatNumber
+      image
+      allocationNumber
+      documentSerial
+      documentDate
+      chargeDate
+      taxReducedForeignAmount {
+        formatted
+        raw
+      }
       taxReducedLocalAmount {
+        formatted
         raw
       }
       recordType
@@ -48,7 +63,9 @@ import { columns, type IncomeTableRowType } from './columns.js';
 `;
 
 interface Props {
-  data?: FragmentType<typeof VatReportIncomeFieldsFragmentDoc>;
+  data: IncomeTable_report$key;
+  /** A charge of the table was deleted: the report reads it again. */
+  onReportChanged: () => void;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
 }
@@ -57,8 +74,10 @@ export const IncomeTable = ({
   data,
   toggleMergeCharge,
   mergeSelectedCharges,
+  onReportChanged,
 }: Props): ReactElement => {
-  const { income } = getFragmentData(VatReportIncomeFieldsFragmentDoc, data) ?? { income: [] };
+  const { income } = useFragment(incomeTableFragment, data);
+  const refreshCharge = useRefreshCharge();
   const [isOpened, setIsOpened] = useState(true);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({});
@@ -86,6 +105,7 @@ export const IncomeTable = ({
     features: tableFeaturesConfig,
     data: tableData,
     columns,
+    getRowId: row => row.data.id,
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
     onExpandedChange: setExpanded,
@@ -167,10 +187,7 @@ export const IncomeTable = ({
             <TableBody>
               {table.getRowModel().rows?.length ? (
                 table.getRowModel().rows.map(row => {
-                  const income = getFragmentData(
-                    VatReportIncomeRowFieldsFragmentDoc,
-                    row.original.data,
-                  );
+                  const income = row.original.data;
                   return (
                     <Fragment key={row.id}>
                       <TableRow data-state={row.getIsSelected() && 'selected'}>
@@ -184,7 +201,13 @@ export const IncomeTable = ({
                         <TableRow>
                           <TableCell colSpan={columns.length}>
                             <Card className="w-full shadow-lg">
-                              <ChargeExtendedInfo chargeID={income.chargeId} fetching={!!income} />
+                              <RowExpansion
+                                chargeId={income.chargeId}
+                                expandAll={false}
+                                batchDetails={undefined}
+                                onChange={() => refreshCharge(income.chargeId, true)}
+                                onChargeDeleted={onReportChanged}
+                              />
                             </Card>
                           </TableCell>
                         </TableRow>
