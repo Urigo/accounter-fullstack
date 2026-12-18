@@ -110,7 +110,7 @@ export function usePrefetchChargeDetails(): (chargeId: string) => void {
       if (
         pending.current.has(chargeId) ||
         pending.current.size >= MAX_PENDING ||
-        wasSentRecently(request.params.name, variables)
+        wasSentRecently(chargeExpansionQuery, variables)
       ) {
         return;
       }

@@ -18,7 +18,7 @@ import {
   usePaginationFragment,
   useRelayEnvironment,
 } from 'react-relay';
-import { ConnectionHandler, getRequest } from 'relay-runtime';
+import { ConnectionHandler } from 'relay-runtime';
 import {
   flexRender,
   useTable,
@@ -180,7 +180,7 @@ export function ChargesList({
       if (!withDetails) {
         // Details the store has from before the edit (a prefetch as the pointer went to the row's
         // controls) are out of date now: opening the row must ask again, not show them as fresh.
-        forgetSent(getRequest(chargeExpansionQuery).params.name, { id: chargeId });
+        forgetSent(chargeExpansionQuery, { id: chargeId });
       }
       fetchQuery<ChargeRowsRefetchQuery>(
         environment,
