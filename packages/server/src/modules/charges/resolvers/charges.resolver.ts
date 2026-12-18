@@ -930,6 +930,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
       }
     },
     miscExpensesCount: async (DbCharge, _, { injector }) => {
+      if (isEnrichedFilteredCharge(DbCharge)) {
+        return Number(DbCharge.misc_expenses_count ?? 0);
+      }
       try {
         return injector
           .get(MiscExpensesProvider)

@@ -7,7 +7,8 @@ import { adminContextRow } from './admin-context-row.js';
 import type { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 
-const QUERIES_PER_CONTEXT_LOAD = 2;
+// One query loads a context: the admin context row, with its security businesses as a column.
+const QUERIES_PER_CONTEXT_LOAD = 1;
 
 function createProvider(options: {
   businessId: string | null;
