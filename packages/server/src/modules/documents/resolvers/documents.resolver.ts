@@ -21,6 +21,7 @@ import {
   fetchRemoteDocument,
   RemoteDocumentError,
 } from '../helpers/fetch-remote-document.helper.js';
+import { primeGreenInvoiceDocumentsOfBusiness } from '../helpers/prime-green-invoice-documents.helper.js';
 import { documentRemovedItemLabel } from '../helpers/removed-item-label.helper.js';
 import { MAX_REPROCESS_OCR_BATCH, reprocessDocumentsOcr } from '../helpers/reprocess-ocr.helper.js';
 import {
@@ -103,7 +104,15 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         return [];
       }
       const sortedDocs = [...businessDocs].sort((a, b) => recencyTime(b) - recencyTime(a));
-      return sortedDocs.slice(0, limit ?? 7);
+      const recentDocs = sortedDocs.slice(0, limit ?? 7);
+      // Issued documents read their Green Invoice original for the description: fetch those in a
+      // few searches now rather than one request per document later.
+      await primeGreenInvoiceDocumentsOfBusiness(
+        injector,
+        businessId,
+        recentDocs.map(doc => doc.id),
+      );
+      return recentDocs;
     },
     recentDocumentsByClient: async (_, { clientId, limit }, { injector }) => {
       const clientDocs = await injector

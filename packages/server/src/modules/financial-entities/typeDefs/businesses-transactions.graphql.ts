@@ -16,7 +16,7 @@ export default gql`
 
   " filters for businessTransactionsSumFromLedgerRecords and businessTransactionsFromLedgerRecords. Omitted fields don't filter "
   input BusinessTransactionsFilter {
-    " report only these financial entities (businesses or tax categories), from the charges that involve them "
+    " report only these financial entities (businesses or tax categories), from the ledger records that name them "
     businessIDs: [UUID!]
     " only ledger records of charges owned by these businesses "
     ownerIds: [UUID!]

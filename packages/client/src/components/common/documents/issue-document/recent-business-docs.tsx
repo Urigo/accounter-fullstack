@@ -10,6 +10,7 @@ import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/Re
 import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { columns, type DocumentsTableRowType } from '../../../documents-table/columns.js';
+import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import {
   Table,
@@ -58,18 +59,26 @@ interface RecentBusinessDocsProps {
   businessId: string;
   linkedDocumentIds: string[];
   limit?: number;
+  /**
+   * List this many documents at first, with a button that shows as many more each time. Replaces
+   * `limit`; the rows already shown stay while the next ones load.
+   */
+  pageSize?: number;
 }
 
 export function RecentBusinessDocs({
   businessId,
   linkedDocumentIds,
   limit,
+  pageSize,
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
-  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(recentBusinessDocsQuery, {
-    businessId,
-    limit,
-  });
+  const [shown, setShown] = useState(pageSize);
+  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(
+    recentBusinessDocsQuery,
+    { businessId, limit: pageSize ? shown : limit },
+    { keepPreviousData: !!pageSize },
+  );
 
   const rows = useMemo(
     (): RowType[] =>
@@ -118,7 +127,7 @@ export function RecentBusinessDocs({
         <CardTitle>Recent Client Documents</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching ? (
+        {fetching && !(pageSize && data) ? (
           <div>Loading...</div>
         ) : (
           <Table>
@@ -165,6 +174,17 @@ export function RecentBusinessDocs({
             </TableBody>
           </Table>
         )}
+        {pageSize && shown && rows.length >= shown ? (
+          <div className="flex justify-center pt-4">
+            <Button
+              variant="outline"
+              disabled={fetching}
+              onClick={(): void => setShown(shown + pageSize)}
+            >
+              {fetching ? 'Loading…' : `Show ${pageSize} more`}
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
       <EditDocumentModal
         documentId={editDocumentId}
