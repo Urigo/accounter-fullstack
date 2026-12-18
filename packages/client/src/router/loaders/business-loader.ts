@@ -1,7 +1,7 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import type { FinancialEntityRef } from '../routes.js';
 import { validateBusinessParams } from '../types.js';
-import { loadFinancialEntity } from './load-financial-entity.js';
+import { loadFinancialEntity, prefetchLandingTab } from './load-financial-entity.js';
 import { redirectToEntityType } from './redirect-to-entity-type.js';
 
 /**
@@ -18,7 +18,12 @@ export async function businessLoader({ params, request }: LoaderFunctionArgs) {
 
   // The screen's code downloads alongside the query: the query needs only its compiled document,
   // not the screen module that declares it (every tab of the page).
-  void loadBusinessScreen();
+  const screen = loadBusinessScreen();
+  // The tab named in the URL fetches its data now too, instead of after the page has rendered.
+  const { searchParams } = new URL(request.url);
+  prefetchLandingTab(screen, (module, context) =>
+    module.prefetchBusinessLandingTab(businessId, searchParams, context),
+  );
   const { default: businessQuery } =
     await import('../../relay/__generated__/BusinessQuery.graphql.js');
   const data = await loadFinancialEntity<

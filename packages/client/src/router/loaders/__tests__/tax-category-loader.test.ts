@@ -14,6 +14,26 @@ const { canSendMock } = vi.hoisted(() => ({
   canSendMock: vi.fn<() => Promise<boolean>>(),
 }));
 
+const { landingMock, readContextMock } = vi.hoisted(() => ({
+  landingMock: vi.fn<(...args: unknown[]) => Promise<unknown> | null>(),
+  readContextMock: vi.fn<() => Promise<unknown>>(),
+}));
+
+vi.mock('../../../components/screens/tax-categories/tax-category.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../components/screens/tax-categories/tax-category.js')>()),
+  prefetchTaxCategoryLandingTab: landingMock,
+}));
+
+vi.mock('../root-loader.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../root-loader.js')>()),
+  readLoaderUserContext: readContextMock,
+}));
+
+const USER_CONTEXT = { activeReadScope: ['owner-1'], adminBusinessId: 'owner-1' };
+
+/** Lets the loader's dynamic imports and the promises it chains settle. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
 vi.mock('../../../providers/urql.js', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
   canSendAuthenticatedRequests: canSendMock,
@@ -48,6 +68,45 @@ describe('taxCategoryLoader', () => {
     fetchMock.mockReset();
     canSendMock.mockReset();
     canSendMock.mockResolvedValue(true);
+    landingMock.mockReset();
+    landingMock.mockReturnValue(null);
+    readContextMock.mockReset();
+    readContextMock.mockResolvedValue(USER_CONTEXT);
+  });
+
+  it('starts the prefetch of the tab in the URL beside the page query, with the user context', async () => {
+    // The page query has not answered: the tab's prefetch must not wait for it.
+    fetchMock.mockReturnValue(new Promise(() => {}));
+
+    void runLoader({ taxCategoryId: 'tax-category-1' }, '/tax-categories/x?tab=balance&year=2025');
+    await settle();
+
+    expect(landingMock).toHaveBeenCalledOnce();
+    const [id, searchParams, context] = landingMock.mock.calls[0];
+    expect(id).toBe('tax-category-1');
+    expect((searchParams as URLSearchParams).get('tab')).toBe('balance');
+    expect((searchParams as URLSearchParams).get('year')).toBe('2025');
+    expect(context).toBe(USER_CONTEXT);
+  });
+
+  it('starts no tab prefetch without a user context', async () => {
+    readContextMock.mockResolvedValue(null);
+    fetchMock.mockResolvedValue(DATA);
+
+    await runLoader({ taxCategoryId: 'tax-category-1' }, '/tax-categories/x?tab=ledger');
+    await settle();
+
+    expect(landingMock).not.toHaveBeenCalled();
+  });
+
+  it('still loads the page when the tab prefetch fails', async () => {
+    landingMock.mockImplementation(() => {
+      throw new Error('prefetch failed');
+    });
+    fetchMock.mockResolvedValue(DATA);
+
+    await expect(runLoader({ taxCategoryId: 'tax-category-1' }, '/tax-categories/x?tab=charges')).resolves.toBe(DATA);
+    await settle();
   });
 
   // The error boundary reports every failure, and a miss is a page, so no toast on top of either.

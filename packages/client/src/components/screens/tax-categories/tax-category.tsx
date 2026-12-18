@@ -1,7 +1,9 @@
 import type { ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { useLoaderData, useParams } from 'react-router-dom';
+import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
+import type { UserInfo } from '@/providers/user-provider.js';
 import type { TaxCategoryQuery } from '../../../relay/__generated__/TaxCategoryQuery.graphql.js';
 import { RelayProvider } from '../../../relay/environment.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -24,6 +26,34 @@ export const taxCategoryQuery = graphql`
 `;
 
 export type TaxCategoryScreenData = TaxCategoryQuery['response'];
+
+/**
+ * Fetches what the tab named in the URL (`?tab=`) will read, for the route's loader to start beside
+ * the page query: the same prefetches, with the same variables (the current year without
+ * `?year=`), as pointing at the tab (`components/tax-category/index.tsx`). Null for any other tab.
+ */
+export function prefetchTaxCategoryLandingTab(
+  taxCategoryId: string,
+  searchParams: URLSearchParams,
+  context: UserInfo['context'],
+): Promise<unknown> | null {
+  const shared = entityTabPrefetches(
+    taxCategoryId,
+    new Date().getFullYear(),
+    searchParams,
+    context,
+  );
+  switch (searchParams.get('tab')) {
+    case 'charges':
+      return shared.charges();
+    case 'ledger':
+      return shared.ledger();
+    case 'balance':
+      return shared.balance();
+    default:
+      return null;
+  }
+}
 
 /**
  * Rendered from the route's loader (`taxCategoryLoader`), which runs this query. The screen reads

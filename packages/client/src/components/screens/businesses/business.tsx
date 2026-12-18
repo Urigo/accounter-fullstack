@@ -1,7 +1,11 @@
 import type { ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { useLoaderData, useParams } from 'react-router-dom';
+import { prefetchDocumentsSection } from '@/components/business/documents-section.js';
 import Business from '@/components/business/index.js';
+import { prefetchTransactionsSection } from '@/components/business/transactions-section.js';
+import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
+import type { UserInfo } from '@/providers/user-provider.js';
 import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
 import { RelayProvider } from '../../../relay/environment.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -36,6 +40,36 @@ export const businessQuery = graphql`
 `;
 
 export type BusinessScreenData = BusinessQuery['response'];
+
+/**
+ * Fetches what the tab named in the URL (`?tab=`) will read, for the route's loader to start beside
+ * the page query, so a page opened on a tab doesn't wait for the page to render first. The same
+ * prefetches, with the same variables, as pointing at the tab (`components/business/index.tsx`), so
+ * the tab finds its data in the store. Only the tabs every business has: the others depend on
+ * roles that the page query reads. Null for any other tab, and for the default one, which reads
+ * the page query.
+ */
+export function prefetchBusinessLandingTab(
+  businessId: string,
+  searchParams: URLSearchParams,
+  context: UserInfo['context'],
+): Promise<unknown> | null {
+  const shared = entityTabPrefetches(businessId, 'all', searchParams, context);
+  switch (searchParams.get('tab')) {
+    case 'charges':
+      return shared.charges();
+    case 'ledger':
+      return shared.ledger();
+    case 'balance':
+      return shared.balance();
+    case 'transactions':
+      return prefetchTransactionsSection(businessId);
+    case 'documents':
+      return prefetchDocumentsSection(businessId);
+    default:
+      return null;
+  }
+}
 
 /**
  * Rendered from the route's loader (`businessLoader`), which runs this query. The screen reads it
