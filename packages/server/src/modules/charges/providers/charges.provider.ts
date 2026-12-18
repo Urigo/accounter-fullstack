@@ -835,7 +835,13 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
     COUNT(*) OVER () AS total_count,
-    mi.missing_info
+    mi.missing_info,
+    (
+      SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
+    ) AS misc_expenses_count,
+    (
+      SELECT count(*) FROM accounter_schema.depreciation dr WHERE dr.charge_id = lc.id
+    ) AS depreciation_records_count
   FROM listed_charges lc
   LEFT JOIN missing_info mi ON mi.charge_id = lc.id
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]

@@ -19,6 +19,7 @@ import {
 import type {
   AdminContext,
   IGetAdminContextsQuery,
+  IGetAdminContextWithSecurityBusinessesQuery,
   IGetAdminContextsResult,
   IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
@@ -50,6 +51,23 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
   SELECT id, owner_id
   FROM accounter_schema.businesses_securities
   WHERE owner_id IN $$ownerIds;
+`;
+
+/**
+ * The request's own context row together with the ids of its owner's security businesses, in one
+ * statement: every request that reads the context pays one database round trip for it, not two.
+ */
+const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBusinessesQuery>`
+  SELECT
+    ba.*,
+    ARRAY(
+      SELECT bs.id
+      FROM accounter_schema.businesses_securities bs
+      WHERE bs.owner_id = ba.id
+    ) AS own_security_business_ids
+  FROM accounter_schema.businesses_admin ba
+  WHERE ba.id = $ownerId!
+    AND ba.default_tax_category_id IS NOT NULL;
 `;
 
 /**
@@ -663,9 +681,12 @@ export class AdminContextProvider {
 
     const ownerId = await this.resolveOwnerIdForRequest();
 
-    const contexts = await getAdminContexts.run({ ownerIds: [ownerId] }, this.db);
-    const context = contexts[0]
-      ? await this.withOwnSecurityBusinesses(this.normalizeContext(contexts[0]), ownerId)
+    const [row] = await getAdminContextWithSecurityBusinesses.run({ ownerId }, this.db);
+    const context = row
+      ? this.withSecurityBusinesses(
+          this.normalizeContext(row),
+          (row.own_security_business_ids ?? []).filter((id): id is string => !!id),
+        )
       : null;
     this.cachedContext = context;
     return context;
