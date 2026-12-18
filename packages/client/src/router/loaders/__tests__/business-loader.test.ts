@@ -10,6 +10,15 @@ const { fetchMock } = vi.hoisted(() => ({
 
 vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
+const { canSendMock } = vi.hoisted(() => ({
+  canSendMock: vi.fn<() => Promise<boolean>>(),
+}));
+
+vi.mock('../../../providers/urql.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
+  canSendAuthenticatedRequests: canSendMock,
+}));
+
 const DATA = {
   financialEntity: { __typename: 'LtdFinancialEntity', id: 'business-1' },
 };
@@ -37,6 +46,8 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 describe('businessLoader', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    canSendMock.mockReset();
+    canSendMock.mockResolvedValue(true);
   });
 
   // The error boundary reports every failure, and a miss is a page, so no toast on top of either.
@@ -50,6 +61,27 @@ describe('businessLoader', () => {
       { businessId: 'business-1' },
       FAILURE_REPORTED_BY_CALLER,
     );
+  });
+
+  it('sends the query only once a request can carry the sign-in token', async () => {
+    let tokenReady: (value: boolean) => void = () => {};
+    canSendMock.mockReturnValue(new Promise<boolean>(resolve => (tokenReady = resolve)));
+    fetchMock.mockResolvedValue(DATA);
+
+    const loading = runLoader({ businessId: 'business-1' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    tokenReady(true);
+    await expect(loading).resolves.toBe(DATA);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('still sends the query without a session, which starts the login as before', async () => {
+    canSendMock.mockResolvedValue(false);
+    fetchMock.mockResolvedValue(DATA);
+
+    await expect(runLoader({ businessId: 'business-1' })).resolves.toBe(DATA);
   });
 
   it('returns the data for a business', async () => {
@@ -92,7 +124,11 @@ describe('businessLoader', () => {
 
   it('throws the error itself when NOT_FOUND comes from somewhere other than the entity', async () => {
     const error = noDataError([
-      { message: 'not found', path: ['financialEntity', 'name'], extensions: { code: 'NOT_FOUND' } },
+      {
+        message: 'not found',
+        path: ['financialEntity', 'name'],
+        extensions: { code: 'NOT_FOUND' },
+      },
     ]);
     fetchMock.mockRejectedValue(error);
 

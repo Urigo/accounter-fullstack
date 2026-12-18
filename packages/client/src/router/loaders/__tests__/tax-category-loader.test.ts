@@ -10,6 +10,15 @@ const { fetchMock } = vi.hoisted(() => ({
 
 vi.mock('../../../relay/section-query.js', () => ({ fetchSectionQuery: fetchMock }));
 
+const { canSendMock } = vi.hoisted(() => ({
+  canSendMock: vi.fn<() => Promise<boolean>>(),
+}));
+
+vi.mock('../../../providers/urql.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../providers/urql.js')>()),
+  canSendAuthenticatedRequests: canSendMock,
+}));
+
 const DATA = {
   financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'Office supplies' },
 };
@@ -37,6 +46,8 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 describe('taxCategoryLoader', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    canSendMock.mockReset();
+    canSendMock.mockResolvedValue(true);
   });
 
   // The error boundary reports every failure, and a miss is a page, so no toast on top of either.
@@ -59,9 +70,13 @@ describe('taxCategoryLoader', () => {
   });
 
   it('redirects the id of a business to the business page, without the tab', async () => {
-    fetchMock.mockResolvedValue({ financialEntity: { __typename: 'LtdFinancialEntity', id: 'x', name: 'Acme' } });
+    fetchMock.mockResolvedValue({
+      financialEntity: { __typename: 'LtdFinancialEntity', id: 'x', name: 'Acme' },
+    });
 
-    const thrown = await rejection(runLoader({ taxCategoryId: 'x' }, '/tax-categories/x?tab=details'));
+    const thrown = await rejection(
+      runLoader({ taxCategoryId: 'x' }, '/tax-categories/x?tab=details'),
+    );
 
     expect(thrown).toBeInstanceOf(Response);
     expect((thrown as Response).status).toBe(302);
@@ -92,7 +107,11 @@ describe('taxCategoryLoader', () => {
 
   it('throws the error itself when NOT_FOUND comes from somewhere other than the entity', async () => {
     const error = noDataError([
-      { message: 'not found', path: ['financialEntity', 'name'], extensions: { code: 'NOT_FOUND' } },
+      {
+        message: 'not found',
+        path: ['financialEntity', 'name'],
+        extensions: { code: 'NOT_FOUND' },
+      },
     ]);
     fetchMock.mockRejectedValue(error);
 

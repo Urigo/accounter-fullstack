@@ -113,6 +113,12 @@ function taxCategory(overrides: Overrides = {}): TaxCategory_entity$key {
   });
 }
 
+/** Lets the tabs that load their code on demand (Charges) finish loading it. */
+const loadLazyTabs = () =>
+  act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+
 describe('TaxCategoryPage', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -250,8 +256,9 @@ describe('TaxCategoryPage', () => {
       expect(triggers[0].getAttribute('data-state')).toBe('active');
     });
 
-    it('mounts the charges section with the category id on ?tab=charges', () => {
+    it('mounts the charges section with the category id on ?tab=charges', async () => {
       render({}, '/tax-categories/tax-category-1?tab=charges');
+      await loadLazyTabs();
 
       const triggers = [...container.querySelectorAll('[role="tab"]')];
       expect(triggers[1].getAttribute('data-state')).toBe('active');

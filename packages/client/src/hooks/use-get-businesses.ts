@@ -25,9 +25,10 @@ type UseGetBusinesses = {
   selectableBusinesses: Array<{ value: string; label: string }>;
 };
 
-export const useGetBusinesses = (): UseGetBusinesses => {
+export const useGetBusinesses = ({ pause = false }: { pause?: boolean } = {}): UseGetBusinesses => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllBusinessesDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'businesses');
@@ -45,7 +46,8 @@ export const useGetBusinesses = (): UseGetBusinesses => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     businesses,
     selectableBusinesses,
   };

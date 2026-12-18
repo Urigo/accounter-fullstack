@@ -8,10 +8,19 @@ import { redirectToEntityType } from './redirect-to-entity-type.js';
  * Starts the business page's query as the route is entered, so the page and its data load side by
  * side. The query lives with the screen, whose module the route loads anyway.
  */
+/** The business screen's module: the route's element and the loader both start it. */
+export function loadBusinessScreen() {
+  return import('../../components/screens/businesses/business.js');
+}
+
 export async function businessLoader({ params, request }: LoaderFunctionArgs) {
   const { businessId } = validateBusinessParams(params);
 
-  const { businessQuery } = await import('../../components/screens/businesses/business.js');
+  // The screen's code downloads alongside the query: the query needs only its compiled document,
+  // not the screen module that declares it (every tab of the page).
+  void loadBusinessScreen();
+  const { default: businessQuery } =
+    await import('../../relay/__generated__/BusinessQuery.graphql.js');
   const data = await loadFinancialEntity<
     import('../../relay/__generated__/BusinessQuery.graphql.js').BusinessQuery
   >(businessQuery, { businessId });

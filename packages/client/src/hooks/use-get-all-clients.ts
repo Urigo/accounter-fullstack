@@ -49,7 +49,8 @@ export const useGetAllClients = (): UseGetAllClients => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     clients,
     selectableClients,
   };

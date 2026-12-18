@@ -14,8 +14,12 @@ import {
   businessLoader,
   chargeLoader,
   loadAllChargesScreen,
+  loadBusinessScreen,
+  loadTaxCategoryScreen,
+  rootLoader,
   shouldRevalidateAllCharges,
   shouldRevalidateEntityScreen,
+  shouldRevalidateRoot,
   taxCategoryLoader,
 } from './loaders/index.js';
 import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
@@ -60,7 +64,7 @@ const Businesses = lazyScreen(() =>
   import('../components/businesses/index.js').then(m => ({ default: m.Businesses })),
 );
 const BusinessScreen = lazyScreen(() =>
-  import('../components/screens/businesses/business.js').then(m => ({ default: m.BusinessScreen })),
+  loadBusinessScreen().then(m => ({ default: m.BusinessScreen })),
 );
 const BusinessLedgerRecordsSummary = lazyScreen(() =>
   import('../components/business-ledger/index.js').then(m => ({
@@ -286,9 +290,7 @@ const TaxCategories = lazyScreen(() =>
   import('../components/tax-categories/index.js').then(m => ({ default: m.TaxCategories })),
 );
 const TaxCategoryScreen = lazyScreen(() =>
-  import('../components/screens/tax-categories/tax-category.js').then(m => ({
-    default: m.TaxCategoryScreen,
-  })),
+  loadTaxCategoryScreen().then(m => ({ default: m.TaxCategoryScreen })),
 );
 const TaxCategoryLedger = lazyScreen(() =>
   import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
@@ -356,6 +358,8 @@ function withSuspense(Component: ComponentType, fallback?: ReactElement) {
 export const routes: RouteObject[] = [
   {
     path: '/',
+    loader: rootLoader,
+    shouldRevalidate: shouldRevalidateRoot,
     element: <RootLayout />,
     errorElement: <ErrorBoundary />,
     children: [

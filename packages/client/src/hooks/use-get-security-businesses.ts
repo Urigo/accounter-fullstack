@@ -65,7 +65,8 @@ export const useGetSecurityBusinesses = ({
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     securityBusinesses,
     selectableSecurityBusinesses,
   };

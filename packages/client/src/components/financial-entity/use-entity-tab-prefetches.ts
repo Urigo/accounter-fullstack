@@ -1,12 +1,13 @@
 import { useContext } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { prefetchBusinessYearRange } from '@/hooks/use-business-year-range.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { prefetchBalanceSection } from './sections/balance-section.js';
-import { prefetchEntityChargesSection } from './sections/charges-section.js';
+import { prefetchEntityChargesTab } from './sections/charges-section-loader.js';
 import { prefetchLedgerSection } from './sections/ledger-section.js';
 import { entityYearRangeFromUrl, type EntityYear } from './use-entity-year.js';
 import { useOwnerScopeIds } from './use-owner-scope-ids.js';
-import type { TabPrefetch } from './use-prefetch-tabs.js';
+import { prefetchAll, type TabPrefetch } from './use-prefetch-tabs.js';
 
 /**
  * The prefetches of the tabs a business and a tax category share: each fetches what its section
@@ -24,8 +25,17 @@ export function useEntityTabPrefetches(
     entityYearRangeFromUrl(searchParams, defaultYear);
 
   return {
-    charges: () => prefetchEntityChargesSection(entityId, adminBusinessId),
-    ledger: () => prefetchLedgerSection(entityId, ownerIds, range()),
-    balance: () => prefetchBalanceSection(entityId, ownerIds, range()),
+    charges: () => prefetchEntityChargesTab(entityId, adminBusinessId),
+    // Both tabs also show the year picker, whose bounds are the business's years.
+    ledger: () =>
+      prefetchAll(
+        prefetchLedgerSection(entityId, ownerIds, range()),
+        prefetchBusinessYearRange(userContext?.context),
+      ),
+    balance: () =>
+      prefetchAll(
+        prefetchBalanceSection(entityId, ownerIds, range()),
+        prefetchBusinessYearRange(userContext?.context),
+      ),
   };
 }

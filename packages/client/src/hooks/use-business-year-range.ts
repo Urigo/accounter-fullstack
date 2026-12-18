@@ -2,7 +2,8 @@ import { useContext, useMemo } from 'react';
 import { useQuery } from 'urql';
 import { BusinessYearRangeDocument, type BusinessYearRangeQuery } from '../gql/graphql.js';
 import { getMembershipRole } from '../helpers/memberships.js';
-import { UserContext } from '../providers/user-provider.js';
+import { getUrqlClient } from '../providers/urql.js';
+import { UserContext, type UserInfo } from '../providers/user-provider.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -92,6 +93,27 @@ export function listYearsLatestFirst({ minYear, maxYear }: YearBounds): number[]
   return Array.from({ length: Math.max(maxYear - minYear + 1, 0) }, (_, index) => maxYear - index);
 }
 
+/** Whether the year range is read for this user context: see {@link useBusinessYearRange}. */
+function readsYearRange(context: UserInfo['context'] | undefined): boolean {
+  const scope = context?.activeReadScope ?? [];
+  const role = getMembershipRole(context, scope[0]);
+  return scope.length === 1 && !!role && ADMIN_CONTEXT_ROLES.has(role);
+}
+
+/**
+ * Reads the year range before a tab that shows it opens, for a tab prefetch. The answer stays in
+ * the lookup cache (`lookupCacheExchange`), where the tab's `useBusinessYearRange` finds it; a
+ * cached answer costs no request. Null when the year range is not read for this context.
+ */
+export function prefetchBusinessYearRange(
+  context: UserInfo['context'] | undefined,
+): Promise<unknown> | null {
+  // The app's client: the provider hands out the same one.
+  return readsYearRange(context)
+    ? getUrqlClient().query(BusinessYearRangeDocument, {}).toPromise()
+    : null;
+}
+
 /**
  * The default year range of the active business, for year pickers: see {@link getBusinessYearRange}.
  *
@@ -105,9 +127,7 @@ export function listYearsLatestFirst({ minYear, maxYear }: YearBounds): number[]
  */
 export function useBusinessYearRange(): YearBounds & { fetching: boolean } {
   const { userContext } = useContext(UserContext);
-  const scope = userContext?.context.activeReadScope ?? [];
-  const role = getMembershipRole(userContext?.context, scope[0]);
-  const pause = scope.length !== 1 || !role || !ADMIN_CONTEXT_ROLES.has(role);
+  const pause = !readsYearRange(userContext?.context);
 
   const [{ data, fetching }] = useQuery({ query: BusinessYearRangeDocument, pause });
 

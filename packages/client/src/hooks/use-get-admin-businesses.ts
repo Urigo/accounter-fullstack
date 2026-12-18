@@ -56,7 +56,8 @@ export const useGetAdminBusinesses = ({
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     adminBusinesses,
     selectableAdminBusinesses,
     soleAdminBusinessId,

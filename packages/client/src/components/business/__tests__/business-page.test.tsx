@@ -131,6 +131,12 @@ function businessData(flags: Flags = {}): Business_entity$key {
   });
 }
 
+/** Lets the tabs that load their code on demand (Charges, Charts) finish loading it. */
+const loadLazyTabs = () =>
+  act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+
 describe('Business page', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -261,15 +267,17 @@ describe('Business page', () => {
       ]);
     });
 
-    it('shows the charts content on a client even though it has no trigger', () => {
+    it('shows the charts content on a client even though it has no trigger', async () => {
       render('/businesses/business-1?tab=charts', { client: true });
+      await loadLazyTabs();
 
       expect(mountedSections()).toEqual(['charts']);
       expect(triggerLabels()).not.toContain('Charts');
     });
 
-    it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', ({ tab, sections }) => {
+    it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', async ({ tab, sections }) => {
       render(`/businesses/business-1?tab=${tab}`, { client: true, admin: true, security: true });
+      await loadLazyTabs();
 
       expect(mountedSections()).toEqual(sections);
     });
