@@ -135,6 +135,7 @@ export function trackChargesList(page: Page): ChargesListCall[] {
 const HEADER_OPERATIONS = new Set([
   'HeaderAttentionCount',
   'HeaderSyncStatus',
+  'HeaderReceiptsToIssueCount',
   'DiscussionOpenIssues',
   'NewAgentFeedbackCount',
   'MyMemberships',
