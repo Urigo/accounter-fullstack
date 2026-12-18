@@ -171,16 +171,28 @@ describe('AdminContextProvider', () => {
     expect(result?.defaultLocalCurrency).toBe('EUR');
   });
 
-  // Loading a context takes two queries: the admin context row, then the tenant's security
-  // businesses, which join internalWalletsIds.
-  const QUERIES_PER_CONTEXT_LOAD = 2;
+  // Loading a context takes one query: the admin context row, with the ids of the tenant's
+  // security businesses (which join internalWalletsIds) as a column of it.
+  const QUERIES_PER_CONTEXT_LOAD = 1;
+  // Saving one takes two: the update, then the tenant's security businesses.
+  const QUERIES_PER_CONTEXT_UPDATE = 2;
+
+  function mockContextLoad(
+    context: Record<string, unknown>,
+    securityBusinesses: Array<{ id: string; owner_id: string }> = [],
+  ) {
+    dbProvider.query.mockResolvedValueOnce({
+      rows: [{ ...context, own_security_business_ids: securityBusinesses.map(({ id }) => id) }],
+      rowCount: 1,
+    } as unknown as QueryResultWithRows);
+  }
 
   /**
-   * The two queries return different shapes, so they are stubbed separately: answering the
-   * security-businesses query with an admin context row would put an `undefined` id into
-   * internalWalletsIds and hide the very thing the enrichment is supposed to do.
+   * The update and the security-businesses query return different shapes, so they are stubbed
+   * separately: answering the security-businesses query with an admin context row would put an
+   * `undefined` id into internalWalletsIds and hide the very thing the enrichment is supposed to do.
    */
-  function mockContextLoad(
+  function mockContextUpdate(
     context: Record<string, unknown>,
     securityBusinesses: Array<{ id: string; owner_id: string }> = [],
   ) {
@@ -231,15 +243,19 @@ describe('AdminContextProvider', () => {
     await provider.getAdminContext();
     expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD);
 
-    mockContextLoad(adminContextRow({ id: 'test-owner-id', default_local_currency: 'EUR' }));
+    mockContextUpdate(adminContextRow({ id: 'test-owner-id', default_local_currency: 'EUR' }));
 
     await provider.updateAdminContext({ defaultLocalCurrency: 'EUR' });
-    expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD * 2);
+    expect(dbProvider.query).toHaveBeenCalledTimes(
+      QUERIES_PER_CONTEXT_LOAD + QUERIES_PER_CONTEXT_UPDATE,
+    );
 
     // The cache should now have the updated value from updateAdminContext
     const result = await provider.getAdminContext();
     expect(result?.defaultLocalCurrency).toBe('EUR');
     // No additional call, using cache
-    expect(dbProvider.query).toHaveBeenCalledTimes(QUERIES_PER_CONTEXT_LOAD * 2);
+    expect(dbProvider.query).toHaveBeenCalledTimes(
+      QUERIES_PER_CONTEXT_LOAD + QUERIES_PER_CONTEXT_UPDATE,
+    );
   });
 });

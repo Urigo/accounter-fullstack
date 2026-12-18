@@ -367,7 +367,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   -- (A correlated EXISTS is costed as one probe per charge, and on a table without a charge_id
   -- index that estimate alone is high enough to trigger JIT compilation, which costs more than the
   -- query.) A document can have no charge, so the NOT IN lists over documents leave out NULL
-  -- charge ids, as one NULL would make NOT IN drop every charge.
+  -- charge ids, as one NULL would make NOT IN exclude every charge.
   candidate_charges AS MATERIALIZED (
     SELECT c.*
     FROM accounter_schema.charges c
