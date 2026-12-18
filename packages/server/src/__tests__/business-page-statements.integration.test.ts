@@ -1,0 +1,469 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { createYoga } from 'graphql-yoga';
+import pg from 'pg';
+import { useSchema } from '@envelop/core';
+import { useGraphQLModules } from '@envelop/graphql-modules';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
+import { env } from '../environment.js';
+import { createGraphQLApp } from '../modules-app.js';
+import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { CountryCode, Currency } from '../shared/enums.js';
+import {
+  createBusiness,
+  createCharge,
+  createDocument,
+  createFinancialAccount,
+  createTaxCategory,
+  createTransaction,
+} from './factories/index.js';
+import { TestDatabase } from './helpers/db-setup.js';
+import { insertFixture } from './helpers/fixture-loader.js';
+import type { Fixture } from './helpers/fixture-types.js';
+import { qualifyTable } from './helpers/test-db-config.js';
+
+/**
+ * What the business page costs the database, per request.
+ *
+ * Each query the page sends (the page itself and the tabs that load data of their own) runs here
+ * as the client sends it: the text comes from the client's compiled Relay documents, so a field the
+ * client adds is measured too. Two suppliers share everything but their number of charges, 2 and
+ * 20. For every query:
+ *
+ * - **No statement per row.** Both suppliers cost the same number of statements. A field that reads
+ *   the database once per charge, transaction, document or ledger record (an N+1) breaks this.
+ * - **A budget.** The count must not pass the one recorded below. Each statement is a round trip
+ *   on the request's connection, so a new one costs every page load. When a change lowers a count,
+ *   lower its budget with it; raising one needs a reason in the pull request.
+ *
+ * The count is every statement the request's connections send, the session setup and the
+ * transaction's BEGIN and COMMIT included.
+ */
+
+// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
+vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
+
+const unbuiltPackageStub = vi.hoisted(
+  () => () =>
+    new Proxy(
+      {},
+      {
+        has: () => true,
+        get: (_, key) =>
+          key === 'then'
+            ? undefined
+            : () => {
+                throw new Error(`${String(key)} is stubbed in the business page statements test`);
+              },
+      },
+    ),
+);
+vi.mock('@accounter/green-invoice-graphql', unbuiltPackageStub);
+vi.mock('@accounter/shaam-uniform-format-generator', unbuiltPackageStub);
+vi.mock('@accounter/shaam6111-generator', unbuiltPackageStub);
+
+const ADMIN_ID = makeUUID('business', 'Admin Business');
+const USER_ID = makeUUID('user', 'business-page-statements-user');
+const EXPENSE_TAX_CATEGORY_ID = makeUUID('tax-category', 'business-page-statements-expense');
+const BANK_TAX_CATEGORY_ID = makeUUID('tax-category', 'business-page-statements-bank');
+const ACCOUNT_NUMBER = 'BUSINESS-PAGE-STATEMENTS-BANK';
+const TAG_ID = makeUUID('tag', 'business-page-statements-tag');
+
+type Supplier = { id: string; name: string; charges: number };
+const SMALL: Supplier = {
+  id: makeUUID('business', 'business-page-statements-small'),
+  name: 'Statements Small Supplier',
+  charges: 2,
+};
+const LARGE: Supplier = {
+  id: makeUUID('business', 'business-page-statements-large'),
+  name: 'Statements Large Supplier',
+  charges: 20,
+};
+const SUPPLIERS = [SMALL, LARGE];
+
+function chargeIdsOf(supplier: Supplier): string[] {
+  return Array.from({ length: supplier.charges }, (_, i) =>
+    makeUUID('charge', `${supplier.name}-${i}`),
+  );
+}
+const ALL_CHARGE_IDS = SUPPLIERS.flatMap(chargeIdsOf);
+
+/** Each supplier's charges: a bank payment each, an invoice on every other one. */
+function buildFixture(): Fixture {
+  const charges: ReturnType<typeof createCharge>[] = [];
+  const transactions: ReturnType<typeof createTransaction>[] = [];
+  const documents: ReturnType<typeof createDocument>[] = [];
+  for (const supplier of SUPPLIERS) {
+    chargeIdsOf(supplier).forEach((chargeId, i) => {
+      const day = String(i + 1).padStart(2, '0');
+      charges.push(
+        createCharge(
+          { owner_id: ADMIN_ID, tax_category_id: EXPENSE_TAX_CATEGORY_ID },
+          { id: chargeId, user_description: `${supplier.name} ${i}` },
+        ),
+      );
+      transactions.push(
+        createTransaction(
+          {
+            charge_id: chargeId,
+            business_id: supplier.id,
+            amount: '-100.00',
+            currency: Currency.Ils,
+            event_date: `2025-03-${day}`,
+            is_fee: false,
+            owner_id: ADMIN_ID,
+          },
+          {
+            id: makeUUID('transaction', `${supplier.name}-${i}`),
+            account_id: ACCOUNT_NUMBER,
+            debit_date: `2025-03-${day}`,
+            current_balance: '0',
+            owner_id: ADMIN_ID,
+          },
+        ),
+      );
+      if (i % 2 === 0) {
+        documents.push(
+          createDocument(
+            {
+              charge_id: chargeId,
+              creditor_id: supplier.id,
+              debtor_id: ADMIN_ID,
+              type: 'INVOICE',
+              total_amount: 100,
+              currency_code: Currency.Ils,
+              date: `2025-03-${day}`,
+              owner_id: ADMIN_ID,
+            },
+            {
+              id: makeUUID('document', `${supplier.name}-${i}`),
+              serial_number: `STATEMENTS-${supplier.charges}-${i}`,
+              vat_amount: 0,
+              owner_id: ADMIN_ID,
+            },
+          ),
+        );
+      }
+    });
+  }
+  return {
+    businesses: {
+      businesses: [
+        createBusiness({ id: ADMIN_ID, name: 'Admin Business', country: CountryCode.Israel }),
+        ...SUPPLIERS.map(supplier =>
+          createBusiness({
+            id: supplier.id,
+            name: supplier.name,
+            country: CountryCode.Israel,
+            ownerId: ADMIN_ID,
+          }),
+        ),
+      ],
+    },
+    taxCategories: {
+      taxCategories: [
+        createTaxCategory({ id: EXPENSE_TAX_CATEGORY_ID, name: 'Statements Expenses', ownerId: ADMIN_ID }),
+        createTaxCategory({ id: BANK_TAX_CATEGORY_ID, name: 'Statements Bank', ownerId: ADMIN_ID }),
+      ],
+    },
+    accounts: {
+      accounts: [
+        createFinancialAccount({ accountNumber: ACCOUNT_NUMBER, type: 'BANK_ACCOUNT', ownerId: ADMIN_ID }),
+      ],
+    },
+    accountTaxCategories: {
+      mappings: [
+        {
+          accountNumber: ACCOUNT_NUMBER,
+          currency: Currency.Ils,
+          taxCategoryId: BANK_TAX_CATEGORY_ID,
+          ownerId: ADMIN_ID,
+        },
+      ],
+    },
+    charges: { charges },
+    transactions: { transactions },
+    documents: { documents },
+  };
+}
+
+/** Two ledger records per charge (the expense, then its payment) and a tag on every charge. */
+async function insertLedgerAndTags(client: pg.PoolClient): Promise<void> {
+  // The transactions' account is read as a bank account.
+  await client.query(
+    `INSERT INTO ${qualifyTable('financial_bank_accounts')} (id, bank_number, branch_number, owner_id)
+     SELECT id, 12, 600, owner_id FROM ${qualifyTable('financial_accounts')}
+     WHERE account_number = $1
+     ON CONFLICT DO NOTHING`,
+    [ACCOUNT_NUMBER],
+  );
+  await client.query(
+    `INSERT INTO ${qualifyTable('tags')} (id, name, owner_id) VALUES ($1, $2, $3)
+     ON CONFLICT DO NOTHING`,
+    [TAG_ID, 'Statements tag', ADMIN_ID],
+  );
+  for (const supplier of SUPPLIERS) {
+    for (const [i, chargeId] of chargeIdsOf(supplier).entries()) {
+      const date = `2025-03-${String(i + 1).padStart(2, '0')}`;
+      await client.query(
+        `INSERT INTO ${qualifyTable('charge_tags')} (charge_id, tag_id, owner_id) VALUES ($1, $2, $3)`,
+        [chargeId, TAG_ID, ADMIN_ID],
+      );
+      for (const [debit, credit] of [
+        [EXPENSE_TAX_CATEGORY_ID, supplier.id],
+        [supplier.id, BANK_TAX_CATEGORY_ID],
+      ]) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('ledger_records')} (owner_id, charge_id, debit_entity1,
+             debit_local_amount1, credit_entity1, credit_local_amount1, currency, invoice_date,
+             value_date, description)
+           VALUES ($1, $2, $3, 100, $4, 100, 'ILS', $5, $5, 'statements test')`,
+          [ADMIN_ID, chargeId, debit, credit, date],
+        );
+      }
+    }
+  }
+}
+
+// ── The client's documents ───────────────────────────────────────────────────
+
+const RELAY_ARTIFACTS = new URL('../../../client/src/relay/__generated__/', import.meta.url);
+
+/**
+ * The text of one of the client's Relay queries, as its compiled artifact holds it. `@defer` is
+ * taken out, so the whole response arrives at once; the deferred fields are still resolved and
+ * counted.
+ */
+function clientQuery(name: string): string {
+  const source = readFileSync(new URL(`${name}.graphql.ts`, RELAY_ARTIFACTS), 'utf8');
+  const match = source.match(/"text": ("(?:[^"\\]|\\.)*")/);
+  if (!match) {
+    throw new Error(`No query text in ${name}.graphql.ts; run yarn generate`);
+  }
+  const text = JSON.parse(match[1]) as string;
+  return text.replace(/@defer(\([^)]*\))?/g, '');
+}
+
+type PageQuery = {
+  name: string;
+  variables: (supplier: Supplier) => Record<string, unknown>;
+  /** Statements per request, recorded when this test was written (see the file's comment). */
+  budget: number;
+};
+
+const PAGE_QUERIES: PageQuery[] = [
+  { name: 'BusinessQuery', variables: s => ({ businessId: s.id }), budget: 10 },
+  {
+    name: 'FilteredChargesQuery',
+    variables: s => ({
+      filters: { byBusinesses: [s.id], byOwners: [ADMIN_ID], sortBy: { field: 'DATE', asc: false } },
+      first: 30,
+    }),
+    budget: 26,
+  },
+  { name: 'TransactionsSectionQuery', variables: s => ({ businessId: s.id }), budget: 12 },
+  { name: 'RecentBusinessDocsQuery', variables: s => ({ businessId: s.id, limit: 50 }), budget: 16 },
+  {
+    name: 'LedgerSectionQuery',
+    variables: s => ({ financialEntityIds: [s.id], ownerIds: [ADMIN_ID] }),
+    budget: 10,
+  },
+  {
+    name: 'BusinessExtendedInfoQuery',
+    variables: s => ({ filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] } }),
+    budget: 11,
+  },
+];
+
+// ── Harness ─────────────────────────────────────────────────────────────────
+
+let db: TestDatabase;
+let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
+
+/** The statements sent on any connection while `run` is in flight, each as its first words. */
+async function recordStatements(run: () => Promise<void>): Promise<string[]> {
+  const query = pg.Client.prototype.query;
+  const statements: string[] = [];
+  const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
+    this: pg.Client,
+    ...args: unknown[]
+  ) {
+    const [first] = args;
+    const text = typeof first === 'string' ? first : (first as { text?: string } | null)?.text;
+    statements.push((text ?? '?').replace(/\s+/g, ' ').trim().slice(0, 100));
+    return (query as (...a: unknown[]) => unknown).apply(this, args);
+  } as typeof query);
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return statements;
+}
+
+/**
+ * The statements of the run that sent the fewest, out of three. How DataLoader splits a request's
+ * reads into batches depends on when each resolver runs, so the same request can send a statement
+ * or two more on one run than on the next. The fewest is what the code needs.
+ */
+async function fewestStatements(run: () => Promise<unknown>): Promise<string[]> {
+  let fewest: string[] | undefined;
+  for (let i = 0; i < 3; i++) {
+    const statements = await recordStatements(async () => {
+      await run();
+    });
+    if (!fewest || statements.length < fewest.length) {
+      fewest = statements;
+    }
+  }
+  return fewest!;
+}
+
+/** The statements one list has more of than the other, for a failure message. */
+function extra(list: string[], than: string[]): string[] {
+  const left = [...than];
+  return list.filter(statement => {
+    const at = left.indexOf(statement);
+    if (at === -1) {
+      return true;
+    }
+    left.splice(at, 1);
+    return false;
+  });
+}
+
+async function execute(name: string, variables: Record<string, unknown>): Promise<unknown> {
+  const response = await yoga.fetch('http://localhost/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ operationName: name, query: clientQuery(name), variables }),
+  });
+  const json = (await response.json()) as { data?: unknown; errors?: unknown[] };
+  expect(json.errors, `${name} answered with errors`).toBeUndefined();
+  return json.data;
+}
+
+async function withAdminClient<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await db.getPool().connect();
+  try {
+    await client.query("SELECT set_config('app.current_business_id', $1, false)", [ADMIN_ID]);
+    return await fn(client);
+  } finally {
+    client.release();
+  }
+}
+
+async function removeFixture(): Promise<void> {
+  await withAdminClient(async client => {
+    for (const table of ['ledger_records', 'charge_tags', 'documents', 'transactions']) {
+      await client.query(`DELETE FROM ${qualifyTable(table)} WHERE charge_id = ANY($1)`, [
+        ALL_CHARGE_IDS,
+      ]);
+    }
+    await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = ANY($1)`, [
+      ALL_CHARGE_IDS,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('tags')} WHERE id = $1`, [TAG_ID]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('financial_bank_accounts')} WHERE id IN (
+         SELECT id FROM ${qualifyTable('financial_accounts')} WHERE account_number = $1)`,
+      [ACCOUNT_NUMBER],
+    );
+    await client.query(
+      `DELETE FROM ${qualifyTable('financial_accounts_tax_categories')} WHERE tax_category_id = $1`,
+      [BANK_TAX_CATEGORY_ID],
+    );
+    await client.query(`DELETE FROM ${qualifyTable('financial_accounts')} WHERE account_number = $1`, [
+      ACCOUNT_NUMBER,
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('tax_categories')} WHERE id = ANY($1)`, [
+      [EXPENSE_TAX_CATEGORY_ID, BANK_TAX_CATEGORY_ID],
+    ]);
+    const supplierIds = SUPPLIERS.map(supplier => supplier.id);
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = ANY($1)`, [supplierIds]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
+      [...supplierIds, EXPENSE_TAX_CATEGORY_ID, BANK_TAX_CATEGORY_ID],
+    ]);
+  });
+}
+
+beforeAll(async () => {
+  db = new TestDatabase();
+  await db.connect();
+  await db.ensureLatestSchema();
+  await db.seedAdmin();
+  await removeFixture();
+
+  const client = await db.getPool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id) VALUES ($1, $1)
+       ON CONFLICT DO NOTHING`,
+      [ADMIN_ID],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('business_users')} (user_id, business_id, role_id)
+       VALUES ($1, $2, 'business_owner') ON CONFLICT DO NOTHING`,
+      [USER_ID, ADMIN_ID],
+    );
+    await insertFixture(client, buildFixture(), ADMIN_ID);
+    await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
+    await insertLedgerAndTags(client);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  const pool = db.getPool();
+  const { application, transformedSchema } = await createGraphQLApp(env, pool);
+  yoga = createYoga({
+    maskedErrors: false,
+    logging: false,
+    plugins: [dbCleanupPlugin(), useGraphQLModules(application), useSchema(transformedSchema)],
+    context: () => ({ env, pool, rawAuth: { authType: 'devBypass', token: USER_ID } }),
+  });
+});
+
+afterAll(async () => {
+  if (!db) {
+    return;
+  }
+  await removeFixture();
+  await withAdminClient(client =>
+    client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [USER_ID]),
+  );
+});
+
+describe('business page statements per request', () => {
+  it.each(PAGE_QUERIES)('$name: the same for 2 charges and 20, within its budget', async query => {
+    // Once first, so caches that live past a request (the admin context) are warm for both.
+    await execute(query.name, query.variables(SMALL));
+
+    const sent: Record<string, string[]> = {};
+    for (const supplier of SUPPLIERS) {
+      sent[supplier.name] = await fewestStatements(() =>
+        execute(query.name, query.variables(supplier)),
+      );
+    }
+    const [fewer, more] = [sent[SMALL.name], sent[LARGE.name]];
+
+    expect(
+      more.length,
+      `${query.name}: a statement per row (${SMALL.charges} charges: ${fewer.length}, ` +
+        `${LARGE.charges} charges: ${more.length}). Only with ${LARGE.charges}:\n` +
+        extra(more, fewer).join('\n') +
+        `\nOnly with ${SMALL.charges}:\n` +
+        extra(fewer, more).join('\n'),
+    ).toBe(fewer.length);
+    expect(
+      fewer.length,
+      `${query.name}: statements per request\n${fewer.join('\n')}`,
+    ).toBeLessThanOrEqual(query.budget);
+  });
+});

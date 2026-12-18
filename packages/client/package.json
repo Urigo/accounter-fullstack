@@ -17,6 +17,7 @@
   "main": "dist/index.html",
   "scripts": {
     "bench:all-charges": "node --import ../../scripts/register-esm.js e2e/bench/all-charges-bench.ts",
+    "bench:bundle-size": "node --import ../../scripts/register-esm.js e2e/bench/bundle-size.ts",
     "build": "tsc && vite build",
     "client:build": "yarn build",
     "client:dev": "yarn dev",
