@@ -239,9 +239,8 @@ export function FilteredCharges({
     if (!shownVariables) {
       return;
     }
-    const { name } = getRequest(filteredChargesQuery).params;
-    if (!wasSentRecently(name, shownVariables)) {
-      noteFetched(name, shownVariables);
+    if (!wasSentRecently(filteredChargesQuery, shownVariables)) {
+      noteFetched(filteredChargesQuery, shownVariables);
       list.current?.refetch();
     }
   }, [environment, shownVariables]);

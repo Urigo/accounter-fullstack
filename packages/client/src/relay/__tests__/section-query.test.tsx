@@ -128,7 +128,7 @@ describe('useSectionQuery', () => {
   // The route loader fetched it a moment ago: the screen shows it without asking again.
   it('reads what a loader fetched recently from the store, without a request', async () => {
     await fetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-1' });
-    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-1' });
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-1' });
     requests.length = 0;
 
     await render('tc-1');
@@ -198,7 +198,7 @@ describe('prefetchSectionQuery', () => {
     expect(requests).toEqual([{ taxCategoryId: 'tc-3' }]);
     await request;
     // The network layer notes a request as it sends it; this test's network does not.
-    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-3' });
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-3' });
     // What the server has now: the section shows what was prefetched, without asking.
     names['tc-3'] = 'Changed since';
     requests.length = 0;
@@ -211,7 +211,7 @@ describe('prefetchSectionQuery', () => {
   });
 
   it('sends nothing for what went out a moment ago, or is on its way', () => {
-    noteFetched('TaxCategoryQuery', { taxCategoryId: 'tc-4' });
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'tc-4' });
 
     expect(
       prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, { taxCategoryId: 'tc-4' }),
@@ -221,7 +221,7 @@ describe('prefetchSectionQuery', () => {
 
   // The network layer notes what it sends in Relay's form, where a variable left out is null.
   it('takes a variable left undefined as the null that was sent', () => {
-    noteFetched('TaxCategoryQuery', { taxCategoryId: null });
+    noteFetched(taxCategoryQuery, { taxCategoryId: null });
 
     expect(
       prefetchSectionQuery<TaxCategoryQuery>(taxCategoryQuery, {

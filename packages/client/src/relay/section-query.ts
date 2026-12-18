@@ -50,12 +50,12 @@ export function prefetchSectionQuery<TQuery extends OperationType>(
   variables: TQuery['variables'],
   environment: Environment = getRelayEnvironment(),
 ): Promise<void> | null {
-  // Relay's own form of the variables (a variable left out is null), which is what the network layer
-  // notes as sent: `{ from: undefined }` and `{ from: null }` are one request.
-  const operation = createOperationDescriptor(getRequest(query), variables);
-  if (wasSentRecently(operation.request.node.params.name, operation.request.variables)) {
+  // `wasSentRecently` compares in Relay's form of the variables, where a variable left out is null:
+  // `{ from: undefined }` and `{ from: null }` are one request.
+  if (wasSentRecently(query, variables)) {
     return null;
   }
+  const operation = createOperationDescriptor(getRequest(query), variables);
   const hold = environment.retain(operation);
   setTimeout(() => hold.dispose(), PRELOAD_HOLD_MS);
   return new Promise(resolve => {
@@ -109,8 +109,7 @@ function plan(environment: Environment, query: GraphQLTaggedNode, variables: obj
   const operation = createOperationDescriptor(getRequest(query), variables);
   const available = environment.check(operation).status === 'available';
   const stored = available ? environment.lookup(operation.fragment).data : undefined;
-  const fresh =
-    available && wasSentRecently(operation.request.node.params.name, operation.request.variables);
+  const fresh = available && wasSentRecently(query, variables);
   return { operation, stored, fresh };
 }
 
