@@ -129,6 +129,7 @@ vi.mock('../vault-store.js', () => ({
 
 // ── Import under test (after mocks are registered) ────────────────────────────
 
+import { getServerToken } from '../access-control.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
 
@@ -215,9 +216,11 @@ function makeClient() {
 }
 
 async function openSocket(client: ReturnType<typeof makeClient>): Promise<WebSocket> {
-  return app.injectWS('/ws', undefined, {
+  const ws = await app.injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
     onInit: (w: WebSocket) => w.on('message', client.onMessage),
   });
+  ws.send(JSON.stringify({ type: 'auth', token: getServerToken() }));
+  return ws;
 }
 
 let app: FastifyInstance;

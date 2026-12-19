@@ -8,11 +8,11 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: `http://localhost:${scraperServerPort}`,
+        target: `http://127.0.0.1:${scraperServerPort}`,
         changeOrigin: true,
       },
       '/ws': {
-        target: `ws://localhost:${scraperServerPort}`,
+        target: `ws://127.0.0.1:${scraperServerPort}`,
         ws: true,
       },
     },

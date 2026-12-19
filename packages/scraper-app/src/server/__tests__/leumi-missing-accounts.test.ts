@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MissingAccountReason, ServerMessage } from '../../shared/ws-protocol.js';
+import { getServerToken } from '../access-control.js';
 import { UploadError } from '../graphql/upload-error.js';
 import { registerWebSocketRoute } from '../websocket.js';
 
@@ -155,7 +156,7 @@ async function runLeumi(): Promise<ServerMessage[]> {
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('run did not complete')), 5000);
     void app
-      .injectWS('/ws', undefined, {
+      .injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
         onInit: (socket: WebSocket) =>
           socket.on('message', data => {
             const msg = JSON.parse(data.toString()) as ServerMessage;
@@ -168,6 +169,7 @@ async function runLeumi(): Promise<ServerMessage[]> {
       })
       .then(socket => {
         ws = socket;
+        socket.send(JSON.stringify({ type: 'auth', token: getServerToken() }));
         socket.send(JSON.stringify({ type: 'run-start', sourceIds: ['leumi-1'] }));
       }, reject);
   });

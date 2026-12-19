@@ -7,6 +7,7 @@ import type {
   RunCompleteMessage,
 } from '../../shared/ws-protocol.js';
 import { ServerMessageSchema } from '../../shared/ws-protocol.js';
+import { serverToken } from './api.js';
 
 export type TaskStatus =
   | 'pending'
@@ -170,10 +171,9 @@ export function useRunSocket(): UseRunSocketResult {
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const ws = new WebSocket(wsUrl());
-    wsRef.current = ws;
+    let cancelled = false;
 
-    ws.onmessage = event => {
+    const onMessage = (event: MessageEvent) => {
       let raw: unknown;
       try {
         raw = JSON.parse(event.data as string);
@@ -453,12 +453,43 @@ export function useRunSocket(): UseRunSocketResult {
       }
     };
 
+    // The server requires the token as the first message before it acknowledges the socket.
+    const socket = new WebSocket(wsUrl());
+    wsRef.current = socket;
+    let token: string | null = null;
+    let opened = socket.readyState === WebSocket.OPEN;
+    let authSent = false;
+
+    const sendAuth = () => {
+      if (cancelled || authSent || !token || !opened) return;
+      if (socket.readyState !== WebSocket.OPEN) return;
+      authSent = true;
+      socket.send(JSON.stringify({ type: 'auth', token }));
+    };
+
+    socket.onopen = () => {
+      opened = true;
+      sendAuth();
+    };
+    socket.onmessage = onMessage;
+
+    void serverToken().then(
+      value => {
+        token = value;
+        sendAuth();
+      },
+      (err: unknown) => {
+        if (!cancelled) console.error('[scraper] could not get the server token', err);
+      },
+    );
+
     return () => {
+      cancelled = true;
       wsRef.current = null;
-      if (ws.readyState === WebSocket.CONNECTING) {
-        ws.onopen = () => ws.close();
+      if (socket.readyState === WebSocket.CONNECTING) {
+        socket.onopen = () => socket.close();
       } else {
-        ws.close();
+        socket.close();
       }
     };
   }, []);
