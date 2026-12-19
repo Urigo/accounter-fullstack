@@ -20,6 +20,7 @@ import { isRefundCharge } from '../../ledger/helpers/common-charge-ledger.helper
 import {
   adjustTaxRecord,
   getVatReportDocumentMissingFields,
+  IncompleteVatReportDocumentError,
   isVatReportRelevantDocument,
   type RawVatReportRecord,
   type VatReportRecordSources,
@@ -57,11 +58,6 @@ export const getVatRecords = async (
 
   // Every document whose record fails, not only the first one `allSettledOrThrow` rethrows.
   const failedRecords: Array<{ documentId: string; error: unknown }> = [];
-  const adjust = (rawRecord: VatReportRecordSources) =>
-    adjustTaxRecord(rawRecord, injector).catch((error: unknown) => {
-      failedRecords.push({ documentId: rawRecord.doc.id, error });
-      throw error;
-    });
 
   try {
     const response: VatReportRecords = {
@@ -72,6 +68,24 @@ export const getVatRecords = async (
       businessTrips: [],
       incompleteDocuments: [],
     };
+
+    const incompleteChargeIDs = new Set<string>();
+    const adjust = (rawRecord: VatReportRecordSources) =>
+      adjustTaxRecord(rawRecord, injector).catch((error: unknown) => {
+        if (error instanceof IncompleteVatReportDocumentError) {
+          // A data-quality problem with this one document: set it aside and let its charge surface
+          // under missingInfo, instead of failing the whole month (#4979).
+          response.incompleteDocuments.push({
+            documentId: error.documentId,
+            chargeId: error.chargeId,
+            reason: error.reason,
+          });
+          incompleteChargeIDs.add(error.chargeId);
+          return null;
+        }
+        failedRecords.push({ documentId: rawRecord.doc.id, error });
+        throw error;
+      });
 
     const docsChargesIDs = new Set<string>();
     const reportIssuerId = filters?.financialEntityId;
@@ -222,7 +236,6 @@ export const getVatRecords = async (
     // A document without an amount, currency or date cannot be tax-adjusted. That is a data
     // problem with one document, not a report failure: set it aside and list its charge under
     // `missingInfo`, so the rest of the month still renders (#4946).
-    const incompleteChargeIDs = new Set<string>();
     const isComplete = ({ doc, charge }: VatReportRecordSources) => {
       const missingFields = getVatReportDocumentMissingFields(doc);
       if (missingFields.length === 0) {
@@ -240,12 +253,12 @@ export const getVatRecords = async (
       await allSettledOrThrow([
         ...completeIncomeRecords.map(async rawRecord =>
           adjust(rawRecord).then(res => {
-            response.income.push(res);
+            if (res) response.income.push(res);
           }),
         ),
         ...completeExpenseRecords.map(async rawRecord =>
           adjust(rawRecord).then(res => {
-            response.expenses.push(res);
+            if (res) response.expenses.push(res);
           }),
         ),
       ]);
@@ -300,9 +313,10 @@ export const getVatRecords = async (
   } catch (e) {
     // The only line with the stack: the error is rethrown as a plain `GraphQLError` so the user sees
     // its message, which the request log records as an expected error. `warn`, not `error`: most
-    // failures here are the user's data to fix, such as a missing VAT rate or a property charge
-    // without depreciation records. A document missing an amount, currency or date no longer gets
-    // here: it is set aside above and listed in `incompleteDocuments` (#4946).
+    // failures here are the user's data to fix, such as a bad exchange rate. A document with a
+    // per-document data problem (missing amount/currency/date, missing VAT rate, or a property
+    // charge without depreciation records) no longer gets here: it is set aside above and listed in
+    // `incompleteDocuments` (#4946, #4979).
     log('warn', 'vat-report-records-failed', {
       failedRecordCount: failedRecords.length,
       failedRecords: failedRecords.slice(0, MAX_LOGGED_FAILED_RECORDS).map(failure => ({

@@ -9,7 +9,11 @@ import { validateCharge } from '../../../charges/helpers/validate.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
-import { adjustTaxRecord, type RawVatReportRecord } from '../../helpers/vat-report.helper.js';
+import {
+  adjustTaxRecord,
+  IncompleteVatReportDocumentError,
+  type RawVatReportRecord,
+} from '../../helpers/vat-report.helper.js';
 import { getVatRecords } from '../get-vat-records.resolver.js';
 
 vi.mock('../../../charges/helpers/common.helper.js', () => ({
@@ -273,6 +277,10 @@ describe('getVatRecords fan-outs', () => {
 describe('getVatRecords with incomplete documents (#4946)', () => {
   const filters = { monthDate: '2024-01-01' as TimelessDateString, financialEntityId: OWNER_ID };
 
+  afterEach(() => {
+    vi.mocked(adjustTaxRecord).mockImplementation(defaultAdjustTaxRecord as never);
+  });
+
   function noCurrency(id: string, date: TimelessDateString) {
     return { ...expenseInvoice(id, date), currency_code: null };
   }
@@ -357,6 +365,93 @@ describe('getVatRecords with incomplete documents (#4946)', () => {
     expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
     expect(report.missingInfo).toEqual([]);
     expect(report.incompleteDocuments.map(doc => doc.documentId)).toEqual(['no-currency']);
+  });
+
+  it('sets aside a document whose tax adjustment reports a missing VAT rate (#4979)', async () => {
+    const { injector } = createInjector([
+      expenseInvoice('good', '2024-01-10'),
+      expenseInvoice('no-vat-rate', '2024-01-11'),
+    ]);
+    vi.mocked(adjustTaxRecord).mockImplementation(async ({ doc, charge }) => {
+      if (doc.id === 'no-vat-rate') {
+        throw new IncompleteVatReportDocumentError(
+          doc.id,
+          charge.id,
+          'VAT rate is missing for its date',
+        );
+      }
+      return { documentId: doc.id } as RawVatReportRecord;
+    });
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
+    expect(report.missingInfo.map(charge => charge.id)).toEqual(['charge-no-vat-rate']);
+    expect(report.incompleteDocuments).toEqual([
+      {
+        documentId: 'no-vat-rate',
+        chargeId: 'charge-no-vat-rate',
+        reason: 'VAT rate is missing for its date',
+      },
+    ]);
+  });
+
+  it('sets aside a property charge without depreciation records (#4979)', async () => {
+    const { injector } = createInjector([
+      expenseInvoice('good', '2024-01-10'),
+      expenseInvoice('no-depreciation', '2024-01-11'),
+    ]);
+    vi.mocked(adjustTaxRecord).mockImplementation(async ({ doc, charge }) => {
+      if (doc.id === 'no-depreciation') {
+        throw new IncompleteVatReportDocumentError(
+          doc.id,
+          charge.id,
+          'charge is marked as property, but has no depreciation records',
+        );
+      }
+      return { documentId: doc.id } as RawVatReportRecord;
+    });
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
+    expect(report.missingInfo.map(charge => charge.id)).toEqual(['charge-no-depreciation']);
+    expect(report.incompleteDocuments).toEqual([
+      {
+        documentId: 'no-depreciation',
+        chargeId: 'charge-no-depreciation',
+        reason: 'charge is marked as property, but has no depreciation records',
+      },
+    ]);
+  });
+
+  it('still reports tax-adjustment incomplete documents when charge buckets are skipped', async () => {
+    const { injector } = createInjector([
+      expenseInvoice('good', '2024-01-10'),
+      expenseInvoice('no-vat-rate', '2024-01-11'),
+    ]);
+    vi.mocked(adjustTaxRecord).mockImplementation(async ({ doc, charge }) => {
+      if (doc.id === 'no-vat-rate') {
+        throw new IncompleteVatReportDocumentError(
+          doc.id,
+          charge.id,
+          'VAT rate is missing for its date',
+        );
+      }
+      return { documentId: doc.id } as RawVatReportRecord;
+    });
+
+    const report = await getVatRecords({ filters }, injector, { includeChargeBuckets: false });
+
+    expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
+    expect(report.missingInfo).toEqual([]);
+    expect(report.incompleteDocuments).toEqual([
+      {
+        documentId: 'no-vat-rate',
+        chargeId: 'charge-no-vat-rate',
+        reason: 'VAT rate is missing for its date',
+      },
+    ]);
   });
 });
 

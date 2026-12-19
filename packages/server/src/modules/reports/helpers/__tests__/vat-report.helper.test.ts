@@ -5,11 +5,13 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import type { IGetDocumentsByFiltersResult } from '../../../documents/types.js';
 import { getChargeTransactionsMeta } from '../../../charges/helpers/common.helper.js';
+import { VatProvider } from '../../../vat/providers/vat.provider.js';
 import {
   adjustTaxRecord,
   calculateMonthlyVatTotalAmount,
   describeIncompleteVatReportDocuments,
   getVatReportDocumentMissingFields,
+  IncompleteVatReportDocumentError,
   isVatReportRelevantDocument,
   isWithinMonthlyVatAmountTolerance,
   type RawVatReportRecord,
@@ -141,6 +143,20 @@ describe('getVatReportDocumentMissingFields', () => {
       'document ID=doc-1 (charge ID=charge-1) is missing currency; document ID=doc-2 (charge ID=charge-2) is missing amount, date',
     );
   });
+
+  it('describes documents set aside for a reason', () => {
+    expect(
+      describeIncompleteVatReportDocuments([
+        {
+          documentId: 'doc-3',
+          chargeId: 'charge-3',
+          reason: 'VAT rate is missing for its date',
+        },
+      ]),
+    ).toBe(
+      'document ID=doc-3 (charge ID=charge-3) cannot be included: VAT rate is missing for its date',
+    );
+  });
 });
 
 describe('adjustTaxRecord failures', () => {
@@ -219,6 +235,66 @@ describe('adjustTaxRecord failures', () => {
 
     releaseMeta();
     await expect(adjustment).rejects.toThrow('depreciation lookup failed');
+  });
+
+  function injectorWithProviders(extra: Array<[unknown, unknown]>) {
+    const providers = new Map<unknown, unknown>([
+      [
+        AdminContextProvider,
+        {
+          getVerifiedAdminContext: vi
+            .fn()
+            .mockResolvedValue({ defaultLocalCurrency: Currency.Ils, locality: 'ISR' }),
+        },
+      ],
+      ...extra,
+    ]);
+    return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
+  }
+
+  it('throws an incomplete-document error for a property charge without depreciation records', async () => {
+    const record = sources();
+    record.charge.is_property = true;
+
+    const error = await adjustTaxRecord(
+      record,
+      injectorWithProviders([
+        [
+          DepreciationProvider,
+          { getDepreciationRecordsByChargeIdLoader: { load: async () => [] } },
+        ],
+      ]),
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IncompleteVatReportDocumentError);
+    expect(error).toMatchObject({
+      documentId: 'doc-1',
+      chargeId: 'charge-1',
+      reason: 'charge is marked as property, but has no depreciation records',
+    });
+  });
+
+  it('throws an incomplete-document error when the VAT rate is missing for the date', async () => {
+    const record = sources();
+    record.doc.exchange_rate_override = 1;
+
+    const error = await adjustTaxRecord(
+      record,
+      injectorWithProviders([
+        [
+          DepreciationProvider,
+          { getDepreciationRecordsByChargeIdLoader: { load: async () => [] } },
+        ],
+        [VatProvider, { getVatValueByDateLoader: { load: async () => null } }],
+      ]),
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IncompleteVatReportDocumentError);
+    expect(error).toMatchObject({
+      documentId: 'doc-1',
+      chargeId: 'charge-1',
+      reason: 'VAT rate is missing for its date',
+    });
   });
 
   it('names the missing fields if called with an incomplete document', async () => {
