@@ -511,7 +511,7 @@ export function convertMatchToDeelInvoiceRecord(
     deelFee: match.deel_fee ?? '0.00',
     documentId,
     documentType: match.document_type,
-    dueDate: match.due_date,
+    dueDate: nullifyEmptyStrings(match.due_date),
     expenses: match.breakdown_expenses,
     frequency: nullifyEmptyStrings(match.breakdown_frequency),
     generalLedgerAccount: nullifyEmptyStrings(match.breakdown_general_ledger_account),
@@ -522,7 +522,7 @@ export function convertMatchToDeelInvoiceRecord(
     label: match.label,
     others: match.breakdown_others,
     overtime: match.breakdown_overtime,
-    paidAt: match.paid_at,
+    paidAt: nullifyEmptyStrings(match.paid_at),
     paymentCurrency: match.breakdown_payment_currency as Currency,
     paymentId: match.breakdown_receipt_id,
     processingFee: match.breakdown_processing_fee,
@@ -738,9 +738,11 @@ export function getDeelInvoiceRecordChanges(
   if (!isSameAmount(record.deel_fee, invoice.deel_fee)) {
     changes.deelFee = invoice.deel_fee ?? '0.00';
   }
-  // Deel sends no payment date for an unpaid invoice; the stored one is kept, as the column is
-  // required
-  if (invoice.paid_at && new Date(invoice.paid_at).getTime() !== record.paid_at.getTime()) {
+  // Deel sends no payment date for an unpaid invoice; the stored one (possibly none) is kept
+  if (
+    invoice.paid_at &&
+    (record.paid_at === null || new Date(invoice.paid_at).getTime() !== record.paid_at.getTime())
+  ) {
     changes.paidAt = invoice.paid_at;
   }
   if (record.is_overdue !== invoice.is_overdue) {

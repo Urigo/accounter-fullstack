@@ -208,6 +208,14 @@ describe('convertMatchToDeelInvoiceRecord', () => {
       recipientLegalEntityId: null,
     });
   });
+
+  it('stores empty due and paid dates as null', () => {
+    const record = convertMatchToDeelInvoiceRecord(
+      match({ due_date: '', paid_at: '' }),
+      'document-1',
+    );
+    expect(record).toMatchObject({ dueDate: null, paidAt: null });
+  });
 });
 
 describe('getDeelChargeDescription', () => {
@@ -1628,6 +1636,17 @@ describe('getDeelInvoiceRecordChanges', () => {
       id: 'invoice-1',
       paidAt: '2025-12-03T08:00:00.000Z',
     });
+  });
+
+  it('handles a stored invoice with no payment date yet', () => {
+    const paid = storedInvoice({ paid_at: '2025-12-03T08:00:00.000Z' }, { paid_at: null });
+    expect(getDeelInvoiceRecordChanges(paid.record, paid.invoice)).toEqual({
+      id: 'invoice-1',
+      paidAt: '2025-12-03T08:00:00.000Z',
+    });
+
+    const unpaid = storedInvoice({ paid_at: '' }, { paid_at: null });
+    expect(getDeelInvoiceRecordChanges(unpaid.record, unpaid.invoice)).toBeNull();
   });
 });
 
