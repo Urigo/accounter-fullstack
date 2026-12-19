@@ -288,6 +288,8 @@ type Scenario = {
   taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   /** Executions with no cash leg that the charge books directly */
   distributions?: SecurityExecutionRow[];
+  /** Fields of the charge itself, such as its accountant status */
+  charge?: Partial<IGetChargesByIdsResult>;
   /**
    * Whether a lookup by account number resolves another in-scope business's securities account,
    * which the owner-scoped lookups must not book to
@@ -435,7 +437,7 @@ function makeInjector(scenario: Scenario) {
 async function generate(scenario: Scenario) {
   const { injector, foreignSecuritiesProvider } = makeInjector(scenario);
   const result = await generateLedgerRecordsForForeignSecurities(
-    charge as never,
+    { ...charge, ...scenario.charge } as never,
     { insertLedgerRecordsIfNotExists: false },
     { injector } as never,
     {} as never,
@@ -2452,6 +2454,146 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         creditLocal1: 25,
       }),
     ]);
+  });
+
+  describe('units removed without cash', () => {
+    /** The bank cancels a fraction of a fund unit with no cash: net value 0, a price and a gross value */
+    const removalExecution = (overrides: Partial<SecurityExecutionRow> = {}) =>
+      buildExecution({
+        id: 'execution-removal',
+        trade_type: 'העברה לחובת הפקדון',
+        payment_type: 'פקיעה',
+        trade_date: DAY,
+        value_date: LATER_DAY,
+        nv: '0.5',
+        trade_price: '1100',
+        trade_gross_value_trade_currency: '550',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+        trade_commission_value_trade_currency: '0',
+        ...overrides,
+      });
+
+    // 200 units for $200,000: $1,000 a unit
+    const history = [buyExecution('execution-buy', '2024-06-01', 200, 200_000)];
+
+    /** $500 of cost, priced at the value date's rate like a distribution */
+    const removalRecord = {
+      currency: Currency.Usd,
+      debit1: FEES_TAX_CATEGORY_ID,
+      debitForeign1: 500,
+      debitLocal1: 500 * LATER_USD_RATE,
+      debit2: null,
+      debitForeign2: null,
+      debitLocal2: null,
+      credit1: SECURITIES_USD,
+      creditForeign1: 500,
+      creditLocal1: 500 * LATER_USD_RATE,
+      credit2: null,
+      creditForeign2: null,
+      creditLocal2: null,
+    };
+
+    beforeEach(() => {
+      // a charge created for a removal has no counterparty
+      vi.mocked(getChargeBusinesses).mockResolvedValue({ mainBusinessId: null } as never);
+    });
+
+    it('books the FIFO cost of the units to fees, against the securities account, for review', async () => {
+      const removal = removalExecution();
+      const { records, errors, missingSecuritiesTaxCategories } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+      });
+
+      expect(records.map(summarize)).toEqual([removalRecord]);
+      expect(records[0]!.description).toBe('Units removed without cash: 0.5 × MOCK');
+      expect(missingSecuritiesTaxCategories ?? []).toEqual([]);
+      expect(errors).toEqual([
+        `Review the removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY}: the bank reported no cash for the units, so their purchase cost of 500.00 USD is booked to foreign securities fees. Approve the charge once it is reviewed.`,
+      ]);
+    });
+
+    it('stops asking for review once the accountant approved the charge', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+        charge: { accountant_status: 'APPROVED' },
+      });
+
+      expect(records.map(summarize)).toEqual([removalRecord]);
+      expect(errors).toEqual([]);
+    });
+
+    it('credits the non-tradable tax category for a non-tradable security', async () => {
+      const removal = removalExecution();
+      const { records } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+        nonTradableSecurities: [removal.security],
+        charge: { accountant_status: 'APPROVED' },
+      });
+
+      expect(records.map(summarize)).toEqual([{ ...removalRecord, credit1: NON_TRADABLE_USD }]);
+    });
+
+    it('reports an unknown cost instead of booking one', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [removal],
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        `Could not find the purchase of 0.5 of 0.5 units of MOCK (US0000000001) removed on ${DAY}: the scraped securities history of account 12-600-123456 starts on ${DAY}. Scrape older securities transactions to complete it.`,
+      ]);
+    });
+
+    it('does not book units a transfer in to another account took in', async () => {
+      const removal = removalExecution();
+      const arrival = buildExecution({
+        id: 'execution-transfer-in',
+        trade_type: 'העברה לזכות הפקדון',
+        transaction_type: 'העברות',
+        trade_date: LATER_DAY,
+        nv: '0.5',
+        account_number: 654321,
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+      });
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal, arrival],
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: a transfer in to another of the owner's accounts took the units in. If the charge holds nothing else, it can be deleted.`,
+      ]);
+    });
+
+    it('reports a missing fees tax category', async () => {
+      const removal = removalExecution();
+      const { FOREIGN_SECURITIES_FEES: _fees, ...taxCategories } = TAX_CATEGORIES;
+      const { records, missingSecuritiesTaxCategories } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+        taxCategories,
+      });
+
+      expect(records).toEqual([]);
+      expect(missingSecuritiesTaxCategories).toEqual(['FOREIGN_SECURITIES_FEES']);
+    });
   });
 
   describe('stock distributions booked directly', () => {

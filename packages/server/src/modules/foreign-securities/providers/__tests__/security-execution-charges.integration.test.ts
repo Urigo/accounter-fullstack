@@ -7,11 +7,14 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import type { ChargesAuthorizationProvider } from '../../../charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import type { SecurityExecutionRow } from '../../types.js';
+import type { ForeignSecuritiesProvider } from '../foreign-securities.provider.js';
 import { SecurityExecutionChargesProvider } from '../security-execution-charges.provider.js';
 
 /*
- * The charges ingestion creates for stock distributions paid as a dividend in kind — executions
- * with no cash leg, which would otherwise reach no charge. All values are synthetic.
+ * The charges ingestion creates for executions with no cash leg, which would otherwise reach no
+ * charge: stock distributions paid as a dividend in kind, and units the bank removes without cash.
+ * All values are synthetic.
  */
 
 let pool: Pool;
@@ -44,9 +47,24 @@ function createProvider() {
   const chargesAuthorization = {
     canWriteCharge: () => Promise.resolve(),
   } as unknown as ChargesAuthorizationProvider;
+  // The real lookup goes through the security business of the key, which ingestion creates first;
+  // here the history is read by the key directly.
+  const foreignSecurities = {
+    getSecurityOwnerHistory: async (execution: Pick<SecurityExecutionRow, 'security'>) => {
+      const { rows } = await pool.query<SecurityExecutionRow>(
+        `SELECT t.*, t.trade_date::TEXT AS trade_date, t.value_date::TEXT AS value_date
+         FROM accounter_schema.poalim_securities_transactions t
+         WHERE t.owner_id = $1 AND t.security = $2
+         ORDER BY t.trade_date, t.id`,
+        [TEST_OWNER_ID, execution.security],
+      );
+      return rows;
+    },
+  } as unknown as ForeignSecuritiesProvider;
   return new SecurityExecutionChargesProvider(
     dbClient,
     new ChargesProvider(dbClient, chargesAuthorization),
+    foreignSecurities,
   );
 }
 
@@ -243,5 +261,142 @@ describe('SecurityExecutionChargesProvider.ensureDistributionCharges', () => {
     expect(await provider.linkedExecutionIdsByChargeIdLoader.load(chargeId!)).toEqual([]);
     expect(await provider.linkedExecutionIdsByChargeIdLoader.load(base!.id)).toEqual([execution]);
     expect(await provider.chargeIdByExecutionIdLoader.load(execution)).toBe(base!.id);
+  });
+});
+
+describe('SecurityExecutionChargesProvider.ensureCashlessRemovalCharges', () => {
+  const TRANSFER_OUT = 'העברה לחובת הפקדון';
+  const TRANSFER_IN = 'העברה לזכות הפקדון';
+  const CORPORATE_ACTIONS = 'תשלומים ואירועי חברה';
+  const EXPIRATION = 'פקיעה';
+  const AS_OF = '2025-12-31';
+
+  async function insertRow({
+    tradeType,
+    transactionType = CORPORATE_ACTIONS,
+    paymentType = null as string | null,
+    tradeDate,
+    nv,
+    net = 0,
+    accountNumber = 100000,
+    isCancelled = false,
+  }: {
+    tradeType: string;
+    transactionType?: string;
+    paymentType?: string | null;
+    tradeDate: string;
+    nv: number;
+    net?: number;
+    accountNumber?: number;
+    isCancelled?: boolean;
+  }): Promise<string> {
+    executionCounter += 1;
+    const {
+      rows: [row],
+    } = await pool.query<{ id: string }>(
+      `INSERT INTO accounter_schema.poalim_securities_transactions (
+         owner_id, bank_number, branch_number, account_number, security, trade_date, value_date,
+         trade_type, transaction_type, payment_type, nv, trade_price, trade_gross_value_trade_currency,
+         net_value_trade_currency, net_value_settlement_currency, net_value_nis, trade_currency,
+         settlement_currency, symbol, is_cancel_transaction, occurrence
+       ) VALUES ($1, 12, 600, $2, '7654321', $3, $3::DATE + 1, $4, $5, $6, $7, 1100, $7::NUMERIC * 1100,
+                 $8::NUMERIC, $8::NUMERIC, $8::NUMERIC * 3.7, 'דולר ארה"ב', 'דולר ארה"ב', 'MOCK', $9, $10)
+       RETURNING id`,
+      [
+        TEST_OWNER_ID,
+        accountNumber,
+        tradeDate,
+        tradeType,
+        transactionType,
+        paymentType,
+        nv,
+        net,
+        isCancelled ? 'כן' : 'לא',
+        executionCounter,
+      ],
+    );
+    return row!.id;
+  }
+
+  const insertBuy = () =>
+    insertRow({ tradeType: 'קניה', transactionType: 'קניה', tradeDate: '2024-01-10', nv: 200, net: -200_000 });
+  const insertExpiration = (overrides: Partial<Parameters<typeof insertRow>[0]> = {}) =>
+    insertRow({
+      tradeType: TRANSFER_OUT,
+      paymentType: EXPIRATION,
+      tradeDate: '2025-06-02',
+      nv: 0.5,
+      ...overrides,
+    });
+
+  it('creates one charge for units that left the owner, and none on a second run', async () => {
+    await insertBuy();
+    const removal = await insertExpiration();
+
+    const chargeIds = await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF);
+    expect(chargeIds).toHaveLength(1);
+    expect(await linksOf([removal])).toEqual([{ execution_id: removal, charge_id: chargeIds[0] }]);
+    const { rows: charges } = await pool.query(
+      'SELECT type, user_description FROM accounter_schema.charges WHERE id = ANY($1)',
+      [chargeIds],
+    );
+    expect(charges).toEqual([
+      { type: 'FOREIGN_SECURITIES', user_description: 'Units removed without cash: MOCK' },
+    ]);
+
+    const again = await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF);
+    expect(again).toEqual([]);
+    expect(await linksOf([removal])).toEqual([{ execution_id: removal, charge_id: chargeIds[0] }]);
+  });
+
+  it('waits while a transfer in to another account may still take the units in', async () => {
+    await insertBuy();
+    const removal = await insertExpiration();
+
+    expect(
+      await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, '2025-06-05'),
+    ).toEqual([]);
+    expect(await linksOf([removal])).toEqual([]);
+  });
+
+  it('leaves alone a move between accounts, a cancelled removal and one with cash', async () => {
+    await insertBuy();
+    const moved = await insertExpiration();
+    await insertRow({
+      tradeType: TRANSFER_IN,
+      transactionType: 'העברות',
+      tradeDate: '2025-06-04',
+      nv: 0.5,
+      accountNumber: 200000,
+    });
+    const cancelled = await insertExpiration({ tradeDate: '2025-07-01', isCancelled: true });
+    const paid = await insertExpiration({ tradeDate: '2025-08-01', net: 550 });
+    const otherPayment = await insertExpiration({ tradeDate: '2025-09-01', paymentType: null });
+
+    const chargeIds = await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF);
+
+    expect(chargeIds).toEqual([]);
+    expect(await linksOf([moved, cancelled, paid, otherPayment])).toEqual([]);
+  });
+
+  it('leaves alone a removal the bank later cancelled', async () => {
+    await insertBuy();
+    const removal = await insertExpiration();
+    await insertExpiration({ tradeDate: '2025-06-03', isCancelled: true });
+
+    expect(await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF)).toEqual(
+      [],
+    );
+    expect(await linksOf([removal])).toEqual([]);
+  });
+
+  it('does not create charges in a locked period', async () => {
+    await insertBuy();
+    const locked = await insertExpiration({ tradeDate: '2025-05-31' });
+    const after = await insertExpiration();
+
+    await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, '2025-05-31', AS_OF);
+
+    expect((await linksOf([locked, after])).map(link => link.execution_id)).toEqual([after]);
   });
 });

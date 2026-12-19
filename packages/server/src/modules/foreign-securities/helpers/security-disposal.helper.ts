@@ -450,14 +450,25 @@ export function isDisposalExecution(execution: Pick<SecurityExecutionRow, 'trade
   return tradeType === SecurityTradeType.Sell || tradeType === SecurityTradeType.Redemption;
 }
 
-/** Why the FIFO purchase cost of a disposal cannot be worked out, or null when it can */
+/**
+ * Why the FIFO purchase cost of a disposal, or of units removed with no cash, cannot be worked out,
+ * or null when it can
+ */
 export function costBasisProblem(
   execution: SecurityExecutionRow,
   costBasis: FifoCostBasis,
 ): string | null {
   const security = describeSecurity(execution);
-  const isSale = tryToSecurityTradeType(execution.trade_type) === SecurityTradeType.Sell;
-  const disposed = `${isSale ? 'sold' : 'redeemed'} on ${execution.trade_date}`;
+  const tradeType = tryToSecurityTradeType(execution.trade_type);
+  // a transfer out reaches here as units the bank removed with no cash
+  const [event, verb] =
+    tradeType === SecurityTradeType.Sell
+      ? ['sale', 'sold']
+      : tradeType === SecurityTradeType.TransferOut ||
+          tradeType === SecurityTradeType.TransferOutTwoSided
+        ? ['removal', 'removed']
+        : ['redemption', 'redeemed'];
+  const disposed = `${verb} on ${execution.trade_date}`;
   const account = `${execution.bank_number}-${execution.branch_number}-${execution.account_number}`;
   const bankProfitLoss = Number(execution.nominal_profit_loss_nis);
   const bankNote =
@@ -466,7 +477,7 @@ export function costBasisProblem(
       : '';
 
   if (costBasis.redeemedUnits === 0) {
-    return `The ${isSale ? 'sale' : 'redemption'} of ${security} on ${execution.trade_date} reports no ${isSale ? 'sold' : 'redeemed'} units, so its purchase cost cannot be found.${bankNote}`;
+    return `The ${event} of ${security} on ${execution.trade_date} reports no ${verb} units, so its purchase cost cannot be found.${bankNote}`;
   }
   if (costBasis.openingPositionUnknown) {
     const history = costBasis.historyStartDate
