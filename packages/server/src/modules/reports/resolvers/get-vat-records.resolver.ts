@@ -293,8 +293,12 @@ export const getVatRecords = async (
 
     const documentDay = (record: RawVatReportRecord) =>
       record.documentDate ? getTimelessDateDay(record.documentDate) : 0;
-    response.income = response.income.sort((a, b) => documentDay(b) - documentDay(a));
-    response.expenses = response.expenses.sort((a, b) => documentDay(b) - documentDay(a));
+    // Newest day first; within a day by document id, so the order never depends on which tax
+    // adjustment happened to finish first.
+    const byDayThenDocument = (a: RawVatReportRecord, b: RawVatReportRecord) =>
+      documentDay(b) - documentDay(a) || a.documentId.localeCompare(b.documentId);
+    response.income = response.income.sort(byDayThenDocument);
+    response.expenses = response.expenses.sort(byDayThenDocument);
 
     return response;
   } catch (e) {
