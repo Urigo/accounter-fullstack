@@ -151,7 +151,7 @@ cmd_lockdown() {
 # role that RLS does not apply to, for the same reason. The lockdown afterwards hands APP_ROLE what
 # the migrations created and checks the copy again.
 #
-# The connection is passed inline, so no .env can point the migrations elsewhere (dotenv never
+# The connection is passed inline, so no .env can point the migrations elsewhere (the env loader never
 # overrides a variable that is already set).
 migrate_copy() {
   local container="$1" name="$2"

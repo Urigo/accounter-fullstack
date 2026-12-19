@@ -68,7 +68,7 @@ const ALLOWED = new Map([
   ],
   [
     'scripts/__tests__/vitest-global-setup.test.ts',
-    'plays the root .env through a dotenv stand-in with the pool helpers replaced; env is restored',
+    'plays the root .env through an env-file loader stand-in with the pool helpers replaced; env is restored',
   ],
 ]);
 

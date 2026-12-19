@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { buildOtelSdk } from '../builder.js';
 
-// Prevent dotenv from loading any .env file during tests
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+// Prevent the env-file loader from reading any .env file during tests
+vi.mock('../../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 // ---------- Mutable env stub ----------
 // vi.hoisted ensures this object exists before vi.mock factories run (hoisting order).

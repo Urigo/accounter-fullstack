@@ -97,7 +97,6 @@ __metadata:
     date-fns: "npm:4.4.0"
     decimal.js: "npm:10.6.0"
     dequal: "npm:2.0.3"
-    dotenv: "npm:18.0.10"
     embla-carousel-react: "npm:8.6.0"
     fast-myers-diff: "npm:3.2.0"
     graphql: "npm:16.15.0"
@@ -148,7 +147,6 @@ __metadata:
     "@types/inline-css": "npm:3.0.4"
     "@types/node": "npm:26.6.12"
     "@typescript/native": "npm:typescript@7.1.2"
-    dotenv: "npm:18.0.10"
     graphql: "npm:16.15.0"
     graphql-request: "npm:7.4.0"
     inline-css: "npm:4.0.3"
@@ -169,7 +167,6 @@ __metadata:
     "@whatwg-node/fetch": "npm:0.12.1"
     csv-parse: "npm:7.0.3"
     diary: "npm:0.4.5"
-    dotenv: "npm:18.0.10"
     pg-promise: "npm:12.9.0"
     tsup: "npm:9.0.0"
   languageName: unknown
@@ -182,7 +179,6 @@ __metadata:
     "@typescript/native": "npm:typescript@7.1.2"
     "@whatwg-node/fetch": "npm:0.12.1"
     diary: "npm:0.4.5"
-    dotenv: "npm:18.0.10"
     pg-promise: "npm:12.9.0"
     tsup: "npm:9.0.0"
   languageName: unknown
@@ -272,7 +268,6 @@ __metadata:
     "@typescript/native": "npm:typescript@7.1.2"
     "@whatwg-node/fetch": "npm:0.12.1"
     diary: "npm:0.4.5"
-    dotenv: "npm:18.0.10"
     node-kraken-api: "npm:2.2.2"
     pg-promise: "npm:12.9.0"
     tsup: "npm:9.0.0"
@@ -304,7 +299,6 @@ __metadata:
     "@opentelemetry/semantic-conventions": "npm:1.45.0"
     "@types/node": "npm:26.6.12"
     "@typescript/native": "npm:typescript@7.1.2"
-    dotenv: "npm:18.0.10"
     graphql: "npm:16.15.0"
     jose: "npm:6.3.0"
     tsx: "npm:4.23.15"
@@ -429,7 +423,6 @@ __metadata:
     cloudinary: "npm:2.11.0"
     dataloader: "npm:2.2.3"
     date-fns: "npm:4.4.0"
-    dotenv: "npm:18.0.10"
     fflate: "npm:0.8.3"
     graphql: "npm:16.15.0"
     graphql-modules: "npm:4.0.0"
@@ -10953,7 +10946,6 @@ __metadata:
     "@vitest/coverage-v8": "npm:5.1.1"
     bob-the-bundler: "npm:7.0.1"
     concurrently: "npm:10.1.0"
-    dotenv: "npm:18.0.10"
     eslint: "npm:10.17.0"
     eslint-config-flat-gitignore: "npm:2.4.0"
     eslint-config-prettier: "npm:10.2.0"
@@ -13493,19 +13485,19 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dotenv@npm:18.0.10, dotenv@npm:^18.0.10":
+"dotenv@npm:^16.4.5":
+  version: 16.6.1
+  resolution: "dotenv@npm:16.6.1"
+  checksum: 10c0/15ce56608326ea0d1d9414a5c8ee6dcf0fffc79d2c16422b4ac2268e7e2d76ff5a572d37ffe747c377de12005f14b3cc22361e79fc7f1061cce81f77d2c973dc
+  languageName: node
+  linkType: hard
+
+"dotenv@npm:^18.0.10":
   version: 18.0.10
   resolution: "dotenv@npm:18.0.10"
   bin:
     dotenv: dist/cli.cjs
   checksum: 10c0/f07945aeb35f78fe54495025fb10c155cbefa15bdd04a4063aba8519d2756c647ce43f3e0cacbab1e5a7200376f740cbe3e4e7432571ecf4d99eeade7c1dd3a7
-  languageName: node
-  linkType: hard
-
-"dotenv@npm:^16.4.5":
-  version: 16.6.1
-  resolution: "dotenv@npm:16.6.1"
-  checksum: 10c0/15ce56608326ea0d1d9414a5c8ee6dcf0fffc79d2c16422b4ac2268e7e2d76ff5a572d37ffe747c377de12005f14b3cc22361e79fc7f1061cce81f77d2c973dc
   languageName: node
   linkType: hard
 

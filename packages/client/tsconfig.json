@@ -46,6 +46,8 @@
     "../shaam6111-generator/src/code-names.ts",
     "../shaam6111-generator/src/types/balance-sheet.ts",
     "../shaam6111-generator/src/types/profit-and-loss.ts",
-    "../shaam6111-generator/src/types/tax-adjustment.ts"
+    "../shaam6111-generator/src/types/tax-adjustment.ts",
+    // `vite.config.ts` loads the `.env` files with the shared, dependency-free loader.
+    "../migrations/src/env-files.ts"
   ]
 }
