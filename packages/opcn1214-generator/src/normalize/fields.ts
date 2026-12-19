@@ -84,17 +84,18 @@ export function headerValues(
  * zeroAllowed and listed in `omittedZeroCodes` (SPEC §4.5). Keys that are not codes of the record
  * are ignored (the shape stage reports them). Codes come out in ascending order.
  */
-export function codeSection(
+export function codeSection<Amounts extends object>(
   def: RecordDef,
   inputIndex: number,
-  amounts: Readonly<Partial<Record<string, number>>>,
+  amounts: Amounts,
   rounding: ValidateOptions['rounding'],
 ): Pick<NormalizedRecord, 'codes' | 'paths'> & { omittedZeroCodes: string[] } {
+  const amountsByCode = amounts as Readonly<Record<string, number | undefined>>;
   const codes = new Map<string, number>();
   const paths: Record<string, string> = {};
   const omittedZeroCodes: string[] = [];
   for (const { code, kind, zeroAllowed } of def.codes) {
-    const input = amounts[code];
+    const input = amountsByCode[code];
     if (input === undefined) {
       continue;
     }

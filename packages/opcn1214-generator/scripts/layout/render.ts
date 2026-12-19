@@ -306,13 +306,25 @@ function codeUnion(entries: ReadonlyArray<{ code: string; note: string }>): stri
   return entries.map(({ code, note }) => `| ${jsDoc(note)}${JSON.stringify(code)}`).join('\n');
 }
 
+/**
+ * A keyed interface of optional code amounts, each property carrying the code note as JSDoc (which
+ * editors show on hover, unlike JSDoc on a union member).
+ */
+function codeAmountsInterface(entries: ReadonlyArray<{ code: string; note: string }>): string {
+  return entries
+    .map(({ code, note }) => `  ${jsDoc(note)}${JSON.stringify(code)}?: number;`)
+    .join('\n');
+}
+
 function codeArray(codes: readonly string[]): string {
   return `[${codes.map(code => JSON.stringify(code)).join(',')}]`;
 }
 
 /**
- * Renders src/model/codes.generated.ts: the year-independent literal unions of codes (SPEC §5.3,
- * §7.2) and matching `as const` arrays, generated from the newest layout year.
+ * Renders src/model/codes.generated.ts: the year-independent code types (SPEC §5.3, §7.2) and
+ * matching `as const` arrays, generated from the newest layout year. Each code union is
+ * `keyof` a keyed amounts interface whose properties carry the code note as JSDoc, so editors show
+ * the note when completing or hovering an `amounts` key.
  */
 export async function renderCodesModule(year: number, sources: LayoutSources): Promise<string> {
   const codes = codesByRecord(sources);
@@ -334,37 +346,79 @@ export async function renderCodesModule(year: number, sources: LayoutSources): P
 
   const source = `${moduleHeader(year, { disableLint: false })}
 
+/** Main-form amounts keyed by code; each property carries its note from the layout. */
+export interface MainFormAmounts {
+${codeAmountsInterface(withNotes(main))}
+}
+
 /** Codes of the record 1000 code-amount section (main form, SPEC §3.5). */
-export type MainFormCode = ${codeUnion(withNotes(main))};
+export type MainFormCode = keyof MainFormAmounts;
 
 /** Main-form codes the package derives (SPEC §7.4); never passed by the caller. */
 export type DerivedMainCode = ${codeUnion(withNotes(derivedMain))};
 
+/** Main-form input amounts keyed by code (derived codes excluded). */
+export interface MainFormInputAmounts {
+${codeAmountsInterface(withNotes(inputMain))}
+}
+
 /** Main-form codes the caller may pass in \`amounts\`. */
-export type MainFormInputCode = Exclude<MainFormCode, DerivedMainCode>;
+export type MainFormInputCode = keyof MainFormInputAmounts;
+
+/** Foreign-appendix amounts keyed by code; each property carries its note from the layout. */
+export interface ForeignAppendixAmounts {
+${codeAmountsInterface(withNotes(foreign))}
+}
 
 /** Codes of the record 2000 code-amount section (foreign appendix). */
-export type ForeignAppendixCode = ${codeUnion(withNotes(foreign))};
+export type ForeignAppendixCode = keyof ForeignAppendixAmounts;
+
+/** Country-breakdown amounts keyed by code; each property carries its note from the layout. */
+export interface CountryBreakdownAmounts {
+${codeAmountsInterface(withNotes(breakdown))}
+}
 
 /** Foreign-appendix codes that require a per-country breakdown (record 2200, SPEC §3.6). */
-export type CountryBreakdownCode = ${codeUnion(withNotes(breakdown))};
+export type CountryBreakdownCode = keyof CountryBreakdownAmounts;
 
 /** Transaction symbols of the capital-gains appendices (record 30xx = symbol xx). */
 export type CapitalGainsSymbol = ${symbols.join(' | ')};
 
-interface CapitalGainsCodeMap {
-${symbols.map(symbol => `${symbol}: ${codeUnion(withNotes(of(`30${symbol}`)))};`).join('\n')}
+${symbols
+  .map(
+    symbol =>
+      `/** Amounts of the capital-gains appendix of symbol ${symbol}, keyed by code. */
+export interface CapitalGains${symbol}Amounts {
+${codeAmountsInterface(withNotes(of(`30${symbol}`)))}
+}
+`,
+  )
+  .join('\n')}
+${symbols
+  .map(
+    symbol =>
+      `/** Input amounts of the capital-gains appendix of symbol ${symbol} (derived codes excluded). */
+export interface CapitalGains${symbol}InputAmounts {
+${codeAmountsInterface(withNotes(of(`30${symbol}`, code => !code.derived)))}
+}
+`,
+  )
+  .join('\n')}
+interface CapitalGainsAmountsMap {
+${symbols.map(symbol => `${symbol}: CapitalGains${symbol}Amounts;`).join('\n')}
 }
 
 /** Codes of the code-amount section of the capital-gains appendix of a symbol. */
-export type CapitalGainsCode<S extends CapitalGainsSymbol> = CapitalGainsCodeMap[S];
+export type CapitalGainsCode<S extends CapitalGainsSymbol> =
+  S extends CapitalGainsSymbol ? keyof CapitalGainsAmountsMap[S] : never;
 
-interface CapitalGainsInputCodeMap {
-${symbols.map(symbol => `${symbol}: ${codeUnion(withNotes(of(`30${symbol}`, code => !code.derived)))};`).join('\n')}
+interface CapitalGainsInputAmountsMap {
+${symbols.map(symbol => `${symbol}: CapitalGains${symbol}InputAmounts;`).join('\n')}
 }
 
 /** Capital-gains codes the caller may pass in \`amounts\` (all but the derived ones, SPEC §7.4). */
-export type CapitalGainsInputCode<S extends CapitalGainsSymbol> = CapitalGainsInputCodeMap[S];
+export type CapitalGainsInputCode<S extends CapitalGainsSymbol> =
+  S extends CapitalGainsSymbol ? keyof CapitalGainsInputAmountsMap[S] : never;
 
 /** Country codes of record 2200 (SPEC §3.6); \`-88\` = country unknown. */
 export type CountryCode = ${codeUnion(countries.map(([code, name]) => ({ code, note: name })))};

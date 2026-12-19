@@ -194,14 +194,17 @@ function canonicalCodeValue(
   return rounded !== 0 || def.zeroAllowed ? rounded : undefined;
 }
 
-function canonicalAmounts(
+function canonicalAmounts<Amounts extends object>(
   def: RecordDef,
-  amounts: Readonly<Partial<Record<string, number>>>,
+  amounts: Amounts,
   rounding: GenerateOptions['rounding'],
 ): Record<string, number> {
+  const amountsByCode = amounts as Readonly<Record<string, number | undefined>>;
   const output: Record<string, number> = {};
   for (const code of def.codes) {
-    const value = code.derived ? undefined : canonicalCodeValue(code, amounts[code.code], rounding);
+    const value = code.derived
+      ? undefined
+      : canonicalCodeValue(code, amountsByCode[code.code], rounding);
     if (value !== undefined) {
       output[code.code] = value;
     }
