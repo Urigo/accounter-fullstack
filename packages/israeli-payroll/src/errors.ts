@@ -6,10 +6,9 @@ export class PayrollRulesError extends Error {
 /** Thrown for invalid input; `issues` lists every problem with its path. */
 export class PayrollInputError extends Error {
   override name = 'PayrollInputError';
-  constructor(
-    message: string,
-    readonly issues: string[] = [message],
-  ) {
+  readonly issues: string[];
+  constructor(message: string, issues: string[] = [message]) {
     super(issues.length > 1 ? `${message}\n- ${issues.join('\n- ')}` : message);
+    this.issues = issues;
   }
 }

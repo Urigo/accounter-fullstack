@@ -88,8 +88,14 @@ Two TypeScripts are installed, on purpose:
   yet. Two tests import it too. Do not point `typescript` at TypeScript 7 until they do.
 - A package that runs `tsc` must declare `@typescript/native` itself: Yarn does not give a workspace
   the binaries of packages it does not depend on.
-- TypeScript 7's `es2026` lib types `Math.sumPrecise`, which Node 26 does not have. Keep `lib` and
-  `target` at or below what the runtime supports.
+- `lib` and `target` follow the runtime, not the compiler. The root config is Node 26: `ES2025` plus
+  the ES2026 parts Node ships, written as `esnext.*` names because TypeScript 6 (which
+  typescript-eslint uses) has no `es2026.*` libs. It leaves out `esnext.math`: TypeScript 7 types
+  `Math.sumPrecise`, which Node 26 does not have. The client sets `DOM` + `ES2025`; published
+  libraries set the `lib` and `target` of the oldest Node in their `engines`.
+- Packages whose source has no enums, namespaces or parameter properties set `erasableSyntaxOnly`,
+  which keeps them within the syntax Node's built-in type stripping accepts. Keep it that way in new
+  code there.
 
 # TypeScript Build Cache
 
