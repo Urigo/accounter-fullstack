@@ -85,40 +85,49 @@ export class BusinessTripExpensesTransactionsMatchProvider {
   );
 
   public async insertBusinessTripExpenseMatch(params: IInsertBusinessTripExpenseMatchParams) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const result = await insertBusinessTripExpenseMatch.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
     if (params.businessTripExpenseId) {
       this.getBusinessTripsExpenseMatchesByExpenseIdLoader.clear(params.businessTripExpenseId);
     }
     if (params.transactionId) {
       this.getBusinessTripsExpenseMatchesByTransactionIdLoader.clear(params.transactionId);
     }
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertBusinessTripExpenseMatch.run(reassureOwnerIdExists(params, ownerId), this.db);
+    return result;
   }
 
   public async deleteBusinessTripExpenseMatch(params: IDeleteBusinessTripExpenseMatchParams) {
+    const expenses = params.businessTripExpenseId
+      ? await this.getBusinessTripsExpenseMatchesByExpenseIdLoader
+          .load(params.businessTripExpenseId)
+          .catch(() => [])
+      : [];
+    const result = await deleteBusinessTripExpenseMatch.run(params, this.db);
     if (params.businessTripExpenseId) {
-      const expenses = await this.getBusinessTripsExpenseMatchesByExpenseIdLoader.load(
-        params.businessTripExpenseId,
-      );
-      expenses.map(expense => {
-        this.getBusinessTripsExpenseMatchesByTransactionIdLoader.clear(expense.transaction_id);
-      });
       this.getBusinessTripsExpenseMatchesByExpenseIdLoader.clear(params.businessTripExpenseId);
+      for (const expense of expenses ?? []) {
+        if (expense.transaction_id) {
+          this.getBusinessTripsExpenseMatchesByTransactionIdLoader.clear(expense.transaction_id);
+        }
+      }
     }
-
-    return deleteBusinessTripExpenseMatch.run(params, this.db);
+    return result;
   }
 
   public async deleteSpecificBusinessTripExpenseMatch(
     params: IDeleteSpecificBusinessTripExpenseMatchParams,
   ) {
+    const result = await deleteSpecificBusinessTripExpenseMatch.run(params, this.db);
     if (params.businessTripExpenseId) {
       this.getBusinessTripsExpenseMatchesByExpenseIdLoader.clear(params.businessTripExpenseId);
     }
     if (params.transactionId) {
       this.getBusinessTripsExpenseMatchesByTransactionIdLoader.clear(params.transactionId);
     }
-    return deleteSpecificBusinessTripExpenseMatch.run(params, this.db);
+    return result;
   }
 
   public clearCache() {
