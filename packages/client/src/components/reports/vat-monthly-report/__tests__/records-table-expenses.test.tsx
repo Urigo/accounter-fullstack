@@ -90,8 +90,8 @@ describe('VAT report expenses table', () => {
   it('carries the running totals through to the last row', () => {
     const rows = [...container.querySelectorAll('tbody tr')];
     const headers = [...container.querySelectorAll('thead th')].map(th => th.textContent?.trim());
-    const cumulativeAmountIndex = headers.indexOf('Cumulative Amount without VAT ₪');
-    const cumulativeVatIndex = headers.indexOf('Cumulative VAT');
+    const cumulativeAmountIndex = headers.indexOf('Cum. before VAT ₪');
+    const cumulativeVatIndex = headers.indexOf('Cum. VAT ₪');
 
     expect(cumulativeAmountIndex).toBeGreaterThanOrEqual(0);
     expect(cumulativeVatIndex).toBeGreaterThanOrEqual(0);
