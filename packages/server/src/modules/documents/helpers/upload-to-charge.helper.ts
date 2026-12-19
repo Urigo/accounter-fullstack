@@ -4,8 +4,8 @@ import { degradeChargesAccountantApproval } from '../../accountant-approval/help
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { assertTagsOwnedByWriteTarget } from '../../tags/helpers/assert-tags-owned-by-write-target.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
-import { TagsProvider } from '../../tags/providers/tags.provider.js';
 import { DocumentsProvider } from '../providers/documents.provider.js';
 import type { IGetAllDocumentsResult, IInsertDocumentsParams } from '../types.js';
 import { getDocumentFromFile, releaseDbConnectionForExternalWork } from './upload.helper.js';
@@ -70,30 +70,7 @@ export async function validateUploadTarget(
     return [];
   }
 
-  const [tags, { ownerId }] = await Promise.all([
-    injector.get(TagsProvider).getTagByIDLoader.loadMany(tagIds),
-    injector.get(AdminContextProvider).getVerifiedAdminContext(),
-  ]);
-
-  const unknown: string[] = [];
-  const foreign: string[] = [];
-  for (const [index, id] of tagIds.entries()) {
-    const tag = tags[index];
-    if (!tag || tag instanceof Error) {
-      unknown.push(id);
-    } else if (tag.owner_id !== ownerId) {
-      foreign.push(id);
-    }
-  }
-  if (unknown.length > 0) {
-    throw new GraphQLError(`Unknown tag id(s): ${unknown.join(', ')}`);
-  }
-  if (foreign.length > 0) {
-    throw new GraphQLError(
-      `Tag id(s) belong to a different business than the charge being created: ${foreign.join(', ')}`,
-    );
-  }
-  return tagIds;
+  return assertTagsOwnedByWriteTarget(injector, tagIds, 'the charge being created');
 }
 
 /**
