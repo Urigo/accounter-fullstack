@@ -29,7 +29,6 @@ import { Input } from '@/components/ui/input.js';
 import type { UpdateAdminBusinessInput } from '@/gql/graphql.js';
 import {
   dirtyFieldMarker,
-  formatTimelessDateString,
   relevantDataPicker,
   type MakeBoolean,
   type TimelessDateString,
@@ -181,9 +180,10 @@ function convertFormDataToUpdateAdminBusinessInput(
   formData: Partial<AdminBusinessFormValues>,
 ): UpdateAdminBusinessInput {
   return {
-    registrationDate: formData.registrationDate
-      ? formatTimelessDateString(new Date(formData.registrationDate))
-      : undefined,
+    // The date input already holds a `yyyy-MM-dd` calendar day. Passing it through `new Date()`
+    // parses it as UTC midnight, which `format` then renders in local time — the previous day west
+    // of UTC (#4560).
+    registrationDate: (formData.registrationDate || undefined) as TimelessDateString | undefined,
     withholdingTaxAnnualIds: formData.withholdingTaxAnnualIds,
     withholdingTaxCompanyId: formData.withholdingTaxCompanyId,
     socialSecurityEmployerIds: formData.socialSecurityEmployerIds,
