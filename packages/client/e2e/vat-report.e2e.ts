@@ -145,7 +145,21 @@ test.describe('VAT monthly report', () => {
 
     // The pointer resting on the row prefetches its details; that request is not the edit's.
     const ofTheEdit = operations.slice(before).filter(name => name !== 'ChargeExpansionQuery');
-    // The new status goes into the store: neither the row nor the report is read again.
+    // The new status goes into the store: neither the row nor the report is read again. (In the
+    // seed the charge is in "To fix before filing"; an edit in a group of other charges also
+    // re-reads the open groups and their counts, see misc-table.test.tsx.)
     expect(ofTheEdit).toEqual(['UpdateChargeAccountantApprovalMutation']);
+  });
+
+  test('reads the previous month only when asked to', async ({ page }) => {
+    const operations = await openReport(page);
+    expect(operations).not.toContain('MonthComparisonPreviousQuery');
+    await expect(page.getByText('No payment or refund found yet')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Show the previous month' }).click();
+    await expect(page.getByText("Previous month's total VAT")).toBeVisible();
+    await expect(page.getByText(/^Change: /)).toBeVisible();
+    await settle(page);
+    expect(operations.filter(name => name === 'MonthComparisonPreviousQuery')).toHaveLength(1);
   });
 });

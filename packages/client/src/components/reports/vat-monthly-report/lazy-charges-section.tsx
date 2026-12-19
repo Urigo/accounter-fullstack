@@ -1,4 +1,4 @@
-import { useCallback, type ReactElement } from 'react';
+import { useCallback, type ReactElement, type ReactNode } from 'react';
 import type { GraphQLTaggedNode, OperationType } from 'relay-runtime';
 import type { ChargeRowsTable_charges$key } from '../../../relay/__generated__/ChargeRowsTable_charges.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
@@ -17,6 +17,7 @@ export function LazyChargesSection<TQuery extends OperationType>({
   query,
   variables,
   selectCharges,
+  watch,
   ...props
 }: ChargesSectionProps & {
   title: string;
@@ -27,6 +28,8 @@ export function LazyChargesSection<TQuery extends OperationType>({
   query: GraphQLTaggedNode;
   variables: TQuery['variables'];
   selectCharges: (response: TQuery['response']) => ChargeRowsTable_charges$key | null | undefined;
+  /** Rendered beside an open list with its response and a refetch of the list. */
+  watch?: (response: TQuery['response'], refetchList: () => void) => ReactNode;
 }): ReactElement {
   const prefetch = useCallback(
     () => void prefetchSectionQuery<TQuery>(query, variables),
@@ -46,6 +49,7 @@ export function LazyChargesSection<TQuery extends OperationType>({
           query={query}
           variables={variables}
           selectCharges={selectCharges}
+          watch={watch}
           {...props}
         />
       )}
@@ -57,12 +61,14 @@ function LazyChargesList<TQuery extends OperationType>({
   query,
   variables,
   selectCharges,
+  watch,
   onReportChanged,
   ...props
 }: ChargesSectionProps & {
   query: GraphQLTaggedNode;
   variables: TQuery['variables'];
   selectCharges: (response: TQuery['response']) => ChargeRowsTable_charges$key | null | undefined;
+  watch?: (response: TQuery['response'], refetchList: () => void) => ReactNode;
 }): ReactElement | null {
   const [{ data, fetching }, refetch] = useSectionQuery<TQuery>(query, variables, {
     keepPreviousData: true,
@@ -72,9 +78,15 @@ function LazyChargesList<TQuery extends OperationType>({
     void refetch();
     onReportChanged();
   }, [refetch, onReportChanged]);
+  const refetchList = useCallback(() => void refetch(), [refetch]);
   const charges = data ? selectCharges(data) : null;
   if (!charges) {
     return fetching ? <AccounterBarSpinner className="mx-auto" /> : null;
   }
-  return <ChargesList charges={charges} onReportChanged={onListChanged} {...props} />;
+  return (
+    <>
+      {watch?.(data, refetchList)}
+      <ChargesList charges={charges} onReportChanged={onListChanged} {...props} />
+    </>
+  );
 }

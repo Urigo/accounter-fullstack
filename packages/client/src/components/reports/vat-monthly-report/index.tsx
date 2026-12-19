@@ -15,12 +15,13 @@ import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { LoadingOverlay } from '../../ui/overlay.js';
 import { BusinessTripsTable } from './business-trips-table.js';
-import { ExpensesTable } from './expenses-section/expenses-table.js';
+import { ChargeSidePanel } from './charge-side-panel.js';
 import { FilingStatus } from './filing-status.js';
-import { IncomeTable } from './income-section/income-table.js';
 import { MiscTable } from './misc-table.js';
 import { MissingInfoTable } from './missing-info-table.js';
+import { MonthComparison } from './month-comparison.js';
 import { MonthSwitcher } from './month-switcher.js';
+import { RecordsTable } from './records-section/records-table.js';
 import { ReportSummary } from './report-summary.js';
 import { ReportToolbar } from './report-toolbar.js';
 import {
@@ -44,8 +45,13 @@ export const vatMonthlyReportQuery = graphql`
         id
       }
       ...ReportSummary_report
-      ...IncomeTable_report
-      ...ExpensesTable_report
+      ...MonthComparison_report
+      income {
+        ...RecordsTable_records
+      }
+      expenses {
+        ...RecordsTable_records
+      }
       ...MissingInfoTable_report
     }
   }
@@ -160,42 +166,50 @@ const VatMonthlyReportScreen = (): ReactElement => {
       title={`VAT Monthly Report${filter.monthDate ? `, ${format(new Date(filter.monthDate), 'MMMM yyyy')}` : ''}`}
     >
       {report ? (
-        <div className="relative min-h-screen">
-          <LoadingOverlay visible={fetching} blur={1} />
-          <div className="space-y-4">
-            <FilingStatus toFix={report.missingInfo.length} filter={filter} isLoading={fetching} />
-
-            <ReportSummary data={report} />
-
-            <ReportToolbar value={rowFilter} onChange={setRowFilter} />
-
-            <MissingInfoTable data={report} {...sectionProps} />
-
-            {filter.chargesType !== ChargeFilterType.Expense && (
-              <IncomeTable
-                data={report}
-                toggleMergeCharge={toggleMergeCharge}
-                mergeSelectedCharges={mergeSelectedChargesSet}
-                onReportChanged={refetchReport}
-                rowFilter={rowFilter}
+        <ChargeSidePanel onReportChanged={refetchReport}>
+          <div className="relative min-h-screen">
+            <LoadingOverlay visible={fetching} blur={1} />
+            <div className="space-y-4">
+              <FilingStatus
+                toFix={report.missingInfo.length}
+                filter={filter}
+                isLoading={fetching}
               />
-            )}
 
-            {filter.chargesType !== ChargeFilterType.Income && (
-              <ExpensesTable
-                data={report}
-                toggleMergeCharge={toggleMergeCharge}
-                mergeSelectedCharges={mergeSelectedChargesSet}
-                onReportChanged={refetchReport}
-                rowFilter={rowFilter}
-              />
-            )}
+              <ReportSummary data={report} />
 
-            <BusinessTripsTable filter={filter} {...sectionProps} />
+              <MonthComparison data={report} filter={filter} />
 
-            <MiscTable filter={filter} {...sectionProps} />
+              <ReportToolbar value={rowFilter} onChange={setRowFilter} />
+
+              <MissingInfoTable data={report} {...sectionProps} />
+
+              {filter.chargesType !== ChargeFilterType.Expense && (
+                <RecordsTable
+                  side="income"
+                  records={report.income}
+                  toggleMergeCharge={toggleMergeCharge}
+                  mergeSelectedCharges={mergeSelectedChargesSet}
+                  rowFilter={rowFilter}
+                />
+              )}
+
+              {filter.chargesType !== ChargeFilterType.Income && (
+                <RecordsTable
+                  side="expenses"
+                  records={report.expenses}
+                  toggleMergeCharge={toggleMergeCharge}
+                  mergeSelectedCharges={mergeSelectedChargesSet}
+                  rowFilter={rowFilter}
+                />
+              )}
+
+              <BusinessTripsTable filter={filter} {...sectionProps} />
+
+              <MiscTable filter={filter} {...sectionProps} />
+            </div>
           </div>
-        </div>
+        </ChargeSidePanel>
       ) : (
         fetching && <AccounterBarSpinner className="self-center" />
       )}
