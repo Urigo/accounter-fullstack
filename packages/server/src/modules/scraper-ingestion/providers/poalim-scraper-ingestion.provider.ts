@@ -1931,22 +1931,18 @@ export class PoalimScraperIngestionProvider {
         continue;
       }
 
-      let entry = bySecurityIsin.get(isin);
-      if (!entry) {
-        entry = {
-          descriptors: {
-            isin,
-            symbol: text(transaction.symbol),
-            engName: text(transaction.engName),
-            hebName: text(transaction.hebName),
-            exchange: text(transaction.issuerExchange),
-            currencyCode: text(transaction.tradeCurrency),
-            issuerCountryCode: text(transaction.issuerCountryCode),
-          },
-          poalimKeys: new Set(),
-        };
-        bySecurityIsin.set(isin, entry);
-      }
+      const entry = bySecurityIsin.getOrInsertComputed(isin, () => ({
+        descriptors: {
+          isin,
+          symbol: text(transaction.symbol),
+          engName: text(transaction.engName),
+          hebName: text(transaction.hebName),
+          exchange: text(transaction.issuerExchange),
+          currencyCode: text(transaction.tradeCurrency),
+          issuerCountryCode: text(transaction.issuerCountryCode),
+        },
+        poalimKeys: new Set(),
+      }));
       if (transaction.security) {
         entry.poalimKeys.add(transaction.security);
       }

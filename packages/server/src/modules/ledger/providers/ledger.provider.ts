@@ -662,11 +662,9 @@ export class LedgerProvider {
    * generation instead of running its own.
    */
   public generateInitialLedgerOnce(chargeId: string, generate: () => Promise<void>): Promise<void> {
-    let generation = this.initialLedgerGenerations.get(chargeId);
-    if (!generation) {
-      generation = generate();
-      this.initialLedgerGenerations.set(chargeId, generation);
-    }
+    const generation = this.initialLedgerGenerations.getOrInsertComputed(chargeId, () =>
+      generate(),
+    );
     return generation;
   }
 

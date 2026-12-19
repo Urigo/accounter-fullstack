@@ -127,12 +127,9 @@ export class AuthContextProvider {
       }
 
       const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
+      const JWKS = jwksCache.getOrInsertComputed(domain, () =>
+        createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`)),
+      );
 
       const { payload } = await jwtVerify(token, JWKS, {
         issuer: `https://${domain}/`,
@@ -458,12 +455,9 @@ export class AuthContextProvider {
 
       // 1. Verify JWT signature using Auth0 JWKS
       const domain = this.env.auth0.domain;
-      let JWKS = jwksCache.get(domain);
-
-      if (!JWKS) {
-        JWKS = createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`));
-        jwksCache.set(domain, JWKS);
-      }
+      const JWKS = jwksCache.getOrInsertComputed(domain, () =>
+        createRemoteJWKSet(new URL(`https://${domain}/.well-known/jwks.json`)),
+      );
 
       const { payload } = await jwtVerify(token, JWKS, {
         issuer: `https://${domain}/`,
