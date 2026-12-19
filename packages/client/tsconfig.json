@@ -35,6 +35,7 @@
     "build-env.ts",
     "split-graphql-documents.ts",
     "preload-route-chunks.ts",
+    "preconnect-hints.ts",
     "relay-compiler-plugin.ts",
     "mirror-charge-expansion.ts",
     "mirror-shared-fragments.ts",
