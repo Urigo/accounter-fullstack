@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import {
   formatAmountWithCurrency,
+  formatTimelessDate,
   getDocumentNameFromType,
   standardBillingCycle,
   standardPlan,
@@ -82,8 +83,8 @@ export function ContractsSection({ clientId }: Props) {
   );
 
   const contracts = useMemo(() => {
-    return [...(data?.contractsByClient ?? [])].sort(
-      (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+    return [...(data?.contractsByClient ?? [])].sort((a, b) =>
+      b.startDate.localeCompare(a.startDate),
     );
   }, [data?.contractsByClient]);
 
@@ -162,8 +163,8 @@ function ContractCard({
             Contract Period
           </p>
           <p className="text-sm font-medium">
-            {new Date(contract.startDate).toLocaleDateString()} →{' '}
-            {new Date(contract.endDate).toLocaleDateString()}
+            {formatTimelessDate(contract.startDate, 'dd/MM/yyyy')} →{' '}
+            {formatTimelessDate(contract.endDate, 'dd/MM/yyyy')}
           </p>
         </div>
 
