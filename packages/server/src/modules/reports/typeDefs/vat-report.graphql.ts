@@ -31,8 +31,22 @@ export default gql`
     differentMonthDoc: [Charge!]!
     " charges of the month that are attached to a business trip, whether valid or not; they are not listed in differentMonthDoc or, unless a document is incomplete, in missingInfo "
     businessTrips: [Charge!]!
-    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply "
+    " VAT-relevant documents left out of income and expenses because they lack a required field or cannot be tax-adjusted. The summary excludes them, so a non-empty list means the summary is partial; the PCN874 file refuses to build until they are complete "
+    incompleteDocuments: [VatReportIncompleteDocument!]!
+    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply. Excludes documents listed in incompleteDocuments "
     summary: VatReportSummary!
+  }
+
+  " a VAT-relevant document the report left out of income and expenses, so the summary is partial "
+  type VatReportIncompleteDocument {
+    " the document left out "
+    documentId: UUID!
+    " the charge that holds the document; link to it to fix the document "
+    chargeId: UUID!
+    " required fields the document lacks, when the document itself is incomplete (for example amount, currency, date) "
+    missingFields: [String!]
+    " why the document could not be tax-adjusted when its fields are present (for example a missing VAT rate for its date) "
+    reason: String
   }
 
   " monthly VAT report totals, matching the PCN874 file header "
