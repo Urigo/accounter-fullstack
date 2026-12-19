@@ -51,6 +51,9 @@
     "./package.json": "./package.json"
   },
   "typings": "dist/typings/index.d.ts",
+  "files": [
+    "dist"
+  ],
   "keywords": [
     "shaam",
     "shaam6111",
