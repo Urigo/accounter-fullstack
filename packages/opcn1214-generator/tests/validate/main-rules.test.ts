@@ -746,6 +746,15 @@ describe('main.withholdingFile.format (SPEC §10.3, §15 A-28)', () => {
     expect(issuesOf(minimalInput(), RULE)).toEqual([]);
   });
 
+  it.each(['0', '000000000'])(
+    'treats all-zero %s as absent, as the decoder reads it back',
+    withholdingFileNumber => {
+      const input = minimalInput({ company: { withholdingFileNumber } });
+      expect(runPipeline(input, OPTIONS).issues).toEqual([]);
+      expect(() => generate1214(input, OPTIONS)).not.toThrow();
+    },
+  );
+
   it('leaves a wrong check digit alone to field.checkDigit', () => {
     const issues = runPipeline(
       minimalInput({ company: { withholdingFileNumber: '921345675' } }),

@@ -153,6 +153,7 @@ const WITHHOLDING_FILE_LEAD = '9';
 /** 9 digits starting with 9: the shape `main.withholdingFile.format` requires. */
 const WITHHOLDING_FILE_FORMAT = /^9\d{8}$/;
 const DIGITS = /^\d+$/;
+const ALL_ZEROS = /^0+$/;
 
 /** Why a value is not a withholding file number; see {@link withholdingFileNumberProblem}. */
 export type WithholdingFileNumberProblem = 'format' | 'checkDigit';
@@ -183,6 +184,7 @@ function withholdingFileFormat(report: NormalizedReport): Issue[] {
     const withholding = record.values[WITHHOLDING_FILE_NUMBER];
     if (
       typeof withholding !== 'string' ||
+      ALL_ZEROS.test(withholding) ||
       !DIGITS.test(withholding) ||
       withholding.length > WITHHOLDING_FILE_WIDTH ||
       WITHHOLDING_FILE_FORMAT.test(withholding)
