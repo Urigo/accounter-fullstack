@@ -1,66 +1,66 @@
 import type { ReactElement } from 'react';
-import { ArrowRight, Check, ChevronRight } from 'lucide-react';
-import { Button } from '../ui/button.js';
+import { ArrowRight } from 'lucide-react';
+import { cn } from '@/lib/utils.js';
 import { REQUEST_ACCESS_URL, type MockRowTone } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
+import { ButtonLink, Ltr, RuleLabel, Tag, type TagTone } from './landing-ui.js';
 
 export function LandingHero(): ReactElement {
   const { content } = useLandingContent();
   const { hero } = content;
 
   return (
-    <section id="top" className="border-b border-gray-200 bg-gray-50">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
-        <div className="grid items-center gap-12 lg:grid-cols-2">
-          <div>
-            <p className="text-sm font-medium tracking-wide text-gray-500 uppercase">
-              {hero.kicker}
-            </p>
-            <h1 className="mt-4 text-4xl font-bold tracking-tight text-balance text-gray-950 sm:text-5xl">
-              {hero.titleLines[0]}
-              <br />
-              {hero.titleLines[1]}
-            </h1>
-            <p className="mt-6 text-lg text-pretty text-gray-600 sm:text-xl">{hero.subtitle}</p>
+    <section id="top" className="relative border-b border-hc-line bg-hc-canvas text-hc-fg">
+      <div aria-hidden="true" className="hc-ruled absolute inset-0" />
+      <div className="relative mx-auto w-full max-w-6xl px-4 pt-16 pb-20 sm:px-6 lg:pt-24">
+        <p className="hc-overline flex items-center gap-2 text-hc-fg-2">
+          <span aria-hidden="true" className="size-2 rounded-hc-xs bg-hc-primary" />
+          {hero.kicker}
+        </p>
 
-            <div className="mt-8 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-              <Button asChild size="lg">
-                <a href={REQUEST_ACCESS_URL}>
-                  {hero.requestAccess}
-                  <ArrowRight className="rtl:rotate-180" />
-                </a>
-              </Button>
-              <Button asChild variant="ghost" size="lg">
-                <a href="#how-it-works">
-                  {hero.seeHow}
-                  <ChevronRight className="rtl:rotate-180" />
-                </a>
-              </Button>
+        <h1 className="mt-6 font-hc-serif text-4xl leading-tight font-normal text-hc-fg sm:text-6xl lg:text-7xl rtl:font-medium rtl:lg:text-6xl">
+          {hero.titleLines.map(line => (
+            <span key={line.map(segment => segment.text).join('')} className="block">
+              {line.map(segment =>
+                segment.mark ? (
+                  <mark key={segment.text} className="hc-mark">
+                    {segment.text}
+                  </mark>
+                ) : (
+                  segment.text
+                ),
+              )}
+            </span>
+          ))}
+        </h1>
+
+        <div className="mt-12 grid items-start gap-12 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <p className="font-hc-serif text-xl text-pretty text-hc-fg-2">{hero.subtitle}</p>
+
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <ButtonLink href={REQUEST_ACCESS_URL} size="lg">
+                {hero.requestAccess}
+                <ArrowRight className="rtl:rotate-180" />
+              </ButtonLink>
+              <ButtonLink href="#how-it-works" variant="secondary" size="lg">
+                {hero.seeHow}
+              </ButtonLink>
             </div>
-
-            {hero.trust.length > 0 && (
-              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2">
-                {hero.trust.map(item => (
-                  <li key={item} className="flex items-center gap-1.5 text-sm text-gray-500">
-                    <Check className="h-4 w-4 text-gray-400" aria-hidden="true" />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
 
-          <SystemExample />
+          <div className="lg:col-span-7">
+            <SystemExample />
+          </div>
         </div>
 
-        <dl className="mt-14 grid gap-8 sm:grid-cols-3">
-          {content.pillars.map(pillar => (
-            <div key={pillar.title}>
-              <dt className="flex items-center gap-2 text-base font-semibold text-gray-950">
-                <pillar.icon className="h-5 w-5 text-gray-500" aria-hidden="true" />
-                {pillar.title}
-              </dt>
-              <dd className="mt-2 text-sm text-gray-600">{pillar.description}</dd>
+        <dl className="mt-16 grid grid-cols-2 gap-x-6 gap-y-8 border-t border-hc-line-emphasis pt-6 lg:grid-cols-4">
+          {hero.facts.map(fact => (
+            <div key={fact.label} className="flex flex-col-reverse gap-1">
+              <dt className="hc-body-dense text-hc-fg-2">{fact.label}</dt>
+              <dd className="font-hc-serif text-4xl text-hc-fg">
+                <Ltr>{fact.value}</Ltr>
+              </dd>
             </div>
           ))}
         </dl>
@@ -69,10 +69,10 @@ export function LandingHero(): ReactElement {
   );
 }
 
-const TAG_TONE_CLASSES: Record<MockRowTone, string> = {
-  ok: 'bg-emerald-50 text-emerald-700',
-  ai: 'bg-violet-50 text-violet-700',
-  warn: 'bg-amber-50 text-amber-700',
+const ROW_TONES: Record<MockRowTone, TagTone> = {
+  ok: 'success',
+  ai: 'borage',
+  warn: 'warning',
 };
 
 /**
@@ -85,59 +85,69 @@ function SystemExample(): ReactElement {
   const { mock } = content;
 
   return (
-    <div
-      aria-hidden="true"
-      className="rounded-xl border border-gray-200 bg-white p-5 text-sm shadow-lg"
-    >
-      <div className="flex items-center justify-between">
-        <span className="font-semibold text-gray-950">{mock.title}</span>
-        <span className="flex items-center gap-1.5 text-xs text-emerald-600">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+    <div aria-hidden="true" className="rounded-hc-lg bg-hc-raised p-5 shadow-hc-panel">
+      <div className="flex items-center justify-between gap-3">
+        <span className="hc-heading text-hc-fg">{mock.title}</span>
+        <span className="hc-label flex items-center gap-1.5 text-hc-success">
+          <span className="size-1.5 rounded-full bg-current" />
           {mock.sync}
         </span>
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-2">
+      <div className="mt-4 grid grid-cols-3 divide-x divide-hc-line border-y border-hc-line rtl:divide-x-reverse">
         {mock.stats.map(stat => (
-          <div key={stat.label} className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <div key={stat.label} className="px-3 py-3 first:ps-0 last:pe-0">
             {/* LTR so "+₪…" renders correctly, but aligned to the reading side. */}
-            <div className="font-bold text-gray-950 tabular-nums rtl:text-right" dir="ltr">
+            <div className="font-hc-serif text-xl text-hc-fg sm:text-2xl rtl:text-right" dir="ltr">
               {stat.value}
             </div>
-            <div className="mt-0.5 text-xs text-gray-500">{stat.label}</div>
+            <div className="hc-label mt-1 font-normal text-hc-fg-3">{stat.label}</div>
           </div>
         ))}
       </div>
 
-      <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-        <p className="text-xs font-medium tracking-wide text-gray-400 uppercase">
-          {mock.pipeTitle}
-        </p>
-        <ul className="mt-2 space-y-1.5">
+      <div className="mt-5">
+        <RuleLabel>{mock.pipeTitle}</RuleLabel>
+        <ul className="mt-3 flex flex-col gap-2">
           {mock.rows.map(row => (
-            <li key={row.text} className="flex items-center gap-2 text-gray-600">
-              <span
-                className={`rounded px-1.5 py-0.5 text-xs font-semibold ${TAG_TONE_CLASSES[row.tone]}`}
-              >
+            <li key={row.text} className="hc-body-dense flex items-center gap-2.5 text-hc-fg-2">
+              <Tag tone={ROW_TONES[row.tone]} className="w-18 justify-center font-medium">
                 {row.tag}
-              </span>
+              </Tag>
               {row.text}
             </li>
           ))}
         </ul>
       </div>
 
-      {mock.queue.map(item => (
-        <div
-          key={item.text}
-          className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-gray-200 p-3 text-gray-600"
-        >
-          <span>{item.text}</span>
-          <span className="shrink-0 rounded-md border border-gray-300 px-2.5 py-0.5 text-xs font-semibold text-gray-950">
-            {item.action}
-          </span>
-        </div>
-      ))}
+      <div className="mt-5">
+        <RuleLabel meta={<Ltr>{mock.queue.length}</Ltr>}>{mock.queueTitle}</RuleLabel>
+        <ul className="mt-3 flex flex-col gap-2">
+          {mock.queue.map((item, index) => (
+            <li
+              key={item.text}
+              className={cn(
+                'hc-body-dense flex items-center justify-between gap-3 rounded-hc-md px-3 py-2 text-hc-fg',
+                index === 0
+                  ? 'bg-hc-selected inset-ring inset-ring-hc-accent-edge'
+                  : 'bg-hc-inset inset-ring inset-ring-hc-line-subtle',
+              )}
+            >
+              <span>{item.text}</span>
+              <span
+                className={cn(
+                  'hc-label flex h-6 shrink-0 items-center rounded-hc-sm px-2',
+                  index === 0
+                    ? 'bg-hc-primary text-hc-on-primary inset-ring inset-ring-hc-primary-edge'
+                    : 'bg-hc-surface text-hc-fg inset-ring inset-ring-hc-line',
+                )}
+              >
+                {item.action}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
