@@ -79,6 +79,8 @@ yarn seed:admin-context # Seed admin context for server
   operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
 - Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,
   and an `eslint-disable` comment naming a rule ESLint does not load fails the GraphQL lint.
+- Oxlint also honours `eslint-disable` comments, so leave the ones in deployed migrations as they
+  are: CI refuses any edit to an existing migration file.
 
 # Code Generation
 

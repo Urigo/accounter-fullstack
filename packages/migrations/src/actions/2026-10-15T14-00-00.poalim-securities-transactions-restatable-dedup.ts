@@ -220,7 +220,7 @@ export default {
         WHERE t.id = r.id
       `);
     }
-    // oxlint-disable-next-line no-console
+    // eslint-disable-next-line no-console
     console.log(
       `Deleted ${deleteIds.length} superseded Poalim securities execution row(s); ` +
         `${groupsWithSeveralExecutions} group(s) kept as several same-key executions.`,
