@@ -51,7 +51,7 @@ function IndexPoint({
   mode: PriceIndexMode;
 }): ReactElement {
   return (
-    <div className="flex flex-col gap-1 rounded-lg bg-gray-50 p-4 dark:bg-gray-900">
+    <div className="flex flex-col gap-1 rounded-lg bg-gray-50 p-4 ">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium uppercase tracking-wide text-gray-500">{title}</span>
         <Badge variant="outline">{PRICE_INDEX_MODE_LABELS[mode].label}</Badge>
@@ -102,12 +102,7 @@ export function LinkageResult({
   } else if (linkage) {
     const difference = Number(linkage.linkageDifference.toFixed(2));
     const TrendIcon = difference > 0 ? TrendingUp : difference < 0 ? TrendingDown : Minus;
-    const trendColor =
-      difference > 0
-        ? 'text-green-700 dark:text-green-400'
-        : difference < 0
-          ? 'text-red-700 dark:text-red-400'
-          : '';
+    const trendColor = difference > 0 ? 'text-green-700 ' : difference < 0 ? 'text-red-700 ' : '';
 
     content = (
       <div className="flex flex-col gap-6">

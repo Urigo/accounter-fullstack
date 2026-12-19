@@ -36,6 +36,11 @@ with Tailwind from the same tokens, following the components' styles.
   colour. For accent-coloured text use `text-hc-accent-fg`.
 - New work should name the `hc-` utilities directly (`bg-hc-surface`, `text-hc-fg-2`) rather than
   `gray-*`.
+- The app's theme is a `dark` class on the document, set by `ThemeProvider`
+  (`src/providers/theme-provider.tsx`) from the switch in the header: light, dark or the system's
+  setting, light by default. In the dark theme Tailwind's colour scales are mirrored (`.dark` in
+  `src/index.css`), so `bg-gray-50` or `text-red-700` keep their meaning in both themes. Do not add
+  a `dark:` variant that names a scale step: it would be mirrored twice. Printing is always light.
 - The page is light unless an ancestor carries `.dark` or `data-theme="dark"`. A section can switch
   theme on its own, as the landing page's dark sections do.
 - The status and accent scales screens name directly (`red-*`, `amber-*`, `green-*`, `blue-*`,

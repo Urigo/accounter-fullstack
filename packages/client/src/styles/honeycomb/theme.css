@@ -14,6 +14,7 @@
   --color-hc-surface: var(--hc-bg-surface);
   --color-hc-raised: var(--hc-bg-raised);
   --color-hc-inset: var(--hc-bg-inset);
+  --color-hc-scrim: var(--hc-bg-scrim);
   --color-hc-hover: var(--hc-bg-hover);
   --color-hc-pressed: var(--hc-bg-pressed);
   --color-hc-selected: var(--hc-bg-selected);

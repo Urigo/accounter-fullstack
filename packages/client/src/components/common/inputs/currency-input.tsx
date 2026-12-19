@@ -103,7 +103,7 @@ function CurrencySelect({
   if (disabled) {
     return (
       <span
-        className="flex h-full shrink-0 items-center pl-1 pr-3 text-sm text-gray-500 dark:text-gray-400"
+        className="flex h-full shrink-0 items-center pl-1 pr-3 text-sm text-gray-500 "
         title={description}
         aria-label={description}
       >
@@ -122,8 +122,8 @@ function CurrencySelect({
           title={description}
           className={cn(
             'flex h-full shrink-0 items-center gap-1 rounded-r-md pl-1.5 pr-2.5 text-sm outline-none transition-colors',
-            'text-gray-600 hover:bg-gray-100 hover:text-gray-950 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-gray-50',
-            'focus-visible:bg-gray-100 dark:focus-visible:bg-gray-800',
+            'text-gray-600 hover:bg-gray-100 hover:text-gray-950 ',
+            'focus-visible:bg-gray-100 ',
           )}
           onBlur={onBlur}
           onClick={e => e.stopPropagation()}
@@ -133,7 +133,7 @@ function CurrencySelect({
           </span>
           <ChevronDownIcon
             strokeWidth={2}
-            className="size-3.5 shrink-0 text-gray-500/80 dark:text-gray-400/80"
+            className="size-3.5 shrink-0 text-gray-500/80 "
             aria-hidden="true"
           />
         </button>
@@ -194,7 +194,7 @@ function CurrencyOptionsList({
         <CommandGroup>
           {rankedCurrencies.map(currency => (
             <CommandItem key={currency} value={currency} onSelect={() => onSelect(currency)}>
-              <span className="w-9 shrink-0 text-center font-medium text-gray-500 dark:text-gray-400">
+              <span className="w-9 shrink-0 text-center font-medium text-gray-500 ">
                 {currencyCodeToSymbol(currency)}
               </span>
               <span className="truncate">{currencyCodeToLabel(currency)}</span>
@@ -263,15 +263,15 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
         data-slot="currency-input"
         data-invalid={invalid || undefined}
         className={cn(
-          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-gray-200 bg-transparent shadow-xs transition-[color,box-shadow] dark:border-gray-800 dark:bg-gray-800/30',
-          'focus-within:border-gray-950 focus-within:ring-[3px] focus-within:ring-gray-950/50 dark:focus-within:border-gray-300 dark:focus-within:ring-gray-300/50',
-          'data-invalid:border-red-500 data-invalid:ring-red-500/20 dark:data-invalid:border-red-900 dark:data-invalid:ring-red-900/40',
+          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-gray-200 bg-transparent shadow-xs transition-[color,box-shadow] ',
+          'focus-within:border-gray-950 focus-within:ring-[3px] focus-within:ring-gray-950/50 ',
+          'data-invalid:border-red-500 data-invalid:ring-red-500/20 ',
           'has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50',
         )}
       >
         <div className="min-w-0 flex-1 [&>div]:h-full">
           <NumberInput
-            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100 dark:bg-transparent dark:dark:bg-transparent"
+            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100 dark:bg-transparent dark:bg-transparent"
             {...props}
             ref={ref}
             id={inputId}

@@ -44,20 +44,20 @@ function SelectWithSearch({
             variant="outline"
             role="combobox"
             aria-expanded={open}
-            className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 dark:bg-gray-950 dark:hover:bg-gray-950 dark:focus-visible:border-gray-300"
+            className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 "
           >
-            <span className={cn('truncate', !value && 'text-gray-500 dark:text-gray-400')}>
+            <span className={cn('truncate', !value && 'text-gray-500 ')}>
               {value ? options.find(option => option.value === value)?.label : 'Select'}
             </span>
             <ChevronDownIcon
               strokeWidth={2}
-              className="shrink-0 text-gray-500/80 dark:text-gray-400/80 size-4"
+              className="shrink-0 text-gray-500/80 size-4"
               aria-hidden="true"
             />
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-full min-w-[var(--radix-popper-anchor-width)] border-gray-200 p-0 dark:border-gray-800"
+          className="w-full min-w-[var(--radix-popper-anchor-width)] border-gray-200 p-0 "
           align="start"
         >
           <Command

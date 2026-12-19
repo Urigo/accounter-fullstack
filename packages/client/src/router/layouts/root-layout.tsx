@@ -5,6 +5,7 @@ import { NavigationProgress } from '../../components/layout/navigation-progress.
 import { UnsavedChangesBlocker } from '../../components/layout/unsaved-changes-blocker.js';
 import { Toaster } from '../../components/ui/sonner.js';
 import { FollowUpsProvider, UrqlProvider, UserProvider } from '../../providers/index.js';
+import { ThemeProvider } from '../../providers/theme-provider.js';
 
 /**
  * Root layout - wraps all routes
@@ -13,7 +14,7 @@ import { FollowUpsProvider, UrqlProvider, UserProvider } from '../../providers/i
  */
 export function RootLayout(): ReactElement {
   return (
-    <>
+    <ThemeProvider>
       <Toaster />
       <UrqlProvider>
         <UserProvider>
@@ -25,6 +26,6 @@ export function RootLayout(): ReactElement {
           </FollowUpsProvider>
         </UserProvider>
       </UrqlProvider>
-    </>
+    </ThemeProvider>
   );
 }

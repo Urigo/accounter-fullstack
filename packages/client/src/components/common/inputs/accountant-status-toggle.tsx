@@ -11,11 +11,9 @@ const ORDER = [
 
 // The selected segment takes its status's colours; the others stay grey until hovered.
 const SELECTED_CLASSES: Record<AccountantStatus, string> = {
-  [AccountantStatus.Approved]:
-    'bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-400',
-  [AccountantStatus.Pending]:
-    'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/60 dark:text-yellow-400',
-  [AccountantStatus.Unapproved]: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
+  [AccountantStatus.Approved]: 'bg-green-100 text-green-700 ',
+  [AccountantStatus.Pending]: 'bg-yellow-100 text-yellow-700 ',
+  [AccountantStatus.Unapproved]: 'bg-red-100 text-red-700 ',
 };
 
 const HOVER_CLASSES: Record<AccountantStatus, string> = {
@@ -72,7 +70,7 @@ export function AccountantStatusToggle({
       aria-label="Accountant status"
       onKeyDown={onKeyDown}
       className={cn(
-        'inline-flex shrink-0 overflow-hidden rounded-md border border-gray-300 dark:border-gray-700',
+        'inline-flex shrink-0 overflow-hidden rounded-md border border-gray-300 ',
         disabled && 'opacity-50',
       )}
       data-accountant-status-toggle=""
@@ -101,7 +99,7 @@ export function AccountantStatusToggle({
             }}
             className={cn(
               'flex h-6 w-6 items-center justify-center text-gray-400 transition-colors focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed',
-              index > 0 && 'border-l border-gray-200 dark:border-gray-700',
+              index > 0 && 'border-l border-gray-200 ',
               selected ? SELECTED_CLASSES[status] : !disabled && HOVER_CLASSES[status],
             )}
           >

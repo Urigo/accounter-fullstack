@@ -196,10 +196,7 @@ export function ChargeRowsTable({
             <DownloadChargesCsv chargeIds={chargeIds} />
           </div>
         )}
-        <div
-          className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950"
-          {...approach}
-        >
+        <div className="overflow-clip rounded-md border w-full bg-white " {...approach}>
           <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
             <TableHeader>
               {table.getHeaderGroups().map(headerGroup => (

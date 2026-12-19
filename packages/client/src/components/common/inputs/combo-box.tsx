@@ -219,7 +219,7 @@ function Trigger({
       </span>
       <ChevronDownIcon
         strokeWidth={2}
-        className="shrink-0 text-gray-500/80 dark:text-gray-400/80 size-4"
+        className="shrink-0 text-gray-500/80 size-4"
         aria-hidden="true"
       />
     </Button>

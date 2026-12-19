@@ -394,7 +394,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                           The full number, not millions.
                         </FormDescription>
                         {field.value > 0n && field.value < LOOKS_LIKE_MILLIONS_BELOW && (
-                          <p className="text-sm text-amber-600 dark:text-amber-500">
+                          <p className="text-sm text-amber-600 ">
                             Looks like millions — enter the full number (30B a month is
                             30,000,000,000).
                           </p>

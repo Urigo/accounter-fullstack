@@ -80,7 +80,7 @@ function TableCaption({ className, ...props }: React.ComponentProps<'caption'>) 
   return (
     <caption
       data-slot="table-caption"
-      className={cn('text-gray-500 mt-4 text-sm dark:text-gray-400', className)}
+      className={cn('text-gray-500 mt-4 text-sm ', className)}
       {...props}
     />
   );

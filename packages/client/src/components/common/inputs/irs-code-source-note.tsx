@@ -46,7 +46,7 @@ export function IrsCodeSourceNote({
       data-testid="irs-code-source"
       data-source={source}
       className={`flex flex-wrap items-center gap-x-2 text-sm ${
-        redundant ? 'text-amber-700 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'
+        redundant ? 'text-amber-700 ' : 'text-gray-500 '
       }`}
     >
       <span>

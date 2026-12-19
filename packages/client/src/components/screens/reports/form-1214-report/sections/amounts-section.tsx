@@ -315,7 +315,7 @@ function AmountsEditor({
 
 function AddError({ id, message }: { id: string; message: string }): ReactElement {
   return (
-    <p id={id} className="mt-1 text-xs text-red-500 dark:text-red-900">
+    <p id={id} className="mt-1 text-xs text-red-500 ">
       {message}
     </p>
   );

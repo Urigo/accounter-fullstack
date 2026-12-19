@@ -94,7 +94,7 @@ const OUTCOME_BADGE: Record<
   INSERTED: {
     label: 'Charge created',
     variant: 'secondary',
-    className: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-50',
+    className: 'bg-green-100 text-green-900 ',
   },
   DUPLICATE: { label: 'Duplicate', variant: 'outline' },
   IGNORED: { label: 'Skipped', variant: 'outline' },
