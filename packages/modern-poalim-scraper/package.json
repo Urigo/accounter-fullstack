@@ -30,15 +30,11 @@
   },
   "dependencies": {
     "date-fns": "4.4.0",
-    "node-fetch": "3.3.2",
     "node-xlsx": "0.25.0",
     "playwright": "1.66.0",
-    "uuid": "14.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node-fetch": "2.6.13",
-    "@types/uuid": "11.0.0",
     "@typescript/native": "npm:typescript@7.1.2",
     "concurrently": "10.1.0",
     "nodemon": "3.1.14",
