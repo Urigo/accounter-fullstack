@@ -123,11 +123,11 @@ export function Step02LedgerChanges(props: Step02Props) {
   const actions = useMemo((): StepAction[] => {
     if (persistedManualStatus) {
       return [
-        { label: 'View Ledger Status', href },
+        { label: 'View Ledger Status', href, openInNewTab: true },
         { label: 'Revalidate', onClick: fetchStatus, disabled: fetching },
       ];
     }
-    return [{ label: 'View Ledger Status', href }];
+    return [{ label: 'View Ledger Status', href, openInNewTab: true }];
   }, [persistedManualStatus, href, fetchStatus, fetching]);
 
   const finalStatus = overriddenStatus ?? status;
