@@ -11,6 +11,8 @@ export const QUERIES_CLOSED_TO_AGENTS: ReadonlySet<string> = new Set([
   // Payroll comments and the notes on workers and their month inputs are written by the owner,
   // the accountant and the employees.
   'myPayroll',
+  // Names, memos and descriptions in the connected NetSuite account are written by its users.
+  'netSuiteAccount',
   'payrollRun',
   'payrollRuns',
   'worker',

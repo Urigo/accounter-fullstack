@@ -1,0 +1,59 @@
+import { z } from 'zod';
+
+/** `POST /services/rest/auth/oauth2/v1/token` */
+export const tokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.coerce.number().int().positive(),
+});
+
+/**
+ * One page of `POST /services/rest/query/v1/suiteql`. SuiteQL returns every value as a string and
+ * leaves a column out of a row where its value is null.
+ */
+export const suiteQlPageSchema = z.object({
+  items: z.array(z.record(z.string(), z.unknown())),
+  hasMore: z.boolean(),
+  count: z.number().int(),
+  offset: z.number().int(),
+  totalResults: z.number().int().optional(),
+});
+
+/** A reference to another record, as REST record responses embed it */
+const refSchema = z.object({ id: z.string(), refName: z.string().optional() });
+
+/** A line of an expense report, from `GET /record/v1/expenseReport/{id}?expandSubResources=true` */
+export const expenseReportLineSchema = z.object({
+  line: z.coerce.number().int(),
+  expensedate: z.string().optional(),
+  category: refSchema.optional(),
+  amount: z.number(),
+  foreignamount: z.number().optional(),
+  currency: refSchema.optional(),
+  exchangerate: z.number().optional(),
+  memo: z.string().optional(),
+  receipt: z.boolean().optional(),
+  isnonreimbursable: z.boolean().optional(),
+  isBillable: z.boolean().optional(),
+  /** the Israeli localization: the Travel Record the line belongs to */
+  custcol_il_travel: refSchema.optional(),
+  /** the Israeli localization: the account the non-deductible part is posted to */
+  custcol_nondeductible_account: refSchema.optional(),
+});
+
+export const expenseReportRecordSchema = z.object({
+  id: z.string(),
+  expense: z.object({ items: z.array(expenseReportLineSchema) }).optional(),
+});
+
+/** The body NetSuite answers an error with (RFC 9457 problem details plus `o:errorDetails`) */
+export const errorResponseSchema = z.object({
+  title: z.string().optional(),
+  status: z.number().optional(),
+  'o:errorDetails': z
+    .array(z.object({ detail: z.string().optional(), 'o:errorCode': z.string().optional() }))
+    .optional(),
+});
+
+export type SuiteQlRow = Record<string, unknown>;
+export type ExpenseReportLine = z.infer<typeof expenseReportLineSchema>;
+export type ExpenseReportRecord = z.infer<typeof expenseReportRecordSchema>;
