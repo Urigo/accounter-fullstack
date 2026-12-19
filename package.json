@@ -13,7 +13,7 @@
   },
   "packageManager": "yarn@4.19.0",
   "engines": {
-    "node": "26.15.0"
+    "node": "26.15.1"
   },
   "scripts": {
     "build": "yarn generate && yarn build:tools && yarn build:main",
@@ -82,7 +82,7 @@
     "@pgtyped/runtime": "2.4.2",
     "@theguild/eslint-config": "0.13.4",
     "@theguild/prettier-config": "3.0.1",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
