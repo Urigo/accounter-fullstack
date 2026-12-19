@@ -170,7 +170,7 @@ describe('seedAdminCore integration', () => {
       await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
 
       // Call seed twice in same transaction
-      await seedAdminCore(client);
+      const first = await seedAdminCore(client);
 
       // Count entities before second call
       const countBefore = await client.query(
@@ -179,7 +179,8 @@ describe('seedAdminCore integration', () => {
       const entitiesBeforeSecondCall = parseInt(countBefore.rows[0].count);
 
       // Second call should reuse existing entities
-      await seedAdminCore(client);
+      const second = await seedAdminCore(client);
+      expect(second.adminEntityId).toBe(first.adminEntityId);
 
       // Count entities after second call - should be same
       const countAfter = await client.query(
@@ -190,10 +191,14 @@ describe('seedAdminCore integration', () => {
       // Idempotent: no new entities created on second call
       expect(entitiesAfterSecondCall).toBe(entitiesBeforeSecondCall);
 
-      // Verify only one admin context exists
+      // Verify the admin has exactly one admin context. Count only the admin's: other suites
+      // (agent-surface, report-1214, form-901a) copy the seeded admin context onto businesses of
+      // their own and commit it while they run, and this snapshot sees whichever of those were
+      // committed before it.
       const adminContextRowsCount = await client.query(
         `SELECT COUNT(*) as count FROM accounter_schema.businesses_admin
-         WHERE default_tax_category_id IS NOT NULL`,
+         WHERE owner_id = $1 AND default_tax_category_id IS NOT NULL`,
+        [first.adminEntityId],
       );
       expect(adminContextRowsCount.rows[0].count).toBe('1');
     });
