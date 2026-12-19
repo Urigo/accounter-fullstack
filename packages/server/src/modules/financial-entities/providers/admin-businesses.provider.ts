@@ -34,9 +34,13 @@ const getAllAdminBusinesses = sql<IGetAllAdminBusinessesQuery>`
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
 
-// For the free-text columns (tax_*, fax, occupation_description, mailing_address, books_address), a
-// NULL parameter keeps the stored value and an empty string clears it. vc_investment_year can be
-// cleared too, so a NULL there is a value: $setVcInvestmentYear says whether to write it.
+// For the free-text columns (tax_*, fax, occupation_description, mailing_address, books_address),
+// a NULL parameter keeps the stored value and an empty string clears it. company_tax_id uses the
+// same convention. The annual-id/rate lists are replaced wholesale: a NULL parameter keeps the
+// stored list and an empty list clears it (the columns are NOT NULL arrays). registration_date is
+// required by AdminBusiness.registrationDate (non-null), so NULL there keeps the stored date and
+// it cannot be cleared. vc_investment_year can be cleared too, so a NULL there is a value:
+// $setVcInvestmentYear says whether to write it.
 const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     UPDATE accounter_schema.businesses_admin
     SET
@@ -44,10 +48,10 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
       $registrationDate,
       registration_date
     ),
-    company_tax_id = COALESCE(
-      $companyTaxId,
-      company_tax_id
-    ),
+    company_tax_id = CASE
+      WHEN $companyTaxId::TEXT IS NULL THEN company_tax_id
+      ELSE NULLIF($companyTaxId, '')
+    END,
     advance_tax_rates = COALESCE(
       $advanceTaxRates,
       advance_tax_rates

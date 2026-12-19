@@ -20,8 +20,11 @@ const taxAdvanceRateSchema = z
 export const adminBusinessUpdateSchema = z
   .object({
     id: z.uuid(),
+    // Required by AdminBusiness.registrationDate (non-null); null/omitted keeps the stored date.
     registrationDate: timelessDateSchema.optional(),
-    companyTaxId: z.string().optional(),
+    // undefined keeps the stored value; an empty string clears it.
+    companyTaxId: z.string().trim().optional(),
+    // undefined keeps the stored list; an empty list (or null mapped to []) clears it.
     advanceTaxRates: z.array(taxAdvanceRateSchema).optional(),
     taxAdvancesIds: z.array(yearlyIdSchema).optional(),
     socialSecurityEmployerIds: z.array(yearlyIdSchema).optional(),
@@ -68,4 +71,15 @@ export function toClearableText(value: string | null | undefined): string | unde
     return undefined;
   }
   return value?.trim() ?? '';
+}
+
+/**
+ * Maps a nullable GraphQL list input to the provider's replacement value: undefined (field omitted)
+ * keeps the stored list; null or [] clears it (stored as an empty list); any other list replaces it.
+ */
+export function toClearableArray<T>(value: readonly T[] | null | undefined): T[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  return value === null ? [] : [...value];
 }
