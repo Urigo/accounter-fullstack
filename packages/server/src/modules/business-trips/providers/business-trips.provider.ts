@@ -183,64 +183,86 @@ export class BusinessTripsProvider {
   }
 
   public async updateChargeBusinessTrip(chargeId: string, businessTripId: string | null) {
-    const trip = await this.getBusinessTripsByChargeIdLoader.load(chargeId);
-    if (trip) {
-      this.getBusinessTripsByIdLoader.clear(trip.id);
-      this.getChargeIdsByBusinessTripIdLoader.clear(trip.id);
-    }
+    const previousTrip = await this.getBusinessTripsByChargeIdLoader
+      .load(chargeId)
+      .catch(() => undefined);
+    const result = businessTripId
+      ? await updateChargeBusinessTrip.run(
+          reassureOwnerIdExists(
+            {
+              chargeId,
+              businessTripId,
+              ownerId: null,
+            },
+            (await this.adminContextProvider.getVerifiedAdminContext()).ownerId,
+          ),
+          this.db,
+        )
+      : await deleteChargeBusinessTrip.run({ chargeId }, this.db);
     this.getBusinessTripsByChargeIdLoader.clear(chargeId);
+    if (previousTrip) {
+      this.getBusinessTripsByIdLoader.clear(previousTrip.id);
+      this.getChargeIdsByBusinessTripIdLoader.clear(previousTrip.id);
+    }
     if (businessTripId) {
       this.getBusinessTripsByIdLoader.clear(businessTripId);
       this.getChargeIdsByBusinessTripIdLoader.clear(businessTripId);
-      const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-      return updateChargeBusinessTrip.run(
-        reassureOwnerIdExists({ chargeId, businessTripId, ownerId: null }, ownerId),
-        this.db,
-      );
     }
-    return deleteChargeBusinessTrip.run({ chargeId }, this.db);
+    return result;
   }
 
   /**
-   * Unlinks the given charges from their business trips. Reads nothing first (the trip-level
-   * caches are cleared whole), so that it can run inside a caller's `transaction()` scope on its
-   * `client` without a DataLoader read.
+   * Unlinks the given charges from their business trips. Reads nothing first, so that it can run
+   * inside a caller's `transaction()` scope on its `client` without a DataLoader read. The
+   * trip-level caches are cleared after the delete resolves.
    */
   public async unlinkChargesFromBusinessTrips(chargeIds: readonly string[], client?: PoolClient) {
     if (chargeIds.length === 0) {
       return;
     }
-    chargeIds.map(chargeId => this.getBusinessTripsByChargeIdLoader.clear(chargeId));
+    await deleteChargesBusinessTrips.run({ chargeIds }, client ?? this.db);
+    for (const chargeId of chargeIds) {
+      this.getBusinessTripsByChargeIdLoader.clear(chargeId);
+    }
     this.getBusinessTripsByIdLoader.clearAll();
     this.getChargeIdsByBusinessTripIdLoader.clearAll();
-    await deleteChargesBusinessTrips.run({ chargeIds }, client ?? this.db);
   }
 
   public async updateBusinessTrip(params: IUpdateBusinessTripParams) {
+    const chargeIds = params.businessTripId
+      ? await this.getChargeIdsByBusinessTripIdLoader.load(params.businessTripId).catch(() => [])
+      : [];
+    const result = await updateBusinessTrip.run(params, this.db);
     if (params.businessTripId) {
-      const chargeIds = await this.getChargeIdsByBusinessTripIdLoader.load(params.businessTripId);
-      if (chargeIds) {
-        chargeIds.map(chargeId => this.getBusinessTripsByChargeIdLoader.clear(chargeId));
-      }
       this.getBusinessTripsByIdLoader.clear(params.businessTripId);
+      this.getChargeIdsByBusinessTripIdLoader.clear(params.businessTripId);
+      for (const chargeId of chargeIds ?? []) {
+        this.getBusinessTripsByChargeIdLoader.clear(chargeId);
+      }
     }
-    return updateBusinessTrip.run(params, this.db);
+    return result;
   }
 
   public async insertBusinessTrip(params: IInsertBusinessTripParams) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertBusinessTrip.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await insertBusinessTrip.run(reassureOwnerIdExists(params, ownerId), this.db);
+    this.clearCache();
+    return result;
   }
 
   public async updateAccountantApproval(params: IUpdateAccountantApprovalParams) {
+    const chargeIds = params.businessTripId
+      ? await this.getChargeIdsByBusinessTripIdLoader.load(params.businessTripId).catch(() => [])
+      : [];
+    const result = await updateAccountantApproval.run(params, this.db);
     if (params.businessTripId) {
-      const chargeIds = await this.getChargeIdsByBusinessTripIdLoader.load(params.businessTripId);
-      if (chargeIds) {
-        chargeIds.map(chargeId => this.getBusinessTripsByChargeIdLoader.clear(chargeId));
-      }
       this.getBusinessTripsByIdLoader.clear(params.businessTripId);
+      this.getChargeIdsByBusinessTripIdLoader.clear(params.businessTripId);
+      for (const chargeId of chargeIds ?? []) {
+        this.getBusinessTripsByChargeIdLoader.clear(chargeId);
+      }
     }
-    return updateAccountantApproval.run(params, this.db);
+    return result;
   }
 
   public clearCache() {
