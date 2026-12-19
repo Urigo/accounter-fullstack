@@ -12,6 +12,7 @@ export const MISSING_INFO_REASONS = [
   'TAGS',
   'VAT',
   'TAX_CATEGORY',
+  'BANK_DEPOSIT',
 ] as const;
 export type MissingInfoReason = (typeof MISSING_INFO_REASONS)[number];
 

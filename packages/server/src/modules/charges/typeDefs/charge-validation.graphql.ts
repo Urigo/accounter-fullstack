@@ -76,6 +76,8 @@ export default gql`
     VAT
     " the charge has no tax category of its own or through its counterparty. Not required for PAYROLL, INTERNAL and FOREIGN_SECURITIES charges "
     TAX_CATEGORY
+    " a bank deposit charge (ChargeType BANK_DEPOSIT) that is not assigned to a bank deposit yet, so its ledger cannot follow the deposit. Only BANK_DEPOSIT charges need one "
+    BANK_DEPOSIT
   }
 
   extend input ChargeFilter {

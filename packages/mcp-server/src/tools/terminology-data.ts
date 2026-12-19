@@ -247,7 +247,7 @@ const CHARGE_ENTRIES: readonly GlossaryEntry[] = [
     term: 'charge-validation',
     topic: 'charge',
     summary:
-      'Per-charge completeness check listing what is missing: counterparty, description, documents, tags, transactions, VAT or tax category.',
+      'Per-charge completeness check listing what is missing: counterparty, description, documents, tags, transactions, VAT, tax category, or the bank deposit a deposit charge is not assigned to.',
     detail:
       'The rules are conditional, not uniform. Documents are NOT required for salary, internal-transfer, dividend, conversion, monthly-VAT, credit-card-bank, financial, business-trip, bank-deposit or foreign-securities charges, nor for businesses marked as not requiring invoices. VAT is skipped for foreign counterparties, VAT-exempt dealers, and charges flagged as optional-VAT. So "missing documents" appearing on a COMMON charge is meaningful, while its absence on a payroll charge says nothing.',
     aliases: ['validationData', 'missingInfo', 'MissingChargeInfo'],
