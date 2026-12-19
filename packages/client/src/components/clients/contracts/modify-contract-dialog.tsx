@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { format } from 'date-fns';
 import { BookCopy, Edit, Plus, X } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { useQuery } from 'urql';
@@ -258,14 +257,14 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
               amount: { raw: values.paymentAmount, currency: values.paymentCurrency },
               billingCycle: values.billingCycle,
               documentType: values.defaultDocumentType,
-              endDate: format(new Date(values.endDate), 'yyyy-MM-dd') as TimelessDateString,
+              endDate: values.endDate as TimelessDateString,
               isActive: values.isActive,
               msCloud: values.msCloudLink || null,
               plan: values.subscriptionPlan,
               product: values.productType,
               purchaseOrders: values.pos,
               remarks: values.defaultRemark,
-              startDate: format(new Date(values.startDate), 'yyyy-MM-dd') as TimelessDateString,
+              startDate: values.startDate as TimelessDateString,
               operationsLimit: values.operationsLimit,
               deactivateContracts: deactivateOriginal ? [contractInfo.id] : undefined,
             },
@@ -278,14 +277,14 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
               amount: { raw: values.paymentAmount, currency: values.paymentCurrency },
               billingCycle: values.billingCycle,
               documentType: values.defaultDocumentType,
-              endDate: format(new Date(values.endDate), 'yyyy-MM-dd') as TimelessDateString,
+              endDate: values.endDate as TimelessDateString,
               isActive: values.isActive,
               msCloud: values.msCloudLink || null,
               plan: values.subscriptionPlan,
               product: values.productType,
               purchaseOrders: values.pos,
               remarks: values.defaultRemark,
-              startDate: format(new Date(values.startDate), 'yyyy-MM-dd') as TimelessDateString,
+              startDate: values.startDate as TimelessDateString,
               operationsLimit: values.operationsLimit,
             },
           });
@@ -302,14 +301,14 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
             amount: { raw: values.paymentAmount, currency: values.paymentCurrency },
             billingCycle: values.billingCycle,
             documentType: values.defaultDocumentType,
-            endDate: format(new Date(values.endDate), 'yyyy-MM-dd') as TimelessDateString,
+            endDate: values.endDate as TimelessDateString,
             isActive: values.isActive,
             msCloud: values.msCloudLink || null,
             plan: values.subscriptionPlan,
             product: values.productType,
             purchaseOrders: values.pos,
             remarks: values.defaultRemark,
-            startDate: format(new Date(values.startDate), 'yyyy-MM-dd') as TimelessDateString,
+            startDate: values.startDate as TimelessDateString,
             operationsLimit: values.operationsLimit,
           },
         });
