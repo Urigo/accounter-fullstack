@@ -942,6 +942,7 @@ export const chargesResolvers: ChargesModule.Resolvers &
         throw errorSimplifier('Error loading misc expenses', err);
       }
     },
+    // Deprecated (#4822): no active consumer; remove once GraphQL Hive confirms it is unused.
     optionalBusinesses: async (DbCharge, _, { injector }) => {
       try {
         const { allBusinessIds } = await getChargeBusinesses(DbCharge, injector);
