@@ -129,4 +129,46 @@ describe('VAT report summary card', () => {
     render(undefined);
     expect(container.innerHTML).toBe('');
   });
+
+  it('marks the summary incomplete and links the documents left out', () => {
+    render({
+      summary,
+      incompleteDocuments: [
+        {
+          documentId: 'doc-1',
+          chargeId: 'charge-1',
+          missingFields: ['currency'],
+          reason: null,
+        },
+        {
+          documentId: 'doc-2',
+          chargeId: 'charge-2',
+          missingFields: null,
+          reason: 'VAT rate is missing for its date',
+        },
+      ],
+    });
+
+    expect(container.textContent).toContain('Incomplete summary');
+    expect(container.textContent).toContain('2 documents are left out');
+    expect(container.textContent).toContain('missing currency');
+    expect(container.textContent).toContain('VAT rate is missing for its date');
+    expect(
+      [...container.querySelectorAll('a')].map(link => link.getAttribute('href')),
+    ).toEqual(['/charges/charge-1', '/charges/charge-2']);
+  });
+
+  it('shows one document in the singular and no warning when all documents are complete', () => {
+    render({
+      summary,
+      incompleteDocuments: [
+        { documentId: 'doc-1', chargeId: 'charge-1', missingFields: ['date'], reason: null },
+      ],
+    });
+    expect(container.textContent).toContain('1 document is left out');
+
+    render({ summary, incompleteDocuments: [] });
+    expect(container.textContent).not.toContain('Incomplete summary');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
 });
