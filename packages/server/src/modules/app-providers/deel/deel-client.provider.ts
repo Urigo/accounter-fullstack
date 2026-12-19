@@ -226,15 +226,10 @@ export class DeelClientProvider {
         if (rows.length === 0) {
           return invoices;
         }
-        invoices.push(
-          // `issued_at` and `due_date` stay the ISO instants Deel sends: the day a document is
-          // dated on is taken from them in the tenant's timezone (see `prepareDeelInvoiceDocument`)
-          ...rows.map(invoice => ({
-            ...invoice,
-            // NOTE: contract ID -261 refers to "independent contractor", so we normalize it to null
-            contract_id: invoice.contract_id === '-261' ? null : invoice.contract_id,
-          })),
-        );
+        // `issued_at` and `due_date` stay the ISO instants Deel sends: the day a document is dated
+        // on is taken from them in the tenant's timezone (see `prepareDeelInvoiceDocument`); the
+        // schema normalizes the independent-contractor placeholder contract id to null.
+        invoices.push(...rows);
 
         // advance by what was received, in case Deel caps the page below the requested limit
         offset += rows.length;
