@@ -273,19 +273,18 @@ function recordExecutionErrors(state: RequestLogState, result: ExecutionResult):
     return;
   }
 
-  let groups = errorGroups.get(state);
-  if (!groups) {
-    groups = new Map();
-    errorGroups.set(state, groups);
-  }
+  const groups = errorGroups.getOrInsertComputed(state, () => new Map());
   for (const { error, code, unexpected } of countErrors(state, errors)) {
     markLogged(error);
     const key = `${code ?? ''}\u0000${error.message}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = { error, code, unexpected, detailLogged: chainWasLogged(error), count: 0, paths: [] };
-      groups.set(key, group);
-    }
+    const group = groups.getOrInsertComputed(key, () => ({
+      error,
+      code,
+      unexpected,
+      detailLogged: chainWasLogged(error),
+      count: 0,
+      paths: [],
+    }));
     group.count += 1;
     if (error.path && group.paths.length < MAX_LOGGED_PATHS) {
       group.paths.push(error.path.join('.'));

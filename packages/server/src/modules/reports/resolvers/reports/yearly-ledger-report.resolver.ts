@@ -89,19 +89,17 @@ export const yearlyLedgerReport: ResolverFn<
         throw new Error(`Financial entity ${record.debit_entity1} not found`);
       }
 
-      let financialEntityInfo = financialEntityInfoMap.get(debit1FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
+      const financialEntityInfo = financialEntityInfoMap.getOrInsertComputed(
+        debit1FinancialEntity.id,
+        () => ({
           entity: debit1FinancialEntity,
           openingBalance: formatFinancialAmount(
             Number(ledgerBalance.find(r => r.entity_id === debit1FinancialEntity.id)?.sum ?? '0'),
             defaultLocalCurrency,
           ),
           records: [],
-        };
-        financialEntityInfoMap.set(debit1FinancialEntity.id, financialEntityInfo);
-      }
+        }),
+      );
 
       const amount = Number(record.debit_local_amount1 ?? '0') * -1;
 
@@ -133,19 +131,17 @@ export const yearlyLedgerReport: ResolverFn<
         throw new Error(`Financial entity ${record.debit_entity2} not found`);
       }
 
-      let financialEntityInfo = financialEntityInfoMap.get(debit2FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
+      const financialEntityInfo = financialEntityInfoMap.getOrInsertComputed(
+        debit2FinancialEntity.id,
+        () => ({
           entity: debit2FinancialEntity,
           openingBalance: formatFinancialAmount(
             Number(ledgerBalance.find(r => r.entity_id === debit2FinancialEntity.id)?.sum ?? '0'),
             defaultLocalCurrency,
           ),
           records: [],
-        };
-        financialEntityInfoMap.set(debit2FinancialEntity.id, financialEntityInfo);
-      }
+        }),
+      );
 
       const amount = Number(record.debit_local_amount2 ?? '0') * -1;
 
@@ -177,19 +173,17 @@ export const yearlyLedgerReport: ResolverFn<
         throw new Error(`Financial entity ${record.credit_entity1} not found`);
       }
 
-      let financialEntityInfo = financialEntityInfoMap.get(credit1FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
+      const financialEntityInfo = financialEntityInfoMap.getOrInsertComputed(
+        credit1FinancialEntity.id,
+        () => ({
           entity: credit1FinancialEntity,
           openingBalance: formatFinancialAmount(
             Number(ledgerBalance.find(r => r.entity_id === credit1FinancialEntity.id)?.sum ?? '0'),
             defaultLocalCurrency,
           ),
           records: [],
-        };
-        financialEntityInfoMap.set(credit1FinancialEntity.id, financialEntityInfo);
-      }
+        }),
+      );
 
       const amount = Number(record.credit_local_amount1 ?? '0');
 
@@ -221,19 +215,17 @@ export const yearlyLedgerReport: ResolverFn<
         throw new Error(`Financial entity ${record.credit_entity2} not found`);
       }
 
-      let financialEntityInfo = financialEntityInfoMap.get(credit2FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
+      const financialEntityInfo = financialEntityInfoMap.getOrInsertComputed(
+        credit2FinancialEntity.id,
+        () => ({
           entity: credit2FinancialEntity,
           openingBalance: formatFinancialAmount(
             Number(ledgerBalance.find(r => r.entity_id === credit2FinancialEntity.id)?.sum ?? '0'),
             defaultLocalCurrency,
           ),
           records: [],
-        };
-        financialEntityInfoMap.set(credit2FinancialEntity.id, financialEntityInfo);
-      }
+        }),
+      );
 
       const amount = Number(record.credit_local_amount2 ?? '0');
 

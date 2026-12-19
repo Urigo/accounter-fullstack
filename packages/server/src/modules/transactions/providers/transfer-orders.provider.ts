@@ -221,11 +221,9 @@ export class TransferOrdersProvider {
 
   /** Earlier orders of the owner whose transaction has a counterparty, cached per operation. */
   public getBeneficiaryHistory(ownerId: string) {
-    let history = this.beneficiaryHistoryCache.get(ownerId);
-    if (!history) {
-      history = getBeneficiaryHistory.run({ ownerId }, this.db);
-      this.beneficiaryHistoryCache.set(ownerId, history);
-    }
+    const history = this.beneficiaryHistoryCache.getOrInsertComputed(ownerId, () =>
+      getBeneficiaryHistory.run({ ownerId }, this.db),
+    );
     return history;
   }
 
@@ -271,11 +269,9 @@ export class TransferOrdersProvider {
 
   /** The saved beneficiaries that have a business set, cached per operation. */
   public getSavedBeneficiaryBusinesses(ownerId: string) {
-    let saved = this.savedBeneficiaryBusinessesCache.get(ownerId);
-    if (!saved) {
-      saved = getSavedBeneficiaryBusinesses.run({ ownerId }, this.db);
-      this.savedBeneficiaryBusinessesCache.set(ownerId, saved);
-    }
+    const saved = this.savedBeneficiaryBusinessesCache.getOrInsertComputed(ownerId, () =>
+      getSavedBeneficiaryBusinesses.run({ ownerId }, this.db),
+    );
     return saved;
   }
 

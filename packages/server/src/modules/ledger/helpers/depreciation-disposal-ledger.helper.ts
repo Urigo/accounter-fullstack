@@ -354,21 +354,18 @@ export async function generateDepreciationDisposalsLedger(
    */
   const documentCreditTo = (accountId: string, currency: Currency | null): number => {
     if (!currency) {
-      let local = localDocumentCredits.get(accountId);
-      if (local == null) {
-        local = netCreditToAccount(
-          (documentEntries ?? []).filter(entry => entry.currency === defaultLocalCurrency),
-          accountId,
-        ).local;
-        localDocumentCredits.set(accountId, local);
-      }
-      return local;
+      return localDocumentCredits.getOrInsertComputed(
+        accountId,
+        () =>
+          netCreditToAccount(
+            (documentEntries ?? []).filter(entry => entry.currency === defaultLocalCurrency),
+            accountId,
+          ).local,
+      );
     }
-    let credit = documentCredits.get(accountId);
-    if (!credit) {
-      credit = netCreditToAccount(documentEntries ?? [], accountId);
-      documentCredits.set(accountId, credit);
-    }
+    const credit = documentCredits.getOrInsertComputed(accountId, () =>
+      netCreditToAccount(documentEntries ?? [], accountId),
+    );
     return credit.foreign.get(currency) ?? 0;
   };
 
