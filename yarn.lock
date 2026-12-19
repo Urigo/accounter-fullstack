@@ -147,7 +147,7 @@ __metadata:
   resolution: "@accounter/email-ingestion-gateway@workspace:packages/email-ingestion-gateway"
   dependencies:
     "@types/inline-css": "npm:3.0.4"
-    "@types/node": "npm:26.6.6"
+    "@types/node": "npm:26.6.12"
     "@typescript/native": "npm:typescript@7.1.2"
     dotenv: "npm:18.0.10"
     graphql: "npm:16.15.0"
@@ -303,7 +303,7 @@ __metadata:
     "@opentelemetry/sdk-node": "npm:0.302.0"
     "@opentelemetry/sdk-trace": "npm:3.1.1"
     "@opentelemetry/semantic-conventions": "npm:1.45.0"
-    "@types/node": "npm:26.6.6"
+    "@types/node": "npm:26.6.12"
     "@typescript/native": "npm:typescript@7.1.2"
     dotenv: "npm:18.0.10"
     graphql: "npm:16.15.0"
@@ -422,7 +422,7 @@ __metadata:
     "@types/basic-auth": "npm:1.1.8"
     "@types/bcrypt": "npm:6.0.0"
     "@types/inline-css": "npm:3.0.4"
-    "@types/node": "npm:26.6.6"
+    "@types/node": "npm:26.6.12"
     "@types/pg": "npm:8.23.1"
     "@typescript/native": "npm:typescript@7.1.2"
     "@whatwg-node/fetch": "npm:0.12.1"
@@ -452,6 +452,7 @@ __metadata:
     rimraf: "npm:6.1.4"
     slonik: "npm:49.15.0"
     strip-indent: "npm:4.1.1"
+    tslib: "npm:2.9.1"
     tsx: "npm:4.23.15"
     typescript: "npm:@typescript/typescript6@6.0.2"
     uuid: "npm:14.0.3"
@@ -490,7 +491,7 @@ __metadata:
   dependencies:
     "@graphql-tools/utils": "npm:13.2.2"
     "@graphql-yoga/plugin-defer-stream": "npm:4.2.0"
-    "@types/node": "npm:26.6.6"
+    "@types/node": "npm:26.6.12"
     "@typescript/native": "npm:typescript@7.1.2"
     "@whatwg-node/promise-helpers": "npm:2.0.2"
     bob-the-bundler: "npm:7.0.1"
@@ -9796,12 +9797,21 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*, @types/node@npm:26.6.6, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
+"@types/node@npm:*, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
   version: 26.6.6
   resolution: "@types/node@npm:26.6.6"
   dependencies:
     undici-types: "npm:~8.9.0"
   checksum: 10c0/5cb63f644f6e85a257a9cd2403cbcbe196760e2a35fd3ec9fb8b5cff663e14cc832b198cc17b53f870a2e30900ed45a1fb3f53e6589aba26b8e8c484aa672053
+  languageName: node
+  linkType: hard
+
+"@types/node@npm:26.6.12":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
+  dependencies:
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
   languageName: node
   linkType: hard
 
@@ -10959,7 +10969,7 @@ __metadata:
     "@pgtyped/runtime": "npm:2.4.2"
     "@theguild/eslint-config": "npm:0.13.4"
     "@theguild/prettier-config": "npm:3.0.1"
-    "@types/node": "npm:26.6.6"
+    "@types/node": "npm:26.6.12"
     "@types/pg": "npm:8.23.1"
     "@typescript-eslint/eslint-plugin": "npm:8.75.0"
     "@typescript-eslint/parser": "npm:8.75.0"

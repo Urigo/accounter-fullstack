@@ -82,6 +82,7 @@
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "strip-indent": "4.1.1",
+    "tslib": "2.9.1",
     "uuid": "14.0.3",
     "write-excel-file": "4.1.1",
     "zod": "4.6.7"
@@ -91,7 +92,7 @@
     "@types/basic-auth": "1.1.8",
     "@types/bcrypt": "6.0.0",
     "@types/inline-css": "3.0.4",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@typescript/native": "npm:typescript@7.1.2",
     "fflate": "0.8.3",
