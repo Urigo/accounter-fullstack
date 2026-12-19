@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -30,10 +31,11 @@ function SelectWithSearch({
   empty: React.ReactNode;
 }) {
   const [open, setOpen] = useState<boolean>(false);
-
-  const labelMap = useMemo(
-    () => Object.fromEntries(options.map(option => [option.value, option.label.toLowerCase()])),
-    [options],
+  const searchText = search ?? '';
+  const listRef = useCommandListScrollReset(searchText);
+  const rankedOptions = useMemo(
+    () => rankOptions(options, searchText, option => [option.label]),
+    [options, searchText],
   );
 
   return (
@@ -60,22 +62,17 @@ function SelectWithSearch({
           className="w-full min-w-[var(--radix-popper-anchor-width)] border-gray-200 p-0 dark:border-gray-800"
           align="start"
         >
-          <Command
-            filter={(value, search) => {
-              const normalizedSearch = search.toLowerCase();
-              if (labelMap[value]?.includes(normalizedSearch)) return 1;
-              return 0;
-            }}
-          >
+          {/* Filtering and ordering happen in `rankOptions`; see there for why cmdk's own filter isn't used. */}
+          <Command shouldFilter={false}>
             <CommandInput
               placeholder={placeholder || 'Search...'}
               onValueChange={onSearchChange}
-              value={search || ''}
+              value={searchText}
             />
-            <CommandList>
+            <CommandList ref={listRef}>
               <CommandEmpty>{empty}</CommandEmpty>
               <CommandGroup>
-                {options.map(option => (
+                {rankedOptions.map(option => (
                   <CommandItem
                     key={option.value}
                     value={option.value}
@@ -84,7 +81,7 @@ function SelectWithSearch({
                       setOpen(false);
                     }}
                   >
-                    {option.label}
+                    <span>{option.label}</span>
                     {value === option.value && (
                       <CheckIcon strokeWidth={2} className="ml-auto size-4" />
                     )}
