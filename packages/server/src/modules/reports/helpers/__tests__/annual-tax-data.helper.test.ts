@@ -62,12 +62,20 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   const providers = new Map<unknown, unknown>([
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
-    [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    [
+      SortCodesProvider,
+      {
+        getAllSortCodes: async () => SORT_CODES,
+        // the tax treatments of the owner's sort codes, read by the tax computation
+        getSortCodesByOwnerIdLoader: { load: async () => SORT_CODES },
+      },
+    ],
     // read by the tax computation (`calculateTaxAmounts`)
     [
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
+          ownerId: OWNER_ID,
           general: { taxCategories: {} },
           foreignSecurities: { taxCategories: {} },
         }),

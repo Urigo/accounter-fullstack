@@ -11,6 +11,7 @@ import {
   AllSortCodesForScreenDocument,
   type AllSortCodesForScreenQuery,
 } from '../../../gql/graphql.js';
+import { SORT_CODE_TAX_TREATMENT_LABELS } from '../../../helpers/sort-code-tax-treatment.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, EditSortCode, InsertSortCode } from '../../common/index.js';
 import { IrsCodeLabel } from '../../common/irs-code-label.js';
@@ -28,6 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
       key
       name
       defaultIrsCode
+      taxTreatment
     }
   }
 `;
@@ -78,6 +80,16 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
       </TableCell>
     ),
     header: 'Default IRS Code',
+  },
+  {
+    id: 'taxTreatment',
+    accessorKey: 'taxTreatment',
+    cell: ({ row }) => (
+      <TableCell>
+        {row.original.taxTreatment ? SORT_CODE_TAX_TREATMENT_LABELS[row.original.taxTreatment] : ''}
+      </TableCell>
+    ),
+    header: 'Tax Treatment',
   },
   {
     id: 'edit',

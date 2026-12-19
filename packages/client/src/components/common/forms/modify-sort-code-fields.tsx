@@ -1,11 +1,26 @@
 import type { ReactElement } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
-import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import { SortCodeTaxTreatment, type AddSortCodeMutationVariables } from '../../../gql/graphql.js';
+import {
+  SORT_CODE_TAX_TREATMENT_DESCRIPTIONS,
+  SORT_CODE_TAX_TREATMENT_LABELS,
+} from '../../../helpers/sort-code-tax-treatment.js';
+import {
+  FormControl,
+  FormDescription,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { NumberInput } from '../index.js';
 import { IrsCodeSelect } from '../inputs/irs-code-select.js';
 import type { EditSortCodeVariables } from '../modals/edit-sort-code.js';
+
+/** The select's value for "no tax treatment" (a select item cannot have an empty value) */
+const NO_TAX_TREATMENT = 'NONE';
 
 type ModalProps<T extends boolean> = {
   isInsert: T;
@@ -87,6 +102,48 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
           </FormItem>
         )}
       />
+
+      {/* A new sort code gets the tax treatment of its key in the standard chart; change it here */}
+      {!isInsert && (
+        <FormField
+          name="taxTreatment"
+          control={control}
+          render={({ field }): ReactElement => (
+            <FormItem>
+              <FormLabel>Tax Treatment</FormLabel>
+              <Select
+                onValueChange={value =>
+                  field.onChange(
+                    value === NO_TAX_TREATMENT ? null : (value as SortCodeTaxTreatment),
+                  )
+                }
+                value={field.value ?? NO_TAX_TREATMENT}
+              >
+                <FormControl>
+                  <SelectTrigger className="w-full truncate">
+                    <SelectValue />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent>
+                  <SelectItem value={NO_TAX_TREATMENT}>None</SelectItem>
+                  {Object.values(SortCodeTaxTreatment).map(value => (
+                    <SelectItem key={value} value={value}>
+                      {SORT_CODE_TAX_TREATMENT_LABELS[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormDescription>
+                {field.value
+                  ? SORT_CODE_TAX_TREATMENT_DESCRIPTIONS[field.value]
+                  : 'No special treatment in the tax computation.'}{' '}
+                Changing it changes the tax report, the tax-expense charge and 6111 of every year.
+              </FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      )}
     </>
   );
 }
