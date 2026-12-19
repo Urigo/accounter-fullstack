@@ -43,6 +43,7 @@ import { authPlugin } from './plugins/auth-plugin.js';
 import { correlationIdPlugin, yogaRequestIdOptions } from './plugins/correlation-id-plugin.js';
 import { corsOptions } from './plugins/cors.js';
 import { dbCleanupPlugin } from './plugins/db-cleanup-plugin.js';
+import { maskIncrementalErrorsPlugin } from './plugins/mask-incremental-errors-plugin.js';
 import { requestLogPlugin } from './plugins/request-log-plugin.js';
 import { pgTypeParsers } from './shared/helpers/pg-type-parsers.js';
 import { AccounterContext } from './shared/types/index.js';
@@ -340,6 +341,9 @@ async function main() {
       useGraphQLModules(application),
       useSchema(transformedSchema),
       useDeferStream(),
+      // Mask unexpected errors inside `@defer`/`@stream` incremental payloads too (Yoga only
+      // masks top-level `errors`). After requestLogPlugin, so it still logs the real error.
+      maskIncrementalErrorsPlugin(),
       useHive({
         enabled: !!env.hive,
         token: env.hive?.hiveToken ?? '',
