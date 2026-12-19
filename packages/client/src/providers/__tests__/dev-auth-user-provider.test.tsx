@@ -1,6 +1,8 @@
 import { act, useContext, useEffect, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Client, Provider, fetchExchange } from 'urql';
+import { lookupCacheExchange } from '../../helpers/lookup-cache-exchange.js';
+import { UserContextDocument } from '../../gql/graphql.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserContext, UserProvider } from '../user-provider.js';
 
@@ -57,7 +59,10 @@ function Screen(): ReactElement {
 }
 
 /** An urql client that records each operation and answers with this user context. */
-function makeClient(userContext: typeof USER_CONTEXT): Client {
+function makeClient(
+  userContext: typeof USER_CONTEXT,
+  exchanges = [fetchExchange],
+): Client {
   const mockFetch = (async (_url: string, init: RequestInit) => {
     operations.push((JSON.parse(String(init.body)) as { operationName: string }).operationName);
     if (answersHeld) {
@@ -79,7 +84,7 @@ function makeClient(userContext: typeof USER_CONTEXT): Client {
   }) as unknown as typeof fetch;
   return new Client({
     url: 'http://localhost/graphql',
-    exchanges: [fetchExchange],
+    exchanges,
     fetch: mockFetch,
     preferGetMethod: false,
   });
@@ -157,5 +162,19 @@ describe('the dev-auth user provider', () => {
     // its filters empty.
     expect(new Set(contextsSeen)).toEqual(new Set(['business-2/USD']));
     expect(screenMounts).toBe(2);
+  });
+
+  it('takes a user context the client already holds when it mounts', async () => {
+    // The root loader reads the user context before the app renders; the lookup cache then hands
+    // the provider that answer on its very first render.
+    const client = makeClient(USER_CONTEXT, [lookupCacheExchange(), fetchExchange]);
+    await client.query(UserContextDocument, {}).toPromise();
+
+    await render(client);
+    await settle();
+
+    expect(operations).toEqual(['UserContext']);
+    expect(shownContext()).toBe('business-1/ILS');
+    expect(new Set(contextsSeen)).toEqual(new Set(['business-1/ILS']));
   });
 });

@@ -33,6 +33,8 @@ const OTHER = randomUUID(); // misc-expense and tax-category-match counterparty
 const GLOBEX = randomUUID(); // only ever a document creditor
 const INITECH = randomUUID(); // only ever a document debtor
 const UMBRELLA = randomUUID(); // only ever in a ledger record
+const WIRE_CLIENT = randomUUID(); // pays by foreign (SWIFT) transfer
+const SWIFT = randomUUID(); // the bank's SWIFT fee counterparty
 const TAX_CATEGORY = randomUUID();
 const TAX_CATEGORY_OVERRIDE = randomUUID();
 const ACCOUNT_A = randomUUID();
@@ -50,6 +52,8 @@ const BUSINESSES = [
   { id: GLOBEX, name: 'Globex Creditor' },
   { id: INITECH, name: 'Initech Debtor' },
   { id: UMBRELLA, name: 'Umbrella Ledger' },
+  { id: WIRE_CLIENT, name: 'Wire Transfer Client' },
+  { id: SWIFT, name: 'Swift Fees' },
 ] as const;
 
 type DocumentType =
@@ -311,6 +315,61 @@ const CHARGES = {
         debitDate: '2025-08-03',
         debitDateOverride: '2025-08-10',
         businessId: SUPPLIER,
+      },
+    ],
+  },
+  // Income by foreign transfer, waiting for a receipt. The bank books a SWIFT transfer's fee line
+  // on the day the transfer started, which can come before the day the money reached the
+  // account: the debit date of the income line, and the date its receipt carries.
+  wireFeeDatedEarlier: {
+    transactions: [
+      { amount: '1000.00', currency: 'USD', eventDate: '2023-03-10', businessId: WIRE_CLIENT },
+      {
+        amount: '-7.50',
+        currency: 'USD',
+        eventDate: '2023-03-06',
+        businessId: SWIFT,
+        isFee: true,
+      },
+    ],
+  },
+  wireFeeSameDay: {
+    transactions: [
+      { amount: '2000.00', currency: 'USD', eventDate: '2023-03-08', businessId: WIRE_CLIENT },
+      {
+        amount: '-7.50',
+        currency: 'USD',
+        eventDate: '2023-03-08',
+        businessId: SWIFT,
+        isFee: true,
+      },
+    ],
+  },
+  wireDebitOverride: {
+    transactions: [
+      {
+        amount: '3000.00',
+        currency: 'USD',
+        eventDate: '2023-03-04',
+        debitDateOverride: '2023-03-14',
+        businessId: WIRE_CLIENT,
+      },
+    ],
+  },
+  wireWithReceipt: {
+    transactions: [
+      { amount: '4000.00', currency: 'USD', eventDate: '2023-03-02', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-03-02',
+        total: 4000,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-1',
       },
     ],
   },
@@ -1132,6 +1191,41 @@ describe('ChargesProvider.getChargesByFilters', () => {
         'consulting',
         'supplierReceipt',
         'proforma',
+      ]);
+    });
+
+    // Receipts are numbered in the order they are issued, and each is dated by the day its payment
+    // reached the account, so the income charges still waiting for one have to be listed by that
+    // day. A fee line of the same charge (a SWIFT transfer's) can carry an earlier date.
+    describe('income waiting for a receipt', () => {
+      const waiting = {
+        ...among('wireFeeDatedEarlier', 'wireFeeSameDay', 'wireDebitOverride', 'wireWithReceipt'),
+        chargeType: 'INCOME' as const,
+        withoutReceipt: true,
+      };
+
+      it('lists them by the debit date of the income, not of its fee line, oldest first', async () => {
+        expect(await ordered({ ...waiting, asc: true })).toEqual([
+          'wireFeeSameDay',
+          'wireFeeDatedEarlier',
+          'wireDebitOverride',
+        ]);
+      });
+
+      it('lists them newest first in the reverse order', async () => {
+        expect(await ordered({ ...waiting, asc: false })).toEqual([
+          'wireDebitOverride',
+          'wireFeeDatedEarlier',
+          'wireFeeSameDay',
+        ]);
+      });
+    });
+
+    // A charge of fee lines only has no other date to go by.
+    it('falls back to the fee lines when a charge has nothing else', async () => {
+      expect(await ordered({ ...among('withFee', 'onlyFees'), asc: true })).toEqual([
+        'withFee',
+        'onlyFees',
       ]);
     });
 

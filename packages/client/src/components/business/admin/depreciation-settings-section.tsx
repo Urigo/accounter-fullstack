@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState, type ReactElement } from 'react';
 import { Save, TrendingDown } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { AccounterSpinner } from '@/components/ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { Button } from '@/components/ui/button.js';
@@ -12,21 +12,18 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card.js';
-import {
-  DepreciationSettingsSectionDocument,
-  type AdminContextInput,
-  type DepreciationSettingsSectionQuery,
-} from '@/gql/graphql.js';
+import type { AdminContextInput } from '@/gql/graphql.js';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateDepreciationSettings } from '@/hooks/use-update-depreciation-settings.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
+import type { DepreciationSettingsSectionQuery } from '../../../relay/__generated__/DepreciationSettingsSectionQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query DepreciationSettingsSection {
+const depreciationSettingsSectionQuery = graphql`
+  query DepreciationSettingsSectionQuery {
     adminContext {
       id
       accumulatedDepreciationTaxCategory {
@@ -61,7 +58,7 @@ import { TaxCategorySelect } from '../../common/inputs/tax-category-select.js';
   }
 `;
 
-type AdminContextData = DepreciationSettingsSectionQuery['adminContext'];
+type AdminContextData = DepreciationSettingsSectionQuery['response']['adminContext'];
 
 const SETTINGS = [
   {
@@ -140,9 +137,10 @@ export function DepreciationSettingsSection({ adminBusinessId }: Props): ReactEl
 }
 
 function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: DepreciationSettingsSectionDocument,
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<DepreciationSettingsSectionQuery>(
+    depreciationSettingsSectionQuery,
+    {},
+  );
   const context = data?.adminContext;
   const [edits, setEdits] = useState<Partial<Record<SettingInput, string>>>({});
   const { updateDepreciationSettings, fetching: saving } = useUpdateDepreciationSettings();
@@ -165,7 +163,7 @@ function DepreciationSettingsCard({ adminBusinessId }: Props): ReactElement {
     });
     if (result) {
       setEdits({});
-      refetch({ requestPolicy: 'network-only' });
+      refetch();
     }
   };
 

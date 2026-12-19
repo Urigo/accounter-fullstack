@@ -203,7 +203,9 @@ describe('regimeToFormState', () => {
       approvalDate: null,
     };
     expect(formStateToInput(regimeToFormState(distributed))).toEqual({ input: distributed });
-    expect(regimeToFormState({ regime: 'PREFERRED_ENTERPRISE', isIndustrial: false, fromYear: 2019 })).toMatchObject({
+    expect(
+      regimeToFormState({ regime: 'PREFERRED_ENTERPRISE', isIndustrial: false, fromYear: 2019 }),
+    ).toMatchObject({
       areaAShare: '',
       approvalStatus: '',
       approvalAuthority: '',

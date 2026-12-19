@@ -1,11 +1,9 @@
 import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
-import { UUID_REGEX } from '../../../shared/constants.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
-import { TagsProvider } from '../../tags/providers/tags.provider.js';
+import { loadSuggestionTags } from '../../tags/helpers/suggestion-tags.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { paginateBusinesses } from '../helpers/all-businesses.helper.js';
 import {
@@ -111,16 +109,6 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
 
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-        let irsCode = fields.irsCode ?? null;
-        if (!irsCode && fields.sortCode) {
-          const sortCode = await injector
-            .get(SortCodesProvider)
-            .getSortCodesByIdLoader.load({ key: fields.sortCode, ownerId });
-          if (sortCode?.default_irs_code) {
-            irsCode = sortCode.default_irs_code;
-          }
-        }
-
         const suggestions: SuggestionData | undefined = fields.suggestions
           ? normalizeSuggestionListData({
               tags: fields.suggestions.tags?.map(tag => tag.id),
@@ -156,7 +144,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
                 name: fields.name,
                 sortCode: fields.sortCode,
                 type: 'business',
-                irsCode,
+                // Without an IRS code of its own, the business follows its sort code's default IRS
+                // code: copying the default in would make it an override that overrides nothing.
+                irsCode: fields.irsCode ?? null,
                 isActive: fields.isActive ?? true,
               },
               client,
@@ -502,30 +492,14 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     exemptDealer: DbBusiness => DbBusiness.exempt_dealer,
     website: DbBusiness => DbBusiness.website,
     phoneNumber: DbBusiness => DbBusiness.phone_number,
-    suggestions: (DbBusiness, _, { injector }) => {
+    suggestions: DbBusiness => {
       const { data: suggestionData, success } = suggestionDataSchema.safeParse(
         DbBusiness.suggestion_data,
       );
       if (success) {
         return {
-          tags: suggestionData.tags
-            ? suggestionData.tags.map(suggestedTag =>
-                (UUID_REGEX.test(suggestedTag)
-                  ? injector.get(TagsProvider).getTagByIDLoader.load(suggestedTag)
-                  : injector.get(TagsProvider).getTagByNameLoader.load(suggestedTag)
-                )
-                  .then(tag => {
-                    if (!tag) {
-                      throw new GraphQLError(`Tag "${suggestedTag}" not found`);
-                    }
-                    return tag;
-                  })
-                  .catch(e => {
-                    console.error(e);
-                    throw new GraphQLError(`Failed to load tag "${suggestedTag}"`);
-                  }),
-              )
-            : [],
+          // Loaded by Suggestions.tags, only when a query asks for them.
+          tagReferences: suggestionData.tags ?? [],
           phrases: suggestionData.phrases ?? [],
           description: suggestionData.description ?? null,
           emails: suggestionData.emails ?? [],
@@ -554,6 +528,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     pcn874RecordType: DbBusiness => DbBusiness.pcn874_record_type_override,
     relatedPartyRelation: DbBusiness => DbBusiness.related_party_relation ?? 'UNRELATED',
     rndRole: DbBusiness => DbBusiness.rnd_role ?? 'DEFAULT',
+  },
+  Suggestions: {
+    tags: (suggestions, _, { injector }) => loadSuggestionTags(suggestions.tagReferences, injector),
   },
   UpdateBusinessResponse: {
     __resolveType: (obj, _context, _info) => {

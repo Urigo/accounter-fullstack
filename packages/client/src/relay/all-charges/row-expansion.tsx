@@ -108,7 +108,7 @@ function OwnDetails({
     () =>
       retry
         ? 'network-only'
-        : wasSentRecently(getRequest(chargeExpansionQuery).params.name, variables)
+        : wasSentRecently(chargeExpansionQuery, variables)
           ? 'store-or-network'
           : 'store-and-network',
     [retry, variables],

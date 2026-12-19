@@ -4,7 +4,9 @@ import {
   blCategory,
   blRaw,
   form102Column,
+  reducedBandWages,
   roundBl,
+  subRaw,
 } from './bituach-leumi/contributions.js';
 import {
   contributionsOnEarlierMonths,
@@ -315,6 +317,15 @@ export function calculatePayslip(input: PayslipInput): PayslipResult {
     rulesOptions: o.rules,
   });
   const bl = roundBl(addRaw(blRaw(insurableThisMonth, rates, bands), earlierRaw.raw), rounding);
+  // what the additional payments add, this month and in the months they are attributed to
+  const additionalRaw = addRaw(
+    subRaw(blRaw(insurableThisMonth, rates, bands), blRaw(insurableRegular, rates, bands)),
+    earlierRaw.raw,
+  );
+  const additionalReducedBandWages =
+    reducedBandWages(insurableThisMonth, bands) -
+    reducedBandWages(insurableRegular, bands) +
+    earlierRaw.reducedWages;
 
   // ---- credit points
   let points = 0;
@@ -690,6 +701,11 @@ export function calculatePayslip(input: PayslipInput): PayslipResult {
       employer: bl.employer,
       attributions: earlier.map(a => ({ month: a.month, amount: roundTo(a.amount, 2) })),
       earlierMonthsContributions: earlierRaw.raw.employeeTotal + earlierRaw.raw.employer,
+      insurableRegular,
+      additionalPayments: additionalTotal,
+      additionalReducedBandWages: roundTo(additionalReducedBandWages, 2),
+      additionalContributions: additionalRaw.employeeTotal + additionalRaw.employer,
+      additionalHealth: additionalRaw.health,
     },
     pension: {
       wage: pensionWage,

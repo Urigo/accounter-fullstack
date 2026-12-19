@@ -113,6 +113,19 @@ export function useEntityYear(
 }
 
 /** `year`, moved to the nearest end of `[minYear, maxYear]` when it is outside */
+/**
+ * The year range a tab will show, read from the URL alone, for a prefetch: what `useEntityYear`
+ * returns, except that a calendar-year default is not clamped to the business's years, which are
+ * not loaded before the tab is. Where the clamp would move it (a business that starts after this
+ * year), the prefetch fetches a year the tab then does not show: one request too many, no more.
+ */
+export function entityYearRangeFromUrl(
+  searchParams: URLSearchParams,
+  defaultYear: EntityYear,
+): EntityYearRange | null {
+  return getEntityYearRange(parseYear(searchParams.get(YEAR_PARAM)) ?? defaultYear);
+}
+
 export function clampYear(year: number, minYear: number, maxYear: number): number {
   return Math.min(Math.max(year, minYear), maxYear);
 }

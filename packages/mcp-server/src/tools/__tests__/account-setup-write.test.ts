@@ -210,13 +210,13 @@ describe('accounter_update_admin_context', () => {
         id: 'ctx',
         ownerId: B1,
         payoneerBusiness: { id: BIZ, name: 'Payoneer' },
-        ledgerLock: '2025-12-31',
+        dateEstablished: '2020-01-01',
         swiftBusiness: { id: 'b-swift', name: 'Swift' },
       },
     });
     const result = await runTool(
       updateAdminContextTool,
-      { payoneerBusinessId: BIZ, ledgerLock: '2025-12-31' },
+      { payoneerBusinessId: BIZ, dateEstablished: '2020-01-01' },
       client,
       owner,
     );
@@ -224,16 +224,16 @@ describe('accounter_update_admin_context', () => {
     expect(result.isError).toBeUndefined();
     expect(mutations()).toHaveLength(1);
     expect(mutations()[0]!.variables).toEqual({
-      context: { ownerId: B1, payoneerBusinessId: BIZ, ledgerLock: '2025-12-31' },
+      context: { ownerId: B1, payoneerBusinessId: BIZ, dateEstablished: '2020-01-01' },
     });
     expect(result.structuredContent).toMatchObject({
       ok: true,
       action: 'update_admin_context',
       ownerId: B1,
-      updatedFields: ['payoneerBusinessId', 'ledgerLock'],
+      updatedFields: ['payoneerBusinessId', 'dateEstablished'],
       fields: [
         { field: 'payoneerBusinessId', value: { id: BIZ, name: 'Payoneer' } },
-        { field: 'ledgerLock', value: '2025-12-31' },
+        { field: 'dateEstablished', value: '2020-01-01' },
       ],
     });
   });
@@ -247,17 +247,21 @@ describe('accounter_update_admin_context', () => {
     expect(captured).toHaveLength(0);
   });
 
-  it('refuses an impossible ledger lock date', async () => {
+  it('refuses an impossible calendar date', async () => {
     const { client, captured } = operationClient({});
     const result = await runTool(
       updateAdminContextTool,
-      { ledgerLock: '2025-02-31' },
+      { dateEstablished: '2025-02-31' },
       client,
       owner,
     );
 
     expect(result.isError).toBe(true);
     expect(captured).toHaveLength(0);
+  });
+
+  it('does not take the ledger lock date, which upstream moves only through lock/unlock', async () => {
+    expect(Object.keys(updateAdminContextTool.inputSchema.shape)).not.toContain('ledgerLock');
   });
 
   it('is refused for an accountant, as upstream would refuse it', async () => {

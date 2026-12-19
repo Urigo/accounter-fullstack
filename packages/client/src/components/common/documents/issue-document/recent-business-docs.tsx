@@ -1,15 +1,16 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { flexRender, useTable, type ColumnDef } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  RecentBusinessIssuedDocumentsDocument,
-  TableDocumentsRowFieldsFragmentDoc,
-} from '../../../../gql/graphql.js';
+import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
+import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/RecentBusinessDocsQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
+import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
 import { columns, type DocumentsTableRowType } from '../../../documents-table/columns.js';
+import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import {
   Table,
@@ -21,9 +22,8 @@ import {
 } from '../../../ui/table.js';
 import { EditDocumentModal } from '../../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query RecentBusinessIssuedDocuments($businessId: UUID!, $limit: Int) {
+const recentBusinessDocsQuery = graphql`
+  query RecentBusinessDocsQuery($businessId: UUID!, $limit: Int) {
     recentDocumentsByBusiness(businessId: $businessId, limit: $limit) {
       id
       ... on FinancialDocument {
@@ -33,7 +33,7 @@ import { EditDocumentModal } from '../../index.js';
           externalId
         }
       }
-      ...TableDocumentsRowFields
+      ...sharedFragments_TableDocumentsRowFields @relay(mask: false)
     }
   }
 `;
@@ -44,31 +44,50 @@ type RowType = DocumentsTableRowType & {
   };
 };
 
+/** Fetches the business's documents before they are shown (see `prefetchSectionQuery`). */
+export function prefetchRecentBusinessDocs(
+  businessId: string,
+  limit?: number,
+): Promise<void> | null {
+  return prefetchSectionQuery<RecentBusinessDocsQuery>(recentBusinessDocsQuery, {
+    businessId,
+    limit,
+  });
+}
+
 interface RecentBusinessDocsProps {
   businessId: string;
   linkedDocumentIds: string[];
   limit?: number;
+  /**
+   * List this many documents at first, with a button that shows as many more each time. Replaces
+   * `limit`; the rows already shown stay while the next ones load.
+   */
+  pageSize?: number;
 }
 
 export function RecentBusinessDocs({
   businessId,
   linkedDocumentIds,
   limit,
+  pageSize,
 }: RecentBusinessDocsProps) {
   const [editDocumentId, setEditDocumentId] = useState<string | undefined>(undefined);
-  const [{ data, fetching }] = useQuery({
-    query: RecentBusinessIssuedDocumentsDocument,
-    variables: {
-      businessId,
-      limit,
-    },
-  });
+  const [shown, setShown] = useState(pageSize);
+  const [{ data, fetching }] = useSectionQuery<RecentBusinessDocsQuery>(
+    recentBusinessDocsQuery,
+    { businessId, limit: pageSize ? shown : limit },
+    { keepPreviousData: !!pageSize },
+  );
 
   const rows = useMemo(
     (): RowType[] =>
       data?.recentDocumentsByBusiness
         ?.map(rawDocument => {
-          const doc = getFragmentData(TableDocumentsRowFieldsFragmentDoc, rawDocument);
+          const doc = getFragmentData(
+            TableDocumentsRowFieldsFragmentDoc,
+            asUrqlFragment(rawDocument),
+          );
           if (!doc) {
             return null;
           }
@@ -108,7 +127,7 @@ export function RecentBusinessDocs({
         <CardTitle>Recent Client Documents</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching ? (
+        {fetching && !(pageSize && data) ? (
           <div>Loading...</div>
         ) : (
           <Table>
@@ -155,6 +174,17 @@ export function RecentBusinessDocs({
             </TableBody>
           </Table>
         )}
+        {pageSize && shown && rows.length >= shown ? (
+          <div className="flex justify-center pt-4">
+            <Button
+              variant="outline"
+              disabled={fetching}
+              onClick={(): void => setShown(shown + pageSize)}
+            >
+              {fetching ? 'Loading…' : `Show ${pageSize} more`}
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
       <EditDocumentModal
         documentId={editDocumentId}

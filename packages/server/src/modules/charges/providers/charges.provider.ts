@@ -367,7 +367,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   -- (A correlated EXISTS is costed as one probe per charge, and on a table without a charge_id
   -- index that estimate alone is high enough to trigger JIT compilation, which costs more than the
   -- query.) A document can have no charge, so the NOT IN lists over documents leave out NULL
-  -- charge ids, as one NULL would make NOT IN drop every charge.
+  -- charge ids, as one NULL would make NOT IN exclude every charge.
   candidate_charges AS MATERIALIZED (
     SELECT c.*
     FROM accounter_schema.charges c
@@ -412,6 +412,26 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         SELECT t.charge_id FROM accounter_schema.discussions d
         JOIN accounter_schema.transactions t ON t.id = d.transaction_id
         WHERE d.transaction_id IS NOT NULL AND d.kind = 'issue' AND d.resolved_at IS NULL
+      ))
+      -- Charges that touch one of the businesses asked for, by a transaction, a document, a ledger
+      -- record or a misc expense. A superset of the business filter of step 3, which still decides
+      -- (it leaves out the owner). Without it, a business page aggregates every charge of the owner
+      -- and keeps a few of them at the end.
+      AND ($businessIds::UUID[] IS NULL OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE business_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE credit_entity1 = ANY ($businessIds::UUID[])
+          OR credit_entity2 = ANY ($businessIds::UUID[])
+          OR debit_entity1 = ANY ($businessIds::UUID[])
+          OR debit_entity2 = ANY ($businessIds::UUID[])
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.misc_expenses
+        WHERE creditor_id = ANY ($businessIds::UUID[]) OR debtor_id = ANY ($businessIds::UUID[])
       ))
       AND ($withoutTransactions::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.transactions
@@ -481,6 +501,36 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHERE COALESCE(pst.value_date, pst.trade_date)
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
+      -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
+      -- least one date of its own on or before the earlier of the two upper bounds. A month's
+      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- bound leaves out almost nothing and building its set costs more than it saves, so it
+      -- applies only to a bound more than six months back. Either way the exact filters decide.
+      AND (
+        LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) IS NULL
+        OR LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) > CURRENT_DATE - INTERVAL '6 months'
+        OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+      ))
   ),
 
   -- Step 2: aggregates per candidate ------------------------------------------------------------
@@ -492,6 +542,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       max(t.event_date) AS max_event_date,
       min(COALESCE(t.debit_date_override, t.debit_date)) AS min_debit_date,
       max(COALESCE(t.debit_date_override, t.debit_date)) AS max_debit_date,
+      -- The debit date the date sort goes by: that of the main lines, as fee lines (a SWIFT
+      -- transfer fee, booked on the day the transfer started) can carry another date. Only a
+      -- charge of fee lines alone goes by them.
+      CASE
+        WHEN bool_or(t.is_fee IS NOT TRUE)
+          THEN min(COALESCE(t.debit_date_override, t.debit_date)) FILTER (WHERE t.is_fee IS NOT TRUE)
+        ELSE min(COALESCE(t.debit_date_override, t.debit_date))
+      END AS min_main_debit_date,
       min(COALESCE(t.debit_timestamp, t.debit_date)) AS min_debit_timestamp,
       max(COALESCE(t.debit_timestamp, t.debit_date)) AS max_debit_timestamp,
       sum(t.amount) AS event_amount,
@@ -699,6 +757,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       tbc.max_event_date AS transactions_max_event_date,
       tbc.min_debit_date AS transactions_min_debit_date,
       tbc.max_debit_date AS transactions_max_debit_date,
+      tbc.min_main_debit_date AS transactions_min_main_debit_date,
       tbc.min_debit_timestamp AS transactions_min_debit_timestamp,
       tbc.max_debit_timestamp AS transactions_max_debit_timestamp,
       tbc.fee_excluded_event_amount AS transactions_fee_excluded_amount,
@@ -815,18 +874,24 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
     COUNT(*) OVER () AS total_count,
-    mi.missing_info
+    mi.missing_info,
+    (
+      SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
+    ) AS misc_expenses_count,
+    (
+      SELECT count(*) FROM accounter_schema.depreciation dr WHERE dr.charge_id = lc.id
+    ) AS depreciation_records_count
   FROM listed_charges lc
   LEFT JOIN missing_info mi ON mi.charge_id = lc.id
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
   ORDER BY
     CASE WHEN $sortColumn = 'event_date' AND $asc = TRUE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END ASC,
     CASE WHEN $sortColumn = 'event_date' AND $asc = FALSE THEN (
-      COALESCE(lc.transactions_min_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
+      COALESCE(lc.transactions_min_main_debit_date, lc.transactions_min_event_date, lc.documents_min_date, lc.ledger_min_value_date, lc.ledger_min_invoice_date, lc.securities_executions_min_date),
       COALESCE(lc.documents_min_date, lc.transactions_min_event_date),
       lc.id
     ) END DESC,

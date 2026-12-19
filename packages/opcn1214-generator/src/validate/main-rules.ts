@@ -15,6 +15,7 @@ import {
   REPORTABLE_POSITION_KEYS,
   REPORTABLE_POSITIONS,
 } from '../normalize/paths.js';
+import { isValidIsraeliCheckDigit } from './check-digit.js';
 import { makeIssue, type Issue } from './issue.js';
 import type { RuleId } from './rules.js';
 
@@ -149,7 +150,26 @@ const WITHHOLDING_FILE_NUMBER = 'company.withholdingFileNumber';
 const WITHHOLDING_FILE_WIDTH = 9;
 /** A withholding file number starts with 9 (SPEC §15 A-28). */
 const WITHHOLDING_FILE_LEAD = '9';
+/** 9 digits starting with 9: the shape `main.withholdingFile.format` requires. */
+const WITHHOLDING_FILE_FORMAT = /^9\d{8}$/;
 const DIGITS = /^\d+$/;
+
+/** Why a value is not a withholding file number; see {@link withholdingFileNumberProblem}. */
+export type WithholdingFileNumberProblem = 'format' | 'checkDigit';
+
+/**
+ * Checks a withholding file number (תיק ניכויים, 1000@225) on its own, outside a report, by the
+ * rules the report applies to it: `'format'` when it is not 9 digits starting with 9
+ * (`main.withholdingFile.format`, and `field.numeric` for non-digits), `'checkDigit'` when the
+ * Israeli check digit fails (`field.checkDigit`), `null` when it is valid. Surrounding whitespace
+ * is not trimmed: callers pass the value as it would be written to the file.
+ */
+export function withholdingFileNumberProblem(value: string): WithholdingFileNumberProblem | null {
+  if (!WITHHOLDING_FILE_FORMAT.test(value)) {
+    return 'format';
+  }
+  return isValidIsraeliCheckDigit(value) ? null : 'checkDigit';
+}
 
 /**
  * main.withholdingFile.format: the withholding file number (1000@225) is 9 digits starting with 9
@@ -165,8 +185,7 @@ function withholdingFileFormat(report: NormalizedReport): Issue[] {
       typeof withholding !== 'string' ||
       !DIGITS.test(withholding) ||
       withholding.length > WITHHOLDING_FILE_WIDTH ||
-      (withholding.length === WITHHOLDING_FILE_WIDTH &&
-        withholding.startsWith(WITHHOLDING_FILE_LEAD))
+      WITHHOLDING_FILE_FORMAT.test(withholding)
     ) {
       return [];
     }

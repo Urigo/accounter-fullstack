@@ -1,6 +1,7 @@
 import { createModule } from 'graphql-modules';
 import { AuditLogsProvider } from './providers/audit-logs.provider.js';
 import { scalarsResolvers } from './resolvers/common.resolver.js';
+import { nodeResolvers } from './resolvers/node.resolver.js';
 import { userContextResolvers } from './resolvers/user-context.resolver.js';
 import { viewerResolvers } from './resolvers/viewer.resolver.js';
 import common from './typeDefs/common.graphql.js';
@@ -14,7 +15,7 @@ export const commonModule = createModule({
   id: 'common',
   dirname: __dirname,
   typeDefs: [common, errors, userContext, viewer],
-  resolvers: [scalarsResolvers, userContextResolvers, viewerResolvers],
+  resolvers: [scalarsResolvers, nodeResolvers, userContextResolvers, viewerResolvers],
   providers: () => [AuditLogsProvider],
 });
 

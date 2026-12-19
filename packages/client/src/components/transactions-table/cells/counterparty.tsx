@@ -86,7 +86,10 @@ export function Counterparty({ transaction, onChange }: Props): ReactElement {
     }
   }, []);
 
-  const { selectableBusinesses, fetching: businessesLoading } = useGetBusinesses();
+  // The list feeds the picker, which shows only while the transaction has no counterparty.
+  const { selectableBusinesses, fetching: businessesLoading } = useGetBusinesses({
+    pause: !!counterparty?.id,
+  });
   const { selectableSecurityBusinesses, fetching: securitiesLoading } = useGetSecurityBusinesses({
     pause: !isSecurityTrade,
   });

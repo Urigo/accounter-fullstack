@@ -1,8 +1,9 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
-import { useUpdateCharge } from '../../../hooks/use-update-charge.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
+import { useChargeHooks } from '../charge-hooks.js';
+import type { SavedCharge } from '../charges-table.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -20,7 +21,8 @@ export type DescriptionProps = {
   value?: string;
   isMissing?: boolean;
   suggestedDescription?: string;
-  onChange: () => void;
+  /** After a save, with the charge the mutation handed back (see `ChargeRow.onSaved`). */
+  onChange: (saved?: SavedCharge) => void;
 };
 
 export const Description = ({
@@ -31,6 +33,7 @@ export const Description = ({
   onChange,
 }: DescriptionProps): ReactElement => {
   const offerSimilarCharges = useOfferSimilarCharges();
+  const { useUpdateCharge } = useChargeHooks();
   const { updateCharge, fetching } = useUpdateCharge();
 
   const updateUserDescription = useCallback(
@@ -43,7 +46,7 @@ export const Description = ({
         if (!updated) {
           return;
         }
-        onChange();
+        onChange(updated);
         // Offered as a follow-up, not a dialog: it need not be decided on the spot.
         void offerSimilarCharges({
           chargeId,

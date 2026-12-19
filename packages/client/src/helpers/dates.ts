@@ -16,6 +16,22 @@ export function formatTimelessDate(
   return `${day}/${month}/${pattern === 'dd/MM/yy' ? year.slice(-2) : year}`;
 }
 
+/** The day after a `YYYY-MM-DD` date, computed in UTC so no time zone shifts it. */
+export function dayAfter(date: string): TimelessDateString {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1))
+    .toISOString()
+    .slice(0, 10) as TimelessDateString;
+}
+
+/** The same day a year before a `YYYY-MM-DD` date (29 February goes to 1 March), in UTC. */
+export function yearBefore(date: string): TimelessDateString {
+  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(year - 1, month - 1, day))
+    .toISOString()
+    .slice(0, 10) as TimelessDateString;
+}
+
 type addZero<T> = T | 0;
 type oneToFour = 1 | 2 | 3 | 4;
 type oneToNine = oneToFour | 5 | 6 | 7 | 8 | 9;

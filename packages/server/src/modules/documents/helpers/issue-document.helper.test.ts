@@ -14,6 +14,7 @@ import { IssuedDocumentsProvider } from '../providers/issued-documents.provider.
 import {
   executeDocumentIssue,
   filterAndHandleSwiftTransactions,
+  getDocumentDateOutOfTransactions,
   getDraftTypeOutOfIssuedDocument,
   validateDocumentLinkType,
 } from './issue-document.helper.js';
@@ -257,6 +258,34 @@ describe('executeDocumentIssue - linked documents', () => {
       'Only a credit invoice can cancel',
     );
     expect(addDocuments).not.toHaveBeenCalled();
+  });
+});
+
+describe('getDocumentDateOutOfTransactions', () => {
+  function debited(
+    debitDate: string | null,
+    debitDateOverride: string | null = null,
+  ): IGetTransactionsByChargeIdsResult {
+    return {
+      event_date: '2025-06-01' as TimelessDateString,
+      debit_date: debitDate as TimelessDateString | null,
+      debit_date_override: debitDateOverride as TimelessDateString | null,
+    } as IGetTransactionsByChargeIdsResult;
+  }
+
+  it('dates the document by the latest debit date', () => {
+    expect(getDocumentDateOutOfTransactions([debited('2026-03-08'), debited('2026-03-10')])).toBe(
+      '2026-03-10',
+    );
+  });
+
+  // The charges list sorts income waiting for a receipt by the overridden date, and receipts must
+  // be issued in date order, so the draft has to carry the same date.
+  it('takes an overridden debit date over the bank one', () => {
+    expect(getDocumentDateOutOfTransactions([debited('2026-03-04', '2026-03-14')])).toBe(
+      '2026-03-14',
+    );
+    expect(getDocumentDateOutOfTransactions([debited(null, '2026-03-14')])).toBe('2026-03-14');
   });
 });
 

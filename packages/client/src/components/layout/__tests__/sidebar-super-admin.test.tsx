@@ -29,6 +29,9 @@ vi.mock('../../../hooks/use-agent-feedback.js', () => ({
   useNewAgentFeedbackCount: useNewAgentFeedbackCountMock,
 }));
 
+// The page has loaded: the sidebar's own reads are not held back (use-after-page-load.test.tsx).
+vi.mock('../../../hooks/use-after-page-load.js', () => ({ useAfterPageLoad: () => true }));
+
 vi.mock('../../../hooks/use-viewer.js', () => ({
   useSessionViewer: () => ({
     fetching: false,

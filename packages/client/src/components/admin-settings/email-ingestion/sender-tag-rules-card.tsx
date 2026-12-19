@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { ComboBox } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -14,17 +14,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { EmailIngestionSenderTagRulesDocument } from '@/gql/graphql.js';
 import { useCreateEmailIngestionSenderTagRule } from '@/hooks/use-create-email-ingestion-sender-tag-rule.js';
 import { useDeleteEmailIngestionSenderTagRule } from '@/hooks/use-delete-email-ingestion-sender-tag-rule.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useQueryErrorToast } from '@/hooks/use-query-error-toast.js';
 import { useSetEmailIngestionSenderTagRuleActive } from '@/hooks/use-set-email-ingestion-sender-tag-rule-active.js';
+import { prefetchSectionQuery, useSectionQuery } from '@/relay/section-query.js';
+import type { SenderTagRulesCardQuery } from '../../../relay/__generated__/SenderTagRulesCardQuery.graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EmailIngestionSenderTagRules($businessId: UUID) {
+const senderTagRulesCardQuery = graphql`
+  query SenderTagRulesCardQuery($businessId: UUID) {
     emailIngestionSenderTagRules(businessId: $businessId) {
       id
       senderEmail
@@ -41,13 +41,19 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
  * Rules that tag every charge created from incoming mail by who sent it: the From address of the
  * email, i.e. whoever sent or forwarded it to the business's ingest address.
  */
+/** Fetches the card's rules before it is shown (see `prefetchSectionQuery`). */
+export function prefetchSenderTagRulesCard(businessId: string): Promise<void> | null {
+  return prefetchSectionQuery<SenderTagRulesCardQuery>(senderTagRulesCardQuery, { businessId });
+}
+
 export function SenderTagRulesCard({ businessId }: { businessId: string }): ReactElement {
-  const [{ data, fetching, error }, refetch] = useQuery({
-    query: EmailIngestionSenderTagRulesDocument,
-    variables: { businessId },
-  });
+  const [{ data, fetching, error }, refetch] = useSectionQuery<SenderTagRulesCardQuery>(
+    senderTagRulesCardQuery,
+    { businessId },
+    { quiet: true },
+  );
   useQueryErrorToast(error, 'sender tag rules');
-  const reload = () => refetch({ requestPolicy: 'network-only' });
+  const reload = () => refetch();
 
   const { selectableTags, fetching: fetchingTags } = useGetTags();
   const { createSenderTagRule, fetching: creating } = useCreateEmailIngestionSenderTagRule();

@@ -1,9 +1,9 @@
 import type { ReactElement } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { Button } from '../ui/button.js';
 import { BrandIcon, GITHUB_MARK } from './landing-brand-icons.js';
 import { GITHUB_URL, REQUEST_ACCESS_URL } from './landing-content.js';
 import { useLandingContent } from './landing-i18n.js';
+import { ButtonLink } from './landing-ui.js';
 
 const GUILD_URL = 'https://the-guild.dev';
 
@@ -12,44 +12,44 @@ export function LandingFooter(): ReactElement {
   const { footer } = content;
 
   return (
-    <footer className="bg-gray-950 text-gray-300">
-      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6">
-        <div className="max-w-2xl">
-          <h2 className="text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl">
+    <footer data-theme="dark" className="bg-hc-canvas text-hc-fg">
+      <div className="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-24">
+        <div className="max-w-3xl">
+          <h2 className="font-hc-serif text-4xl leading-tight font-normal text-balance sm:text-5xl rtl:font-medium">
             {footer.title}
           </h2>
-          <p className="mt-4 text-lg text-pretty text-gray-400">{footer.description}</p>
-          <Button asChild size="lg" variant="secondary" className="mt-8">
-            <a href={REQUEST_ACCESS_URL}>
-              {footer.requestAccess}
-              <ArrowRight className="rtl:rotate-180" />
-            </a>
-          </Button>
+          <p className="mt-4 font-hc-serif text-lg text-pretty text-hc-fg-2">
+            {footer.description}
+          </p>
+          <ButtonLink href={REQUEST_ACCESS_URL} size="lg" className="mt-8">
+            {footer.requestAccess}
+            <ArrowRight className="rtl:rotate-180" />
+          </ButtonLink>
         </div>
 
-        <div className="mt-14 flex flex-col gap-4 border-t border-gray-800 pt-8 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-16 flex flex-col gap-4 border-t border-hc-line pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
-            <img src="/icons/accounter-logo.svg" alt="" className="h-6 w-6 invert" />
-            <span className="text-sm font-semibold text-white">Accounter</span>
+            <img src="/icons/accounter-logo.svg" alt="" className="size-5 invert" />
+            <span className="font-hc-serif text-lg">Accounter</span>
           </div>
-          <div className="flex items-center gap-6 text-gray-400">
+          <div className="flex items-center gap-6 text-hc-fg-2">
             <a
               href={GITHUB_URL}
               target="_blank"
               rel="noreferrer"
-              className="transition-colors hover:text-white"
+              className="hc-focus rounded-hc-sm transition-colors hover:text-hc-fg"
             >
-              <BrandIcon mark={GITHUB_MARK} className="h-6 w-6 fill-current" />
+              <BrandIcon mark={GITHUB_MARK} className="size-5 fill-current" />
             </a>
             <a
               href={GUILD_URL}
               target="_blank"
               rel="noreferrer"
-              className="flex items-center gap-2 opacity-70 transition-opacity hover:opacity-100"
+              className="hc-focus hc-body-dense flex items-center gap-2 rounded-hc-sm transition-colors hover:text-hc-fg"
             >
-              <span className="text-sm">{footer.maintainedBy}</span>
+              {footer.maintainedBy}
               {/* The mark is white already, so it sits on the dark footer as-is. */}
-              <img src="/icons/guild-logo.svg" alt="The Guild" className="h-6 w-6" />
+              <img src="/icons/guild-logo.svg" alt="The Guild" className="size-5" />
             </a>
           </div>
         </div>

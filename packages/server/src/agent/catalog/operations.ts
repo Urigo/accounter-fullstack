@@ -93,8 +93,8 @@ const MISC_EXPENSE_FIELDS = `
 
 /** One row of the VAT report: a document, not a charge. */
 const VAT_RECORD_FIELDS = `
-      chargeId
-      documentId
+      charge { id }
+      document { id }
       documentDate
       documentSerial
       recordType
@@ -1017,8 +1017,8 @@ query vatReport($businessId: UUID!, $monthDate: TimelessDate!) {
 """
 VAT totals of a month as filed (the PCN874 header): taxable sales and their VAT, exempt sales,
 input VAT, and totalVat to pay (positive) or to receive (negative). Also missingInfo: the charges
-that need attention before filing, with what each lacks. Add differentMonthDoc (a long list) for
-valid charges that gave no row. $businessId is the reporting business.
+that need attention before filing, with what each lacks. Add otherCharges (a long list) for
+valid charges that gave no row, vatPayments for what was paid. $businessId is the reporting business.
 """
 query vatReportSummary($businessId: UUID!, $monthDate: TimelessDate!) {
   vatReport(filters: { financialEntityId: $businessId, monthDate: $monthDate }) {
@@ -1131,9 +1131,8 @@ mutation createFinancialAccount($input: CreateFinancialAccountInput!) {
 """
 Set who fills the accounting roles of the business the request acts on: which business is the VAT
 authority or the tax authority, which tax category takes fees, exchange rate differences or
-salaries; also the local currency and ledger lock date. Business owners only. Omitted fields
-stay, nothing can be cleared, and context.ownerId is required but ignored. Read the roles with
-Query.adminContext.
+salaries; also the local currency. Business owners only. Omitted fields stay, nothing can be
+cleared, context.ownerId is required but ignored; ledgerLock is refused (see lockLedgerRecords).
 """
 mutation updateAdminContext($context: AdminContextInput!) {
   updateAdminContext(context: $context) {

@@ -1,6 +1,7 @@
 import { generateUniformFormatReport } from '@accounter/shaam-uniform-format-generator';
 import { formatFinancialAmount, formatFinancialIntAmount } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { getEntryTypeByRecord } from '../helpers/pcn.helper.js';
@@ -22,7 +23,11 @@ import {
   reportCommentarySubRecordMapper,
 } from './reports/profit-and-loss-report.resolver.js';
 import { taxReport, taxReportYearMapper } from './reports/tax-report.js';
-import { vatReport, vatReportResultMapper } from './reports/vat-report.resolver.js';
+import {
+  vatReport,
+  vatReportRecordMapper,
+  vatReportResultMapper,
+} from './reports/vat-report.resolver.js';
 import { yearlyLedgerReport } from './reports/yearly-ledger-report.resolver.js';
 
 export const reportsResolvers: ReportsModule.Resolvers = {
@@ -91,8 +96,14 @@ export const reportsResolvers: ReportsModule.Resolvers = {
   },
   VatReportResult: vatReportResultMapper,
   VatReportRecord: {
+    ...vatReportRecordMapper,
     allocationNumber: raw => raw.allocationNumber ?? null,
     documentId: raw => raw.documentId,
+    document: (raw, _, { injector }) =>
+      injector
+        .get(DocumentsProvider)
+        .getDocumentsByIdLoader.load(raw.documentId)
+        .then(document => document ?? null),
     chargeAccountantStatus: raw => raw.chargeAccountantStatus,
     chargeId: raw => raw.chargeId,
     amount: raw => formatFinancialAmount(raw.documentAmount, raw.currencyCode),

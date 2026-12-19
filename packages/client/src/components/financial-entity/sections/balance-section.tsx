@@ -4,7 +4,10 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { encodeFilters } from '@/router/routes.js';
-import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
+import {
+  BusinessExtendedInfo,
+  prefetchBusinessExtendedInfo,
+} from '../../business-ledger/business-extended-info.js';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { useEntityYear, type EntityYear, type EntityYearRange } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
@@ -19,6 +22,20 @@ function getFullscreenHref(path: string, range: EntityYearRange | null): string 
     return path;
   }
   return `${path}?${new URLSearchParams({ [LEDGER_FILTERS_PARAM]: filters })}`;
+}
+
+/** The table's filter for the year range (null for all years). Its prefetch builds the same one. */
+function balanceFilter(ownerIds: string[] | undefined, range: EntityYearRange | null) {
+  return { ownerIds, fromDate: range?.fromDate, toDate: range?.toDate };
+}
+
+/** Fetches the section for a year range (null for all years) before it opens. */
+export function prefetchBalanceSection(
+  entityId: string,
+  ownerIds: string[] | undefined,
+  range: EntityYearRange | null,
+): Promise<void> | null {
+  return prefetchBusinessExtendedInfo(entityId, balanceFilter(ownerIds, range));
 }
 
 interface Props {
@@ -57,10 +74,7 @@ export function BalanceSection({
 
   const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
-  const filter = useMemo(
-    () => ({ ownerIds, fromDate: range?.fromDate, toDate: range?.toDate }),
-    [ownerIds, range],
-  );
+  const filter = useMemo(() => balanceFilter(ownerIds, range), [ownerIds, range]);
 
   return (
     <Card>

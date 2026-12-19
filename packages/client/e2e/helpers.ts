@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, type Page, type Request } from '@playwright/test';
 import { WINDOW_SIZE, type ChargeGroup } from './data.js';
 import { SERVER_URL } from './env.js';
+import { HEADER_OPERATIONS } from './header-operations.js';
 
 export type ChargesFilter = Record<string, unknown>;
 
@@ -46,7 +47,7 @@ export type ChargesListCall = {
 };
 
 /** The screen's query, and the one that loads each further window. */
-const LIST_OPERATIONS = new Set(['AllChargesScreenQuery', 'ChargesListPaginationQuery']);
+const LIST_OPERATIONS = new Set(['FilteredChargesQuery', 'ChargesListPaginationQuery']);
 
 /** The position a list cursor names (see `encodeChargeCursor` on the server). */
 function positionOf(cursor: unknown): number {
@@ -127,12 +128,17 @@ export function trackChargesList(page: Page): ChargesListCall[] {
   return calls;
 }
 
-/** Records the name of every GraphQL operation the page sends from now on, in order. */
+export { HEADER_OPERATIONS };
+
+/**
+ * Records the name of every GraphQL operation the page sends from now on, in order, apart from the
+ * header's own reads (`HEADER_OPERATIONS`).
+ */
 export function trackOperations(page: Page): string[] {
   const names: string[] = [];
   page.on('request', request => {
     const name = graphqlOperation(request)?.operationName;
-    if (name) {
+    if (name && !HEADER_OPERATIONS.has(name)) {
       names.push(name);
     }
   });

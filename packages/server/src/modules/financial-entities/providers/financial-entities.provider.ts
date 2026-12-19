@@ -78,10 +78,10 @@ const updateFinancialEntity = sql<IUpdateFinancialEntityQuery>`
     $type,
     type
   ),
-  irs_code = COALESCE(
-    $irsCode,
-    irs_code
-  ),
+  irs_code = CASE
+    WHEN $clearIrsCode::BOOLEAN IS TRUE THEN NULL
+    ELSE COALESCE($irsCode, irs_code)
+  END,
   is_active = COALESCE(
     $isActive,
     is_active

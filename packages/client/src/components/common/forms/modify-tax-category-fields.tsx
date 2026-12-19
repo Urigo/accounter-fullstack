@@ -1,7 +1,9 @@
 import { type ReactElement } from 'react';
-import { type UseFormReturn } from 'react-hook-form';
+import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gql/graphql.js';
 import { dirtyFieldMarker } from '../../../helpers/index.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
+import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import {
   FormControl,
   FormDescription,
@@ -13,6 +15,7 @@ import {
 import { Input } from '../../ui/input.js';
 import { Switch } from '../../ui/switch.js';
 import { IrsCodeSelect } from '../inputs/irs-code-select.js';
+import { IrsCodeSourceNote } from '../inputs/irs-code-source-note.js';
 import { SortCodeSelect } from '../inputs/sort-code-select.js';
 
 type ModalProps<T extends boolean> = {
@@ -24,6 +27,8 @@ type ModalProps<T extends boolean> = {
   >;
   setFetching: (fetching: boolean) => void;
   ownerId?: string;
+  /** The fields only show the stored values: no action is offered. */
+  readOnly?: boolean;
 };
 
 export function ModifyTaxCategoryFields({
@@ -31,8 +36,17 @@ export function ModifyTaxCategoryFields({
   setFetching,
   isInsert,
   ownerId,
+  readOnly = false,
 }: ModalProps<boolean>): ReactElement {
   const { control, setValue } = formManager;
+
+  // The select fetches the same sort codes: urql sends one request for both.
+  const { sortCodes } = useGetSortCodes({ ownerId });
+  const [sortCodeKey, irsCode] = useWatch({ control, name: ['sortCode', 'irsCode'] });
+  const selectedSortCode =
+    sortCodeKey == null
+      ? undefined
+      : sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey));
 
   return (
     <>
@@ -70,11 +84,17 @@ export function ModifyTaxCategoryFields({
                 ownerId={ownerId}
                 value={field.value}
                 onChange={(value, sortCode) => {
-                  field.onChange(value);
-                  // on sort code change, update IRS code with its default (if any)
-                  if (sortCode?.defaultIrsCode) {
-                    setValue('irsCode', sortCode.defaultIrsCode, { shouldDirty: true });
+                  // `selectedSortCode` is still the sort code being replaced
+                  if (
+                    shouldClearIrsCodeOnSortCodeChange({
+                      irsCode,
+                      previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+                      nextDefaultIrsCode: sortCode?.defaultIrsCode,
+                    })
+                  ) {
+                    setValue('irsCode', null, { shouldDirty: true });
                   }
+                  field.onChange(value);
                 }}
                 onFetchingChange={setFetching}
                 formPart
@@ -99,9 +119,21 @@ export function ModifyTaxCategoryFields({
                 onBlur={field.onBlur}
                 ref={field.ref}
                 formPart
+                placeholder={
+                  selectedSortCode?.defaultIrsCode == null
+                    ? undefined
+                    : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                }
                 triggerClassName={isInsert ? undefined : dirtyFieldMarker(fieldState)}
               />
             </FormControl>
+            <IrsCodeSourceNote
+              irsCode={irsCode}
+              sortCode={selectedSortCode}
+              onUseDefault={
+                readOnly ? undefined : () => setValue('irsCode', null, { shouldDirty: true })
+              }
+            />
             <FormMessage />
           </FormItem>
         )}

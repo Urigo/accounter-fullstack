@@ -14,7 +14,11 @@ export {
   Opcn1214UnsupportedYearError,
   Opcn1214ValidationError,
 } from './errors.js';
-export { earliestNoticeDate } from './validate/main-rules.js';
+export {
+  earliestNoticeDate,
+  withholdingFileNumberProblem,
+  type WithholdingFileNumberProblem,
+} from './validate/main-rules.js';
 export { RULES, type RuleId, type RuleMeta } from './validate/rules.js';
 export type {
   CodeDef,

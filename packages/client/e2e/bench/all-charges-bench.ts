@@ -20,7 +20,10 @@
  *
  * Options:
  *   --target label=url   a served client build; repeat for each one (at least one)
- *   --path p             the screen to load (default `/charges`), e.g. with a `chargesFilters` param
+ *   --path p             the screen to load (default `/charges`), e.g. with a `chargesFilters` param;
+ *                        `{business}` in it stands for the id of the business `--business` names
+ *   --business name      the business whose id `{business}` stands for, looked up in the e2e database
+ *   --name text          what the summary calls the screen (default `All Charges`)
  *   --filter json        load `/charges` with this filter, encoded as the app encodes it in the URL
  *   --rounds n           measured rounds (default 7), after one warm-up round that is discarded
  *   --cpu-throttle n     Chromium CPU slowdown factor (default 1); 4 makes client work dominate
@@ -29,13 +32,22 @@
  *   --min-delta-ms n     absolute slowdown always allowed, so noise on small numbers passes (default 50)
  *   --out file           write every run and the medians as JSON
  *   --summary file       write a Markdown table (for `$GITHUB_STEP_SUMMARY`)
+ *
+ * Besides the timings, `--compare` fails `head` when every one of its loads sent more GraphQL
+ * requests than every load of `base`: a request the screen did not send before is a regression on
+ * every connection, however the timings came out on the runner.
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import pg from 'pg';
+import { chromium, type Browser, type Page, type Request } from '@playwright/test';
+import { e2eDatabase } from '../env.js';
+import { HEADER_OPERATIONS } from '../header-operations.js';
 
 type Options = {
   targets: { label: string; url: string }[];
   path: string;
+  name: string;
+  business?: string;
   rounds: number;
   cpuThrottle: number;
   compare?: [string, string];
@@ -49,6 +61,7 @@ function parseArgs(argv: string[]): Options {
   const options: Options = {
     targets: [],
     path: '/charges',
+    name: 'All Charges',
     rounds: 7,
     cpuThrottle: 1,
     maxRegression: 0.15,
@@ -80,6 +93,12 @@ function parseArgs(argv: string[]): Options {
         options.path = `/charges?${params}`;
         break;
       }
+      case '--name':
+        options.name = value;
+        break;
+      case '--business':
+        options.business = value;
+        break;
       case '--rounds':
         options.rounds = Number(value);
         break;
@@ -125,8 +144,10 @@ type Run = {
   /** The first row of charges is on screen. */
   firstRowMs: number;
   /**
-   * The screen is done: no GraphQL request has been in flight for `QUIET_MS`, which takes in the
-   * deferred row fields and the lookups the screen makes (filters, counterparties, tags).
+   * The screen is done: the last answer to one of its GraphQL requests, once none has been in
+   * flight for `QUIET_MS`. That takes in the deferred row fields and the lookups the screen makes
+   * (filters, counterparties, tags), but not the header's and sidebar's own reads
+   * (`HEADER_OPERATIONS`), which the app holds back until the page has loaded.
    */
   settledMs: number;
   /** Main-thread time beyond 50 ms per task, until settled (as in Total Blocking Time). */
@@ -156,6 +177,7 @@ const METRICS: { key: Metric; label: string; unit: string; gated: boolean }[] = 
 ];
 
 const QUIET_MS = 1000;
+
 const TIMEOUT_MS = 60_000;
 
 /** Records, from the very start of the page, the moments the benchmark reads. */
@@ -203,6 +225,9 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
     const inFlight = new Set<unknown>();
     const lastEnd = { at: Date.now() };
     const operations: string[] = [];
+    // When the screen's own requests (not the header's) were answered, in epoch milliseconds.
+    const screenAnswers: number[] = [];
+    const screenRequests = new Set<Request>();
     const isGraphql = (requestUrl: string) => requestUrl.includes('/graphql');
     page.on('request', request => {
       if (isGraphql(request.url()) && request.method() === 'POST') {
@@ -214,11 +239,18 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
         }
         operations.push(name);
         inFlight.add(request);
+        if (!HEADER_OPERATIONS.has(name)) {
+          screenRequests.add(request);
+        }
       }
     });
-    const done = (request: unknown) => {
+    const done = (request: Request) => {
       if (inFlight.delete(request)) {
         lastEnd.at = Date.now();
+      }
+      if (screenRequests.delete(request)) {
+        const { startTime, responseEnd } = request.timing();
+        screenAnswers.push(responseEnd >= 0 ? startTime + responseEnd : Date.now());
       }
     };
     page.on('requestfinished', done);
@@ -236,14 +268,11 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
     );
     await waitForQuiet(page, inFlight, lastEnd);
 
-    const settled = await page.evaluate(() => {
+    const settled = await page.evaluate(answers => {
       const marks = (
         window as unknown as { __bench: { firstRow: number; longTasks: [number, number][] } }
       ).__bench;
-      const graphql = performance
-        .getEntriesByType('resource')
-        .filter(entry => entry.name.includes('/graphql')) as PerformanceResourceTiming[];
-      const settledAt = Math.max(marks.firstRow, ...graphql.map(entry => entry.responseEnd));
+      const settledAt = Math.max(marks.firstRow, ...answers.map(at => at - performance.timeOrigin));
       const blocking = marks.longTasks
         .filter(([start]) => start <= settledAt)
         .reduce((sum, [, duration]) => sum + Math.max(0, duration - 50), 0);
@@ -255,7 +284,7 @@ async function measure(browser: Browser, url: string, cpuThrottle: number): Prom
         domNodes: document.getElementsByTagName('*').length,
         heapMb: memory ? memory.usedJSHeapSize / 1024 / 1024 : 0,
       };
-    });
+    }, screenAnswers);
 
     // The next window: scroll the last row into view and wait for more rows than before.
     const graphqlRequests = operations.length;
@@ -366,8 +395,32 @@ function format(value: number | null, unit: string): string {
   return unit ? `${rounded} ${unit}` : rounded;
 }
 
+/** The id of the e2e seed's business with this name. */
+async function businessId(name: string): Promise<string> {
+  const client = new pg.Client({ ...e2eDatabase, ssl: false });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ id: string }>(
+      `SELECT id FROM accounter_schema.financial_entities WHERE name = $1 AND type = 'business'`,
+      [name],
+    );
+    if (rows.length !== 1) {
+      throw new Error(`--business "${name}": ${rows.length} businesses have that name`);
+    }
+    return rows[0].id;
+  } finally {
+    await client.end();
+  }
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
+  if (options.path.includes('{business}')) {
+    if (!options.business) {
+      throw new Error('--path names {business}: pass --business');
+    }
+    options.path = options.path.replace('{business}', await businessId(options.business));
+  }
   const browser = await chromium.launch();
   const runs: Record<string, Run[]> = Object.fromEntries(options.targets.map(t => [t.label, []]));
   try {
@@ -397,7 +450,7 @@ async function main(): Promise<void> {
 
   const labels = options.targets.map(target => target.label);
   const lines = [
-    `### All Charges load benchmark`,
+    `### ${options.name} load benchmark`,
     '',
     `Median of ${options.rounds} cold loads per build` +
       (options.cpuThrottle > 1 ? `, CPU slowed ${options.cpuThrottle}×` : '') +
@@ -431,6 +484,16 @@ async function main(): Promise<void> {
           change += ' ❌';
           regressions.push(`${label}: ${format(base, unit)} → ${format(head, unit)}`);
         }
+        if (key === 'graphqlRequests') {
+          // Not a timing: the same build sends the same requests, give or take a lookup that
+          // races the cache. Only a count above every one of base's runs fails.
+          const most = Math.max(...valuesOf(runs[baseLabel], key));
+          const fewest = Math.min(...valuesOf(runs[headLabel], key));
+          if (fewest > most) {
+            change += ' ❌';
+            regressions.push(`${label}: at most ${most} → at least ${fewest}`);
+          }
+        }
       }
       change = ` ${change} |`;
     }
@@ -445,7 +508,9 @@ async function main(): Promise<void> {
       '',
       `A gated metric fails when its median is slower by more than ${options.maxRegression * 100}% ` +
         `and ${options.minDeltaMs} ms, and a one-sided Mann-Whitney test over every run puts ` +
-        `the chance of that being noise (p) under ${SIGNIFICANCE}.`,
+        `the chance of that being noise (p) under ${SIGNIFICANCE}. GraphQL requests fail when ` +
+        `every load of \`${options.compare[1]}\` sent more than every load of ` +
+        `\`${options.compare[0]}\`.`,
     );
   }
   const summary = lines.join('\n') + '\n';

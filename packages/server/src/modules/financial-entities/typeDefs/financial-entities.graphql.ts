@@ -24,8 +24,9 @@ export default gql`
   }
 
   " Anything that can sit on the debit or credit side of a ledger record: a business (a real party) or a tax category (a bookkeeping account) "
-  interface FinancialEntity {
-    id: UUID!
+  interface FinancialEntity implements Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this record belongs to "
     ownerId: UUID
     name: String!

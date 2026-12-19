@@ -1,12 +1,12 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Card } from '@/components/ui/card.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
-import { VatReportSummaryFieldsFragmentDoc, type Currency } from '../../../gql/graphql.js';
+import type { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import type { ReportSummary_report$key } from '../../../relay/__generated__/ReportSummary_report.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportSummaryFields on VatReportResult {
+const reportSummaryFragment = graphql`
+  fragment ReportSummary_report on VatReportResult {
     summary {
       taxableSalesAmount {
         raw
@@ -39,12 +39,13 @@ import { formatAmountWithCurrency } from '../../../helpers/index.js';
 `;
 
 type Props = {
-  data?: FragmentType<typeof VatReportSummaryFieldsFragmentDoc>;
+  data: ReportSummary_report$key;
 };
 
-type Amount = { raw: number; currency: Currency };
+type Amount = { raw: number; currency: string };
 
-const formatAmount = ({ raw, currency }: Amount): string => formatAmountWithCurrency(raw, currency);
+const formatAmount = ({ raw, currency }: Amount): string =>
+  formatAmountWithCurrency(raw, currency as Currency);
 
 /** Positive total VAT is payable, negative is refundable, and a zero balance is neither. */
 const getTotalVatHint = (totalVat: number): string | undefined => {
@@ -62,11 +63,8 @@ const getTotalVatHint = (totalVat: number): string | undefined => {
  * the same definitions as the PCN874 file, so the card shows what is filed rather than its own
  * reduction over the report rows. It covers the whole month, whatever the charge-type filter.
  */
-export const ReportSummary = ({ data }: Props): ReactElement | null => {
-  const summary = getFragmentData(VatReportSummaryFieldsFragmentDoc, data)?.summary;
-  if (!summary) {
-    return null;
-  }
+export const ReportSummary = ({ data }: Props): ReactElement => {
+  const { summary } = useFragment(reportSummaryFragment, data);
 
   const figures: Array<{ label: string; value: string; hint?: string }> = [
     { label: 'Taxable Sales Amount', value: formatAmount(summary.taxableSalesAmount) },

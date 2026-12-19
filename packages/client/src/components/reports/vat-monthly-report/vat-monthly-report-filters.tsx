@@ -1,20 +1,59 @@
-import { useContext, useEffect, useState, type ReactElement } from 'react';
+import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import equal from 'deep-equal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
-import { encodeFilters } from '@/router/routes.js';
+import { graphql } from 'react-relay';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
-import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
-import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { UserContext } from '../../../providers/user-provider.js';
+import type { VatMonthlyReportFiltersQuery } from '../../../relay/__generated__/VatMonthlyReportFiltersQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import { chargesTypeFilterOptions } from '../../charges/charges-filters/index.js';
 import { PopUpModal } from '../../common/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
 import { Button } from '../../ui/button.js';
 import { getDefaultVatReportMonth } from './utils.js';
+
+/** The businesses the report can be issued for: the user's own. */
+const adminBusinessesQuery = graphql`
+  query VatMonthlyReportFiltersQuery {
+    allAdminBusinesses {
+      id
+      name
+    }
+  }
+`;
+
+/**
+ * The admin businesses as options, sorted by name, and the only one when there is a single one: an
+ * input with one option is not a choice.
+ */
+function useAdminBusinessOptions(): {
+  options: Array<{ value: string; label: string }>;
+  soleAdminBusinessId: string | null;
+  fetching: boolean;
+} {
+  // A failure is reported by the network layer.
+  const [{ data, fetching }] = useSectionQuery<VatMonthlyReportFiltersQuery>(
+    adminBusinessesQuery,
+    {},
+  );
+  const options = useMemo(
+    () =>
+      (data?.allAdminBusinesses ?? [])
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(business => ({ value: business.id, label: business.name })),
+    [data],
+  );
+  return {
+    options,
+    soleAdminBusinessId: options.length === 1 ? options[0].value : null,
+    fetching: fetching && !data,
+  };
+}
 
 interface VatMonthlyReportFilterFormProps {
   filter: VatReportFilter;
@@ -31,10 +70,10 @@ function VatMonthlyReportFilterForm({
     defaultValues: { ...filter },
   });
   const {
-    selectableAdminBusinesses: adminBusinesses,
+    options: adminBusinesses,
     fetching: feLoading,
     soleAdminBusinessId,
-  } = useGetAdminBusinesses();
+  } = useAdminBusinessOptions();
 
   // A single admin business is not a choice: pre-select it so the (disabled) input
   // and the submitted filter agree.
@@ -141,7 +180,6 @@ export function VatMonthlyReportFilter({
   setFilter,
 }: VatMonthlyReportFilterProps): ReactElement {
   const [opened, setOpened] = useState(false);
-  const { get, set } = useUrlQuery();
 
   const { userContext } = useContext(UserContext);
 
@@ -155,15 +193,6 @@ export function VatMonthlyReportFilter({
       setFilter(newFilter);
     }
   }
-
-  // update url on filter change
-  useEffect(() => {
-    const newFilter = encodeFilters(filter ?? {});
-    const oldFilter = get('vatMonthlyReportFilters');
-    if (newFilter !== oldFilter) {
-      set('vatMonthlyReportFilters', newFilter);
-    }
-  }, [filter, get, set]);
 
   return (
     <>

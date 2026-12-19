@@ -22,8 +22,8 @@ export function activeStatusBadge(isActive: boolean): EntityPageHeaderBadge {
 }
 
 /** The month the entity was created in */
-export function sinceFact(createdAt: Date): EntityPageHeaderFact {
-  return { label: 'Since', value: format(createdAt, 'MMM yyyy') };
+export function sinceFact(createdAt: Date | string): EntityPageHeaderFact {
+  return { label: 'Since', value: format(new Date(createdAt), 'MMM yyyy') };
 }
 
 export interface EntityPageHeaderProps {

@@ -8,22 +8,26 @@ import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { isLedgerDateLocked } from '../helpers/ledger-lock-date.helper.js';
 import { validateLedgerRecordParams } from '../helpers/ledger-validation.helper.js';
 import type {
   IDeleteLedgerRecordsByChargeIdsQuery,
   IDeleteLedgerRecordsQuery,
   IGetLedgerBalanceToDateQuery,
   IGetLedgerRecordsByChargesIdsQuery,
+  IGetLedgerRecordsByChargesIdsResult,
   IGetLedgerRecordsByDatesParams,
   IGetLedgerRecordsByDatesQuery,
+  IGetLedgerRecordsByEntitiesQuery,
   IGetLedgerRecordsByFiltersParams,
   IGetLedgerRecordsByFiltersQuery,
   IGetLedgerRecordsByFinancialEntityIdsQuery,
   IGetLedgerRecordsByIdsQuery,
+  IGetLedgerRecordsOfChargeForUpdateQuery,
   IInsertLedgerRecordsParams,
   IInsertLedgerRecordsQuery,
+  ILockChargeForLedgerWriteQuery,
   ILockLedgerRecordsOfChargesQuery,
-  ILockLedgerRecordsQuery,
   IReplaceLedgerRecordsChargeIdParams,
   IReplaceLedgerRecordsChargeIdQuery,
   IUpdateLedgerRecordParams,
@@ -56,6 +60,22 @@ const getLedgerRecordsByDates = sql<IGetLedgerRecordsByDatesQuery>`
     FROM accounter_schema.ledger_records
     WHERE invoice_date BETWEEN $fromDate AND $toDate
     AND owner_id = $ownerId;`;
+
+// Every record that names one of the entities in any of its four slots, with no cap: the balance
+// of an entity needs all of them. Unset filters are ignored, and row-level security keeps the
+// read inside the request's scope.
+const getLedgerRecordsByEntities = sql<IGetLedgerRecordsByEntitiesQuery>`
+    SELECT *
+    FROM accounter_schema.ledger_records
+    WHERE ($ownerIds::UUID[] IS NULL OR owner_id = ANY ($ownerIds::UUID[]))
+      AND ($entityIds::UUID[] IS NULL
+        OR credit_entity1 = ANY ($entityIds::UUID[])
+        OR credit_entity2 = ANY ($entityIds::UUID[])
+        OR debit_entity1 = ANY ($entityIds::UUID[])
+        OR debit_entity2 = ANY ($entityIds::UUID[]))
+      AND ($fromDate::DATE IS NULL OR invoice_date >= $fromDate::DATE)
+      AND ($toDate::DATE IS NULL OR invoice_date <= $toDate::DATE)
+    ORDER BY invoice_date, id;`;
 
 const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
     SELECT *
@@ -254,7 +274,7 @@ const deleteLedgerRecords = sql<IDeleteLedgerRecordsQuery>`
 `;
 
 const lockLedgerRecordsOfCharges = sql<ILockLedgerRecordsOfChargesQuery>`
-  SELECT id, locked
+  SELECT id, locked, owner_id, invoice_date, value_date
   FROM accounter_schema.ledger_records
   WHERE charge_id IN $$chargeIds
   AND owner_id = $ownerId
@@ -276,14 +296,23 @@ const replaceLedgerRecordsChargeId = sql<IReplaceLedgerRecordsChargeIdQuery>`
   RETURNING *
 `;
 
-const lockLedgerRecords = sql<ILockLedgerRecordsQuery>`
-  UPDATE accounter_schema.ledger_records
-    SET
-    locked = TRUE
-  WHERE
-    invoice_date <= $date
-    OR value_date <= $date
-  RETURNING *
+// Takes the charge row for the rest of the transaction. FOR NO KEY UPDATE makes ledger writers of
+// one charge wait for each other, and leaves inserts that only reference the charge free to go.
+const lockChargeForLedgerWrite = sql<ILockChargeForLedgerWriteQuery>`
+  SELECT id
+  FROM accounter_schema.charges
+  WHERE id = $chargeId!
+  FOR NO KEY UPDATE;
+`;
+
+// Row locks on the charge's records until the transaction ends, so the ledger lock (an UPDATE of
+// these rows) cannot flag them between the check and the write.
+const getLedgerRecordsOfChargeForUpdate = sql<IGetLedgerRecordsOfChargeForUpdateQuery>`
+  SELECT *
+  FROM accounter_schema.ledger_records
+  WHERE charge_id = $chargeId!
+  AND owner_id = $ownerId!
+  FOR UPDATE;
 `;
 
 /**
@@ -394,6 +423,34 @@ export class LedgerProvider {
     return getLedgerRecordsByDates.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
+  /**
+   * The ledger records that name any of `entityIds` (in any slot), by invoice date. Each filter
+   * that is unset or empty is ignored: no `entityIds` means every record in the scope. Unlike
+   * {@link getLedgerRecordsByFilters} it has no cap, since an entity's balance needs every record.
+   */
+  public getLedgerRecordsByEntities(params: {
+    ownerIds?: readonly string[] | null;
+    entityIds?: readonly string[] | null;
+    fromDate?: TimelessDateString | null;
+    toDate?: TimelessDateString | null;
+  }) {
+    const idsOrNull = (ids?: readonly string[] | null) => (ids?.length ? [...ids] : null);
+    return getLedgerRecordsByEntities
+      .run(
+        {
+          ownerIds: idsOrNull(params.ownerIds),
+          entityIds: idsOrNull(params.entityIds),
+          fromDate: params.fromDate ?? null,
+          toDate: params.toDate ?? null,
+        },
+        this.db,
+      )
+      .then(records => {
+        records.map(record => this.getLedgerRecordsByIdLoader.prime(record.id, record));
+        return records;
+      });
+  }
+
   public getLedgerRecordsByFilters(params: LedgerRecordsFiltersParams) {
     const isChargeIds = !!params.chargeIds?.filter(Boolean).length;
     const isOwnerIds = !!params.ownerIds?.filter(Boolean).length;
@@ -440,12 +497,64 @@ export class LedgerProvider {
     return getLedgerBalanceToDate.run({ date }, this.db);
   }
 
+  /**
+   * The ledger lock date of a record's owner. The ledger lock has two parts:
+   * - this date: nothing may be written on or before it (moving it back reopens the period);
+   * - the per-record `locked` flag, set when locking: reported records never change, even after
+   *   the date is moved back (see `assertNotFlagged`).
+   */
+  private async getLockDate(ownerId?: string | null): Promise<TimelessDateString | undefined> {
+    if (!ownerId) {
+      const { ledgerLock } = await this.adminContextProvider.getVerifiedAdminContext();
+      return ledgerLock;
+    }
+    const ownerContext = await this.adminContextProvider.adminContextByOwnerIdLoader.load(ownerId);
+    return ownerContext?.ledgerLock;
+  }
+
+  /** Throws if any existing record carries the per-record lock flag. */
+  private assertNotFlagged(records: readonly ({ locked?: boolean | null } | undefined)[]) {
+    if (records.some(record => record?.locked)) {
+      throw new LedgerLockError();
+    }
+  }
+
+  /** Throws if any of the records is dated on or before its owner's ledger lock. */
+  private async assertNotLocked(
+    records: readonly {
+      ownerId?: string | null | void;
+      invoiceDate?: TimelessDateString | null | void;
+      valueDate?: TimelessDateString | null | void;
+    }[],
+  ) {
+    for (const record of records) {
+      const lockDate = await this.getLockDate(record.ownerId || null);
+      if (isLedgerDateLocked(lockDate, record.invoiceDate || null, record.valueDate || null)) {
+        throw new LedgerLockError(
+          `Cannot write ledger records dated on or before the ledger lock date (${lockDate})`,
+        );
+      }
+    }
+  }
+
   public async updateLedgerRecord(params: IUpdateLedgerRecordParams) {
-    // validate non are locked
+    // validate the record isn't locked (flag or date), and isn't moved into the locked period
     if (params.ledgerId) {
       const record = await this.getLedgerRecordsByIdLoader.load(params.ledgerId);
-      if (record?.locked) {
-        throw new LedgerLockError();
+      if (record) {
+        this.assertNotFlagged([record]);
+        await this.assertNotLocked([
+          {
+            ownerId: record.owner_id,
+            invoiceDate: record.invoice_date,
+            valueDate: record.value_date,
+          },
+          {
+            ownerId: record.owner_id,
+            invoiceDate: params.invoiceDate,
+            valueDate: params.valueDate,
+          },
+        ]);
       }
     }
 
@@ -454,26 +563,129 @@ export class LedgerProvider {
     return updateLedgerRecord.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
-  public async insertLedgerRecords(params: IInsertLedgerRecordsParams) {
+  public async insertLedgerRecords(params: IInsertLedgerRecordsParams, client?: PoolClient) {
     if (params.ledgerRecords.length === 0) return [];
 
     this.clearCache();
     const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
     params.ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
-    return insertLedgerRecords.run(params, this.db);
+    await this.assertNotLocked(params.ledgerRecords);
+    return insertLedgerRecords.run(params, client ?? this.db);
+  }
+
+  /**
+   * Starts a write to one charge's ledger, inside a `transaction()` scope: locks the charge row, then
+   * reads and locks the charge's stored records, on the scope's client and past the DataLoader
+   * cache. Both locks hold until the scope ends. Null when the charge is not there to lock (deleted,
+   * or not the request's).
+   *
+   * The charge row lock makes ledger writers of one charge take turns: without it, two requests that
+   * read a charge's ledger and then write it both act on the same state and both write, and no
+   * unique constraint can catch the second one (a charge has many records). The record locks make
+   * the ledger lock (`LedgerRecordsLockProvider`, an UPDATE of the records that does not touch the
+   * charge) wait for the scope, so the `locked` flags read here still hold when the scope writes.
+   */
+  public async lockChargeLedger(
+    chargeId: string,
+    client: PoolClient,
+  ): Promise<IGetLedgerRecordsByChargesIdsResult[] | null> {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const [charge] = await lockChargeForLedgerWrite.run({ chargeId }, client);
+    if (!charge) {
+      return null;
+    }
+    return getLedgerRecordsOfChargeForUpdate.run({ chargeId, ownerId }, client);
+  }
+
+  /**
+   * Stores the first generated ledger of a charge, unless the charge already has records. The check
+   * and the insert run in one transaction under the charge's lock (see `lockChargeLedger`), so
+   * first reads of a charge that run at once (two fields of one response, a prefetch and a click,
+   * two tabs) store it once. Answers the records it inserted: none when the charge had records.
+   */
+  public async insertInitialLedgerRecords(
+    chargeId: string,
+    ledgerRecords: IInsertLedgerRecordsParams['ledgerRecords'],
+  ) {
+    if (ledgerRecords.length === 0) return [];
+
+    const { defaultLocalCurrency } = await this.adminContextProvider.getVerifiedAdminContext();
+    ledgerRecords.map(record => validateLedgerRecordParams(record, defaultLocalCurrency));
+    await this.assertNotLocked(ledgerRecords);
+    try {
+      return await this.db.transaction(async client => {
+        const stored = await this.lockChargeLedger(chargeId, client);
+        if (!stored || stored.length > 0) {
+          return [];
+        }
+        return insertLedgerRecords.run({ ledgerRecords }, client);
+      });
+    } finally {
+      // After the commit, not before: a read that ran meanwhile may have cached the empty ledger.
+      this.clearCache();
+    }
+  }
+
+  /**
+   * Deletes stored records on a `transaction()` scope's client, as read and locked there by
+   * `lockChargeLedger`. Refuses the lot if any of them is flagged as locked or dated on or before
+   * the ledger lock date: their row locks keep the flag from changing until the scope ends.
+   */
+  public async deleteLedgerRecordsOnClient(
+    records: readonly IGetLedgerRecordsByChargesIdsResult[],
+    client: PoolClient,
+  ) {
+    if (records.length === 0) return;
+    this.assertNotFlagged(records);
+    await this.assertNotLocked(
+      records.map(record => ({
+        ownerId: record.owner_id,
+        invoiceDate: record.invoice_date,
+        valueDate: record.value_date,
+      })),
+    );
+
+    this.clearCache();
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    await deleteLedgerRecords.run(
+      { ledgerRecordIds: records.map(record => record.id), ownerId },
+      client,
+    );
+  }
+
+  /** First-ledger generations started in this request, by charge id. See `generateInitialLedgerOnce`. */
+  private initialLedgerGenerations = new Map<string, Promise<void>>();
+
+  /**
+   * Runs `generate` once per charge in this request. Every field that asks for a charge's ledger to be
+   * generated if missing (`Charge.ledger(generateIfMissing: true)`, under any alias) waits for that one
+   * generation instead of running its own.
+   */
+  public generateInitialLedgerOnce(chargeId: string, generate: () => Promise<void>): Promise<void> {
+    let generation = this.initialLedgerGenerations.get(chargeId);
+    if (!generation) {
+      generation = generate();
+      this.initialLedgerGenerations.set(chargeId, generation);
+    }
+    return generation;
   }
 
   private async deleteLedgerRecordsByIds(ids: readonly string[]) {
     // validate non are locked
     const records = await this.getLedgerRecordsByIdLoader.loadMany(ids);
-    records.map(record => {
-      if (record instanceof Error) {
-        throw record;
-      }
-      if (record?.locked) {
-        throw new LedgerLockError();
-      }
-    });
+    await this.assertNotLocked(
+      records.map(record => {
+        if (record instanceof Error) {
+          throw record;
+        }
+        this.assertNotFlagged([record]);
+        return {
+          ownerId: record?.owner_id,
+          invoiceDate: record?.invoice_date,
+          valueDate: record?.value_date,
+        };
+      }),
+    );
 
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
@@ -494,8 +706,9 @@ export class LedgerProvider {
 
   /**
    * Deletes the ledger records of the given charges, refusing (with `LedgerLockError`) when any
-   * of them is locked. A plain method rather than a DataLoader, so that it can run inside a
-   * caller's `transaction()` scope: the lock check and the delete both run on its `client`.
+   * of them is flagged as locked or dated on or before the ledger lock date. A plain method rather
+   * than a DataLoader, so that it can run inside a caller's `transaction()` scope: the lock checks
+   * and the delete all run on its `client`.
    *
    * The check locks the records it reads (`FOR UPDATE`) until the transaction ends, so a
    * concurrent `lockLedgerRecords` cannot lock them between the check and the delete. Without a
@@ -509,9 +722,14 @@ export class LedgerProvider {
 
     const run = async (db: PoolClient) => {
       const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, db);
-      if (records.some(record => record.locked)) {
-        throw new LedgerLockError();
-      }
+      this.assertNotFlagged(records);
+      await this.assertNotLocked(
+        records.map(r => ({
+          ownerId: r.owner_id,
+          invoiceDate: r.invoice_date,
+          valueDate: r.value_date,
+        })),
+      );
       this.clearCache();
       await deleteLedgerRecordsByChargeIds.run({ chargeIds, ownerId }, db);
     };
@@ -524,11 +742,6 @@ export class LedgerProvider {
   ) {
     this.clearCache();
     return replaceLedgerRecordsChargeId.run(params, client ?? this.db);
-  }
-
-  public lockLedgerRecords(date: TimelessDateString) {
-    this.clearCache();
-    return lockLedgerRecords.run({ date }, this.db);
   }
 
   public clearCache() {

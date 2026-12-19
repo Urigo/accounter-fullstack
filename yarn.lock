@@ -71,6 +71,8 @@ __metadata:
     "@atlaskit/pragmatic-drag-and-drop": "npm:4.0.0"
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "npm:3.0.0"
     "@auth0/auth0-react": "npm:2.31.0"
+    "@fontsource-variable/frank-ruhl-libre": "npm:5.3.1"
+    "@fontsource-variable/noto-sans-hebrew": "npm:5.3.1"
     "@hookform/resolvers": "npm:7.0.8"
     "@playwright/test": "npm:1.66.0"
     "@storybook/addon-a11y": "npm:11.0.5"
@@ -2187,6 +2189,20 @@ __metadata:
   version: 0.2.12
   resolution: "@floating-ui/utils@npm:0.2.12"
   checksum: 10c0/bb910b90d56991a62011afaf5f8e0c4b7fb6dab69403f4dd17fbd6eb25560b28d533dff9791f270b4f459852e9006a1077b5d73cbedb5e34d9424afc6a828314
+  languageName: node
+  linkType: hard
+
+"@fontsource-variable/frank-ruhl-libre@npm:5.3.1":
+  version: 5.3.1
+  resolution: "@fontsource-variable/frank-ruhl-libre@npm:5.3.1"
+  checksum: 10c0/1759c3389d86c6eba21dc84a7bf9798bdb67ccdc55921d08fe5e225635efa7a58576205519fa29b31a7be7917eaf97bde51543346aed84ff33aa86137d982920
+  languageName: node
+  linkType: hard
+
+"@fontsource-variable/noto-sans-hebrew@npm:5.3.1":
+  version: 5.3.1
+  resolution: "@fontsource-variable/noto-sans-hebrew@npm:5.3.1"
+  checksum: 10c0/31b2e109f3b41d6455fd7335a4744335f88cd23e82b9758a31d92fbcf4a0c67e8395fcfadf95a98c974025a313a5c46757f376ded8186f25abc8d7a58df05ad1
   languageName: node
   linkType: hard
 

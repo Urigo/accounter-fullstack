@@ -30,6 +30,8 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   write target.
  * - `foreignSecuritiesBusinessId` and `foreignSecuritiesFeesCategoryId`: deprecated upstream in
  *   favour of `updateSecuritiesContext`, which the securities settings own.
+ * - `ledgerLock`: upstream refuses it here. The lock date moves only through `lockLedgerRecords`
+ *   and `unlockLedger`, which check the direction and write an audit log entry.
  *
  * Facts read off `updateAdminContext` that shape it:
  *
@@ -122,7 +124,6 @@ export const ADMIN_CONTEXT_VALUE_FIELDS = [
   'defaultLocalCurrency',
   'defaultForeignCurrency',
   'locality',
-  'ledgerLock',
   'dateEstablished',
   'initialAccounterYear',
 ] as const;
@@ -132,6 +133,7 @@ export const ADMIN_CONTEXT_OMITTED_FIELDS = [
   'ownerId',
   'foreignSecuritiesBusinessId',
   'foreignSecuritiesFeesCategoryId',
+  'ledgerLock',
 ] as const;
 
 type EntityField =
@@ -172,13 +174,6 @@ const updateAdminContextInput = z.object({
     .optional()
     .describe('The fiat currency crypto amounts are converted to.'),
   locality: z.string().min(1).max(10).optional().describe('The locality code, e.g. "ISR".'),
-  ledgerLock: calendarDate
-    .optional()
-    .describe(
-      'YYYY-MM-DD: lock the ledger up to and including this date. A charge whose earliest date ' +
-        '(transaction, document or ledger record) is on or before it is locked: its ledger is ' +
-        'no longer regenerated. Moving it later locks more of the books.',
-    ),
   dateEstablished: calendarDate
     .optional()
     .describe(
@@ -218,7 +213,6 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
       defaultLocalCurrency
       defaultForeignCurrency
       locality
-      ledgerLock
       dateEstablished
       initialAccounterYear
       vatBusiness {
@@ -545,7 +539,6 @@ function observe(input: UpdateAdminContextInput): ToolObservation {
   return {
     fields: {
       updatedFieldCount: setFields.length,
-      setsLedgerLock: input.ledgerLock !== undefined,
     },
   };
 }
@@ -559,11 +552,10 @@ export const updateAdminContextTool: ToolDefinition<typeof updateAdminContextInp
     '`etanaBusinessId`, `krakenBusinessId`, …: the ledger treats these as the business’s own ' +
     'internal wallets), `swiftBusinessId`, `vatBusinessId`, `feeTaxCategoryId`, the VAT, ' +
     'exchange rate, depreciation, salary and reserve tax categories, `businessTripTagId` — plus ' +
-    '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, `ledgerLock`, ' +
+    '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, ' +
     '`dateEstablished` and `initialAccounterYear`. Ids come from `accounter_list_businesses`, ' +
     '`accounter_list_tax_categories` and `accounter_list_tags`. Only the fields you pass change; ' +
-    'no field can be cleared through this tool. `ledgerLock` locks every charge dated on or ' +
-    'before it: set it only when asked. Requires the `business_owner` role. Resending the same call is ' +
+    'no field can be cleared through this tool. The ledger lock date is not set here. Requires the `business_owner` role. Resending the same call is ' +
     'safe. Each row under `fields` is `{ field, value }` for a field you set, read back after ' +
     'the update (`value` is `{ id, name }` for an id field), alongside `ownerId` and ' +
     '`updatedFields`. ' +
