@@ -73,11 +73,11 @@ export function ChartsSection() {
           config={{
             revenue: {
               label: 'Revenue',
-              color: 'hsl(var(--chart-1))',
+              color: 'var(--chart-1)',
             },
             expenses: {
               label: 'Expenses',
-              color: 'hsl(var(--chart-2))',
+              color: 'var(--chart-2)',
             },
           }}
           className="h-[400px]"

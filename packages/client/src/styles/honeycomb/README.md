@@ -38,8 +38,9 @@ with Tailwind from the same tokens, following the components' styles.
   `gray-*`.
 - The page is light unless an ancestor carries `.dark` or `data-theme="dark"`. A section can switch
   theme on its own, as the landing page's dark sections do.
-- Not moved yet: the status colours screens name directly (`red-*`, `green-*`, `amber-*`, `blue-*`)
-  and the chart colours (`--chart-1` … `--chart-5`).
+- The status and accent scales screens name directly (`red-*`, `amber-*`, `green-*`, `blue-*`,
+  `indigo-*` and their neighbours) are Honeycomb's six "meadow" hues, and `--chart-1` … `--chart-5`
+  are its chart colours. `src/index.css` lists which Tailwind scale became which hue.
 
 ## Hebrew
 

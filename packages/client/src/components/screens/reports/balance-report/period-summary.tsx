@@ -23,7 +23,7 @@ export const PeriodSummary = ({ periodInfo }: PeriodSummaryProps): ReactNode => 
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Income</p>
             <div className="flex items-center gap-1">
-              <div className="h-3 w-3 rounded-sm bg-[hsl(var(--chart-1))]" />
+              <div className="h-3 w-3 rounded-sm bg-(--chart-1)" />
               <p className="text-2xl font-bold">{formatter.format(periodInfo.income)}</p>
             </div>
             {/* Income breakdown by currency */}
@@ -46,7 +46,7 @@ export const PeriodSummary = ({ periodInfo }: PeriodSummaryProps): ReactNode => 
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Expense</p>
             <div className="flex items-center gap-1">
-              <div className="h-3 w-3 rounded-sm bg-[hsl(var(--chart-2))]" />
+              <div className="h-3 w-3 rounded-sm bg-(--chart-2)" />
               <p className="text-2xl font-bold">{formatter.format(periodInfo.expense)}</p>
             </div>
             {/* Expense breakdown by currency */}
@@ -69,7 +69,7 @@ export const PeriodSummary = ({ periodInfo }: PeriodSummaryProps): ReactNode => 
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Delta</p>
             <div className="flex items-center gap-1">
-              <div className="h-3 w-3 rounded-sm bg-[hsl(var(--chart-3))]" />
+              <div className="h-3 w-3 rounded-sm bg-(--chart-3)" />
               <p className="text-2xl font-bold">{formatter.format(periodInfo.delta)}</p>
             </div>
             {/* Delta breakdown by currency */}
@@ -92,7 +92,7 @@ export const PeriodSummary = ({ periodInfo }: PeriodSummaryProps): ReactNode => 
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">Cumulative</p>
             <div className="flex items-center gap-1">
-              <div className="h-3 w-3 rounded-sm bg-[hsl(var(--chart-4))]" />
+              <div className="h-3 w-3 rounded-sm bg-(--chart-4)" />
               <p className="text-2xl font-bold">{formatter.format(periodInfo.cumulative)}</p>
             </div>
           </div>
