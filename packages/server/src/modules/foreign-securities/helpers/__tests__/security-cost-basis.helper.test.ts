@@ -423,6 +423,80 @@ describe('calculateFifoCostBasis', () => {
     expect(result.coveredUnits).toBe(0);
   });
 
+  it('absorbs a feed-rounding shortfall into the lots drawn, at no extra cost', () => {
+    const target = redemption('r1', '2025-03-01', 16002.44, 210_000);
+
+    const result = calculateFifoCostBasis(
+      [
+        buy('b1', '2024-01-10', 8099.98, 100_000),
+        buy('b2', '2024-02-10', 7902.45, 100_000),
+        target,
+      ],
+      target,
+      Currency.Usd,
+    );
+
+    expect(result.redeemedUnits).toBeCloseTo(16002.44, 6);
+    expect(result.coveredUnits).toBeCloseTo(16002.44, 6);
+    expect(result.missingUnits).toBe(0);
+    expect(result.unknownCostUnits).toBe(0);
+    expect(result.costForeign).toBeCloseTo(200_000, 4);
+    expect(result.lots[0]?.executionId).toBe('b1');
+    expect(result.lots[0]?.units).toBeCloseTo(8099.98, 6);
+    expect(result.lots[1]?.executionId).toBe('b2');
+    expect(result.lots[1]?.units).toBeCloseTo(7902.46, 6);
+    expect(result.lots[1]?.costForeign).toBeCloseTo(100_000, 4);
+  });
+
+  it('still reports a shortfall above the rounding tolerance as missing', () => {
+    const target = redemption('r1', '2025-03-01', 10.02, 1100);
+
+    const result = calculateFifoCostBasis(
+      [buy('b1', '2024-01-10', 10, 1000), target],
+      target,
+      Currency.Usd,
+    );
+
+    expect(result.coveredUnits).toBe(10);
+    expect(result.missingUnits).toBeCloseTo(0.02, 6);
+  });
+
+  it('does not read a rounding residue after an earlier sale as an unknown opening position', () => {
+    const target = redemption('r1', '2025-03-01', 5, 550);
+
+    const result = calculateFifoCostBasis(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        sell('s1', '2024-02-10', 10.01, 600),
+        buy('b2', '2024-03-10', 5, 500),
+        target,
+      ],
+      target,
+      Currency.Usd,
+    );
+
+    expect(result.openingPositionUnknown).toBe(false);
+    expect(result.coveredUnits).toBe(5);
+    expect(result.missingUnits).toBe(0);
+  });
+
+  it('still flags a shortfall above the rounding tolerance after an earlier sale', () => {
+    const target = redemption('r1', '2025-03-01', 5, 550);
+
+    const result = calculateFifoCostBasis(
+      [
+        buy('b1', '2024-01-10', 10, 1000),
+        sell('s1', '2024-02-10', 10.02, 600),
+        buy('b2', '2024-03-10', 5, 500),
+        target,
+      ],
+      target,
+      Currency.Usd,
+    );
+
+    expect(result.openingPositionUnknown).toBe(true);
+  });
+
   describe('lots, and transfers between the owner accounts', () => {
     const inNew = <T extends CostBasisExecution>(row: T): T => ({
       ...row,
@@ -446,6 +520,27 @@ describe('calculateFifoCostBasis', () => {
         net_value_settlement_currency: '0',
         account_number: accountNumber,
       });
+
+    it('absorbs a rounding residue in a transfer out without flagging the accounts or adding an unknown lot', () => {
+      const target = inNew(redemption('r1', '2025-03-01', 10.01, 1100));
+
+      const result = calculateFifoCostBasis(
+        [
+          buy('b1', '2024-01-10', 10, 1000),
+          transfer('out', '2024-06-01', 10.01, 'out'),
+          transfer('in', '2024-06-02', 10.01, 'in'),
+          target,
+        ],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.openingPositionUnknown).toBe(false);
+      expect(result.coveredUnits).toBeCloseTo(10.01, 6);
+      expect(result.unknownCostUnits).toBe(0);
+      expect(result.missingUnits).toBe(0);
+      expect(result.costForeign).toBeCloseTo(1000, 6);
+    });
 
     it('lists the costed lots the units were drawn from, with their acquisitions', () => {
       const target = sell('s1', '2025-03-01', 15, 1800);
