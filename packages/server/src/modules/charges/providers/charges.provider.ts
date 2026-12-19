@@ -904,8 +904,11 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
 `;
 
 /**
- * The owner's charges that have the same main counterparty as the given one ($businessId), or
- * exactly the same set of counterparties ($businessArray), newest first. Optionally only those
+ * Candidate charges that touch the given main counterparty ($businessId, directly or through the
+ * security business of an execution booked by the charge) or the same businesses ($businessArray),
+ * newest first. The returned set is a superset for resolved counterparty matching: callers resolve
+ * each candidate with getChargeBusinesses (which applies offsetting-security pruning and directly
+ * booked executions) and keep those sharing the source's counterparty. Optionally only charges
  * missing tags or a description, or whose tags or description differ from the given ones.
  *
  * Unlike the charges list, misc expenses do not count as counterparties here, and only what the
@@ -913,29 +916,65 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
  */
 const getSimilarCharges = sql<IGetSimilarChargesQuery>`
   WITH
-  -- Every match touches businessId or one of businessArray, so the charges that
-  -- touch none of them are left out before anything is aggregated. The exception is an empty
-  -- businessArray, which matches the charges whose only counterparty is the owner.
+  -- Every match touches businessId or one of businessArray (directly, or through a security
+  -- business the charge books an execution for), so the charges that touch none of them are left
+  -- out before anything is aggregated. The exception is an empty businessArray, which matches the
+  -- charges whose only counterparty is the owner.
+  source_business_ids AS (
+    SELECT unnest(
+      ARRAY[$businessId::UUID] || COALESCE($businessArray::UUID[], '{}'::UUID[])
+    ) AS id
+  ),
+
+  -- The security businesses of executions charges book directly (stock distributions): the
+  -- Poalim key of the execution, falling back to its ISIN. Mirrors linkedExecutionBusinessIds in
+  -- charges/helpers/common.helper.ts.
+  linked_charge_businesses AS (
+    SELECT DISTINCT
+      l.charge_id,
+      l.owner_id,
+      COALESCE(key_si.business_id, isin_si.business_id) AS business_id
+    FROM accounter_schema.charges_securities_executions l
+    JOIN accounter_schema.poalim_securities_transactions t
+      ON t.id = l.execution_id AND t.owner_id = l.owner_id
+    LEFT JOIN accounter_schema.security_identifiers key_si
+      ON key_si.owner_id = l.owner_id
+      AND key_si.identifier_type = 'POALIM_SECURITY_KEY'
+      AND key_si.identifier_value = t.security
+    LEFT JOIN accounter_schema.security_identifiers isin_si
+      ON key_si.business_id IS NULL
+      AND isin_si.owner_id = l.owner_id
+      AND isin_si.identifier_type = 'ISIN'
+      AND isin_si.identifier_value = t.isin
+    WHERE COALESCE(key_si.business_id, isin_si.business_id) IS NOT NULL
+  ),
+
   touching_charges AS (
     SELECT t.charge_id FROM accounter_schema.transactions t
-    WHERE t.business_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+    WHERE t.business_id IN (SELECT id FROM source_business_ids)
     UNION
     SELECT d.charge_id FROM accounter_schema.documents d
-    WHERE d.creditor_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
-      OR d.debtor_id = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+    WHERE d.creditor_id IN (SELECT id FROM source_business_ids)
+      OR d.debtor_id IN (SELECT id FROM source_business_ids)
     UNION
     SELECT lr.charge_id FROM accounter_schema.ledger_records lr
-    WHERE lr.credit_entity1 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
-      OR lr.credit_entity2 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
-      OR lr.debit_entity1 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
-      OR lr.debit_entity2 = ANY (ARRAY[$businessId::UUID] || $businessArray::UUID[])
+    WHERE lr.credit_entity1 IN (SELECT id FROM source_business_ids)
+      OR lr.credit_entity2 IN (SELECT id FROM source_business_ids)
+      OR lr.debit_entity1 IN (SELECT id FROM source_business_ids)
+      OR lr.debit_entity2 IN (SELECT id FROM source_business_ids)
+    UNION
+    SELECT lcb.charge_id FROM linked_charge_businesses lcb
+    WHERE lcb.business_id IN (SELECT id FROM source_business_ids)
   ),
 
   owner_charges AS (
     SELECT c.*
     FROM accounter_schema.charges c
     WHERE c.owner_id = $ownerId
-      AND (cardinality($businessArray::UUID[]) = 0 OR c.id IN (SELECT charge_id FROM touching_charges))
+      AND (
+        COALESCE(cardinality($businessArray::UUID[]), 0) = 0
+        OR c.id IN (SELECT charge_id FROM touching_charges)
+      )
       AND ($withMissingDescription::BOOLEAN IS NOT TRUE OR c.user_description IS NULL)
       AND (
         $descriptionDifferentThan::TEXT IS NULL
@@ -1032,6 +1071,13 @@ const getSimilarCharges = sql<IGetSimilarChargesQuery>`
   LEFT JOIN ledger_dates ld ON ld.charge_id = c.id
   WHERE (
       b.id = $businessId
+      OR $businessId = ANY (COALESCE(bbc.filtered_business_array, '{}'::UUID[]))
+      OR EXISTS (
+        SELECT 1 FROM linked_charge_businesses lcb
+        WHERE lcb.charge_id = c.id
+          AND lcb.owner_id = c.owner_id
+          AND lcb.business_id IN (SELECT id FROM source_business_ids)
+      )
       OR (bbc.business_array @> $businessArray::UUID[] AND bbc.business_array <@ $businessArray::UUID[])
     )
     AND (

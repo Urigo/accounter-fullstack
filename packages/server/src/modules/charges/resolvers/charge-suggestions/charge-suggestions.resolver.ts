@@ -29,8 +29,9 @@ import { TransactionsProvider } from '../../../transactions/providers/transactio
 import { suggestTransactionBusinessId } from '../../../transactions/resolvers/transaction-suggestions.resolver.js';
 import { getChargeType } from '../../helpers/charge-type.js';
 import { calculateTotalAmount, getChargeBusinesses } from '../../helpers/common.helper.js';
+import { filterSimilarCharges } from '../../helpers/similar-charges.helper.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
-import type { ChargesModule } from '../../types.js';
+import type { ChargesModule, IGetChargesByIdsResult } from '../../types.js';
 import { missingConversionInfoSuggestions } from './conversion-suggeestions.resolver.js';
 import { missingMonthlyVatInfoSuggestions } from './monthly-vat-suggestions.resolver.js';
 
@@ -696,7 +697,7 @@ export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {
           throw new GraphQLError(`Charge not found: ${chargeId}`);
         }
 
-        const similarCharges = await injector
+        const candidateCharges = await injector
           .get(ChargesProvider)
           .getSimilarCharges({
             businessId: mainBusinessId,
@@ -716,7 +717,17 @@ export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {
             });
             throw new GraphQLError('Error fetching similar charges');
           });
-        return similarCharges;
+
+        const resolvedCandidates = await Promise.all(
+          candidateCharges.map(async charge => ({
+            charge,
+            businesses: await getChargeBusinesses(
+              charge as unknown as IGetChargesByIdsResult,
+              injector,
+            ),
+          })),
+        );
+        return filterSimilarCharges(resolvedCandidates, { mainBusinessId, allBusinessIds });
       } catch (error) {
         throw errorSimplifier('Unexpected error fetching similar charges', error);
       }
@@ -742,7 +753,7 @@ export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {
           ownerId = (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
         }
 
-        const similarCharges = await injector
+        const candidateCharges = await injector
           .get(ChargesProvider)
           .getSimilarCharges({
             businessId,
@@ -758,7 +769,20 @@ export const chargeSuggestionsResolvers: ChargesModule.Resolvers = {
             });
             throw new GraphQLError('Error fetching similar charges by business');
           });
-        return similarCharges;
+
+        const resolvedCandidates = await Promise.all(
+          candidateCharges.map(async charge => ({
+            charge,
+            businesses: await getChargeBusinesses(
+              charge as unknown as IGetChargesByIdsResult,
+              injector,
+            ),
+          })),
+        );
+        return filterSimilarCharges(resolvedCandidates, {
+          mainBusinessId: businessId,
+          allBusinessIds: null,
+        });
       } catch (error) {
         throw errorSimplifier('Unexpected error fetching similar charges by business', error);
       }
