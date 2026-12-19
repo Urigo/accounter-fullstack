@@ -3246,22 +3246,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/batch-delegate@npm:^11.0.4":
-  version: 11.0.4
-  resolution: "@graphql-tools/batch-delegate@npm:11.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    dataloader: "npm:^2.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/da19862d4fbf4747a5ac74d240783bbe72e08910608cfe7f6986ee252ffa81481906fdc7efa864a63438f4c98188faa94b81644f13d3dde98c5898a578c4b0dc
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/batch-delegate@npm:^11.0.5":
+"@graphql-tools/batch-delegate@npm:^11.0.4, @graphql-tools/batch-delegate@npm:^11.0.5":
   version: 11.0.5
   resolution: "@graphql-tools/batch-delegate@npm:11.0.5"
   dependencies:
@@ -3276,22 +3261,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/batch-execute@npm:^11.0.3":
-  version: 11.0.3
-  resolution: "@graphql-tools/batch-execute@npm:11.0.3"
-  dependencies:
-    "@graphql-hive/signal": "npm:^3.1.0"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    dataloader: "npm:^2.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/de483339cd1c38a28da9cee7b100b334d5c35c867aa018f8e6d4dd3467a184b0e01cc5aed1ec9859ef9be97770b4d7d77266343e2b8af25ee398d20fd1451ef0
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/batch-execute@npm:^11.0.4":
+"@graphql-tools/batch-execute@npm:^11.0.3, @graphql-tools/batch-execute@npm:^11.0.4":
   version: 11.0.4
   resolution: "@graphql-tools/batch-execute@npm:11.0.4"
   dependencies:
@@ -3349,20 +3319,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/executor-common@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "@graphql-tools/executor-common@npm:2.1.0"
-  dependencies:
-    "@envelop/core": "npm:^6.0.1"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/fetch": "npm:^0.12.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/56958b4cda4540d1823f9d425859410c4fea20b9c5c8db4a3d58879b527996545d789096df4dc6ec1a259d586cd88cdd85a2093567a48b0d71c7591cca1d9fd2
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/executor-common@npm:^2.1.1":
+"@graphql-tools/executor-common@npm:^2.1.0, @graphql-tools/executor-common@npm:^2.1.1":
   version: 2.1.1
   resolution: "@graphql-tools/executor-common@npm:2.1.1"
   dependencies:
@@ -3670,20 +3627,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/stitching-directives@npm:^5.0.4":
-  version: 5.0.4
-  resolution: "@graphql-tools/stitching-directives@npm:5.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/bdbae32957ee53f5d6a70b0955429d16d555de439026382b554c6b03d555c7f67f7ce18ce416e442a35d77f5cac43f6bb1d7bb232dd6b4bd539809713a159c09
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/stitching-directives@npm:^5.0.5":
+"@graphql-tools/stitching-directives@npm:^5.0.4, @graphql-tools/stitching-directives@npm:^5.0.5":
   version: 5.0.5
   resolution: "@graphql-tools/stitching-directives@npm:5.0.5"
   dependencies:
@@ -3755,22 +3699,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/wrap@npm:^12.0.0, @graphql-tools/wrap@npm:^12.0.4":
-  version: 12.0.4
-  resolution: "@graphql-tools/wrap@npm:12.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/schema": "npm:^11.0.10"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/59c22d68887a02d82f18b884b726f3a577abf5a6e1807f7bf1943c73dc028e22b66a2863a8d3ca2221c0d9671a319c3f3bd8b0d574d1d248028d884eb5f6b329
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/wrap@npm:^12.0.5":
+"@graphql-tools/wrap@npm:^12.0.0, @graphql-tools/wrap@npm:^12.0.4, @graphql-tools/wrap@npm:^12.0.5":
   version: 12.0.5
   resolution: "@graphql-tools/wrap@npm:12.0.5"
   dependencies:
@@ -9674,16 +9603,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
-  version: 26.6.6
-  resolution: "@types/node@npm:26.6.6"
-  dependencies:
-    undici-types: "npm:~8.9.0"
-  checksum: 10c0/5cb63f644f6e85a257a9cd2403cbcbe196760e2a35fd3ec9fb8b5cff663e14cc832b198cc17b53f870a2e30900ed45a1fb3f53e6589aba26b8e8c484aa672053
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:26.6.12":
+"@types/node@npm:*, @types/node@npm:26.6.12, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
   version: 26.6.12
   resolution: "@types/node@npm:26.6.12"
   dependencies:
@@ -9905,69 +9825,69 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript-eslint/parser@npm:8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/parser@npm:8.75.0"
+"@typescript-eslint/parser@npm:8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/parser@npm:8.76.0"
   dependencies:
-    "@typescript-eslint/scope-manager": "npm:8.75.0"
-    "@typescript-eslint/types": "npm:8.75.0"
-    "@typescript-eslint/typescript-estree": "npm:8.75.0"
-    "@typescript-eslint/visitor-keys": "npm:8.75.0"
+    "@typescript-eslint/scope-manager": "npm:8.76.0"
+    "@typescript-eslint/types": "npm:8.76.0"
+    "@typescript-eslint/typescript-estree": "npm:8.76.0"
+    "@typescript-eslint/visitor-keys": "npm:8.76.0"
     debug: "npm:^4.4.3"
   peerDependencies:
     eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 10c0/0780d82628444fa8e972976d39dfa7d532b7b2ef739c6d2bbd859410363e00737996b7f54157847f954ad2fd7aea4ff4dbfc7178419f68884c96eed082bb4d89
+  checksum: 10c0/5f2e1dd6868617a2ddede96a622d9ef2a7ad0a750553811174518ba35bdfa93c4309d19cb090e1c8b48ea219e99a207cf41f1b1378b25704f690f35af4b5dd7f
   languageName: node
   linkType: hard
 
-"@typescript-eslint/project-service@npm:8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/project-service@npm:8.75.0"
+"@typescript-eslint/project-service@npm:8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/project-service@npm:8.76.0"
   dependencies:
-    "@typescript-eslint/tsconfig-utils": "npm:^8.75.0"
-    "@typescript-eslint/types": "npm:^8.75.0"
+    "@typescript-eslint/tsconfig-utils": "npm:^8.76.0"
+    "@typescript-eslint/types": "npm:^8.76.0"
     debug: "npm:^4.4.3"
   peerDependencies:
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 10c0/636190587ef5f9a4dac16835cb9731b4166d892714ac17d32b5b622488c261adcd44625242ead11cecdf16bc219345bf49fcec9ae68dddc994be521ed047480e
+  checksum: 10c0/5d7cd1a9a3e5286410298ede116b42984366ef36ccc1998ad99e83acd7f9f98e768b8602b2f6d3ca7c292c7efa2522a600b9f862ec5778ee5cad4a4436096e90
   languageName: node
   linkType: hard
 
-"@typescript-eslint/scope-manager@npm:8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/scope-manager@npm:8.75.0"
+"@typescript-eslint/scope-manager@npm:8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/scope-manager@npm:8.76.0"
   dependencies:
-    "@typescript-eslint/types": "npm:8.75.0"
-    "@typescript-eslint/visitor-keys": "npm:8.75.0"
-  checksum: 10c0/7943f0a73420ee1a2b69676aff8420d9736e1852bd7ee0c940a8da007ecf23b33e2cb5c7813dc0ffacda551da9cc6fb0a0b34b74bd753e2646bfe3ddff2f0439
+    "@typescript-eslint/types": "npm:8.76.0"
+    "@typescript-eslint/visitor-keys": "npm:8.76.0"
+  checksum: 10c0/693b5d6e790b75dcee5eec8847264dab2bd647bc12e6ec3da2550c3ad2ede0a1217c2af0b360a87bcbd9a11006609644c24581af612d4185c00d156681986d08
   languageName: node
   linkType: hard
 
-"@typescript-eslint/tsconfig-utils@npm:8.75.0, @typescript-eslint/tsconfig-utils@npm:^8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/tsconfig-utils@npm:8.75.0"
+"@typescript-eslint/tsconfig-utils@npm:8.76.0, @typescript-eslint/tsconfig-utils@npm:^8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/tsconfig-utils@npm:8.76.0"
   peerDependencies:
     typescript: ">=4.8.4 <6.1.0"
-  checksum: 10c0/0e7e59cc79b2d9c60169eda7132dc0cef390fa875faa527f461f9afd9df2ef19ea7b116b01bd36a480496fb79a3ef59964c2bcc1cdc5a496f7747c813e5aaed1
+  checksum: 10c0/f07d48c4a52c2023c6933efa5a53daf250934909baabeabe55a87fef03f0eca1c882125704bbdddce4630f68c879cbe6a9494333cc55e301055e01e59da18826
   languageName: node
   linkType: hard
 
-"@typescript-eslint/types@npm:8.75.0, @typescript-eslint/types@npm:^8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/types@npm:8.75.0"
-  checksum: 10c0/90a63a92ab00ae338ae6aaa9cfe65a2bc2aff154d7bf5e8b46feb723e771b1e62da8bd91a4f177e298105a80e52fb987abcd6bf53d778c2c6eb12e633de89594
+"@typescript-eslint/types@npm:8.76.0, @typescript-eslint/types@npm:^8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/types@npm:8.76.0"
+  checksum: 10c0/80c5dd3a655615e9ed5db021bb785f19e753f869befdeb0157e23b01592b83dbd294a6bf1c36153762157affb0cd8b80163c7146818933b0ec6a5a0b3c1508b1
   languageName: node
   linkType: hard
 
-"@typescript-eslint/typescript-estree@npm:8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/typescript-estree@npm:8.75.0"
+"@typescript-eslint/typescript-estree@npm:8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/typescript-estree@npm:8.76.0"
   dependencies:
-    "@typescript-eslint/project-service": "npm:8.75.0"
-    "@typescript-eslint/tsconfig-utils": "npm:8.75.0"
-    "@typescript-eslint/types": "npm:8.75.0"
-    "@typescript-eslint/visitor-keys": "npm:8.75.0"
+    "@typescript-eslint/project-service": "npm:8.76.0"
+    "@typescript-eslint/tsconfig-utils": "npm:8.76.0"
+    "@typescript-eslint/types": "npm:8.76.0"
+    "@typescript-eslint/visitor-keys": "npm:8.76.0"
     debug: "npm:^4.4.3"
     minimatch: "npm:^11.0.1"
     semver: "npm:^7.7.3"
@@ -9975,21 +9895,24 @@ __metadata:
     ts-api-utils: "npm:^2.5.0"
   peerDependencies:
     "@typescript/native": "*"
+    tsrs: ">=7.1.0-beta.tsrs2"
     typescript: ">=4.8.4 <6.1.0"
   peerDependenciesMeta:
     "@typescript/native":
       optional: true
-  checksum: 10c0/4ef1fd4857e7f920ffa936c00f4b9508bc837b0f50e7c31781913ded9e372facca6eaa2cbe1ec0314512f7b4622668d71b0632ec3e09d5f57f95e3a77d3a4eee
+    tsrs:
+      optional: true
+  checksum: 10c0/7323e203b1b0a8dd056817eae83a06bd975e3dbdbc93c77ca97a31130d882bac385038e71c213c3bb24c69d50aff95a7e0c7afd5fc92b73233195d88df1bd5e3
   languageName: node
   linkType: hard
 
-"@typescript-eslint/visitor-keys@npm:8.75.0":
-  version: 8.75.0
-  resolution: "@typescript-eslint/visitor-keys@npm:8.75.0"
+"@typescript-eslint/visitor-keys@npm:8.76.0":
+  version: 8.76.0
+  resolution: "@typescript-eslint/visitor-keys@npm:8.76.0"
   dependencies:
-    "@typescript-eslint/types": "npm:8.75.0"
+    "@typescript-eslint/types": "npm:8.76.0"
     eslint-visitor-keys: "npm:^5.0.0"
-  checksum: 10c0/9cf3e422719d4ab60f47aea801b5851c24e7af041ac01d1d1a27a9ed307ff332694d7d939e66a0f8cdd5e9152d4ca95103a581316a20704ce8465970996d0cc5
+  checksum: 10c0/00ca55a263f62f054e26b38fb5162797c0930069b05a9358306051fb6b69eb11b383250ec453d208a25fda43730aca803cf6ff486e617c646b4a1681f65d17ce
   languageName: node
   linkType: hard
 
@@ -10530,7 +10453,7 @@ __metadata:
     "@theguild/prettier-config": "npm:3.0.1"
     "@types/node": "npm:26.6.12"
     "@types/pg": "npm:8.23.1"
-    "@typescript-eslint/parser": "npm:8.75.0"
+    "@typescript-eslint/parser": "npm:8.76.0"
     "@typescript/native": "npm:typescript@7.1.2"
     "@vitest/coverage-v8": "npm:5.1.1"
     bob-the-bundler: "npm:7.0.1"
@@ -18697,17 +18620,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"qs@npm:^6.12.3, qs@npm:^6.7.0":
-  version: 6.17.1
-  resolution: "qs@npm:6.17.1"
-  dependencies:
-    es-define-property: "npm:^1.0.1"
-    side-channel: "npm:^1.1.1"
-  checksum: 10c0/55f09dd0282fda70ce9475719158f910f2214477b95aa7284675fb9977c9cdae89fb495423399227331de76766703aaa71372e96cded05046e21713c033e885d
-  languageName: node
-  linkType: hard
-
-"qs@npm:^6.17.1":
+"qs@npm:^6.12.3, qs@npm:^6.17.1, qs@npm:^6.7.0":
   version: 6.17.2
   resolution: "qs@npm:6.17.2"
   dependencies:

@@ -80,7 +80,7 @@
     "@theguild/prettier-config": "3.0.1",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
-    "@typescript-eslint/parser": "8.75.0",
+    "@typescript-eslint/parser": "8.76.0",
     "@typescript/native": "npm:typescript@7.1.2",
     "@vitest/coverage-v8": "5.1.1",
     "bob-the-bundler": "7.0.1",
