@@ -13,7 +13,7 @@ import { AddFlightExpense } from '../buttons/add-flight-expense.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 import { FlightsRow } from './flights-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportFlightsTableFields on BusinessTripFlightExpense {
     id
@@ -36,7 +36,7 @@ export const FlightsTable = ({
   onChange,
 }: Props): ReactElement => {
   if (!expenses?.length) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return onChange ? <AddFlightExpense businessTripId={businessTripId} onAdd={onChange} /> : <></>;
   }
 

@@ -50,7 +50,7 @@ export function RowExpansion({
       noteRowOpened(chargeId);
     }
     // Once per opening: the row is mounted while it is open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // A try after a failure asks the server again.
   const [attempt, setAttempt] = useState(0);

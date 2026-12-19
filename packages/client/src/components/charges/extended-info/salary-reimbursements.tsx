@@ -17,7 +17,7 @@ import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SalaryChargeReimbursements($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
@@ -57,7 +57,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation ReimburseExpenseWithSalary(
     $salaryChargeId: UUID!
@@ -76,7 +76,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RemoveSalaryReimbursement($id: UUID!) {
     removeSalaryReimbursement(id: $id) {

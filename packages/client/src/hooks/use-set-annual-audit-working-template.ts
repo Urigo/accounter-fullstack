@@ -6,7 +6,7 @@ import {
 import { useApiMutation } from './use-api-mutation.js';
 import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SetAnnualAuditWorkingTemplate($input: SetAnnualAuditWorkingTemplateInput!) {
     setAnnualAuditWorkingTemplate(input: $input) {

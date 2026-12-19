@@ -6,7 +6,7 @@ import { formatFormPercent } from '../tax-form-print-kit/index.js';
 
 // The only place the screen reads `Report901a.competitiveness`: its shape follows the server, and
 // this fragment and component are all that change with it. It is not on the printed form.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form901aCompetitiveness on Report901a {
     id

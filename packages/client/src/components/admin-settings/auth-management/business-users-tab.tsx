@@ -17,7 +17,7 @@ import { ListBusinessUsersDocument, type ListBusinessUsersQuery } from '@/gql/gr
 import { useRemoveBusinessUser } from '@/hooks/use-remove-business-user.js';
 import { ConfirmationModal } from '../../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ListBusinessUsers {
     listBusinessUsers {

@@ -19,7 +19,7 @@ import { Badge } from '../../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SalaryChargePayroll($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

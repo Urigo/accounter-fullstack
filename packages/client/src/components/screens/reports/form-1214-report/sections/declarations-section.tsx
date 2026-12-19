@@ -5,7 +5,7 @@ import { Form1214DeclarationsEditor } from '../declarations-editor.js';
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214DeclarationsSection on Report1214 {
     id

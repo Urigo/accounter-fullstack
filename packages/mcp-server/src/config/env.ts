@@ -1,8 +1,8 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config as dotenv } from 'dotenv';
 import zod from 'zod';
 import { localDevAuthRefusals } from '../auth/local-dev-auth.js';
+import { loadEnvFiles } from './env-files.js';
 
 /**
  * Environment configuration for the Accounter MCP server.
@@ -106,7 +106,7 @@ export const envSchema = zod
     OTEL_SERVICE_NAMESPACE: emptyStringAsUndefined(zod.string().optional().default('accounter')),
     // No schema default: it falls back to NODE_ENV in `parseEnv`, read from the same source, so
     // a NODE_ENV that `.env` supplies counts too. (A default here would read `process.env` when
-    // the module is imported, before `loadEnv` runs dotenv.)
+    // the module is imported, before `loadEnv` reads the `.env` file.)
     OTEL_DEPLOYMENT_ENV: emptyStringAsUndefined(zod.string().optional()),
     OTEL_EXPORTER_OTLP_ENDPOINT: emptyStringAsUndefined(zod.string().optional()),
     OTEL_EXPORTER_OTLP_HEADERS: emptyStringAsUndefined(zod.string().optional()),
@@ -321,25 +321,20 @@ export function parseEnv(source: NodeJS.ProcessEnv): AppConfig {
  */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-  dotenv({
-    path:
-      process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
-        ? process.env.TEST_ENV_FILE
-        : [resolve(packageRoot, '.env')],
-    // dotenv >= 18 announces every injection on stderr (it used stdout before).
-    // Keep it out of the startup output so a validation failure is the first
-    // thing reported, and so the banner never interleaves with the logger.
-    quiet: true,
-    // Populate the caller-provided source (defaults to process.env) rather than
-    // always mutating process.env, so a custom source is honored end to end.
-    processEnv: source,
-  });
+  // Fills the caller-provided source (process.env by default), so a custom source is honoured
+  // end to end. Prints nothing, so a validation failure is the first thing reported.
+  loadEnvFiles(
+    process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
+      ? process.env.TEST_ENV_FILE
+      : [resolve(packageRoot, '.env')],
+    source,
+  );
 
   try {
     return parseEnv(source);
   } catch (error) {
     if (error instanceof EnvValidationError) {
-      // eslint-disable-next-line no-console
+      // oxlint-disable-next-line no-console
       console.error('[env] Invalid environment variables:\n' + error.report);
       process.exit(1);
     }

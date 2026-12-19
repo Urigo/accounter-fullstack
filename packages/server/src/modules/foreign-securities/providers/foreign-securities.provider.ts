@@ -632,11 +632,9 @@ export class ForeignSecuritiesProvider {
     ownerId: string,
   ): Promise<Map<string, SecurityExecutionRow>> {
     const cacheKey = ownedKey(ownerId, chargeId);
-    let cached = this.chargeExecutionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.loadChargeExecutionsByTransactionId(chargeId, ownerId);
-      this.chargeExecutionsCache.set(cacheKey, cached);
-    }
+    const cached = this.chargeExecutionsCache.getOrInsertComputed(cacheKey, () =>
+      this.loadChargeExecutionsByTransactionId(chargeId, ownerId),
+    );
     return cached;
   }
 
@@ -771,13 +769,11 @@ export class ForeignSecuritiesProvider {
     }
 
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerHistoryCache.get(cacheKey);
-    if (!cached) {
-      cached = getSecurityExecutionsByBusinessIds
+    const cached = this.ownerHistoryCache.getOrInsertComputed(cacheKey, () =>
+      getSecurityExecutionsByBusinessIds
         .run({ businessIds: [securityBusiness.id] }, this.db)
-        .then(executions => executions.filter(row => row.owner_id === ownerId));
-      this.ownerHistoryCache.set(cacheKey, cached);
-    }
+        .then(executions => executions.filter(row => row.owner_id === ownerId)),
+    );
     return cached;
   }
 
@@ -830,13 +826,11 @@ export class ForeignSecuritiesProvider {
     }
 
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerTransactionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.getSecurityBusinessHistory(securityBusiness).then(
+    const cached = this.ownerTransactionsCache.getOrInsertComputed(cacheKey, () =>
+      this.getSecurityBusinessHistory(securityBusiness).then(
         ({ transactionByExecutionId }) => transactionByExecutionId,
-      );
-      this.ownerTransactionsCache.set(cacheKey, cached);
-    }
+      ),
+    );
     return cached;
   }
 

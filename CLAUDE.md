@@ -61,7 +61,7 @@ yarn install            # Install all dependencies
 yarn generate           # Run GraphQL + SQL codegen (concurrent)
 yarn generate:watch     # Watch mode for codegen
 yarn build              # Full build (generate → tools → main)
-yarn lint               # ESLint across the repo
+yarn lint               # Oxlint (JS/TS), then ESLint for the GraphQL rules only
 yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)
@@ -69,6 +69,18 @@ yarn test:integration   # Unit + integration tests
 yarn local:setup        # Docker + DB init + codegen
 yarn seed:admin-context # Seed admin context for server
 ```
+
+# Linting
+
+- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`, carried over from the former
+  ESLint config, `eslint-plugin-sonarjs` included as a JS plugin). It runs in seconds; no type
+  information is used yet.
+- **ESLint** runs only `@graphql-eslint`: the schema rules on the server's `typeDefs` and the
+  operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
+- Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,
+  and an `eslint-disable` comment naming a rule ESLint does not load fails the GraphQL lint.
+- Oxlint also honours `eslint-disable` comments, so leave the ones in deployed migrations as they
+  are: CI refuses any edit to an existing migration file.
 
 # Code Generation
 
@@ -84,12 +96,19 @@ Two TypeScripts are installed, on purpose:
 - `@typescript/native` is TypeScript 7 (`npm:typescript@7.x`). It provides `tsc`, so every typecheck
   and build, `bob` included, runs on TypeScript 7.
 - `typescript` is the TypeScript 6 compiler API (`npm:@typescript/typescript6`, whose binary is
-  `tsc6`). typescript-eslint and `@pgtyped/cli` load that API, and neither supports TypeScript 7
-  yet. Two tests import it too. Do not point `typescript` at TypeScript 7 until they do.
+  `tsc6`). `@pgtyped/cli` and `@typescript-eslint/parser` (ESLint's parser for the TypeScript files
+  the GraphQL rules read) load that API, and neither supports TypeScript 7 yet. Two tests import it
+  too. Do not point `typescript` at TypeScript 7 until they do.
 - A package that runs `tsc` must declare `@typescript/native` itself: Yarn does not give a workspace
   the binaries of packages it does not depend on.
-- TypeScript 7's `es2026` lib types `Math.sumPrecise`, which Node 26 does not have. Keep `lib` and
-  `target` at or below what the runtime supports.
+- `lib` and `target` follow the runtime, not the compiler. The root config is Node 26: `ES2025` plus
+  the ES2026 parts Node ships, written as `esnext.*` names because TypeScript 7 has no `es2026` name
+  for `disposable` (and TypeScript 6 has no `es2026.*` libs). It leaves out `esnext.math`:
+  TypeScript 7 types `Math.sumPrecise`, which Node 26 does not have. The client sets `DOM` +
+  `ES2025`; published libraries set the `lib` and `target` of the oldest Node in their `engines`.
+- Packages whose source has no enums, namespaces or parameter properties set `erasableSyntaxOnly`,
+  which keeps them within the syntax Node's built-in type stripping accepts. Keep it that way in new
+  code there.
 
 # TypeScript Build Cache
 

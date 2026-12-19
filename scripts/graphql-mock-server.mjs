@@ -1,6 +1,6 @@
 /* eslint-disable no-undef */
 
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 
 /**
  * Auto-mocked GraphQL server for frontend-only development.

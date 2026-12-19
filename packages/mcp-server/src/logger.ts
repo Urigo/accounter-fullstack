@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 import type { RequestContext } from './context.js';
 import { elapsedMs } from './context.js';
 

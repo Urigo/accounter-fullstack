@@ -3,7 +3,7 @@
   "compilerOptions": {
     "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/client.tsbuildinfo",
     "module": "ESNext",
-    "lib": ["DOM", "ESNext"],
+    "lib": ["DOM", "ES2025"],
     "composite": true,
     // `..` rather than `.`: the SHAAM 6111 code lists below are compiled from source (see `paths`).
     "rootDir": "..",
@@ -46,6 +46,8 @@
     "../shaam6111-generator/src/code-names.ts",
     "../shaam6111-generator/src/types/balance-sheet.ts",
     "../shaam6111-generator/src/types/profit-and-loss.ts",
-    "../shaam6111-generator/src/types/tax-adjustment.ts"
+    "../shaam6111-generator/src/types/tax-adjustment.ts",
+    // `vite.config.ts` loads the `.env` files with the shared, dependency-free loader.
+    "../migrations/src/env-files.ts"
   ]
 }

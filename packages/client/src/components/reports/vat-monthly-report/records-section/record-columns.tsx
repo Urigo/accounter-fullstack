@@ -313,7 +313,7 @@ const COLUMN_IDS: Record<VatReportSide, string[]> = {
 
 /** The columns of one side of the report, in their order. */
 // The columns keep their own value types in allColumns; a side's list only needs the common type.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 type RecordColumn = ColumnDef<TableFeaturesConfig, RecordsTableRowType, any>;
 
 export const recordColumns: Record<VatReportSide, RecordColumn[]> = {

@@ -1,7 +1,7 @@
 import { AssignChargeToDepositDocument } from '../gql/graphql.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation AssignChargeToDeposit($chargeId: UUID!, $depositId: String!) {
     assignChargeToDeposit(chargeId: $chargeId, depositId: $depositId) {
