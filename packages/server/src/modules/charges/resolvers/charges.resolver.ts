@@ -5,16 +5,12 @@ import { EMPTY_UUID } from '../../../shared/constants.js';
 import { ChargeSortByField, ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { isInvoice, isReceipt } from '../../documents/helpers/common.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
-import { ledgerGenerationByCharge } from '../../ledger/helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
-import { ledgerRecordsGenerationFullMatchComparison } from '../../ledger/helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
@@ -33,6 +29,7 @@ import {
   fetchChargesConnection,
   fetchFilteredCharges,
 } from '../helpers/filtered-charges.helper.js';
+import { getChargeLedgerValidationStatus } from '../helpers/ledger-validation-status.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
 import { loadNode } from '../helpers/node.helper.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
@@ -59,49 +56,6 @@ async function chargeTypeChecker(
   } catch (error) {
     throw errorSimplifier('Failed to determine charge type', error);
   }
-}
-
-/**
- * Whether a charge holds no transactions, documents, ledger records or misc
- * expenses. Counts only: enriched rows (from `getChargesByFilters`) carry the
- * aggregates, and otherwise the per-charge loaders are read for their length
- * alone — the meta helpers would additionally re-derive amounts, dates and
- * validation flags this check has no use for.
- */
-async function isChargeEmptyForLedger(
-  charge: IGetChargesByIdsResult,
-  injector: Injector,
-): Promise<boolean> {
-  const isEnriched = isEnrichedFilteredCharge(charge);
-
-  const [transactionsCount, documentsCount, ledgerCount, miscExpensesCount] = await Promise.all([
-    isEnriched
-      ? Number(charge.transactions_count ?? 0)
-      : injector
-          .get(TransactionsProvider)
-          .transactionsByChargeIDLoader.load(charge.id)
-          .then(transactions => transactions.length),
-    isEnriched
-      ? Number(charge.documents_count ?? 0)
-      : injector
-          .get(DocumentsProvider)
-          .getDocumentsByChargeIdLoader.load(charge.id)
-          .then(documents => documents.length),
-    isEnriched
-      ? Number(charge.ledger_count ?? 0)
-      : injector
-          .get(LedgerProvider)
-          .getLedgerRecordsByChargesIdLoader.load(charge.id)
-          .then(records => records.length),
-    injector
-      .get(MiscExpensesProvider)
-      .getExpensesByChargeIdLoader.load(charge.id)
-      .then(expenses => expenses.length),
-  ]);
-
-  return (
-    transactionsCount === 0 && documentsCount === 0 && ledgerCount === 0 && miscExpensesCount === 0
-  );
 }
 
 /**
@@ -870,65 +824,8 @@ export const chargesResolvers: ChargesModule.Resolvers &
         })
         .then(records => records.length);
     },
-    invalidLedger: async (DbCharge, _, context, info) => {
-      const { injector } = context;
-
-      try {
-        const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-        if (await isChargeLocked(DbCharge, injector, ledgerLock)) {
-          return 'VALID';
-        }
-
-        // An empty common-type charge (no transactions, documents, ledger
-        // records or misc expenses) generates an empty, error-free ledger that
-        // trivially matches the empty stored ledger — skip the expensive
-        // generation. Scoped to common-type charges: specialized types may
-        // legitimately report errors on missing data.
-        const chargeType = await getChargeType(DbCharge, injector);
-        if (
-          (chargeType === ChargeTypeEnum.Common ||
-            chargeType === ChargeTypeEnum.CreditcardBankCharge) &&
-          (await isChargeEmptyForLedger(DbCharge, injector))
-        ) {
-          return 'VALID';
-        }
-
-        const generatedLedgerPromise = ledgerGenerationByCharge(
-          DbCharge,
-          { insertLedgerRecordsIfNotExists: false },
-          context,
-          info,
-        );
-
-        const currentRecordPromise = injector
-          .get(LedgerProvider)
-          .getLedgerRecordsByChargesIdLoader.load(DbCharge.id);
-
-        const [currentRecord, generated] = await Promise.all([
-          currentRecordPromise,
-          generatedLedgerPromise,
-        ]);
-
-        if (
-          !generated ||
-          'message' in generated ||
-          generated.balance?.isBalanced === false ||
-          generated.errors?.length > 0
-        ) {
-          return 'INVALID';
-        }
-
-        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
-          currentRecord,
-          generated.records,
-        );
-
-        return fullMatching.isFullyMatched ? 'VALID' : 'DIFF';
-      } catch (err) {
-        console.error(err);
-        return 'INVALID';
-      }
-    },
+    invalidLedger: (DbCharge, _, context, info) =>
+      getChargeLedgerValidationStatus(DbCharge, context, info),
     miscExpensesCount: async (DbCharge, _, { injector }) => {
       if (isEnrichedFilteredCharge(DbCharge)) {
         return Number(DbCharge.misc_expenses_count ?? 0);

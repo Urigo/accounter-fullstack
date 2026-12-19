@@ -329,6 +329,7 @@ export default [
               'UpdatedTransactionsSuccessfulResult',
               'UserContext',
               'ValueDateRestatement',
+              'VatReportMiscGroupCounts',
               'VatReportResult',
               'VatReportRecord',
               'VatReportSummary',

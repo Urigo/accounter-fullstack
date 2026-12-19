@@ -9,7 +9,10 @@ import {
   type RowSelectionState,
   type SortingState,
 } from '@tanstack/react-table';
-import type { ChargeRows_charges$key } from '../__generated__/ChargeRows_charges.graphql.js';
+import type {
+  ChargeRows_charges$data,
+  ChargeRows_charges$key,
+} from '../__generated__/ChargeRows_charges.graphql.js';
 import type { ChargeRowsDeferred_charge$data } from '../__generated__/ChargeRowsDeferred_charge.graphql.js';
 import type { ChargeRowsDiscussions_charge$data } from '../__generated__/ChargeRowsDiscussions_charge.graphql.js';
 import type { ChargeRowsTable_charges$key } from '../__generated__/ChargeRowsTable_charges.graphql.js';
@@ -61,6 +64,8 @@ type Props = {
   onListChanged: () => void;
   /** Offers the rows as a CSV file. */
   showExport?: boolean;
+  /** Shows only the charges it accepts (a screen's search); all of them when unset. */
+  rowFilter?: (charge: ChargeRows_charges$data[number]) => boolean;
 };
 
 /**
@@ -75,6 +80,7 @@ export function ChargeRowsTable({
   onRowSelectionChange,
   onListChanged,
   showExport = false,
+  rowFilter,
 }: Props): ReactElement {
   const nodes = useFragment(chargeRowsTableFragment, charges);
   const rowsData = useFragment<ChargeRows_charges$key>(chargeRowsFragment, nodes);
@@ -119,7 +125,7 @@ export function ChargeRowsTable({
 
   const rows = useMemo(
     () =>
-      rowsData.map(charge => {
+      (rowFilter ? rowsData.filter(rowFilter) : rowsData).map(charge => {
         const refresh = (): void => refreshCharge(charge.id, false);
         return toChargeRow(
           charge,
@@ -140,7 +146,7 @@ export function ChargeRowsTable({
           discussionsById.get(charge.id),
         );
       }),
-    [rowsData, deferredById, discussionsById, refreshCharge, removeRow],
+    [rowsData, rowFilter, deferredById, discussionsById, refreshCharge, removeRow],
   );
 
   // A charge's details are fetched as the pointer heads for its row, as on All Charges.

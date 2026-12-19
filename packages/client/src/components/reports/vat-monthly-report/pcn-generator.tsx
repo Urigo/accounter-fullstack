@@ -21,12 +21,15 @@ const pcnGeneratorQuery = graphql`
 type Props = {
   filter: VatReportFilter;
   isLoading: boolean;
+  /** A button with its name, rather than an icon. */
+  labelled?: boolean;
 };
 
 /** Builds the month's PCN874 file on the server and downloads it. */
 export const PCNGenerator = ({
   filter: { monthDate, financialEntityId },
   isLoading,
+  labelled = false,
 }: Props): ReactElement => {
   const environment = useRelayEnvironment();
   const [fetching, setFetching] = useState(false);
@@ -59,6 +62,14 @@ export const PCNGenerator = ({
     }
   }, [environment, monthDate, financialEntityId]);
 
+  if (labelled) {
+    return (
+      <Button disabled={fetching || isLoading} onClick={() => void generate()}>
+        <FileDigit className="size-4" />
+        {fetching ? 'Generating PCN874…' : 'Generate PCN874 file'}
+      </Button>
+    );
+  }
   return (
     <Tooltip content="Generate and Download PCN874 File">
       <Button
