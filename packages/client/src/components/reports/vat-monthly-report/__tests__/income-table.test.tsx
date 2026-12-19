@@ -31,6 +31,7 @@ function makeIncome(business: Business, index: number): Record<string, unknown> 
   return {
     id: `document-${index}:income`,
     business,
+    charge: { id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
     vatNumber: `1234${index}`,
     image: null,
     allocationNumber: null,
@@ -74,6 +75,7 @@ describe('VAT report income table', () => {
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
             onReportChanged={() => undefined}
+            rowFilter={{ search: '', onlyNotApproved: false }}
           />
         </MemoryRouter>,
       );

@@ -38,6 +38,10 @@ const URQL_PAGE_OPERATIONS = [
 ];
 
 let reportUrl: string;
+let legacyReportUrl: string;
+
+/** The lists the page fetches only when their section is opened. */
+const LAZY_LIST_OPERATIONS = ['BusinessTripsTableQuery', 'MiscTableGroupQuery'];
 
 test.beforeAll(async () => {
   // The report is the admin business's: the owner of the seeded charges.
@@ -49,9 +53,13 @@ test.beforeAll(async () => {
       [CHARGE],
     );
     expect(rows).toHaveLength(1);
-    const filter = { financialEntityId: rows[0].owner_id, monthDate: TAGGABLE.firstDate };
-    reportUrl = `/reports/vat-monthly?vatMonthlyReportFilters=${encodeURIComponent(
-      encodeURIComponent(JSON.stringify(filter)),
+    const ownerId = rows[0].owner_id;
+    const month = TAGGABLE.firstDate.slice(0, 7);
+    reportUrl = `/reports/vat-monthly/${month}?business=${ownerId}`;
+    legacyReportUrl = `/reports/vat-monthly?vatMonthlyReportFilters=${encodeURIComponent(
+      encodeURIComponent(
+        JSON.stringify({ financialEntityId: ownerId, monthDate: TAGGABLE.firstDate }),
+      ),
     )}`;
   } finally {
     await client.end();
@@ -72,9 +80,21 @@ async function openReport(page: Page): Promise<string[]> {
   trackChargesList(page);
   const operations = trackOperations(page);
   await page.goto(reportUrl);
-  await expect(chargeRow(page, CHARGE)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Generate PCN874 file' })).toBeVisible();
   await settle(page);
   return operations;
+}
+
+/**
+ * Opens the three groups of other charges, each fetched as it opens, until the seeded charge shows:
+ * it has no VAT document, so it is in one of them unless it is in "To fix before filing".
+ */
+async function openOtherCharges(page: Page): Promise<void> {
+  for (const group of ['to do', 'half done', 'done']) {
+    await page.getByRole('button', { name: new RegExp(`^Other charges: ${group}\\b`) }).click();
+  }
+  await expect(chargeRow(page, CHARGE)).toBeVisible();
+  await settle(page);
 }
 
 /** The row's status segment for `status`: all three are shown, and one click sets one. */
@@ -86,17 +106,32 @@ test.describe('VAT monthly report', () => {
   // from the changed data.
   test.describe.configure({ retries: 0 });
 
-  test('loads with one report query and nothing through urql', async ({ page }) => {
+  test('loads with one report query, nothing through urql and no closed list', async ({ page }) => {
     const operations = await openReport(page);
 
     expect(operations.filter(name => name === 'VatMonthlyReportQuery')).toHaveLength(1);
     expect(operations.filter(name => URQL_PAGE_OPERATIONS.includes(name))).toEqual([]);
+    expect(operations.filter(name => LAZY_LIST_OPERATIONS.includes(name))).toEqual([]);
+
+    // Each group of other charges is read when it opens, and only then.
+    await openOtherCharges(page);
+    expect(operations.filter(name => name === 'MiscTableGroupQuery')).toHaveLength(3);
+    expect(operations.filter(name => name === 'VatMonthlyReportQuery')).toHaveLength(1);
+  });
+
+  test('an old link opens the same month at its new address', async ({ page }) => {
+    await page.goto(legacyReportUrl);
+    await expect(page).toHaveURL(
+      new RegExp(`/reports/vat-monthly/${TAGGABLE.firstDate.slice(0, 7)}(\\?|$)`),
+    );
+    await expect(page.getByRole('button', { name: 'Generate PCN874 file' })).toBeVisible();
   });
 
   test('an accountant status edit goes through Relay and shows without a refetch', async ({
     page,
   }) => {
     const operations = await openReport(page);
+    await openOtherCharges(page);
     // Whichever status the charge has now, set another.
     const current = await chargeRow(page, CHARGE)
       .getByRole('radio', { checked: true })
