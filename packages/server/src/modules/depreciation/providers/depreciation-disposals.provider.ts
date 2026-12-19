@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -97,7 +98,7 @@ export class DepreciationDisposalsProvider {
 
   private async batchDisposalsByIds(ids: readonly string[]) {
     const disposals = await getDepreciationDisposalsByIds.run({ ids }, this.db);
-    return ids.map(id => disposals.find(disposal => disposal.id === id));
+    return findByKeys(ids, disposals, disposal => disposal.id);
   }
 
   public getDisposalByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -112,7 +113,7 @@ export class DepreciationDisposalsProvider {
     for (const disposal of disposals) {
       this.getDisposalByIdLoader.prime(disposal.id, disposal);
     }
-    return depreciationIds.map(id => disposals.filter(disposal => disposal.depreciation_id === id));
+    return filterByKeys(depreciationIds, disposals, disposal => disposal.depreciation_id);
   }
 
   public getDisposalsByDepreciationIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -124,7 +125,7 @@ export class DepreciationDisposalsProvider {
     for (const disposal of disposals) {
       this.getDisposalByIdLoader.prime(disposal.id, disposal);
     }
-    return chargeIds.map(id => disposals.filter(disposal => disposal.charge_id === id));
+    return filterByKeys(chargeIds, disposals, disposal => disposal.charge_id);
   }
 
   public getDisposalsByChargeIdLoader = new DataLoader((ids: readonly string[]) =>

@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { DocumentType } from '../../../shared/enums.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -406,12 +407,10 @@ export class DocumentsProvider {
     try {
       const docs = await getDocumentsByChargeId.run({ chargeIds: uniqueIDs }, this.db);
 
-      return chargeIds.map(id =>
-        docs.filter(doc => {
-          this.getDocumentsByIdLoader.prime(doc.id, doc);
-          return doc.charge_id === id;
-        }),
-      );
+      for (const doc of docs) {
+        this.getDocumentsByIdLoader.prime(doc.id, doc);
+      }
+      return filterByKeys(chargeIds, docs, doc => doc.charge_id);
     } catch (e) {
       console.error(e);
       return chargeIds.map(() => []);
@@ -490,7 +489,7 @@ export class DocumentsProvider {
     try {
       const docs = await getDocumentsByIds.run({ Ids: uniqueIDs }, this.db);
 
-      return ids.map(id => docs.find(doc => doc.id === id));
+      return findByKeys(ids, docs, doc => doc.id);
     } catch (e) {
       console.error(e);
       return ids.map(() => null);
@@ -555,7 +554,11 @@ export class DocumentsProvider {
         this.getDocumentsByIdLoader.prime(doc.id, doc);
       });
 
-      return hashes.map(hash => docs.find(doc => doc.file_hash === hash.toString()));
+      return findByKeys(
+        hashes.map(hash => hash.toString()),
+        docs,
+        doc => doc.file_hash,
+      );
     } catch (e) {
       console.error(e);
       return hashes.map(() => null);

@@ -3,6 +3,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { AuthContext, BusinessMembership, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -165,9 +166,7 @@ export class BusinessUsersProvider {
       },
       this.db,
     );
-    return auth0UserIds.map(auth0UserId =>
-      businessUsers.filter(t => t.auth0_user_id === auth0UserId),
-    );
+    return filterByKeys(auth0UserIds, businessUsers, t => t.auth0_user_id);
   }
 
   public getBusinessUsersByAuth0IdsLoader = new DataLoader((auth0UserIds: readonly string[]) =>

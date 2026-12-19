@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -195,7 +196,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return ownerIds.map(ownerId => accounts.filter(charge => charge.owner === ownerId));
+    return filterByKeys(ownerIds, accounts, charge => charge.owner);
   }
 
   public getFinancialAccountsByOwnerIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -209,9 +210,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return accountNumbers.map(accountNumber =>
-      accounts.find(charge => charge.account_number === accountNumber),
-    );
+    return findByKeys(accountNumbers, accounts, charge => charge.account_number);
   }
 
   public getFinancialAccountByAccountNumberLoader = new DataLoader((keys: readonly string[]) =>
@@ -225,7 +224,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return accountIDs.map(id => accounts.find(account => account.id === id));
+    return findByKeys(accountIDs, accounts, account => account.id);
   }
 
   public getFinancialAccountByAccountIDLoader = new DataLoader((keys: readonly string[]) =>

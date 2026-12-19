@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -365,7 +366,7 @@ export class DeelInvoicesProvider {
 
   private async batchInvoicesByIds(ids: readonly string[]) {
     const invoices = await getInvoicesByIds.run({ ids }, this.db);
-    return ids.map(id => invoices.find(invoice => invoice.id === id));
+    return findByKeys(ids, invoices, invoice => invoice.id);
   }
 
   public getInvoicesByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -374,8 +375,8 @@ export class DeelInvoicesProvider {
 
   private async batchChargeIdsByPaymentIds(paymentIds: readonly string[]) {
     const matches = await getChargeIdsByPaymentIds.run({ paymentIds }, this.db);
-    return paymentIds.map(
-      paymentId => matches.find(match => match.payment_id === paymentId)?.charge_id,
+    return findByKeys(paymentIds, matches, match => match.payment_id).map(
+      match => match?.charge_id,
     );
   }
 
@@ -385,9 +386,7 @@ export class DeelInvoicesProvider {
 
   private async batchDocumentsByDeelInvoiceIds(invoiceIds: readonly string[]) {
     const documents = await getDocumentsByDeelInvoiceIds.run({ invoiceIds }, this.db);
-    return invoiceIds.map(invoiceId =>
-      documents.filter(document => document.remarks === invoiceId),
-    );
+    return filterByKeys(invoiceIds, documents, document => document.remarks);
   }
 
   /**

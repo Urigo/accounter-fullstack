@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteSalaryReimbursementQuery,
@@ -98,7 +99,7 @@ export class SalaryReimbursementsProvider {
 
   private bySalaryCharge = new DataLoader(async (salaryChargeIds: readonly string[]) => {
     const rows = await getSalaryReimbursementsBySalaryChargeIds.run({ salaryChargeIds }, this.db);
-    return salaryChargeIds.map(id => rows.filter(row => row.salary_charge_id === id));
+    return filterByKeys(salaryChargeIds, rows, row => row.salary_charge_id);
   });
 
   private byReimbursedCharge = new DataLoader(async (reimbursedChargeIds: readonly string[]) => {
@@ -106,7 +107,7 @@ export class SalaryReimbursementsProvider {
       { reimbursedChargeIds },
       this.db,
     );
-    return reimbursedChargeIds.map(id => rows.filter(row => row.reimbursed_charge_id === id));
+    return filterByKeys(reimbursedChargeIds, rows, row => row.reimbursed_charge_id);
   });
 
   /** the refunds a salary charge carried */

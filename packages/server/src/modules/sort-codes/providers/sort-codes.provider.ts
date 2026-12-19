@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // eslint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -94,7 +95,7 @@ export class SortCodesProvider {
       },
       this.db,
     );
-    return ownerIds.map(id => sortCodes.filter(record => record.owner_id === id));
+    return filterByKeys(ownerIds, sortCodes, record => record.owner_id);
   }
 
   public getSortCodesByOwnerIdLoader = new DataLoader((ownerIds: readonly string[]) =>
