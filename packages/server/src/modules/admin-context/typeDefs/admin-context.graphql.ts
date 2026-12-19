@@ -169,6 +169,8 @@ export default gql`
     dividendWithholdingTaxBusinessId: UUID
     dividendTaxCategoryId: UUID
     salaryExcessExpensesTaxCategoryId: UUID
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategoryId: UUID
     " the ledger lock date (YYYY-MM-DD). Not settable here: a value is refused. Move the lock with lockLedgerRecords (forward) or unlockLedger (back, with a reason) "
     ledgerLock: TimelessDate @deprecated(reason: "Use lockLedgerRecords or unlockLedger")
     foreignSecuritiesBusinessId: UUID
@@ -308,6 +310,8 @@ export default gql`
     dividendTaxCategory: TaxCategory
     " excess salary expenses; the tax report totals the amounts booked to it separately "
     salaryExcessExpensesTaxCategory: TaxCategory!
+    " Tax category of donations: added back for tax, and reported on SHAAM 6111 line 183 "
+    donationsTaxCategory: TaxCategory
     " the ledger lock date: a charge whose earliest date (over its transactions, documents and ledger records) is on or before it is locked and its ledger is not regenerated. Null when no lock is set "
     ledgerLock: TimelessDate
     foreignSecuritiesBusiness: Business

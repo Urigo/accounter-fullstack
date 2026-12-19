@@ -9,7 +9,8 @@ export type AuditAction =
   | 'USER_LOGIN'
   | 'USER_ROLE_CHANGED'
   | 'LEDGER_LOCKED'
-  | 'LEDGER_UNLOCKED';
+  | 'LEDGER_UNLOCKED'
+  | 'SHAAM6111_SETTINGS_UPDATED';
 
 export interface AuditEvent {
   ownerId?: string;
