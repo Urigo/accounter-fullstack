@@ -15,7 +15,7 @@
  * This module is the chokepoint that makes "am I about to touch a deployed database?"
  * an explicit decision instead of an assumption about a file nobody re-read.
  *
- * Deliberately dependency-free (no dotenv, no zod, no side effects) so importing it from
+ * Deliberately dependency-free (no zod, no side effects) so importing it from
  * a test helper, a root script or a package entry point is always safe.
  *
  * **Known limitation:** this inspects the configured host only. A port-forward or SSH
@@ -79,7 +79,7 @@ const LOCAL_HOSTNAMES = new Set([
 ]);
 
 /**
- * Strip what a hand-edited `.env` tends to leave behind: dotenv already removes matching
+ * Strip what a hand-edited `.env` tends to leave behind: the env parser already removes matching
  * quotes, but a value typed by hand can still carry surrounding whitespace or stray quotes.
  * Shared by classification and display so the two never disagree about what was read.
  * Exported for the same reason: `scripts/demo-seed-guard.ts` classifies a database *name* and
@@ -345,13 +345,13 @@ export function warnIfRemoteDatabase(
 /**
  * Throw if a `.env` file sets any of `PER_COMMAND_OPT_INS`.
  *
- * Every guard here reads its opt-in from `process.env`, and by the time it runs dotenv has
- * already copied the `.env` file into `process.env` -- so an opt-in left in that file is
+ * Every guard here reads its opt-in from `process.env`, and by the time it runs `loadEnvFiles`
+ * (`env-files.ts`) has already copied the `.env` file into `process.env` -- so an opt-in left in that file is
  * indistinguishable from one typed for the command, and switches the guard off for every
  * command that reads the file. The vitest global setup's load also reaches every test worker.
  *
- * Pass the `parsed` field of dotenv's `config()` result: it holds every key the file(s)
- * define, including those that did not override a variable already set. Presence alone is
+ * Pass what `loadEnvFiles` returned: it holds every key the file(s) define, including those
+ * that did not override a variable already set. Presence alone is
  * refused, whatever the value, so the rule is simply "not in the file".
  *
  * `source` names the file(s) in the error, e.g. ".env".
@@ -360,7 +360,7 @@ export function assertOptInsNotInEnvFile(
   parsed: Readonly<Record<string, string>> | undefined,
   source: string,
 ): void {
-  // dotenv values are always strings (an empty `KEY=` included), so undefined means absent.
+  // Parsed values are always strings (an empty `KEY=` included), so undefined means absent.
   const found = PER_COMMAND_OPT_INS.filter(key => parsed?.[key] !== undefined);
   if (found.length === 0) {
     return;

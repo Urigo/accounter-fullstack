@@ -1,8 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { readFileSync, writeFileSync } = require('node:fs');
 
-// `quiet` keeps dotenv off this script's stdout, which the caller captures as the config path.
-require('dotenv').config({ path: ['.env', '../../.env'], quiet: true });
+// Prints nothing: the caller captures this script's stdout as the config path.
+require('../../migrations/tools/env-files.cjs').loadEnvFiles(['.env', '../../.env']);
 
 var pgconfigPath = 'pgconfig.json';
 

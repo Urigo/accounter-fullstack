@@ -10,13 +10,15 @@
 // PAYONEER_MONTHS      how many months back to read (default 12).
 // PAYONEER_PROFILE_DIR keep the browser profile in this folder between runs, so Payoneer can
 //                      recognise the device next time. It holds session cookies: keep it private.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { subMonths } from 'date-fns';
-import dotenv from 'dotenv';
 import { payoneer, toPayoneerDay, type PayoneerResult } from '../scrapers/payoneer/index.js';
 
-dotenv.config({ path: [`.env`, `../../.env`] });
+// Either file may be missing; neither overrides a variable that is already set, so the first wins.
+for (const file of ['.env', '../../.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 const outputDir = process.env['PAYONEER_OUTPUT_DIR'];
 const months = Number(process.env['PAYONEER_MONTHS'] ?? 12);

@@ -28,7 +28,7 @@ const isCI = !!process.env.CI;
 
 /**
  * Set for every server process, so nothing falls back to the root `.env`: the server reads
- * `TEST_ENV_FILE` instead of it when set, and dotenv never overrides a variable that is set, even
+ * `TEST_ENV_FILE` instead of it when set, and the env loader never overrides a variable that is set, even
  * to an empty string.
  */
 const isolatedEnv = {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * does not.
  *
  * Nothing here connects: `pg` is replaced by a stand-in server that knows which databases
- * "exist", and `dotenv` is a no-op so no `.env` on this machine is read.
+ * "exist", and the env-file loader is a no-op so no `.env` on this machine is read.
  */
 
 type CodedError = Error & { code?: string };
@@ -67,7 +67,7 @@ vi.mock('pg', () => {
   }
   return { default: { Client }, Client };
 });
-vi.mock('dotenv', () => ({ config: vi.fn(() => ({ parsed: {} })) }));
+vi.mock('../../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 const REMOTE_HOST = 'accounter.postgres.database.azure.invalid';
 const coded = (message: string, code: string): CodedError =>

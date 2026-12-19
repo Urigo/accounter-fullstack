@@ -2,8 +2,8 @@
 // This is a script used for later setting DATABASE_URL environment variable for the PgTyped dependency.
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-// `quiet` keeps dotenv off this script's stdout, which the caller captures as DATABASE_URL.
-require('dotenv').config({ path: ['.env', '../../.env'], quiet: true });
+// Prints nothing: the caller captures this script's stdout as DATABASE_URL.
+require('../../migrations/tools/env-files.cjs').loadEnvFiles(['.env', '../../.env']);
 
 const {
   POSTGRES_USER = 'postgres',

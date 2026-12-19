@@ -1,9 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const dotenv = require('dotenv');
+const { loadEnvFiles } = require('./env-files.cjs');
 
-dotenv.config({
-  path: [`.env`, `../../.env`],
-});
+loadEnvFiles(['.env', '../../.env']);
 
 const {
   POSTGRES_USER = 'postgres',

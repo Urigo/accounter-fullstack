@@ -1,11 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-const dotenv = require('dotenv');
+const { loadEnvFiles } = require('./env-files.cjs');
 const pgpFactory = require('pg-promise');
 const cn = require('./db-connection-string.cjs');
 
-dotenv.config({
-  path: [`.env`, `../../.env`],
-});
+loadEnvFiles(['.env', '../../.env']);
 
 const pgp = pgpFactory();
 // Connect to the default 'postgres' database to manage other databases

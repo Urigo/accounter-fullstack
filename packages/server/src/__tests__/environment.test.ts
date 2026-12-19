@@ -1,10 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// We must mock dotenv to prevent it from overwriting our manual process.env changes
+// We must mock the env-file loader to prevent it from overwriting our manual process.env changes
 // or picking up a real .env file that might confuse things
-vi.mock('dotenv', () => ({
-  config: vi.fn(),
-}));
+vi.mock('../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 describe('Environment Configuration', () => {
   const originalEnv = { ...process.env };
