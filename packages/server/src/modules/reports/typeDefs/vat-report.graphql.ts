@@ -13,7 +13,7 @@ export default gql`
   input VatReportFilter {
     " any day of the month to report (YYYY-MM-DD). The report covers that whole calendar month, by each document's VAT date: its VAT report date override, else its document date "
     monthDate: TimelessDate!
-    " leave unset (or ALL) for the full report. As implemented it works inverted on the document lists: EXPENSE returns an empty expenses list and INCOME an empty income list, and the charge lists are only partly narrowed (charges pulled in by a document of the month stay). summary always covers the whole month "
+    " leave unset (or ALL) for the full report. Filters the document lists: EXPENSE keeps expenses and INCOME keeps income. The charge lists are only partly narrowed by this filter, and summary always covers the whole month "
     chargesType: ChargeFilterType
     " the reporting business: the owner of the documents and charges, one of your own businesses and never a counterparty. Its side on each document (creditor or debtor) decides income or expense "
     financialEntityId: UUID!

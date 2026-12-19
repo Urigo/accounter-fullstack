@@ -52,6 +52,15 @@ function expenseInvoice(id: string, override: TimelessDateString) {
   };
 }
 
+/** An income invoice whose VAT report date is overridden to `override` (report issuer is the seller). */
+function incomeInvoice(id: string, override: TimelessDateString) {
+  return {
+    ...expenseInvoice(id, override),
+    creditor_id: OWNER_ID,
+    debtor_id: SUPPLIER_ID,
+  };
+}
+
 function createInjector(
   documents: Array<ReturnType<typeof expenseInvoice>>,
   vatReportExcludedBusinessNames: string[] = [],
@@ -357,6 +366,42 @@ describe('getVatRecords with incomplete documents (#4946)', () => {
     expect(report.expenses.map(record => record.documentId)).toEqual(['good']);
     expect(report.missingInfo).toEqual([]);
     expect(report.incompleteDocuments.map(doc => doc.documentId)).toEqual(['no-currency']);
+  });
+});
+
+describe('getVatRecords chargesType filter', () => {
+  const baseFilters = {
+    monthDate: '2024-01-01' as TimelessDateString,
+    financialEntityId: OWNER_ID,
+  };
+
+  it.each([
+    ['undefined', undefined, ['expense'], ['income']],
+    ['ALL', 'ALL' as const, ['expense'], ['income']],
+    ['EXPENSE', 'EXPENSE' as const, ['expense'], []],
+    ['INCOME', 'INCOME' as const, [], ['income']],
+  ])('keeps the requested document buckets for chargesType=%s', async (_label, chargesType, expectedExpenses, expectedIncome) => {
+    const { injector, getChargesByFilters } = createInjector([
+      expenseInvoice('expense', '2024-01-10'),
+      incomeInvoice('income', '2024-01-11'),
+    ]);
+
+    const report = await getVatRecords(
+      {
+        filters: {
+          ...baseFilters,
+          ...(chargesType === undefined ? {} : { chargesType }),
+        },
+      },
+      injector,
+      { includeChargeBuckets: false },
+    );
+
+    expect(report.expenses.map(record => record.documentId).sort()).toEqual(expectedExpenses);
+    expect(report.income.map(record => record.documentId).sort()).toEqual(expectedIncome);
+    expect(getChargesByFilters).toHaveBeenCalledWith(
+      expect.objectContaining({ chargeType: chargesType }),
+    );
   });
 });
 
