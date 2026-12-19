@@ -77,6 +77,20 @@ yarn seed:admin-context # Seed admin context for server
 - Generated files are git-ignored: `__generated__/`, `gql/`, `schema.graphql`.
 - NEVER manually edit generated files.
 
+# TypeScript Versions
+
+Two TypeScripts are installed, on purpose:
+
+- `@typescript/native` is TypeScript 7 (`npm:typescript@7.x`). It provides `tsc`, so every typecheck
+  and build, `bob` included, runs on TypeScript 7.
+- `typescript` is the TypeScript 6 compiler API (`npm:@typescript/typescript6`, whose binary is
+  `tsc6`). typescript-eslint and `@pgtyped/cli` load that API, and neither supports TypeScript 7
+  yet. Two tests import it too. Do not point `typescript` at TypeScript 7 until they do.
+- A package that runs `tsc` must declare `@typescript/native` itself: Yarn does not give a workspace
+  the binaries of packages it does not depend on.
+- TypeScript 7's `es2026` lib types `Math.sumPrecise`, which Node 26 does not have. Keep `lib` and
+  `target` at or below what the runtime supports.
+
 # TypeScript Build Cache
 
 - Every `tsc` run is incremental, and where the build info lives depends on whether the program
