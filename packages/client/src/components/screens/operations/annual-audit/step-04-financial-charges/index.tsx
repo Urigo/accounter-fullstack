@@ -332,7 +332,13 @@ export function Step04FinancialCharges(props: Step04Props) {
 
                         {item.exists && item.chargeId ? (
                           <Button variant="outline" size="sm" asChild>
-                            <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
+                            <a
+                              href={ROUTES.CHARGES.DETAIL(item.chargeId)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              View
+                            </a>
                           </Button>
                         ) : (
                           <Button

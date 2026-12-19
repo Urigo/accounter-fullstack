@@ -214,6 +214,8 @@ describe('Step05MainProcess', () => {
     for (const testId of [
       'action-Balance Sheet',
       'action-Profit and Loss',
+      'action-Trial Balance',
+      'action-Review Tax Report',
       `baseline-link-${BS}`,
       `working-link-${BS}`,
     ]) {
