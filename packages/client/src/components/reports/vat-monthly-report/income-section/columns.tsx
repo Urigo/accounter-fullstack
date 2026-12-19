@@ -1,8 +1,8 @@
 import { createColumnHelper } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
-import { VatReportIncomeRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import type { IncomeTable_report$data } from '../../../../relay/__generated__/IncomeTable_report.graphql.js';
 import {
   ChargeNavigateButton,
   FinancialEntityLink,
@@ -12,36 +12,11 @@ import {
 import { AccountantApproval } from '../cells/accountant-approval.js';
 import { getRecordTypeName } from '../utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportIncomeRowFields on VatReportRecord {
-    ...VatReportAccountantApprovalFields
-    chargeId
-    business {
-      __typename
-      id
-      name
-    }
-    vatNumber
-    image
-    allocationNumber
-    documentSerial
-    documentDate
-    chargeDate
-    taxReducedForeignAmount {
-      formatted
-      raw
-    }
-    taxReducedLocalAmount {
-      formatted
-      raw
-    }
-    recordType
-  }
-`;
+/** One record of the table, as `IncomeTable_report` reads it. */
+export type IncomeRecord = IncomeTable_report$data['income'][number];
 
 export type IncomeTableRowType = {
-  data: FragmentType<typeof VatReportIncomeRowFieldsFragmentDoc>;
+  data: IncomeRecord;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
   cumulativeAmount: number;
@@ -52,7 +27,7 @@ const columnHelper = createColumnHelper<TableFeaturesConfig, IncomeTableRowType>
 export const columns = columnHelper.columns([
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.recordType;
     },
     {
@@ -66,18 +41,18 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.business?.name ?? '';
     },
     {
       id: 'business',
       header: 'Business',
       cell: info => {
-        const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+        const income = info.row.original.data;
         return (
           <div className="flex flex-col gap-1">
             {income.business?.id ? (
-              <FinancialEntityLink entity={income.business} />
+              <FinancialEntityLink entity={income.business as NamedFinancialEntityRef} />
             ) : (
               <span>{income.business?.name}</span>
             )}
@@ -93,7 +68,7 @@ export const columns = columnHelper.columns([
     id: 'invoice',
     header: 'Invoice',
     cell: info => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+      const income = info.row.original.data;
       return income.image ? (
         <a href={income.image} target="_blank" rel="noreferrer">
           <img alt="missing img" src={income.image} height={48} width={48} />
@@ -103,14 +78,14 @@ export const columns = columnHelper.columns([
   }),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.documentSerial ?? '';
     },
     {
       id: 'documentSerial',
       header: 'Invoice Serial#',
       cell: info => {
-        const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+        const income = info.row.original.data;
         return (
           <div className="flex flex-col">
             <span>{info.getValue()}</span>
@@ -124,7 +99,7 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.documentDate ?? '';
     },
     {
@@ -135,7 +110,7 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.chargeDate ?? '';
     },
     {
@@ -146,14 +121,14 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.taxReducedForeignAmount?.raw ?? 0;
     },
     {
       id: 'amount',
       header: 'Amount',
       cell: info => {
-        const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+        const income = info.row.original.data;
         return (
           <span className="whitespace-nowrap">{income.taxReducedForeignAmount?.formatted}</span>
         );
@@ -162,14 +137,14 @@ export const columns = columnHelper.columns([
   ),
   columnHelper.accessor(
     row => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, row.data);
+      const income = row.data;
       return income.taxReducedLocalAmount?.raw ?? 0;
     },
     {
       id: 'localAmount',
       header: 'Amount ₪',
       cell: info => {
-        const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+        const income = info.row.original.data;
         return <span className="whitespace-nowrap">{income.taxReducedLocalAmount?.formatted}</span>;
       },
     },
@@ -185,7 +160,7 @@ export const columns = columnHelper.columns([
     id: 'accountantApproval',
     header: 'Accountant Approval',
     cell: info => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+      const income = info.row.original.data;
       return <AccountantApproval data={income} />;
     },
   }),
@@ -193,7 +168,7 @@ export const columns = columnHelper.columns([
     id: 'actions',
     header: 'Edit',
     cell: info => {
-      const income = getFragmentData(VatReportIncomeRowFieldsFragmentDoc, info.row.original.data);
+      const income = info.row.original.data;
 
       return (
         <div className="flex flex-col gap-2">

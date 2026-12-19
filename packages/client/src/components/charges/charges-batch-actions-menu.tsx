@@ -3,8 +3,6 @@ import { ChevronDown, MoreVertical, RefreshCcwDot, Stamp, Tags } from 'lucide-re
 import type { Table } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { AccountantStatus } from '../../gql/graphql.js';
-import { useBatchUpdateChargesAccountantApproval } from '../../hooks/use-batch-update-charges-accountant-approval.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { ConfirmationModal } from '../common/index.js';
 import { accountantApprovalOptions } from '../common/inputs/accountant-status-menu.js';
 import { Button } from '../ui/button.js';
@@ -17,6 +15,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
+import { useChargeHooks } from './charge-hooks.js';
 import { ChargesBatchTagsDialog } from './charges-batch-tags-dialog.js';
 import type { ChargeRow } from './charges-table.js';
 
@@ -40,6 +39,7 @@ const STATUS_ORDER = [
  * charges, after a confirmation), each in a single request.
  */
 export function ChargesBatchActionsMenu({ table, variant = 'menu' }: Props): ReactElement {
+  const { useRegenerateLedgerRecords, useBatchUpdateChargesAccountantApproval } = useChargeHooks();
   const { regenerateLedgerRecords } = useRegenerateLedgerRecords();
   const { batchUpdateChargesAccountantApproval } = useBatchUpdateChargesAccountantApproval();
   const [confirmOpen, setConfirmOpen] = useState(false);
