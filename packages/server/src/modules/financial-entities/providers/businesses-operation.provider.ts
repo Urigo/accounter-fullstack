@@ -39,8 +39,6 @@ export class BusinessesOperationProvider {
   ) {}
 
   public async deleteBusinessById(businessId: string) {
-    this.businessesProvider.invalidateBusinessById(businessId);
-
     // remove employee
     const employeePromise = this.employeesProvider.getEmployeesByIdLoader
       .load(businessId)
@@ -110,5 +108,6 @@ export class BusinessesOperationProvider {
 
     // delete businesses
     await deleteBusiness.run({ businessId }, this.db);
+    await this.businessesProvider.invalidateBusinessById(businessId);
   }
 }
