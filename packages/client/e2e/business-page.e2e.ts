@@ -255,6 +255,63 @@ test("the landing tab's data leaves while the page query is still out", async ({
   );
 });
 
+test('a repeat visit starts the landing tab without waiting for the user context', async ({
+  page,
+}) => {
+  // A first visit leaves the user context in the browser for the next one.
+  await openBusinessPage(page);
+  // Hold the user context back, so a tab that waits for it would visibly leave after it.
+  await page.route('**/graphql**', async route => {
+    if (graphqlOperation(route.request())?.operationName === 'UserContext') {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    await route.continue();
+  });
+  const timeline = trackTimeline(page);
+  trackChargesList(page);
+  await page.goto(businessUrl('ledger'));
+  await expect(tabTrigger(page, 'Ledger')).toHaveAttribute('aria-selected', 'true');
+  await settle(page);
+
+  const userContext = timeline.find(entry => entry.name === 'UserContext')!;
+  const tabQuery = timeline.find(entry => entry.name === 'LedgerSectionQuery')!;
+  expect(userContext.doneAt).not.toBeNull();
+  expect(tabQuery.sentAt, 'the Ledger query should not wait for the user context').toBeLessThan(
+    userContext.doneAt!,
+  );
+});
+
+for (const [tab, label, lookups] of [
+  ['contact', 'Contact', ['AllCountries']],
+  ['config', 'Config', ['AllTags', 'AllTaxCategories']],
+] as const) {
+  test(`the ${label} tab's lookup lists leave while the page query is still out`, async ({
+    page,
+  }) => {
+    await page.route('**/graphql**', async route => {
+      if (graphqlOperation(route.request())?.operationName === 'BusinessQuery') {
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      }
+      await route.continue();
+    });
+    const timeline = trackTimeline(page);
+    trackChargesList(page);
+    await page.goto(businessUrl(tab));
+    await expect(tabTrigger(page, label)).toHaveAttribute('aria-selected', 'true');
+    await settle(page);
+
+    const pageQuery = timeline.find(entry => entry.name === 'BusinessQuery')!;
+    expect(pageQuery.doneAt).not.toBeNull();
+    for (const name of lookups) {
+      const lookup = timeline.filter(entry => entry.name === name);
+      expect(lookup, `${name} should be read once`).toHaveLength(1);
+      expect(lookup[0].sentAt, `${name} should not wait for the page to render`).toBeLessThan(
+        pageQuery.doneAt!,
+      );
+    }
+  });
+}
+
 test('the page code for a tab loads with the tab, not with the page', async ({ page }) => {
   const scripts = trackScripts(page);
   await openBusinessPage(page);

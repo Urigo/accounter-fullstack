@@ -1,7 +1,47 @@
 import type { ShouldRevalidateFunction } from 'react-router-dom';
 import { UserContextDocument } from '../../gql/graphql.js';
-import { canSendAuthenticatedRequests, getUrqlClient } from '../../providers/urql.js';
+import { REMEMBERED_USER_CONTEXT_KEY } from '../../helpers/remembered-user-context.js';
+import {
+  canSendAuthenticatedRequests,
+  getBusinessScopeIds,
+  getUrqlClient,
+} from '../../providers/urql.js';
 import { toUserInfoContext, type UserInfo } from '../../providers/user-provider.js';
+
+/** The last user context read in this browser, with the business scope it was read in. */
+type RememberedUserContext = { scope: string; context: UserInfo['context'] };
+
+function rememberUserContext(context: UserInfo['context']): void {
+  try {
+    const entry: RememberedUserContext = { scope: getBusinessScopeIds().join(','), context };
+    localStorage.setItem(REMEMBERED_USER_CONTEXT_KEY, JSON.stringify(entry));
+  } catch {
+    // No storage: the next cold load waits for the user context instead.
+  }
+}
+
+/**
+ * The user context the last read in this browser returned, if it was read in the business scope
+ * that is active now. For a route loader that would otherwise wait a round trip for the user
+ * context only to build a prefetch's variables: a stale value costs a wasted prefetch, since the
+ * tab reads again with the variables of the user context it is given, and the server decides what
+ * any request may see. Null when there is none, or it belongs to another scope.
+ */
+export function rememberedUserContext(): UserInfo['context'] | null {
+  try {
+    const raw = localStorage.getItem(REMEMBERED_USER_CONTEXT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const entry = JSON.parse(raw) as Partial<RememberedUserContext> | null;
+    if (!entry?.context || entry.scope !== getBusinessScopeIds().join(',')) {
+      return null;
+    }
+    return entry.context;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The user context, read the way the user provider reads it: the same query with the same (empty)
@@ -19,7 +59,11 @@ export function readLoaderUserContext(): Promise<UserInfo['context'] | null> {
       }
       const result = await getUrqlClient().query(UserContextDocument, {}).toPromise();
       const userContext = result.data?.userContext;
-      return userContext ? toUserInfoContext(userContext) : null;
+      const context = userContext ? toUserInfoContext(userContext) : null;
+      if (context) {
+        rememberUserContext(context);
+      }
+      return context;
     })
     .catch(() => null);
 }

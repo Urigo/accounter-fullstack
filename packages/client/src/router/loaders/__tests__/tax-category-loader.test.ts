@@ -65,6 +65,8 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
 
 describe('taxCategoryLoader', () => {
   beforeEach(() => {
+    // No user context remembered from an earlier visit: each test gives its own.
+    localStorage.clear();
     fetchMock.mockReset();
     canSendMock.mockReset();
     canSendMock.mockResolvedValue(true);
