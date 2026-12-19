@@ -12,7 +12,7 @@ import { Form } from '../../ui/form.js';
 import { DocumentImageDrawer, SimpleGrid } from '../index.js';
 import { ModifyDocumentFields } from './modify-document-fields.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditDocument($documentId: UUID!) {
     documentById(documentId: $documentId) {

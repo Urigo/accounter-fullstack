@@ -9,7 +9,7 @@ import { type TimelessDateString } from '../../helpers/index.js';
 import { DownloadCSVButton } from '../common/index.js';
 import { getAccountTypeLabel } from '../financial-accounts/utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TransactionToDownloadForTransactionsTableFields on Transaction {
     id

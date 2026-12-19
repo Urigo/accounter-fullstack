@@ -29,7 +29,7 @@ import { TaxProfileTab } from './tax-profile-tab.js';
 import { TermsTab } from './terms-tab.js';
 import { WorkerActions } from './worker-actions.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorker($id: UUID!, $inputsFrom: String) {
     worker(id: $id) {

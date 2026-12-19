@@ -4,7 +4,7 @@ import { useOnDiscussionsChanged } from '../components/charges/discussions/discu
 import { DiscussionOpenIssuesDocument } from '../gql/graphql.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../providers/urql-error-handler.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DiscussionOpenIssues {
     discussionCounts {

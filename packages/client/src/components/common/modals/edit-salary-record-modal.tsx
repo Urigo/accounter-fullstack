@@ -7,7 +7,7 @@ import { useUpdateSalaryRecord } from '../../../hooks/use-update-salary-record.j
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditSalaryRecord($month: TimelessDate!, $employeeIDs: [UUID!]!) {
     salaryRecordsByDates(fromDate: $month, toDate: $month, employeeIDs: $employeeIDs) {
@@ -155,7 +155,7 @@ export const EditSalaryRecordModalContent = ({
   );
 
   if (!salaryRecord?.employer?.id || !salaryRecord?.employee?.id) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
 

@@ -52,6 +52,8 @@ export function isAllowedStripeHost(hostname: string): boolean {
 /** The hosted invoice behind a Stripe URL, or null when the URL is not one. */
 export function parseStripeInvoiceUrl(url: URL): StripeInvoiceRef | null {
   const host = url.hostname.toLowerCase();
+  // Every non-empty segment is used below, not only the first.
+  // oxlint-disable-next-line unicorn/prefer-array-find
   const parts = url.pathname.split('/').filter(Boolean);
   let account: string | undefined;
   let token: string | undefined;

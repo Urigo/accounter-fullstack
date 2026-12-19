@@ -10,7 +10,7 @@
 //
 // `charge-mutation-result.test.ts` keeps the row and this payload in step.
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeMutationResultFields on Charge {
     id

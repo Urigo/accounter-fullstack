@@ -7,7 +7,7 @@ import { Card, CardContent, CardTitle } from '../../ui/card.js';
 
 // import { currencyCodeToSymbol } from '../../../helpers/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ExchangeRatesInfo on Charge {
     id
@@ -44,7 +44,7 @@ export const ExchangeRates = ({ chargeProps }: Props): ReactElement => {
   }, [charge]);
 
   if (charge.__typename !== 'FinancialCharge') {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
 

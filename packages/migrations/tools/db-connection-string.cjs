@@ -1,4 +1,4 @@
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line @typescript-eslint/no-require-imports
 const { loadEnvFiles } = require('./env-files.cjs');
 
 loadEnvFiles(['.env', '../../.env']);

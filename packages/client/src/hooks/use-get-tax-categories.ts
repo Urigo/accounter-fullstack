@@ -4,7 +4,7 @@ import { AllTaxCategoriesDocument, type AllTaxCategoriesQuery } from '../gql/gra
 import { getUrqlClient } from '../providers/urql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllTaxCategories {
     taxCategories {

@@ -109,7 +109,7 @@ const MAX_DISPLAY_LENGTH = 120;
  */
 export function sanitizeForDisplay(value: string | number): string {
   const text = stripQuotesAndTrim(String(value)).replace(
-    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
+    // oxlint-disable-next-line no-control-regex -- stripping control characters is the point
     /[\u0000-\u001F\u007F-\u009F]/g,
     '',
   );

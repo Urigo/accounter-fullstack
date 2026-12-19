@@ -42,7 +42,7 @@ import { SimpleStep } from './step-simple.js';
 import { isLoadingStepStatuses } from './step-statuses-loading.js';
 import { YearPicker } from './year-picker.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditStepsStatus($ownerId: UUID!, $year: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {

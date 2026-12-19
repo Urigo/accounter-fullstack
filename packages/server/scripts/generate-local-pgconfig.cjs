@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
+/* oxlint-disable @typescript-eslint/no-require-imports */
 const { readFileSync, writeFileSync } = require('node:fs');
 
 // Prints nothing: the caller captures this script's stdout as the config path.

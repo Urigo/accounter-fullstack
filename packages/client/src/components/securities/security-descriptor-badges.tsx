@@ -6,7 +6,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { Badge } from '../ui/badge.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecurityDescriptorFields on SecurityBusiness {
     id

@@ -246,7 +246,7 @@ export class AnthropicProvider {
             output: Output.object({ schema: businessMatchSchema }),
             messages: [
               ...inputMessages,
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              // oxlint-disable-next-line @typescript-eslint/no-explicit-any
               ...(response.messages as any[]),
               { role: 'user' as const, content: followUpText },
             ],

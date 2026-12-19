@@ -25,7 +25,7 @@ export const ScreenFallbackContext = createContext<ReactNode>(null);
  * error element, as `React.lazy` does; the next mount tries again.
  */
 // Typed like `React.lazy`, which takes any component.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 export function lazyScreen<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>,
 ): ComponentType<ComponentProps<T>> {

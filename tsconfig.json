@@ -7,8 +7,8 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     // What Node.js 26 provides: ES2025, plus the parts of ES2026 it ships. `esnext.*` names, not
-    // `es2026.*`: typescript-eslint parses this file with TypeScript 6, which has no `es2026.*`
-    // libs, and TypeScript 7 reads these names as its `es2026.*` ones. Leaving out `esnext.math`
+    // `es2026.*`: TypeScript 7 has no `es2026` name for `disposable`, and TypeScript 6 (still
+    // installed as the compiler API) has no `es2026.*` libs at all. Leaving out `esnext.math`
     // keeps `Math.sumPrecise` out: Node 26 does not have it. Browser code (the client) and
     // published libraries set their own `lib`.
     "lib": [

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
+/* oxlint-disable @typescript-eslint/no-require-imports */
 const { loadEnvFiles } = require('./env-files.cjs');
 const pgpFactory = require('pg-promise');
 const cn = require('./db-connection-string.cjs');

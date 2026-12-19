@@ -2,7 +2,7 @@
 // The MergeCharges mutation is NOT defined here on purpose — it already exists
 // in `src/hooks/use-merge-charges.ts` and is reused via the useMergeCharges hook.
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeMatchCardFields on Charge {
     __typename
@@ -45,7 +45,7 @@
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargesAwaitingMatchQueue(
     $limit: Int

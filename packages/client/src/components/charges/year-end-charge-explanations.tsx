@@ -10,7 +10,7 @@ import {
 } from '../../gql/graphql.js';
 import { SECURITIES_TAX_CATEGORY_LABELS } from './securities-tax-category-dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearEndChargesContext($ownerId: UUID) {
     adminContext(ownerId: $ownerId) {
@@ -103,7 +103,7 @@ import { SECURITIES_TAX_CATEGORY_LABELS } from './securities-tax-category-dialog
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearEndRevaluedTaxCategories {
     taxCategories {

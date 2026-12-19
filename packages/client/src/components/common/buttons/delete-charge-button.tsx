@@ -12,7 +12,7 @@ import { useDeleteConfirmationState } from '../../../hooks/use-delete-confirmati
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DeleteChargeDiscussions($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
