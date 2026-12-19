@@ -11,6 +11,7 @@ import {
 import {
   calculateFifoHolding,
   type CostBasisExecution,
+  type CostBasisOptions,
 } from '../../foreign-securities/helpers/security-cost-basis.helper.js';
 import {
   currencyOfSecurityLabel,
@@ -106,6 +107,8 @@ export type SecurityFairValueInput = {
   currencyCode: Currency | null;
   /** Every ingested execution of the security across the owner's accounts */
   history: readonly CostBasisExecution[];
+  /** Lots fund series exchanges brought into the history from an old series, in the holding currency */
+  seriesExchanges?: CostBasisOptions;
   /** The price per unit entered by hand for the measurement date, if any. It wins over the bank's */
   price: { price: number; currency: Currency } | null;
   /**
@@ -286,7 +289,12 @@ export function assessYearEndHoldings(
       }
       continue;
     }
-    const holding = calculateFifoHolding(input.history, measurementDate, currency);
+    const holding = calculateFifoHolding(
+      input.history,
+      measurementDate,
+      currency,
+      input.seriesExchanges,
+    );
     if (holding.units <= UNITS_EPSILON) {
       continue;
     }

@@ -34,6 +34,12 @@ import {
   getSecurityLocality,
   type SecurityLocality,
 } from '../../../foreign-securities/helpers/security-locality.helper.js';
+import {
+  ownerSeriesExchangeSource,
+  resolveSeriesExchanges,
+  seriesExchangeSourceExecutions,
+  type SeriesExchanges,
+} from '../../../foreign-securities/helpers/security-series-exchange.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
@@ -295,6 +301,8 @@ async function saleRevaluationEntry(params: {
   execution: SecurityExecutionRow;
   disposalEntry: StrictLedgerProto;
   history: readonly SecurityExecutionRow[];
+  /** One execution of each security the lots may come from: the disposal's, and each old series' */
+  lotSecurities: readonly SecurityExecutionRow[];
   costBasis: FifoCostBasis;
   proceedsForeign: number;
   taxCategories: SecuritiesTaxCategoryIds;
@@ -306,9 +314,17 @@ async function saleRevaluationEntry(params: {
 
   try {
     const historyById = new Map(params.history.map(row => [row.id, row]));
-    const transactionsByExecutionId = await injector
-      .get(ForeignSecuritiesProvider)
-      .getSecurityOwnerTransactionsByExecutionId(execution, params.ownerId);
+    const transactionsByExecutionId = new Map(
+      (
+        await Promise.all(
+          params.lotSecurities.map(security =>
+            injector
+              .get(ForeignSecuritiesProvider)
+              .getSecurityOwnerTransactionsByExecutionId(security, params.ownerId),
+          ),
+        )
+      ).flatMap(transactions => [...transactions]),
+    );
 
     const purchaseRates = await Promise.all(
       costBasis.lots.map(async lot => {
@@ -366,6 +382,42 @@ async function saleRevaluationEntry(params: {
 }
 
 /**
+ * A disposal that draws on lots a fund series exchange brought over from an old series held under
+ * another securities tax category (tradable vs. non-tradable): the exchange moved their cost from
+ * one account to the other, which needs a reclassification entry at cost. Not booked: reported, so
+ * the accountant books it. Null when every old series the lots came from is held like this one.
+ */
+async function seriesExchangeReclassificationProblem(params: {
+  injector: Injector;
+  ownerId: string;
+  kind: DisposalKind;
+  execution: SecurityExecutionRow;
+  costBasis: FifoCostBasis;
+  seriesExchanges: SeriesExchanges<SecurityExecutionRow>;
+}): Promise<string | null> {
+  const { injector, ownerId, execution, costBasis, seriesExchanges } = params;
+  const lotIds = new Set(costBasis.lots.map(lot => lot.executionId));
+  const oldSeries = [...seriesExchanges.sources.values()].filter(({ history }) =>
+    history.some(row => lotIds.has(row.id)),
+  );
+  if (oldSeries.length === 0) {
+    return null;
+  }
+  const nonTradable = await isNonTradable(injector, ownerId, execution);
+  const differing: SecurityExecutionRow[] = [];
+  for (const { transferOut } of oldSeries) {
+    if ((await isNonTradable(injector, ownerId, transferOut)) !== nonTradable) {
+      differing.push(transferOut);
+    }
+  }
+  if (differing.length === 0) {
+    return null;
+  }
+  const held = (nonTradableHolding: boolean) => (nonTradableHolding ? 'non-tradable' : 'tradable');
+  return `${describeDisposal(params.kind, execution)} draws on lots a fund series exchange brought over from ${differing.map(row => `${describeSecurity(row)} (${held(!nonTradable)}, exchanged on ${row.trade_date})`).join(', ')}, while ${describeSecurity(execution)} is ${held(nonTradable)}: the exchange needs a reclassification entry at cost between the two securities accounts, which is not booked automatically.`;
+}
+
+/**
  * The entries of a disposal — a sale or a redemption — from the FIFO lots it draws on: the
  * disposal entry (cost out, price PnL, withheld tax) and, for a foreign-currency one, the sale
  * revaluation entry (rate PnL). Throws a `LedgerError` for anything that prevents the disposal
@@ -406,13 +458,32 @@ async function disposalLedgerEntries(params: {
     ? [WITHHOLDING_TAX_CATEGORY_KEYS.REDEMPTION[params.requireLocality()]]
     : [];
 
-  const history = await injector
+  const ownHistory = await injector
     .get(ForeignSecuritiesProvider)
     .getSecurityOwnerHistory(execution, ownerId);
-  const costBasis = calculateFifoCostBasis(history, execution, cashCurrency);
+  // units that came from a fund series exchange carry the old series' lots
+  const seriesExchanges = await resolveSeriesExchanges(
+    ownHistory,
+    cashCurrency,
+    ownerSeriesExchangeSource(injector, ownerId),
+  );
+  const costBasis = calculateFifoCostBasis(ownHistory, execution, cashCurrency, seriesExchanges);
   const problem = costBasisProblem(execution, costBasis);
   if (problem) {
     throw new LedgerError(problem);
+  }
+  // where the lots' acquisitions are looked up: the old series' purchases too
+  const history = [...ownHistory, ...seriesExchangeSourceExecutions(seriesExchanges)];
+  const reclassification = await seriesExchangeReclassificationProblem({
+    injector,
+    ownerId,
+    kind,
+    execution,
+    costBasis,
+    seriesExchanges,
+  });
+  if (reclassification) {
+    params.errors.add(reclassification);
   }
 
   const gain = calculateDisposalGain(baseEntry, {
@@ -453,6 +524,10 @@ async function disposalLedgerEntries(params: {
         execution,
         disposalEntry,
         history,
+        lotSecurities: [
+          execution,
+          ...[...seriesExchanges.sources.values()].map(({ transferOut }) => transferOut),
+        ],
         costBasis,
         proceedsForeign,
         taxCategories: params.taxCategories,
