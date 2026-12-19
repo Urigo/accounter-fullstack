@@ -41,9 +41,12 @@ export type BankAccount = NonNullable<Report1214Input['bankAccount']>;
 /** Number of digits of an account: 277 holds up to 9 digits, zero-padded on the left (p.19). */
 export const BANK_ACCOUNT_DIGITS = 9;
 
+/** The bankAccount members that have a digit format (main.bankAccount.format, p.19). */
+export type BankAccountFormatMember = 'bank' | 'branch' | 'account';
+
 /** The format of each bankAccount member (main.bankAccount.format, p.19). */
 export const BANK_ACCOUNT_FORMAT: Readonly<
-  Record<keyof BankAccount, { pattern: RegExp; expected: string }>
+  Record<BankAccountFormatMember, { pattern: RegExp; expected: string }>
 > = {
   bank: { pattern: /^\d{2}$/, expected: 'exactly 2 digits' },
   branch: { pattern: /^\d{3}$/, expected: 'exactly 3 digits' },
@@ -51,21 +54,29 @@ export const BANK_ACCOUNT_FORMAT: Readonly<
 };
 
 /** The members of `bankAccount` that do not have their format (main.bankAccount.format). */
-export function malformedBankAccountMembers(bankAccount: BankAccount): Array<keyof BankAccount> {
+export function malformedBankAccountMembers(
+  bankAccount: BankAccount,
+): Array<BankAccountFormatMember> {
   return (['bank', 'branch', 'account'] as const).filter(
     member => !BANK_ACCOUNT_FORMAT[member].pattern.test(bankAccount[member]),
   );
 }
 
 /**
- * Codes 277/278/280 from a well-formed `bankAccount` (SPEC §7.4, p.19–20): 277 = account,
- * 278 = bank (2 digits) then branch (3 digits), 280 = 1.
+ * Codes 277/278 and (unless `changed === false`) 280 = 1 from a well-formed `bankAccount`
+ * (SPEC §7.4, p.19–20): 277 = account, 278 = bank (2 digits) then branch (3 digits). Without 280
+ * SHAAM takes the account from its own records and ignores 277/278 (p.19), so a file may hold
+ * 277/278 without 280.
  */
-export function deriveBankCodes(bankAccount: BankAccount): { 277: number; 278: number; 280: 1 } {
+export function deriveBankCodes(bankAccount: BankAccount): {
+  277: number;
+  278: number;
+  280?: 1;
+} {
   return {
     277: Number(bankAccount.account),
     278: Number(bankAccount.bank + bankAccount.branch),
-    280: 1,
+    ...(bankAccount.changed === false ? {} : { 280: 1 as const }),
   };
 }
 

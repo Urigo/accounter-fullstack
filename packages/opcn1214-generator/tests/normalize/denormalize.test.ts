@@ -58,6 +58,18 @@ describe('denormalize: derived codes (SPEC §7.4)', () => {
     });
   });
 
+  it('reads 277/278 without 280 as bankAccount with changed = false', () => {
+    const report = reportWith(main => {
+      main.codes.set('277', 678).set('278', 1002);
+    });
+    expect(denormalize(report).bankAccount).toEqual({
+      bank: '01',
+      branch: '002',
+      account: '000000678',
+      changed: false,
+    });
+  });
+
   it('leaves no bankAccount without 277, 278 and 280', () => {
     expect(denormalize(reportWith(() => undefined))).not.toHaveProperty('bankAccount');
   });

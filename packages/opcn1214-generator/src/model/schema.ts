@@ -354,7 +354,12 @@ export const report1214InputSchema = z.strictObject({
   qualifyingCompany: qualifyingCompany.optional(),
   /** Any strings: main.bankAccount.format checks the digits. */
   bankAccount: z
-    .strictObject({ bank: z.string(), branch: z.string(), account: z.string() })
+    .strictObject({
+      bank: z.string(),
+      branch: z.string(),
+      account: z.string(),
+      changed: z.boolean().optional(),
+    })
     .optional(),
   amounts: z.partialRecord(z.enum(MAIN_FORM_INPUT_CODES), z.number().optional()),
   /** Any length: struct.relatedCompanies.max reports more than three. */

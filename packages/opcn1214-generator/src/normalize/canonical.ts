@@ -398,11 +398,12 @@ export function canonicalize(
   }
   // Read back from 277/278/280 (denormalize): the account as 277 holds it, padded to 9 digits.
   if (input.bankAccount) {
-    const { bank, branch, account } = input.bankAccount;
+    const { bank, branch, account, changed } = input.bankAccount;
     setKey(output, 'bankAccount', {
       bank,
       branch,
       account: account.padStart(BANK_ACCOUNT_DIGITS, '0'),
+      ...(changed === false ? { changed: false } : {}),
     });
   }
   // The tree has the members of Report1214Input; values keep their input types.

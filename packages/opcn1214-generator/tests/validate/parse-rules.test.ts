@@ -3,9 +3,10 @@
  * and parse.derivedMismatch (a derived value that disagrees with its source), each a golden file
  * with one deliberate defect.
  */
-import { Opcn1214ParseError, parse1214, type Issue } from '../../src/index.js';
+import { generate1214, Opcn1214ParseError, parse1214, type Issue } from '../../src/index.js';
 import { getLayout } from '../../src/layout/registry.js';
 import type { RecordType } from '../../src/layout/types.js';
+import { minimalInput } from '../fixtures/builders.js';
 import { goldenText, repeatLine, tamper, type Tamper } from '../fixtures/files.js';
 
 const CRLF = '\r\n';
@@ -228,6 +229,35 @@ describe('parse.derivedMismatch', () => {
     const column = codeColumn(lineOf(text, 1), '1000', '280');
     const file = tamper(text, { line: 1, position: column + 3, value: '2' });
     expect(mismatch(file)).toMatchObject({ code: '280', value: 2, expected: '1', column });
+  });
+
+  it('accepts 277/278 without 280 and keeps such a file unchanged', () => {
+    const input = minimalInput({
+      bankAccount: { bank: '12', branch: '345', account: '678', changed: false },
+    });
+    const generated = generate1214(input, { today: () => '2024-06-30' });
+
+    const parsed = parse1214(generated.text);
+    expect(parsed.report.bankAccount).toEqual({
+      bank: '12',
+      branch: '345',
+      account: '000000678',
+      changed: false,
+    });
+    expect(generate1214(parsed.report, { today: () => '2024-06-30' }).text).toBe(generated.text);
+  });
+
+  it('reads 280 = 1 alone as an all-zero account without a parse issue', () => {
+    const generated = generate1214(
+      minimalInput({ bankAccount: { bank: '00', branch: '000', account: '0' } }),
+      { today: () => '2024-06-30' },
+    );
+    const parsed = parse1214(generated.text);
+    expect(parsed.report.bankAccount).toEqual({
+      bank: '00',
+      branch: '000',
+      account: '000000000',
+    });
   });
 
   it.each<[string, string, Tamper, Partial<Issue>]>([

@@ -147,7 +147,9 @@ export function derivedMismatches(
     for (const code of codes) {
       const actual = record.codes.get(code);
       const wanted = expected.codes.get(code);
-      if (actual === wanted) {
+      // 280 marks a changed bank account (p.20); without it SHAAM takes the account from its own
+      // records and ignores 277/278 (p.19), so a file may hold 277/278 and no 280.
+      if (actual === wanted || (code === '280' && actual === undefined)) {
         continue;
       }
       issues.push(
