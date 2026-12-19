@@ -78,7 +78,7 @@ export const Summary = ({ data }: Props): ReactElement => {
       {summary.errors?.length && (
         <Card className="p-4 shadow-xs">
           <div className="text-red-500">Errors:</div>
-          <ul className="list-disc list-inside pl-8 text-sm">
+          <ul className="list-disc list-inside ps-8 text-sm">
             {summary.errors.map((error, i) => (
               <li key={i} className="text-red-500">
                 {error}

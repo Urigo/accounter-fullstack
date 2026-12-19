@@ -220,7 +220,7 @@ export function DepreciationDisposalsList({
                 <TableCell>
                   {amount(refund.costReduction.raw)}
                   {refund.originalAmount && (
-                    <span className="ml-1 text-xs text-muted-foreground">
+                    <span className="ms-1 text-xs text-muted-foreground">
                       ({refund.originalAmount.formatted})
                     </span>
                   )}

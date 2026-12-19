@@ -551,10 +551,10 @@ function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
 /** A charge's explanation: what it books, how it is computed, where it books to */
 export function ChargeExplanationSection({
   explanation,
-  className = 'pl-6',
+  className = 'ps-6',
 }: {
   explanation: ChargeExplanation;
-  /** Extra classes for the section, such as its indentation (default `pl-6`) */
+  /** Extra classes for the section, such as its indentation (default `ps-6`) */
   className?: string;
 }): ReactElement {
   const { accounts, description, extraAccounts, logic, related } = explanation;
@@ -564,7 +564,7 @@ export function ChargeExplanationSection({
 
       <div>
         <p className="font-medium text-foreground">How it is calculated</p>
-        <ul className="list-disc pl-4 space-y-0.5">
+        <ul className="list-disc ps-4 space-y-0.5">
           {logic.map((step, index) => (
             <li key={index}>{step}</li>
           ))}
@@ -573,7 +573,7 @@ export function ChargeExplanationSection({
 
       <div>
         <p className="font-medium text-foreground">Tax categories and businesses</p>
-        <ul className="list-disc pl-4 space-y-0.5">
+        <ul className="list-disc ps-4 space-y-0.5">
           {accounts.map(account => (
             <li key={account.role}>
               {account.entity ? <span>{account.role}: </span> : null}

@@ -65,7 +65,7 @@ export function LoginPage(): ReactElement {
         </div>
       </div>
 
-      <div className="hidden bg-muted lg:block bg-black rounded-tl-3xl rounded-bl-3xl">
+      <div className="hidden bg-muted lg:block bg-black rounded-ss-3xl rounded-es-3xl">
         <div className="flex flex-row justify-center items-center h-screen">
           <img
             src="../../icons/guild-logo.svg"

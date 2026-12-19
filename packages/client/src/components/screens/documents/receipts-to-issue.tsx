@@ -142,7 +142,7 @@ export function ReceiptsToIssuePage(): ReactElement {
                 {severalBusinesses && <TableHead>Business</TableHead>}
                 <TableHead>Client</TableHead>
                 <TableHead>Description</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-end">Amount</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -166,10 +166,10 @@ export function ReceiptsToIssuePage(): ReactElement {
                         {description || 'Open charge'}
                       </Link>
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    <TableCell className="text-end whitespace-nowrap">
                       {charge.totalAmount?.formatted ?? '—'}
                     </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                    <TableCell className="text-end whitespace-nowrap">
                       {isNext && (
                         <Badge variant="secondary" className="me-2">
                           Next

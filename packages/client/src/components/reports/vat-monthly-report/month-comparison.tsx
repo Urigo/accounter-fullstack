@@ -104,7 +104,7 @@ export function MonthComparison({
                   <li key={charge.id}>
                     <button
                       type="button"
-                      className="text-left underline-offset-2 hover:underline"
+                      className="text-start underline-offset-2 hover:underline"
                       onClick={(): void => openCharge(charge.id)}
                     >
                       {charge.minDebitDate ?? charge.minEventDate} · {charge.userDescription}

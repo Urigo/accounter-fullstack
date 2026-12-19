@@ -459,7 +459,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                     onClick={addCurrency}
                     aria-label="Add currency row"
                   >
-                    <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
+                    <Plus className="h-4 w-4 me-2" aria-hidden="true" />
                     Add Currency
                   </Button>
                 </div>
@@ -470,7 +470,7 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
                 )}
                 {isSecuritiesAccount && currenciesFieldArray.fields.length > 0 && (
                   // column labels, lined up with the row below (pr-11 clears the remove button)
-                  <div className="hidden sm:flex gap-2 pr-11 text-xs font-medium text-muted-foreground">
+                  <div className="hidden sm:flex gap-2 pe-11 text-xs font-medium text-muted-foreground">
                     <span className="w-24 shrink-0">Currency</span>
                     <span className="flex-1 min-w-0">Marketable</span>
                     <span className="flex-1 min-w-0">Long-Term Investments</span>

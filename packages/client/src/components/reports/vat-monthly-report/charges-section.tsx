@@ -47,7 +47,7 @@ export function ReportSection({
     <Card id={id} className="scroll-mt-4 p-6">
       <button
         type="button"
-        className="flex w-full items-start gap-2 text-left"
+        className="flex w-full items-start gap-2 text-start"
         aria-expanded={isOpened}
         onClick={(): void => setIsOpened(open => !open)}
         onPointerEnter={isOpened ? undefined : onIntent}

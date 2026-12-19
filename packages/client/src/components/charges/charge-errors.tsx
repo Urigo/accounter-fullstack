@@ -121,7 +121,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
       {hasErrors && (
         <>
           <div className="text-red-500">Errors:</div>
-          <ul className="list-disc list-inside pl-8 text-sm">
+          <ul className="list-disc list-inside ps-8 text-sm">
             {errors.map((error, i) => (
               <li key={i} className="text-red-500">
                 {error}
@@ -135,7 +135,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           <div className="text-red-500">
             Only fee transactions: a charge of fees alone has no counterparty or documents.
           </div>
-          <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+          <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
             <GeneralFeesSuggestionButton
               chargeId={charge.id}
               taxCategory={generalFeesSuggestion.taxCategory}
@@ -150,7 +150,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
             <TriangleAlert className="size-4" aria-hidden="true" />
             Exchange rate far from the official rate:
           </div>
-          <ul className="list-disc list-inside pl-8 text-sm text-amber-700">
+          <ul className="list-disc list-inside ps-8 text-sm text-amber-700">
             {flaggedRateGaps.map(gap => (
               <li key={`${gap.entity.id}-${gap.from}-${gap.to}`}>{describeRateGap(gap)}</li>
             ))}
@@ -158,7 +158,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         </div>
       )}
       {missingAccountTaxCategories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+        <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
           {missingAccountTaxCategories.map(({ account, currency, ownerId, nonTradable }) => (
             <Button
               key={`${account.id}-${currency}${nonTradable ? '-non-tradable' : ''}`}
@@ -176,7 +176,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         </div>
       )}
       {missingSecurityPrices && (
-        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+        <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
           <Button size="sm" variant="outline" asChild>
             <Link to={ROUTES.SECURITIES_YEAR_END_PRICES(missingSecurityPrices.year)}>
               <CalendarCheck className="size-4" aria-hidden="true" />
@@ -187,7 +187,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         </div>
       )}
       {missingAdminContextTaxCategories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+        <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
           {missingAdminContextTaxCategories.map(role => (
             <AdminContextTaxCategoryDialog
               key={role}
@@ -199,7 +199,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         </div>
       )}
       {missingSecuritiesTaxCategories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+        <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
           {missingSecuritiesTaxCategories.map(taxCategoryKey => (
             <SecuritiesTaxCategoryDialog
               key={taxCategoryKey}

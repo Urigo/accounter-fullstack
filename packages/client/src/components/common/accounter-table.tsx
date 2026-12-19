@@ -47,7 +47,7 @@ export function AccounterTableRow<T, U>(props: AccountTableRow<T, U>): ReactElem
             {moreInfoValue === null ? (
               <p>No Data Related</p>
             ) : (
-              <Button onClick={(): void => setOpened(!opened)} className="ml-auto">
+              <Button onClick={(): void => setOpened(!opened)} className="ms-auto">
                 More Info
               </Button>
             )}
@@ -89,7 +89,7 @@ export function AccounterTable<T, U>(props: AccounterTableProps<T, U>): ReactNod
           tables nest a table in their "More Info" row. */}
       <Table className={cn(props.striped && '[&>tbody>tr:nth-child(odd)]:bg-gray-50')}>
         <TableHeader className={cn(props.stickyHeader && 'sticky top-0 z-20')}>
-          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-tl rounded-bl">
+          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-ss rounded-es">
             {props.columns.map((c, index) =>
               c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
             )}

@@ -269,7 +269,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                         )}
                         style={{ animationDuration: `${animation}s` }}
                       >
-                        {IconComponent && <IconComponent className="h-4 w-4 mr-2" />}
+                        {IconComponent && <IconComponent className="h-4 w-4 me-2" />}
                         {option?.label}
                         {removeButton && (
                           <Button
@@ -300,7 +300,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                           <span
                             role="button"
                             tabIndex={0}
-                            className="pl-2 pr-1 py-0.5 cursor-help outline-none focus-visible:underline"
+                            className="ps-2 pe-1 py-0.5 cursor-help outline-none focus-visible:underline"
                           >
                             {`+ ${selectedValues.length - maxCount} more`}
                           </span>
@@ -317,7 +317,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                       </Tooltip>
                       {removeButton && (
                         <Button
-                          className="h-4 w-4 p-0 mr-1"
+                          className="h-4 w-4 p-0 me-1"
                           variant="link"
                           onClick={event => {
                             event.stopPropagation();
@@ -378,7 +378,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                   <CommandItem key="all" onSelect={toggleAll} className="cursor-pointer">
                     <div
                       className={cn(
-                        'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
+                        'me-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
                         selectedValues.length === options.length
                           ? 'bg-gray-900 text-gray-50'
                           : 'opacity-50 [&_svg]:invisible',
@@ -400,13 +400,13 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     >
                       <div
                         className={cn(
-                          'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
+                          'me-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
                           isSelected ? 'bg-gray-900 text-gray-50' : 'opacity-50 [&_svg]:invisible',
                         )}
                       >
                         <CheckIcon className="h-4 w-4" />
                       </div>
-                      {option.icon && <option.icon className="mr-2 h-4 w-4 text-gray-500" />}
+                      {option.icon && <option.icon className="me-2 h-4 w-4 text-gray-500" />}
                       <span>{option.label}</span>
                       {option.description && (
                         <span className="text-xs opacity-65">{option.description}</span>

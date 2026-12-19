@@ -101,7 +101,7 @@ function SetupCheckRow({
       <div className="flex-1 text-sm">
         <span>{check.message}</span>
         {check.details.length > 0 && (
-          <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
+          <ul className="mt-1 list-disc ps-5 text-xs text-muted-foreground">
             {check.details.map(detail => (
               <li key={detail}>{detail}</li>
             ))}

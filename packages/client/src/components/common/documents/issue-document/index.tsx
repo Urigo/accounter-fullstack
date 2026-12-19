@@ -182,19 +182,19 @@ export function GenerateDocument({
                   >
                     {previewFetching ? (
                       <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        <Loader2 className="w-4 h-4 me-2 animate-spin" />
                         Generating...
                       </>
                     ) : (
                       <>
-                        <Eye className="w-4 h-4 mr-2" />
+                        <Eye className="w-4 h-4 me-2" />
                         Preview
                       </>
                     )}
                   </Button>
 
                   <Button onClick={handleIssueClick} disabled={isIssueDisabled} className="flex-1">
-                    <Send className="w-4 h-4 mr-2" />
+                    <Send className="w-4 h-4 me-2" />
                     {onDone ? 'Accept Changes' : 'Issue Document'}
                   </Button>
                 </div>

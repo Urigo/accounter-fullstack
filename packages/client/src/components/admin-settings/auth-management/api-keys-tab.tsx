@@ -131,7 +131,7 @@ export function ApiKeysTab(): ReactElement {
               <TableHead>Role</TableHead>
               <TableHead>Last Used</TableHead>
               <TableHead>Created</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="text-end">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -145,7 +145,7 @@ export function ApiKeysTab(): ReactElement {
                   {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : 'Never'}
                 </TableCell>
                 <TableCell>{new Date(key.createdAt).toLocaleDateString()}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(key.id)}
                     title={`Revoke "${key.name}"? This cannot be undone and any client using it will lose access.`}

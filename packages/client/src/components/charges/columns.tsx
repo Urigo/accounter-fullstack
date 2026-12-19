@@ -48,7 +48,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     cell: ({ row }) => {
       const isExpanded = row.getIsExpanded();
       return (
-        <div className="flex items-center gap-1.5 border-r pr-3">
+        <div className="flex items-center gap-1.5 border-e pe-3">
           <Checkbox
             className="border-gray-400"
             checked={row.getIsSelected()}
@@ -113,7 +113,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     accessorKey: 'amount.value',
     // Right-aligned like the amounts under it; the negative margin cancels the button's padding.
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Amount" className="-mr-3 justify-end" />
+      <DataTableColumnHeader column={column} title="Amount" className="-me-3 justify-end" />
     ),
     // The VAT is a line under the amount, not a column of its own.
     cell: ({ row }) => (

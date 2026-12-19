@@ -41,7 +41,7 @@ export function StepWithLink({
             {links.map(link => (
               <Button key={link.href} variant="outline" size="sm" asChild>
                 <a href={link.href} target="_blank" rel="noreferrer">
-                  <ExternalLink size={16} className="mr-1.5" />
+                  <ExternalLink size={16} className="me-1.5" />
                   {link.label}
                 </a>
               </Button>

@@ -239,7 +239,7 @@ export function Step01ValidateCharges(props: Step01Props) {
                     {/* Combined Progress Bar */}
                     <div className="relative h-6 bg-gray-200 rounded-full overflow-hidden">
                       <div
-                        className="absolute left-0 top-0 h-full bg-green-500 transition-all duration-300"
+                        className="absolute start-0 top-0 h-full bg-green-500 transition-all duration-300"
                         style={{ width: `${chargeData.approvedPercentage}%` }}
                       />
                       <div

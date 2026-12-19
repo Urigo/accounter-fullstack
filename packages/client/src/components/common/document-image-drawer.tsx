@@ -318,7 +318,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
       role="complementary"
       aria-label="Document preview"
       style={{ width }}
-      className="pointer-events-auto fixed inset-y-0 right-0 z-1001 flex flex-col border-l bg-white shadow-xl"
+      className="pointer-events-auto fixed inset-y-0 end-0 z-1001 flex flex-col border-s bg-white shadow-xl"
       // Keep clicks from reaching the row or form it was opened from (React bubbles portal events
       // through the component tree).
       onClick={event => event.stopPropagation()}
@@ -330,13 +330,13 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
         aria-label="Resize the preview"
         title="Drag to resize"
         onPointerDown={startResize}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
+        className="absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
       />
       <div className="flex items-center gap-1 border-b px-2 py-1.5">
-        <h2 className="mr-auto text-sm font-semibold">
+        <h2 className="me-auto text-sm font-semibold">
           Document preview
           {pages.length > 1 && (
-            <span className="ml-2 font-normal text-gray-500">
+            <span className="ms-2 font-normal text-gray-500">
               {pages.length}
               {probe ? '+' : ''} pages
             </span>

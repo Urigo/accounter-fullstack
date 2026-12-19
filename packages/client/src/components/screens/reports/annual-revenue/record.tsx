@@ -86,7 +86,7 @@ export const AnnualRevenueRecord = ({
             <span>{record.date}</span>
           </div>
         </div>
-        <div className="invisible md:visible md:text-right flex-shrink-0">
+        <div className="invisible md:visible md:text-end flex-shrink-0">
           <p className="text-sm font-medium text-foreground">
             {formatCurrency(record.amountILS, Currency.Ils)}
           </p>
@@ -95,7 +95,7 @@ export const AnnualRevenueRecord = ({
           </p>
           <p className="text-xs text-muted-foreground">{record.originalAmount}</p>
         </div>
-        <div className="md:invisible ml-2 text-right">
+        <div className="md:invisible ms-2 text-end">
           <p className="text-xs font-medium text-foreground">
             {formatCurrency(record.amountILS, Currency.Ils)}
           </p>

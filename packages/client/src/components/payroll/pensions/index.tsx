@@ -229,11 +229,11 @@ export function Pensions(): ReactElement {
                   <TableRow>
                     <TableHead>Fund</TableHead>
                     <TableHead>Kind</TableHead>
-                    <TableHead className="text-right">Months</TableHead>
-                    <TableHead className="text-right">Employee</TableHead>
-                    <TableHead className="text-right">Employer</TableHead>
-                    <TableHead className="text-right">Severance</TableHead>
-                    <TableHead className="text-right">Total</TableHead>
+                    <TableHead className="text-end">Months</TableHead>
+                    <TableHead className="text-end">Employee</TableHead>
+                    <TableHead className="text-end">Employer</TableHead>
+                    <TableHead className="text-end">Severance</TableHead>
+                    <TableHead className="text-end">Total</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -248,19 +248,19 @@ export function Pensions(): ReactElement {
                       <TableRow key={`${fund.kind}-${fund.fundId}`} data-testid="fund-total">
                         <TableCell>{fund.name}</TableCell>
                         <TableCell>{fund.kind}</TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {fund.months.size}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.employee)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.employer)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-end tabular-nums">
                           {formatIls(fund.severance)}
                         </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
+                        <TableCell className="text-end font-medium tabular-nums">
                           {formatIls(fund.employee + fund.employer + fund.severance)}
                         </TableCell>
                       </TableRow>
@@ -279,10 +279,10 @@ export function Pensions(): ReactElement {
                   <TableHead>Employee</TableHead>
                   <TableHead>Pension fund</TableHead>
                   <TableHead>Training fund</TableHead>
-                  <TableHead className="text-right">Pension</TableHead>
-                  <TableHead className="text-right">Severance</TableHead>
-                  <TableHead className="text-right">Training fund</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-end">Pension</TableHead>
+                  <TableHead className="text-end">Severance</TableHead>
+                  <TableHead className="text-end">Training fund</TableHead>
+                  <TableHead className="text-end">Total</TableHead>
                   <TableHead>Missing</TableHead>
                 </TableRow>
               </TableHeader>
@@ -322,18 +322,18 @@ export function Pensions(): ReactElement {
                 <TableRow>
                   <TableCell />
                   <TableCell colSpan={3}>Total</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.severance)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(
                       overview.totals.trainingFundEmployee + overview.totals.trainingFundEmployer,
                     )}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.total)}
                   </TableCell>
                   <TableCell />
@@ -395,14 +395,14 @@ function WorkerRows({
           )}
         </TableCell>
         <TableCell className="text-sm">{trainingFundAccount?.fundName ?? '—'}</TableCell>
-        <TableCell className="text-right tabular-nums">
+        <TableCell className="text-end tabular-nums">
           {formatIls(totals.pensionEmployee + totals.pensionEmployer)}
         </TableCell>
-        <TableCell className="text-right tabular-nums">{formatIls(totals.severance)}</TableCell>
-        <TableCell className="text-right tabular-nums">
+        <TableCell className="text-end tabular-nums">{formatIls(totals.severance)}</TableCell>
+        <TableCell className="text-end tabular-nums">
           {formatIls(totals.trainingFundEmployee + totals.trainingFundEmployer)}
         </TableCell>
-        <TableCell className="text-right font-medium tabular-nums">
+        <TableCell className="text-end font-medium tabular-nums">
           {formatIls(totals.total)}
         </TableCell>
         <TableCell>

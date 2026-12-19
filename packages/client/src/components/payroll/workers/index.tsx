@@ -100,7 +100,7 @@ function sortableHeader(label: string) {
     return (
       <Button
         variant="ghost"
-        className="-ml-3"
+        className="-ms-3"
         onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
       >
         {label}
@@ -382,11 +382,11 @@ export function Workers(): ReactElement {
         </Tabs>
         <div className="flex items-center gap-2">
           <div className="relative">
-            <Search className="absolute top-2.5 left-2 size-4 text-gray-400" />
+            <Search className="absolute top-2.5 start-2 size-4 text-gray-400" />
             <Input
               aria-label="Search workers"
               placeholder="Name, ID, email, contract"
-              className="w-64 pl-8"
+              className="w-64 ps-8"
               value={search}
               onChange={event => setParam(SEARCH_PARAM, event.target.value || null)}
             />

@@ -99,7 +99,7 @@ export function AccountantStatusToggle({
             }}
             className={cn(
               'flex h-6 w-6 items-center justify-center text-gray-400 transition-colors focus-visible:relative focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed',
-              index > 0 && 'border-l border-gray-200 ',
+              index > 0 && 'border-s border-gray-200 ',
               selected ? SELECTED_CLASSES[status] : !disabled && HOVER_CLASSES[status],
             )}
           >

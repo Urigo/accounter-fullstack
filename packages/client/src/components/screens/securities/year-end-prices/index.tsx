@@ -320,11 +320,11 @@ export function SecuritiesYearEndPrices(): ReactElement {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Security</TableHead>
-                    <TableHead className="text-right">Units held</TableHead>
-                    <TableHead className="text-right">Cost (FIFO)</TableHead>
+                    <TableHead className="text-end">Units held</TableHead>
+                    <TableHead className="text-end">Cost (FIFO)</TableHead>
                     <TableHead className="w-48">Price per unit on 31/12</TableHead>
-                    <TableHead className="text-right">Fair value</TableHead>
-                    <TableHead className="text-right">Unrealized gain / loss</TableHead>
+                    <TableHead className="text-end">Fair value</TableHead>
+                    <TableHead className="text-end">Unrealized gain / loss</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -354,11 +354,11 @@ export function SecuritiesYearEndPrices(): ReactElement {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatMoney(totals.fairValueLocal, localCurrency)}
                       </TableCell>
                       <TableCell
-                        className={`text-right tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
+                        className={`text-end tabular-nums ${totals.unrealizedLocal < 0 ? 'text-red-600' : 'text-green-700'}`}
                       >
                         {formatMoney(totals.unrealizedLocal, localCurrency)}
                       </TableCell>
@@ -415,10 +415,10 @@ function HoldingRow({
           )}
         </div>
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {units == null ? '—' : units.toLocaleString()}
       </TableCell>
-      <TableCell className="text-right tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
+      <TableCell className="text-end tabular-nums">{holding.cost?.formatted ?? '—'}</TableCell>
       <TableCell>
         {currency ? (
           <div className="flex flex-col gap-1">
@@ -431,7 +431,7 @@ function HoldingRow({
                 placeholder={bankPrice == null ? 'No price' : String(bankPrice)}
                 onChange={event => onDraftChange(event.target.value)}
                 disabled={disabled}
-                className="w-32 text-right tabular-nums"
+                className="w-32 text-end tabular-nums"
               />
               <span className="text-sm text-muted-foreground">{currency}</span>
               {edited && <Badge variant="secondary">Edited</Badge>}
@@ -442,7 +442,7 @@ function HoldingRow({
           <span className="text-sm text-muted-foreground">Currency unknown</span>
         )}
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {fairValue != null && currency ? formatMoney(fairValue, currency) : '—'}
         {showLocal && fairValueLocal != null && (
           <span className="block text-xs text-muted-foreground">
@@ -451,7 +451,7 @@ function HoldingRow({
         )}
       </TableCell>
       <TableCell
-        className={`text-right tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
+        className={`text-end tabular-nums ${unrealized == null ? '' : unrealized < 0 ? 'text-red-600' : 'text-green-700'}`}
       >
         {unrealized != null && currency ? formatMoney(unrealized, currency) : '—'}
         {showLocal && unrealizedLocal != null && (

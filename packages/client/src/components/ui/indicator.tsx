@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils.js';
 
 const indicatorDotVariants = cva(
-  'pointer-events-none absolute top-0 right-0 -translate-y-1/2 translate-x-1/2 rounded-full',
+  'pointer-events-none absolute top-0 end-0 -translate-y-1/2 translate-x-1/2 rounded-full',
   {
     variants: {
       color: {

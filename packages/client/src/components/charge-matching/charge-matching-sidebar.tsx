@@ -44,7 +44,7 @@ export const ChargeMatchingSidebar = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 border-r pr-3 transition-all',
+        'flex flex-col gap-2 border-e pe-3 transition-all',
         collapsed ? 'w-10' : 'w-72 shrink-0',
       )}
     >
@@ -72,7 +72,7 @@ export const ChargeMatchingSidebar = ({
                     onClick={() => onSelectItem(item.id)}
                     aria-current={item.id === activeId ? 'true' : undefined}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors',
                       status !== 'matched' && 'hover:bg-accent/60',
                       item.id === activeId && 'bg-accent',
                       status === 'skipped' && 'opacity-50',

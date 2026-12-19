@@ -193,7 +193,7 @@ export const RecordsTable = ({
                       <Button
                         variant="ghost"
                         onClick={header.column.getToggleSortingHandler()}
-                        className="h-auto p-0 text-xs whitespace-normal text-left hover:bg-transparent"
+                        className="h-auto p-0 text-xs whitespace-normal text-start hover:bg-transparent"
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                         {{

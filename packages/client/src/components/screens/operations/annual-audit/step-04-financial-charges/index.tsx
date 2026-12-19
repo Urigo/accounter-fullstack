@@ -316,7 +316,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                         <CollapsibleTrigger asChild>
                           <button
                             type="button"
-                            className="flex items-center gap-2 text-left rounded-sm hover:text-foreground/80"
+                            className="flex items-center gap-2 text-start rounded-sm hover:text-foreground/80"
                             aria-label={`${open ? 'Hide' : 'Show'} how the ${item.label} is calculated`}
                           >
                             {open ? (
@@ -341,7 +341,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                             onClick={() => onGenerateClicked(item.generateType)}
                             disabled={generatingCharge || status === 'loading'}
                           >
-                            <PlusCircle className="h-4 w-4 mr-1" />
+                            <PlusCircle className="h-4 w-4 me-1" />
                             Generate
                           </Button>
                         )}
@@ -349,7 +349,7 @@ export function Step04FinancialCharges(props: Step04Props) {
 
                       <CollapsibleContent>
                         {explanationContext && (
-                          <div className="pt-2 pl-6">
+                          <div className="pt-2 ps-6">
                             <ChargeExplanationSection
                               explanation={CHARGE_EXPLANATIONS[item.key](explanationContext)}
                             />

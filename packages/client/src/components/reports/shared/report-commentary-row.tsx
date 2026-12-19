@@ -46,7 +46,7 @@ export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactEl
             {/* Mantine's `striped`, whose selector was `> tbody > tr:nth-of-type(odd)`. The
                 child combinators matter: these tables nest, and a descendant selector would
                 stripe the inner table's rows from the outer table's rule as well. */}
-            <Table className="ml-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
+            <Table className="ms-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
                   <TableHead>Sort Code</TableHead>

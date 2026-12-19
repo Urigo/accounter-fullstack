@@ -178,10 +178,10 @@ export const Amount = ({ data }: AmountProps): ReactElement => {
           {errors.length > 0 && <ErrorsPopover errors={errors} />}
         </div>
         {categorizedAmountDiff && (
-          <div className="text-gray-500 ml-2">{categorizedAmount.formatted} categorized </div>
+          <div className="text-gray-500 ms-2">{categorizedAmount.formatted} categorized </div>
         )}
         {transaction.cryptoExchangeRate && (
-          <div className="text-gray-500 ml-2">
+          <div className="text-gray-500 ms-2">
             {`(Rate: ${transaction.cryptoExchangeRate.rate})`}
             <br />
             {amount?.raw

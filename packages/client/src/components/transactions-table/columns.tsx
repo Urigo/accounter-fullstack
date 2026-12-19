@@ -86,9 +86,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Counterparty
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -113,9 +113,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Event Date
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -140,9 +140,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Debit Date
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -162,9 +162,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Amount
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -184,9 +184,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Account
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -206,9 +206,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Description
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -228,9 +228,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, TransactionsTableR
           Reference#
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );

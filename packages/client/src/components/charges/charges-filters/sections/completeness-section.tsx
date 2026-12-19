@@ -86,7 +86,7 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
               type="button"
               variant="link"
               size="sm"
-              className="ml-auto h-auto p-0 text-xs"
+              className="ms-auto h-auto p-0 text-xs"
               onClick={(): void =>
                 field.onChange(
                   allSelected ? undefined : missingInfoOptions.map(option => option.value),

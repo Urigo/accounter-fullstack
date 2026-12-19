@@ -36,9 +36,9 @@ export function SelectionBar({
     <div
       role="toolbar"
       aria-label="Selected charges"
-      className="flex flex-wrap items-center gap-2 rounded-md bg-foreground py-1 pr-1 pl-4 text-background"
+      className="flex flex-wrap items-center gap-2 rounded-md bg-foreground py-1 pe-1 ps-4 text-background"
     >
-      <span className="mr-2 text-sm font-semibold tabular-nums">{selected.length} selected</span>
+      <span className="me-2 text-sm font-semibold tabular-nums">{selected.length} selected</span>
       <MergeChargesButton selected={selected} resetMergeList={onClear} label="Merge charges" />
       <ChargesBatchActionsMenu table={table} variant="buttons" />
       <div className="grow" />

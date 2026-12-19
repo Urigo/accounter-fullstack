@@ -99,12 +99,12 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
           <TableHeader>
             <TableRow>
               <TableHead>Employee</TableHead>
-              <TableHead className="text-right">Base salary</TableHead>
-              <TableHead className="text-right">Net (direct)</TableHead>
+              <TableHead className="text-end">Base salary</TableHead>
+              <TableHead className="text-end">Net (direct)</TableHead>
               <TableHead>Pension</TableHead>
               <TableHead>Training fund</TableHead>
               <TableHead>Bituach Leumi</TableHead>
-              <TableHead className="text-right">Income tax</TableHead>
+              <TableHead className="text-end">Income tax</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -129,10 +129,10 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
                       'Missing'
                     )}
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-end align-top tabular-nums">
                     {record.baseAmount?.formatted}
                   </TableCell>
-                  <TableCell className="text-right align-top font-medium tabular-nums">
+                  <TableCell className="text-end align-top font-medium tabular-nums">
                     {record.directAmount.formatted}
                   </TableCell>
                   <TableCell className="align-top">
@@ -163,7 +163,7 @@ export const SalariesTable = ({ salaryRecordsProps }: Props): ReactElement | nul
                       ]}
                     />
                   </TableCell>
-                  <TableCell className="text-right align-top tabular-nums">
+                  <TableCell className="text-end align-top tabular-nums">
                     {record.incomeTaxAmount?.formatted}
                   </TableCell>
                 </TableRow>

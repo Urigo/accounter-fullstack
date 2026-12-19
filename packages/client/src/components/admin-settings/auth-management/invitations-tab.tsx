@@ -143,7 +143,7 @@ export function InvitationsTab(): ReactElement {
               <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Expires</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="text-end">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -154,7 +154,7 @@ export function InvitationsTab(): ReactElement {
                   <Badge variant="secondary">{roleLabel(invitation.roleId)}</Badge>
                 </TableCell>
                 <TableCell>{new Date(invitation.expiresAt).toLocaleDateString()}</TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(invitation.id)}
                     title={`Revoke the invitation for "${invitation.email}"? They will no longer be able to accept it.`}

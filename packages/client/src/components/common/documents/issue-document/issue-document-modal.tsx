@@ -111,7 +111,7 @@ export function IssueDocumentModal({
               Send email to client
             </Label>
           </div>
-          <div className="text-xs text-gray-500 ml-6">
+          <div className="text-xs text-gray-500 ms-6">
             When disabled, email will not be sent to the client.
           </div>
 
@@ -154,7 +154,7 @@ export function IssueDocumentModal({
               Attach document to email
             </Label>
           </div>
-          <div className="text-xs text-gray-500 ml-6">
+          <div className="text-xs text-gray-500 ms-6">
             When enabled, the PDF document will be attached to the email sent to the client.
           </div>
 
@@ -165,12 +165,12 @@ export function IssueDocumentModal({
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  <Loader2 className="w-4 h-4 me-2 animate-spin" />
                   Issuing...
                 </>
               ) : (
                 <>
-                  <Send className="w-4 h-4 mr-2" />
+                  <Send className="w-4 h-4 me-2" />
                   Issue Document
                 </>
               )}

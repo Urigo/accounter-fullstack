@@ -386,7 +386,7 @@ export function TreePanel({
         </div>
         {editMode && (
           <Button variant="outline" size="sm" onClick={onAddBranch}>
-            <FolderPlus className="size-4 mr-2" />
+            <FolderPlus className="size-4 me-2" />
             Add Branch
           </Button>
         )}

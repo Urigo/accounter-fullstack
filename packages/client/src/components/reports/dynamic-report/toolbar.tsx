@@ -284,7 +284,7 @@ export function Toolbar({
 
         {actions.showSaveReviewButton && (
           <Button size="sm" onClick={onSaveReview} disabled={isSavingReview}>
-            <ClipboardCheck className="size-4 mr-2" />
+            <ClipboardCheck className="size-4 me-2" />
             Save review
           </Button>
         )}
@@ -378,16 +378,16 @@ export function Toolbar({
               </>
             )}
             <DropdownMenuItem onClick={onSelectTemplate}>
-              <FileText className="size-4 mr-2" />
+              <FileText className="size-4 me-2" />
               Select template
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onSaveAsNew}>
-              <Save className="size-4 mr-2" />
+              <Save className="size-4 me-2" />
               Save as new
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onResave} disabled={!actions.resaveEnabled}>
-              <Save className="size-4 mr-2" />
+              <Save className="size-4 me-2" />
               Resave
             </DropdownMenuItem>
             {actions.showSaveReviewItem && (
@@ -397,20 +397,20 @@ export function Toolbar({
                 onClick={onSaveReview}
                 disabled={!actions.saveReviewItemEnabled || isSavingReview}
               >
-                <ClipboardCheck className="size-4 mr-2" />
+                <ClipboardCheck className="size-4 me-2" />
                 Save review
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={onChangePeriod} disabled={!hasTemplate || isLocked}>
-              <CalendarRange className="size-4 mr-2" />
+              <CalendarRange className="size-4 me-2" />
               Change period
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onRename} disabled={!hasTemplate || isLocked}>
-              <Edit2 className="size-4 mr-2" />
+              <Edit2 className="size-4 me-2" />
               Rename
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onDuplicate} disabled={!hasTemplate}>
-              <Copy className="size-4 mr-2" />
+              <Copy className="size-4 me-2" />
               Duplicate
             </DropdownMenuItem>
             <DropdownMenuSeparator />
@@ -419,14 +419,14 @@ export function Toolbar({
               disabled={!hasTemplate || isLocked}
               className="text-destructive focus:text-destructive"
             >
-              <Trash2 className="size-4 mr-2" />
+              <Trash2 className="size-4 me-2" />
               Delete
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
 
         <Button variant="outline" onClick={onDownloadCSV}>
-          <Download className="size-4 mr-2" />
+          <Download className="size-4 me-2" />
           Download CSV
         </Button>
       </div>

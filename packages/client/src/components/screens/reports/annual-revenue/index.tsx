@@ -224,15 +224,15 @@ export const AnnualRevenueReport = (): ReactElement => {
               <Card className="border border-border bg-accent/10">
                 {/* Country Header */}
 
-                <div className="w-full px-4 py-2 pl-12 transition-colors flex items-center justify-between">
+                <div className="w-full px-4 py-2 ps-12 transition-colors flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1">
-                    <div className="text-left">
+                    <div className="text-start">
                       <p className="font-semibold text-foreground text-lg">Total Revenue</p>
                       <p className="text-sm text-muted-foreground">{totalClients} clients</p>
                     </div>
                   </div>
 
-                  <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+                  <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
                     <div>
                       <p className="text-sm text-muted-foreground mb-1">ILS</p>
                       <p className="font-semibold text-foreground">

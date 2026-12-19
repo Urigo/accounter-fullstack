@@ -315,7 +315,7 @@ export function ConfigurationsSection({ business: businessKey, refetchBusiness }
               type="submit"
               disabled={isBusinessUpdating || Object.keys(form.formState.dirtyFields).length === 0}
             >
-              <Save className="h-4 w-4 mr-2" />
+              <Save className="h-4 w-4 me-2" />
               Save Changes
             </Button>
           </CardFooter>

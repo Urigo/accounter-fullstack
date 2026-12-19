@@ -35,7 +35,7 @@ export function BusinessesSection({ taxCategoryId, businesses }: Props): ReactEl
             No businesses use this tax category as their default
           </p>
         ) : (
-          <TaxCategoryBusinesses businesses={businesses} className="py-0 pl-5" />
+          <TaxCategoryBusinesses businesses={businesses} className="py-0 ps-5" />
         )}
       </CardContent>
     </Card>

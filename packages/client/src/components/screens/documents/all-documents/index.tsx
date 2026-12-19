@@ -143,7 +143,7 @@ export const DocumentsReport = (): ReactElement => {
         <div className="flex items-center py-4 gap-4">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="ml-auto">Columns</Button>
+              <Button className="ms-auto">Columns</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {table

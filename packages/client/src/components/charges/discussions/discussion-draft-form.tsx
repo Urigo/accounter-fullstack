@@ -162,7 +162,7 @@ export function DiscussionDraftForm({
             type="button"
             size="sm"
             variant="ghost"
-            className="ml-auto"
+            className="ms-auto"
             disabled={sending}
             onClick={onCancel}
             data-draft-cancel
@@ -173,7 +173,7 @@ export function DiscussionDraftForm({
         <Button
           type="submit"
           size="sm"
-          className={onCancel ? undefined : 'ml-auto'}
+          className={onCancel ? undefined : 'ms-auto'}
           disabled={sending}
         >
           {sending ? pendingLabel : submitLabel}

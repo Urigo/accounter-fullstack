@@ -277,15 +277,15 @@ export function AgentFeedbackScreen(): ReactElement {
               {FILTERS.map(value => (
                 <TabsTrigger key={value} value={value}>
                   {value === 'ALL' ? 'All' : STATUS_LABELS[value]}
-                  <span className="ml-1 tabular-nums text-muted-foreground">{counts[value]}</span>
+                  <span className="ms-1 tabular-nums text-muted-foreground">{counts[value]}</span>
                 </TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
           <div className="relative w-full max-w-sm">
-            <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
+            <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
             <Input
-              className="pl-8"
+              className="ps-8"
               placeholder="Search summary, details, subject or agent"
               aria-label="Search feedback"
               value={search}
@@ -320,7 +320,7 @@ export function AgentFeedbackScreen(): ReactElement {
                   <TableHead>Kind</TableHead>
                   <TableHead>Feedback</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="text-end">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

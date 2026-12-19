@@ -198,9 +198,9 @@ export function getDocumentsTableColumns({
             Date
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -221,9 +221,9 @@ export function getDocumentsTableColumns({
             Amount
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -244,9 +244,9 @@ export function getDocumentsTableColumns({
             VAT
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -267,9 +267,9 @@ export function getDocumentsTableColumns({
             Type
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -298,9 +298,9 @@ export function getDocumentsTableColumns({
             Serial
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -337,9 +337,9 @@ export function getDocumentsTableColumns({
             Creditor
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -360,9 +360,9 @@ export function getDocumentsTableColumns({
             Debtor
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );
@@ -383,9 +383,9 @@ export function getDocumentsTableColumns({
             files
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
-                <ChevronUp className="ml-2 h-4 w-4" />
+                <ChevronUp className="ms-2 h-4 w-4" />
               ) : (
-                <ChevronDown className="ml-2 h-4 w-4" />
+                <ChevronDown className="ms-2 h-4 w-4" />
               ))}
           </Button>
         );

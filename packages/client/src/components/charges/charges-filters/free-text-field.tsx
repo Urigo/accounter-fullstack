@@ -72,7 +72,7 @@ export function FreeTextField({
           <FormItem className="h-min">
             <FormControl>
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Search className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   {...field}
                   id="charges-free-text"
@@ -84,7 +84,7 @@ export function FreeTextField({
                       : 'Search descriptions, references...'
                   }
                   aria-invalid={!!fieldState.error}
-                  className={cn('pl-8', excluding && 'border-destructive/40 bg-destructive/5')}
+                  className={cn('ps-8', excluding && 'border-destructive/40 bg-destructive/5')}
                 />
               </div>
             </FormControl>

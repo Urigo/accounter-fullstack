@@ -92,7 +92,7 @@ export function BusinessUsersTab(): ReactElement {
               <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
               <TableHead>Role</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead className="text-end">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -105,7 +105,7 @@ export function BusinessUsersTab(): ReactElement {
                 <TableCell>
                   <Badge variant="secondary">{roleLabel(user.roleId)}</Badge>
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRemove(user.id)}
                     title={`Remove ${user.name?.trim() ? `${user.name.trim()} (${user.email})` : user.email} from this business? They will lose access immediately.`}
@@ -133,7 +133,7 @@ function BusinessUsersTableSkeleton(): ReactElement {
           <TableHead>Name</TableHead>
           <TableHead>Email</TableHead>
           <TableHead>Role</TableHead>
-          <TableHead className="text-right">Actions</TableHead>
+          <TableHead className="text-end">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -148,8 +148,8 @@ function BusinessUsersTableSkeleton(): ReactElement {
             <TableCell>
               <Skeleton className="h-6 w-24" />
             </TableCell>
-            <TableCell className="text-right">
-              <Skeleton className="ml-auto h-8 w-28" />
+            <TableCell className="text-end">
+              <Skeleton className="ms-auto h-8 w-28" />
             </TableCell>
           </TableRow>
         ))}

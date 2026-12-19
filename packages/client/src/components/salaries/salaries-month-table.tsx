@@ -247,7 +247,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold">
           {formatMonth(payrollMonth)}
-          <span className="ml-2 text-sm font-normal text-gray-500">
+          <span className="ms-2 text-sm font-normal text-gray-500">
             {records.length} employee{records.length === 1 ? '' : 's'}
           </span>
         </h3>
@@ -282,7 +282,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                   <TableHead
                     key={header.id}
                     className={cn(
-                      header.column.id !== 'employee' && 'text-right',
+                      header.column.id !== 'employee' && 'text-end',
                       header.column.getCanSort() && 'cursor-pointer select-none',
                     )}
                     onClick={header.column.getToggleSortingHandler()}
@@ -300,7 +300,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                 {row.getVisibleCells().map(cell => (
                   <TableCell
                     key={cell.id}
-                    className={cn(cell.column.id !== 'employee' && 'text-right')}
+                    className={cn(cell.column.id !== 'employee' && 'text-end')}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
@@ -312,7 +312,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
             <TableRow data-testid="salaries-month-total">
               <TableCell>Total</TableCell>
               {SUMMED.map(key => (
-                <TableCell key={key} className="text-right">
+                <TableCell key={key} className="text-end">
                   <Money value={totals[key]} />
                 </TableCell>
               ))}

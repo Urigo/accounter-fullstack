@@ -21,7 +21,7 @@ export const Amount = ({ transaction }: Props): ReactElement => {
     >
       {amount?.formatted}
       {isFee && (
-        <Badge variant="secondary" className="ml-2 text-xs font-semibold">
+        <Badge variant="secondary" className="ms-2 text-xs font-semibold">
           Fee
         </Badge>
       )}

@@ -73,13 +73,13 @@ function NavLink({
             size: 'sm',
           }),
           'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6 w-full',
-          subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+          subLink && 'h-10 w-full border-s border-s-slate-500 px-2',
         )}
       >
-        <div className="mr-2">{icon}</div>
+        <div className="me-2">{icon}</div>
         {title}
         {label && (
-          <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+          <div className="ms-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
             {label}
           </div>
         )}
@@ -98,14 +98,14 @@ function NavLink({
           size: 'sm',
         }),
         'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6',
-        subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+        subLink && 'h-10 w-full border-s border-s-slate-500 px-2',
       )}
       aria-current="page"
     >
-      <div className="mr-2">{icon}</div>
+      <div className="me-2">{icon}</div>
       {title}
       {label && (
-        <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+        <div className="ms-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
           {label}
         </div>
       )}
@@ -126,21 +126,21 @@ function NavLinkDropdown({ title, icon, label, sub, closeNav }: NavLinkProps): J
           'group h-12 w-full justify-start rounded-none px-6',
         )}
       >
-        <div className="mr-2">{icon}</div>
+        <div className="me-2">{icon}</div>
         <div className="font-semibold tracking-tight">{title}</div>
         {label && (
-          <div className="ml-2  rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+          <div className="ms-2  rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
             {label}
           </div>
         )}
-        <span className={cn('ml-auto transition-all group-data-[state="open"]:-rotate-180')}>
+        <span className={cn('ms-auto transition-all group-data-[state="open"]:-rotate-180')}>
           <ChevronDown />
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="collapsibleDropdown" asChild>
         <ul>
           {sub!.map(sublink => (
-            <li key={sublink.title} className="my-1 ml-8">
+            <li key={sublink.title} className="my-1 ms-8">
               <NavLink {...sublink} subLink closeNav={closeNav} />
             </li>
           ))}
@@ -156,7 +156,7 @@ function IconLabel({ label }: { label?: string }): JSX.Element | null {
     return null;
   }
   return (
-    <span className="absolute right-1 top-1 rounded-lg bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
+    <span className="absolute end-1 top-1 rounded-lg bg-primary px-1 text-[0.625rem] leading-4 text-primary-foreground">
       {label}
     </span>
   );
@@ -191,7 +191,7 @@ function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.El
       </TooltipTrigger>
       <TooltipContent side="right" className="flex font-semibold tracking-tight items-center gap-4">
         {title}
-        {label && <span className="ml-auto text-muted-foreground">{label}</span>}
+        {label && <span className="ms-auto text-muted-foreground">{label}</span>}
       </TooltipContent>
     </Tooltip>
   );
@@ -220,7 +220,7 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
           side="right"
           className="flex font-semibold tracking-tight items-center gap-4"
         >
-          {title} {label && <span className="ml-auto text-muted-foreground">{label}</span>}
+          {title} {label && <span className="ms-auto text-muted-foreground">{label}</span>}
           <ChevronDown size={18} className="-rotate-90 text-muted-foreground" />
         </TooltipContent>
       </Tooltip>
@@ -243,10 +243,10 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
                 )}
               >
                 {icon}{' '}
-                <span className="ml-2 max-w-52 text-wrap font-semibold tracking-tight">
+                <span className="ms-2 max-w-52 text-wrap font-semibold tracking-tight">
                   {title}
                 </span>
-                {label && <span className="ml-auto text-xs">{label}</span>}
+                {label && <span className="ms-auto text-xs">{label}</span>}
               </button>
             ) : (
               <Link
@@ -260,10 +260,10 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
                 )}
               >
                 {icon}{' '}
-                <span className="ml-2 max-w-52 text-wrap font-semibold tracking-tight">
+                <span className="ms-2 max-w-52 text-wrap font-semibold tracking-tight">
                   {title}
                 </span>
-                {label && <span className="ml-auto text-xs">{label}</span>}
+                {label && <span className="ms-auto text-xs">{label}</span>}
               </Link>
             )}
           </DropdownMenuItem>

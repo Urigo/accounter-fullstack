@@ -98,16 +98,16 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
                     <TableHead>From</TableHead>
                     <TableHead>Fund</TableHead>
                     <TableHead>Policy / member</TableHead>
-                    <TableHead className="text-right">Employee</TableHead>
-                    <TableHead className="text-right">Employer</TableHead>
+                    <TableHead className="text-end">Employee</TableHead>
+                    <TableHead className="text-end">Employer</TableHead>
                     {kind === PayrollFundKind.Pension && (
                       <>
-                        <TableHead className="text-right">Severance</TableHead>
-                        <TableHead className="text-right">Disability</TableHead>
+                        <TableHead className="text-end">Severance</TableHead>
+                        <TableHead className="text-end">Disability</TableHead>
                         <TableHead>Section 14</TableHead>
                       </>
                     )}
-                    <TableHead className="text-right">Salary cap</TableHead>
+                    <TableHead className="text-end">Salary cap</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -131,18 +131,18 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
                         {version.policyNumber ?? '—'}
                         {version.memberId ? ` / ${version.memberId}` : ''}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatPercent(version.employeeRate)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatPercent(version.employerRate)}
                       </TableCell>
                       {kind === PayrollFundKind.Pension && (
                         <>
-                          <TableCell className="text-right tabular-nums">
+                          <TableCell className="text-end tabular-nums">
                             {formatPercent(version.severanceRate)}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">
+                          <TableCell className="text-end tabular-nums">
                             {formatPercent(version.disabilityRate)}
                           </TableCell>
                           <TableCell>
@@ -152,7 +152,7 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
                           </TableCell>
                         </>
                       )}
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {version.salaryCap == null ? '—' : formatIls(version.salaryCap, 0)}
                       </TableCell>
                     </TableRow>

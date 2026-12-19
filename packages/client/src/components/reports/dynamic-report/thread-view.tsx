@@ -138,12 +138,12 @@ export function ThreadView({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-thread-view>
-      <div className="flex flex-col gap-2 border-b p-4 pr-12">
+      <div className="flex flex-col gap-2 border-b p-4 pe-12">
         {onShowAll && (
           <Button
             variant="ghost"
             size="sm"
-            className="-ml-2 w-fit text-muted-foreground"
+            className="-ms-2 w-fit text-muted-foreground"
             onClick={onShowAll}
           >
             <ArrowLeft className="size-4" />
@@ -185,7 +185,7 @@ export function ThreadView({
             </Button>
           )}
           {messages.length > 0 && (
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ms-auto flex items-center gap-2">
               <Switch
                 id={periodSwitchId}
                 checked={periodOnly}
@@ -328,7 +328,7 @@ function Composer({
         </span>
         <span
           className={cn(
-            'ml-auto text-xs tabular-nums',
+            'ms-auto text-xs tabular-nums',
             isOver ? 'font-medium text-destructive' : 'text-muted-foreground',
           )}
           data-composer-counter
@@ -417,7 +417,7 @@ function MessageItem({
           </span>
         )}
         {canChange && !isEditing && (
-          <span className="ml-auto flex items-center gap-1">
+          <span className="ms-auto flex items-center gap-1">
             <Button
               variant="ghost"
               size="sm"

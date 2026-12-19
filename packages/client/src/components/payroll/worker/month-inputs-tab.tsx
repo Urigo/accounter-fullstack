@@ -62,10 +62,10 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
             <TableRow>
               <TableHead>Month</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Work days</TableHead>
-              <TableHead className="text-right">Vacation</TableHead>
-              <TableHead className="text-right">Sick</TableHead>
-              <TableHead className="text-right">Reserve duty</TableHead>
+              <TableHead className="text-end">Work days</TableHead>
+              <TableHead className="text-end">Vacation</TableHead>
+              <TableHead className="text-end">Sick</TableHead>
+              <TableHead className="text-end">Reserve duty</TableHead>
               <TableHead>One-off items</TableHead>
               <TableHead>Notes</TableHead>
               <TableHead />
@@ -85,16 +85,16 @@ export function MonthInputsTab({ workerId, inputs, canEdit, onChange }: Props): 
                   <TableCell>
                     <InputsStatusBadge status={input.status} />
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.workDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.vacationDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.sickDays)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatNumber(input.reserveDays)}
                     {input.reserveDutyPay ? (
                       <span className="block text-xs text-gray-500">

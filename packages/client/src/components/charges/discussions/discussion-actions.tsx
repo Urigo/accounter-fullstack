@@ -176,7 +176,7 @@ export function MessageActions({
     return null;
   }
   return (
-    <span className="ml-auto flex items-center gap-1" data-message-actions>
+    <span className="ms-auto flex items-center gap-1" data-message-actions>
       <Button
         type="button"
         size="sm"

@@ -125,7 +125,7 @@ function CarouselPrevious({ className, ...props }: React.ComponentProps<typeof B
       data-slot="carousel-previous"
       variant="outline"
       size="icon"
-      className={cn('absolute top-1/2 -left-10 size-8 -translate-y-1/2 rounded-full', className)}
+      className={cn('absolute top-1/2 -start-10 size-8 -translate-y-1/2 rounded-full', className)}
       disabled={!canScrollPrev}
       onClick={scrollPrev}
       {...props}
@@ -143,7 +143,7 @@ function CarouselNext({ className, ...props }: React.ComponentProps<typeof Butto
       data-slot="carousel-next"
       variant="outline"
       size="icon"
-      className={cn('absolute top-1/2 -right-10 size-8 -translate-y-1/2 rounded-full', className)}
+      className={cn('absolute top-1/2 -end-10 size-8 -translate-y-1/2 rounded-full', className)}
       disabled={!canScrollNext}
       onClick={scrollNext}
       {...props}

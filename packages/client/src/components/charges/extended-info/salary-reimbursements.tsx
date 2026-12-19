@@ -181,7 +181,7 @@ export function SalaryChargeReimbursements({
               <TableRow>
                 <TableHead>Employee</TableHead>
                 <TableHead>Expense</TableHead>
-                <TableHead className="text-right">Refunded</TableHead>
+                <TableHead className="text-end">Refunded</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -197,10 +197,10 @@ export function SalaryChargeReimbursements({
                       {chargeLabel(row.reimbursedCharge)}
                     </Link>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(row.amount.raw)}
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-end">
                     <Button
                       size="icon"
                       variant="ghost"
@@ -224,8 +224,8 @@ export function SalaryChargeReimbursements({
               <TableRow>
                 <TableHead>Still owed to</TableHead>
                 <TableHead>Expense</TableHead>
-                <TableHead className="text-right">Owed</TableHead>
-                <TableHead className="text-right">Refunded here</TableHead>
+                <TableHead className="text-end">Owed</TableHead>
+                <TableHead className="text-end">Refunded here</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -243,17 +243,17 @@ export function SalaryChargeReimbursements({
                         {chargeLabel(suggestion.charge)}
                       </Link>
                       {suggestion.charge.minDocumentsDate && (
-                        <span className="ml-2 text-xs text-gray-500">
+                        <span className="ms-2 text-xs text-gray-500">
                           {suggestion.charge.minDocumentsDate}
                         </span>
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatIls(suggestion.owed.raw)}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <Input
-                        className="ml-auto h-8 w-28 text-right"
+                        className="ms-auto h-8 w-28 text-end"
                         inputMode="decimal"
                         placeholder={String(suggestion.owed.raw)}
                         aria-label={`Amount refunded for ${chargeLabel(suggestion.charge)}`}
@@ -263,7 +263,7 @@ export function SalaryChargeReimbursements({
                         }
                       />
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <Button
                         size="sm"
                         variant="outline"

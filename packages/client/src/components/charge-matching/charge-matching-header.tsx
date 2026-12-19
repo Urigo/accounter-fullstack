@@ -162,7 +162,7 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
         </div>
 
         {/* Sort toggle group (separate from the mode filter) */}
-        <div className="flex flex-col gap-1 ml-auto">
+        <div className="flex flex-col gap-1 ms-auto">
           <Label>Sort by</Label>
           <Tabs
             value={filters.sortBy}

@@ -183,7 +183,7 @@ export const ChargeMatchesTable = ({
           resetMergeList={() => setSelectedChargeId(null)}
         />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild className="ml-auto">
+          <DropdownMenuTrigger asChild className="ms-auto">
             <Button variant="outline">
               Columns <ChevronDown />
             </Button>

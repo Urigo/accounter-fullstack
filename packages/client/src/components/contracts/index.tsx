@@ -198,8 +198,8 @@ export const ContractsTable = ({ data }: Props): ReactElement => {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <div className="ml-auto">
-          <IssueDocumentsModal contractIds={selectedContractIds} className="ml-auto" />
+        <div className="ms-auto">
+          <IssueDocumentsModal contractIds={selectedContractIds} className="ms-auto" />
         </div>
       </div>
       <div className="overflow-hidden rounded-md border">

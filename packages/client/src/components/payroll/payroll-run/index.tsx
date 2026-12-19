@@ -370,33 +370,33 @@ export function PayrollScreen(): ReactElement {
                 {totals.form102 ? (
                   <dl className="grid grid-cols-2 gap-y-1" data-testid="form-102">
                     <dt className="text-gray-500">Employees</dt>
-                    <dd className="text-right tabular-nums">
+                    <dd className="text-end tabular-nums">
                       {totals.form102.employeeCount}
                       {totals.form102.controllingShareholderCount > 0 &&
                         ` (${totals.form102.controllingShareholderCount} controlling)`}
                     </dd>
                     <dt className="text-gray-500">NI base</dt>
-                    <dd className="text-right tabular-nums">
+                    <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceBase)}
                     </dd>
                     <dt className="text-gray-500">NI employee</dt>
-                    <dd className="text-right tabular-nums">
+                    <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceEmployee)}
                     </dd>
                     <dt className="text-gray-500">NI employer</dt>
-                    <dd className="text-right tabular-nums">
+                    <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceEmployer)}
                     </dd>
                     <dt className="text-gray-500">Health</dt>
-                    <dd className="text-right tabular-nums">
+                    <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.healthInsurance)}
                     </dd>
                     <dt className="font-medium">To Bituach Leumi</dt>
-                    <dd className="text-right font-medium tabular-nums">
+                    <dd className="text-end font-medium tabular-nums">
                       {formatIls(totals.form102.totalContributions)}
                     </dd>
                     <dt className="font-medium">Income tax withheld</dt>
-                    <dd className="text-right font-medium tabular-nums">
+                    <dd className="text-end font-medium tabular-nums">
                       {formatIls(totals.form102.incomeTax)}
                     </dd>
                   </dl>
@@ -412,21 +412,21 @@ export function PayrollScreen(): ReactElement {
               <CardContent className="text-sm">
                 <dl className="grid grid-cols-2 gap-y-1">
                   <dt className="text-gray-500">Pension (employee)</dt>
-                  <dd className="text-right tabular-nums">{formatIls(totals.pensionEmployee)}</dd>
+                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployee)}</dd>
                   <dt className="text-gray-500">Pension (employer)</dt>
-                  <dd className="text-right tabular-nums">{formatIls(totals.pensionEmployer)}</dd>
+                  <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployer)}</dd>
                   <dt className="text-gray-500">Severance</dt>
-                  <dd className="text-right tabular-nums">{formatIls(totals.severance)}</dd>
+                  <dd className="text-end tabular-nums">{formatIls(totals.severance)}</dd>
                   <dt className="text-gray-500">Training fund (employee)</dt>
-                  <dd className="text-right tabular-nums">
+                  <dd className="text-end tabular-nums">
                     {formatIls(totals.trainingFundEmployee)}
                   </dd>
                   <dt className="text-gray-500">Training fund (employer)</dt>
-                  <dd className="text-right tabular-nums">
+                  <dd className="text-end tabular-nums">
                     {formatIls(totals.trainingFundEmployer)}
                   </dd>
                   <dt className="font-medium">To the funds</dt>
-                  <dd className="text-right font-medium tabular-nums">
+                  <dd className="text-end font-medium tabular-nums">
                     {formatIls(
                       totals.pensionEmployee +
                         totals.pensionEmployer +

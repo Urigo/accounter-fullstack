@@ -67,7 +67,7 @@ export function EntityPageHeader({
           {facts.length > 0 && (
             <div data-testid="entity-facts" className="hidden md:flex items-center gap-6 text-sm">
               {facts.map(({ label, value }) => (
-                <div key={label} data-testid="entity-fact" className="text-right">
+                <div key={label} data-testid="entity-fact" className="text-end">
                   <p className="text-muted-foreground">{label}</p>
                   <p className="font-medium text-foreground">{value}</p>
                 </div>

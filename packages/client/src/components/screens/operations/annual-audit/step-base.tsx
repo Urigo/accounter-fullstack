@@ -89,7 +89,7 @@ export const SubstepWrapper = ({
   return (
     <div
       ref={ref}
-      className={`${level > 0 ? 'ml-6 border-l-2 border-gray-200 pl-4' : ''} relative`}
+      className={`${level > 0 ? 'ms-6 border-s-2 border-gray-200 ps-4' : ''} relative`}
     >
       {children}
     </div>
@@ -195,7 +195,7 @@ export function BaseStepCard({
                       <>
                         {action.label}
                         {action.unavailable && (
-                          <span className="ml-1.5 text-xs text-muted-foreground">
+                          <span className="ms-1.5 text-xs text-muted-foreground">
                             ({UNAVAILABLE_ACTION_HINT})
                           </span>
                         )}
@@ -223,7 +223,7 @@ export function BaseStepCard({
       {/* disabled overlay */}
       {disabled && (
         <Card
-          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ml-4' : ''}`}
+          className={`absolute inset-0 bg-gray-500 opacity-50 pointer-events-auto z-10 ${level > 0 ? 'ms-4' : ''}`}
         />
       )}
     </SubstepWrapper>

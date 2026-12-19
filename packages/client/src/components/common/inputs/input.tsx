@@ -29,7 +29,7 @@ export const Input = forwardRef<HTMLInputElement, Props>(function Input({
   error,
   onChange,
   showControls = false,
-  rightPadding = 'pr-2',
+  rightPadding = 'pe-2',
   precision,
   children,
   isDirty,

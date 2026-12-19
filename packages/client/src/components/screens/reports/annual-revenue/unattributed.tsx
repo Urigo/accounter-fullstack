@@ -35,7 +35,7 @@ export const AnnualRevenueUnattributed = ({
             <ChevronRight className="size-5 text-muted-foreground flex-shrink-0" />
           )}
           <AlertTriangle className="size-5 text-amber-600 flex-shrink-0" />
-          <div className="text-left">
+          <div className="text-start">
             <p className="font-semibold text-foreground text-lg">Unattributed</p>
             <p className="text-sm text-muted-foreground">
               {records.length} record{records.length === 1 ? '' : 's'} with no single customer
@@ -44,7 +44,7 @@ export const AnnualRevenueUnattributed = ({
           </div>
         </div>
 
-        <div className="text-right flex-shrink-0">
+        <div className="text-end flex-shrink-0">
           <p className="font-semibold text-foreground">
             {formatCurrency(revenueIls, Currency.Ils)}
           </p>

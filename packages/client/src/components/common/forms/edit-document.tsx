@@ -184,7 +184,7 @@ export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElem
               </form>
             </Form>
           </div>
-          <div className=" w-1/5 h-max flex flex-col pr-5">
+          <div className=" w-1/5 h-max flex flex-col pe-5">
             <div className="flex justify-center">
               {/* Mantine's `Image` added placeholder handling this call site never asked for,
                   but it also sized the scan: its `.image` rule is `display:block; width:100%`

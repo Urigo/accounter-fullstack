@@ -300,7 +300,7 @@ export function DiscussionView({ data, actions, children, context }: Props): Rea
               </Badge>
             ))}
           {actions && (
-            <span className="ml-auto">
+            <span className="ms-auto">
               <DiscussionActionsBar
                 discussionId={discussion.id}
                 discussion={discussion}
@@ -321,7 +321,7 @@ export function DiscussionView({ data, actions, children, context }: Props): Rea
           )}
         </p>
       </header>
-      <ol className="flex flex-col gap-3 border-l-2 pl-3">
+      <ol className="flex flex-col gap-3 border-s-2 ps-3">
         {discussion.messages.map(message => (
           <DiscussionMessageView key={message.id} message={message} actions={actions} />
         ))}

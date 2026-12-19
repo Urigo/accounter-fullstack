@@ -130,7 +130,7 @@ export function WelcomePage(): ReactElement {
               {pendingInvitations.map(invitation => (
                 <li
                   key={invitation.id}
-                  className="flex items-center justify-between gap-4 rounded-md border p-3 text-left"
+                  className="flex items-center justify-between gap-4 rounded-md border p-3 text-start"
                 >
                   <div>
                     <p className="font-medium">{invitation.businessName ?? 'Unnamed business'}</p>

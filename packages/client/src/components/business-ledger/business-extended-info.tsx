@@ -296,18 +296,18 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+            <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-500" />
             <Input
               placeholder="Search reference, details, business..."
               value={globalFilter ?? ''}
               onChange={e => setGlobalFilter(e.target.value)}
-              className="pl-8"
+              className="ps-8"
             />
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">
-                <ChevronDown className="mr-2 h-4 w-4" />
+                <ChevronDown className="me-2 h-4 w-4" />
                 Columns
               </Button>
             </DropdownMenuTrigger>

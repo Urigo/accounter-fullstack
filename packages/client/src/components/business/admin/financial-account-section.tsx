@@ -179,7 +179,7 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
           </p>
         </div>
         <Button onClick={() => handleOpenModal()} aria-label="Create new financial account">
-          <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
+          <Plus className="h-4 w-4 me-2" aria-hidden="true" />
           New Account
         </Button>
       </div>

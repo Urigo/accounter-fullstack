@@ -83,9 +83,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Date
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -114,9 +114,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Origin Amount
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -137,9 +137,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Origin Balance
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -160,9 +160,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Interest
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -183,9 +183,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Local Amount
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -206,9 +206,9 @@ export const columns: ColumnDef<TableFeaturesConfig, DepositTransactionRowType>[
           Local Balance
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );

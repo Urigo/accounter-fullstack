@@ -84,10 +84,10 @@ function TenantRow({ tenant }: { tenant: AdminTenant }): ReactElement {
           : '—'}
       </TableCell>
       <TableCell>{formatDateTime(tenant.createdAt)}</TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {tenant.memberCount}
         {tenant.pendingInvitationCount > 0 && (
-          <span className="ml-1 text-xs text-muted-foreground">
+          <span className="ms-1 text-xs text-muted-foreground">
             +{tenant.pendingInvitationCount} invited
           </span>
         )}
@@ -178,9 +178,9 @@ export function AdminDashboardScreen(): ReactElement {
       <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-4">
           <div className="relative w-full max-w-sm">
-            <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
+            <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
             <Input
-              className="pl-8"
+              className="ps-8"
               placeholder="Search by name, id or invited email"
               aria-label="Search tenants"
               value={search}
@@ -214,7 +214,7 @@ export function AdminDashboardScreen(): ReactElement {
                   <TableHead>Country</TableHead>
                   <TableHead>Registered</TableHead>
                   <TableHead>Created</TableHead>
-                  <TableHead className="text-right">Members</TableHead>
+                  <TableHead className="text-end">Members</TableHead>
                   <TableHead>Latest invitation</TableHead>
                 </TableRow>
               </TableHeader>

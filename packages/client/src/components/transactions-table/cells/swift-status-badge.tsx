@@ -30,7 +30,7 @@ export function SwiftStatusBadge({
   return (
     <Badge
       variant="secondary"
-      className={cn('ml-2 text-xs font-semibold', look.className)}
+      className={cn('ms-2 text-xs font-semibold', look.className)}
       title={status.description ?? undefined}
     >
       {look.label}

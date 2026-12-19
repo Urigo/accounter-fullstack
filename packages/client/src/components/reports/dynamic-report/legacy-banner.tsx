@@ -20,7 +20,7 @@ export function LegacyBanner({ onDismiss }: LegacyBannerProps) {
         onClick={onDismiss}
         className="text-amber-700 hover:text-amber-900 hover:bg-amber-100"
       >
-        <X className="size-4 mr-1" />
+        <X className="size-4 me-1" />
         Dismiss
       </Button>
     </div>

@@ -208,7 +208,7 @@ export function FilterChipList({
           key={chip.key}
           variant="outline"
           className={cn(
-            'gap-1 py-1 pr-1',
+            'gap-1 py-1 pe-1',
             chip.excluded
               ? 'border-destructive/40 bg-destructive/5 text-destructive'
               : 'border-border bg-secondary text-secondary-foreground',

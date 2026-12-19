@@ -377,7 +377,7 @@ export function ChargesList({
             className="overflow-clip rounded-md border w-full bg-white [&>[data-slot=table-container]]:overflow-visible"
             {...approach}
           >
-            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
+            <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
               <TableHeader
                 ref={tableHeader}
                 className={cn(

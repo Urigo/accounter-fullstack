@@ -214,7 +214,7 @@ function Trigger({
     <Button variant="outline" className={cn('w-full justify-between', className)} {...triggerProps}>
       {/* The label takes the free space and truncates, so a long option cannot push the
           chevron off the right edge. */}
-      <span className="truncate text-left">
+      <span className="truncate text-start">
         {selectedOption ? selectedOption.label : placeholder}
       </span>
       <ChevronDownIcon
@@ -305,7 +305,7 @@ function OptionsList({
                 )}
               </div>
               <Check
-                className={cn('ml-auto', option.value === value ? 'opacity-100' : 'opacity-0')}
+                className={cn('ms-auto', option.value === value ? 'opacity-100' : 'opacity-0')}
               />
             </CommandItem>
           ))}

@@ -29,9 +29,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           Invoice Date
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -51,9 +51,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           Value Date
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -76,9 +76,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Account
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -104,9 +104,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Amount
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -147,9 +147,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Account
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -175,9 +175,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Amount
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -218,9 +218,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Account
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -246,9 +246,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Amount
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -289,9 +289,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Account
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -317,9 +317,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               Amount
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -357,9 +357,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           Details
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -389,9 +389,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           Reference
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -419,9 +419,9 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           Status
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );

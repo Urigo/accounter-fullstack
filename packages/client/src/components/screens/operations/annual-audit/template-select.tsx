@@ -66,7 +66,7 @@ export function TemplateSelect({
             <SelectItem key={option.name} value={option.name}>
               {option.name}
               {option.tag && (
-                <span className="ml-2 text-xs text-muted-foreground">({option.tag})</span>
+                <span className="ms-2 text-xs text-muted-foreground">({option.tag})</span>
               )}
             </SelectItem>
           ))

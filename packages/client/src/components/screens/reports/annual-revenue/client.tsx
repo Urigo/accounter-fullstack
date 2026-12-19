@@ -89,7 +89,7 @@ export const AnnualRevenueClient = ({
           ) : (
             <ChevronRight className="size-4 text-muted-foreground flex-shrink-0" />
           )}
-          <div className="text-left">
+          <div className="text-start">
             <p className="font-medium text-foreground text-sm">{client.name}</p>
             <p className="text-xs text-muted-foreground">
               {client.records?.length || 0} record
@@ -98,7 +98,7 @@ export const AnnualRevenueClient = ({
           </div>
         </div>
 
-        <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+        <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
           <div>
             <p className="text-xs text-muted-foreground">
               {formatCurrency(client.revenueILS, Currency.Ils)}
@@ -111,7 +111,7 @@ export const AnnualRevenueClient = ({
           </div>
         </div>
 
-        <div className="md:hidden ml-4 text-right">
+        <div className="md:hidden ms-4 text-end">
           <p className="text-xs font-medium text-foreground">
             {formatCurrency(client.revenueILS, Currency.Ils)}
           </p>
@@ -123,7 +123,7 @@ export const AnnualRevenueClient = ({
 
       {/* Expanded Records */}
       {expanded && sortedRecords && (
-        <div className="mt-3 ml-2 space-y-3 border-l-2 border-border/50 pl-2">
+        <div className="mt-3 ms-2 space-y-3 border-s-2 border-border/50 ps-2">
           {sortedRecords.map(record => (
             <AnnualRevenueRecord key={record.id} recordData={record.data} />
           ))}

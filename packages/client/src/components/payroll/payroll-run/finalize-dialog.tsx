@@ -200,13 +200,13 @@ export function FinalizeRunDialog({
                         aria-selected={chargeId === charge.id}
                         onClick={() => setChargeId(charge.id)}
                         className={cn(
-                          'flex w-full justify-between rounded-md border px-3 py-2 text-left text-sm hover:bg-gray-50',
+                          'flex w-full justify-between rounded-md border px-3 py-2 text-start text-sm hover:bg-gray-50',
                           chargeId === charge.id && 'border-gray-900 bg-gray-50',
                         )}
                       >
                         <span>
                           {charge.userDescription || 'Salary charge'}
-                          <span className="ml-2 text-xs text-gray-500">{charge.minEventDate}</span>
+                          <span className="ms-2 text-xs text-gray-500">{charge.minEventDate}</span>
                         </span>
                         <span className="tabular-nums">{charge.totalAmount?.formatted}</span>
                       </button>

@@ -472,35 +472,35 @@ export function DepreciationDisposalModal({
               {preview.exchangeRate != null && (
                 <>
                   <span>Converted at</span>
-                  <span className="text-right">
+                  <span className="text-end">
                     {preview.exchangeRate.toFixed(4)} {localCurrency} / {currency}
                   </span>
                 </>
               )}
               <span>Cost reduction</span>
-              <span className="text-right">{amount(preview.costReduction.raw)}</span>
+              <span className="text-end">{amount(preview.costReduction.raw)}</span>
               <span className="font-bold">Depreciation correction (income)</span>
-              <span className="text-right font-bold">
+              <span className="text-end font-bold">
                 {amount(preview.depreciationCorrection.raw)}
               </span>
               <span>New cost (end of {refundYear})</span>
-              <span className="text-right">{amount(preview.remainingCost.raw)}</span>
+              <span className="text-end">{amount(preview.remainingCost.raw)}</span>
               <span>Book value (end of {refundYear})</span>
-              <span className="text-right">{amount(preview.remainingBookValue.raw)}</span>
+              <span className="text-end">{amount(preview.remainingBookValue.raw)}</span>
             </div>
           )}
           {preview?.__typename === 'DepreciationDisposalComputation' && !isRefund && (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm border rounded-sm p-3">
               <span>Accumulated depreciation</span>
-              <span className="text-right">{amount(preview.accumulatedDepreciation.raw)}</span>
+              <span className="text-end">{amount(preview.accumulatedDepreciation.raw)}</span>
               <span>Net book value</span>
-              <span className="text-right">{amount(preview.netBookValue.raw)}</span>
+              <span className="text-end">{amount(preview.netBookValue.raw)}</span>
               <span>Proceeds</span>
-              <span className="text-right">{amount(preview.proceeds.raw)}</span>
+              <span className="text-end">{amount(preview.proceeds.raw)}</span>
               <span className="font-bold">Gain / (loss)</span>
-              <span className="text-right font-bold">{amount(preview.gainLoss.raw)}</span>
+              <span className="text-end font-bold">{amount(preview.gainLoss.raw)}</span>
               <span>Remaining cost</span>
-              <span className="text-right">{amount(preview.remainingCost.raw)}</span>
+              <span className="text-end">{amount(preview.remainingCost.raw)}</span>
             </div>
           )}
 

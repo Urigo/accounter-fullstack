@@ -203,7 +203,7 @@ export function InsertBusiness({
       <Dialog open={isNewBusinessOpen} onOpenChange={setIsNewBusinessOpen}>
         <DialogTrigger asChild>
           <Button>
-            <Plus className="size-4 mr-2" />
+            <Plus className="size-4 me-2" />
             New Business
           </Button>
         </DialogTrigger>
@@ -427,12 +427,12 @@ function ContactInformationSection({ form }: SectionProps) {
               <FormControl>
                 <div className="space-y-2">
                   {field.value?.map((contact, index) => (
-                    <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                    <Badge key={index} variant="secondary" className="gap-1 pe-1">
                       {contact}
                       <button
                         type="button"
                         onClick={() => removeGeneralContact(field.value ?? [], index)}
-                        className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                        className="ms-1 hover:bg-muted rounded-sm p-0.5"
                       >
                         <X className="size-3" />
                       </button>

@@ -130,7 +130,7 @@ export function AccountantStatusMenu({
           const OptionIcon = option.icon;
           return (
             <DropdownMenuItem key={status} onClick={() => onChange(status)}>
-              <OptionIcon className={`h-4 w-4 mr-2 ${option.color}`} />
+              <OptionIcon className={`h-4 w-4 me-2 ${option.color}`} />
               {option.label}
             </DropdownMenuItem>
           );

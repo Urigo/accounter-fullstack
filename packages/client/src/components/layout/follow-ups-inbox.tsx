@@ -68,7 +68,7 @@ export function FollowUpsInbox(): ReactElement {
         >
           <Bell className="size-5" />
           {followUps.length > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-xs leading-none text-white">
+            <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-xs leading-none text-white">
               {followUps.length}
             </span>
           )}

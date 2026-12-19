@@ -130,12 +130,12 @@ export function TermsTab({ workerId, history, canEdit, onChange }: Props): React
       {versions.length === 0 ? (
         <p className="text-gray-500">No employment terms yet.</p>
       ) : (
-        <ol className="relative flex flex-col gap-4 border-l-2 border-gray-200 pl-6">
+        <ol className="relative flex flex-col gap-4 border-s-2 border-gray-200 ps-6">
           {versions.map((version, index) => (
             <li key={version.id} className="relative" data-testid="terms-version">
               <span
                 className={cn(
-                  'absolute top-5 -left-[31px] size-3 rounded-full border-2 border-white',
+                  'absolute top-5 -start-[31px] size-3 rounded-full border-2 border-white',
                   index === 0 ? 'bg-gray-900' : 'bg-gray-300',
                 )}
               />

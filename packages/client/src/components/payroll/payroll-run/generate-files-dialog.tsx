@@ -126,7 +126,7 @@ export function GenerateFilesDialog({
 
         <DialogFooter className="items-center">
           {result && result.skipped.length > 0 && (
-            <div className="mr-auto">
+            <div className="me-auto">
               <EmployerSettingsButton canEdit />
             </div>
           )}

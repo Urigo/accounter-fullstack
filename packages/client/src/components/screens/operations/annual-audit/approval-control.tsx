@@ -85,7 +85,7 @@ export function ApprovalControl({
   }, [setStepStatus, ownerId, year, selectedStatus, notes, stepId, onSaved]);
 
   return (
-    <Card className="mt-3 pl-4">
+    <Card className="mt-3 ps-4">
       <CardHeader className="pb-2 pt-3 px-3">
         <div className="w-4" />
         <CardTitle className="text-lg">Accountant Approval</CardTitle>

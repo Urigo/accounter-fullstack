@@ -188,7 +188,7 @@ export function BusinessesFiltersForm({
   return (
     <Form {...form}>
       <form onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
-        <DialogHeader className="shrink-0 space-y-1 border-b px-5 py-4 text-left">
+        <DialogHeader className="shrink-0 space-y-1 border-b px-5 py-4 text-start">
           <DialogTitle>Filter Businesses</DialogTitle>
           <ActiveCountLine />
         </DialogHeader>

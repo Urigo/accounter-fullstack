@@ -74,7 +74,7 @@ export const Depreciation = ({ chargeId, onChange }: Props): ReactElement => {
               <DepreciationRow data={depreciation} onChange={onRecordsChange} />
               <TableRow>
                 <TableCell colSpan={5} className="pt-0">
-                  <div className="flex flex-col gap-2 pl-4">
+                  <div className="flex flex-col gap-2 ps-4">
                     <DepreciationDisposalsList
                       disposals={depreciation.disposals}
                       onChange={onRecordsChange}

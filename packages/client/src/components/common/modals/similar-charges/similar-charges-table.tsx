@@ -270,7 +270,7 @@ export function SimilarChargesTable({
 
   return (
     <>
-      <DialogHeader className="flex flex-row items-center justify-between pr-8">
+      <DialogHeader className="flex flex-row items-center justify-between pe-8">
         <DialogTitle>{title}</DialogTitle>
         <Button onClick={onApproveSelected}>Approve selected</Button>
       </DialogHeader>

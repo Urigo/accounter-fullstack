@@ -582,7 +582,7 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       onClick={event => event.stopPropagation()}
                       className="inline-flex items-center font-semibold"
                     >
-                      <LinkIcon className="h-4 w-4 mr-2" />
+                      <LinkIcon className="h-4 w-4 me-2" />
                     </Link>
                   </div>
                 </div>

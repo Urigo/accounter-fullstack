@@ -192,7 +192,7 @@ export function DepositsTransactionsTable({
                           rel="noreferrer"
                         >
                           Charge
-                          <ExternalLink className="ml-1 size-3" />
+                          <ExternalLink className="ms-1 size-3" />
                         </Link>
                       </Button>
                     ) : null}

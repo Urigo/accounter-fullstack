@@ -216,17 +216,17 @@ export function TreeNodeRow({
           </Button>
 
           {isExpanded ? (
-            <FolderOpen className="size-4 text-muted-foreground ml-1" />
+            <FolderOpen className="size-4 text-muted-foreground ms-1" />
           ) : (
-            <Folder className="size-4 text-muted-foreground ml-1" />
+            <Folder className="size-4 text-muted-foreground ms-1" />
           )}
 
-          <span className={cn('ml-2 font-medium truncate', isGhost && 'line-through')}>
+          <span className={cn('ms-2 font-medium truncate', isGhost && 'line-through')}>
             {node.text}
           </span>
 
           {node.data.nodeType === 'sort-code-branch' && node.data.sortCode && (
-            <Badge variant="outline" className="ml-2 text-xs">
+            <Badge variant="outline" className="ms-2 text-xs">
               Sort Code {node.data.sortCode}
             </Badge>
           )}
@@ -321,13 +321,13 @@ export function TreeNodeRow({
         </div>
 
         {isGhost ? (
-          <span className="ml-2 truncate line-through">{node.text}</span>
+          <span className="ms-2 truncate line-through">{node.text}</span>
         ) : (
           // Opens the entity's own page (a tax category's, or the business page) in a new tab, so
           // the report keeps its unsaved edits and expanded rows.
           <FinancialEntityLink
             entity={{ id: node.id, name: node.text, __typename: node.data.entityTypename }}
-            className="ml-2 min-w-0 font-normal hover:underline"
+            className="ms-2 min-w-0 font-normal hover:underline"
           >
             <span className="truncate">{node.text}</span>
           </FinancialEntityLink>

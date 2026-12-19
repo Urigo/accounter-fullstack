@@ -212,9 +212,9 @@ function MyPayrollContent({
               <TableRow>
                 <TableHead>Month</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead className="text-right">Vacation</TableHead>
-                <TableHead className="text-right">Sick</TableHead>
-                <TableHead className="text-right">Reserve duty</TableHead>
+                <TableHead className="text-end">Vacation</TableHead>
+                <TableHead className="text-end">Sick</TableHead>
+                <TableHead className="text-end">Reserve duty</TableHead>
                 <TableHead>Note</TableHead>
               </TableRow>
             </TableHeader>
@@ -232,13 +232,13 @@ function MyPayrollContent({
                     <TableCell>
                       <InputsStatusBadge status={input.status} />
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.sickDays)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatNumber(input.reserveDays)}
                     </TableCell>
                     <TableCell className="text-sm text-gray-600">{input.employeeNote}</TableCell>

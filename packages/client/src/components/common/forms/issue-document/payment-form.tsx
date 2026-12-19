@@ -330,7 +330,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
         ))}
 
         <Button onClick={addPayment} variant="outline" className="w-full bg-transparent">
-          <Plus className="w-4 h-4 mr-2" />
+          <Plus className="w-4 h-4 me-2" />
           Add Payment
         </Button>
 

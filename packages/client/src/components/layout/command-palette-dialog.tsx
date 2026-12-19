@@ -120,7 +120,7 @@ export function CommandPaletteDialog({
             >
               {page.icon}
               <span>{page.title}</span>
-              {page.group && <span className="ml-auto text-xs text-gray-500">{page.group}</span>}
+              {page.group && <span className="ms-auto text-xs text-gray-500">{page.group}</span>}
             </CommandItem>
           ))}
         </CommandGroup>

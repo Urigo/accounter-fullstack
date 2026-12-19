@@ -86,7 +86,7 @@ function SelectWithSearch({
                   >
                     {option.label}
                     {value === option.value && (
-                      <CheckIcon strokeWidth={2} className="ml-auto size-4" />
+                      <CheckIcon strokeWidth={2} className="ms-auto size-4" />
                     )}
                   </CommandItem>
                 ))}

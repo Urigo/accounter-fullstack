@@ -20,12 +20,12 @@ export const TaxCategoryBusinesses = ({ businesses, className }: Props): ReactEl
     // first line, so a line break cannot be mistaken for the next business.
     <ul
       className={cn(
-        'list-disc list-outside space-y-1 py-1 pl-12 marker:text-muted-foreground',
+        'list-disc list-outside space-y-1 py-1 ps-12 marker:text-muted-foreground',
         className,
       )}
     >
       {businesses.map(business => (
-        <li key={business.id} className="pl-1">
+        <li key={business.id} className="ps-1">
           <Link
             to={ROUTES.BUSINESSES.DETAIL(business.id)}
             target="_blank"

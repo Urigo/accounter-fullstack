@@ -131,7 +131,7 @@ export function ModifyClientDialog({ businessId, onDone, showTrigger = true }: P
       {showTrigger && (
         <DialogTrigger asChild>
           <Button size="sm" onClick={handleNew}>
-            <Plus className="h-4 w-4 mr-2" />
+            <Plus className="h-4 w-4 me-2" />
             New Client
           </Button>
         </DialogTrigger>

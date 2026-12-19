@@ -92,7 +92,7 @@ export function Step03OpeningBalance(props: Step03Props) {
           <CollapsibleContent className="space-y-2 pt-2">
             {/* ── ERROR ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Error && (
-              <Alert variant="destructive" className="ml-8">
+              <Alert variant="destructive" className="ms-8">
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>Configuration Error</AlertTitle>
                 <AlertDescription>{statusInfo.errorMessage}</AlertDescription>
@@ -101,7 +101,7 @@ export function Step03OpeningBalance(props: Step03Props) {
 
             {/* ── NEW ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.New && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
                 <AlertTitle>No Opening Balance Required</AlertTitle>
                 <AlertDescription>
@@ -113,7 +113,7 @@ export function Step03OpeningBalance(props: Step03Props) {
 
             {/* ── Missing config ── */}
             {!statusInfo && !fetching && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
                 <AlertTitle>Configuration Incomplete</AlertTitle>
                 <AlertDescription>
@@ -133,7 +133,7 @@ export function Step03OpeningBalance(props: Step03Props) {
                   balanceChargeId={statusInfo.balanceChargeId ?? null}
                 />
 
-                <div className="pl-8">
+                <div className="ps-8">
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
@@ -149,7 +149,7 @@ export function Step03OpeningBalance(props: Step03Props) {
             {/* ── CONTINUING: review link + approval ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Continuing && (
               <>
-                <Alert className="ml-8">
+                <Alert className="ms-8">
                   <Info className="h-4 w-4" />
                   <AlertTitle>Verify Prior-Year Closing Balance</AlertTitle>
                   <AlertDescription className="pb-4">
@@ -169,7 +169,7 @@ export function Step03OpeningBalance(props: Step03Props) {
                     View prior-year ({year - 1}) trial balance →
                   </a>
                 </Alert>
-                <div className="pl-8">
+                <div className="ps-8">
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}

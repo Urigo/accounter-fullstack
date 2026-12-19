@@ -488,15 +488,15 @@ export const AnnualAuditFlow = (): ReactNode => {
           <h3 className="font-semibold mb-2">Quick Actions</h3>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm">
-              <Download className="h-4 w-4 mr-2" />
+              <Download className="h-4 w-4 me-2" />
               Export Progress Report
             </Button>
             <Button variant="outline" size="sm">
-              <Settings className="h-4 w-4 mr-2" />
+              <Settings className="h-4 w-4 me-2" />
               Configure Workflow
             </Button>
             <Button variant="outline" size="sm">
-              <Eye className="h-4 w-4 mr-2" />
+              <Eye className="h-4 w-4 me-2" />
               View All Reports
             </Button>
           </div>

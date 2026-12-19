@@ -54,7 +54,7 @@ export function DiscussionsList({
           type="button"
           onClick={() => onSelect(thread.nodeId)}
           className={cn(
-            'flex w-full flex-col gap-1 rounded-md border px-3 py-2 text-left transition-colors',
+            'flex w-full flex-col gap-1 rounded-md border px-3 py-2 text-start transition-colors',
             'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           )}
           aria-label={`Open the discussion on ${label}`}
@@ -65,7 +65,7 @@ export function DiscussionsList({
           )}
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{label}</span>
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+            <span className="ms-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
               <MessageSquare className="size-3.5" aria-hidden />
               {count}
             </span>
@@ -152,7 +152,7 @@ export function DiscussionsList({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-discussions-list>
-      <div className="border-b p-4 pr-12">
+      <div className="border-b p-4 pe-12">
         <Title className="text-base font-semibold">Discussions</Title>
         <p className="text-xs text-muted-foreground">
           Shared by every period of this template. Posting takes effect immediately.

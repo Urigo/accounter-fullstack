@@ -44,7 +44,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
           <TableRow>
             <TableHead>Month</TableHead>
             {AMOUNT_COLUMNS.map(([key, label]) => (
-              <TableHead key={key} className="text-right">
+              <TableHead key={key} className="text-end">
                 {label}
               </TableHead>
             ))}
@@ -71,7 +71,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                   <TableCell>
                     {formatMonth(month, true)}
                     {isMissing && (
-                      <Badge variant="outline" className="ml-2 border-red-300 text-red-800">
+                      <Badge variant="outline" className="ms-2 border-red-300 text-red-800">
                         Missing
                       </Badge>
                     )}
@@ -79,7 +79,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                   {AMOUNT_COLUMNS.map(([key]) => (
                     <TableCell
                       key={key}
-                      className={cn('text-right tabular-nums', key === 'total' && 'font-medium')}
+                      className={cn('text-end tabular-nums', key === 'total' && 'font-medium')}
                     >
                       {deposit ? formatIls(deposit[key]) : '—'}
                     </TableCell>
@@ -100,7 +100,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
           <TableRow>
             <TableCell>Total</TableCell>
             {AMOUNT_COLUMNS.map(([key]) => (
-              <TableCell key={key} className="text-right tabular-nums">
+              <TableCell key={key} className="text-end tabular-nums">
                 {formatIls(worker.totals[key])}
               </TableCell>
             ))}

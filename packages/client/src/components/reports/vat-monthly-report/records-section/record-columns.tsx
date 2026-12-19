@@ -70,7 +70,7 @@ function Hint({ children, error }: { children: ReactNode; error?: boolean }): Re
 /** A shekel amount, right-aligned; `hint` is a line under it. */
 function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): ReactElement {
   return (
-    <div className="text-right tabular-nums">
+    <div className="text-end tabular-nums">
       <span className="whitespace-nowrap">{value}</span>
       {hint}
     </div>
@@ -80,7 +80,7 @@ function Shekels({ value, hint }: { value?: string | null; hint?: ReactNode }): 
 function shekelsHeader(title: string, description?: string): () => ReactElement {
   return function ShekelsHeader() {
     return (
-      <span className="block text-right" title={description}>
+      <span className="block text-end" title={description}>
         {title}
       </span>
     );

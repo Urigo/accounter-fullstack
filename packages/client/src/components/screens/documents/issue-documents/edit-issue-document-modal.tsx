@@ -130,19 +130,19 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
               >
                 {previewFetching ? (
                   <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    <Loader2 className="w-4 h-4 me-2 animate-spin" />
                     Generating...
                   </>
                 ) : (
                   <>
-                    <Eye className="w-4 h-4 mr-2" />
+                    <Eye className="w-4 h-4 me-2" />
                     Preview
                   </>
                 )}
               </Button>
 
               <Button onClick={() => onApprove(document)} className="flex-1">
-                <Check className="w-4 h-4 mr-2" />
+                <Check className="w-4 h-4 me-2" />
                 Accept Changes
               </Button>
             </div>

@@ -41,7 +41,7 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
         description="Accounter was updated since this page was opened. Reload to get the latest version."
       >
         <Button variant="default" onClick={() => window.location.reload()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
+          <RefreshCw className="me-2 h-4 w-4" />
           Reload Page
         </Button>
       </ErrorLayout>
@@ -63,7 +63,7 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
             <div className="flex gap-4">
               <Link to={ROUTES.HOME}>
                 <Button variant="default">
-                  <Home className="mr-2 h-4 w-4" />
+                  <Home className="me-2 h-4 w-4" />
                   Go Home
                 </Button>
               </Link>
@@ -100,7 +100,7 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
+                <Home className="me-2 h-4 w-4" />
                 Go Home
               </Button>
             </Link>
@@ -118,12 +118,12 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           >
             <div className="flex gap-4">
               <Button variant="default" onClick={() => window.location.reload()}>
-                <RefreshCw className="mr-2 h-4 w-4" />
+                <RefreshCw className="me-2 h-4 w-4" />
                 Reload Page
               </Button>
               <Link to={ROUTES.HOME}>
                 <Button variant="outline">
-                  <Home className="mr-2 h-4 w-4" />
+                  <Home className="me-2 h-4 w-4" />
                   Go Home
                 </Button>
               </Link>
@@ -142,7 +142,7 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
+                <Home className="me-2 h-4 w-4" />
                 Go Home
               </Button>
             </Link>
@@ -177,12 +177,12 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
       )}
       <div className="flex gap-4 mt-4">
         <Button variant="default" onClick={() => window.location.reload()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
+          <RefreshCw className="me-2 h-4 w-4" />
           Reload Page
         </Button>
         <Link to={ROUTES.HOME}>
           <Button variant="outline">
-            <Home className="mr-2 h-4 w-4" />
+            <Home className="me-2 h-4 w-4" />
             Go Home
           </Button>
         </Link>
@@ -226,7 +226,7 @@ function ErrorLayout({
             <CardTitle className="text-2xl font-bold">
               {title}
               {statusCode && (
-                <span className="ml-2 text-sm text-muted-foreground">({statusCode})</span>
+                <span className="ms-2 text-sm text-muted-foreground">({statusCode})</span>
               )}
             </CardTitle>
             <CardDescription className="mt-2">{description}</CardDescription>

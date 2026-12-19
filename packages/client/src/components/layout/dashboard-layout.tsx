@@ -14,14 +14,14 @@ const Sidebar = lazy(() => import('./sidebar.js').then(m => ({ default: m.Sideba
 
 function HeaderPlaceholder(): ReactElement {
   return (
-    <div className="fixed left-0 right-0 top-0 z-20 h-14 border-b bg-hc-canvas/95 print:hidden" />
+    <div className="fixed start-0 end-0 top-0 z-20 h-14 border-b bg-hc-canvas/95 print:hidden" />
   );
 }
 
 function SidebarPlaceholder({ isMinimized }: { isMinimized: boolean }): ReactElement {
   return (
     <div
-      className={`hidden h-screen flex-none border-r bg-hc-canvas md:block print:hidden ${isMinimized ? 'w-[72px]' : 'w-[240px]'}`}
+      className={`hidden h-screen flex-none border-e bg-hc-canvas md:block print:hidden ${isMinimized ? 'w-[72px]' : 'w-[240px]'}`}
     />
   );
 }
@@ -45,7 +45,7 @@ export function DashboardLayout({ children, filtersContext }: DashboardLayoutPro
           <Sidebar />
         </Suspense>
         <div
-          className={`overflow-scroll flex flex-col justify-start gap-6 z-0 mt-14 mb-14 pb-6 pl-10 flex-1 ${isMinimized ? 'pr-10' : 'pr-5'} transition-all print:m-0 print:block print:overflow-visible print:p-0`}
+          className={`overflow-scroll flex flex-col justify-start gap-6 z-0 mt-14 mb-14 pb-6 ps-10 flex-1 ${isMinimized ? 'pe-10' : 'pe-5'} transition-all print:m-0 print:block print:overflow-visible print:p-0`}
         >
           {/* The top spacing is the breadcrumbs' margin, not the scroller's padding: a sticky row
               sticks below a scroller's padding, so rows would show through above it. */}

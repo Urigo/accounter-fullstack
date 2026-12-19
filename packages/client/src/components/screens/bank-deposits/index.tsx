@@ -238,7 +238,7 @@ export function DepositsScreen(): ReactElement {
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Bank Deposits</h1>
         <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
+          <Plus className="me-2 h-4 w-4" />
           New Deposit
         </Button>
       </div>

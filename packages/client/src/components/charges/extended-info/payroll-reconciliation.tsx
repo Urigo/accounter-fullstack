@@ -130,9 +130,9 @@ export function ReconciliationTable({
             <TableRow>
               <TableHead>Paid to</TableHead>
               <TableHead>For</TableHead>
-              <TableHead className="text-right">Expected</TableHead>
-              <TableHead className="text-right">Paid</TableHead>
-              <TableHead className="text-right">Difference</TableHead>
+              <TableHead className="text-end">Expected</TableHead>
+              <TableHead className="text-end">Paid</TableHead>
+              <TableHead className="text-end">Difference</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -163,13 +163,13 @@ export function ReconciliationTable({
                     )}
                   </TableCell>
                   <TableCell>{KIND_LABELS[line.kind] ?? line.kind}</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(line.expected)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIls(line.paid)}</TableCell>
+                  <TableCell className="text-end tabular-nums">{formatIls(line.paid)}</TableCell>
                   <TableCell
                     className={cn(
-                      'text-right tabular-nums',
+                      'text-end tabular-nums',
                       !line.matched && 'font-medium text-red-800',
                     )}
                   >

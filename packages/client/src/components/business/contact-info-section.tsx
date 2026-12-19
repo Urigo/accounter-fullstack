@@ -538,12 +538,12 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                           }
                         >
                           {field.value?.map((contact, index) => (
-                            <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                            <Badge key={index} variant="secondary" className="gap-1 pe-1">
                               {contact}
                               <button
                                 type="button"
                                 onClick={() => removeGeneralContact(field.value ?? [], index)}
-                                className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                className="ms-1 hover:bg-muted rounded-sm p-0.5"
                               >
                                 <X className="h-3 w-3" />
                               </button>
@@ -598,12 +598,12 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                             }
                           >
                             {field.value?.map((email, index) => (
-                              <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                              <Badge key={index} variant="secondary" className="gap-1 pe-1">
                                 {email}
                                 <button
                                   type="button"
                                   onClick={() => removeBillingEmail(field.value ?? [], index)}
-                                  className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                  className="ms-1 hover:bg-muted rounded-sm p-0.5"
                                 >
                                   <X className="h-3 w-3" />
                                 </button>
@@ -651,7 +651,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 Object.keys(form.formState.dirtyFields).length === 0
               }
             >
-              <Save className="h-4 w-4 mr-2" />
+              <Save className="h-4 w-4 me-2" />
               Save Changes
             </Button>
           </CardFooter>

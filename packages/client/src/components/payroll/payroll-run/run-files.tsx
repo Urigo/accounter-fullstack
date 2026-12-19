@@ -98,7 +98,7 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
               <FileDown className="size-4" />
               <span className="truncate">
                 {RUN_FILE_LABELS[file.kind] ?? file.kind}
-                <span className="ml-2 text-xs text-gray-500">{file.fileName}</span>
+                <span className="ms-2 text-xs text-gray-500">{file.fileName}</span>
               </span>
             </Button>
           ))

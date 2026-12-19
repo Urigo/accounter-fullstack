@@ -232,9 +232,9 @@ function ContractCard({
         {contract.msCloud && (
           <Button variant="outline" size="sm" asChild>
             <a href={contract.msCloud.toString()} target="_blank" rel="noopener noreferrer">
-              <LinkIcon className="h-4 w-4 mr-2" />
+              <LinkIcon className="h-4 w-4 me-2" />
               MS Cloud
-              <ExternalLink className="h-3 w-3 ml-1" />
+              <ExternalLink className="h-3 w-3 ms-1" />
             </a>
           </Button>
         )}

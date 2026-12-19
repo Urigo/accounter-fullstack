@@ -343,7 +343,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
           </Button>
         ) : (
           <Button size="sm" onClick={() => setIsDialogOpen(true)}>
-            <Plus className="size-4 mr-2" />
+            <Plus className="size-4 me-2" />
             New Contract
           </Button>
         )}

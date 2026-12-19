@@ -141,7 +141,7 @@ function CommandShortcut({ className, ...props }: React.ComponentProps<'span'>) 
   return (
     <span
       data-slot="command-shortcut"
-      className={cn('text-gray-500 ml-auto text-xs tracking-widest ', className)}
+      className={cn('text-gray-500 ms-auto text-xs tracking-widest ', className)}
       {...props}
     />
   );

@@ -224,7 +224,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                   className={cn(
                     'cursor-pointer select-none',
                     (header.column.columnDef.meta as { numeric?: boolean } | undefined)?.numeric &&
-                      'text-right',
+                      'text-end',
                   )}
                   onClick={header.column.getToggleSortingHandler()}
                 >
@@ -275,7 +275,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                         key={cell.id}
                         className={cn(
                           (cell.column.columnDef.meta as { numeric?: boolean } | undefined)
-                            ?.numeric && 'text-right',
+                            ?.numeric && 'text-end',
                           cell.column.id === 'netToPay' && 'font-medium',
                         )}
                       >
@@ -320,7 +320,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
             <TableCell />
             <TableCell>Total ({totals.workerCount})</TableCell>
             {columns.slice(1).map(column => (
-              <TableCell key={column.id} className="text-right tabular-nums">
+              <TableCell key={column.id} className="text-end tabular-nums">
                 {column.id && column.id in footer ? formatIls(footer[column.id]) : ''}
               </TableCell>
             ))}

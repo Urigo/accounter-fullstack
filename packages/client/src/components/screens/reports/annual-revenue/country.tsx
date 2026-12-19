@@ -96,13 +96,13 @@ export const AnnualRevenueCountry = ({
           ) : (
             <ChevronRight className="size-5 text-muted-foreground flex-shrink-0" />
           )}
-          <div className="text-left">
+          <div className="text-start">
             <p className="font-semibold text-foreground text-lg">{country.name}</p>
             <p className="text-sm text-muted-foreground">{country.clients.length} clients</p>
           </div>
         </div>
 
-        <div className="hidden md:grid grid-cols-2 gap-4 text-right flex-shrink-0">
+        <div className="hidden md:grid grid-cols-2 gap-4 text-end flex-shrink-0">
           <div>
             <p className="text-sm text-muted-foreground mb-1">ILS</p>
             <p className="font-semibold text-foreground">
@@ -146,7 +146,7 @@ export const AnnualRevenueCountry = ({
             <div className="pt-2 border-t border-border/50 mt-4">
               <div className="flex items-center justify-between p-2">
                 <p className="font-semibold text-foreground text-sm">Clients Subtotal</p>
-                <div className="hidden md:grid grid-cols-2 gap-4 text-right">
+                <div className="hidden md:grid grid-cols-2 gap-4 text-end">
                   <div>
                     <p className="font-semibold text-foreground">
                       {formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}
@@ -158,7 +158,7 @@ export const AnnualRevenueCountry = ({
                     </p>
                   </div>
                 </div>
-                <div className="md:hidden ml-4 text-right">
+                <div className="md:hidden ms-4 text-end">
                   <p className="text-sm font-semibold text-foreground">
                     {formatCurrency(totalClientsRevenue.ILS, Currency.Ils)}
                   </p>

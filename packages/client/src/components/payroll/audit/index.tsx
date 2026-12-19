@@ -261,9 +261,9 @@ export function PayrollAuditScreen(): ReactElement {
                         <TableHead className="w-28">Charge</TableHead>
                         <TableHead className="w-24">Severity</TableHead>
                         <TableHead>Finding</TableHead>
-                        <TableHead className="text-right">Expected</TableHead>
-                        <TableHead className="text-right">Actual</TableHead>
-                        <TableHead className="text-right">Difference</TableHead>
+                        <TableHead className="text-end">Expected</TableHead>
+                        <TableHead className="text-end">Actual</TableHead>
+                        <TableHead className="text-end">Difference</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -300,19 +300,19 @@ export function PayrollAuditScreen(): ReactElement {
                               </TableCell>
                               <TableCell className="whitespace-normal">
                                 {finding.message}
-                                <span className="ml-2 font-mono text-xs text-gray-400">
+                                <span className="ms-2 font-mono text-xs text-gray-400">
                                   {finding.code}
                                 </span>
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">
+                              <TableCell className="text-end tabular-nums">
                                 {finding.expected == null ? '—' : formatIls(finding.expected)}
                               </TableCell>
-                              <TableCell className="text-right tabular-nums">
+                              <TableCell className="text-end tabular-nums">
                                 {finding.actual == null ? '—' : formatIls(finding.actual)}
                               </TableCell>
                               <TableCell
                                 className={cn(
-                                  'text-right tabular-nums',
+                                  'text-end tabular-nums',
                                   difference != null &&
                                     Math.abs(difference) >= 0.01 &&
                                     'text-red-700',

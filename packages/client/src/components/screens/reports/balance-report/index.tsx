@@ -393,7 +393,7 @@ export const BalanceReport = (): ReactElement => {
                               <>
                                 <div className={`${bgColor} h-2.5 w-2.5 shrink-0 rounded-[2px]`} />
                                 {chartConfig[name as keyof typeof chartConfig]?.label || name}
-                                <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                                <div className="ms-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
                                   {formatter.format(Number(value))}
                                 </div>
                               </>
@@ -402,10 +402,10 @@ export const BalanceReport = (): ReactElement => {
                           return (
                             <div className="mt-1.5 flex basis-full items-center border-t pt-1.5 text-xs font-medium text-foreground">
                               <div
-                                className={`h-2.5 w-2.5 shrink-0 rounded-[2px] mr-2 ${bgColor}`}
+                                className={`h-2.5 w-2.5 shrink-0 rounded-[2px] me-2 ${bgColor}`}
                               />
                               {chartConfig[name as keyof typeof chartConfig]?.label || name}
-                              <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                              <div className="ms-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
                                 {formatter.format(Number(value))}
                               </div>
                             </div>

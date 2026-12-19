@@ -136,7 +136,7 @@ function StepCard({
                 : 'Some items failed'}
             </AlertTitle>
             <AlertDescription>
-              <ul className="list-disc pl-4">
+              <ul className="list-disc ps-4">
                 {step.errors.map(error => (
                   <li key={error} className="whitespace-pre-wrap">
                     {error}
