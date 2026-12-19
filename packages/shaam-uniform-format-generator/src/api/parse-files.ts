@@ -626,8 +626,9 @@ function performCrossFileValidation(
       parsedData.dataRecords.c100.length +
       parsedData.dataRecords.d110.length +
       parsedData.dataRecords.d120.length +
-      parsedData.dataRecords.m100.length;
-    // Z900 doesn't count itself
+      parsedData.dataRecords.m100.length +
+      // Field 1155 counts every BKMVDATA record, Z900 itself included
+      (parsedData.dataRecords.z900 ? 1 : 0);
 
     if (z900TotalRecords !== actualDataRecords) {
       errors.push({

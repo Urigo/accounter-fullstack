@@ -64,7 +64,7 @@ export const D120Schema = z.object({
     .string()
     .min(1)
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .describe('Line amount'),
   // Field 1313: Acquirer code (1) - Optional - Numeric
   acquirerCode: z
