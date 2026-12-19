@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -151,7 +151,7 @@ export function DepreciationReportFilters({
   const onSetFilter = useCallback(
     (newFilter: DepreciationReportFilter) => {
       // looks for actual changes before triggering update
-      if (!equal(newFilter, filter)) {
+      if (!dequal(newFilter, filter)) {
         setFilter(newFilter);
       }
     },

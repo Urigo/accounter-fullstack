@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
@@ -189,7 +189,7 @@ export function VatMonthlyReportFilter({
       monthDate: getDefaultVatReportMonth(),
     };
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
     }
   }
