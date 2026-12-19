@@ -41,6 +41,8 @@ const harness = vi.hoisted(() => {
     routedBeforeSetContent: false,
     closedPages: 0,
     closedContexts: 0,
+    /** Chromium stamps the PDF with the render time, so every render differs in bytes. */
+    pdfRenders: 0,
     /** Test knob: make `waitForLoadState` reject as if `load` never fired. */
     failLoadState: false,
     /** Test knob: make `pdf()` reject. */
@@ -56,6 +58,7 @@ const harness = vi.hoisted(() => {
       state.routedBeforeSetContent = false;
       state.closedPages = 0;
       state.closedContexts = 0;
+      state.pdfRenders = 0;
       state.failLoadState = false;
       state.failPdf = false;
     },
@@ -139,7 +142,7 @@ const harness = vi.hoisted(() => {
         if (state.failPdf) {
           throw new Error('pdf failed');
         }
-        return Buffer.from(`%PDF-1.4\n${rendered}`);
+        return Buffer.from(`%PDF-1.4\n${rendered}\n%render ${++state.pdfRenders}`);
       },
       async close() {
         state.closedPages += 1;
@@ -261,6 +264,19 @@ describe('renderHtmlToPdf — wait strategy and budget', () => {
 
     expect(doc.filename).toBe('body.pdf');
     expect(doc.size).toBeGreaterThan(0);
+  });
+});
+
+describe('renderHtmlToPdf — stable content hash (#4350)', () => {
+  it('hashes the source body, not the time-stamped rendered PDF bytes', async () => {
+    const first = await renderHtmlToPdf('<p>same body</p>');
+    const second = await renderHtmlToPdf('<p>same body</p>');
+
+    expect(first.content.equals(second.content)).toBe(false);
+    expect(first.sha256).toBe(second.sha256);
+
+    const different = await renderHtmlToPdf('<p>other body</p>');
+    expect(different.sha256).not.toBe(first.sha256);
   });
 });
 
