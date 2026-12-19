@@ -3,6 +3,7 @@ import { Injector } from 'graphql-modules';
 import type { YearOfRelevanceInput } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
+import { assertTagsOwnedByWriteTarget } from '../../tags/helpers/assert-tags-owned-by-write-target.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
@@ -12,6 +13,7 @@ export async function batchUpdateChargesTags(
   tags: string[],
   chargeIds: readonly string[],
 ) {
+  const tagIds = await assertTagsOwnedByWriteTarget(injector, tags);
   const tagsPromises: Array<Promise<unknown>> = [];
   const pastTagsForCharges = await injector
     .get(ChargeTagsProvider)
@@ -33,7 +35,7 @@ export async function batchUpdateChargesTags(
       throw new GraphQLError(`Charge ID at index ${i} is undefined`);
     }
     // clear removed tags
-    const tagsToRemove = pastTags.filter(tagId => !tags.includes(tagId));
+    const tagsToRemove = pastTags.filter(tagId => !tagIds.includes(tagId));
     if (tagsToRemove.length) {
       tagsPromises.push(
         injector
@@ -48,7 +50,7 @@ export async function batchUpdateChargesTags(
       );
     }
     // add new tags
-    const tagIDsToAdd = tags.filter(tagId => !pastTags.includes(tagId));
+    const tagIDsToAdd = tagIds.filter(tagId => !pastTags.includes(tagId));
     for (const tagId of tagIDsToAdd) {
       tagsPromises.push(
         injector
