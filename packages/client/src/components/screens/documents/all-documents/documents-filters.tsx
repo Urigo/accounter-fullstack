@@ -273,27 +273,15 @@ function DocumentsFiltersForm({
             </SimpleGrid>
           </div>
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              disabled={financialEntitiesFetching}
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
+            <Button type="submit" disabled={financialEntitiesFetching}>
               Filter
-            </button>
-            <button
-              type="button"
-              className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-              onClick={clearFilter}
-            >
+            </Button>
+            <Button type="button" variant="outline" onClick={clearFilter}>
               Clear
-            </button>
-            <button
-              type="button"
-              className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-              onClick={closeModal}
-            >
+            </Button>
+            <Button type="button" variant="ghost" onClick={closeModal}>
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       </Form>

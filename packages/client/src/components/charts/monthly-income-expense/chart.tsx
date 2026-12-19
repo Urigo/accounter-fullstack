@@ -43,21 +43,23 @@ export const Chart: React.FC<BarChartProps> = ({ data }) => {
       balanceData.push(month.income.raw - month.expense.raw);
       cumulativeBalanceData.push(month.balance.raw);
     }
+    // Honeycomb's clover, propolis, borage and bluebell (step 500), as literals: the chart library
+    // computes with these, so a CSS variable will not do.
     return [
-      { data: incomeData, label: 'Income', highlightScope, color: '#4caf50', stack: 'stack1' },
-      { data: expenseData, label: 'Expense', highlightScope, color: '#f44336', stack: 'stack1' },
+      { data: incomeData, label: 'Income', highlightScope, color: '#25984d', stack: 'stack1' },
+      { data: expenseData, label: 'Expense', highlightScope, color: '#ca564b', stack: 'stack1' },
       {
         data: balanceData,
         label: 'Month Balance',
         highlightScope,
-        color: '#8658a4',
+        color: '#6d74d8',
         stack: 'stack2',
       },
       {
         data: cumulativeBalanceData,
         label: 'Cumulative Balance',
         highlightScope,
-        color: '#2196f3',
+        color: '#0090c3',
         stack: 'stack3',
       },
     ];

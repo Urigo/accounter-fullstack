@@ -70,19 +70,19 @@ import { ExtendedTransactionsCard } from './extended-transactions.js';
 const chartConfig = {
   income: {
     label: 'Income',
-    color: 'rgba(0, 255, 50, 0.5)',
+    color: 'var(--hc-meadow-clover)',
   },
   expense: {
     label: 'Expense',
-    color: 'rgba(255, 0, 0, 0.5)',
+    color: 'var(--hc-meadow-propolis)',
   },
   delta: {
     label: 'Delta',
-    color: 'rgba(0, 30, 255, 0.5)',
+    color: 'var(--hc-meadow-bluebell)',
   },
   cumulative: {
     label: 'Cumulative Balance',
-    color: 'rgba(100, 0, 255, 0.5)',
+    color: 'var(--hc-meadow-borage)',
   },
 } satisfies ChartConfig;
 

@@ -20,7 +20,7 @@ import { UserNav } from './user-nav.js';
  */
 export function Header(): JSX.Element {
   return (
-    <div className="supports-backdrop-blur:bg-white/60 fixed left-0 right-0 top-0 z-20 border-b bg-white/95 backdrop-blur-sm print:hidden">
+    <div className="fixed left-0 right-0 top-0 z-20 border-b bg-hc-canvas/95 backdrop-blur-sm print:hidden">
       <nav className="flex h-14 items-center justify-between gap-4 px-4">
         <div className="hidden lg:block">
           <Link to={ROUTES.APP_HOME}>
