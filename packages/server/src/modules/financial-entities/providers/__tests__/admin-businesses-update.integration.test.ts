@@ -306,3 +306,139 @@ describe('AdminBusinessesProvider.updateAdminBusiness: form 1214 company fields'
     expect(await readCompanyDetails()).toEqual(COMPANY_DETAILS_SET);
   });
 });
+
+type ClearableFieldsRow = {
+  company_tax_id: string | null;
+  registration_date: string | null;
+  advance_tax_rates: unknown[];
+  tax_advances_ids: unknown[];
+  social_security_employer_ids: unknown[];
+  withholding_tax_annual_ids: unknown[];
+};
+
+const RATE_1 = { date: '2025-01-01', rate: 0.5 };
+const RATE_2 = { date: '2025-06-01', rate: 0.4 };
+const ANNUAL_1 = { year: 2025, id: '111' };
+const ANNUAL_2 = { year: 2024, id: '112' };
+
+const CLEARABLE_SET: ClearableFieldsRow = {
+  company_tax_id: '123456789',
+  registration_date: '2020-01-01',
+  advance_tax_rates: [RATE_1, RATE_2],
+  tax_advances_ids: [ANNUAL_1, ANNUAL_2],
+  social_security_employer_ids: [ANNUAL_1, ANNUAL_2],
+  withholding_tax_annual_ids: [ANNUAL_1, ANNUAL_2],
+};
+
+async function readClearableFields(): Promise<ClearableFieldsRow> {
+  const { rows } = await pool.query<ClearableFieldsRow>(
+    `SELECT company_tax_id, registration_date, advance_tax_rates, tax_advances_ids,
+            social_security_employer_ids, withholding_tax_annual_ids
+     FROM accounter_schema.businesses_admin WHERE id = $1`,
+    [OWNER_ID],
+  );
+  return rows[0];
+}
+
+async function setClearableFields() {
+  await pool.query(
+    `UPDATE accounter_schema.businesses_admin
+     SET company_tax_id = $2,
+         registration_date = $3,
+         advance_tax_rates = ARRAY[$4::jsonb, $5::jsonb],
+         tax_advances_ids = ARRAY[$6::jsonb, $7::jsonb],
+         social_security_employer_ids = ARRAY[$8::jsonb, $9::jsonb],
+         withholding_tax_annual_ids = ARRAY[$10::jsonb, $11::jsonb]
+     WHERE id = $1`,
+    [
+      OWNER_ID,
+      CLEARABLE_SET.company_tax_id,
+      CLEARABLE_SET.registration_date,
+      JSON.stringify(RATE_1),
+      JSON.stringify(RATE_2),
+      JSON.stringify(ANNUAL_1),
+      JSON.stringify(ANNUAL_2),
+      JSON.stringify(ANNUAL_1),
+      JSON.stringify(ANNUAL_2),
+      JSON.stringify(ANNUAL_1),
+      JSON.stringify(ANNUAL_2),
+    ],
+  );
+}
+
+describe('AdminBusinessesProvider.updateAdminBusiness: clearable fields', () => {
+  beforeEach(async () => {
+    await setClearableFields();
+  });
+
+  it('sets company_tax_id, trims it, and clears it with a blank value', async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      companyTaxId: ' 987654321 ',
+    });
+    expect((await readClearableFields()).company_tax_id).toBe('987654321');
+
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: '' });
+    expect((await readClearableFields()).company_tax_id).toBeNull();
+
+    await setClearableFields();
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: '   ' });
+    expect((await readClearableFields()).company_tax_id).toBeNull();
+  });
+
+  it('replaces each list when given new values and keeps it when omitted', async () => {
+    const nextRate = { date: '2026-01-01', rate: 0.3 };
+    const nextAnnual = { year: 2026, id: '999' };
+
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      advanceTaxRates: [nextRate],
+      taxAdvancesIds: [nextAnnual],
+      socialSecurityEmployerIds: [nextAnnual],
+      withholdingTaxAnnualIds: [nextAnnual],
+    });
+
+    expect(await readClearableFields()).toEqual({
+      ...CLEARABLE_SET,
+      advance_tax_rates: [nextRate],
+      tax_advances_ids: [nextAnnual],
+      social_security_employer_ids: [nextAnnual],
+      withholding_tax_annual_ids: [nextAnnual],
+    });
+
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: '123456789' });
+
+    expect(await readClearableFields()).toEqual({
+      ...CLEARABLE_SET,
+      company_tax_id: '123456789',
+      advance_tax_rates: [nextRate],
+      tax_advances_ids: [nextAnnual],
+      social_security_employer_ids: [nextAnnual],
+      withholding_tax_annual_ids: [nextAnnual],
+    });
+  });
+
+  it('clears every list with an empty list', async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      advanceTaxRates: [],
+      taxAdvancesIds: [],
+      socialSecurityEmployerIds: [],
+      withholdingTaxAnnualIds: [],
+    });
+
+    expect(await readClearableFields()).toEqual({
+      ...CLEARABLE_SET,
+      advance_tax_rates: [],
+      tax_advances_ids: [],
+      social_security_employer_ids: [],
+      withholding_tax_annual_ids: [],
+    });
+  });
+
+  it('keeps registration_date when omitted', async () => {
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, companyTaxId: '123456789' });
+
+    expect((await readClearableFields()).registration_date).toBe('2020-01-01');
+  });
+});

@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import {
   taxAdvancesRatesSchema,
+  toClearableArray,
   toClearableText,
   yearlyIdsSchema,
 } from '../helpers/admin-businesses.helper.js';
@@ -32,17 +33,11 @@ export const adminBusinessesResolvers: FinancialEntitiesModule.Resolvers = {
         await injector.get(AdminBusinessesProvider).updateAdminBusiness({
           id: businessId,
           registrationDate: fields.registrationDate,
-          companyTaxId: fields.withholdingTaxCompanyId,
-          taxAdvancesIds: fields.taxAdvancesAnnualIds
-            ? [...fields.taxAdvancesAnnualIds]
-            : undefined,
-          advanceTaxRates: fields.taxAdvancesRates ? [...fields.taxAdvancesRates] : undefined,
-          withholdingTaxAnnualIds: fields.withholdingTaxAnnualIds
-            ? [...fields.withholdingTaxAnnualIds]
-            : undefined,
-          socialSecurityEmployerIds: fields.socialSecurityEmployerIds
-            ? [...fields.socialSecurityEmployerIds]
-            : undefined,
+          companyTaxId: toClearableText(fields.withholdingTaxCompanyId),
+          taxAdvancesIds: toClearableArray(fields.taxAdvancesAnnualIds),
+          advanceTaxRates: toClearableArray(fields.taxAdvancesRates),
+          withholdingTaxAnnualIds: toClearableArray(fields.withholdingTaxAnnualIds),
+          socialSecurityEmployerIds: toClearableArray(fields.socialSecurityEmployerIds),
           taxAssessingOffice: toClearableText(fields.taxAssessingOffice),
           taxRepresentativeName: toClearableText(fields.taxRepresentativeName),
           taxRepresentativeLicense: toClearableText(fields.taxRepresentativeLicense),
