@@ -52,7 +52,7 @@ LOCKDOWN_SQL="$REPO_ROOT/scripts/prod-copy-lockdown.sql"
 APP_ROLE="accounter_local_app"
 # Pinned by digest, not a tag: this image receives the production password and every row, and a
 # tag can be moved to other code. Renovate updates the digest (renovate.json, customManagers).
-PG_CLIENT_IMAGE="postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58"
+PG_CLIENT_IMAGE="postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 
 die() {
   echo "error: $*" >&2
