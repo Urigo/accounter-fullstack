@@ -66,9 +66,21 @@ yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)
 yarn test:integration   # Unit + integration tests
+yarn check:client       # Pre-commit checks for a client change, one line per step (see below)
+yarn check:server       # The same for the server: typecheck + related unit tests
 yarn local:setup        # Docker + DB init + codegen
 yarn seed:admin-context # Seed admin context for server
 ```
+
+`yarn check:client` runs codegen (`generate:graphql`, no database), `tsc --noEmit`, the e2e
+typecheck, the client vitest project, then ESLint and Prettier on files changed against
+`origin/main`, stopping at the first failure. It prints one PASS/FAIL line per step and writes full
+output to `node_modules/.cache/check/<target>/<step>.log`; a failure prints that path and the last
+~30 relevant lines. Flags: `--related` or `--changed <base>` (only tests related to the change),
+`--build`, `--keep-going`. `yarn check:server` is the same for the server (`--full` runs all unit
+tests). Neither regenerates the SQL types (`generate:sql` needs a database), so after changing a
+query run `yarn generate` too. Run the two one after the other, not in parallel: they share the
+generated files. Prefer them to pasting the long command sequence.
 
 # Code Generation
 
