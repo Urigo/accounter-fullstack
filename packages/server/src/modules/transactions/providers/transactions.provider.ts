@@ -390,13 +390,12 @@ export class TransactionsProvider {
     params: IReplaceTransactionsChargeIdParams,
     client?: PoolClient,
   ) {
-    if (params.replaceChargeID) {
-      await this.invalidateTransactionByChargeID(params.replaceChargeID);
-    }
-    if (params.assertChargeID) {
-      await this.invalidateTransactionByChargeID(params.assertChargeID);
-    }
-    return replaceTransactionsChargeId.run(params, client ?? this.db);
+    const result = await replaceTransactionsChargeId.run(params, client ?? this.db);
+    // Reassigning a charge moves every transaction of the replaced/asserted charges, so clear
+    // both loaders after the write: the by-charge keys they were read under and the by-id rows
+    // that may have been read during the write.
+    this.clearCache();
+    return result;
   }
 
   public getUncategorizedTransactionGroups(params: IGetUncategorizedTransactionGroupsParams) {
@@ -404,16 +403,11 @@ export class TransactionsProvider {
   }
 
   public async updateTransactions(params: IUpdateTransactionsParams) {
-    if (params.transactionIds) {
-      await Promise.all(
-        params.transactionIds.map(async id => {
-          if (id) {
-            await this.invalidateTransactionByID(id);
-          }
-        }),
-      );
-    }
-    return updateTransactions.run(params, this.db);
+    const result = await updateTransactions.run(params, this.db);
+    // The update can change a charge and fields read under both loaders; clear them only after the
+    // write so rows cached while it was in flight cannot survive.
+    this.clearCache();
+    return result;
   }
 
   public async invalidateTransactionByChargeID(chargeId: string) {

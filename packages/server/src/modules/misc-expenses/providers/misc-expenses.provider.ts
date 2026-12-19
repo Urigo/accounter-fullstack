@@ -183,39 +183,45 @@ export class MiscExpensesProvider {
   );
 
   public async updateExpense(params: IUpdateExpenseParams) {
-    if (params.miscExpenseId) await this.invalidateById(params.miscExpenseId);
-    return updateExpense.run(params, this.db);
+    // Remember the pre-write keys so the old charge/entity loaders are cleared after the move.
+    const previous = params.miscExpenseId
+      ? await this.getExpensesByIdLoader.load(params.miscExpenseId).catch(() => undefined)
+      : undefined;
+    const result = await updateExpense.run(params, this.db);
+    if (previous) this.clearExpenseCacheKeys(previous);
+    if (result[0]) {
+      this.clearExpenseCacheKeys(result[0]);
+    } else if (params.miscExpenseId) {
+      this.getExpensesByIdLoader.clear(params.miscExpenseId);
+    }
+    return result;
   }
 
   public async replaceMiscExpensesChargeId(
     params: IReplaceMiscExpensesChargeIdParams,
     client?: PoolClient,
   ) {
+    const result = await replaceMiscExpensesChargeId.run(params, client ?? this.db);
     if (params.assertChargeID) {
-      await this.invalidateByChargeId(params.assertChargeID);
+      this.invalidateByChargeId(params.assertChargeID);
     }
     if (params.replaceChargeID) {
-      await this.invalidateByChargeId(params.replaceChargeID);
+      this.invalidateByChargeId(params.replaceChargeID);
     }
-    return replaceMiscExpensesChargeId.run(params, client ?? this.db);
+    return result;
   }
 
   public async insertExpense(params: IInsertExpenseParams) {
-    if (params.chargeId) await this.invalidateByChargeId(params.chargeId);
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await insertExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
+    if (params.chargeId) this.invalidateByChargeId(params.chargeId);
+    if (result[0]) this.clearExpenseCacheKeys(result[0]);
+    return result;
   }
 
   public async insertExpenses(params: IInsertExpensesParams, client?: PoolClient) {
-    const chargeIds = Array.from(
-      new Set(params.miscExpenses.map(({ chargeId }) => chargeId)),
-    ).filter(id => !!id) as string[];
-    if (chargeIds.length) {
-      await Promise.all(chargeIds.map(chargeId => this.invalidateByChargeId(chargeId)));
-    }
-
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertExpenses.run(
+    const result = await insertExpenses.run(
       {
         miscExpenses: params.miscExpenses.map(expense => ({
           ...expense,
@@ -224,11 +230,42 @@ export class MiscExpensesProvider {
       },
       client ?? this.db,
     );
+    const chargeIds = new Set(params.miscExpenses.map(({ chargeId }) => chargeId).filter(Boolean));
+    for (const chargeId of chargeIds) {
+      if (chargeId) this.invalidateByChargeId(chargeId);
+    }
+    for (const expense of result) {
+      this.clearExpenseCacheKeys(expense);
+    }
+    return result;
   }
 
   public async deleteMiscExpense(params: IDeleteExpenseParams) {
-    if (params.id) await this.invalidateById(params.id);
-    return deleteExpense.run(params, this.db);
+    const previous = params.id
+      ? await this.getExpensesByIdLoader.load(params.id).catch(() => undefined)
+      : undefined;
+    const result = await deleteExpense.run(params, this.db);
+    if (previous) {
+      this.clearExpenseCacheKeys(previous);
+    } else if (params.id) {
+      this.getExpensesByIdLoader.clear(params.id);
+    }
+    return result;
+  }
+
+  /** Clears every loader key a misc-expense row can be cached under. */
+  private clearExpenseCacheKeys(expense: {
+    id?: string | null;
+    charge_id?: string | null;
+    creditor_id?: string | null;
+    debtor_id?: string | null;
+  }) {
+    if (expense.id) this.getExpensesByIdLoader.clear(expense.id);
+    if (expense.charge_id) this.getExpensesByChargeIdLoader.clear(expense.charge_id);
+    if (expense.creditor_id) {
+      this.getExpensesByFinancialEntityIdLoader.clear(expense.creditor_id);
+    }
+    if (expense.debtor_id) this.getExpensesByFinancialEntityIdLoader.clear(expense.debtor_id);
   }
 
   public async invalidateByChargeId(chargeId: string) {
@@ -240,17 +277,12 @@ export class MiscExpensesProvider {
   }
 
   public async invalidateById(id: string) {
-    const expense = await this.getExpensesByIdLoader.load(id);
+    const expense = await this.getExpensesByIdLoader.load(id).catch(() => undefined);
     if (expense) {
-      this.getExpensesByChargeIdLoader.clear(expense.charge_id);
-      if (expense.creditor_id) {
-        this.getExpensesByFinancialEntityIdLoader.clear(expense.creditor_id);
-      }
-      if (expense.debtor_id) {
-        this.getExpensesByFinancialEntityIdLoader.clear(expense.debtor_id);
-      }
+      this.clearExpenseCacheKeys(expense);
+    } else {
+      this.getExpensesByIdLoader.clear(id);
     }
-    this.getExpensesByIdLoader.clear(id);
   }
 
   public clearCache() {
