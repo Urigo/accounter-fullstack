@@ -100,6 +100,37 @@ Symptom: no gateway log line for the message at all.
 - **Cloudflare routing.** The alias may not be routed to the Worker at all. See the
   [cloudflare-setup-runbook](../../docs/multi-tenant-gmail-listener/cloudflare-setup-runbook.md).
 
+### Recovering a lost email: replay a captured `.eml`
+
+If a message was lost (for example Stage A shows the Worker fell back or the gateway never ingested
+it) and you have the original `.eml` (Gmail: ⋮ → Show original → Download Original), replay it
+through the webhook with the same `HMAC-SHA256` signature the Worker uses:
+
+```bash
+# inspect first (optional) — confirms recipient evidence and attachments
+yarn workspace @accounter/email-ingestion-gateway inspect:eml example-docs/lost.eml
+
+# replay (requires CF_WEBHOOK_SECRET; gateway at GATEWAY_URL or localhost:${PORT:-3000})
+yarn workspace @accounter/email-ingestion-gateway replay:eml example-docs/lost.eml
+
+# override the routed alias and keep the original received time for the charge description
+yarn workspace @accounter/email-ingestion-gateway replay:eml example-docs/lost.eml \
+  --recipient invoices@acme.example.com --received-at 2026-10-01T12:00:00Z
+
+# print the signed request without sending it
+yarn workspace @accounter/email-ingestion-gateway replay:eml example-docs/lost.eml --dry-run
+```
+
+- The recipient defaults to the message's `Delivered-To`, then `To`; use `--recipient` when
+  forwarding rewrote the alias.
+- The script fails loudly if `CF_WEBHOOK_SECRET` is unset instead of sending an unsigned request.
+- Replaying is idempotent: idempotency is keyed on `rawMessageHash`, so a genuinely lost message
+  inserts (`INSERTED`, with `ingestId`), while a message that already landed answers `DUPLICATE`
+  with `existingIngestId` — safe to re-run. It prints the response body (`outcome`, `ingestId`,
+  `reasonCode`, `correlationId`).
+- Real captured `.eml` files belong in the git-ignored `example-docs/`, never in a committed
+  fixture.
+
 ### Stage B — authenticity rejected (`401`, `INVALID_AUTH` / `REPLAY_DETECTED`)
 
 Gateway log: `webhook authenticity check failed` with `reason`.
