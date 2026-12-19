@@ -80,10 +80,11 @@ export class ChargeTagsProvider {
   );
 
   public async clearChargeTags(params: IClearChargeTagsParams) {
+    const result = await clearChargeTags.run(params, this.db);
     if (params.chargeId) {
       this.invalidateTagsByChargeID(params.chargeId);
     }
-    return clearChargeTags.run(params, this.db);
+    return result;
   }
 
   /** Removes every tag of the given charges. */
@@ -91,23 +92,28 @@ export class ChargeTagsProvider {
     if (chargeIds.length === 0) {
       return;
     }
-    chargeIds.map(chargeId => this.invalidateTagsByChargeID(chargeId));
     await clearAllChargeTags.run({ chargeIds }, client ?? this.db);
+    chargeIds.map(chargeId => this.invalidateTagsByChargeID(chargeId));
   }
 
   public async insertChargeTag(params: IInsertChargeTagParams, dbConnection?: IDatabaseConnection) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const result = await insertChargeTag.run(
+      reassureOwnerIdExists(params, ownerId),
+      dbConnection ?? this.db,
+    );
     if (params.chargeId) {
       this.invalidateTagsByChargeID(params.chargeId);
     }
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertChargeTag.run(reassureOwnerIdExists(params, ownerId), dbConnection ?? this.db);
+    return result;
   }
 
   public async updateChargeTagPart(params: IUpdateChargeTagPartParams) {
+    const result = await updateChargeTagPart.run(params, this.db);
     if (params.chargeId) {
       this.invalidateTagsByChargeID(params.chargeId);
     }
-    return updateChargeTagPart.run(params, this.db);
+    return result;
   }
 
   public async invalidateTagsByChargeID(chargeId: string) {
