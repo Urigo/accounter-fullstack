@@ -211,7 +211,7 @@ describe('mcpHttpHandler', () => {
     expect(res.writeHead).toHaveBeenCalledWith(401, { 'Content-Type': 'application/json' });
     const wwwAuth = res.setHeader.mock.calls.find(([name]) => name === 'WWW-Authenticate');
     expect(wwwAuth?.[1]).toContain(
-      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"',
+      'resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"',
     );
     expect(mockVerify).not.toHaveBeenCalled();
     vi.unstubAllEnvs();

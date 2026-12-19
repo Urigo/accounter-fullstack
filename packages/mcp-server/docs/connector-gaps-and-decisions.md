@@ -73,6 +73,11 @@ also that Default Audience is tenant-wide and affects every application in the t
 
 This is a design decision to make consciously, not a bug to fix.
 
+> Update (2026-12-19). The RFC 9728 resource/metadata mismatch is fixed: the document now names
+> `<origin>/mcp`, is served at `/.well-known/oauth-protected-resource/mcp` (the root path stays as
+> an alias), and the 401 pointer uses the path-suffixed URL. The shared-audience behavior described
+> above is unchanged and still open.
+
 ### 4. Ephemeral tunnel hostname — **medium (dev friction)**
 
 `cloudflared` quick tunnels get a new hostname on every restart, silently invalidating both

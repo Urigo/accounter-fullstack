@@ -14,10 +14,11 @@ the mutation fields of every operation.
 - **Endpoints**:
   - `GET /health` — liveness/readiness (no auth).
   - `GET /metrics` — in-process telemetry snapshot (JSON, no auth).
-  - `GET /.well-known/oauth-protected-resource` — RFC 9728 discovery (no auth).
+  - `GET /.well-known/oauth-protected-resource/mcp` — RFC 9728 discovery (no auth); the root
+    `/.well-known/oauth-protected-resource` serves the same document as an alias.
   - `GET|POST /mcp` — MCP transport (JSON-RPC 2.0), bearer-authenticated.
 - **Kill-switch**: `MCP_ENABLED=0` disables only the MCP transport (`/mcp`) and its OAuth metadata
-  route (both return `404`); `/health` and `/metrics` stay available.
+  routes (all return `404`); `/health` and `/metrics` stay available.
 - **Shutdown**: `SIGINT`/`SIGTERM` drains connections, then exits (forced after a grace period).
 
 ## 2. Key metrics (`GET /metrics`)
@@ -283,8 +284,8 @@ jq -r 'select(.event=="mcp_initialize" and .protocolVersionMismatch)
    answers `401 invalid_token` (RFC 6750), but the metric is bucketed as `expired_token`. Check the
    Auth0 access-token lifetime and that clients hold a working refresh token.
 4. A `missing_token` spike with prompt recovery (a `401` immediately followed by a
-   `/.well-known/oauth-protected-resource` fetch and a `200`) is the normal reconnect handshake, not
-   an incident.
+   `/.well-known/oauth-protected-resource/mcp` fetch and a `200`) is the normal reconnect handshake,
+   not an incident.
 
 ### B. Elevated `UPSTREAM_ERROR` / `TIMEOUT_ERROR`
 
@@ -338,9 +339,9 @@ Diagnosis checklist:
    while the instance was unavailable. The app cannot log a request it never received.
 3. **Auth is a red herring here unless** `authFailuresTotal.expired_token` / `invalid_token` is
    actually rising, or Auth0 logs show failed refresh (`type: fer`/`fert`). A lone `missing_token`
-   401 that immediately recovers via `/.well-known/oauth-protected-resource` → `200` is the _normal_
-   reconnect handshake, not a failure. Since 2026-10-18, connector refresh tokens also expire after
-   30 days, or 15 days unused, so a reconnect after that long is expected (see
+   401 that immediately recovers via `/.well-known/oauth-protected-resource/mcp` → `200` is the
+   _normal_ reconnect handshake, not a failure. Since 2026-10-18, connector refresh tokens also
+   expire after 30 days, or 15 days unused, so a reconnect after that long is expected (see
    [`connecting-clients.md`](./connecting-clients.md#tenant-configuration-record)).
 
 **Fix: keep the instance always-on.** Run the connector on a hosting tier that does not spin down on
