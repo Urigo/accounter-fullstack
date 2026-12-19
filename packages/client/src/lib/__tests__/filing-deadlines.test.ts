@@ -34,7 +34,7 @@ describe('upcomingFilingDeadlines', () => {
   it('links each filing to where it is prepared', () => {
     const [payroll, vat] = upcomingFilingDeadlines(day('2026-12-01'), 2);
     expect(payroll.href).toBe('/payroll/2026-11');
-    expect(vat.href).toBe('/reports/vat-monthly');
+    expect(vat.href).toBe('/reports/vat-monthly/2026-11');
   });
 });
 

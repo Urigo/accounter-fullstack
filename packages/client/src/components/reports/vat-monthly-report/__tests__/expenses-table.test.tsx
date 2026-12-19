@@ -34,6 +34,7 @@ const expenses = Array.from({ length: EXPENSE_COUNT }, (_, index) => ({
     id: `business-${index}`,
     name: `Business ${index}`,
   },
+  charge: { id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
   vatNumber: `1234${index}`,
   image: null,
   allocationNumber: null,
@@ -67,6 +68,7 @@ beforeEach(() => {
           toggleMergeCharge={() => {}}
           mergeSelectedCharges={new Set()}
           onReportChanged={() => undefined}
+          rowFilter={{ search: '', onlyNotApproved: false }}
         />
       </MemoryRouter>,
     );
@@ -131,6 +133,7 @@ describe('VAT report expenses table', () => {
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
             onReportChanged={() => undefined}
+            rowFilter={{ search: '', onlyNotApproved: false }}
           />
         </MemoryRouter>,
       );

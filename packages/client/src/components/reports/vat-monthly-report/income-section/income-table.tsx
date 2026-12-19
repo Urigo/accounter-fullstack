@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { SectionSummary } from '../section-summary.js';
+import { matchesVatReportRowFilter, type VatReportRowFilter } from '../utils.js';
 import { columns, type IncomeTableRowType } from './columns.js';
 
 const incomeTableFragment = graphql`
@@ -42,6 +43,11 @@ const incomeTableFragment = graphql`
         __typename
         id
         name
+      }
+      charge {
+        id
+        accountantApproval
+        userDescription
       }
       vatNumber
       image
@@ -68,6 +74,8 @@ interface Props {
   onReportChanged: () => void;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
+  /** The screen's search and approval filter. */
+  rowFilter: VatReportRowFilter;
 }
 
 export const IncomeTable = ({
@@ -75,6 +83,7 @@ export const IncomeTable = ({
   toggleMergeCharge,
   mergeSelectedCharges,
   onReportChanged,
+  rowFilter,
 }: Props): ReactElement => {
   const { income } = useFragment(incomeTableFragment, data);
   const refreshCharge = useRefreshCharge();
@@ -89,6 +98,16 @@ export const IncomeTable = ({
     const rows: IncomeTableRowType[] = [];
 
     for (const item of income) {
+      if (
+        !matchesVatReportRowFilter(rowFilter, item.charge.accountantApproval, [
+          item.business?.name,
+          item.documentSerial,
+          item.vatNumber,
+          item.charge.userDescription,
+        ])
+      ) {
+        continue;
+      }
       incomeCumulativeAmount += item.taxReducedLocalAmount?.raw ?? 0;
       rows.push({
         data: item,
@@ -99,7 +118,7 @@ export const IncomeTable = ({
     }
 
     return rows;
-  }, [income, toggleMergeCharge, mergeSelectedCharges]);
+  }, [income, toggleMergeCharge, mergeSelectedCharges, rowFilter]);
 
   const table = useTable({
     features: tableFeaturesConfig,

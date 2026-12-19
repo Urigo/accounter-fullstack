@@ -27,12 +27,31 @@ export default gql`
     income: [VatReportRecord!]!
     " charges of the month that fail charge validation, or that hold a VAT document without an amount, currency or date (such a document is left out of income and expenses). A to-do list: any failing validation reason counts, also ones that change no VAT figure. Charges of the month are those whose main date is inside it, as ChargeFilter.fromDate and toDate test, plus those holding an invoice, invoice-receipt or credit invoice whose VAT date is in it. So this list can hold charges that a charges search by missingInfo, fromDate and toDate leaves out, and it leaves out business trip charges unless one of their documents is incomplete (see businessTrips) "
     missingInfo: [Charge!]!
-    " valid charges of the month that gave no income or expense record, for example because their invoice is VAT-dated in another month "
-    differentMonthDoc: [Charge!]!
+    " valid charges of the month that gave no income or expense record, for example because their invoice is VAT-dated in another month. With group, only the charges of that group (see VatReportMiscGroup): telling the groups apart generates each charge's ledger, so ask for one group at a time "
+    differentMonthDoc(group: VatReportMiscGroup): [Charge!]!
+    " how many differentMonthDoc charges fall in each VatReportMiscGroup. Costly like differentMonthDoc(group): it generates each charge's ledger "
+    differentMonthDocGroups: VatReportMiscGroupCounts!
     " charges of the month that are attached to a business trip, whether valid or not; they are not listed in differentMonthDoc or, unless a document is incomplete, in missingInfo "
     businessTrips: [Charge!]!
     " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply "
     summary: VatReportSummary!
+  }
+
+  " where a differentMonthDoc charge stands. Done means both: the accountant approved it, and its stored ledger matches a fresh generation (Charge.metadata.invalidLedger is VALID) "
+  enum VatReportMiscGroup {
+    " neither approved nor with a current ledger "
+    TO_DO
+    " one of the two: approved but its ledger is missing, out of date or fails, or its ledger is current but it is not approved (never reviewed, or changed since approval) "
+    IN_PROGRESS
+    " approved, with a current ledger "
+    DONE
+  }
+
+  " the number of differentMonthDoc charges in each VatReportMiscGroup "
+  type VatReportMiscGroupCounts {
+    toDo: Int!
+    inProgress: Int!
+    done: Int!
   }
 
   " monthly VAT report totals, matching the PCN874 file header "

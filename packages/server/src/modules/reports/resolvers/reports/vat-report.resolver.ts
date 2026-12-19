@@ -1,4 +1,4 @@
-import { GraphQLError } from 'graphql';
+import { GraphQLError, Kind, type GraphQLResolveInfo, type SelectionSetNode } from 'graphql';
 import type {
   QueryVatReportArgs,
   ResolverFn,
@@ -9,12 +9,14 @@ import type {
 } from '../../../../__generated__/types.js';
 import { formatFinancialAmount } from '../../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { getChargeLedgerValidationStatus } from '../../../charges/helpers/ledger-validation-status.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import {
   getPcn874Totals,
   getVatReportSummaryRecords,
   transactionsFromVatReportRecords,
 } from '../../helpers/pcn.helper.js';
+import type { VatReportResultProto } from '../../types.js';
 import { getVatRecords } from '../get-vat-records.resolver.js';
 
 export const vatReport: ResolverFn<
@@ -22,13 +24,93 @@ export const vatReport: ResolverFn<
   ResolversParentTypes['Query'],
   GraphQLModules.Context,
   Partial<QueryVatReportArgs>
-> = async (_, args, { injector }) => ({
-  ...(await getVatRecords(args, injector)),
-  // Kept on the parent so `summary` can tell whether the records cover the whole month.
-  filters: args.filters,
-});
+> = async (_, args, { injector }, info) => {
+  // Work out only what the operation reads: the screen asks for the charge lists of a section on
+  // their own, when the section opens, and the records (with the summary) on their own.
+  // Without a selection to read (a direct call), everything.
+  const fields = info?.fieldNodes ? selectedFieldNames(info) : null;
+  const includeRecords =
+    !fields || ['income', 'expenses', 'summary'].some(field => fields.has(field));
+  const includeChargeBuckets =
+    !fields ||
+    ['missingInfo', 'differentMonthDoc', 'differentMonthDocGroups', 'businessTrips'].some(field =>
+      fields.has(field),
+    );
+  return {
+    ...(await getVatRecords(args, injector, { includeRecords, includeChargeBuckets })),
+    // Kept on the parent so `summary` can tell whether the records cover the whole month.
+    filters: args.filters,
+  };
+};
+
+/** The fields the operation selects on the resolved field's result, through fragments too. */
+function selectedFieldNames(info: GraphQLResolveInfo): Set<string> {
+  const names = new Set<string>();
+  const visit = (selectionSet: SelectionSetNode | undefined) => {
+    for (const selection of selectionSet?.selections ?? []) {
+      if (selection.kind === Kind.FIELD) {
+        names.add(selection.name.value);
+      } else if (selection.kind === Kind.INLINE_FRAGMENT) {
+        visit(selection.selectionSet);
+      } else {
+        visit(info.fragments[selection.name.value]?.selectionSet);
+      }
+    }
+  };
+  for (const node of info.fieldNodes) {
+    visit(node.selectionSet);
+  }
+  return names;
+}
+
+/**
+ * Where each `differentMonthDoc` charge stands, worked out once per report: approval is on the
+ * charge, a current ledger takes a ledger generation (`getChargeLedgerValidationStatus`).
+ */
+const miscGroupsByReport = new WeakMap<
+  object,
+  Promise<Map<string, ResolversTypes['VatReportMiscGroup']>>
+>();
+
+function miscGroups(
+  report: VatReportResultProto,
+  context: GraphQLModules.Context,
+  info: GraphQLResolveInfo,
+): Promise<Map<string, ResolversTypes['VatReportMiscGroup']>> {
+  let groups = miscGroupsByReport.get(report);
+  if (!groups) {
+    groups = Promise.all(
+      report.differentMonthDoc.map(async charge => {
+        const [approved, ledgerDone] = [
+          charge.accountant_status === 'APPROVED',
+          (await getChargeLedgerValidationStatus(charge, context, info)) === 'VALID',
+        ];
+        const group: ResolversTypes['VatReportMiscGroup'] =
+          approved && ledgerDone ? 'DONE' : approved || ledgerDone ? 'IN_PROGRESS' : 'TO_DO';
+        return [charge.id, group] as const;
+      }),
+    ).then(entries => new Map(entries));
+    miscGroupsByReport.set(report, groups);
+  }
+  return groups;
+}
 
 export const vatReportResultMapper: VatReportResultResolvers = {
+  differentMonthDoc: async (report, { group }, context, info) => {
+    if (!group) {
+      return report.differentMonthDoc;
+    }
+    const groups = await miscGroups(report, context, info);
+    return report.differentMonthDoc.filter(charge => groups.get(charge.id) === group);
+  },
+  differentMonthDocGroups: async (report, _, context, info) => {
+    const groups = [...(await miscGroups(report, context, info)).values()];
+    return {
+      toDo: groups.filter(group => group === 'TO_DO').length,
+      inProgress: groups.filter(group => group === 'IN_PROGRESS').length,
+      done: groups.filter(group => group === 'DONE').length,
+    };
+  },
   // Same records and same totals as the header of the PCN874 file for the month.
   summary: async (report, _, { injector }) => {
     const [records, { defaultLocalCurrency }] = await Promise.all([

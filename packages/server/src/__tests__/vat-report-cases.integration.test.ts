@@ -1265,3 +1265,87 @@ describe('VAT report cases, March 2025 (18%)', () => {
     expect((await pcnFile(MARCH_2025)).reportContent).toBe(file.reportContent);
   });
 });
+
+describe('VAT report, parts asked for on their own', () => {
+  const filters = { monthDate: MARCH_2019, financialEntityId: OWNER_ID };
+  const misc = (group?: string) =>
+    execute<{ vatReport: { differentMonthDoc: Array<{ id: string }> } }>(
+      /* GraphQL */ `
+        query VatReportCasesMisc($filters: VatReportFilter!, $group: VatReportMiscGroup) {
+          vatReport(filters: $filters) {
+            differentMonthDoc(group: $group) {
+              id
+            }
+          }
+        }
+      `,
+      { filters, group },
+    ).then(data => data.vatReport.differentMonthDoc.map(charge => charge.id).sort());
+  const groupCounts = () =>
+    execute<{
+      vatReport: { differentMonthDocGroups: { toDo: number; inProgress: number; done: number } };
+    }>(
+      /* GraphQL */ `
+        query VatReportCasesMiscCounts($filters: VatReportFilter!) {
+          vatReport(filters: $filters) {
+            differentMonthDocGroups {
+              toDo
+              inProgress
+              done
+            }
+          }
+        }
+      `,
+      { filters },
+    ).then(data => data.vatReport.differentMonthDocGroups);
+
+  it('lists the same charges asked for alone as in the whole report', async () => {
+    const whole = await vatReport(MARCH_2019);
+    expect(await misc()).toEqual(whole.differentMonthDoc.map(charge => charge.id).sort());
+    const missingInfo = await execute<{ vatReport: { missingInfo: Array<{ id: string }> } }>(
+      /* GraphQL */ `
+        query VatReportCasesMissingInfo($filters: VatReportFilter!) {
+          vatReport(filters: $filters) {
+            missingInfo {
+              id
+            }
+          }
+        }
+      `,
+      { filters },
+    );
+    expect(missingInfo.vatReport.missingInfo.map(charge => charge.id).sort()).toEqual(
+      whole.missingInfo.map(charge => charge.id).sort(),
+    );
+  });
+
+  it('splits the other charges by approval and ledger, and the groups add up', async () => {
+    const all = await misc();
+    expect(all.length).toBeGreaterThan(0);
+    // No case charge has a stored ledger, so none is done, and none is approved.
+    expect(await groupCounts()).toEqual({ toDo: all.length, inProgress: 0, done: 0 });
+    expect(await misc('TO_DO')).toEqual(all);
+
+    // Approving one moves it to "in progress": approved, but its ledger is not current.
+    const approved = all[0];
+    await withOwnerClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('charges')} SET accountant_status = 'APPROVED' WHERE id = $1`,
+        [approved],
+      ),
+    );
+    try {
+      expect(await groupCounts()).toEqual({ toDo: all.length - 1, inProgress: 1, done: 0 });
+      expect(await misc('IN_PROGRESS')).toEqual([approved]);
+      expect(await misc('TO_DO')).toEqual(all.filter(chargeId => chargeId !== approved));
+      expect(await misc('DONE')).toEqual([]);
+    } finally {
+      await withOwnerClient(client =>
+        client.query(
+          `UPDATE ${qualifyTable('charges')} SET accountant_status = 'UNAPPROVED' WHERE id = $1`,
+          [approved],
+        ),
+      );
+    }
+  });
+});

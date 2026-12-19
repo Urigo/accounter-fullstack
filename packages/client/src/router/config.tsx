@@ -671,7 +671,9 @@ export const routes: RouteObject[] = [
                     ],
                   },
                   {
-                    path: 'vat-monthly',
+                    // The month is in the path: /reports/vat-monthly/2026-10. Without it, the
+                    // previous month.
+                    path: 'vat-monthly/:month?',
                     // Starts the report's query without waiting for the screen; see the loader.
                     loader: vatMonthlyReportLoader,
                     shouldRevalidate: shouldRevalidateVatMonthlyReport,

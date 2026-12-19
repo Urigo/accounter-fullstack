@@ -1,28 +1,38 @@
-import type { ReactElement } from 'react';
-import { graphql, useFragment } from 'react-relay';
-import type { BusinessTripsTable_report$key } from '../../../relay/__generated__/BusinessTripsTable_report.graphql.js';
-import { ChargesSection, type ChargesSectionProps } from './charges-section.js';
+import { useCallback, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
+import type { VatReportFilter } from '../../../gql/graphql.js';
+import type { BusinessTripsTableQuery } from '../../../relay/__generated__/BusinessTripsTableQuery.graphql.js';
+import type { ChargesSectionProps } from './charges-section.js';
+import { LazyChargesSection } from './lazy-charges-section.js';
+import { vatReportVariables } from './utils.js';
 
-const businessTripsTableFragment = graphql`
-  fragment BusinessTripsTable_report on VatReportResult {
-    businessTrips {
-      id
-      ...ChargeRowsTable_charges
+const businessTripsTableQuery = graphql`
+  query BusinessTripsTableQuery($filters: VatReportFilter!) {
+    vatReport(filters: $filters) {
+      businessTrips {
+        id
+        ...ChargeRowsTable_charges
+      }
     }
   }
 `;
 
-/** Charges of the month that belong to a business trip. */
+/** Charges of the month that belong to a business trip, fetched when the section opens. */
 export const BusinessTripsTable = ({
-  data,
+  filter,
   ...props
-}: ChargesSectionProps & { data: BusinessTripsTable_report$key }): ReactElement => {
-  const { businessTrips } = useFragment(businessTripsTableFragment, data);
+}: ChargesSectionProps & { filter: VatReportFilter }): ReactElement => {
+  const selectCharges = useCallback(
+    (data: BusinessTripsTableQuery['response']) => data.vatReport.businessTrips,
+    [],
+  );
   return (
-    <ChargesSection
-      title="Business Trips"
-      charges={businessTrips}
-      count={businessTrips.length}
+    <LazyChargesSection<BusinessTripsTableQuery>
+      title="Business trips"
+      description="Charges of the month attached to a business trip. Their VAT is reported through the trip."
+      query={businessTripsTableQuery}
+      variables={vatReportVariables(filter)}
+      selectCharges={selectCharges}
       {...props}
     />
   );
