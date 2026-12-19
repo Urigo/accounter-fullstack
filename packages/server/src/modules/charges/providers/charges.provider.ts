@@ -501,6 +501,36 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHERE COALESCE(pst.value_date, pst.trade_date)
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
+      -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
+      -- least one date of its own on or before the earlier of the two upper bounds. A month's
+      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- bound leaves out almost nothing and building its set costs more than it saves, so it
+      -- applies only to a bound more than six months back. Either way the exact filters decide.
+      AND (
+        LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) IS NULL
+        OR LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) > CURRENT_DATE - INTERVAL '6 months'
+        OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+      ))
   ),
 
   -- Step 2: aggregates per candidate ------------------------------------------------------------
