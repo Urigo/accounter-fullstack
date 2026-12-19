@@ -57,6 +57,13 @@ describe('foreign appendix rules (SPEC §10.5)', () => {
     expect(
       issuesOf({ ...appendix, otherTaxableIncome: 0 }, 'foreign.otherIncome.description'),
     ).toEqual([]);
+    // Float residue that the file writes as 0 (0.1 + 0.2 - 0.3 is 5.55e-17).
+    expect(
+      issuesOf(
+        { ...appendix, otherTaxableIncome: 0.1 + 0.2 - 0.3 },
+        'foreign.otherIncome.description',
+      ),
+    ).toEqual([]);
   });
 
   it('foreign.refund.amount: a refund declaration without its amount, at 2000@248 (warning)', () => {
