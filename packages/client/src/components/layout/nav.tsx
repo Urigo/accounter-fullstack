@@ -72,14 +72,14 @@ function NavLink({
             variant: 'ghost',
             size: 'sm',
           }),
-          'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6 w-full',
-          subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+          'h-auto min-h-12 w-full py-2 font-semibold tracking-tight justify-start text-start whitespace-normal rounded-none px-6',
+          subLink && 'min-h-10 w-full border-l border-l-slate-500 px-2',
         )}
       >
-        <div className="mr-2">{icon}</div>
-        {title}
+        <div className="mr-2 shrink-0">{icon}</div>
+        <span className="min-w-0 break-words text-start">{title}</span>
         {label && (
-          <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+          <div className="ml-2 shrink-0 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
             {label}
           </div>
         )}
@@ -97,15 +97,15 @@ function NavLink({
           variant: 'ghost',
           size: 'sm',
         }),
-        'h-12 font-semibold tracking-tight justify-start text-wrap rounded-none px-6',
-        subLink && 'h-10 w-full border-l border-l-slate-500 px-2',
+        'h-auto min-h-12 w-full py-2 font-semibold tracking-tight justify-start text-start whitespace-normal rounded-none px-6',
+        subLink && 'min-h-10 w-full border-l border-l-slate-500 px-2',
       )}
       aria-current="page"
     >
-      <div className="mr-2">{icon}</div>
-      {title}
+      <div className="mr-2 shrink-0">{icon}</div>
+      <span className="min-w-0 break-words text-start">{title}</span>
       {label && (
-        <div className="ml-2 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
+        <div className="ml-2 shrink-0 rounded-lg bg-primary px-1 text-[0.625rem] text-primary-foreground">
           {label}
         </div>
       )}
