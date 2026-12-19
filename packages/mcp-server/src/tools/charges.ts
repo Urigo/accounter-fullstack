@@ -23,7 +23,12 @@ export const SEARCH_CHARGES_TOOL_NAME = 'accounter_search_charges';
 
 /** Hard caps to keep responses bounded (spec §9.1, §9.3). */
 export const MAX_PAGE_SIZE = 500;
-export const DEFAULT_PAGE_SIZE = 100;
+/**
+ * Default rows per page: a full default page of realistic (including long Hebrew) charge rows
+ * fits the 60 KB tool-result budget, so a plain call does not come back truncated and force a
+ * smaller retry. Callers needing more can still ask up to MAX_PAGE_SIZE.
+ */
+export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_DATE_RANGE_DAYS = 1096; // ~3 years
 
 /**
