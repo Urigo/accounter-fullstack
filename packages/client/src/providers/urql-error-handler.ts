@@ -8,7 +8,28 @@ import type { OperationResult } from 'urql';
  */
 export const SUPPRESS_ERROR_TOAST_CONTEXT = { suppressErrorToast: true };
 
+/**
+ * `extensions.reason` the server puts on a refused `x-business-scope` header (malformed, or naming
+ * a business the caller is not a member of). Keep in step with `auth-context.provider.ts`.
+ */
+export const BUSINESS_SCOPE_REJECTED_REASON = 'BUSINESS_SCOPE_REJECTED';
+
+/** Whether the server refused the business scope this request carried. */
+export function isBusinessScopeRejection(result: OperationResult): boolean {
+  return (
+    result.error?.graphQLErrors?.some(
+      graphQLError => graphQLError.extensions?.reason === BUSINESS_SCOPE_REJECTED_REASON,
+    ) ?? false
+  );
+}
+
 export function handleUrqlError(result: OperationResult) {
+  // A refused saved scope is healed by the urql client (it drops the scope and reads again), and
+  // no screen can own it: every scoped operation fails at once, so a toast each would only pile up.
+  if (isBusinessScopeRejection(result)) {
+    return;
+  }
+
   // Operations that opted out own their error reporting, network errors included.
   if (result.operation?.context?.suppressErrorToast) {
     return;

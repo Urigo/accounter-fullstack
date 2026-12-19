@@ -14,6 +14,15 @@ import type { Environment } from '../../../shared/types/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import { ALLOWED_API_KEY_ROLES } from '../helpers/api-keys.helper.js';
 
+/**
+ * `extensions.reason` of the error for an `X-Business-Scope` header the server refuses (malformed,
+ * or naming a business the caller is not a member of). The web client keeps its scope in
+ * `localStorage`, so a membership removed elsewhere leaves a stale scope behind; this lets the
+ * client recognise the rejection and drop its saved scope instead of failing every request.
+ * Keep in step with `packages/client/src/providers/urql-error-handler.ts`.
+ */
+const BUSINESS_SCOPE_REJECTED_REASON = 'BUSINESS_SCOPE_REJECTED';
+
 // Global cache for JWKS functions to prevent re-fetching on every request
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -236,7 +245,7 @@ export class AuthContextProvider {
         userId: context.user?.userId,
       });
       throw new GraphQLError('X-Business-Scope header is malformed', {
-        extensions: { code: 'FORBIDDEN' },
+        extensions: { code: 'FORBIDDEN', reason: BUSINESS_SCOPE_REJECTED_REASON },
       });
     }
 
@@ -248,7 +257,7 @@ export class AuthContextProvider {
         userId: context.user?.userId,
       });
       throw new GraphQLError('X-Business-Scope contains businesses outside your membership', {
-        extensions: { code: 'FORBIDDEN' },
+        extensions: { code: 'FORBIDDEN', reason: BUSINESS_SCOPE_REJECTED_REASON },
       });
     }
 
