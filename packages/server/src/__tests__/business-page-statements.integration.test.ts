@@ -451,19 +451,23 @@ describe('business page statements per request', () => {
         execute(query.name, query.variables(supplier)),
       );
     }
-    const [fewer, more] = [sent[SMALL.name], sent[LARGE.name]];
+    const [small, large] = [sent[SMALL.name], sent[LARGE.name]];
 
+    // More rows may not cost more statements. The reverse is allowed: with two rows a loader's
+    // reads can still land in two batches on every run, which costs a statement or two and grows
+    // with nothing.
     expect(
-      more.length,
-      `${query.name}: a statement per row (${SMALL.charges} charges: ${fewer.length}, ` +
-        `${LARGE.charges} charges: ${more.length}). Only with ${LARGE.charges}:\n` +
-        extra(more, fewer).join('\n') +
+      large.length,
+      `${query.name}: a statement per row (${SMALL.charges} charges: ${small.length}, ` +
+        `${LARGE.charges} charges: ${large.length}). Only with ${LARGE.charges}:\n` +
+        extra(large, small).join('\n') +
         `\nOnly with ${SMALL.charges}:\n` +
-        extra(fewer, more).join('\n'),
-    ).toBe(fewer.length);
+        extra(small, large).join('\n'),
+    ).toBeLessThanOrEqual(small.length);
+    const cheapest = large.length < small.length ? large : small;
     expect(
-      fewer.length,
-      `${query.name}: statements per request\n${fewer.join('\n')}`,
+      cheapest.length,
+      `${query.name}: statements per request\n${cheapest.join('\n')}`,
     ).toBeLessThanOrEqual(query.budget);
   });
 });

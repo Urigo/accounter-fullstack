@@ -4,10 +4,8 @@ import equal from 'deep-equal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import { encodeFilters } from '@/router/routes.js';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
-import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import type { VatMonthlyReportFiltersQuery } from '../../../relay/__generated__/VatMonthlyReportFiltersQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -182,7 +180,6 @@ export function VatMonthlyReportFilter({
   setFilter,
 }: VatMonthlyReportFilterProps): ReactElement {
   const [opened, setOpened] = useState(false);
-  const { get, set } = useUrlQuery();
 
   const { userContext } = useContext(UserContext);
 
@@ -196,15 +193,6 @@ export function VatMonthlyReportFilter({
       setFilter(newFilter);
     }
   }
-
-  // update url on filter change
-  useEffect(() => {
-    const newFilter = encodeFilters(filter ?? {});
-    const oldFilter = get('vatMonthlyReportFilters');
-    if (newFilter !== oldFilter) {
-      set('vatMonthlyReportFilters', newFilter);
-    }
-  }, [filter, get, set]);
 
   return (
     <>

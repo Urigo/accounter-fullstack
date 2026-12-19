@@ -30,6 +30,7 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { SectionSummary } from '../section-summary.js';
+import { matchesVatReportRowFilter, type VatReportRowFilter } from '../utils.js';
 import { columns, type ExpensesTableRowType } from './columns.js';
 
 const expensesTableFragment = graphql`
@@ -41,6 +42,11 @@ const expensesTableFragment = graphql`
         __typename
         id
         name
+      }
+      charge {
+        id
+        accountantApproval
+        userDescription
       }
       vatNumber
       image
@@ -88,6 +94,8 @@ interface Props {
   onReportChanged: () => void;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
+  /** The screen's search and approval filter. */
+  rowFilter: VatReportRowFilter;
 }
 
 export const ExpensesTable = ({
@@ -95,6 +103,7 @@ export const ExpensesTable = ({
   toggleMergeCharge,
   mergeSelectedCharges,
   onReportChanged,
+  rowFilter,
 }: Props): ReactElement => {
   const { expenses } = useFragment(expensesTableFragment, data);
   const refreshCharge = useRefreshCharge();
@@ -110,6 +119,16 @@ export const ExpensesTable = ({
     const rows: ExpensesTableRowType[] = [];
 
     for (const item of expenses) {
+      if (
+        !matchesVatReportRowFilter(rowFilter, item.charge.accountantApproval, [
+          item.business?.name,
+          item.documentSerial,
+          item.vatNumber,
+          item.charge.userDescription,
+        ])
+      ) {
+        continue;
+      }
       expensesCumulativeAmount += item.taxReducedLocalAmount?.raw ?? 0;
       expensesCumulativeVat += item.roundedLocalVatAfterDeduction?.raw ?? 0;
       rows.push({
@@ -122,7 +141,7 @@ export const ExpensesTable = ({
     }
 
     return rows;
-  }, [expenses, toggleMergeCharge, mergeSelectedCharges]);
+  }, [expenses, toggleMergeCharge, mergeSelectedCharges, rowFilter]);
 
   const table = useTable({
     features: tableFeaturesConfig,
