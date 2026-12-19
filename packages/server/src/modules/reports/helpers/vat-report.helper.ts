@@ -80,14 +80,35 @@ export function isVatReportRelevantDocument(
 export type VatReportDocumentField = 'amount' | 'currency' | 'date';
 
 /**
- * A VAT-relevant document the report left out because it lacks a field the tax adjustment
- * needs. Its charge is listed under `missingInfo` instead (#4946).
+ * A VAT-relevant document the report left out because of a data-quality problem. Its charge is
+ * listed under `missingInfo` instead (#4946).
  */
 export type IncompleteVatReportDocument = {
   documentId: string;
   chargeId: string;
-  missingFields: VatReportDocumentField[];
+  /** Set when the document itself lacks a required field. */
+  missingFields?: VatReportDocumentField[];
+  /** Set when the tax adjustment cannot complete because of the document's data/configuration. */
+  reason?: string;
 };
+
+/**
+ * A data-quality problem with one document that must not fail the whole month's VAT report. The
+ * report sets the document aside and lists its charge under `missingInfo`; callers whose output must
+ * cover the whole month refuse or flag it through `incompleteDocuments` (#4979).
+ */
+export class IncompleteVatReportDocumentError extends Error {
+  constructor(
+    readonly documentId: string,
+    readonly chargeId: string,
+    readonly reason: string,
+  ) {
+    super(
+      `Document ID=${documentId} (charge ID=${chargeId}) cannot be included in the VAT report: ${reason}`,
+    );
+    this.name = 'IncompleteVatReportDocumentError';
+  }
+}
 
 /**
  * The fields `adjustTaxRecord` needs that `doc` is missing. These are document data-quality
@@ -114,10 +135,12 @@ export function describeIncompleteVatReportDocuments(
   documents: ReadonlyArray<IncompleteVatReportDocument>,
 ): string {
   return documents
-    .map(
-      ({ documentId, chargeId, missingFields }) =>
-        `document ID=${documentId} (charge ID=${chargeId}) is missing ${missingFields.join(', ')}`,
-    )
+    .map(({ documentId, chargeId, missingFields, reason }) => {
+      const detail = missingFields?.length
+        ? `is missing ${missingFields.join(', ')}`
+        : `cannot be included: ${reason ?? 'unknown reason'}`;
+      return `document ID=${documentId} (charge ID=${chargeId}) ${detail}`;
+    })
     .join('; ');
 }
 
@@ -184,7 +207,11 @@ export async function adjustTaxRecord(
   const isDecreasedVat = charge.is_property;
 
   if (isDecreasedVat && !isProperty) {
-    throw new Error(`Charge ${charge.id} is marked as property, but has no depreciation records.`);
+    throw new IncompleteVatReportDocumentError(
+      doc.id,
+      charge.id,
+      'charge is marked as property, but has no depreciation records',
+    );
   }
 
   // get exchange rate
@@ -230,7 +257,11 @@ export async function adjustTaxRecord(
   } else if (partialRecord.businessId) {
     const vatValue = await injector.get(VatProvider).getVatValueByDateLoader.load(doc.date);
     if (!vatValue) {
-      throw new Error(`VAT value is missing for invoice ID=${doc.id}`);
+      throw new IncompleteVatReportDocumentError(
+        doc.id,
+        charge.id,
+        'VAT rate is missing for its date',
+      );
     }
     const convertedVat = vatValue / (1 + vatValue);
     const tiplessTotalAmount = totalAmount - noVatAmount;
