@@ -34,10 +34,10 @@ import {
 `;
 
 export const chartConfig = {
-  income: { label: 'Income', color: 'var(--hc-meadow-clover)' },
-  expense: { label: 'Expense', color: 'var(--hc-meadow-propolis)' },
-  monthBalance: { label: 'Month Balance', color: 'var(--hc-meadow-borage)' },
-  cumulativeBalance: { label: 'Cumulative Balance', color: 'var(--hc-meadow-bluebell)' },
+  income: { label: 'Income', color: '#25984d' },
+  expense: { label: 'Expense', color: '#ca564b' },
+  monthBalance: { label: 'Month Balance', color: '#6d74d8' },
+  cumulativeBalance: { label: 'Cumulative Balance', color: '#0090c3' },
 } satisfies ChartConfig;
 
 /** The order the bars are drawn in; the legend and the tooltip list them in it too */
