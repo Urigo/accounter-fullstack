@@ -772,6 +772,18 @@ describe('normalizeReport: record 1000 derived codes (SPEC §7.4)', () => {
     expect(normalizeReport(input, LAYOUT, OPTIONS).notices).toEqual([]);
   });
 
+  it('bankAccount with changed = false writes 277/278 but no 280', () => {
+    const input = minimalInput({ bankAccount: { ...BANK_ACCOUNT, changed: false } });
+    const record = mainRecord(input);
+    expect(record.codes.get('277')).toBe(678);
+    expect(record.codes.get('278')).toBe(12_345);
+    expect(record.codes.has('280')).toBe(false);
+    // The code section still has the 273 and bank codes, ending before 280 would start.
+    expect(mainLine(input).slice(2184)).toContain('2739' + '277000000000678' + '27812345');
+    expect(mainLine(input).slice(2184)).not.toContain('277000000000678278123452801');
+    expect(normalizeReport(input, LAYOUT, OPTIONS).notices).toEqual([]);
+  });
+
   it('keeps the leading zeros of the bank in 278 (bank 2 digits, branch 3 digits)', () => {
     const input = minimalInput({
       bankAccount: { bank: '01', branch: '002', account: '000000003' },

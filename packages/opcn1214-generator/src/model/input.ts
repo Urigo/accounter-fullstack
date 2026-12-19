@@ -123,7 +123,10 @@ export interface Report1214Input {
     /** 1091: may be 0, which is written (SPEC §15 A-21). */
     amortizationAmount?: number;
   };
-  /** → codes 277/278/280 = 1 (SPEC §7.4); only when changing the account on file. */
+  /**
+   * → codes 277/278, plus 280 = 1 unless `changed === false` (SPEC §7.4). Only code 280 tells
+   * SHAAM to change the account on file; without it the account details are informational.
+   */
   bankAccount?: {
     /** Exactly 2 digits. */
     bank: string;
@@ -131,6 +134,11 @@ export interface Report1214Input {
     branch: string;
     /** 1–9 digits. */
     account: string;
+    /**
+     * Whether to write code 280 = 1 (a bank-account change with supporting document attached,
+     * p.20). Defaults to true, as the generator always wrote it; false writes 277/278 only.
+     */
+    changed?: boolean;
   };
   /** Record 1000 code-amount section; derived codes (SPEC §7.4) are not accepted. */
   amounts: Partial<Record<MainFormInputCode, number>>;

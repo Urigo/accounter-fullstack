@@ -263,6 +263,21 @@ describe('canonicalize', () => {
     it('leaves no bankAccount without one', () => {
       expect(canonicalize(minimalInput(), OPTIONS)).not.toHaveProperty('bankAccount');
     });
+
+    it('keeps changed = false and leaves it out for the default (true)', () => {
+      const result = canonicalize(
+        minimalInput({
+          bankAccount: { bank: '12', branch: '345', account: '678', changed: false },
+        }),
+        OPTIONS,
+      );
+      expect(result.bankAccount).toEqual({
+        bank: '12',
+        branch: '345',
+        account: '000000678',
+        changed: false,
+      });
+    });
   });
 
   it('never carries derived codes into amounts', () => {

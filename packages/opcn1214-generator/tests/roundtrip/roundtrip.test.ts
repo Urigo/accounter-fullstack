@@ -223,6 +223,13 @@ const VARIANTS: ReadonlyArray<[string, Report1214Input, GenerateOptions]> = [
     OPTIONS,
   ],
   [
+    'a bank account given without a change request (277/278, no 280)',
+    minimalInput({
+      bankAccount: { bank: '12', branch: '345', account: '678', changed: false },
+    }),
+    OPTIONS,
+  ],
+  [
     'derived codes 297 = 9 and 028',
     minimalInput({
       declarations: { form6111Obligation: 'notObliged' },
