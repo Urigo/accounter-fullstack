@@ -3,6 +3,9 @@ import type { Environment } from '../../../../shared/types/index.js';
 import type { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   DEEL_API_VERSIONS,
+  DEEL_MAX_ATTEMPTS,
+  DEEL_REQUEST_TIMEOUT_MS,
+  DEEL_RETRY_BASE_DELAY_MS,
   DeelClientProvider,
   INVOICES_PAGE_SIZE,
   MAX_PAGES,
@@ -120,6 +123,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -405,5 +409,111 @@ describe('DeelClientProvider API versions', () => {
 
     expect(requestedHeaders(fetchMock, 0)).toHaveProperty('authorization', 'Bearer test-token');
     expect(requestedHeaders(fetchMock, 0)).not.toHaveProperty('x-version');
+  });
+});
+
+describe('DeelClientProvider request resilience', () => {
+  it('fails immediately on a 4xx with the endpoint and status, not the response body', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response('secret response body', { status: 400 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const reason = await failureReason(buildClient().getPaymentReceipts());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reason).toContain('GET /payments');
+    expect(reason).toContain('HTTP 400');
+    expect(reason).not.toContain('secret response body');
+  });
+
+  it('retries a 429 after Retry-After and then succeeds', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('slow down', { status: 429, headers: { 'retry-after': '2' } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(receiptsPage(['r-1'], { next_cursor: null, has_more: false })),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settled = buildClient().getPaymentReceipts().then(value => ({ value }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const { value } = await settled;
+    expect(value).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a 5xx up to the attempt limit, then fails with the endpoint and status', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settled = failureReason(buildClient().getPaymentReceipts());
+    await vi.advanceTimersByTimeAsync(
+      DEEL_RETRY_BASE_DELAY_MS + DEEL_RETRY_BASE_DELAY_MS * 2 + 10,
+    );
+    const reason = await settled;
+
+    expect(fetchMock).toHaveBeenCalledTimes(DEEL_MAX_ATTEMPTS);
+    expect(reason).toContain('GET /payments');
+    expect(reason).toContain('HTTP 503');
+  });
+
+  it('retries a network error and then succeeds', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(
+        jsonResponse(receiptsPage(['r-1'], { next_cursor: null, has_more: false })),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settled = buildClient().getPaymentReceipts().then(value => ({ value }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(DEEL_RETRY_BASE_DELAY_MS);
+    const { value } = await settled;
+    expect(value).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('times out a body read, retries, and fails naming the endpoint', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: () =>
+          new Promise((_, reject) => {
+            signal?.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settled = failureReason(buildClient().getPaymentReceipts());
+    await vi.advanceTimersByTimeAsync(
+      DEEL_REQUEST_TIMEOUT_MS * DEEL_MAX_ATTEMPTS + DEEL_RETRY_BASE_DELAY_MS * 4,
+    );
+    const reason = await settled;
+
+    expect(fetchMock).toHaveBeenCalledTimes(DEEL_MAX_ATTEMPTS);
+    expect(reason).toContain('GET /payments');
+    expect(reason).toContain('timed out');
   });
 });
