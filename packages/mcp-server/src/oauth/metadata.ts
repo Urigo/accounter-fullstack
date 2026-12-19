@@ -7,12 +7,15 @@
  * `Authorization` header only (never query params — see spec §6.5).
  */
 
-/** Well-known path for the protected resource metadata document. */
+/** Well-known root path for the protected resource metadata document. */
 export const PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
+
+/** Path of the MCP endpoint this server exposes as its protected resource. */
+export const MCP_RESOURCE_PATH = '/mcp';
 
 /** Inputs for building the metadata document. Kept explicit for testability. */
 export interface ProtectedResourceMetadataConfig {
-  /** Canonical resource identifier — the MCP server's public base URL. */
+  /** Canonical resource identifier, including the MCP path (for example `<origin>/mcp`). */
   resource: string;
   /** Authorization server issuer URLs (Auth0). */
   authorizationServers: readonly string[];
@@ -40,7 +43,35 @@ export function buildProtectedResourceMetadata(
   };
 }
 
+/** Canonical resource identifier: the public origin plus the resource path. */
+export function protectedResourceUrl(
+  publicBaseUrl: string,
+  resourcePath: string = MCP_RESOURCE_PATH,
+): string {
+  const base = publicBaseUrl.replace(/\/+$/, '');
+  const path = resourcePath.replace(/\/+$/, '');
+  if (!path) {
+    return base;
+  }
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/**
+ * RFC 9728 serves the metadata for a resource with a path at the well-known
+ * root followed by that path: `/.well-known/oauth-protected-resource/mcp`.
+ */
+export function protectedResourceMetadataPath(resourcePath: string = MCP_RESOURCE_PATH): string {
+  const path = resourcePath.replace(/\/+$/, '');
+  if (!path) {
+    return PROTECTED_RESOURCE_METADATA_PATH;
+  }
+  return `${PROTECTED_RESOURCE_METADATA_PATH}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 /** Absolute URL of the metadata document, given the MCP public base URL. */
-export function protectedResourceMetadataUrl(publicBaseUrl: string): string {
-  return `${publicBaseUrl.replace(/\/+$/, '')}${PROTECTED_RESOURCE_METADATA_PATH}`;
+export function protectedResourceMetadataUrl(
+  publicBaseUrl: string,
+  resourcePath: string = MCP_RESOURCE_PATH,
+): string {
+  return `${publicBaseUrl.replace(/\/+$/, '')}${protectedResourceMetadataPath(resourcePath)}`;
 }
