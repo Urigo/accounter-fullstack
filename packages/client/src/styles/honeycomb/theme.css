@@ -4,7 +4,7 @@
   `tokens.css` in this folder defines the `--hc-*` custom properties; this file only names them for
   Tailwind, so a component writes `bg-hc-canvas` or `text-hc-fg-2` instead of `bg-(--hc-bg-canvas)`.
   It is `@theme inline` on purpose: the utilities read the `--hc-*` property where they are used, so
-  they follow `data-theme` and cost nothing on a screen that has not loaded `tokens.css`.
+  they follow `.dark` and `data-theme`.
 
   See README.md in this folder for where the tokens come from and how to update them.
 */

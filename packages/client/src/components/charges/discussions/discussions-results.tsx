@@ -110,7 +110,7 @@ function ChargeStrip({ charge }: { charge: ChargeOfResult | null }): ReactElemen
         <span className="font-medium">{name}</span>
         {details && <span className="text-muted-foreground"> · {details}</span>}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1 text-primary">
+      <span className="ml-auto flex shrink-0 items-center gap-1 text-hc-accent-fg">
         <span className="hidden sm:inline">Open charge</span>
         <ArrowRight
           className="size-4 transition-transform group-hover:translate-x-0.5"

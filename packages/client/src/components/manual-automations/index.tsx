@@ -62,7 +62,7 @@ function ChargeLink({
       to={ROUTES.CHARGES.DETAIL(chargeId)}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 text-primary hover:underline"
+      className="inline-flex items-center gap-1 text-hc-accent-fg hover:underline"
     >
       {children}
       <ExternalLink className="size-3 shrink-0" />
@@ -520,7 +520,7 @@ export function ManualAutomationsView({
               pathname: ROUTES.BUSINESSES.DETAIL(adminBusinessId),
               search: '?tab=admin-config',
             }}
-            className="text-primary hover:underline"
+            className="text-hc-accent-fg hover:underline"
           >
             Connect it in Admin Config
           </Link>

@@ -110,8 +110,8 @@ const NodeRow = memo(function NodeRow({
         node.kind === 'section' && 'bg-muted/40 font-semibold',
         assignCode !== undefined &&
           isDragging &&
-          'bg-accent/10 outline-dashed outline-1 -outline-offset-2 outline-primary/40',
-        isOver && 'bg-accent outline-solid outline-2 -outline-offset-2 outline-primary',
+          'bg-accent/10 outline-dashed outline-1 -outline-offset-2 outline-hc-accent-line/40',
+        isOver && 'bg-accent outline-solid outline-2 -outline-offset-2 outline-hc-accent-line',
         isInvalid && 'text-amber-700',
       )}
       style={{ paddingInlineStart: `${depth * INDENT_PX + 8}px` }}

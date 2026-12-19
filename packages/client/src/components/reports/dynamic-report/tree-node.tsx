@@ -182,8 +182,8 @@ export function TreeNodeRow({
           'flex flex-col',
           isDragging && 'opacity-50',
           isGhost && 'opacity-60',
-          dropIndicator === 'top' && 'border-t-2 border-primary',
-          dropIndicator === 'bottom' && 'border-b-2 border-primary',
+          dropIndicator === 'top' && 'border-t-2 border-hc-accent-line',
+          dropIndicator === 'bottom' && 'border-b-2 border-hc-accent-line',
           dropIndicator === 'child' && 'bg-accent/30',
         )}
       >
@@ -292,8 +292,8 @@ export function TreeNodeRow({
       className={cn(
         'flex flex-col',
         isDragging && 'opacity-50',
-        dropIndicator === 'top' && 'border-t-2 border-primary',
-        dropIndicator === 'bottom' && 'border-b-2 border-primary',
+        dropIndicator === 'top' && 'border-t-2 border-hc-accent-line',
+        dropIndicator === 'bottom' && 'border-b-2 border-hc-accent-line',
       )}
     >
       <div

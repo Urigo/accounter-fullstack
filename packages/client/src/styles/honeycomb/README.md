@@ -9,7 +9,7 @@ Accounter and Hive are both maintained by The Guild; this folder lets Accounter 
 | `tokens.css` | The `--hc-*` custom properties, light and dark                          | copied    |
 | `fonts/`     | Instrument Sans, JetBrains Mono and Redaction, with their OFL licences  | copied    |
 | `theme.css`  | Names the tokens for Tailwind (`bg-hc-canvas`, `hc-voice-display`, ...) | hand      |
-| `index.css`  | What a screen imports to get the tokens and the fonts, Hebrew included  | hand      |
+| `index.css`  | The tokens and the fonts, Hebrew included; imported by `src/index.css`  | hand      |
 
 ## Where the copied files come from
 
@@ -28,11 +28,18 @@ with Tailwind from the same tokens, following the components' styles.
 
 ## Using it
 
-- `theme.css` is imported by the app's `src/index.css`, so the utilities exist everywhere. They
-  resolve to nothing until `tokens.css` is on the page.
-- A screen that uses them imports `styles/honeycomb/index.css` and sets `data-theme="light"` (or
-  `"dark"`) on its root. Today that is the landing page only, so the tokens and fonts download with
-  its chunk and not with the app.
+- The app's `src/index.css` imports `index.css` (tokens and fonts) and `theme.css` (their Tailwind
+  names), so both are on every screen. The font files download only when text uses them.
+- The same file points the shadcn colour tokens (`bg-card`, `text-muted-foreground`, `border-border`
+  …) and Tailwind's `gray` scale at Honeycomb, which is how screens that were never edited take the
+  look. `primary` is the pollen fill, with dark text on it: use it as a background, never as a text
+  colour. For accent-coloured text use `text-hc-accent-fg`.
+- New work should name the `hc-` utilities directly (`bg-hc-surface`, `text-hc-fg-2`) rather than
+  `gray-*`.
+- The page is light unless an ancestor carries `.dark` or `data-theme="dark"`. A section can switch
+  theme on its own, as the landing page's dark sections do.
+- Not moved yet: the status colours screens name directly (`red-*`, `green-*`, `amber-*`, `blue-*`)
+  and the chart colours (`--chart-1` … `--chart-5`).
 
 ## Hebrew
 

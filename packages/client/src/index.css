@@ -4,69 +4,78 @@
 
 @plugin 'tailwindcss-animate';
 
-/* Honeycomb token utilities (`bg-hc-*`, `hc-voice-*`). See styles/honeycomb/README.md. */
+/*
+  Honeycomb: the `--hc-*` tokens and fonts, then their Tailwind names (`bg-hc-*`, `hc-voice-*`).
+  See styles/honeycomb/README.md.
+*/
+@import './styles/honeycomb/index.css';
 @import './styles/honeycomb/theme.css';
 
 /*
-  shadcn/ui colour tokens.
+  shadcn/ui colour tokens, read from Honeycomb.
 
-  These were never ported when this project moved from Tailwind v3 (which configured them in a
-  `tailwind.config.cjs` that no longer exists) to v4's CSS-first `@theme`. Until now the token
-  namespace was simply undefined, so every `text-muted-foreground` / `bg-card` / `border-border` /
-  `text-destructive` in the codebase — roughly 380 usages across ~100 files — compiled to no rule at
-  all and rendered as inherited black on transparent.
+  Every `bg-card` / `text-muted-foreground` / `border-border` in the app resolves to a `--hc-*`
+  token, so the shadcn components and the screens built on them take the Honeycomb look without
+  being touched.
 
-  Values follow shadcn's `gray` base (see `components.json`) and are written as literal `oklch()`
-  rather than `var(--color-gray-500)` on purpose: Tailwind v4 only emits the default palette
-  variables it sees used, so referencing one that happens to be unused elsewhere would resolve to
-  nothing.
+  `@theme inline` on purpose: each utility then reads the `--hc-*` property where it is used, so it
+  follows `.dark` and `data-theme` (which `tokens.css` defines) with no overrides here. A plain
+  `@theme` would resolve the value once on `:root` and stay light everywhere.
+*/
+@theme inline {
+  --color-background: var(--hc-bg-canvas);
+  --color-foreground: var(--hc-text-primary);
 
-  Plain `@theme`, NOT `@theme inline` — inline substitutes the literal value into each utility, which
-  would make the `.dark` overrides below dead code.
+  --color-card: var(--hc-bg-surface);
+  --color-card-foreground: var(--hc-text-primary);
+
+  --color-popover: var(--hc-bg-raised);
+  --color-popover-foreground: var(--hc-text-primary);
+
+  /* Honeycomb's primary is the pollen fill with dark text on it: never use it as a text colour. */
+  --color-primary: var(--hc-fill-primary);
+  --color-primary-foreground: var(--hc-on-primary);
+
+  --color-secondary: var(--hc-fill-neutral);
+  --color-secondary-foreground: var(--hc-text-primary);
+
+  --color-muted: var(--hc-fill-neutral);
+  --color-muted-foreground: var(--hc-text-secondary);
+
+  --color-accent: var(--hc-bg-pressed);
+  --color-accent-foreground: var(--hc-text-primary);
+
+  --color-destructive: var(--hc-status-danger);
+  --color-destructive-foreground: var(--hc-palette-wax-0);
+
+  --color-border: var(--hc-border-default);
+  --color-input: var(--hc-border-strong);
+  --color-ring: var(--hc-focus-ring);
+
+  --font-sans: var(--font-hc-sans);
+  --font-mono: var(--font-hc-mono);
+}
+
+/*
+  Tailwind's `gray` scale, replaced by Honeycomb's warm neutral ("wax").
+
+  The screens name `gray-*` directly about a thousand times. Swapping the scale moves all of them
+  onto Honeycomb's neutrals at once; they do not follow the dark theme, which they never did.
+  Steps are matched by lightness, with `gray-200` (the default border below) on Honeycomb's default
+  border.
 */
 @theme {
-  /*
-    Mantine's `withGlobalStyles` set these on `body` from its theme, and removing the provider
-    took them with it. `Roboto` was never actually loaded — no @fontsource package, no <link> in
-    index.html — so it always fell through to the generic `sans-serif`; the stack below is the
-    system one that renders, spelled out rather than left to the browser default. The 1.55
-    line-height is Mantine's, kept so the teardown is not also a global typography shift.
-  */
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
-    'Helvetica Neue', Arial, sans-serif;
-
-  --color-background: #fff;
-  --color-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-card: #fff;
-  --color-card-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-popover: #fff;
-  --color-popover-foreground: oklch(13% 0.028 261.692); /* gray-950 */
-
-  --color-primary: oklch(21% 0.034 264.665); /* gray-900 */
-  --color-primary-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-  --color-secondary: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-secondary-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-  --color-muted: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-muted-foreground: oklch(55.1% 0.027 264.364); /* gray-500 */
-
-  --color-accent: oklch(96.7% 0.003 264.542); /* gray-100 */
-  --color-accent-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-  --color-destructive: oklch(57.7% 0.245 27.325); /* red-600 */
-  --color-destructive-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-  /*
-    Kept at gray-200 to match the `border-color` compatibility rule in the base layer below, so
-    `border-border` renders identically to a border with no colour utility at all.
-  */
-  --color-border: oklch(92.8% 0.006 264.531); /* gray-200 */
-  --color-input: oklch(92.8% 0.006 264.531); /* gray-200 */
-  --color-ring: oklch(70.7% 0.022 261.325); /* gray-400 */
+  --color-gray-50: var(--hc-palette-wax-25);
+  --color-gray-100: var(--hc-palette-wax-50);
+  --color-gray-200: var(--hc-palette-wax-150);
+  --color-gray-300: var(--hc-palette-wax-200);
+  --color-gray-400: var(--hc-palette-wax-350);
+  --color-gray-500: var(--hc-palette-wax-500);
+  --color-gray-600: var(--hc-palette-wax-600);
+  --color-gray-700: var(--hc-palette-wax-650);
+  --color-gray-800: var(--hc-palette-wax-750);
+  --color-gray-900: var(--hc-palette-wax-850);
+  --color-gray-950: var(--hc-palette-wax-950);
 
   --animate-accordion-up: accordion-up 0.2s ease-out;
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -131,9 +140,8 @@
 */
 @layer base {
   /*
-    The app used to mount MUI's `CssBaseline` for these. It was the only MUI on the first bundle
-    (about 90 kB with emotion), so it is gone; the smoothing and letter spacing it added are kept
-    here so the text renders as before.
+    The app used to mount MUI's `CssBaseline` for this. It was the only MUI on the first bundle
+    (about 90 kB with emotion), so it is gone; the smoothing it added is kept here.
   */
   html {
     -webkit-font-smoothing: antialiased;
@@ -141,11 +149,10 @@
   }
 
   body {
-    font-family: var(--font-sans);
+    font-family: var(--font-hc-sans);
     line-height: 1.55;
-    letter-spacing: 0.00938em;
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    background-color: var(--hc-bg-canvas);
+    color: var(--hc-text-primary);
   }
 
   *,
@@ -154,47 +161,6 @@
   ::backdrop,
   ::file-selector-button {
     border-color: var(--color-gray-200, currentColor);
-  }
-}
-
-/*
-  Dark-mode overrides for the tokens defined in `@theme` above.
-
-  Note this is currently inert: nothing in the app ever puts `.dark` on an ancestor. `next-themes` is
-  installed but no `ThemeProvider` is mounted (`root-layout.tsx` mounts MUI's), so `useTheme()` sits
-  at its `system` default and never writes a class. These values are still correct to define — the
-  ~425 `dark:` utilities already in the codebase are waiting on the same switch — but activating dark
-  mode is a separate change.
-*/
-@layer base {
-  .dark {
-    --color-background: oklch(13% 0.028 261.692); /* gray-950 */
-    --color-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-card: oklch(21% 0.034 264.665); /* gray-900 */
-    --color-card-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-popover: oklch(21% 0.034 264.665); /* gray-900 */
-    --color-popover-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-primary: oklch(98.5% 0.002 247.839); /* gray-50 */
-    --color-primary-foreground: oklch(21% 0.034 264.665); /* gray-900 */
-
-    --color-secondary: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-secondary-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-muted: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-muted-foreground: oklch(70.7% 0.022 261.325); /* gray-400 */
-
-    --color-accent: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-accent-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-destructive: oklch(70.4% 0.191 22.216); /* red-400 */
-    --color-destructive-foreground: oklch(98.5% 0.002 247.839); /* gray-50 */
-
-    --color-border: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-input: oklch(27.8% 0.033 256.848); /* gray-800 */
-    --color-ring: oklch(44.6% 0.03 256.802); /* gray-600 */
   }
 }
 
