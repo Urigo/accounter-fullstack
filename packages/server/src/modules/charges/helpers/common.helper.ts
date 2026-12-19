@@ -11,6 +11,7 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import { isInvoice, isReceipt } from '../../documents/helpers/common.helper.js';
 import { basicDocumentValidation } from '../../documents/helpers/validate-document.helper.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { pruneOffsettingSecurityCandidates } from '../../foreign-securities/helpers/securities-counterparty.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
@@ -143,6 +144,14 @@ async function narrowMainBusinessIds(
 }
 
 /**
+ * Whether the id joins a `businesses` row. A tax-category id or another non-business id visible in
+ * the charge's raw tables must never be taken for the main counterparty.
+ */
+async function isBusinessRow(businessId: string, injector: Injector): Promise<boolean> {
+  return !!(await injector.get(BusinessesProvider).getBusinessByIdLoader.load(businessId));
+}
+
+/**
  * The security businesses of the executions a securities charge books directly. A stock
  * distribution has no cash leg, so its charge holds the execution alone, with no transaction or
  * document naming a party: its counterparty is the security it was paid in. Resolved by the
@@ -212,12 +221,21 @@ export async function getChargeBusinesses(chargeRef: ChargeRef, injector: Inject
     const narrowedToOne =
       (sqlMainBusinessIds.length > 1 || addsLinked) && mainBusinesses.mainBusinessIds.length === 1;
     const narrowedMainBusinessId = narrowedToOne ? mainBusinesses.mainBusinessIds[0] : null;
+    const mainBusinessIdCandidate = addsLinked
+      ? narrowedMainBusinessId
+      : ((charge.business_id as string | null) ?? narrowedMainBusinessId);
+    // A single candidate is the counterparty only when it joins a `businesses` row (SQL does this
+    // with its LEFT JOIN; a pruned survivor might still be a non-business id), matching the SQL path.
+    const mainBusinessId =
+      mainBusinessIdCandidate &&
+      (mainBusinessIdCandidate === charge.business_id ||
+        (await isBusinessRow(mainBusinessIdCandidate, injector)))
+        ? mainBusinessIdCandidate
+        : null;
     return {
       allBusinessIds: [...new Set([...(charge.business_array ?? []), ...linkedBusinessIds])],
       ...mainBusinesses,
-      mainBusinessId: addsLinked
-        ? narrowedMainBusinessId
-        : ((charge.business_id as string | null) ?? narrowedMainBusinessId),
+      mainBusinessId,
     };
   }
 
@@ -234,7 +252,8 @@ export async function getChargeBusinesses(chargeRef: ChargeRef, injector: Inject
   const mainBusinessIdsSet = new Set<string>();
 
   transactions.map(t => {
-    if (t.business_id) {
+    // The owner is not a counterparty (the SQL path removes it with array_remove).
+    if (t.business_id && t.business_id !== charge.owner_id) {
       allBusinessIdsSet.add(t.business_id);
       if (!t.is_fee) {
         mainBusinessIdsSet.add(t.business_id);
@@ -283,7 +302,10 @@ export async function getChargeBusinesses(chargeRef: ChargeRef, injector: Inject
 
   let mainBusinessId: string | null = null;
 
-  if (mainBusinesses.mainBusinessIds.length === 1) {
+  if (
+    mainBusinesses.mainBusinessIds.length === 1 &&
+    (await isBusinessRow(mainBusinesses.mainBusinessIds[0], injector))
+  ) {
     mainBusinessId = mainBusinesses.mainBusinessIds[0];
   }
 
