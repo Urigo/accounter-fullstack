@@ -8,7 +8,7 @@ import {
   executionAmountInCurrency,
   type MatchableExecution,
 } from './match-security-executions.helper.js';
-import { pairCancellations } from './security-cancellations.helper.js';
+import { pairCancellations, pairSameDayReversals } from './security-cancellations.helper.js';
 import {
   currencyOfSecurityLabel,
   isCancelledExecution,
@@ -36,7 +36,10 @@ import {
  * the rate of its acquisition date.
  *
  * A cancelled execution never happened: the bank reports the cancellation as a row of its own and
- * leaves the original as it was, so both are dropped from the replay (`pairCancellations`).
+ * leaves the original as it was, so both are dropped from the replay (`pairCancellations`). A sale
+ * the bank does not flag, but that undoes a buy of the same day (same units, same amount), is paired
+ * with that buy the same way (`pairSameDayReversals`): the pair leaves the other lots alone, and the
+ * sale's own cost is the buy it undoes, so it gains nothing.
  *
  * Only the ingested history is known. Units bought before it starts, or that arrived with no cash
  * leg (a deposit transfer, a stock distribution other than a dividend in kind), have no known cost
@@ -257,6 +260,26 @@ function lotSourceOf(execution: CostBasisExecution): LotSource {
   return { executionId: execution.id, tradeDate: execution.trade_date };
 }
 
+/** The lot a buy adds: its units at what was paid for them, when paid in `currency` */
+function buyLot(execution: CostBasisExecution, units: number, order: number, currency: Currency) {
+  const paid = Math.abs(Number(executionAmountInCurrency(execution, currency) ?? Number.NaN));
+  return {
+    units,
+    unitCost: Number.isFinite(paid) ? paid / units : null,
+    order,
+    source: lotSourceOf(execution),
+  } satisfies Lot;
+}
+
+/**
+ * The executions that stand: without a cancellation and what it cancels, or a same-day reversing
+ * sale and the buy it undoes
+ */
+function liveExecutions(history: readonly CostBasisExecution[]) {
+  const { live } = pairCancellations(history);
+  return pairSameDayReversals(live);
+}
+
 const sumUnits = (lots: readonly Lot[]) => lots.reduce((sum, lot) => sum + lot.units, 0);
 
 /**
@@ -345,8 +368,8 @@ function replayLots(
   include: (execution: CostBasisExecution) => boolean,
   currency: Currency,
 ): ReplayState {
-  // a cancellation and the execution it cancels both drop out
-  const { live } = pairCancellations(history);
+  // a cancellation and the execution it cancels both drop out, as do a reversed buy and its sale
+  const { live } = liveExecutions(history);
 
   const lotsByAccount = new Map<AccountKey, Lot[]>();
   const lotsOf = (execution: CostBasisExecution): Lot[] => {
@@ -371,16 +394,9 @@ function replayLots(
     const lots = lotsOf(execution);
 
     switch (lotEffectOf(execution, tradeType)) {
-      case 'BUY': {
-        const paid = Math.abs(Number(executionAmountInCurrency(execution, currency) ?? Number.NaN));
-        lots.push({
-          units,
-          unitCost: Number.isFinite(paid) ? paid / units : null,
-          order,
-          source: lotSourceOf(execution),
-        });
+      case 'BUY':
+        lots.push(buyLot(execution, units, order, currency));
         break;
-      }
       case 'ADD_AT_GROSS_VALUE':
         lots.push({
           units,
@@ -482,11 +498,18 @@ export function calculateFifoCostBasis(
 
   // a cancelled execution takes nothing out
   const redeemedUnits = isCancelledExecution(redemption) ? 0 : toUnits(redemption.nv);
+  // a sale that undoes a buy of the same day takes back that buy, whatever FIFO would draw
+  const reversedBuy = liveExecutions(history).pairs.find(
+    ({ sale }) => sale.id === redemption.id,
+  )?.buy;
+  const sourceLots = reversedBuy
+    ? [buyLot(reversedBuy, toUnits(reversedBuy.nv), -1, currency)]
+    : lotsOf(redemption);
   let costForeign = 0;
   let coveredUnits = 0;
   let unknownCostUnits = 0;
   const costedLots: FifoLot[] = [];
-  for (const lot of takeUnits(lotsOf(redemption), redeemedUnits)) {
+  for (const lot of takeUnits(sourceLots, redeemedUnits)) {
     if (lot.unitCost == null || !lot.source) {
       unknownCostUnits += lot.units;
     } else {
@@ -542,11 +565,15 @@ export type FifoHolding = {
  * The lots the owner still holds of one security at the end of `date` (every execution traded on
  * or before it), first in, first out — the cost of what a year-end valuation measures. A transfer
  * out that no transfer in of the owner's took in by then has left the holding.
+ *
+ * `inAccount` narrows the holding to the accounts it keeps, still replaying the whole history, so
+ * lots moved in from another of the owner's accounts keep their cost.
  */
 export function calculateFifoHolding(
   history: readonly CostBasisExecution[],
   date: TimelessDateString,
   currency: Currency,
+  inAccount?: (execution: CostBasisExecution) => boolean,
 ): FifoHolding {
   const { lotsByAccount, openingUnknownAccounts } = replayLots(
     history,
@@ -562,10 +589,11 @@ export function calculateFifoHolding(
     openingPositionUnknown: false,
     lots: [],
   };
+  const keptAccounts = inAccount && new Set(history.filter(inAccount).map(accountKeyOf));
   const heldLots: Lot[] = [];
   for (const [account, lots] of lotsByAccount) {
     const accountUnits = sumUnits(lots);
-    if (accountUnits <= UNITS_EPSILON) {
+    if (accountUnits <= UNITS_EPSILON || (keptAccounts && !keptAccounts.has(account))) {
       continue;
     }
     if (openingUnknownAccounts.has(account)) {
