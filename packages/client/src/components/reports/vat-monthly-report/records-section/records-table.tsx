@@ -1,12 +1,5 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import {
-  BarChart3,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  FileText,
-  PanelTopClose,
-  PanelTopOpen,
-} from 'lucide-react';
+import { ChevronDownIcon, ChevronUpIcon, PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import {
   flexRender,
@@ -27,7 +20,6 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 import { useOpenChargePanel } from '../charge-side-panel.js';
-import { SectionSummary } from '../section-summary.js';
 import { matchesVatReportRowFilter, type VatReportRowFilter } from '../utils.js';
 import { recordColumns, type RecordsTableRowType, type VatReportSide } from './record-columns.js';
 
@@ -57,6 +49,15 @@ const recordsTableFragment = graphql`
     chargeDate
     document {
       id
+      image
+      ... on FinancialDocument {
+        validation {
+          allocationValidation {
+            isValid
+            message
+          }
+        }
+      }
     }
     amount {
       formatted
@@ -116,7 +117,6 @@ export const RecordsTable = ({
   const [isOpened, setIsOpened] = useState(true);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({});
-  const [view, setView] = useState<'detailed' | 'summarized'>('detailed');
 
   const tableData: RecordsTableRowType[] = useMemo(() => {
     let cumulativeAmount = 0;
@@ -138,6 +138,7 @@ export const RecordsTable = ({
       cumulativeVat += item.roundedLocalVatAfterDeduction?.raw ?? 0;
       rows.push({
         data: item,
+        side,
         toggleMergeCharge,
         mergeSelectedCharges,
         openCharge,
@@ -147,7 +148,7 @@ export const RecordsTable = ({
     }
 
     return rows;
-  }, [records, toggleMergeCharge, mergeSelectedCharges, openCharge, rowFilter]);
+  }, [records, side, toggleMergeCharge, mergeSelectedCharges, openCharge, rowFilter]);
 
   const table = useTable({
     features: tableFeaturesConfig,
@@ -176,80 +177,57 @@ export const RecordsTable = ({
           </Button>
           {side === 'income' ? 'Income' : 'Expenses'}
         </h2>
-        {isOpened && (
-          <div className="flex gap-2">
-            <Button
-              variant={view === 'detailed' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setView('detailed')}
-            >
-              <FileText className="h-4 w-4 mr-2" />
-              Detailed
-            </Button>
-            <Button
-              variant={view === 'summarized' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setView('summarized')}
-            >
-              <BarChart3 className="h-4 w-4 mr-2" />
-              Summarized
-            </Button>
-          </div>
-        )}
       </div>
-      {isOpened &&
-        (view === 'detailed' ? (
-          <Table className="text-xs">
-            <TableHeader>
-              {table.getHeaderGroups().map(headerGroup => (
-                <TableRow key={headerGroup.id}>
-                  {headerGroup.headers.map(header => (
-                    <TableHead
-                      key={header.id}
-                      colSpan={header.colSpan}
-                      className="h-auto px-1 py-2 whitespace-normal"
-                    >
-                      {header.isPlaceholder ? null : (
-                        <Button
-                          variant="ghost"
-                          onClick={header.column.getToggleSortingHandler()}
-                          className="h-auto p-0 text-xs whitespace-normal text-left hover:bg-transparent"
-                        >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
-                          {{
-                            asc: <ChevronUpIcon className="size-5" />,
-                            desc: <ChevronDownIcon className="size-5" />,
-                          }[header.column.getIsSorted() as string] ?? null}
-                        </Button>
-                      )}
-                    </TableHead>
+      {isOpened && (
+        <Table className="text-xs">
+          <TableHeader>
+            {table.getHeaderGroups().map(headerGroup => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map(header => (
+                  <TableHead
+                    key={header.id}
+                    colSpan={header.colSpan}
+                    className="h-auto px-1 py-2 whitespace-normal"
+                  >
+                    {header.isPlaceholder ? null : (
+                      <Button
+                        variant="ghost"
+                        onClick={header.column.getToggleSortingHandler()}
+                        className="h-auto p-0 text-xs whitespace-normal text-left hover:bg-transparent"
+                      >
+                        {flexRender(header.column.columnDef.header, header.getContext())}
+                        {{
+                          asc: <ChevronUpIcon className="size-5" />,
+                          desc: <ChevronDownIcon className="size-5" />,
+                        }[header.column.getIsSorted() as string] ?? null}
+                      </Button>
+                    )}
+                  </TableHead>
+                ))}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows?.length ? (
+              table.getRowModel().rows.map(row => (
+                <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
+                  {row.getVisibleCells().map(cell => (
+                    <TableCell key={cell.id} className="px-1 py-1 whitespace-normal">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
                   ))}
                 </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows?.length ? (
-                table.getRowModel().rows.map(row => (
-                  <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
-                    {row.getVisibleCells().map(cell => (
-                      <TableCell key={cell.id} className="px-1 whitespace-normal">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={columns.length} className="h-24 text-center">
-                    No results.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        ) : (
-          <SectionSummary records={records} />
-        ))}
+              ))
+            ) : (
+              <TableRow>
+                <TableCell colSpan={columns.length} className="h-24 text-center">
+                  No results.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      )}
     </Card>
   );
 };
