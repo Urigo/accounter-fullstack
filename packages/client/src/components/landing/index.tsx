@@ -1,5 +1,5 @@
 import { useEffect, type ReactElement } from 'react';
-import { LandingAssistant } from './landing-assistant.js';
+import { LandingAgents } from './landing-agents.js';
 import { LandingCompliance } from './landing-compliance.js';
 import { LandingFeatures } from './landing-features.js';
 import { LandingFooter } from './landing-footer.js';
@@ -9,7 +9,10 @@ import { LandingLangProvider, useLandingContent } from './landing-i18n.js';
 import { LandingIntegrations } from './landing-integrations.js';
 import { LandingNav } from './landing-nav.js';
 import { LandingOpenSource } from './landing-open-source.js';
+import { LandingPayroll } from './landing-payroll.js';
+import { LandingRoadmap } from './landing-roadmap.js';
 import { LandingRoles } from './landing-roles.js';
+import './landing.css';
 
 /**
  * Public marketing page served at `/` to visitors without a session.
@@ -20,6 +23,10 @@ import { LandingRoles } from './landing-roles.js';
  *
  * Bilingual (Hebrew default) — see `landing-i18n.tsx`. Direction is set on the
  * page root, not on `<html>`, so the rest of the app is unaffected.
+ *
+ * Drawn with Honeycomb, the design system of GraphQL Hive's console: the tokens
+ * and fonts arrive with `landing.css`, and `data-theme` on the page root (and on
+ * the two dark sections) picks their values. See `styles/honeycomb/README.md`.
  */
 export function LandingPage(): ReactElement {
   // The app shell locks scrolling on `.dashboard` screens via `h-screen overflow-hidden`,
@@ -44,16 +51,23 @@ function LandingDocument(): ReactElement {
   const { lang, content } = useLandingContent();
 
   return (
-    <div dir={content.dir} lang={lang} className="min-h-screen bg-white antialiased">
+    <div
+      dir={content.dir}
+      lang={lang}
+      data-theme="light"
+      className="min-h-screen bg-hc-canvas font-hc-sans tracking-normal text-hc-fg antialiased"
+    >
       <LandingNav />
       <main>
         <LandingHero />
-        <LandingRoles />
-        <LandingAssistant />
         <LandingHowItWorks />
-        <LandingCompliance />
+        <LandingRoles />
+        <LandingPayroll />
+        <LandingAgents />
         <LandingFeatures />
+        <LandingCompliance />
         <LandingIntegrations />
+        <LandingRoadmap />
         <LandingOpenSource />
       </main>
       <LandingFooter />

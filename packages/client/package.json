@@ -39,6 +39,8 @@
     "@auth0/auth0-react": "2.31.0",
     "@emotion/react": "11.14.0",
     "@emotion/styled": "11.14.1",
+    "@fontsource-variable/frank-ruhl-libre": "5.3.1",
+    "@fontsource-variable/noto-sans-hebrew": "5.3.1",
     "@hookform/resolvers": "7.0.8",
     "@minoru/react-dnd-treeview": "3.5.4",
     "@mui/material": "9.6.0",
