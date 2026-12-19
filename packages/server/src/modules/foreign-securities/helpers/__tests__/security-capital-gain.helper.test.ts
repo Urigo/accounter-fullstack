@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../shared/enums.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import {
   CPI_INDEX_CODE,
@@ -103,13 +104,28 @@ const sale = execution({
   net_value_settlement_currency: '1100',
 });
 
-function makeInjector(params: { history: SecurityExecutionRow[]; series?: PriceIndexSeries }) {
+function makeInjector(params: {
+  history: SecurityExecutionRow[];
+  series?: PriceIndexSeries;
+  ownerCurrency?: Currency | null;
+  requestCurrency?: Currency;
+}) {
   const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6 };
   const series = params.series ?? cpiSeries();
+  const ownerCurrency = 'ownerCurrency' in params ? params.ownerCurrency : Currency.Ils;
+  const requestCurrency = params.requestCurrency ?? Currency.Ils;
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
+      { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: requestCurrency }) },
+    ],
+    [
+      ScopeProvider,
+      {
+        getBusinessPreference: vi.fn(async (businessId: string, key: string) =>
+          businessId === OWNER_ID && key === 'defaultLocalCurrency' ? ownerCurrency : null,
+        ),
+      },
     ],
     [ForeignSecuritiesProvider, { getSecurityOwnerHistory: vi.fn(async () => params.history) }],
     [
@@ -161,6 +177,46 @@ describe('getSecurityCapitalGain', () => {
     // 3,500 × 0.5% of the gain is exempt
     expect(gain!.inflationaryAmount).toBeCloseTo(17.5, 6);
     expect(gain!.realGain).toBeCloseTo(442.5, 6);
+  });
+
+  it('prices the gain in the execution owner currency, not the request business currency', async () => {
+    const gain = await getSecurityCapitalGain(
+      makeInjector({
+        history: [buy, sale],
+        ownerCurrency: Currency.Usd,
+        requestCurrency: Currency.Ils,
+      }),
+      sale,
+    );
+
+    expect(gain).not.toBeNull();
+    expect(gain!.localCurrency).toBe(Currency.Usd);
+    expect(gain!.saleRate).toBe(1);
+    expect(gain!.nominalGain).toBeCloseTo(100, 6);
+    expect(gain!.priceGain).toBeCloseTo(100, 6);
+    expect(gain!.exchangeRateGain).toBeCloseTo(0, 6);
+    expect(gain!.lots[0]).toEqual(
+      expect.objectContaining({
+        localCurrency: Currency.Usd,
+        costLocal: 1000,
+        purchaseRate: 1,
+      }),
+    );
+  });
+
+  it('falls back to the request business currency when the owner preference is missing', async () => {
+    const gain = await getSecurityCapitalGain(
+      makeInjector({
+        history: [buy, sale],
+        ownerCurrency: null,
+        requestCurrency: Currency.Ils,
+      }),
+      sale,
+    );
+
+    expect(gain).not.toBeNull();
+    expect(gain!.localCurrency).toBe(Currency.Ils);
+    expect(gain!.nominalGain).toBeCloseTo(460, 6);
   });
 
   it('is null for an execution that is not a disposal', async () => {

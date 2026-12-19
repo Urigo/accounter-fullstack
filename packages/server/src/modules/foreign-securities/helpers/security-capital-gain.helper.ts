@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { periodToYearMonth } from '../../price-indexes/helpers/price-index.helper.js';
 import { PriceIndexesProvider } from '../../price-indexes/providers/price-indexes.provider.js';
@@ -34,8 +35,9 @@ export class SecurityCapitalGainError extends Error {
  * lots moved in from another of the owner's accounts keep their cost. Null for any other execution,
  * and for a cancelled one: the cancellation row, or the sale it cancels.
  *
- * Everything is in the local currency at the Bank of Israel representative rate of the trade dates
- * — the sale's and each lot's purchase — as tax practice prices them, and split two ways:
+ * Everything is in the local currency of the execution owner at the Bank of Israel representative
+ * rate of the trade dates — the sale's and each lot's purchase — as tax practice prices them, and
+ * split two ways:
  * - price vs. exchange rate, as the ledger books it;
  * - real vs. inflationary under s.88 of the Income Tax Ordinance, with the CPI known on the trade
  *   dates as the index: a company's split (an individual's foreign-currency securities take the
@@ -62,10 +64,13 @@ export async function getSecurityCapitalGain(
     );
   }
 
-  const [{ defaultLocalCurrency }, history] = await Promise.all([
-    injector.get(AdminContextProvider).getVerifiedAdminContext(),
+  const [ownerLocalCurrency, history] = await Promise.all([
+    injector.get(ScopeProvider).getBusinessPreference(execution.owner_id, 'defaultLocalCurrency'),
     injector.get(ForeignSecuritiesProvider).getSecurityOwnerHistory(execution, execution.owner_id),
   ]);
+  const defaultLocalCurrency =
+    ownerLocalCurrency ??
+    (await injector.get(AdminContextProvider).getVerifiedAdminContext()).defaultLocalCurrency;
   // a sale a later cancellation row cancels never happened either
   if (pairCancellations(history).pairs.some(({ original }) => original.id === execution.id)) {
     return null;
