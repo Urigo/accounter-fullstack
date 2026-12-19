@@ -285,20 +285,24 @@ export class FinancialBankAccountsProvider {
   }
 
   public async deleteBankAccount(params: IDeleteBankAccountParams) {
+    const result = await deleteBankAccount.run(params, this.db);
     if (params.bankAccountId) {
       this.invalidateById(params.bankAccountId);
     }
-    return deleteBankAccount.run(params, this.db);
+    return result;
   }
 
   public async insertBankAccounts(params: IInsertBankAccountsParams, client?: PoolClient) {
-    this.allFinancialBankAccountsCache = null;
-    this.allOwnedBankAccountsCache = null;
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const bankAccountsWithOwnerId = params.bankAccounts.map(account =>
       reassureOwnerIdExists(account, ownerId),
     );
-    return insertBankAccounts.run({ bankAccounts: bankAccountsWithOwnerId }, client ?? this.db);
+    const result = await insertBankAccounts.run(
+      { bankAccounts: bankAccountsWithOwnerId },
+      client ?? this.db,
+    );
+    this.clearCache();
+    return result;
   }
 
   public invalidateById(bankAccountId: string) {

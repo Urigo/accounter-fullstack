@@ -208,19 +208,30 @@ export class FinancialEntitiesProvider {
     return this.entityBySortCodeMapCache;
   }
 
-  public updateFinancialEntity(params: IUpdateFinancialEntityParams) {
-    if (params.financialEntityId) {
+  public async updateFinancialEntity(params: IUpdateFinancialEntityParams) {
+    const result = await updateFinancialEntity.run(params, this.db);
+    if (result[0]) {
+      this.invalidateFinancialEntityById(result[0].id);
+    } else if (params.financialEntityId) {
       this.invalidateFinancialEntityById(params.financialEntityId);
     }
-    return updateFinancialEntity.run(params, this.db);
+    return result;
   }
 
-  public insertFinancialEntity(
+  public async insertFinancialEntity(
     params: IInsertFinancialEntitiesParams['financialEntities'][number],
     client?: PoolClient,
   ) {
+    const result = await insertFinancialEntities.run(
+      { financialEntities: [params] },
+      client ?? this.db,
+    );
+    for (const entity of result) {
+      if (entity.id) this.getFinancialEntityByIdLoader.clear(entity.id);
+    }
     this.allFinancialEntitiesCache = null;
-    return insertFinancialEntities.run({ financialEntities: [params] }, client ?? this.db);
+    this.entityBySortCodeMapCache = null;
+    return result;
   }
 
   private async batchInsertFinancialEntities(
@@ -232,6 +243,11 @@ export class FinancialEntitiesProvider {
       },
       this.db,
     );
+    for (const entity of financialEntities) {
+      if (entity.id) this.getFinancialEntityByIdLoader.clear(entity.id);
+    }
+    this.allFinancialEntitiesCache = null;
+    this.entityBySortCodeMapCache = null;
     return newFinancialEntities.map(fe => financialEntities.find(f => f.name === fe.name) ?? null);
   }
 
@@ -252,8 +268,6 @@ export class FinancialEntitiesProvider {
       throw new Error('Cannot delete owner entity');
     }
 
-    this.invalidateFinancialEntityById(financialEntityId);
-
     // remove business
     const deleteBusiness =
       entity.type === 'business'
@@ -272,6 +286,7 @@ export class FinancialEntitiesProvider {
 
     // delete entity
     await deleteFinancialEntity.run({ financialEntityId }, this.db);
+    this.invalidateFinancialEntityById(financialEntityId);
   }
 
   public async replaceFinancialEntity(
@@ -295,9 +310,6 @@ export class FinancialEntitiesProvider {
     if (entityToReplace.id === entityToReplace.owner_id) {
       throw new Error('Cannot replace owner entity');
     }
-    this.invalidateFinancialEntityById(entityIdToReplace);
-    this.invalidateFinancialEntityById(targetEntityId);
-
     // convert ledger, misc expenses
     await replaceFinancialEntities.run({ targetEntityId, entityIdToReplace }, this.db);
 
@@ -325,12 +337,15 @@ export class FinancialEntitiesProvider {
     if (deleteEntity) {
       await this.deleteFinancialEntityById(entityIdToReplace);
     }
+    this.invalidateFinancialEntityById(entityIdToReplace);
+    this.invalidateFinancialEntityById(targetEntityId);
   }
 
   public invalidateFinancialEntityById(financialEntityId: string) {
     this.businessesProvider.invalidateBusinessById(financialEntityId);
     this.taxCategoriesProvider.invalidateTaxCategoryById(financialEntityId);
     this.allFinancialEntitiesCache = null;
+    this.entityBySortCodeMapCache = null;
     this.getFinancialEntityByIdLoader.clear(financialEntityId);
   }
 
@@ -339,5 +354,6 @@ export class FinancialEntitiesProvider {
     this.businessesProvider.clearCache();
     this.getFinancialEntityByIdLoader.clearAll();
     this.allFinancialEntitiesCache = null;
+    this.entityBySortCodeMapCache = null;
   }
 }

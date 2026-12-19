@@ -383,4 +383,48 @@ describe('DynamicReportProvider — lock/unlock guards', () => {
       provider.updateTemplateName({ prevName: 'my-template', newName: 'new-name', ownerId: 'owner-1' }),
     ).rejects.toThrow(GraphQLError);
   });
+
+  // ── cache invalidation ordering ───────────────────────────────────────────
+
+  it('insertSnapshot invalidates the owner cache only after the insert resolves', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    pgTypedRuntimeMock.runMocks.insertSnapshotRun.mockImplementation(async () => {
+      await gate;
+      return [{ id: 'snap-1' }];
+    });
+    const invalidateSpy = vi.spyOn(provider, 'invalidateByOwnerId');
+
+    const pending = provider.insertSnapshot({ ownerId: 'owner-1' } as never);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+
+    release();
+    await pending;
+    expect(invalidateSpy).toHaveBeenCalledWith('owner-1');
+  });
+
+  it('lockTemplate invalidates the owner cache only after the update resolves', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    pgTypedRuntimeMock.runMocks.lockTemplateRun.mockImplementation(async () => {
+      await gate;
+      return [makeRow({ is_locked: true })];
+    });
+    const invalidateSpy = vi.spyOn(provider, 'invalidateByOwnerId');
+
+    const pending = provider.lockTemplate({ name: 'my-template', ownerId: 'owner-1' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+
+    release();
+    await pending;
+    expect(invalidateSpy).toHaveBeenCalledWith('owner-1');
+  });
 });

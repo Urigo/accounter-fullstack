@@ -735,9 +735,10 @@ export class AdminContextProvider {
       });
     }
 
-    this.cachedContext = null;
-
     const updatedContexts = await updateAdminContext.run({ ...params, ownerId }, this.db);
+    this.cachedContext = null;
+    this.cachedContextInitializing = null;
+    this.adminContextByOwnerIdLoader.clear(ownerId);
     if (updatedContexts.length >= 1) {
       const normalizedContext = await this.withOwnSecurityBusinesses(
         this.normalizeContext(updatedContexts[0]),
@@ -841,10 +842,6 @@ export class AdminContextProvider {
   public async updateSecuritiesContext(patch: SecuritiesContextPatch): Promise<AdminContext> {
     const ownerId = await this.resolveOwnerIdForRequest();
 
-    this.cachedContext = null;
-    this.cachedContextInitializing = null;
-    this.adminContextByOwnerIdLoader.clear(ownerId);
-
     const updated = await this.db.transaction(async client => {
       const [current] = await getSecuritiesContextForUpdate.run({ ownerId }, client);
       if (!current) {
@@ -867,6 +864,10 @@ export class AdminContextProvider {
     if (!updated) {
       throw new GraphQLError('Error updating securities context');
     }
+
+    this.cachedContext = null;
+    this.cachedContextInitializing = null;
+    this.adminContextByOwnerIdLoader.clear(ownerId);
 
     const normalizedContext = await this.withOwnSecurityBusinesses(
       this.normalizeContext(updated),
