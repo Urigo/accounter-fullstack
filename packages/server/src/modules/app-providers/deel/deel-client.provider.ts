@@ -24,6 +24,48 @@ export const MAX_PAGES = 1000;
 /** Invoices requested per page of `GET /invoices` */
 export const INVOICES_PAGE_SIZE = 50;
 
+/** Per-request timeout, covering both waiting for headers and reading the body */
+export const DEEL_REQUEST_TIMEOUT_MS = 30_000;
+
+/** Total attempts for a transient failure (network, timeout, 429 or 5xx) */
+export const DEEL_MAX_ATTEMPTS = 3;
+
+/** First retry delay; doubles each attempt when Deel sends no Retry-After */
+export const DEEL_RETRY_BASE_DELAY_MS = 500;
+
+const DEEL_MAX_RETRY_DELAY_MS = 30_000;
+
+class RetryableDeelRequestError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs?: number,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+function parseRetryAfterMs(value: string | null): number | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds * 1000;
+  }
+  const date = Date.parse(value);
+  if (Number.isFinite(date)) {
+    return Math.max(0, date - Date.now());
+  }
+  return undefined;
+}
+
+function sleep(milliseconds: number): Promise<void> {
+  return new Promise(resolve => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
 /**
  * The API version each endpoint is called with, sent as `X-Version`
  * (https://developer.deel.com/api/api-versioning). Deel versions endpoints one by one and answers
@@ -83,6 +125,99 @@ export class DeelClientProvider {
     };
   }
 
+  private async fetchWithRetry<T>(
+    endpoint: string,
+    url: URL,
+    headers: Record<string, string> | undefined,
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.fetchOnce(endpoint, url, headers, read);
+      } catch (error) {
+        if (!(error instanceof RetryableDeelRequestError) || attempt >= DEEL_MAX_ATTEMPTS) {
+          throw error;
+        }
+        const backoff = DEEL_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+        const delay = Math.min(error.retryAfterMs ?? backoff, DEEL_MAX_RETRY_DELAY_MS);
+        await sleep(delay);
+      }
+    }
+  }
+
+  private async fetchOnce<T>(
+    endpoint: string,
+    url: URL,
+    headers: Record<string, string> | undefined,
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timeoutError = () =>
+      new RetryableDeelRequestError(
+        `Deel API ${endpoint} timed out after ${DEEL_REQUEST_TIMEOUT_MS}ms`,
+      );
+    const timer = setTimeout(() => controller.abort(), DEEL_REQUEST_TIMEOUT_MS);
+
+    try {
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          ...(headers ? { headers } : {}),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw timeoutError();
+        }
+        throw new RetryableDeelRequestError(
+          `Deel API ${endpoint} request failed: ${error instanceof Error ? error.message : String(error)}`,
+          undefined,
+          { cause: error },
+        );
+      }
+
+      if (!response.ok) {
+        const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+        void response.body?.cancel().catch(() => {});
+        const message = `Deel API ${endpoint} returned HTTP ${response.status}`;
+        if (response.status === 429 || response.status >= 500) {
+          throw new RetryableDeelRequestError(message, retryAfterMs);
+        }
+        throw new Error(message);
+      }
+
+      try {
+        return await read(response);
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw timeoutError();
+        }
+        throw new Error(`Deel API ${endpoint} returned an unreadable response`, {
+          cause: error,
+        });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private fetchJson(
+    endpoint: string,
+    url: URL,
+    headers: Record<string, string>,
+  ): Promise<Record<string, unknown>> {
+    return this.fetchWithRetry(
+      endpoint,
+      url,
+      headers,
+      async response => (await response.json()) as Record<string, unknown>,
+    );
+  }
+
+  private fetchBinary(endpoint: string, url: URL): Promise<ArrayBuffer> {
+    return this.fetchWithRetry(endpoint, url, undefined, response => response.arrayBuffer());
+  }
+
   /**
    * All paid payment receipts of the last year. Follows Deel's cursor until it reports no more
    * pages.
@@ -114,17 +249,10 @@ export class DeelClientProvider {
         if (cursor) {
           url.searchParams.set('cursor', cursor);
         }
-        const res = await fetch(url, { headers });
-
-        if (!res.ok) {
-          console.error(await res.text());
-          throw new Error(`Deel API returned status ${res.status}`);
-        }
-        const rawData = await res.json();
+        const rawData = await this.fetchJson('GET /payments', url, headers);
 
         if ('errors' in rawData) {
-          console.log(rawData);
-          throw new Error('Deel API returned an error');
+          throw new Error('Deel API GET /payments returned an error');
         }
 
         const { data } = retrievePaymentReceiptsSchema.parse(rawData, { reportInput: true });
@@ -157,19 +285,15 @@ export class DeelClientProvider {
   public async getPaymentBreakdown(paymentId: string) {
     try {
       const url = new URL(`${this.host}/payments/${paymentId}/breakdown`);
-      const res = await fetch(url, {
-        headers: await this.requestHeaders(DEEL_API_VERSIONS.paymentBreakdown),
-      });
-
-      if (!res.ok) {
-        console.error(await res.text());
-        throw new Error(`Deel API returned status ${res.status}`);
-      }
-      const rawData = await res.json();
+      const endpoint = `GET /payments/${paymentId}/breakdown`;
+      const rawData = await this.fetchJson(
+        endpoint,
+        url,
+        await this.requestHeaders(DEEL_API_VERSIONS.paymentBreakdown),
+      );
 
       if ('errors' in rawData) {
-        console.log(rawData);
-        throw new Error('Deel API returned an error');
+        throw new Error(`Deel API ${endpoint} returned an error`);
       }
 
       const data = retrievePaymentBreakdownSchema.parse(rawData, { reportInput: true });
@@ -206,17 +330,10 @@ export class DeelClientProvider {
         for (const [key, value] of Object.entries({ ...queryVars, offset })) {
           url.searchParams.set(key, String(value));
         }
-        const res = await fetch(url, { headers });
-
-        if (!res.ok) {
-          console.error(await res.text());
-          throw new Error(`Deel API returned status ${res.status}`);
-        }
-        const rawData = await res.json();
+        const rawData = await this.fetchJson('GET /invoices', url, headers);
 
         if ('errors' in rawData) {
-          console.log(rawData);
-          throw new Error('Deel API returned an error');
+          throw new Error('Deel API GET /invoices returned an error');
         }
 
         const { data: rows, page: pageInfo } = retrieveInvoicesSchema.parse(rawData, {
@@ -254,15 +371,11 @@ export class DeelClientProvider {
   public async getSalaryInvoiceFile(id: string) {
     try {
       const url = new URL(`${this.host}/invoices/${id}/download`);
-      const res = await fetch(url, {
-        headers: await this.requestHeaders(DEEL_API_VERSIONS.invoiceDownload),
-      });
-
-      if (!res.ok) {
-        console.error(await res.text());
-        throw new Error(`Deel API returned status ${res.status}`);
-      }
-      const rawData = await res.json();
+      const rawData = await this.fetchJson(
+        `GET /invoices/${id}/download`,
+        url,
+        await this.requestHeaders(DEEL_API_VERSIONS.invoiceDownload),
+      );
 
       const data = downloadInvoicePdfSchema.parse(rawData, { reportInput: true });
 
@@ -270,13 +383,7 @@ export class DeelClientProvider {
         throw new Error('Deel invoice file download URL is missing');
       }
 
-      const invoiceFileRes = await fetch(data.data.url);
-
-      if (!invoiceFileRes.ok) {
-        throw new Error('Deel invoice file download failed');
-      }
-
-      const invoiceFileBuffer = await invoiceFileRes.arrayBuffer();
+      const invoiceFileBuffer = await this.fetchBinary('GET invoice file', new URL(data.data.url));
       const blob = new Blob([invoiceFileBuffer], { type: 'application/pdf' });
 
       return blob;
@@ -291,30 +398,18 @@ export class DeelClientProvider {
     try {
       const url = new URL(`${this.host}/contracts/${contractId}`);
       // unversioned: see `DEEL_API_VERSIONS`
-      const res = await fetch(url, { headers: await this.requestHeaders() });
-
-      if (!res.ok) {
-        console.error(await res.text());
-        throw new Error(`Deel API returned status ${res.status}`);
-      }
-      const rawData = await res.json();
+      const endpoint = `GET /contracts/${contractId}`;
+      const rawData = await this.fetchJson(endpoint, url, await this.requestHeaders());
 
       if ('errors' in rawData) {
-        console.log(rawData);
-        throw new Error('Deel API returned an error');
+        throw new Error(`Deel API ${endpoint} returned an error`);
       }
 
       const contract = ContractSchema.safeParse(rawData);
       if (!contract.success) {
         let errorMessage = 'Deel contract data validation failed';
-        if (contract.error.issues) {
-          for (const issue of contract.error.issues) {
-            let value = rawData;
-            for (const pathPart of issue.path) {
-              value = value ? value[pathPart] : undefined;
-            }
-            errorMessage += `\n - Path: ${issue.path.join('.')}, Message: ${issue.message}, value: ${value}`;
-          }
+        for (const issue of contract.error.issues) {
+          errorMessage += `\n - Path: ${issue.path.join('.')}, Message: ${issue.message}`;
         }
         throw new Error(errorMessage);
       }
