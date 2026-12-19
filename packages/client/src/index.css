@@ -850,20 +850,3 @@
     page: form1342;
   }
 }
-
-/*
-  MUI charts draw their axes and legend in their own fixed dark grey, which disappears on the dark
-  theme. They take the theme's text and line colours instead.
-*/
-.MuiChartsAxis-root .MuiChartsAxis-tickLabel,
-.MuiChartsAxis-root .MuiChartsAxis-label,
-.MuiChartsLegend-root,
-.MuiChartsLegend-label {
-  fill: var(--hc-text-secondary) !important;
-  color: var(--hc-text-secondary) !important;
-}
-
-.MuiChartsAxis-root .MuiChartsAxis-line,
-.MuiChartsAxis-root .MuiChartsAxis-tick {
-  stroke: var(--hc-border-strong) !important;
-}
