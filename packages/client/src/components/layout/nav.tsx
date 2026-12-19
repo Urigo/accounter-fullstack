@@ -1,6 +1,7 @@
 import { type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { direction } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button, buttonVariants } from '../ui/button.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible.js';
@@ -15,6 +16,9 @@ import {
 import { ScrollArea } from '../ui/scroll-area.js';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/tooltip.js';
 import type { SideLink } from './sidelinks.js';
+
+/** Tooltips and menus open away from the sidebar, which sits at the inline start. */
+const OUTER_SIDE = direction === 'rtl' ? 'left' : 'right';
 
 interface NavProps extends React.HTMLAttributes<HTMLDivElement> {
   isCollapsed: boolean;
@@ -189,7 +193,10 @@ function NavLinkIcon({ title, icon, label, href, action }: NavLinkProps): JSX.El
           </Link>
         )}
       </TooltipTrigger>
-      <TooltipContent side="right" className="flex font-semibold tracking-tight items-center gap-4">
+      <TooltipContent
+        side={OUTER_SIDE}
+        className="flex font-semibold tracking-tight items-center gap-4"
+      >
         {title}
         {label && <span className="ms-auto text-muted-foreground">{label}</span>}
       </TooltipContent>
@@ -217,14 +224,14 @@ function NavLinkIconDropdown({ title, icon, label, sub }: NavLinkProps): JSX.Ele
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent
-          side="right"
+          side={OUTER_SIDE}
           className="flex font-semibold tracking-tight items-center gap-4"
         >
           {title} {label && <span className="ms-auto text-muted-foreground">{label}</span>}
-          <ChevronDown size={18} className="-rotate-90 text-muted-foreground" />
+          <ChevronDown size={18} className="-rotate-90 text-muted-foreground rtl:rotate-90" />
         </TooltipContent>
       </Tooltip>
-      <DropdownMenuContent side="right" align="start" sideOffset={4}>
+      <DropdownMenuContent side={OUTER_SIDE} align="start" sideOffset={4}>
         <DropdownMenuLabel>
           {title} {label ? `(${label})` : ''}
         </DropdownMenuLabel>

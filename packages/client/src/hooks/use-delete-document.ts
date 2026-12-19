@@ -12,6 +12,7 @@ import {
   isDiscussionsChanged,
   type DiscussionsChanged,
 } from '../helpers/discussions-to-delete.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -78,8 +79,9 @@ export const useDeleteDocument = (): UseDeleteDocument => {
   const { fetching, execute } = useApiMutation({
     document: DeleteDocumentDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.documentId}`,
-    loadingMessage: 'Deleting Document',
-    errorMessage: variables => `Error deleting document ID [${variables.documentId}]`,
+    loadingMessage: t('Deleting Document'),
+    errorMessage: variables =>
+      t('Error deleting document ID [{documentId}]', { documentId: variables.documentId }),
     select: (data): DeleteDocumentResult | DiscussionsChanged => {
       if (data.deleteDocument.success === false) {
         throw new Error('Unsuccessful deletion');
@@ -93,8 +95,8 @@ export const useDeleteDocument = (): UseDeleteDocument => {
     successToast: result => ({
       description:
         !isDiscussionsChanged(result) && result.deletedChargeId
-          ? 'Document was deleted, along with its now-empty charge'
-          : 'Document was deleted',
+          ? t('Document was deleted, along with its now-empty charge')
+          : t('Document was deleted'),
     }),
   });
 
@@ -105,9 +107,12 @@ export const useDeleteDocument = (): UseDeleteDocument => {
 
   const batchDeleteDocuments = useCallback(
     async (documents: DocumentToDelete[]) => {
-      const message = 'Error deleting documents';
+      const message = t('Error deleting documents');
       const notificationId = `${NOTIFICATION_ID}-batch`;
-      toast.loading(`Deleting ${documents.length} documents`, { id: notificationId });
+      toast.loading(
+        t('Deleting {documentsCount} documents', { documentsCount: documents.length }),
+        { id: notificationId },
+      );
       try {
         let deleted = 0;
         // Whether a deleted document took discussions with it (one with no charge).
@@ -137,7 +142,9 @@ export const useDeleteDocument = (): UseDeleteDocument => {
           notifyDiscussionsChanged();
         }
         if (deleted === 0 && discussionsChanged.length === 0) {
-          throw new Error(`None of the ${documents.length} documents could be deleted`);
+          throw new Error(
+            t('None of the {count} documents could be deleted', { count: documents.length }),
+          );
         }
         if (deleted === 0 && failures.length === 0) {
           // Every document was refused for its discussions: the dialog asks again, nothing to report.
@@ -145,26 +152,29 @@ export const useDeleteDocument = (): UseDeleteDocument => {
         } else if (failures.length > 0 || discussionsChanged.length > 0) {
           const changed =
             discussionsChanged.length > 0
-              ? ` ${discussionsChanged.length} wait for you to confirm their discussions again.`
+              ? ' ' +
+                t('{count} wait for you to confirm their discussions again.', {
+                  count: discussionsChanged.length,
+                })
               : '';
-          toast.warning('Partial success', {
+          toast.warning(t('Partial success'), {
             id: notificationId,
-            description: `${deleted}/${documents.length} documents deleted.${
-              failures.length > 0 ? ` ${failures.length} failed.` : ''
+            description: `${t('{deleted}/{total} documents deleted.', { deleted, total: documents.length })}${
+              failures.length > 0 ? ` ${t('{count} failed.', { count: failures.length })}` : ''
             }${changed}`,
             duration: 100_000,
             closeButton: true,
           });
         } else {
-          toast.success('Success', {
+          toast.success(t('Success'), {
             id: notificationId,
-            description: `${deleted} documents were deleted`,
+            description: t('{deleted} documents were deleted', { deleted }),
           });
         }
         return { deleted, failed: failures.length, discussionsChanged };
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: e instanceof Error ? e.message : message,
           duration: 100_000,

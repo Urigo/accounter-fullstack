@@ -3,6 +3,7 @@ import {
   type AccountantStatus,
   type UpdateChargeAccountantApprovalMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -28,12 +29,14 @@ export const useUpdateChargeAccountantApproval = (): UseUpdateChargeAccountantAp
   const { fetching, execute } = useApiMutation({
     document: UpdateChargeAccountantApprovalDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Updating approval status',
+    loadingMessage: t('Updating approval status'),
     errorMessage: variables =>
-      `Error toggling accountant approval to ledger record ID [${variables.chargeId}]`,
+      t('Error toggling accountant approval to ledger record ID [{chargeId}]', {
+        chargeId: variables.chargeId,
+      }),
     commonErrorPath: 'updateChargeAccountantApproval',
     select: data => data.updateChargeAccountantApproval,
-    successToast: { description: 'Accountant approval was updated' },
+    successToast: { description: t('Accountant approval was updated') },
   });
 
   return {

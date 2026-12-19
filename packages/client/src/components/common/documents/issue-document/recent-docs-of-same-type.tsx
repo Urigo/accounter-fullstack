@@ -2,6 +2,7 @@
 
 import { useQuery } from 'urql';
 import { DocumentType, RecentIssuedDocumentsOfSameTypeDocument } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { DocumentsTable } from '../../../documents-table/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 
@@ -32,10 +33,10 @@ export function RecentDocsOfSameType({ documentType }: RecentDocsOfSameTypeProps
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent Documents of the Same Type</CardTitle>
+        <CardTitle>{t('Recent Documents of the Same Type')}</CardTitle>
       </CardHeader>
       <CardContent>
-        {fetching ? <div>Loading...</div> : <DocumentsTable documentsProps={documents} />}
+        {fetching ? <div>{t('Loading...')}</div> : <DocumentsTable documentsProps={documents} />}
       </CardContent>
     </Card>
   );

@@ -4,6 +4,7 @@ import { useQuery } from 'urql';
 import { flexRender, useTable } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { SecurityAccountsDocument, SecurityHoldingsScreenDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, TableSkeleton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -79,24 +80,29 @@ function describeEmpty(
   if (accountName) {
     return includeClosed
       ? {
-          title: `No securities in ${accountName}`,
-          description:
+          title: t('No securities in {name}', { name: accountName }),
+          description: t(
             'No trades in this account have been ingested. Choose "All accounts" to see the others.',
+          ),
         }
       : {
-          title: 'No open positions',
-          description: `${accountName} holds nothing right now. Turn on "Show closed positions" to see what it sold out of, or choose "All accounts".`,
+          title: t('No open positions'),
+          description: t(
+            '{name} holds nothing right now. Turn on "Show closed positions" to see what it sold out of, or choose "All accounts".',
+            { name: accountName },
+          ),
         };
   }
   return includeClosed
     ? {
-        title: 'No securities yet',
-        description: 'Securities appear here once trades naming them have been ingested.',
+        title: t('No securities yet'),
+        description: t('Securities appear here once trades naming them have been ingested.'),
       }
     : {
-        title: 'No open positions',
-        description:
+        title: t('No open positions'),
+        description: t(
           'Nothing is currently held. Turn on "Show closed positions" to see securities that were sold out.',
+        ),
       };
 }
 
@@ -155,18 +161,18 @@ export const Securities = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`Securities (${filtered.length})`}
+      title={t('Securities ({count})', { count: filtered.length })}
       description={
         accountName
-          ? `What ${accountName} holds, added up from its scraped executions`
-          : 'What you hold, added up from the scraped executions'
+          ? t('What {name} holds, added up from its scraped executions', { name: accountName })
+          : t('What you hold, added up from the scraped executions')
       }
       headerActions={
         <div className="flex flex-row flex-wrap items-center gap-4">
           {fetching && <Spinner />}
           <InputGroup className="max-w-xs">
             <InputGroupInput
-              placeholder="Search name, symbol, ISIN..."
+              placeholder={t('Search name, symbol, ISIN…')}
               value={search}
               onChange={e => {
                 setSearch(e.target.value);
@@ -198,7 +204,7 @@ export const Securities = (): ReactElement => {
               }}
             />
             <Label htmlFor="include-closed" className="whitespace-nowrap">
-              Show closed positions
+              {t('Show closed positions')}
             </Label>
           </div>
         </div>
@@ -206,7 +212,7 @@ export const Securities = (): ReactElement => {
     >
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Could not load securities</AlertTitle>
+          <AlertTitle>{t('Could not load securities')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching ? (
@@ -242,7 +248,7 @@ export const Securities = (): ReactElement => {
                 {table.getRowModel().rows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="text-center py-8">
-                      No securities match this search
+                      {t('No securities match this search')}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -261,11 +267,9 @@ export const Securities = (): ReactElement => {
           </div>
           {/* The same caveat the security page states per security, said once for the screen. */}
           <p className="text-xs text-gray-400">
-            Holdings are added up from the scraped executions, not read from a balance the bank
-            reports. Anything held before a security&apos;s first scraped trade is therefore not
-            counted, and a change in units with no execution behind it — a split, say — is
-            invisible. Amounts are in each security&apos;s own trade currency and are never
-            converted, so they do not compare across currencies.
+            {t(
+              "Holdings are added up from the scraped executions, not read from a balance the bank reports. Anything held before a security's first scraped trade is therefore not counted, and a change in units with no execution behind it — a split, say — is invisible. Amounts are in each security's own trade currency and are never converted, so they do not compare across currencies.",
+            )}
           </p>
         </div>
       )}

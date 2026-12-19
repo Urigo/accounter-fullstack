@@ -3,6 +3,7 @@ import {
   type ReopenDiscussionMutation,
   type ReopenDiscussionMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,10 +32,10 @@ export const useReopenDiscussion = (): UseReopenDiscussion => {
   const { fetching, execute } = useApiMutation({
     document: ReopenDiscussionDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.discussionId}`,
-    loadingMessage: 'Reopening issue',
-    errorMessage: 'Error reopening the issue',
+    loadingMessage: t('Reopening issue'),
+    errorMessage: t('Error reopening the issue'),
     select: data => data.reopenDiscussion,
-    successToast: { description: 'Issue was reopened' },
+    successToast: { description: t('Issue was reopened') },
   });
 
   return {

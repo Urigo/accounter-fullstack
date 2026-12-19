@@ -77,7 +77,7 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
         <ChevronLeft
           className={cn(
             'absolute -end-3 top-20 cursor-pointer bg-hc-surface border-hc-line-emphasis rounded-full border text-3xl text-foreground',
-            isMinimized && 'rotate-180',
+            isMinimized ? 'rotate-180 rtl:rotate-0' : 'rtl:rotate-180',
           )}
           onClick={handleToggle}
         />

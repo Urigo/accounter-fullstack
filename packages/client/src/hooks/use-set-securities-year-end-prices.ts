@@ -2,6 +2,7 @@ import {
   SetSecuritiesYearEndPricesDocument,
   type SetSecuritiesYearEndPricesMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -26,11 +27,14 @@ export const useSetSecuritiesYearEndPrices = (): UseSetSecuritiesYearEndPrices =
   const { fetching, execute } = useApiMutation({
     document: SetSecuritiesYearEndPricesDocument,
     notificationId: variables => `securitiesYearEndPrices-${variables.year}`,
-    loadingMessage: 'Saving year-end prices',
-    errorMessage: 'Error saving year-end prices',
+    loadingMessage: t('Saving year-end prices'),
+    errorMessage: t('Error saving year-end prices'),
     select: data => data.setSecuritiesYearEndPrices.year,
     successToast: (_, variables) => ({
-      description: `Year-end prices saved. Regenerate the ${variables.year} securities fair value charge to book them.`,
+      description: t(
+        'Year-end prices saved. Regenerate the {year} securities fair value charge to book them.',
+        { year: variables.year },
+      ),
     }),
   });
 

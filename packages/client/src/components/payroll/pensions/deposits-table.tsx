@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { PensionDepositSource, type PayrollPensionOverviewQuery } from '../../../gql/graphql.js';
 import { formatIls, formatMonth, monthsOfYear } from '../../../helpers/payroll.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import {
@@ -22,12 +23,12 @@ type Props = {
 };
 
 const AMOUNT_COLUMNS = [
-  ['pensionEmployee', 'Pension (employee)'],
-  ['pensionEmployer', 'Pension (employer)'],
-  ['severance', 'Severance'],
-  ['trainingFundEmployee', 'Training fund (employee)'],
-  ['trainingFundEmployer', 'Training fund (employer)'],
-  ['total', 'Total'],
+  ['pensionEmployee', t('Pension (employee)')],
+  ['pensionEmployer', t('Pension (employer)')],
+  ['severance', t('Severance')],
+  ['trainingFundEmployee', t('Training fund (employee)')],
+  ['trainingFundEmployer', t('Training fund (employer)')],
+  ['total', t('Total')],
 ] as const;
 
 /** One worker's deposits month by month; a month with no deposit is highlighted. */
@@ -42,20 +43,20 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Month</TableHead>
+            <TableHead>{t('Month')}</TableHead>
             {AMOUNT_COLUMNS.map(([key, label]) => (
               <TableHead key={key} className="text-end">
                 {label}
               </TableHead>
             ))}
-            <TableHead>Source</TableHead>
+            <TableHead>{t('Source')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {months.length === 0 ? (
             <TableRow>
               <TableCell colSpan={AMOUNT_COLUMNS.length + 2} className="text-center text-gray-500">
-                No deposits in {year}
+                {t('No deposits in {year}', { year })}
               </TableCell>
             </TableRow>
           ) : (
@@ -72,7 +73,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                     {formatMonth(month, true)}
                     {isMissing && (
                       <Badge variant="outline" className="ms-2 border-red-300 text-red-800">
-                        Missing
+                        {t('Missing')}
                       </Badge>
                     )}
                   </TableCell>
@@ -87,8 +88,8 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
                   <TableCell className="text-xs text-gray-500">
                     {deposit
                       ? deposit.source === PensionDepositSource.PayrollRun
-                        ? 'Payroll run'
-                        : 'Salary record'
+                        ? t('Payroll run')
+                        : t('Salary record')
                       : ''}
                   </TableCell>
                 </TableRow>
@@ -98,7 +99,7 @@ export function DepositsTable({ year, worker }: Props): ReactElement {
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>Total</TableCell>
+            <TableCell>{t('Total')}</TableCell>
             {AMOUNT_COLUMNS.map(([key]) => (
               <TableCell key={key} className="text-end tabular-nums">
                 {formatIls(worker.totals[key])}

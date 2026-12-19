@@ -3,6 +3,7 @@ import {
   type SetDeelCredentialsMutation,
   type SetDeelCredentialsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -36,11 +37,11 @@ export const useSetDeelCredentials = (): UseSetDeelCredentials => {
   const { fetching, execute } = useApiMutation({
     document: SetDeelCredentialsDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Saving Deel credentials',
-    errorMessage: 'Failed to save Deel credentials',
+    loadingMessage: t('Saving Deel credentials'),
+    errorMessage: t('Failed to save Deel credentials'),
     commonErrorPath: 'setDeelCredentials',
     select: data => data.setDeelCredentials,
-    successToast: { title: 'Deel connected' },
+    successToast: { title: t('Deel connected') },
   });
 
   return { fetching, setCredentials: execute };

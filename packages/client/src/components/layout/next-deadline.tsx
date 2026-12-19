@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { t } from '../../i18n/index.js';
 import {
   daysUntil,
   describeDaysUntil,
@@ -43,18 +44,21 @@ export function NextDeadline(): ReactElement | null {
             'h-8 gap-1.5 px-2 font-normal',
             days <= SOON_DAYS ? 'text-amber-700' : 'text-muted-foreground',
           )}
-          title={`${next.title}: due ${formatDayMonth(next.dueDate)}`}
+          title={t('{title}: due {date}', {
+            title: next.title,
+            date: formatDayMonth(next.dueDate),
+          })}
           data-slot="next-deadline"
         >
           <CalendarClock className="size-4" />
           <span className="hidden xl:inline">
-            {next.shortTitle} due {describeDaysUntil(days)}
+            {t('{title} due {when}', { title: next.shortTitle, when: describeDaysUntil(days) })}
           </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-96">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Upcoming filing deadlines
+          {t('Upcoming filing deadlines')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {deadlines.map(deadline => (
@@ -69,8 +73,9 @@ export function NextDeadline(): ReactElement | null {
         ))}
         <DropdownMenuSeparator />
         <p className="px-2 py-1.5 text-xs text-muted-foreground">
-          Statutory dates for a monthly VAT reporter. A date on a weekend or holiday usually moves
-          to the next working day.
+          {t(
+            'Statutory dates for a monthly VAT reporter. A date on a weekend or holiday usually moves to the next working day.',
+          )}
         </p>
       </DropdownMenuContent>
     </DropdownMenu>

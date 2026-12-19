@@ -3,6 +3,7 @@ import {
   type EditDynamicReportCommentMutation,
   type EditDynamicReportCommentMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,11 +32,11 @@ export const useEditDynamicReportComment = (): UseEditDynamicReportComment => {
   const { fetching, execute } = useApiMutation({
     document: EditDynamicReportCommentDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Saving comment',
-    errorMessage: 'Error saving comment',
-    errorDescription: error => (error instanceof Error ? error.message : 'Error saving comment'),
+    loadingMessage: t('Saving comment'),
+    errorMessage: t('Error saving comment'),
+    errorDescription: error => (error instanceof Error ? error.message : t('Error saving comment')),
     select: data => data.editDynamicReportComment,
-    successToast: { description: 'Comment updated' },
+    successToast: { description: t('Comment updated') },
   });
 
   return {

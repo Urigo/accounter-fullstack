@@ -9,6 +9,7 @@ import {
 } from '../../gql/graphql.js';
 import { dayAfter } from '../../helpers/dates.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
@@ -51,12 +52,16 @@ export function AttentionBadge(): ReactElement | null {
     return null;
   }
 
-  const period = filters.fromAnyDate ? ` since ${filters.fromAnyDate}` : '';
+  const since = filters.fromAnyDate;
+  const tooltip = since
+    ? count === 1
+      ? t('1 charge since {date} missing information', { date: since })
+      : t('{count} charges since {date} missing information', { count, date: since })
+    : count === 1
+      ? t('1 charge missing information')
+      : t('{count} charges missing information', { count });
   return (
-    <Tooltip
-      asChild
-      content={`${count} charge${count === 1 ? '' : 's'}${period} missing information`}
-    >
+    <Tooltip asChild content={tooltip}>
       <Link
         to={ROUTES.CHARGES.ALL(filters)}
         className="flex h-8 items-center gap-1 rounded-full bg-amber-100 px-2.5 text-sm font-medium text-amber-900 hover:bg-amber-200"
@@ -64,7 +69,7 @@ export function AttentionBadge(): ReactElement | null {
       >
         <CircleAlert className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">to fix</span>
+        <span className="hidden xl:inline">{t('to fix')}</span>
       </Link>
     </Tooltip>
   );

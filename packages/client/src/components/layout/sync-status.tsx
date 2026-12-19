@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { useQuery } from 'urql';
 import { HeaderSyncStatusDocument } from '../../gql/graphql.js';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import {
@@ -75,11 +76,11 @@ export function summarizeSync(accounts: AccountImport[], now: Date): SyncSummary
  */
 export function formatAgo(date: Date, now: Date): string {
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 1) return t('just now');
+  if (minutes < 60) return t('{minutes}m ago', { minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 48) return t('{hours}h ago', { hours });
+  return t('{days}d ago', { days: Math.floor(hours / 24) });
 }
 
 /**
@@ -111,16 +112,18 @@ export function SyncStatus(): ReactElement | null {
             'h-8 gap-1.5 px-2 font-normal',
             summary.stale ? 'text-amber-700' : 'text-muted-foreground',
           )}
-          title="When bank and card transactions last came in"
+          title={t('When bank and card transactions last came in')}
           data-slot="sync-status"
         >
           <RefreshCw className="size-4" />
-          <span className="hidden xl:inline">Synced {formatAgo(summary.latest, now)}</span>
+          <span className="hidden xl:inline">
+            {t('Synced {ago}', { ago: formatAgo(summary.latest, now) })}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Latest import per account
+          {t('Latest import per account')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {summary.accounts.map(account => (
@@ -136,7 +139,7 @@ export function SyncStatus(): ReactElement | null {
                 account.stale ? 'text-amber-700' : 'text-muted-foreground',
               )}
             >
-              {account.lastImportedAt ? formatAgo(account.lastImportedAt, now) : 'never'}
+              {account.lastImportedAt ? formatAgo(account.lastImportedAt, now) : t('never')}
             </span>
           </DropdownMenuItem>
         ))}

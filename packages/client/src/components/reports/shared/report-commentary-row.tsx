@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { ReportCommentaryTableFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
@@ -49,8 +50,8 @@ export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactEl
             <Table className="ms-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Sort Code</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('Sort Code')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>

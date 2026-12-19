@@ -5,6 +5,7 @@ import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { formatStringifyAmount, formatTimelessDate } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 import type { RecordsTable_records$data } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { DateCell } from '../../../charges/cells/date.js';
 import {
@@ -48,7 +49,7 @@ export function needsVatNumber(record: Pick<VatReportRecordRow, 'recordType' | '
 /** The server's verdict on the document's allocation number, when it failed. */
 export function allocationProblem(record: Pick<VatReportRecordRow, 'document'>): string | null {
   const check = record.document?.validation?.allocationValidation;
-  return check && !check.isValid ? (check.message ?? 'Allocation number missing') : null;
+  return check && !check.isValid ? (check.message ?? t('Allocation number missing')) : null;
 }
 
 const columnHelper = createColumnHelper<TableFeaturesConfig, RecordsTableRowType>();
@@ -95,7 +96,7 @@ function foreignHint(record: VatReportRecordRow): ReactNode {
 const allColumns = columnHelper.columns([
   columnHelper.display({
     id: 'document',
-    header: 'Doc',
+    header: t('Doc'),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -115,7 +116,7 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.business?.name ?? '', {
     id: 'business',
-    header: 'Business',
+    header: t('Business'),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -128,9 +129,13 @@ const allColumns = columnHelper.columns([
           {record.vatNumber ? (
             <Hint>{record.vatNumber}</Hint>
           ) : info.row.original.side === 'expenses' && needsVatNumber(record) ? (
-            <Tooltip content="A regular input invoice is filed with the supplier's VAT number; without one it is filed as 999999999. Set it on the business.">
+            <Tooltip
+              content={t(
+                "A regular input invoice is filed with the supplier's VAT number; without one it is filed as 999999999. Set it on the business.",
+              )}
+            >
               <span>
-                <Hint error>No VAT number</Hint>
+                <Hint error>{t('No VAT number')}</Hint>
               </span>
             </Tooltip>
           ) : null}
@@ -140,7 +145,7 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.documentSerial ?? '', {
     id: 'documentSerial',
-    header: 'Serial',
+    header: t('Serial'),
     cell: info => {
       const record = info.row.original.data;
       const problem = allocationProblem(record);
@@ -148,11 +153,11 @@ const allColumns = columnHelper.columns([
         <div>
           <span className="whitespace-nowrap">{info.getValue()}</span>
           {record.allocationNumber ? (
-            <Hint>Alloc. {record.allocationNumber}</Hint>
+            <Hint>{t('Alloc. {number}', { number: record.allocationNumber })}</Hint>
           ) : problem ? (
             <Tooltip content={problem}>
               <span>
-                <Hint error>No allocation number</Hint>
+                <Hint error>{t('No allocation number')}</Hint>
               </span>
             </Tooltip>
           ) : null}
@@ -162,16 +167,16 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.documentDate ?? '', {
     id: 'documentDate',
-    header: 'Date',
+    header: t('Date'),
     cell: info => {
       const record = info.row.original.data;
       return (
         <div className="whitespace-nowrap">
           <DateCell date={record.documentDate ?? undefined} />
           {record.chargeDate && record.chargeDate !== record.documentDate && (
-            <Tooltip content="The charge's transaction date">
+            <Tooltip content={t("The charge's transaction date")}>
               <span>
-                <Hint>Paid {formatTimelessDate(record.chargeDate)}</Hint>
+                <Hint>{t('Paid {date}', { date: formatTimelessDate(record.chargeDate) })}</Hint>
               </span>
             </Tooltip>
           )}
@@ -183,7 +188,7 @@ const allColumns = columnHelper.columns([
   // Income: the two amounts the report adds up.
   columnHelper.accessor(row => row.data.taxReducedLocalAmount?.raw ?? 0, {
     id: 'incomeLocalAmount',
-    header: shekelsHeader('Amount ₪'),
+    header: shekelsHeader(t('Amount ₪')),
     cell: info => {
       const record = info.row.original.data;
       return <Shekels value={record.taxReducedLocalAmount?.formatted} hint={foreignHint(record)} />;
@@ -191,24 +196,24 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.cumulativeAmount, {
     id: 'incomeCumulativeAmount',
-    header: shekelsHeader('Cumulative ₪'),
+    header: shekelsHeader(t('Cumulative ₪')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
 
   // Expenses: every shekel amount, in the order of the tax authority's input VAT table.
   columnHelper.accessor(row => row.data.taxReducedLocalAmount?.raw ?? 0, {
     id: 'taxReducedLocalAmount',
-    header: shekelsHeader('Before VAT ₪', 'The amount without VAT, as filed'),
+    header: shekelsHeader(t('Before VAT ₪'), t('The amount without VAT, as filed')),
     cell: info => <Shekels value={info.row.original.data.taxReducedLocalAmount?.formatted} />,
   }),
   columnHelper.accessor(row => row.data.localVat?.raw ?? 0, {
     id: 'localVat',
-    header: shekelsHeader('VAT ₪', 'The VAT on the document'),
+    header: shekelsHeader(t('VAT ₪'), t('The VAT on the document')),
     cell: info => <Shekels value={info.row.original.data.localVat?.formatted} />,
   }),
   columnHelper.accessor(row => row.data.localVatAfterDeduction?.raw ?? 0, {
     id: 'localVatAfterDeduction',
-    header: shekelsHeader('Deductible ₪', 'The part of the VAT that may be deducted'),
+    header: shekelsHeader(t('Deductible ₪'), t('The part of the VAT that may be deducted')),
     cell: info => {
       const record = info.row.original.data;
       return (
@@ -226,14 +231,17 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.data.roundedLocalVatAfterDeduction?.raw ?? 0, {
     id: 'roundedLocalVatAfterDeduction',
-    header: shekelsHeader('Filed VAT ₪', 'The deductible VAT rounded to whole shekels, as filed'),
+    header: shekelsHeader(
+      t('Filed VAT ₪'),
+      t('The deductible VAT rounded to whole shekels, as filed'),
+    ),
     cell: info => (
       <Shekels value={info.row.original.data.roundedLocalVatAfterDeduction?.formatted} />
     ),
   }),
   columnHelper.accessor(row => row.data.localAmount?.raw ?? 0, {
     id: 'localAmount',
-    header: shekelsHeader('Total ₪', 'The document total with VAT'),
+    header: shekelsHeader(t('Total ₪'), t('The document total with VAT')),
     cell: info => {
       const record = info.row.original.data;
       return <Shekels value={record.localAmount?.formatted} hint={foreignHint(record)} />;
@@ -241,18 +249,18 @@ const allColumns = columnHelper.columns([
   }),
   columnHelper.accessor(row => row.cumulativeAmount, {
     id: 'cumulativeAmount',
-    header: shekelsHeader('Cum. before VAT ₪', 'Before VAT, this row and the rows above it'),
+    header: shekelsHeader(t('Cum. before VAT ₪'), t('Before VAT, this row and the rows above it')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
   columnHelper.accessor(row => row.cumulativeVat, {
     id: 'cumulativeVat',
-    header: shekelsHeader('Cum. VAT ₪', 'Filed VAT, this row and the rows above it'),
+    header: shekelsHeader(t('Cum. VAT ₪'), t('Filed VAT, this row and the rows above it')),
     cell: info => <Shekels value={`₪ ${formatStringifyAmount(info.getValue(), 0)}`} />,
   }),
 
   columnHelper.display({
     id: 'accountantApproval',
-    header: 'Approval',
+    header: t('Approval'),
     cell: info => <AccountantApproval data={info.row.original.data} />,
   }),
   columnHelper.display({
@@ -266,8 +274,8 @@ const allColumns = columnHelper.columns([
             variant="ghost"
             size="icon"
             className="size-7"
-            title="Open the charge beside the report"
-            aria-label="Open the charge beside the report"
+            title={t('Open the charge beside the report')}
+            aria-label={t('Open the charge beside the report')}
             onClick={(): void => info.row.original.openCharge(record.charge.id)}
           >
             <PanelRightOpen className="size-4" />

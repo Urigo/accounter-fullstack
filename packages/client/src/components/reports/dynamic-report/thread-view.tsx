@@ -25,6 +25,7 @@ import { Label } from '@/components/ui/label.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { cn } from '@/lib/utils.js';
+import { t, tc } from '../../../i18n/index.js';
 import {
   isSamePeriod,
   isSendable,
@@ -146,8 +147,8 @@ export function ThreadView({
             className="-ms-2 w-fit text-muted-foreground"
             onClick={onShowAll}
           >
-            <ArrowLeft className="size-4" />
-            All discussions
+            <ArrowLeft className="size-4 rtl:rotate-180" />
+            {t('All discussions')}
           </Button>
         )}
         <div className="flex flex-col gap-0.5">
@@ -162,7 +163,9 @@ export function ThreadView({
           {thread &&
             (isResolved ? (
               <Badge variant="secondary" data-thread-status="resolved">
-                Resolved{thread.resolvedBy ? ` by ${thread.resolvedBy}` : ''}
+                {thread.resolvedBy
+                  ? t('Resolved by {name}', { name: thread.resolvedBy })
+                  : tc('status', 'Resolved')}
               </Badge>
             ) : (
               <Badge
@@ -170,7 +173,7 @@ export function ThreadView({
                 className="border-sky-300 text-sky-800"
                 data-thread-status="open"
               >
-                Open
+                {t('Open')}
               </Badge>
             ))}
           {thread && (
@@ -181,7 +184,7 @@ export function ThreadView({
               onClick={() => onResolvedChange(!isResolved)}
             >
               {isResolved ? <RotateCcw className="size-4" /> : <CheckCircle2 className="size-4" />}
-              {isResolved ? 'Reopen' : 'Resolve'}
+              {isResolved ? t('Reopen') : t('Resolve')}
             </Button>
           )}
           {messages.length > 0 && (
@@ -190,17 +193,17 @@ export function ThreadView({
                 id={periodSwitchId}
                 checked={periodOnly}
                 onCheckedChange={setPeriodOnly}
-                aria-label="Show only messages from this period"
+                aria-label={t('Show only messages from this period')}
               />
               <Label htmlFor={periodSwitchId} className="cursor-pointer text-xs">
-                This period only
+                {t('This period only')}
               </Label>
             </div>
           )}
         </div>
         {detachedReason === 'hidden-in-period' && (
           <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
-            This row has no activity in the period on screen, so the report hides it.
+            {t('This row has no activity in the period on screen, so the report hides it.')}
           </p>
         )}
       </div>
@@ -208,17 +211,18 @@ export function ThreadView({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {messages.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            {readOnlyReason ? 'No messages.' : 'No messages yet. Start the discussion below.'}
+            {readOnlyReason ? t('No messages.') : t('No messages yet. Start the discussion below.')}
           </p>
         ) : (
           <>
             {hiddenByPeriod > 0 && (
               <p className="mb-3 text-center text-xs text-muted-foreground" data-hidden-by-period>
-                {hiddenByPeriod} {hiddenByPeriod === 1 ? 'message' : 'messages'} from other periods
-                hidden
+                {hiddenByPeriod === 1
+                  ? t('1 message from other periods hidden')
+                  : t('{count} messages from other periods hidden', { count: hiddenByPeriod })}
               </p>
             )}
-            <ol className="flex flex-col gap-4" aria-label="Messages">
+            <ol className="flex flex-col gap-4" aria-label={t('Messages')}>
               {shown.map(message => (
                 <MessageItem
                   key={message.id}
@@ -246,7 +250,7 @@ export function ThreadView({
             onSend={onSend}
             isSending={isSending}
             sendError={sendError}
-            placeholder={thread ? 'Reply…' : 'Start the discussion…'}
+            placeholder={thread ? t('Reply…') : t('Start the discussion…')}
             focusOnMount={autoFocusComposer}
           />
         )}
@@ -302,7 +306,7 @@ function Composer({
       }}
     >
       <Label htmlFor={composerId} className="sr-only">
-        Message
+        {t('Message')}
       </Label>
       <Textarea
         id={composerId}
@@ -324,7 +328,7 @@ function Composer({
       />
       <div className="flex items-center gap-2">
         <span id={`${composerId}-hint`} className="text-xs text-muted-foreground">
-          ⌘/Ctrl+Enter to send
+          {t('⌘/Ctrl+Enter to send')}
         </span>
         <span
           className={cn(
@@ -336,7 +340,7 @@ function Composer({
           {numberFormatter.format(length)} / {numberFormatter.format(MAX_COMMENT_LENGTH)}
         </span>
         <Button type="submit" size="sm" disabled={!canSend}>
-          {isSending ? 'Sending…' : 'Send'}
+          {isSending ? t('Sending…') : t('Send')}
         </Button>
       </div>
       {sendError && (
@@ -367,7 +371,7 @@ function MessageItem({
 
   const isDeleted = !!message.deletedAt;
   const canChange = message.isMine && !isDeleted;
-  const author = message.author ?? 'a former user';
+  const author = message.author ?? t('a former user');
   const canSave =
     !isSaving && isSendable(editText) && editText.trim() !== (message.content ?? '').trim();
 
@@ -405,7 +409,7 @@ function MessageItem({
           <Badge
             variant="outline"
             className="border-amber-300 bg-amber-50 text-amber-800"
-            title="Written while viewing another period or owner"
+            title={t('Written while viewing another period or owner')}
             data-period-chip
           >
             {chip}
@@ -413,7 +417,7 @@ function MessageItem({
         )}
         {message.editedAt && !isDeleted && (
           <span className="text-muted-foreground" data-marker="edited">
-            (edited)
+            {t('(edited)')}
           </span>
         )}
         {canChange && !isEditing && (
@@ -422,7 +426,7 @@ function MessageItem({
               variant="ghost"
               size="sm"
               className="size-6 p-0 text-muted-foreground"
-              aria-label="Edit message"
+              aria-label={t('Edit message')}
               onClick={startEditing}
             >
               <Pencil className="size-3.5" />
@@ -431,7 +435,7 @@ function MessageItem({
               variant="ghost"
               size="sm"
               className="size-6 p-0 text-muted-foreground hover:text-destructive"
-              aria-label="Delete message"
+              aria-label={t('Delete message')}
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash2 className="size-3.5" />
@@ -442,12 +446,12 @@ function MessageItem({
 
       {isDeleted ? (
         <p className="text-sm italic text-muted-foreground" data-marker="deleted">
-          Message deleted
+          {t('Message deleted')}
         </p>
       ) : isEditing ? (
         <div className="flex flex-col gap-2">
           <Label htmlFor={editId} className="sr-only">
-            Edit message
+            {t('Edit message')}
           </Label>
           <Textarea
             id={editId}
@@ -471,10 +475,10 @@ function MessageItem({
               onClick={() => setIsEditing(false)}
               disabled={isSaving}
             >
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button size="sm" onClick={() => void save()} disabled={!canSave}>
-              Save
+              {t('Save')}
             </Button>
           </div>
         </div>
@@ -489,18 +493,18 @@ function MessageItem({
       <AlertDialog open={confirmingDelete} onOpenChange={setConfirmingDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this message?</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete this message?')}</AlertDialogTitle>
             <AlertDialogDescription>
-              Everyone will see “Message deleted” in its place. This can’t be undone.
+              {t('Everyone will see “Message deleted” in its place. This can’t be undone.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-red-500 hover:bg-red-500/90"
               onClick={() => void onDelete(message.id)}
             >
-              Delete
+              {t('Delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

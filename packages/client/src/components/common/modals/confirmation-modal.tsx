@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type SetStateAction,
 } from 'react';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -33,7 +34,7 @@ interface Props {
 }
 
 export function ConfirmationModal({
-  labels = { cancel: 'Cancel', confirm: 'Confirm' },
+  labels = { cancel: t('Cancel'), confirm: t('Confirm') },
   title,
   description,
   confirmDisabled = false,

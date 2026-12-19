@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { TimelessDateString } from '@/helpers/index.js';
 import { UpdateDepositDocument } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -39,10 +40,10 @@ export const useUpdateDeposit = (): UseUpdateDeposit => {
   const { fetching, execute } = useApiMutation({
     document: UpdateDepositDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.id}`,
-    loadingMessage: 'Updating deposit…',
-    errorMessage: 'Error updating deposit',
+    loadingMessage: t('Updating deposit…'),
+    errorMessage: t('Error updating deposit'),
     select: () => true,
-    successToast: { title: 'Deposit updated' },
+    successToast: { title: t('Deposit updated') },
   });
 
   const updateDeposit = useCallback(

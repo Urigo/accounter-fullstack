@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Building2, Calendar, Filter } from 'lucide-react';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
+import { t } from '../../../../i18n/index.js';
 import { ComboBox } from '../../../common/index.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -92,7 +93,7 @@ export function Shaam6111Filters({
               data={businesses}
               value={soleAdminBusinessId ?? selectedBusiness}
               disabled={businessesLoading || !!soleAdminBusinessId}
-              placeholder="Scroll to see all options"
+              placeholder={t('Scroll to see all options')}
               triggerProps={{ className: 'w-full' }}
             />
           </div>

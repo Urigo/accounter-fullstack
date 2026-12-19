@@ -1,6 +1,7 @@
 import { graphql } from 'react-relay';
 import type { MergeChargesMutation } from '../__generated__/MergeChargesMutation.graphql.js';
 import type { useMergeCharges } from '../../hooks/use-merge-charges.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 /**
@@ -39,8 +40,9 @@ export const useMergeChargesRelay: typeof useMergeCharges = () => {
   const { fetching, execute } = useRelayApiMutation<MergeChargesMutation, 'mergeCharges', unknown>({
     mutation,
     notificationId: variables => `mergeCharges-${variables.baseChargeID}`,
-    loadingMessage: 'Merging Charges',
-    errorMessage: variables => `Error merging into charge ID [${variables.baseChargeID}]`,
+    loadingMessage: t('Merging Charges'),
+    errorMessage: variables =>
+      t('Error merging into charge ID [{id}]', { id: variables.baseChargeID }),
     commonErrorPath: 'mergeCharges',
     select: data => {
       const result = data.mergeCharges;
@@ -49,7 +51,7 @@ export const useMergeChargesRelay: typeof useMergeCharges = () => {
       }
       return result.charge;
     },
-    successToast: { description: 'Charges were merged' },
+    successToast: { description: t('Charges were merged') },
   });
   return { fetching, mergeCharges: execute as unknown as Hook['mergeCharges'] };
 };

@@ -3,6 +3,7 @@ import {
   type BatchUpdateChargesTagsMutation,
   type BatchUpdateChargesTagsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -50,13 +51,18 @@ export const useBatchUpdateChargesTags = (): UseBatchUpdateChargesTags => {
     document: BatchUpdateChargesTagsDocument,
     // Short, stable toast id — a batch action, so don't build it from every selected UUID.
     notificationId: `${NOTIFICATION_ID}-batch`,
-    loadingMessage: 'Updating tags',
-    errorMessage: 'Error updating charges tags',
+    loadingMessage: t('Updating tags'),
+    errorMessage: t('Error updating charges tags'),
     commonErrorPath: 'batchUpdateChargesTags',
     select: data => data.batchUpdateChargesTags.charges,
     successToast: (_result, variables) => {
       const count = variables.chargeIds.length;
-      return { description: `Tags updated for ${count} charge${count > 1 ? 's' : ''}` };
+      return {
+        description:
+          count > 1
+            ? t('Tags updated for {count} charges', { count })
+            : t('Tags updated for {count} charge', { count }),
+      };
     },
   });
 

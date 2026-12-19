@@ -11,6 +11,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { useIssueDocument } from '../../../../hooks/use-issue-document.js';
 import { usePreviewDocument } from '../../../../hooks/use-preview-document.js';
+import { t } from '../../../../i18n/index.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
@@ -159,9 +160,9 @@ export function GenerateDocument({
     <div className="min-h-screen bg-gray-50 p-4">
       <div className="max-w-7xl mx-auto">
         <div className="mb-6">
-          <h1 className="text-3xl font-bold text-gray-900">Generate Document</h1>
+          <h1 className="text-3xl font-bold text-gray-900">{t('Generate Document')}</h1>
           <p className="text-gray-600 mt-2">
-            Create and preview your accounting document before issuing
+            {t('Create and preview your accounting document before issuing')}
           </p>
         </div>
 
@@ -183,32 +184,34 @@ export function GenerateDocument({
                     {previewFetching ? (
                       <>
                         <Loader2 className="w-4 h-4 me-2 animate-spin" />
-                        Generating...
+                        {t('Generating...')}
                       </>
                     ) : (
                       <>
                         <Eye className="w-4 h-4 me-2" />
-                        Preview
+                        {t('Preview')}
                       </>
                     )}
                   </Button>
 
                   <Button onClick={handleIssueClick} disabled={isIssueDisabled} className="flex-1">
                     <Send className="w-4 h-4 me-2" />
-                    {onDone ? 'Accept Changes' : 'Issue Document'}
+                    {onDone ? t('Accept Changes') : t('Issue Document')}
                   </Button>
                 </div>
 
                 {hasFormChanged && !previewFetching && (
                   <p className="text-sm text-amber-600 bg-amber-50 p-2 rounded mt-3">
-                    Form has been modified. Click Preview to update the document before issuing.
+                    {t(
+                      'Form has been modified. Click Preview to update the document before issuing.',
+                    )}
                   </p>
                 )}
 
                 {totalAmount > 0 && (
                   <div className="mt-4 p-3 bg-blue-50 rounded-lg">
                     <div className="flex justify-between items-center font-medium text-blue-900">
-                      <span>Total Document Amount:</span>
+                      <span>{t('Total Document Amount:')}</span>
                       <span>
                         {totalAmount.toFixed(2)} {formData.currency}
                       </span>
@@ -224,14 +227,14 @@ export function GenerateDocument({
             {/* Preview Section */}
             <Card className="h-fit">
               <CardHeader>
-                <CardTitle>Document Preview</CardTitle>
+                <CardTitle>{t('Document Preview')}</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="border-2 border-dashed border-gray-200 rounded-lg min-h-[600px] flex items-center justify-center bg-gray-50">
                   {previewFetching ? (
                     <div className="text-center">
                       <AccounterSpinner className="mx-auto mb-4 text-gray-400" />
-                      <p className="text-gray-500">Generating document preview...</p>
+                      <p className="text-gray-500">{t('Generating document preview...')}</p>
                     </div>
                   ) : previewContent ? (
                     <div className="w-full">
@@ -242,7 +245,7 @@ export function GenerateDocument({
                               <PdfViewer src={previewContent} />
                               {!isPreviewCurrent && (
                                 <p className="text-xs text-amber-600 mt-3 bg-amber-50 px-2 py-1 rounded">
-                                  Preview may be outdated
+                                  {t('Preview may be outdated')}
                                 </p>
                               )}
                             </div>
@@ -253,8 +256,10 @@ export function GenerateDocument({
                   ) : (
                     <div className="text-center">
                       <FileText className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-                      <p className="text-gray-500 mb-2">No preview available</p>
-                      <p className="text-sm text-gray-400">Click Preview to generate document</p>
+                      <p className="text-gray-500 mb-2">{t('No preview available')}</p>
+                      <p className="text-sm text-gray-400">
+                        {t('Click Preview to generate document')}
+                      </p>
                     </div>
                   )}
                 </div>

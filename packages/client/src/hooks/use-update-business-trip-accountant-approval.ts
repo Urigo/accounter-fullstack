@@ -3,6 +3,7 @@ import {
   type AccountantStatus,
   type UpdateBusinessTripAccountantApprovalMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,11 +33,13 @@ export const useUpdateBusinessTripAccountantApproval =
     const { fetching, execute } = useApiMutation({
       document: UpdateBusinessTripAccountantApprovalDocument,
       notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripId}`,
-      loadingMessage: 'Updating accountant approval status',
+      loadingMessage: t('Updating accountant approval status'),
       errorMessage: variables =>
-        `Error toggling accountant approval for trip [${variables.businessTripId}]`,
+        t('Error toggling accountant approval for trip [{businessTripId}]', {
+          businessTripId: variables.businessTripId,
+        }),
       select: data => data.updateBusinessTripAccountantApproval,
-      successToast: { description: 'Accountant approval status updated' },
+      successToast: { description: t('Accountant approval status updated') },
     });
 
     return {

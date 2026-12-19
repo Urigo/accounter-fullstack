@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { MentionTextarea } from './mention-textarea.js';
 
 /** What the server accepts as the text of a message, after trimming. */
@@ -21,10 +22,12 @@ const numberFormatter = new Intl.NumberFormat('en-US');
 export function discussionTextError(text: string): string | null {
   const { length } = text.trim();
   if (length === 0) {
-    return 'Write a message first.';
+    return t('Write a message first.');
   }
   if (length > MAX_DISCUSSION_LENGTH) {
-    return `The message is too long: at most ${numberFormatter.format(MAX_DISCUSSION_LENGTH)} characters.`;
+    return t('The message is too long: at most {max} characters.', {
+      max: numberFormatter.format(MAX_DISCUSSION_LENGTH),
+    });
   }
   return null;
 }
@@ -62,7 +65,7 @@ export function DiscussionDraftForm({
   label,
   placeholder,
   submitLabel,
-  pendingLabel = 'Sending…',
+  pendingLabel = t('Sending…'),
   onSubmit,
   children,
   dataAttribute,
@@ -167,7 +170,7 @@ export function DiscussionDraftForm({
             onClick={onCancel}
             data-draft-cancel
           >
-            Cancel
+            {t('Cancel')}
           </Button>
         )}
         <Button

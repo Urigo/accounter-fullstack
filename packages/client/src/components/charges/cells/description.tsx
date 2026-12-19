@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
@@ -51,7 +52,7 @@ export const Description = ({
         void offerSimilarCharges({
           chargeId,
           description: value,
-          summary: `Description: ${value}`,
+          summary: t('Description: {value}', { value }),
         });
       }
     },
@@ -65,7 +66,7 @@ export const Description = ({
     if (suggestedDescription) {
       return suggestedDescription;
     }
-    return 'Missing';
+    return t('Missing');
   }, [value, suggestedDescription]);
 
   const hasAlternative = useMemo(

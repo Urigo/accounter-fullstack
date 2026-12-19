@@ -3,6 +3,7 @@ import {
   type CreditShareholdersBusinessTripTravelAndSubsistenceMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,13 +32,17 @@ export const useCreditShareholdersBusinessTripTnS =
       document: CreditShareholdersBusinessTripTravelAndSubsistenceDocument,
       dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
       notificationId: variables => `${NOTIFICATION_ID}-${variables.businessTripId}`,
-      loadingMessage: 'Crediting Shareholders',
+      loadingMessage: t('Crediting Shareholders'),
       errorMessage: variables =>
-        `Error crediting shareholders for trip ID ${variables.businessTripId}`,
+        t('Error crediting shareholders for trip ID {businessTripId}', {
+          businessTripId: variables.businessTripId,
+        }),
       select: data => data.creditShareholdersBusinessTripTravelAndSubsistence.length,
       successToast: chargesCount => ({
-        title: 'Shareholders Credited',
-        description: `${chargesCount} Corresponding charges were successfully generated`,
+        title: t('Shareholders Credited'),
+        description: t('{chargesCount} Corresponding charges were successfully generated', {
+          chargesCount,
+        }),
       }),
     });
 

@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useClient } from 'urql';
 import { Shaam6111FileDocument } from '../../../../gql/graphql.js';
 import { base64ToBytes, downloadFile } from '../../../../helpers/files.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
@@ -50,12 +51,12 @@ export function Shaam6111DownloadButton({ year, businessId, disabled }: Props): 
       // `file` is null (with an error) while the report has blocking validation issues
       const file = data?.shaam6111.file;
       if (error || !file) {
-        toast.error('Error', {
+        toast.error(t('Error'), {
           // the GraphQL message, without urql's "[GraphQL] " / "[Network] " prefix
           description:
             error?.graphQLErrors[0]?.message ??
             error?.networkError?.message ??
-            'Failed to generate the 6111 file',
+            t('Failed to generate the 6111 file'),
         });
         return;
       }
@@ -71,7 +72,7 @@ export function Shaam6111DownloadButton({ year, businessId, disabled }: Props): 
 
   // The title sits on a wrapper: a disabled button has `pointer-events: none` and never shows it
   return (
-    <span title={disabled ? 'Resolve the blocking issues to download the file' : undefined}>
+    <span title={disabled ? t('Resolve the blocking issues to download the file') : undefined}>
       <Button
         variant="outline"
         className="flex items-center gap-2"

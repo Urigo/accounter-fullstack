@@ -12,6 +12,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatIls, NOTABLE_CHANGE, relativeChange, splitMonth } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Badge } from '../../ui/badge.js';
@@ -78,7 +79,7 @@ export function GrossChange({ row }: { row: SummaryRow }): ReactElement {
   if (!row.diff || row.diff.previousGross == null) {
     return (
       <Badge variant="outline" className="border-blue-200 text-blue-800">
-        New
+        {t('New')}
       </Badge>
     );
   }
@@ -89,7 +90,7 @@ export function GrossChange({ row }: { row: SummaryRow }): ReactElement {
   const notable = Math.abs(change) >= NOTABLE_CHANGE;
   return (
     <span
-      title={`Previous month: ${formatIls(row.diff.previousGross)}`}
+      title={t('Previous month: {amount}', { amount: formatIls(row.diff.previousGross) })}
       className={cn(
         'tabular-nums',
         notable ? 'rounded bg-amber-100 px-1 font-medium text-amber-900' : 'text-gray-600',
@@ -129,7 +130,7 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
   {
     id: 'worker',
     accessorFn: row => row.worker.name,
-    header: 'Employee',
+    header: t('Employee'),
     cell: ({ row }) => (
       <div className="flex items-center gap-2">
         <Link
@@ -139,7 +140,7 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
           {row.original.worker.name}
         </Link>
         {row.original.worker.controllingShareholder && (
-          <Badge variant="outline" title="Controlling shareholder">
+          <Badge variant="outline" title={t('Controlling shareholder')}>
             CS
           </Badge>
         )}
@@ -156,20 +157,20 @@ const columns: ColumnDef<TableFeaturesConfig, SummaryRow>[] = [
       </div>
     ),
   },
-  money('gross', 'Gross'),
-  money('taxableIncome', 'Taxable'),
-  money('incomeTax', 'Income tax'),
-  money('nationalInsuranceEmployee', 'National insurance'),
-  money('healthInsurance', 'Health'),
-  money('pensionEmployee', 'Pension'),
-  money('trainingFundEmployee', 'Training fund'),
-  money('net', 'Net'),
-  money('netToPay', 'Net to pay'),
-  money('employerCost', 'Employer cost'),
+  money('gross', t('Gross')),
+  money('taxableIncome', t('Taxable')),
+  money('incomeTax', t('Income tax')),
+  money('nationalInsuranceEmployee', t('National insurance')),
+  money('healthInsurance', t('Health')),
+  money('pensionEmployee', t('Pension')),
+  money('trainingFundEmployee', t('Training fund')),
+  money('net', t('Net')),
+  money('netToPay', t('Net to pay')),
+  money('employerCost', t('Employer cost')),
   {
     id: 'change',
     accessorFn: row => relativeChange(row.gross, row.diff?.previousGross) ?? 0,
-    header: 'vs last month',
+    header: t('vs last month'),
     cell: ({ row }) => <GrossChange row={row.original} />,
     meta: { numeric: true },
   },
@@ -239,7 +240,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
           {table.getRowModel().rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={columns.length + 1} className="py-8 text-center text-gray-500">
-                No employees in this month’s payroll
+                {t('No employees in this month’s payroll')}
               </TableCell>
             </TableRow>
           ) : (
@@ -254,7 +255,11 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                         size="icon"
                         className="size-7"
                         aria-expanded={isOpen}
-                        aria-label={`${isOpen ? 'Hide' : 'Show'} the payslip of ${row.original.worker.name}`}
+                        aria-label={
+                          isOpen
+                            ? t('Hide the payslip of {month}', { month: row.original.worker.name })
+                            : t('Show the payslip of {month}', { month: row.original.worker.name })
+                        }
                         onClick={() =>
                           setExpanded(previous => {
                             const next = new Set(previous);
@@ -267,7 +272,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                           })
                         }
                       >
-                        {isOpen ? <ChevronDown /> : <ChevronRight />}
+                        {isOpen ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
                       </Button>
                     </TableCell>
                     {row.getVisibleCells().map(cell => (
@@ -303,7 +308,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
                               }
                             >
                               <FileDown className="size-4" />
-                              Payslip PDF
+                              {t('Payslip PDF')}
                             </Button>
                           }
                         />
@@ -318,7 +323,7 @@ export function PayrollSummaryTable({ month, payslips, totals, diffs }: Props): 
         <TableFooter>
           <TableRow>
             <TableCell />
-            <TableCell>Total ({totals.workerCount})</TableCell>
+            <TableCell>{t('Total ({count})', { count: totals.workerCount })}</TableCell>
             {columns.slice(1).map(column => (
               <TableCell key={column.id} className="text-end tabular-nums">
                 {column.id && column.id in footer ? formatIls(footer[column.id]) : ''}

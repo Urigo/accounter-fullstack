@@ -3,6 +3,7 @@ import {
   SubmitMyMonthInputsDocument,
   type SubmitMyMonthInputsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -47,10 +48,10 @@ export function useSubmitMyMonthInputs(): {
   const { fetching, execute } = useApiMutation({
     document: SubmitMyMonthInputsDocument,
     notificationId: variables => `submitMyMonthInputs-${variables.month}`,
-    loadingMessage: 'Submitting your days',
-    errorMessage: 'Error submitting your days',
+    loadingMessage: t('Submitting your days'),
+    errorMessage: t('Error submitting your days'),
     select: () => true,
-    successToast: { description: 'Submitted for approval' },
+    successToast: { description: t('Submitted for approval') },
   });
   return {
     fetching,
@@ -65,10 +66,10 @@ export function useGiveMyPayslipConsent(): {
   const { fetching, execute } = useApiMutation({
     document: GiveMyPayslipConsentDocument,
     notificationId: 'giveMyPayslipConsent',
-    loadingMessage: 'Recording your consent',
-    errorMessage: 'Error recording your consent',
+    loadingMessage: t('Recording your consent'),
+    errorMessage: t('Error recording your consent'),
     select: () => true,
-    successToast: { description: 'You will receive your payslips digitally' },
+    successToast: { description: t('You will receive your payslips digitally') },
   });
   return { fetching, giveMyPayslipConsent: async () => (await execute({})) ?? false };
 }

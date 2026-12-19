@@ -2,6 +2,7 @@ import {
   UpdateSecurityBusinessTradabilityDocument,
   type UpdateSecurityBusinessTradabilityMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -27,12 +28,13 @@ export const useUpdateSecurityBusinessTradability = (): UseUpdateSecurityBusines
   const { fetching, execute } = useApiMutation({
     document: UpdateSecurityBusinessTradabilityDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
-    loadingMessage: 'Updating security group',
-    errorMessage: 'Error updating security group',
+    loadingMessage: t('Updating security group'),
+    errorMessage: t('Error updating security group'),
     select: data => data.updateSecurityBusinessTradability.isTradable,
     successToast: {
-      description:
+      description: t(
         "Security group updated. Regenerate the ledger of its charges to book it under the group's tax category.",
+      ),
     },
   });
 

@@ -49,7 +49,23 @@ const PLACEHOLDER = /\{(\w+)\}/g;
 
 /** The text in the interface language. `source` is the English, word for word as in `he/*.json`. */
 export function t(source: string, values?: Record<string, string | number>): string {
-  const text = dictionary[source] ?? source;
+  return fill(dictionary[source] ?? source, values);
+}
+
+/**
+ * `t` for an English word that needs more than one Hebrew word: "Open" is a status in one place
+ * and a button in another. The dictionary key is `source [context]`; without one, it falls back to
+ * the plain translation of `source`.
+ */
+export function tc(
+  context: string,
+  source: string,
+  values?: Record<string, string | number>,
+): string {
+  return fill(dictionary[`${source} [${context}]`] ?? dictionary[source] ?? source, values);
+}
+
+function fill(text: string, values?: Record<string, string | number>): string {
   if (!values) {
     return text;
   }

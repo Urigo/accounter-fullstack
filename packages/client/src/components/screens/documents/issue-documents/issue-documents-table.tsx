@@ -15,6 +15,7 @@ import {
 } from '../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
 import { useIssueMonthlyDocuments } from '../../../../hooks/use-issue-monthly-documents.js';
+import { t } from '../../../../i18n/index.js';
 import {
   ConfirmationModal,
   convertNewDocumentDraftFragmentIntoPreviewDocumentInput,
@@ -158,7 +159,7 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
         <form onSubmit={event => event.preventDefault()}>
           {/* date input for issueMonth */}
           <div className="flex gap-2 items-center mb-4">
-            <Label>Issue Month:</Label>
+            <Label>{t('Issue Month:')}</Label>
             <MonthPickerInput
               value={new Date(issueMonth)}
               onChange={date => {
@@ -173,11 +174,11 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Document</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Remark</TableHead>
-                <TableHead>Recipients</TableHead>
+                <TableHead>{t('Name')}</TableHead>
+                <TableHead>{t('Document')}</TableHead>
+                <TableHead>{t('Amount')}</TableHead>
+                <TableHead>{t('Remark')}</TableHead>
+                <TableHead>{t('Recipients')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -227,7 +228,7 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>
-                            <p>Remove document</p>
+                            <p>{t('Remove document')}</p>
                           </TooltipContent>
                         </Tooltip>
                         <EditIssueDocumentModal
@@ -263,11 +264,13 @@ export const IssueDocumentsTable = ({ drafts }: IssueDocumentsTableProps): React
             />
             <ConfirmationModal
               onConfirm={form.handleSubmit(onSubmit)}
-              title={`Are you sure you want to issue ${controlledFields.length} documents?`}
+              title={t('Are you sure you want to issue {count} documents?', {
+                count: controlledFields.length,
+              })}
             >
               <Button disabled={issuing}>
                 {issuing && <Spinner />}
-                Issue
+                {t('Issue')}
               </Button>
             </ConfirmationModal>
           </div>

@@ -9,6 +9,7 @@ import {
   type AnnualAuditSetupChecksQuery,
   type AnnualAuditSetupSeverity,
 } from '@/gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Spinner } from '../../../../ui/spinner.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
@@ -37,14 +38,14 @@ type SetupCheck = AnnualAuditSetupChecksQuery['annualAuditSetupChecks']['items']
 
 /** The areas in the order the forms need them, each with its heading. */
 export const SETUP_AREAS: ReadonlyArray<{ area: AnnualAuditSetupArea; label: string }> = [
-  { area: 'IDENTITY', label: 'Company identity' },
-  { area: 'REPRESENTATIVE', label: 'Tax representative' },
-  { area: 'YEARLY_IDS', label: 'Yearly tax IDs' },
-  { area: 'PROFILE_1214', label: 'Form 1214 profile' },
-  { area: 'REGIMES', label: 'Tax rate and incentive regimes' },
-  { area: 'SHAREHOLDERS', label: 'Shareholders' },
-  { area: 'FORM_973', label: 'Form 973' },
-  { area: 'FORM_901A', label: 'Form 901א' },
+  { area: 'IDENTITY', label: t('Company identity') },
+  { area: 'REPRESENTATIVE', label: t('Tax representative') },
+  { area: 'YEARLY_IDS', label: t('Yearly tax IDs') },
+  { area: 'PROFILE_1214', label: t('Form 1214 profile') },
+  { area: 'REGIMES', label: t('Tax rate and incentive regimes') },
+  { area: 'SHAREHOLDERS', label: t('Shareholders') },
+  { area: 'FORM_973', label: t('Form 973') },
+  { area: 'FORM_901A', label: t('Form 901א') },
 ];
 
 const SEVERITY_RANK: Record<AnnualAuditSetupSeverity, number> = { ERROR: 0, WARNING: 1, INFO: 2 };
@@ -77,11 +78,13 @@ export function groupSetupChecks(items: readonly SetupCheck[]): SetupAreaGroup[]
 function SeverityIcon({ severity }: { severity: AnnualAuditSetupSeverity }): ReactElement {
   switch (severity) {
     case 'ERROR':
-      return <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-label="Error" />;
+      return <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-label={t('Error')} />;
     case 'WARNING':
-      return <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-label="Warning" />;
+      return (
+        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-label={t('Warning')} />
+      );
     case 'INFO':
-      return <Info className="h-4 w-4 shrink-0 text-gray-400" aria-label="Note" />;
+      return <Info className="h-4 w-4 shrink-0 text-gray-400" aria-label={t('Note')} />;
   }
 }
 
@@ -177,18 +180,20 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
           <div className="flex gap-1">
             {counts.errors > 0 && (
               <Badge variant="destructive" className="text-xs">
-                {counts.errors} error{counts.errors === 1 ? '' : 's'}
+                {counts.errors === 1 ? t('1 error') : t('{count} errors', { count: counts.errors })}
               </Badge>
             )}
             {counts.warnings > 0 && (
               <Badge variant="outline" className="text-xs border-amber-300 text-amber-800">
-                {counts.warnings} warning{counts.warnings === 1 ? '' : 's'}
+                {counts.warnings === 1
+                  ? t('1 warning')
+                  : t('{count} warnings', { count: counts.warnings })}
               </Badge>
             )}
           </div>
         ) : undefined
       }
-      actions={[{ label: 'Recheck', onClick: recheck, disabled: fetching || !adminBusinessId }]}
+      actions={[{ label: t('Recheck'), onClick: recheck, disabled: fetching || !adminBusinessId }]}
       isExpanded={isExpanded}
       onToggleExpanded={() => setIsExpanded(prev => !prev)}
     >
@@ -197,13 +202,13 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
           <div className="px-6 pb-4 pt-2 border-t space-y-4">
             {error && (
               <Alert variant="destructive">
-                <AlertTitle>Could not check the company and year setup</AlertTitle>
+                <AlertTitle>{t('Could not check the company and year setup')}</AlertTitle>
                 <AlertDescription>{error.message}</AlertDescription>
               </Alert>
             )}
             {result && counts.errors === 0 && counts.warnings === 0 && (
               <p className="text-sm text-green-700">
-                Every company and year fact the annual forms need is in place.
+                {t('Every company and year fact the annual forms need is in place.')}
               </p>
             )}
             {adminBusinessId &&
@@ -224,7 +229,7 @@ export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Pr
               ))}
             {fetching && !result && (
               <div className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground">
-                <Spinner /> Checking the company and year setup...
+                <Spinner /> {t('Checking the company and year setup…')}
               </div>
             )}
           </div>

@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { ROUTES } from '../../router/routes.js';
 import { AttentionBadge } from './attention-badge.js';
@@ -28,7 +29,7 @@ export function Header(): JSX.Element {
           <Link to={ROUTES.APP_HOME}>
             <img
               src="../../../icons/logo.svg"
-              alt="Guild Logo"
+              alt={t('Guild Logo')}
               className="w-[64px] h-[64px] dark:invert"
             />
           </Link>
@@ -36,7 +37,7 @@ export function Header(): JSX.Element {
         <div className="hidden min-w-0 md:visible md:flex flex-row items-center justify-start gap-3">
           <img
             src="../../../icons/accounter-logo.svg"
-            alt="nature"
+            alt={t('nature')}
             className="w-[25px] h-[25px] object-cover dark:invert"
           />
           <h1 className="text-xl font-semibold">Accounter</h1>

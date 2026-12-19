@@ -3,6 +3,7 @@ import {
   type UpdateDynamicReportTemplateMutation,
   type UpdateDynamicReportTemplateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -38,10 +39,13 @@ export const useUpdateDynamicReportTemplate = (): UseUpdateDynamicReportTemplate
   const { fetching, execute } = useApiMutation({
     document: UpdateDynamicReportTemplateDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Updating report template',
-    errorMessage: variables => `Error updating report template "${variables.name}"`,
+    loadingMessage: t('Updating report template'),
+    errorMessage: variables =>
+      t('Error updating report template "{name}"', { name: variables.name }),
     select: data => data.updateDynamicReportTemplate,
-    successToast: template => ({ description: `Report template "${template.name}" updated` }),
+    successToast: template => ({
+      description: t('Report template "{name}" updated', { name: template.name }),
+    }),
   });
 
   return {

@@ -4,6 +4,7 @@ import { AccounterLoader } from '@/components/common/index.js';
 import { ContractsTable } from '@/components/contracts/index.js';
 import { ContractsScreenDocument } from '@/gql/graphql.js';
 import { UserContext } from '@/providers/index.js';
+import { t } from '../../../../../i18n/index.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -32,7 +33,7 @@ export const ContractsScreen = (): ReactElement => {
   }
 
   if (!adminId || !contractsData?.contractsByAdmin) {
-    return <div>Contracts not found</div>;
+    return <div>{t('Contracts not found')}</div>;
   }
 
   return <ContractsTable data={contractsData.contractsByAdmin} />;

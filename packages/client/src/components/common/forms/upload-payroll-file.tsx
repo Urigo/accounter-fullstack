@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useUploadPayrollFile } from '../../../hooks/use-upload-payroll-file.js';
+import { t } from '../../../i18n/index.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
@@ -30,7 +31,7 @@ export const UploadPayrollFile = ({ chargeId, onDone }: Props): ReactElement => 
     <div className="px-5 w-max h-max justify-items-center">
       {/* Same swap as upload-documents.tsx: a native file input cannot take a value, so the
           picked file lives in state and `clearable` is dropped. */}
-      <Label htmlFor="upload-payroll-file">File Upload</Label>
+      <Label htmlFor="upload-payroll-file">{t('File Upload')}</Label>
       <div className="flex items-center gap-2">
         <Input
           id="upload-payroll-file"
@@ -46,7 +47,7 @@ export const UploadPayrollFile = ({ chargeId, onDone }: Props): ReactElement => 
           disabled={fetching || !value}
           onClick={onSubmit}
         >
-          Accept
+          {t('Accept')}
         </button>
       </div>
     </div>

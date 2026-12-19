@@ -15,6 +15,7 @@ import {
   type StartDiscussionInput,
 } from '../../../gql/graphql.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { t } from '../../../i18n/index.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { DiscussionTabs, type DiscussionsTab, type TabbedDiscussion } from './discussion-tabs.js';
@@ -122,7 +123,7 @@ function ItemDiscussionsPanel({
   return (
     <div className="flex flex-col gap-4" data-item-discussions>
       <p className="text-sm text-muted-foreground">
-        On <strong>{label}</strong>
+        {t('On')} <strong>{label}</strong>
       </p>
       <DiscussionComposer
         businessId={businessId}
@@ -134,7 +135,7 @@ function ItemDiscussionsPanel({
         <DiscussionTabs
           businessId={businessId}
           discussions={discussions}
-          scope="this item"
+          scope={t('this item')}
           tab={tab}
           onTabChange={setTab}
           onReply={reply}
@@ -192,7 +193,7 @@ function useTargetDiscussions(target: DiscussionTarget): {
           documentType: document.documentType,
           serialNumber: 'serialNumber' in document ? document.serialNumber : null,
           date: 'date' in document ? document.date : null,
-        }) || 'Document',
+        }) || t('Document'),
       item: { documentId: document.id },
       businessId: document.ownerId,
       discussions: document.discussions,
@@ -228,7 +229,9 @@ function ItemDiscussionsBody({
   }
   return (
     <p className="py-2 text-sm text-destructive" role="alert">
-      Could not load the discussions of this {target.kind}.
+      {target.kind === 'transaction'
+        ? t('Could not load the discussions of this transaction.')
+        : t('Could not load the discussions of this document.')}
     </p>
   );
 }
@@ -255,9 +258,11 @@ export function ItemDiscussionsDialog({ target, onClose, onChange }: Props): Rea
     <Dialog open={!!target} onOpenChange={open => !open && onClose()}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Discussions</DialogTitle>
+          <DialogTitle>{t('Discussions')}</DialogTitle>
           <DialogDescription>
-            Notes and issues on this {target?.kind === 'transaction' ? 'transaction' : 'document'}.
+            {target?.kind === 'transaction'
+              ? t('Notes and issues on this transaction.')
+              : t('Notes and issues on this document.')}
           </DialogDescription>
         </DialogHeader>
         {target && (

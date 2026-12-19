@@ -4,6 +4,7 @@ import { useAuth0 } from '@auth0/auth0-react';
 import { useClaimInvitation } from '../../hooks/use-claim-invitation.js';
 import { useLogout } from '../../hooks/use-logout.js';
 import { useViewer } from '../../hooks/use-viewer.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { AccounterSpinner } from '../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
@@ -60,16 +61,17 @@ export function WelcomePage(): ReactElement {
       <div className="flex items-center justify-center h-screen px-4">
         <div className="max-w-md space-y-6">
           <Alert variant="destructive">
-            <AlertTitle>Could not check your account</AlertTitle>
+            <AlertTitle>{t('Could not check your account')}</AlertTitle>
             <AlertDescription>
-              We could not reach the server to see which businesses you belong to. Check your
-              connection and try again.
+              {t(
+                'We could not reach the server to see which businesses you belong to. Check your connection and try again.',
+              )}
             </AlertDescription>
           </Alert>
           <div className="flex gap-2 justify-center">
-            <Button onClick={() => window.location.reload()}>Try again</Button>
+            <Button onClick={() => window.location.reload()}>{t('Try again')}</Button>
             <Button variant="outline" onClick={handleLogout}>
-              Sign out
+              {t('Sign out')}
             </Button>
           </div>
         </div>
@@ -102,12 +104,12 @@ export function WelcomePage(): ReactElement {
   };
 
   const title = canClaim
-    ? "You've been invited"
+    ? t("You've been invited")
     : hasPendingInvitation
-      ? 'Open your invitation link'
+      ? t('Open your invitation link')
       : isEmailUnverified
-        ? 'Verify your email'
-        : 'No workspace yet';
+        ? t('Verify your email')
+        : t('No workspace yet');
 
   return (
     <div className="flex items-center justify-center h-screen px-4">
@@ -115,7 +117,9 @@ export function WelcomePage(): ReactElement {
         <div className="space-y-2">
           <h1 className="text-3xl font-bold">{title}</h1>
           {viewer?.email ? (
-            <p className="text-sm text-muted-foreground">Signed in as {viewer.email}</p>
+            <p className="text-sm text-muted-foreground">
+              {t('Signed in as {email}', { email: viewer.email })}
+            </p>
           ) : null}
         </div>
 
@@ -123,8 +127,10 @@ export function WelcomePage(): ReactElement {
           <>
             <p className="text-muted-foreground">
               {pendingInvitations.length === 1
-                ? 'An invitation is waiting for your email address. Accept it to get started.'
-                : 'These invitations are waiting for your email address. Accept one to get started.'}
+                ? t('An invitation is waiting for your email address. Accept it to get started.')
+                : t(
+                    'These invitations are waiting for your email address. Accept one to get started.',
+                  )}
             </p>
             <ul className="space-y-2">
               {pendingInvitations.map(invitation => (
@@ -133,15 +139,19 @@ export function WelcomePage(): ReactElement {
                   className="flex items-center justify-between gap-4 rounded-md border p-3 text-start"
                 >
                   <div>
-                    <p className="font-medium">{invitation.businessName ?? 'Unnamed business'}</p>
-                    <p className="text-sm text-muted-foreground">as {invitation.roleId}</p>
+                    <p className="font-medium">
+                      {invitation.businessName ?? t('Unnamed business')}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {t('as {role}', { role: invitation.roleId })}
+                    </p>
                   </div>
                   <Button
                     onClick={() => void handleClaim(invitation.id)}
                     disabled={claiming}
                     className="shrink-0"
                   >
-                    Accept
+                    {t('Accept')}
                   </Button>
                 </li>
               ))}
@@ -149,26 +159,27 @@ export function WelcomePage(): ReactElement {
           </>
         ) : hasPendingInvitation ? (
           <p className="text-muted-foreground">
-            There is an invitation waiting for this email address, but signing in does not accept
-            it. Open the invitation link you were given and accept it there. If you cannot find the
-            link, ask the person who invited you to send it again.
+            {t(
+              'There is an invitation waiting for this email address, but signing in does not accept it. Open the invitation link you were given and accept it there. If you cannot find the link, ask the person who invited you to send it again.',
+            )}
           </p>
         ) : isEmailUnverified ? (
           <p className="text-muted-foreground">
-            We sent a verification link to your email address. Open it, then reload this page to
-            continue.
+            {t(
+              'We sent a verification link to your email address. Open it, then reload this page to continue.',
+            )}
           </p>
         ) : (
           <p className="text-muted-foreground">
-            Accounter is invitation-only. Your account is not linked to any business yet — ask an
-            administrator of the business you should belong to for an invitation, then open the link
-            they send you.
+            {t(
+              'Accounter is invitation-only. Your account is not linked to any business yet — ask an administrator of the business you should belong to for an invitation, then open the link they send you.',
+            )}
           </p>
         )}
 
         <div className="flex gap-2 justify-center">
           <Button variant={canClaim ? 'outline' : 'default'} onClick={refreshViewer}>
-            Check again
+            {t('Check again')}
           </Button>
           <Button variant="outline" onClick={handleLogout}>
             Sign out

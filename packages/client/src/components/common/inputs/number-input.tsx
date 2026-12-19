@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { NumericFormat, type NumericFormatProps } from 'react-number-format';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -152,7 +153,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
       {hideControls ? null : (
         <div className="flex flex-col">
           <Button
-            aria-label="Increase value"
+            aria-label={t('Increase value')}
             className="px-2 h-5 rounded-s-none rounded-ee-none border-input border-s-0 border-b-[0.5px] focus-visible:relative"
             variant="outline"
             onClick={handleIncrement}
@@ -161,7 +162,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
             <ChevronUp size={15} />
           </Button>
           <Button
-            aria-label="Decrease value"
+            aria-label={t('Decrease value')}
             className="px-2 h-5 rounded-s-none rounded-se-none border-input border-s-0 border-t-[0.5px] focus-visible:relative"
             variant="outline"
             onClick={handleDecrement}

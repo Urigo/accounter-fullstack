@@ -20,6 +20,7 @@ import {
   type NewDocumentDraftFragment,
 } from '../../../gql/graphql.js';
 import type { CountryCode } from '../../../helpers/countries.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -357,7 +358,7 @@ export function PreviewDocumentModal({
             </DialogTrigger>
           </TooltipTrigger>
           <TooltipContent>
-            <p>{tooltip || 'Issue new document'}</p>
+            <p>{tooltip || t('Issue new document')}</p>
           </TooltipContent>
         </Tooltip>
       )}
@@ -366,7 +367,7 @@ export function PreviewDocumentModal({
         onClick={e => e.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>Issue New Document</DialogTitle>
+          <DialogTitle>{t('Issue New Document')}</DialogTitle>
         </DialogHeader>
         {fetchingByCharge || fetchingByDocument ? (
           <AccounterSpinner />

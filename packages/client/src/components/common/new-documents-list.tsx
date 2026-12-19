@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ROUTES } from '@/router/routes.js';
 import { NewFetchedDocumentFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -40,7 +41,7 @@ export const NewDocumentsList = ({ data }: Props): ReactElement => {
             onClick={event => event.stopPropagation()}
             className="inline-flex items-center font-semibold"
           >
-            {`${doc.charge!.counterparty?.name ?? 'Unknown'} - ${doc.charge!.userDescription}`}
+            {`${doc.charge!.counterparty?.name ?? t('Unknown')} - ${doc.charge!.userDescription}`}
           </Link>
         ))}
     </div>

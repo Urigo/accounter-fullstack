@@ -9,6 +9,7 @@ import {
   Currency,
   type AnnualRevenueReportCountryFragment,
 } from '@/gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { AnnualRevenueClient } from './client.js';
 import { formatCurrency } from './utils.js';
 
@@ -94,11 +95,15 @@ export const AnnualRevenueCountry = ({
           {expanded ? (
             <ChevronDown className="size-5 text-muted-foreground flex-shrink-0" />
           ) : (
-            <ChevronRight className="size-5 text-muted-foreground flex-shrink-0" />
+            <ChevronRight className="size-5 text-muted-foreground flex-shrink-0 rtl:rotate-180" />
           )}
           <div className="text-start">
             <p className="font-semibold text-foreground text-lg">{country.name}</p>
-            <p className="text-sm text-muted-foreground">{country.clients.length} clients</p>
+            <p className="text-sm text-muted-foreground">
+              {country.clients.length === 1
+                ? t('1 client')
+                : t('{count} clients', { count: country.clients.length })}
+            </p>
           </div>
         </div>
 
@@ -145,7 +150,7 @@ export const AnnualRevenueCountry = ({
             {/* Clients Subtotal */}
             <div className="pt-2 border-t border-border/50 mt-4">
               <div className="flex items-center justify-between p-2">
-                <p className="font-semibold text-foreground text-sm">Clients Subtotal</p>
+                <p className="font-semibold text-foreground text-sm">{t('Clients Subtotal')}</p>
                 <div className="hidden md:grid grid-cols-2 gap-4 text-end">
                   <div>
                     <p className="font-semibold text-foreground">

@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from 'recha
 import { MonthlyIncomeExpenseChartInfoFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import {
   ChartContainer,
   ChartLegend,
@@ -34,10 +35,10 @@ import {
 `;
 
 export const chartConfig = {
-  income: { label: 'Income', color: '#25984d' },
-  expense: { label: 'Expense', color: '#ca564b' },
-  monthBalance: { label: 'Month Balance', color: '#6d74d8' },
-  cumulativeBalance: { label: 'Cumulative Balance', color: '#0090c3' },
+  income: { label: t('Income'), color: '#25984d' },
+  expense: { label: t('Expense'), color: '#ca564b' },
+  monthBalance: { label: t('Month Balance'), color: '#6d74d8' },
+  cumulativeBalance: { label: t('Cumulative Balance'), color: '#0090c3' },
 } satisfies ChartConfig;
 
 /** The order the bars are drawn in; the legend and the tooltip list them in it too */

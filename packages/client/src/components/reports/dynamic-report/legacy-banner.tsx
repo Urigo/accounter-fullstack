@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
+import { t, tc } from '../../../i18n/index.js';
 
 interface LegacyBannerProps {
   onDismiss: () => void;
@@ -11,7 +12,7 @@ export function LegacyBanner({ onDismiss }: LegacyBannerProps) {
       <div className="flex items-center gap-3">
         <AlertTriangle className="size-5 text-amber-600" />
         <p className="text-sm text-amber-800">
-          This template was saved in a legacy format. Please review and resave to upgrade.
+          {t('This template was saved in a legacy format. Please review and resave to upgrade.')}
         </p>
       </div>
       <Button
@@ -21,7 +22,7 @@ export function LegacyBanner({ onDismiss }: LegacyBannerProps) {
         className="text-amber-700 hover:text-amber-900 hover:bg-amber-100"
       >
         <X className="size-4 me-1" />
-        Dismiss
+        {tc('close', 'Dismiss')}
       </Button>
     </div>
   );

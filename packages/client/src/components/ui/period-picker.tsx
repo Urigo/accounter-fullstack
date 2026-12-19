@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 /**
  * Month and year grids, the two pickers `ui/calendar.tsx` does not cover — react-day-picker
@@ -120,10 +121,10 @@ export function MonthPicker({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Previous year"
+          aria-label={t('Previous year')}
           onClick={() => setYear(y => y - 1)}
         >
-          <ChevronLeftIcon className="size-4" />
+          <ChevronLeftIcon className="size-4 rtl:rotate-180" />
         </Button>
         <span className="text-sm font-medium" aria-live="polite">
           {year}
@@ -132,10 +133,10 @@ export function MonthPicker({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Next year"
+          aria-label={t('Next year')}
           onClick={() => setYear(y => y + 1)}
         >
-          <ChevronRightIcon className="size-4" />
+          <ChevronRightIcon className="size-4 rtl:rotate-180" />
         </Button>
       </div>
       <div className="mt-2 grid grid-cols-3 gap-1">
@@ -184,10 +185,10 @@ export function YearPicker({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Previous years"
+          aria-label={t('Previous years')}
           onClick={() => setFirstYear(y => y - YEARS_PER_PAGE)}
         >
-          <ChevronLeftIcon className="size-4" />
+          <ChevronLeftIcon className="size-4 rtl:rotate-180" />
         </Button>
         <span className="text-sm font-medium" aria-live="polite">
           {years[0]} – {years[years.length - 1]}
@@ -196,10 +197,10 @@ export function YearPicker({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Next years"
+          aria-label={t('Next years')}
           onClick={() => setFirstYear(y => y + YEARS_PER_PAGE)}
         >
-          <ChevronRightIcon className="size-4" />
+          <ChevronRightIcon className="size-4 rtl:rotate-180" />
         </Button>
       </div>
       <div className="mt-2 grid grid-cols-3 gap-1">

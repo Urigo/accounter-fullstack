@@ -11,6 +11,7 @@ import {
   type DocumentToDelete,
 } from '../../hooks/use-delete-document.js';
 import { useReprocessDocumentOcr } from '../../hooks/use-reprocess-document-ocr.js';
+import { t } from '../../i18n/index.js';
 import { ConfirmationModal } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -45,8 +46,6 @@ const MAX_OCR_BATCH = 20;
   }
 `;
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-
 /**
  * What deleting the selected documents does to their discussions: those of a document on a charge
  * move to it, and those of a document with no charge are deleted with it.
@@ -70,9 +69,14 @@ function describeDiscussions(
   }
   const sentences = [
     deleted > 0 &&
-      `The ${discussionsWithOpenLabel(deleted, deletedOpen)} of the documents with no charge will be deleted with them, with all their messages.`,
+      t(
+        'The {discussions} of the documents with no charge will be deleted with them, with all their messages.',
+        { discussions: discussionsWithOpenLabel(deleted, deletedOpen) },
+      ),
     moved > 0 &&
-      `The ${discussionsLabel(moved)} of the documents on a charge will move to their charges.`,
+      t('The {discussions} of the documents on a charge will move to their charges.', {
+        discussions: discussionsLabel(moved),
+      }),
   ].filter(Boolean);
   return sentences.length > 0 ? sentences.join(' ') : undefined;
 }
@@ -81,12 +85,21 @@ function describeDiscussions(
 function describeChanged(changed: DocumentDiscussionsChanged[]): string {
   const total = changed.reduce((sum, { discussions }) => sum + discussions, 0);
   const one = changed.length === 1;
-  const now = `${one ? 'Its' : 'Their'} discussions changed meanwhile: ${one ? 'it' : 'they'} now ${
-    one ? 'has' : 'have'
-  }`;
-  return total === 0
-    ? `${now} none.`
-    : `${now} ${discussionsLabel(total)}, which will be deleted with ${one ? 'it' : 'them'}, with all their messages.`;
+  if (total === 0) {
+    return one
+      ? t('Its discussions changed meanwhile: it now has none.')
+      : t('Their discussions changed meanwhile: they now have none.');
+  }
+  const discussions = discussionsLabel(total);
+  return one
+    ? t(
+        'Its discussions changed meanwhile: it now has {discussions}, which will be deleted with it, with all their messages.',
+        { discussions },
+      )
+    : t(
+        'Their discussions changed meanwhile: they now have {discussions}, which will be deleted with them, with all their messages.',
+        { discussions },
+      );
 }
 
 interface Props {
@@ -202,10 +215,12 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
       return describeChanged(changed);
     }
     if (counting) {
-      return 'Counting their discussions…';
+      return t('Counting their discussions…');
     }
     if (!data) {
-      return 'Their discussions could not be counted. If any would be deleted, you will be asked again first.';
+      return t(
+        'Their discussions could not be counted. If any would be deleted, you will be asked again first.',
+      );
     }
     return describeDiscussions(data.documentsByIds);
   }
@@ -218,7 +233,7 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
             variant="ghost"
             size="icon"
             className="size-6"
-            aria-label="Batch document actions"
+            aria-label={t('Batch document actions')}
             onClick={event => event.stopPropagation()}
           >
             <MoreVertical className="size-4" />
@@ -227,7 +242,7 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
         <DropdownMenuContent align="start">
           <DropdownMenuItem disabled={selectedCount === 0} onSelect={() => setOcrConfirmOpen(true)}>
             <ScanText className="size-4" />
-            Re-run OCR
+            {t('Re-run OCR')}
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
@@ -235,7 +250,7 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
             onSelect={() => setDeleteConfirmOpen(true)}
           >
             <Trash className="size-4" />
-            Delete
+            {t('Delete')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -243,9 +258,19 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
         open={ocrConfirmOpen}
         setOpen={setOcrConfirmOpen}
         onConfirm={onReprocess}
-        title={`Re-run OCR for ${ocrBatch.length} selected document${
-          ocrBatch.length === 1 ? '' : 's'
-        }?${ocrOverflow > 0 ? ` (${ocrOverflow} more will need a second run)` : ''}`}
+        title={
+          ocrOverflow > 0
+            ? t(
+                'Re-run OCR for {count} selected documents? ({overflow} more will need a second run)',
+                {
+                  count: ocrBatch.length,
+                  overflow: ocrOverflow,
+                },
+              )
+            : ocrBatch.length === 1
+              ? t('Re-run OCR for 1 selected document?')
+              : t('Re-run OCR for {count} selected documents?', { count: ocrBatch.length })
+        }
       />
       <ConfirmationModal
         open={deleteConfirmOpen}
@@ -253,8 +278,14 @@ export function DocumentsBatchActionsMenu({ table }: Props): ReactElement {
         onConfirm={onDelete}
         title={
           changed
-            ? `Delete the ${plural(changed.length, 'remaining document')}?`
-            : `Are you sure you want to delete ${plural(selectedCount, 'selected document')}?`
+            ? changed.length === 1
+              ? t('Delete the 1 remaining document?')
+              : t('Delete the {count} remaining documents?', { count: changed.length })
+            : selectedCount === 1
+              ? t('Are you sure you want to delete 1 selected document?')
+              : t('Are you sure you want to delete {count} selected documents?', {
+                  count: selectedCount,
+                })
         }
         description={deleteDescription()}
         confirmDisabled={counting}

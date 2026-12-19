@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { PanelTopClose, PanelTopOpen } from 'lucide-react';
 import type { TrialBalanceTableFieldsFragment } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
 import { Tooltip } from '../../common/index.js';
 import { Button } from '../../ui/button.js';
@@ -45,7 +46,7 @@ export const TrialBalanceReportBusiness = ({
           )}
         </TableCell>
         <TableCell>
-          <Tooltip content="Detailed records">
+          <Tooltip content={t('Detailed records')}>
             <Button
               variant="outline"
               size="icon"

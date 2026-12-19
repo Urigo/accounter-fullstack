@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { NumberInput } from '../index.js';
@@ -28,13 +29,13 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         rules={{
           required: 'Required',
           validate: {
-            positive: value => Number(value) > 0 || 'Key must be a positive number',
-            integer: value => Number.isInteger(Number(value)) || 'Key must be an integer',
+            positive: value => Number(value) > 0 || t('Key must be a positive number'),
+            integer: value => Number.isInteger(Number(value)) || t('Key must be an integer'),
           },
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Key</FormLabel>
+            <FormLabel>{t('Key')}</FormLabel>
             <FormControl>
               <NumberInput
                 {...field}
@@ -55,11 +56,11 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         control={control}
         rules={{
           required: 'Required',
-          minLength: { value: 2, message: 'Must be at least 2 characters' },
+          minLength: { value: 2, message: t('Must be at least 2 characters') },
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('Name')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value ?? undefined} required />
             </FormControl>
@@ -73,7 +74,7 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         control={control}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Default IRS Code</FormLabel>
+            <FormLabel>{t('Default IRS Code')}</FormLabel>
             <FormControl>
               <IrsCodeSelect
                 value={field.value}

@@ -5,6 +5,7 @@ import {
   type SecurityExecutionFieldsFragment,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.js';
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
@@ -131,9 +132,9 @@ export const securityTaxLines = (execution: {
       ? null
       : execution.capitalTaxValue;
   const withheld: SecurityTaxLine[] = [
-    { label: 'Foreign', amount: execution.foreignTaxValue },
-    { label: 'Israel', amount: execution.israelTaxValueByPayments },
-    { label: 'Capital', amount: capitalTax },
+    { label: t('Foreign'), amount: execution.foreignTaxValue },
+    { label: t('Israel'), amount: execution.israelTaxValueByPayments },
+    { label: t('Capital'), amount: capitalTax },
   ].flatMap(({ label, amount }) =>
     isSignificant(amount) ? [{ label, formatted: amount.formatted }] : [],
   );
@@ -168,16 +169,16 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Trade Date</TableHead>
-          <TableHead>Value Date</TableHead>
-          <TableHead>Type</TableHead>
-          <TableHead>Quantity</TableHead>
-          <TableHead>Price</TableHead>
-          <TableHead>Gross Value</TableHead>
-          <TableHead>Net Value</TableHead>
-          <TableHead>Commission</TableHead>
-          <TableHead>Tax</TableHead>
-          {withChargeLink && <TableHead>Charge</TableHead>}
+          <TableHead>{t('Trade Date')}</TableHead>
+          <TableHead>{t('Value Date')}</TableHead>
+          <TableHead>{t('Type')}</TableHead>
+          <TableHead>{t('Quantity')}</TableHead>
+          <TableHead>{t('Price')}</TableHead>
+          <TableHead>{t('Gross Value')}</TableHead>
+          <TableHead>{t('Net Value')}</TableHead>
+          <TableHead>{t('Commission')}</TableHead>
+          <TableHead>{t('Tax')}</TableHead>
+          {withChargeLink && <TableHead>{t('Charge')}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -223,7 +224,7 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
                   <div
                     key={line.label ?? 'israel-tax'}
                     className={line.secondary ? 'text-xs text-gray-500' : undefined}
-                    title={line.label ? undefined : 'Israeli tax as the bank reports it'}
+                    title={line.label ? undefined : t('Israeli tax as the bank reports it')}
                   >
                     {line.label && <span className="text-gray-500">{line.label} </span>}
                     {line.formatted}

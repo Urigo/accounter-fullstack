@@ -7,6 +7,7 @@ import {
   AnnualAuditStepStatus,
   Step09SaveTemplateStatusDocument,
 } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import { Button } from '../../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
@@ -33,7 +34,7 @@ interface Step09Props extends BaseStepProps {
   adminBusinessId?: string;
 }
 
-const WORKING_TAG = 'working';
+const WORKING_TAG = t('working');
 
 interface FinalSlotProps {
   label: string;
@@ -67,12 +68,12 @@ function FinalSlot({
     [templates, lockedNames, workingName],
   );
 
-  let placeholder = 'Select a report template...';
+  let placeholder = t('Select a report template…');
   if (workingName) {
     // A working template locked by another year is hidden like any locked one: say why
     placeholder = options.some(option => option.name === workingName)
-      ? `Working: ${workingName}`
-      : `Working: ${workingName} (locked by another year)`;
+      ? t('Working: {name}', { name: workingName })
+      : t('Working: {name} (locked by another year)', { name: workingName });
   }
 
   return (
@@ -89,9 +90,13 @@ function FinalSlot({
           if (name) onSelect(reportType, name);
         }}
         disabled={saving}
-        ariaLabel={`Final ${label} template`}
+        ariaLabel={t('Final {label} template', { label })}
       />
-      {finalName && <span className="text-sm text-muted-foreground">Locked: {finalName}</span>}
+      {finalName && (
+        <span className="text-sm text-muted-foreground">
+          {t('Locked: {name}', { name: finalName })}
+        </span>
+      )}
     </div>
   );
 }
@@ -222,12 +227,17 @@ export function Step09SaveTemplate(props: Step09Props) {
 
   const description = useMemo(() => {
     if (status !== 'completed') {
-      return 'Select the final Balance Sheet and Profit and Loss templates to lock for this fiscal year';
+      return t(
+        'Select the final Balance Sheet and Profit and Loss templates to lock for this fiscal year',
+      );
     }
     if (final.balanceSheetTemplateName === final.profitAndLossTemplateName) {
-      return `Final template: ${final.balanceSheetTemplateName}`;
+      return t('Final template: {name}', { name: String(final.balanceSheetTemplateName) });
     }
-    return `Final templates: Balance Sheet ${final.balanceSheetTemplateName} · Profit and Loss ${final.profitAndLossTemplateName}`;
+    return t('Final templates: Balance Sheet {balanceSheet} · Profit and Loss {profitAndLoss}', {
+      balanceSheet: String(final.balanceSheetTemplateName),
+      profitAndLoss: String(final.profitAndLossTemplateName),
+    });
   }, [status, final]);
 
   return (
@@ -235,7 +245,7 @@ export function Step09SaveTemplate(props: Step09Props) {
       {adminBusinessId && !fetchingTemplates && !fetchingStatus && (
         <div className="space-y-3 px-6 pb-4">
           <FinalSlot
-            label="Balance Sheet"
+            label={t('Balance Sheet')}
             reportType={AnnualAuditReportType.BalanceSheet}
             finalName={final.balanceSheetTemplateName}
             workingName={working.balanceSheetTemplateName}
@@ -245,7 +255,7 @@ export function Step09SaveTemplate(props: Step09Props) {
             saving={saving}
           />
           <FinalSlot
-            label="Profit and Loss"
+            label={t('Profit and Loss')}
             reportType={AnnualAuditReportType.ProfitAndLoss}
             finalName={final.profitAndLossTemplateName}
             workingName={working.profitAndLossTemplateName}
@@ -262,7 +272,9 @@ export function Step09SaveTemplate(props: Step09Props) {
               onClick={lockWorkingTemplates}
               data-testid="lock-working-templates"
             >
-              Lock working {pendingWorking.length === 1 ? 'template' : 'templates'}
+              {pendingWorking.length === 1
+                ? t('Lock working template')
+                : t('Lock working templates')}
             </Button>
           )}
         </div>

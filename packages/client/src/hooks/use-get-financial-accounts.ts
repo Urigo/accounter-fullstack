@@ -5,6 +5,7 @@ import {
   type AllFinancialAccountsQuery,
   type FinancialAccountType,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -42,7 +43,7 @@ export const useGetFinancialAccounts = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'financial accounts');
+  useQueryErrorToast(error, t('financial accounts'));
 
   const financialAccounts = useMemo(() => {
     return data?.allFinancialAccounts?.sort((a, b) => (a.name > b.name ? 1 : -1)) ?? [];

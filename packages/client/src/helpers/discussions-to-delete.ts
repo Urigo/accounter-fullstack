@@ -1,4 +1,5 @@
 import type { CombinedError } from 'urql';
+import { t } from '../i18n/index.js';
 
 /**
  * The code of the server's refusal of `deleteCharge` or `deleteDocument` when `discussionsToDelete`
@@ -36,12 +37,16 @@ export function discussionsToDeleteMismatch(error: CombinedError | undefined): n
 
 /** "1 discussion", "3 discussions". */
 export function discussionsLabel(count: number): string {
-  return `${count} ${count === 1 ? 'discussion' : 'discussions'}`;
+  return count === 1 ? t('1 discussion') : t('{count} discussions', { count });
 }
 
 /** "1 discussion", "3 discussions (1 open issue)". */
 export function discussionsWithOpenLabel(total: number, open: number): string {
   return open > 0
-    ? `${discussionsLabel(total)} (${open} open ${open === 1 ? 'issue' : 'issues'})`
+    ? t('{discussions} ({open} open {issues})', {
+        discussions: discussionsLabel(total),
+        open,
+        issues: open === 1 ? t('issue') : t('issues'),
+      })
     : discussionsLabel(total);
 }

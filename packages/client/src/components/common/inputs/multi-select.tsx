@@ -1,6 +1,7 @@
 import React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { CheckIcon, ChevronDown, WandSparkles, XCircle, XIcon } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -129,7 +130,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
       onOpenChange,
       variant,
       defaultValue = [],
-      placeholder = 'Select options',
+      placeholder = t('Select options'),
       animation = 0,
       maxCount = 3,
       modalPopover = false,
@@ -302,7 +303,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                             tabIndex={0}
                             className="ps-2 pe-1 py-0.5 cursor-help outline-none focus-visible:underline"
                           >
-                            {`+ ${selectedValues.length - maxCount} more`}
+                            {t('+ {count} more', { count: selectedValues.length - maxCount })}
                           </span>
                         </TooltipTrigger>
                         <TooltipContent
@@ -360,7 +361,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
               filter isn't used. */}
           <Command shouldFilter={false}>
             <CommandInput
-              placeholder="Search..."
+              placeholder={t('Search...')}
               onKeyDown={handleInputKeyDown}
               value={search}
               onValueChange={setSearch}
@@ -369,7 +370,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
               {/* Not `CommandEmpty`: the Close item below is always mounted, so cmdk's count of
                   items never reaches zero. */}
               {isSearching && rankedOptions.length === 0 && (
-                <div className="py-6 text-center text-sm">No results found.</div>
+                <div className="py-6 text-center text-sm">{t('No results found.')}</div>
               )}
               <CommandGroup>
                 {/* "Select All" selects every option, not just the matches, so it is hidden
@@ -386,7 +387,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     >
                       <CheckIcon className="h-4 w-4" />
                     </div>
-                    <span>(Select All)</span>
+                    <span>{t('(Select All)')}</span>
                   </CommandItem>
                 )}
                 {rankedOptions.map(option => {
@@ -424,7 +425,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                         onSelect={handleClear}
                         className="flex-1 justify-center cursor-pointer"
                       >
-                        Clear
+                        {t('Clear')}
                       </CommandItem>
                       <Separator orientation="vertical" className="flex min-h-6 h-full" />
                     </>
@@ -433,7 +434,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     onSelect={() => setPopoverOpen(false)}
                     className="flex-1 justify-center cursor-pointer max-w-full"
                   >
-                    Close
+                    {t('Close')}
                   </CommandItem>
                 </div>
               </CommandGroup>

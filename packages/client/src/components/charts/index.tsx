@@ -11,6 +11,7 @@ import {
 import type { TimelessDateString } from '../../helpers/dates.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
@@ -248,36 +249,43 @@ export const ChartPage = (): ReactElement => {
   const totalBalance = numberToDecimalJS(totalIncome - totalExpenses);
 
   return (
-    <PageLayout title="Charts" description="Income and Expenses">
+    <PageLayout title={t('Charts')} description={t('Income and Expenses')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
         <>
           <h1 className="text-2xl mb-5 font-medium">
-            Data from {filter.fromDate} to {filter.toDate} - Currency: USD
+            {t('Data from {from} to {to} - Currency: USD', {
+              from: filter.fromDate ?? '',
+              to: filter.toDate ?? '',
+            })}
           </h1>
           <StatsCard
             items={[
               {
-                title: 'Income',
+                title: t('Income'),
                 number: totalIncome.toLocaleString(),
               },
               {
-                title: 'Expenses',
+                title: t('Expenses'),
                 number: totalExpenses.toLocaleString(),
               },
               {
-                title: 'Balance for selected period',
+                title: t('Balance for selected period'),
                 number: totalBalance.toLocaleString(),
               },
             ]}
           />
           <Card>
             <CardHeader>
-              <CardTitle>Income and Expenses</CardTitle>
+              <CardTitle>{t('Income and Expenses')}</CardTitle>
             </CardHeader>
             <CardContent>
-              <BarChart type="bar" datasetsTitle={['Income', 'Expenses']} data={overviewData} />
+              <BarChart
+                type="bar"
+                datasetsTitle={[t('Income'), t('Expenses')]}
+                data={overviewData}
+              />
             </CardContent>
           </Card>
         </>

@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Minus, Plus, Search } from 'lucide-react';
 import { useFormContext, useWatch, type Control } from 'react-hook-form';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { FormControl, FormField, FormItem, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -42,13 +43,13 @@ export function FreeTextField({
   return (
     <div className="border-b px-4 py-3">
       <div className="mb-2 flex items-center justify-between">
-        <Label htmlFor="charges-free-text">Free Text</Label>
+        <Label htmlFor="charges-free-text">{t('Free Text')}</Label>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
               onClick={flip}
-              aria-label={excluding ? 'Switch to include' : 'Switch to exclude'}
+              aria-label={excluding ? t('Switch to include') : t('Switch to exclude')}
               className={cn(
                 'inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-xs font-medium transition-colors',
                 excluding
@@ -57,11 +58,15 @@ export function FreeTextField({
               )}
             >
               {excluding ? <Minus className="size-3" /> : <Plus className="size-3" />}
-              {excluding ? 'Excludes' : 'Contains'}
+              {excluding ? t('Excludes') : t('Contains')}
             </button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>Click to {excluding ? 'include' : 'exclude'} charges matching this text</p>
+            <p>
+              {excluding
+                ? t('Click to include charges matching this text')
+                : t('Click to exclude charges matching this text')}
+            </p>
           </TooltipContent>
         </Tooltip>
       </div>
@@ -80,8 +85,8 @@ export function FreeTextField({
                   onChange={(event): void => field.onChange(event.target.value || undefined)}
                   placeholder={
                     excluding
-                      ? 'Exclude charges containing...'
-                      : 'Search descriptions, references...'
+                      ? t('Exclude charges containing...')
+                      : t('Search descriptions, references...')
                   }
                   aria-invalid={!!fieldState.error}
                   className={cn('ps-8', excluding && 'border-destructive/40 bg-destructive/5')}

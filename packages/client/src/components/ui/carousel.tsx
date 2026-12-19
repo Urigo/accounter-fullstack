@@ -2,6 +2,7 @@ import React from 'react';
 import useEmblaCarousel, { type UseEmblaCarouselType } from 'embla-carousel-react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 import { Button } from './button.js';
 
 type CarouselApi = UseEmblaCarouselType[1];
@@ -130,8 +131,8 @@ function CarouselPrevious({ className, ...props }: React.ComponentProps<typeof B
       onClick={scrollPrev}
       {...props}
     >
-      <ChevronLeftIcon className="size-4" />
-      <span className="sr-only">Previous slide</span>
+      <ChevronLeftIcon className="size-4 rtl:rotate-180" />
+      <span className="sr-only">{t('Previous slide')}</span>
     </Button>
   );
 }
@@ -148,8 +149,8 @@ function CarouselNext({ className, ...props }: React.ComponentProps<typeof Butto
       onClick={scrollNext}
       {...props}
     >
-      <ChevronRightIcon className="size-4" />
-      <span className="sr-only">Next slide</span>
+      <ChevronRightIcon className="size-4 rtl:rotate-180" />
+      <span className="sr-only">{t('Next slide')}</span>
     </Button>
   );
 }
@@ -171,7 +172,7 @@ function CarouselIndicators({ className, ...props }: React.ComponentProps<'div'>
           // eslint-disable-next-line react/no-array-index-key -- slides are positional
           key={index}
           type="button"
-          aria-label={`Go to slide ${index + 1}`}
+          aria-label={t('Go to slide {number}', { number: index + 1 })}
           aria-current={index === selectedIndex}
           onClick={() => scrollTo(index)}
           className={cn(

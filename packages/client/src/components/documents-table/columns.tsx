@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import type { TableDocumentsRowFieldsFragment } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import {
   DiscussionCounter,
   type DiscussionCounts,
@@ -154,7 +155,7 @@ export function getDocumentsTableColumns({
                     (table.getIsSomePageRowsSelected() && 'indeterminate')
                   }
                   onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-                  aria-label="Select all"
+                  aria-label={t('Select all')}
                 />
                 <DocumentsBatchActionsMenu table={table} />
               </div>
@@ -163,7 +164,7 @@ export function getDocumentsTableColumns({
               <Checkbox
                 checked={row.getIsSelected()}
                 onCheckedChange={value => row.toggleSelected(!!value)}
-                aria-label="Select row"
+                aria-label={t('Select row')}
               />
             ),
             enableSorting: false,
@@ -175,7 +176,7 @@ export function getDocumentsTableColumns({
       id: 'preview',
       // No `accessorKey`: the thumbnail is rendered from `image`, but sorting documents by their
       // image URL would be meaningless.
-      header: 'preview',
+      header: t('preview'),
       enableSorting: false,
       cell: ({ row }) => {
         return <Preview document={row.original} />;
@@ -195,7 +196,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Date
+            {t('Date')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -218,7 +219,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Amount
+            {t('Amount')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -241,7 +242,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            VAT
+            {t('VAT')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -264,7 +265,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Type
+            {t('Type')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -295,7 +296,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Serial
+            {t('Serial')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -312,7 +313,7 @@ export function getDocumentsTableColumns({
     {
       id: 'description',
       accessorKey: 'description',
-      header: 'Description',
+      header: t('Description'),
       cell: ({ row }) => {
         return <Description document={row.original} />;
       },
@@ -320,7 +321,7 @@ export function getDocumentsTableColumns({
     {
       id: 'remarks',
       accessorKey: 'remarks',
-      header: 'Remarks',
+      header: t('Remarks'),
       cell: ({ row }) => {
         return <Remarks document={row.original} />;
       },
@@ -334,7 +335,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Creditor
+            {t('Creditor')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -357,7 +358,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            Debtor
+            {t('Debtor')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -380,7 +381,7 @@ export function getDocumentsTableColumns({
             variant="ghost"
             onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
           >
-            files
+            {t('files')}
             {column.getIsSorted() &&
               (column.getIsSorted() === 'asc' ? (
                 <ChevronUp className="ms-2 h-4 w-4" />
@@ -398,7 +399,7 @@ export function getDocumentsTableColumns({
       ? ([
           {
             id: 'discussions',
-            header: () => <span className="sr-only">Discussions</span>,
+            header: () => <span className="sr-only">{t('Discussions')}</span>,
             enableSorting: false,
             enableHiding: false,
             cell: ({ row }) => (

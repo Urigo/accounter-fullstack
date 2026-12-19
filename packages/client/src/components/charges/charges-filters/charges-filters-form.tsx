@@ -4,6 +4,7 @@ import { useForm, useWatch, type SubmitHandler } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ChargeFilter } from '../../../gql/graphql.js';
 import { resetFilterForm } from '../../../helpers/form.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { accountantApprovalOptions } from '../../common/inputs/update-accountant-status.js';
 import { Accordion } from '../../ui/accordion.js';
@@ -52,7 +53,7 @@ function ActiveCountLine(): ReactElement | null {
   if (!count) return null;
   return (
     <DialogDescription>
-      {count} filter{count === 1 ? '' : 's'} active
+      {count === 1 ? t('1 filter active') : t('{count} filters active', { count })}
     </DialogDescription>
   );
 }
@@ -108,7 +109,7 @@ export function ChargesFiltersForm({
       <form onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
         <DialogHeader className="shrink-0 space-y-2 border-b px-5 py-4 text-start">
           <div className="space-y-1">
-            <DialogTitle>Filter Charges</DialogTitle>
+            <DialogTitle>{t('Filter Charges')}</DialogTitle>
             <ActiveCountLine />
           </div>
           <ActiveFilterChips
@@ -121,27 +122,31 @@ export function ChargesFiltersForm({
           <FreeTextField control={control} />
 
           <Accordion type="multiple" defaultValue={['dates', 'entities', 'classification']}>
-            <FilterSection value="dates" label="Date Range" selector={countDates}>
+            <FilterSection value="dates" label={t('Date Range')} selector={countDates}>
               <DateRangeSection control={control} />
             </FilterSection>
 
-            <FilterSection value="entities" label="Entities" selector={countEntities}>
+            <FilterSection value="entities" label={t('Entities')} selector={countEntities}>
               <EntitiesSection control={control} data={data} />
             </FilterSection>
 
             <FilterSection
               value="classification"
-              label="Classification"
+              label={t('Classification')}
               selector={countClassification}
             >
               <ClassificationSection control={control} />
             </FilterSection>
 
-            <FilterSection value="completeness" label="Completeness" selector={countCompleteness}>
+            <FilterSection
+              value="completeness"
+              label={t('Completeness')}
+              selector={countCompleteness}
+            >
               <CompletenessSection control={control} />
             </FilterSection>
 
-            <FilterSection value="sort" label="Sorting">
+            <FilterSection value="sort" label={t('Sorting')}>
               <SortingSection control={control} />
             </FilterSection>
           </Accordion>
@@ -156,7 +161,7 @@ export function ChargesFiltersForm({
               onClick={(): void => resetFilterForm(form, defaultFormValues)}
             >
               <RotateCcw className="size-3.5" />
-              Reset
+              {t('Reset')}
             </Button>
             <Button
               type="button"
@@ -164,15 +169,15 @@ export function ChargesFiltersForm({
               size="sm"
               onClick={(): void => resetFilterForm(form, buildEmptyFormValues())}
             >
-              Clear all
+              {t('Clear all')}
             </Button>
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={closeModal}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" size="sm" disabled={data.fetching}>
-              Apply
+              {t('Apply')}
             </Button>
           </div>
         </div>

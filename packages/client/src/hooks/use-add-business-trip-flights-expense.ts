@@ -4,6 +4,7 @@ import {
   type AddBusinessTripFlightsExpenseMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -30,10 +31,10 @@ export const useAddBusinessTripFlightsExpense = (): UseAddBusinessTripFlightsExp
     document: AddBusinessTripFlightsExpenseDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding business trip flight expense',
-    errorMessage: 'Error adding business trip flight expense',
+    loadingMessage: t('Adding business trip flight expense'),
+    errorMessage: t('Error adding business trip flight expense'),
     select: data => data.addBusinessTripFlightsExpense,
-    successToast: { description: 'Business trip flight expense added' },
+    successToast: { description: t('Business trip flight expense added') },
   });
 
   return {

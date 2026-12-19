@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { graphql } from 'react-relay';
 import type { RegenerateLedgerMutation } from '../__generated__/RegenerateLedgerMutation.graphql.js';
 import type { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
+import { t } from '../../i18n/index.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 const mutation = graphql`
@@ -23,7 +24,7 @@ const mutation = graphql`
 type Results = RegenerateLedgerMutation['response']['regenerateLedgerRecords'];
 type Hook = ReturnType<typeof useRegenerateLedgerRecords>;
 
-const MESSAGE = 'Error regenerating ledger';
+const MESSAGE = t('Error regenerating ledger');
 
 const failuresIn = (results: Results) =>
   results.flatMap(result => (result.__typename === 'CommonError' ? [result] : []));
@@ -41,8 +42,8 @@ export const useRegenerateLedgerRecordsRelay: typeof useRegenerateLedgerRecords 
         : `regenerateLedgerRecords-${variables.chargeIds[0]}`,
     loadingMessage: variables =>
       variables.chargeIds.length > 1
-        ? `Regenerating Ledger for ${variables.chargeIds.length} charges`
-        : 'Regenerating Ledger',
+        ? t('Regenerating Ledger for {count} charges', { count: variables.chargeIds.length })
+        : t('Regenerating Ledger'),
     errorMessage: MESSAGE,
     select: data => {
       const results = data.regenerateLedgerRecords;
@@ -57,8 +58,12 @@ export const useRegenerateLedgerRecordsRelay: typeof useRegenerateLedgerRecords 
       if (failures.length > 0) {
         return {
           variant: 'warning',
-          title: 'Partial success',
-          description: `${results.length - failures.length}/${results.length} charges regenerated. ${failures.length} failed.`,
+          title: t('Partial success'),
+          description: t('{done}/{total} charges regenerated. {failed} failed.', {
+            done: results.length - failures.length,
+            total: results.length,
+            failed: failures.length,
+          }),
           duration: 100_000,
           closeButton: true,
         };
@@ -66,8 +71,8 @@ export const useRegenerateLedgerRecordsRelay: typeof useRegenerateLedgerRecords 
       return {
         description:
           variables.chargeIds.length > 1
-            ? `Ledger records were regenerated for ${results.length} charges`
-            : 'Ledger records were regenerated',
+            ? t('Ledger records were regenerated for {count} charges', { count: results.length })
+            : t('Ledger records were regenerated'),
       };
     },
     errorDescription: e => (e instanceof Error ? e.message : MESSAGE),

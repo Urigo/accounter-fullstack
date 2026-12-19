@@ -7,6 +7,7 @@ import {
   PaymentType,
   type Currency,
 } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
@@ -84,19 +85,19 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
     (payment: Payment, index: number) => (
       <>
         <div className="space-y-2">
-          <Label>Account ID</Label>
+          <Label>{t('Account ID')}</Label>
           <Input
             value={payment.accountId || ''}
             onChange={e => updatePayment(index, 'accountId', e.target.value)}
-            placeholder="PayPal account ID"
+            placeholder={t('PayPal account ID')}
           />
         </div>
         <div className="space-y-2">
-          <Label>Transaction ID</Label>
+          <Label>{t('Transaction ID')}</Label>
           <Input
             value={payment.transactionId || ''}
             onChange={e => updatePayment(index, 'transactionId', e.target.value)}
-            placeholder="Transaction ID"
+            placeholder={t('Transaction ID')}
           />
         </div>
       </>
@@ -109,7 +110,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <CreditCard className="w-5 h-5" />
-          Payments
+          {t('Payments')}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -117,7 +118,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
           <div key={index} className="border rounded-lg p-4 space-y-4">
             <div className="flex justify-between items-center">
               <h4 className="font-medium">
-                Payment {index + 1} - {getPaymentTypeLabel(payment.type)}
+                {t('Payment')} {index + 1} - {getPaymentTypeLabel(payment.type)}
               </h4>
               <Button
                 variant="outline"
@@ -132,7 +133,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
             {/* Basic Payment Info */}
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label>Payment Type</Label>
+                <Label>{t('Payment Type')}</Label>
                 <Select
                   value={payment.type}
                   onValueChange={(value: PaymentType) => updatePayment(index, 'type', value)}
@@ -150,7 +151,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                 </Select>
               </div>
               <div className="col-span-2 space-y-2">
-                <Label htmlFor={`payment-${index}-amount`}>Amount</Label>
+                <Label htmlFor={`payment-${index}-amount`}>{t('Amount')}</Label>
                 <CurrencyInput
                   id={`payment-${index}-amount`}
                   value={payment.price}
@@ -170,7 +171,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
             {/* Currency and  Rate */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Date</Label>
+                <Label>{t('Date')}</Label>
                 <Input
                   type="date"
                   value={payment.date || ''}
@@ -178,7 +179,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                 />
               </div>
               <div className="space-y-2">
-                <Label>Currency Rate (relative to ILS)</Label>
+                <Label>{t('Currency Rate (relative to ILS)')}</Label>
                 <Input
                   type="number"
                   step="0.0001"
@@ -198,30 +199,30 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
             {/* Bank Fields for Cheques */}
             {shouldShowBankFields(payment.type) && (
               <div className="space-y-4">
-                <h5 className="font-medium text-sm text-gray-700">Bank Details</h5>
+                <h5 className="font-medium text-sm text-gray-700">{t('Bank Details')}</h5>
                 <div className="grid grid-cols-3 gap-4">
                   <div className="space-y-2">
-                    <Label>Bank Name</Label>
+                    <Label>{t('Bank Name')}</Label>
                     <Input
                       value={payment.bankName || ''}
                       onChange={e => updatePayment(index, 'bankName', e.target.value)}
-                      placeholder="Bank name"
+                      placeholder={t('Bank name')}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Bank Branch</Label>
+                    <Label>{t('Bank Branch')}</Label>
                     <Input
                       value={payment.bankBranch || ''}
                       onChange={e => updatePayment(index, 'bankBranch', e.target.value)}
-                      placeholder="Branch number"
+                      placeholder={t('Branch number')}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Bank Account</Label>
+                    <Label>{t('Bank Account')}</Label>
                     <Input
                       value={payment.bankAccount || ''}
                       onChange={e => updatePayment(index, 'bankAccount', e.target.value)}
-                      placeholder="Account number"
+                      placeholder={t('Account number')}
                     />
                   </div>
                 </div>
@@ -233,11 +234,11 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Cheque Number</Label>
+                    <Label>{t('Cheque Number')}</Label>
                     <Input
                       value={payment.chequeNum || ''}
                       onChange={e => updatePayment(index, 'chequeNum', e.target.value)}
-                      placeholder="Cheque number"
+                      placeholder={t('Cheque number')}
                     />
                   </div>
                 </div>
@@ -247,10 +248,10 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
             {/* Credit Card Fields */}
             {shouldShowCardFields(payment.type) && (
               <div className="space-y-4">
-                <h5 className="font-medium text-sm text-gray-700">Credit Card Details</h5>
+                <h5 className="font-medium text-sm text-gray-700">{t('Credit Card Details')}</h5>
                 <div className="grid grid-cols-3 gap-4">
                   <div className="space-y-2">
-                    <Label>Card Type</Label>
+                    <Label>{t('Card Type')}</Label>
                     <Select
                       value={payment.cardType || ''}
                       onValueChange={(value: DocumentPaymentRecordCardType) =>
@@ -258,7 +259,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                       }
                     >
                       <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Select card type" />
+                        <SelectValue placeholder={t('Select card type')} />
                       </SelectTrigger>
                       <SelectContent>
                         {cardTypes.map(cardType => (
@@ -270,7 +271,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>Last 4 Digits</Label>
+                    <Label>{t('Last 4 Digits')}</Label>
                     <Input
                       value={payment.cardNum || ''}
                       onChange={e => updatePayment(index, 'cardNum', e.target.value)}
@@ -281,7 +282,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label>Number of Payments (1-36)</Label>
+                    <Label>{t('Number of Payments (1-36)')}</Label>
                     <Input
                       type="number"
                       min="1"
@@ -298,7 +299,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>First Payment Amount</Label>
+                    <Label>{t('First Payment Amount')}</Label>
                     <Input
                       type="number"
                       step="0.01"
@@ -320,7 +321,7 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
             {/* PayPal Fields */}
             {shouldShowPayPalFields(payment.type) && (
               <div className="space-y-4">
-                <h5 className="font-medium text-sm text-gray-700">PayPal Details</h5>
+                <h5 className="font-medium text-sm text-gray-700">{t('PayPal Details')}</h5>
                 <div className="grid grid-cols-2 gap-4">
                   {AccountAndTransaction(payment, index)}
                 </div>
@@ -331,13 +332,13 @@ export function PaymentForm({ payments, currency, onChange }: PaymentFormProps) 
 
         <Button onClick={addPayment} variant="outline" className="w-full bg-transparent">
           <Plus className="w-4 h-4 me-2" />
-          Add Payment
+          {t('Add Payment')}
         </Button>
 
         {payments.length > 0 && (
           <div className="border-t pt-4">
             <div className="flex justify-between items-center font-medium">
-              <span>Total Payments:</span>
+              <span>{t('Total Payments:')}</span>
               <span>
                 {payments.reduce((total, payment) => total + payment.price, 0).toFixed(2)}{' '}
                 {currency}

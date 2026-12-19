@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { t } from '../../i18n/index.js';
 import { paginatedTableFeaturesConfig } from '../../lib/table-features.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { useStoreFragments } from '../use-store-fragment.js';
@@ -192,7 +193,9 @@ export function ChargeRowsTable({
       <div className="flex flex-col w-full">
         {showExport && (
           <div className="flex items-center justify-end gap-3 pb-2">
-            <span className="text-sm text-muted-foreground">{rows.length} charges</span>
+            <span className="text-sm text-muted-foreground">
+              {t('{count} charges', { count: rows.length })}
+            </span>
             <DownloadChargesCsv chargeIds={chargeIds} />
           </div>
         )}
@@ -228,7 +231,7 @@ export function ChargeRowsTable({
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center">
-                    No results.
+                    {t('No results.')}
                   </TableCell>
                 </TableRow>
               )}

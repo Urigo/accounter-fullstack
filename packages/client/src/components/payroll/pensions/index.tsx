@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';
+import { t, tc } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -122,7 +123,7 @@ export function totalsPerFund(workers: PensionOverviewWorker[]): FundTotal[] {
     const key = `${kind}:${fundId ?? 'none'}`;
     const total = totals.get(key) ?? {
       fundId: fundId ?? '',
-      name: fundId ? (names.get(fundId) ?? 'Unknown fund') : 'No fund set',
+      name: fundId ? (names.get(fundId) ?? t('Unknown fund')) : t('No fund set'),
       kind,
       employee: 0,
       employer: 0,
@@ -180,8 +181,10 @@ export function Pensions(): ReactElement {
 
   return (
     <PageLayout
-      title="Pensions & training funds"
-      description="Deposits of every employee by month, from finalized payroll runs and salary records."
+      title={t('Pensions & training funds')}
+      description={t(
+        'Deposits of every employee by month, from finalized payroll runs and salary records.',
+      )}
       headerActions={
         <YearStepper
           year={year}
@@ -198,7 +201,7 @@ export function Pensions(): ReactElement {
         />
       }
     >
-      <PayrollErrorAlert error={error} subject="the pension overview" />
+      <PayrollErrorAlert error={error} subject={t('the pension overview')} />
       {fetching && !data ? (
         <div className="flex justify-center">
           <AccounterBarSpinner />
@@ -206,14 +209,14 @@ export function Pensions(): ReactElement {
       ) : overview ? (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Summary label="Total deposits" value={formatIls(overview.totals.total)} />
+            <Summary label={t('Total deposits')} value={formatIls(overview.totals.total)} />
             <Summary
-              label="Pension (employee + employer)"
+              label={t('Pension (employee + employer)')}
               value={formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
             />
-            <Summary label="Severance" value={formatIls(overview.totals.severance)} />
+            <Summary label={t('Severance')} value={formatIls(overview.totals.severance)} />
             <Summary
-              label="Missing months"
+              label={t('Missing months')}
               value={String(missingCount)}
               tone={missingCount > 0 ? 'bad' : 'good'}
             />
@@ -221,36 +224,36 @@ export function Pensions(): ReactElement {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Totals per fund</CardTitle>
+              <CardTitle className="text-base">{t('Totals per fund')}</CardTitle>
             </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Fund</TableHead>
-                    <TableHead>Kind</TableHead>
-                    <TableHead className="text-end">Months</TableHead>
-                    <TableHead className="text-end">Employee</TableHead>
-                    <TableHead className="text-end">Employer</TableHead>
-                    <TableHead className="text-end">Severance</TableHead>
-                    <TableHead className="text-end">Total</TableHead>
+                    <TableHead>{t('Fund')}</TableHead>
+                    <TableHead>{t('Kind')}</TableHead>
+                    <TableHead className="text-end">{t('Months')}</TableHead>
+                    <TableHead className="text-end">{t('Employee')}</TableHead>
+                    <TableHead className="text-end">{t('Employer')}</TableHead>
+                    <TableHead className="text-end">{t('Severance')}</TableHead>
+                    <TableHead className="text-end">{t('Total')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {funds.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={7} className="text-center text-gray-500">
-                        No deposits in {year}
+                        {t('No deposits in {year}', { year })}
                       </TableCell>
                     </TableRow>
                   ) : (
                     funds.map(fund => (
                       <TableRow key={`${fund.kind}-${fund.fundId}`} data-testid="fund-total">
                         <TableCell>{fund.name}</TableCell>
-                        <TableCell>{fund.kind}</TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {fund.months.size}
+                        <TableCell>
+                          {fund.kind === 'Pension' ? t('Pension') : t('Training fund')}
                         </TableCell>
+                        <TableCell className="text-end tabular-nums">{fund.months.size}</TableCell>
                         <TableCell className="text-end tabular-nums">
                           {formatIls(fund.employee)}
                         </TableCell>
@@ -276,21 +279,21 @@ export function Pensions(): ReactElement {
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-8" />
-                  <TableHead>Employee</TableHead>
-                  <TableHead>Pension fund</TableHead>
-                  <TableHead>Training fund</TableHead>
-                  <TableHead className="text-end">Pension</TableHead>
-                  <TableHead className="text-end">Severance</TableHead>
-                  <TableHead className="text-end">Training fund</TableHead>
-                  <TableHead className="text-end">Total</TableHead>
-                  <TableHead>Missing</TableHead>
+                  <TableHead>{t('Employee')}</TableHead>
+                  <TableHead>{t('Pension fund')}</TableHead>
+                  <TableHead>{t('Training fund')}</TableHead>
+                  <TableHead className="text-end">{t('Pension')}</TableHead>
+                  <TableHead className="text-end">{t('Severance')}</TableHead>
+                  <TableHead className="text-end">{t('Training fund')}</TableHead>
+                  <TableHead className="text-end">{t('Total')}</TableHead>
+                  <TableHead>{t('Missing')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {workers.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={9} className="py-6 text-center text-gray-500">
-                      No employees with deposits in {year}
+                      {t('No employees with deposits in {year}', { year })}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -321,7 +324,7 @@ export function Pensions(): ReactElement {
               <TableFooter>
                 <TableRow>
                   <TableCell />
-                  <TableCell colSpan={3}>Total</TableCell>
+                  <TableCell colSpan={3}>{t('Total')}</TableCell>
                   <TableCell className="text-end tabular-nums">
                     {formatIls(overview.totals.pensionEmployee + overview.totals.pensionEmployer)}
                   </TableCell>
@@ -368,10 +371,14 @@ function WorkerRows({
             size="icon"
             className="size-7"
             aria-expanded={isOpen}
-            aria-label={`${isOpen ? 'Hide' : 'Show'} the deposits of ${worker.name}`}
+            aria-label={
+              isOpen
+                ? t('Hide the deposits of {name}', { name: worker.name })
+                : t('Show the deposits of {name}', { name: worker.name })
+            }
             onClick={toggle}
           >
-            {isOpen ? <ChevronDown /> : <ChevronRight />}
+            {isOpen ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
           </Button>
         </TableCell>
         <TableCell>
@@ -391,7 +398,7 @@ function WorkerRows({
               )}
             </>
           ) : (
-            <span className="text-amber-700">None</span>
+            <span className="text-amber-700">{tc('empty', 'None')}</span>
           )}
         </TableCell>
         <TableCell className="text-sm">{trainingFundAccount?.fundName ?? '—'}</TableCell>
@@ -408,7 +415,9 @@ function WorkerRows({
         <TableCell>
           {missingMonths.length > 0 ? (
             <Badge variant="outline" className="border-red-300 text-red-800">
-              {missingMonths.length} month{missingMonths.length > 1 ? 's' : ''}
+              {missingMonths.length > 1
+                ? t('{count} months', { count: missingMonths.length })
+                : t('1 month')}
             </Badge>
           ) : (
             <span className="text-sm text-gray-400">—</span>

@@ -2,6 +2,7 @@
 
 import { Plus, Receipt, Trash2 } from 'lucide-react';
 import { DocumentVatType, type Currency } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
@@ -65,14 +66,16 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Receipt className="w-5 h-5" />
-          Income Items
+          {t('Income Items')}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {income.map((item, index) => (
           <div key={index} className="border rounded-lg p-4 space-y-4">
             <div className="flex justify-between items-center">
-              <h4 className="font-medium">Item {index + 1}</h4>
+              <h4 className="font-medium">
+                {t('Item')} {index + 1}
+              </h4>
               <Button
                 variant="outline"
                 size="sm"
@@ -84,18 +87,18 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
             </div>
 
             <div className="space-y-2">
-              <Label>Description</Label>
+              <Label>{t('Description')}</Label>
               <Textarea
                 value={item.description}
                 onChange={e => updateIncomeItem(index, 'description', e.target.value)}
-                placeholder="Item description"
+                placeholder={t('Item description')}
                 className="min-h-[60px]"
               />
             </div>
 
             <div className="grid grid-cols-3 gap-4">
               <div className="col-span-2 space-y-2">
-                <Label htmlFor={`income-${index}-price`}>Price</Label>
+                <Label htmlFor={`income-${index}-price`}>{t('Price')}</Label>
                 <CurrencyInput
                   id={`income-${index}-price`}
                   value={item.price}
@@ -111,7 +114,7 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Quantity</Label>
+                <Label>{t('Quantity')}</Label>
                 <Input
                   type="number"
                   step="1"
@@ -134,7 +137,7 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
                 />
               </div> */}
               <div className="space-y-2">
-                <Label>VAT Type</Label>
+                <Label>{t('VAT Type')}</Label>
                 <Select
                   value={item.vatType}
                   onValueChange={(value: DocumentVatType) =>
@@ -154,7 +157,7 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>VAT Rate (%)</Label>
+                <Label>{t('VAT Rate (%)')}</Label>
                 <Input
                   type="number"
                   step="0.01"
@@ -169,7 +172,7 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Total</Label>
+                <Label>{t('Total')}</Label>
                 <div className="px-3 py-2 bg-gray-50 rounded-md text-sm font-medium">
                   {calculateItemTotal(item).toFixed(2)} {currency}
                 </div>
@@ -180,13 +183,13 @@ export function IncomeForm({ income, currency, onChange }: IncomeFormProps) {
 
         <Button onClick={addIncomeItem} variant="outline" className="w-full bg-transparent">
           <Plus className="w-4 h-4 me-2" />
-          Add Income Item
+          {t('Add Income Item')}
         </Button>
 
         {income.length > 0 && (
           <div className="border-t pt-4">
             <div className="flex justify-between items-center font-medium">
-              <span>Total Amount:</span>
+              <span>{t('Total Amount:')}</span>
               <span>
                 {income.reduce((total, item) => total + calculateItemTotal(item), 0).toFixed(2)}{' '}
                 {currency}

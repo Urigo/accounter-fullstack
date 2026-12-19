@@ -8,6 +8,7 @@ import {
   type AddBusinessTripFlightsExpenseInput,
 } from '../../../../gql/graphql.js';
 import { useAddBusinessTripFlightsExpense } from '../../../../hooks/use-add-business-trip-flights-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form } from '../../../ui/form.js';
 import { Label } from '../../../ui/label.js';
@@ -25,7 +26,7 @@ export function AddFlightExpense(props: {
 
   return (
     <>
-      <Tooltip content="Add Flight Expense">
+      <Tooltip content={t('Add Flight Expense')}>
         <Button
           variant="outline"
           size="icon"
@@ -93,7 +94,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
     })) ?? [];
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Add Flight Expense">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Add Flight Expense')}>
       <Form {...formManager}>
         <form onSubmit={handleSubmit(onSubmit)}>
           <AddExpenseFields
@@ -111,8 +112,8 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
                 {...field}
                 data={flightClasses}
                 value={field.value}
-                label="Flight Class"
-                placeholder="Scroll to see all options"
+                label={t('Flight Class')}
+                placeholder={t('Scroll to see all options')}
                 error={fieldState.error?.message}
               />
             )}
@@ -123,7 +124,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
             render={({ field, fieldState }): ReactElement => (
               <div>
                 <Label asChild className="mb-1">
-                  <span id="flight-attendees-label">Attendees</span>
+                  <span id="flight-attendees-label">{t('Attendees')}</span>
                 </Label>
                 <NegatableMultiSelect
                   ref={field.ref}
@@ -132,7 +133,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
                   value={field.value ?? []}
                   onValueChange={field.onChange}
                   loading={fetchingAttendees}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   aria-labelledby="flight-attendees-label"
                   aria-invalid={!!fieldState.error}
                   aria-describedby={fieldState.error ? 'flight-attendees-error' : undefined}
@@ -151,7 +152,7 @@ function ModalContent({ businessTripId, opened, close, onAdd }: ModalProps): Rea
               type="submit"
               className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
             >
-              Add
+              {t('Add')}
             </button>
           </div>
         </form>

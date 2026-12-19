@@ -8,6 +8,7 @@ import {
 } from '../gql/graphql.js';
 import type { FragmentType } from '../gql/index.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -58,8 +59,8 @@ export const useUploadDocumentsFromGoogleDrive = (): UseUploadDocumentsFromGoogl
     document: UploadDocumentsFromGoogleDriveDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Uploading Documents',
-    errorMessage: 'Error uploading documents',
+    loadingMessage: t('Uploading Documents'),
+    errorMessage: t('Error uploading documents'),
     commonErrorPath: 'batchUploadDocumentsFromGoogleDrive',
     select: data =>
       (
@@ -71,11 +72,11 @@ export const useUploadDocumentsFromGoogleDrive = (): UseUploadDocumentsFromGoogl
         >[]
       ).map(({ document }) => document as FragmentType<typeof NewFetchedDocumentFieldsFragmentDoc>),
     successToast: documents => ({
-      title: 'Upload Successful',
+      title: t('Upload Successful'),
       description:
         documents.length > 0
           ? NewDocumentsList({ data: documents })
-          : 'No successful document uploads',
+          : t('No successful document uploads'),
       duration: documents.length > 0 ? Infinity : 5000,
       dismissible: true,
       closeButton: true,
@@ -92,7 +93,7 @@ export const useUploadDocumentsFromGoogleDrive = (): UseUploadDocumentsFromGoogl
       for (const failure of failures) {
         console.error(`Error uploading document: ${failure.message}`);
       }
-      toast.error('Some files failed to upload', {
+      toast.error(t('Some files failed to upload'), {
         duration: 100_000,
         closeButton: true,
       });

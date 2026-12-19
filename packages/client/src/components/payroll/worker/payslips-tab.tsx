@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { PayrollWorkerPayslipsDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { PayslipList } from '../payslip-list.js';
@@ -36,7 +37,7 @@ export function PayslipsTab({ workerId }: { workerId: string }): ReactElement {
   return (
     <div className="flex flex-col gap-4">
       <YearStepper year={year} onChange={setYear} />
-      <PayrollErrorAlert error={error} subject="the payslips" />
+      <PayrollErrorAlert error={error} subject={t('the payslips')} />
       {fetching && !data ? (
         <AccounterBarSpinner />
       ) : (

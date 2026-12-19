@@ -11,6 +11,7 @@ import {
 import { formatStringifyAmount, TIMELESS_DATE_REGEX, UUID_REGEX } from '../../../helpers/index.js';
 import { useAddDepreciationDisposal } from '../../../hooks/use-add-depreciation-disposal.js';
 import { useUpdateDepreciationDisposal } from '../../../hooks/use-update-depreciation-disposal.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/index.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -90,29 +91,31 @@ import { depreciationCategoryLabel } from './depreciation-category-label.js';
 export const DISPOSAL_TYPE_OPTIONS = [
   {
     value: DepreciationDisposalType.CostRefund,
-    label: 'Cost refund (supplier refund: a cost correction)',
+    label: t('Cost refund (supplier refund: a cost correction)'),
   },
-  { value: DepreciationDisposalType.Sale, label: 'Sale' },
-  { value: DepreciationDisposalType.WriteOff, label: 'Write-off (scrap, loss, theft)' },
+  { value: DepreciationDisposalType.Sale, label: t('Sale') },
+  { value: DepreciationDisposalType.WriteOff, label: t('Write-off (scrap, loss, theft)') },
 ];
 
 export const REFUND_MODE_LABELS: Record<DepreciationRefundMode, string> = {
-  FROM_ACTIVATION: 'From activation',
-  FROM_REFUND_DATE: 'From refund date',
+  FROM_ACTIVATION: t('From activation'),
+  FROM_REFUND_DATE: t('From refund date'),
 };
 
 const REFUND_MODE_OPTIONS = [
   {
     value: DepreciationRefundMode.FromActivation,
-    label: `${REFUND_MODE_LABELS.FROM_ACTIVATION} (default)`,
-    explanation:
+    label: t('{mode} (default)', { mode: REFUND_MODE_LABELS.FROM_ACTIVATION }),
+    explanation: t(
       'A refund of the original price: the cost is corrected from day one, and the depreciation already claimed on the refunded part is recaptured as income in the refund year.',
+    ),
   },
   {
     value: DepreciationRefundMode.FromRefundDate,
     label: REFUND_MODE_LABELS.FROM_REFUND_DATE,
-    explanation:
+    explanation: t(
       'A later rebate: the cost and the book value drop on the refund date; only a refund above the book value is income.',
+    ),
   },
 ];
 
@@ -204,7 +207,7 @@ export function DepreciationDisposalModal({
   const validDate = TIMELESS_DATE_REGEX.test(values.disposalDate ?? '');
   const chargeIdValue = values.chargeId?.trim() ?? '';
   const chargeIdError =
-    chargeIdValue && !UUID_REGEX.test(chargeIdValue) ? 'Invalid charge ID' : undefined;
+    chargeIdValue && !UUID_REGEX.test(chargeIdValue) ? t('Invalid charge ID') : undefined;
 
   const [{ data: assetsData, fetching: fetchingAssets }] = useQuery({
     query: DepreciationDisposalPickerDocument,
@@ -215,7 +218,7 @@ export function DepreciationDisposalModal({
     () =>
       assetsData?.depreciationRecords.map(record => ({
         value: record.id,
-        label: `${record.charge.userDescription ?? 'Asset'} · ${depreciationCategoryLabel(
+        label: `${record.charge.userDescription ?? t('Asset')} · ${depreciationCategoryLabel(
           record.category,
         )} · ${record.activationDate} · remaining ${record.remainingCost.formatted}`,
       })) ?? [],
@@ -302,7 +305,15 @@ export function DepreciationDisposalModal({
     <PopUpModal
       opened={opened}
       onClose={close}
-      title={`${disposal ? 'Edit' : 'Record'} ${isRefund ? 'Cost Refund' : 'Asset Disposal'}`}
+      title={
+        disposal
+          ? isRefund
+            ? t('Edit Cost Refund')
+            : t('Edit Asset Disposal')
+          : isRefund
+            ? t('Record Cost Refund')
+            : t('Record Asset Disposal')
+      }
       withCloseButton
       onClick={event => event.stopPropagation()}
     >
@@ -312,20 +323,23 @@ export function DepreciationDisposalModal({
             name="type"
             control={control}
             render={({ field }): ReactElement => (
-              <ComboBox {...field} data={DISPOSAL_TYPE_OPTIONS} label="Type" />
+              <ComboBox {...field} data={DISPOSAL_TYPE_OPTIONS} label={t('Type')} />
             )}
           />
           <FormField
             name="disposalDate"
             control={control}
             rules={{
-              required: 'Required',
-              pattern: { value: TIMELESS_DATE_REGEX, message: 'Date must be in format yyyy-mm-dd' },
+              required: t('Required'),
+              pattern: {
+                value: TIMELESS_DATE_REGEX,
+                message: t('Date must be in format yyyy-mm-dd'),
+              },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
                 <FormLabel htmlFor="disposal-date">
-                  {isRefund ? 'Refund Date' : 'Disposal Date'}
+                  {isRefund ? t('Refund Date') : t('Disposal Date')}
                 </FormLabel>
                 <FormControl>
                   <DatePickerInput
@@ -345,14 +359,14 @@ export function DepreciationDisposalModal({
             <Controller
               name="depreciationRecordId"
               control={control}
-              rules={{ required: 'Required' }}
+              rules={{ required: t('Required') }}
               render={({ field, fieldState }): ReactElement => (
                 <ComboBox
                   {...field}
                   disabled={!validDate || fetchingAssets}
                   data={assets}
-                  label="Asset"
-                  placeholder={validDate ? 'Select the asset' : 'Pick the date first'}
+                  label={t('Asset')}
+                  placeholder={validDate ? t('Select the asset') : t('Pick the date first')}
                   error={fieldState.error?.message}
                 />
               )}
@@ -361,13 +375,15 @@ export function DepreciationDisposalModal({
           <FormField
             name="disposedCost"
             control={control}
-            rules={{ required: 'Required' }}
+            rules={{ required: t('Required') }}
             render={({ field }): ReactElement => (
               <FormItem>
                 <FormLabel>
                   {isRefund
-                    ? `Refund Amount (excl. VAT, ${inAssetCurrency ? currency : localCurrency})`
-                    : `Disposed Cost (${localCurrency})`}
+                    ? t('Refund Amount (excl. VAT, {currency})', {
+                        currency: inAssetCurrency ? currency : localCurrency,
+                      })
+                    : t('Disposed Cost ({currency})', { currency: localCurrency })}
                 </FormLabel>
                 <FormControl>
                   <Input type="number" step="0.01" min="0" {...field} />
@@ -382,7 +398,7 @@ export function DepreciationDisposalModal({
               control={control}
               render={({ field }): ReactElement => (
                 <fieldset className="flex flex-col gap-2">
-                  <legend className="mb-2 text-sm font-medium">Refund Mode</legend>
+                  <legend className="mb-2 text-sm font-medium">{t('Refund Mode')}</legend>
                   {REFUND_MODE_OPTIONS.map(option => (
                     <div key={option.value} className="flex items-start gap-2 text-sm">
                       <input
@@ -416,7 +432,7 @@ export function DepreciationDisposalModal({
               control={control}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Sale Proceeds (excl. VAT, ILS)</FormLabel>
+                  <FormLabel>{t('Sale Proceeds (excl. VAT, ILS)')}</FormLabel>
                   <FormControl>
                     <Input type="number" step="0.01" min="0" {...field} />
                   </FormControl>
@@ -431,14 +447,14 @@ export function DepreciationDisposalModal({
               <FormItem>
                 <FormLabel>
                   {values.type === DepreciationDisposalType.WriteOff
-                    ? 'Charge (optional; otherwise booked by the yearly depreciation charge)'
-                    : 'Charge ID carrying the money'}
+                    ? t('Charge (optional; otherwise booked by the yearly depreciation charge)')
+                    : t('Charge ID carrying the money')}
                 </FormLabel>
                 <FormControl>
                   <Input
                     {...field}
                     value={field.value ?? ''}
-                    placeholder="Charge UUID"
+                    placeholder={t('Charge UUID')}
                     aria-invalid={!!chargeIdError}
                   />
                 </FormControl>
@@ -451,7 +467,7 @@ export function DepreciationDisposalModal({
             control={control}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Description</FormLabel>
+                <FormLabel>{t('Description')}</FormLabel>
                 <FormControl>
                   <Input {...field} value={field.value ?? ''} />
                 </FormControl>
@@ -464,49 +480,49 @@ export function DepreciationDisposalModal({
           )}
           {previewError && !disposal && (
             <p className="text-sm text-red-600">
-              Could not preview the disposal: {previewError.message}
+              {t('Could not preview the disposal: {message}', { message: previewError.message })}
             </p>
           )}
           {preview?.__typename === 'DepreciationDisposalComputation' && isRefund && (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm border rounded-sm p-3">
               {preview.exchangeRate != null && (
                 <>
-                  <span>Converted at</span>
+                  <span>{t('Converted at')}</span>
                   <span className="text-end">
                     {preview.exchangeRate.toFixed(4)} {localCurrency} / {currency}
                   </span>
                 </>
               )}
-              <span>Cost reduction</span>
+              <span>{t('Cost reduction')}</span>
               <span className="text-end">{amount(preview.costReduction.raw)}</span>
-              <span className="font-bold">Depreciation correction (income)</span>
+              <span className="font-bold">{t('Depreciation correction (income)')}</span>
               <span className="text-end font-bold">
                 {amount(preview.depreciationCorrection.raw)}
               </span>
-              <span>New cost (end of {refundYear})</span>
+              <span>{t('New cost (end of {year})', { year: refundYear ?? '' })}</span>
               <span className="text-end">{amount(preview.remainingCost.raw)}</span>
-              <span>Book value (end of {refundYear})</span>
+              <span>{t('Book value (end of {year})', { year: refundYear ?? '' })}</span>
               <span className="text-end">{amount(preview.remainingBookValue.raw)}</span>
             </div>
           )}
           {preview?.__typename === 'DepreciationDisposalComputation' && !isRefund && (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm border rounded-sm p-3">
-              <span>Accumulated depreciation</span>
+              <span>{t('Accumulated depreciation')}</span>
               <span className="text-end">{amount(preview.accumulatedDepreciation.raw)}</span>
-              <span>Net book value</span>
+              <span>{t('Net book value')}</span>
               <span className="text-end">{amount(preview.netBookValue.raw)}</span>
-              <span>Proceeds</span>
+              <span>{t('Proceeds')}</span>
               <span className="text-end">{amount(preview.proceeds.raw)}</span>
-              <span className="font-bold">Gain / (loss)</span>
+              <span className="font-bold">{t('Gain / (loss)')}</span>
               <span className="text-end font-bold">{amount(preview.gainLoss.raw)}</span>
-              <span>Remaining cost</span>
+              <span>{t('Remaining cost')}</span>
               <span className="text-end">{amount(preview.remainingCost.raw)}</span>
             </div>
           )}
 
           <div className="flex justify-center mt-2">
             <Button type="submit" disabled={!input || adding || updating}>
-              {disposal ? 'Save' : 'Record'}
+              {disposal ? t('Save') : t('Record')}
             </Button>
           </div>
         </form>

@@ -9,6 +9,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Account,
   Counterparty,
@@ -73,14 +74,14 @@ export const UncategorizedTransactions = ({ data, onChange }: Props): ReactEleme
       <Table className="border">
         <TableHeader>
           <TableRow>
-            <TableHead>Event Date</TableHead>
-            <TableHead>Debit Date</TableHead>
-            <TableHead>Amount</TableHead>
+            <TableHead>{t('Event Date')}</TableHead>
+            <TableHead>{t('Debit Date')}</TableHead>
+            <TableHead>{t('Amount')}</TableHead>
             <TableHead />
-            <TableHead>Account</TableHead>
-            <TableHead>Description</TableHead>
+            <TableHead>{t('Account')}</TableHead>
+            <TableHead>{t('Description')}</TableHead>
             <TableHead>Reference#</TableHead>
-            <TableHead>Counterparty</TableHead>
+            <TableHead>{t('Counterparty')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -107,7 +108,7 @@ export const UncategorizedTransactions = ({ data, onChange }: Props): ReactEleme
                     onClick={event => event.stopPropagation()}
                     className="inline-flex items-center font-semibold"
                   >
-                    To Charge
+                    {t('To Charge')}
                   </Link>
                 </TableCell>
                 <Account data={uncategorizedTransaction.transaction} />
@@ -178,11 +179,13 @@ export const Amount = ({ data }: AmountProps): ReactElement => {
           {errors.length > 0 && <ErrorsPopover errors={errors} />}
         </div>
         {categorizedAmountDiff && (
-          <div className="text-gray-500 ms-2">{categorizedAmount.formatted} categorized </div>
+          <div className="text-gray-500 ms-2">
+            {t('{amount} categorized', { amount: categorizedAmount.formatted })}
+          </div>
         )}
         {transaction.cryptoExchangeRate && (
           <div className="text-gray-500 ms-2">
-            {`(Rate: ${transaction.cryptoExchangeRate.rate})`}
+            {t('(Rate: {rate})', { rate: transaction.cryptoExchangeRate.rate })}
             <br />
             {amount?.raw
               ? `${formatStringifyAmount(amount.raw * transaction.cryptoExchangeRate.rate)}$`
@@ -217,7 +220,7 @@ export const ErrorsPopover = ({ errors }: { errors: string[] }): ReactElement =>
       around the icon, and an SVG on its own gives that button no accessible name. The
       Mantine popover it replaced was not focusable at all, so the keyboard path is new.
     */}
-    <button type="button" aria-label="Show transaction errors">
+    <button type="button" aria-label={t('Show transaction errors')}>
       <AlertCircle />
     </button>
   </Tooltip>

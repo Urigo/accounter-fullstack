@@ -8,6 +8,7 @@ import {
   type Report1214PreparerInput,
 } from '../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 
 /**
  * Pure conversions between the form 1214 profile blocks (as the API reads them back) and the
@@ -87,10 +88,10 @@ const phoneSchema = z
       return;
     }
     if (!(FORM_1214_PHONE_PREFIXES as readonly string[]).includes(prefix)) {
-      ctx.addIssue({ code: 'custom', path: ['prefix'], message: 'Choose a prefix' });
+      ctx.addIssue({ code: 'custom', path: ['prefix'], message: t('Choose a prefix') });
     }
     if (!/^\d{7}$/.test(number)) {
-      ctx.addIssue({ code: 'custom', path: ['number'], message: 'Exactly 7 digits' });
+      ctx.addIssue({ code: 'custom', path: ['number'], message: t('Exactly 7 digits') });
     }
   });
 
@@ -98,10 +99,10 @@ const optionalDigits = (max: number) =>
   z
     .string()
     .refine(value => value.trim() === '' || new RegExp(`^\\d{1,${max}}$`).test(value.trim()), {
-      message: `Up to ${max} digits`,
+      message: t('Up to {max} digits', { max }),
     });
 
-const optionalText = z.string().max(200, { message: 'At most 200 characters' });
+const optionalText = z.string().max(200, { message: t('At most 200 characters') });
 
 // ---------------------------------------------------------------------------------------------
 // Company overrides
@@ -263,43 +264,43 @@ export const REQUIRED_DECLARATIONS = [
   {
     key: 'hasTaxPlanningAction',
     field: '878',
-    label: 'The company took a tax planning action',
+    label: t('The company took a tax planning action'),
     labelHe: 'קיימת פעולת תכנון מס',
   },
   {
     key: 'hadRelatedPartyTransactions',
     field: '879',
-    label: 'The company had transactions with related parties',
+    label: t('The company had transactions with related parties'),
     labelHe: 'סימון לחברה היו עסקאות עם צדדים קשורים',
   },
   {
     key: 'controlsBodyOfPersons',
     field: '880',
-    label: 'The company controls a body of persons',
+    label: t('The company controls a body of persons'),
     labelHe: 'החברה בעלת שליטה בחבר בני אדם',
   },
   {
     key: 'holdsRightsInBodyOfPersons',
     field: '881',
-    label: 'The company holds rights in a body of persons',
+    label: t('The company holds rights in a body of persons'),
     labelHe: 'החברה בעלת זכויות בחבר בני אדם',
   },
   {
     key: 'appliesAccountingStandards',
     field: '882',
-    label: 'The company applies accounting standards',
+    label: t('The company applies accounting standards'),
     labelHe: 'סימון תקנים חשבונאים',
   },
   {
     key: 'directorsReceivedOpinion',
     field: '1029',
-    label: "Directors' declaration: the company received an opinion",
+    label: t("Directors' declaration: the company received an opinion"),
     labelHe: 'הצהרת מנהלי החברה – החברה קבלה "חוות דעת"',
   },
   {
     key: 'tookReportablePosition',
     field: '1030',
-    label: 'The company took a reportable position',
+    label: t('The company took a reportable position'),
     labelHe: 'החברה נקטה בעמדה חייבת בדיווח',
   },
 ] as const satisfies readonly DeclarationField[];
@@ -309,19 +310,19 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
   {
     key: 'requestsAdvancePayments',
     field: '883',
-    label: 'The company requests advance payments',
+    label: t('The company requests advance payments'),
     labelHe: 'סימון החברה דורשת מקדמות',
   },
   {
     key: 'hasBuildingIncome',
     field: '884',
-    label: 'The company has income from a building',
+    label: t('The company has income from a building'),
     labelHe: 'לחברה יש הכנסות מבניין',
   },
   {
     key: 'partOfMultinationalGroup',
     field: '1033',
-    label: 'The company is part of a multinational group',
+    label: t('The company is part of a multinational group'),
     labelHe: 'סימון החברה היא חלק מקבוצה רב לאומית',
   },
 ] as const satisfies readonly DeclarationField[];
@@ -331,85 +332,85 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
   {
     key: 'financialStatementsAttached',
     field: '835',
-    label: 'Financial statements and reconciliation report attached',
+    label: t('Financial statements and reconciliation report attached'),
     labelHe: 'סימון צורפו לדו"ח דוחות כספיים ודו"ח התאמה',
   },
   {
     key: 'isHouseCompany',
     field: '846',
-    label: 'House company',
+    label: t('House company'),
     labelHe: 'סימון חברת בית',
   },
   {
     key: 'form1343Attached',
     field: '847',
-    label: 'Form 1343 attached',
+    label: t('Form 1343 attached'),
     labelHe: 'סימון טופס – 1343',
   },
   {
     key: 'form1344Attached',
     field: '848',
-    label: 'Form 1344 attached',
+    label: t('Form 1344 attached'),
     labelHe: 'סימון טופס – 1344',
   },
   {
     key: 'claimsCapitalInvestmentLawBenefits',
     field: '849',
-    label: 'Claims benefits under the Law for the Encouragement of Capital Investments',
+    label: t('Claims benefits under the Law for the Encouragement of Capital Investments'),
     labelHe: 'סימון נתבעות הטבות לפי חוק לעידוד השקעות הון',
   },
   {
     key: 'preferredEnterprise',
     field: '850',
-    label: 'Preferred enterprise',
+    label: t('Preferred enterprise'),
     labelHe: 'סימון במפעל מועדף',
   },
   {
     key: 'dividendDistributed',
     field: '862',
-    label: 'Dividend distributed',
+    label: t('Dividend distributed'),
     labelHe: 'סימון חולק דיבידנד',
   },
   {
     key: 'foreignInvestors',
     field: '874',
-    label: 'Foreign investors',
+    label: t('Foreign investors'),
     labelHe: 'סימון משקיעי חוץ',
   },
   {
     key: 'partnerInPartnership',
     field: '876',
-    label: 'The company is a partner in a partnership',
+    label: t('The company is a partner in a partnership'),
     labelHe: 'סימון התאגיד שותף בשותפות',
   },
   {
     key: 'isKibbutz',
     field: '877',
-    label: 'Kibbutz',
+    label: t('Kibbutz'),
     labelHe: 'סימון קיבוץ',
   },
   {
     key: 'isTrustBeneficiary',
     field: '886',
-    label: 'The company is a trust beneficiary',
+    label: t('The company is a trust beneficiary'),
     labelHe: 'סימון החברה היא נהנה בנאמנות',
   },
   {
     key: 'nonDeductibleSalaryExpenses',
     field: '1031',
-    label: 'There are salary expenses not allowed as a deduction',
+    label: t('There are salary expenses not allowed as a deduction'),
     labelHe: 'סימון קיימות הוצאות שכר שלא מותרות בניכוי',
   },
   {
     key: 'fewMembersCompany62A',
     field: '1032',
-    label: 'Company of few members (section 62A)',
+    label: t('Company of few members (section 62A)'),
     labelHe: "סימון חברת מעטים לפי סעיף 62א'",
   },
   {
     key: 'noBankAccount',
     field: '1064',
-    label: 'The company has no bank account',
+    label: t('The company has no bank account'),
     labelHe: 'סימון – לא קיים חשבון בנק',
   },
   // 833 only forces "yes": a stored `false` reads back unchecked and is then left out, which lets
@@ -417,8 +418,9 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
   {
     key: 'hasCapitalGainsAppendix',
     field: '833',
-    label:
+    label: t(
       'Force "capital-gains appendix exists" (otherwise derived from the appendices and the untransmitted count)',
+    ),
     labelHe: 'קיים נספח רווח הון',
   },
 ] as const satisfies readonly DeclarationField[];
@@ -458,22 +460,22 @@ const FLAG_KEYS = OPTIONAL_FLAG_DECLARATIONS.map(item => item.key) as [
 export const FORM_6111_OBLIGATION_OPTIONS = [
   {
     value: Report1214Form6111Obligation.Obliged,
-    label: 'Turnover above the threshold: must file form 6111',
+    label: t('Turnover above the threshold: must file form 6111'),
   },
-  { value: Report1214Form6111Obligation.NotObliged, label: 'Not obliged to file form 6111' },
-  { value: Report1214Form6111Obligation.NotRelevant, label: 'Not relevant' },
+  { value: Report1214Form6111Obligation.NotObliged, label: t('Not obliged to file form 6111') },
+  { value: Report1214Form6111Obligation.NotRelevant, label: t('Not relevant') },
 ] as const;
 
 export const CONSOLIDATED_REPORT_OPTIONS = [
   {
     value: Report1214ConsolidatedReport.ConsolidatedUnderSection_23,
-    label: 'This report is consolidated under section 23',
+    label: t('This report is consolidated under section 23'),
   },
   {
     value: Report1214ConsolidatedReport.ConsolidatesWithParent,
-    label: 'The company consolidates with its parent',
+    label: t('The company consolidates with its parent'),
   },
-  { value: Report1214ConsolidatedReport.NotRelevant, label: 'Not relevant' },
+  { value: Report1214ConsolidatedReport.NotRelevant, label: t('Not relevant') },
 ] as const;
 
 /** Reportable positions the form has room for; more can be saved, the report validation flags it. */
@@ -513,17 +515,17 @@ export const declarationsFormSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['representativeFileNumber'],
-        message: '1 to 9 digits',
+        message: t('1 to 9 digits'),
       });
     }
     if (form.isBeneficiaryEnterprise && !isIsoDate(form.beneficiaryNoticeDate)) {
-      ctx.addIssue({ code: 'custom', path: ['beneficiaryNoticeDate'], message: 'Pick a date' });
+      ctx.addIssue({ code: 'custom', path: ['beneficiaryNoticeDate'], message: t('Pick a date') });
     }
     if (form.isSpecialYear && !isIsoDate(form.specialYearBalanceSheetDate)) {
       ctx.addIssue({
         code: 'custom',
         path: ['specialYearBalanceSheetDate'],
-        message: 'Pick a date',
+        message: t('Pick a date'),
       });
     }
     // The positions are shown, saved and checked only while 1030 is answered yes
@@ -538,7 +540,7 @@ export const declarationsFormSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['reportablePositions', index, 'value'],
-          message: 'A whole number from 1 to 999',
+          message: t('A whole number from 1 to 999'),
         });
       }
     }

@@ -8,6 +8,7 @@ import {
 import { useSetAgentFeedbackStatus } from '@/hooks/use-set-agent-feedback-status.js';
 import { useSessionViewer } from '@/hooks/use-viewer.js';
 import { AgentFeedbackKind, AgentFeedbackStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -19,12 +20,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.js';
 
 const KIND_LABELS: Record<AgentFeedbackKind, string> = {
-  [AgentFeedbackKind.Bug]: 'Bug',
-  [AgentFeedbackKind.MissingCapability]: 'Missing capability',
-  [AgentFeedbackKind.Confusing]: 'Confusing',
-  [AgentFeedbackKind.Inefficient]: 'Inefficient',
-  [AgentFeedbackKind.Idea]: 'Idea',
-  [AgentFeedbackKind.Praise]: 'Praise',
+  [AgentFeedbackKind.Bug]: t('Bug'),
+  [AgentFeedbackKind.MissingCapability]: t('Missing capability'),
+  [AgentFeedbackKind.Confusing]: t('Confusing'),
+  [AgentFeedbackKind.Inefficient]: t('Inefficient'),
+  [AgentFeedbackKind.Idea]: t('Idea'),
+  [AgentFeedbackKind.Praise]: t('Praise'),
 };
 
 const KIND_VARIANTS: Record<
@@ -40,10 +41,10 @@ const KIND_VARIANTS: Record<
 };
 
 const STATUS_LABELS: Record<AgentFeedbackStatus, string> = {
-  [AgentFeedbackStatus.New]: 'New',
-  [AgentFeedbackStatus.Acknowledged]: 'Acknowledged',
-  [AgentFeedbackStatus.Done]: 'Done',
-  [AgentFeedbackStatus.Dismissed]: 'Dismissed',
+  [AgentFeedbackStatus.New]: t('New'),
+  [AgentFeedbackStatus.Acknowledged]: t('Acknowledged'),
+  [AgentFeedbackStatus.Done]: t('Done'),
+  [AgentFeedbackStatus.Dismissed]: t('Dismissed'),
 };
 
 /** The tabs, in triage order. `ALL` is the page's own value, not a status. */
@@ -62,19 +63,19 @@ const ACTIONS: Record<
   { status: AgentFeedbackStatus; label: string; icon: ReactElement }[]
 > = {
   [AgentFeedbackStatus.New]: [
-    { status: AgentFeedbackStatus.Acknowledged, label: 'Acknowledge', icon: <Check /> },
-    { status: AgentFeedbackStatus.Done, label: 'Done', icon: <CheckCheck /> },
-    { status: AgentFeedbackStatus.Dismissed, label: 'Dismiss', icon: <X /> },
+    { status: AgentFeedbackStatus.Acknowledged, label: t('Acknowledge'), icon: <Check /> },
+    { status: AgentFeedbackStatus.Done, label: t('Done'), icon: <CheckCheck /> },
+    { status: AgentFeedbackStatus.Dismissed, label: t('Dismiss'), icon: <X /> },
   ],
   [AgentFeedbackStatus.Acknowledged]: [
-    { status: AgentFeedbackStatus.Done, label: 'Done', icon: <CheckCheck /> },
-    { status: AgentFeedbackStatus.Dismissed, label: 'Dismiss', icon: <X /> },
+    { status: AgentFeedbackStatus.Done, label: t('Done'), icon: <CheckCheck /> },
+    { status: AgentFeedbackStatus.Dismissed, label: t('Dismiss'), icon: <X /> },
   ],
   [AgentFeedbackStatus.Done]: [
-    { status: AgentFeedbackStatus.New, label: 'Reopen', icon: <RotateCcw /> },
+    { status: AgentFeedbackStatus.New, label: t('Reopen'), icon: <RotateCcw /> },
   ],
   [AgentFeedbackStatus.Dismissed]: [
-    { status: AgentFeedbackStatus.New, label: 'Reopen', icon: <RotateCcw /> },
+    { status: AgentFeedbackStatus.New, label: t('Reopen'), icon: <RotateCcw /> },
   ],
 };
 
@@ -113,7 +114,7 @@ function Details({ text }: { text: string }): ReactElement {
           className="mt-1 text-xs font-medium text-foreground underline-offset-2 hover:underline"
           onClick={() => setOpen(value => !value)}
         >
-          {open ? 'Show less' : 'Show more'}
+          {open ? t('Show less') : t('Show more')}
         </button>
       )}
     </div>
@@ -143,8 +144,8 @@ function FeedbackRow({
           {item.details && <Details text={item.details} />}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {item.subject && <code className="rounded bg-muted px-1 py-0.5">{item.subject}</code>}
-            {item.agentName && <span>by {item.agentName}</span>}
-            {businessName && <span>for {businessName}</span>}
+            {item.agentName && <span>{t('by {name}', { name: item.agentName })}</span>}
+            {businessName && <span>{t('for {name}', { name: businessName })}</span>}
           </div>
         </div>
       </TableCell>
@@ -252,8 +253,10 @@ export function AgentFeedbackScreen(): ReactElement {
     return (
       <div className="mx-auto max-w-xl p-4">
         <Alert variant="destructive">
-          <AlertTitle>Super-admin access required</AlertTitle>
-          <AlertDescription>Only platform super-admins can triage agent feedback.</AlertDescription>
+          <AlertTitle>{t('Super-admin access required')}</AlertTitle>
+          <AlertDescription>
+            {t('Only platform super-admins can triage agent feedback.')}
+          </AlertDescription>
         </Alert>
       </div>
     );
@@ -261,12 +264,14 @@ export function AgentFeedbackScreen(): ReactElement {
 
   return (
     <PageLayout
-      title="Agent feedback"
-      description="What AI agents reported about the API: missing capabilities, confusing descriptions, bugs and ideas. Agents are asked not to include financial or personal data."
+      title={t('Agent feedback')}
+      description={t(
+        'What AI agents reported about the API: missing capabilities, confusing descriptions, bugs and ideas. Agents are asked not to include financial or personal data.',
+      )}
       headerActions={
         <Button type="button" variant="outline" onClick={refresh} disabled={fetching}>
           <RefreshCw className="size-4" />
-          Refresh
+          {t('Refresh')}
         </Button>
       }
     >
@@ -276,7 +281,7 @@ export function AgentFeedbackScreen(): ReactElement {
             <TabsList>
               {FILTERS.map(value => (
                 <TabsTrigger key={value} value={value}>
-                  {value === 'ALL' ? 'All' : STATUS_LABELS[value]}
+                  {value === 'ALL' ? t('All') : STATUS_LABELS[value]}
                   <span className="ms-1 tabular-nums text-muted-foreground">{counts[value]}</span>
                 </TabsTrigger>
               ))}
@@ -286,8 +291,8 @@ export function AgentFeedbackScreen(): ReactElement {
             <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
             <Input
               className="ps-8"
-              placeholder="Search summary, details, subject or agent"
-              aria-label="Search feedback"
+              placeholder={t('Search summary, details, subject or agent')}
+              aria-label={t('Search feedback')}
               value={search}
               onChange={event => setSearch(event.target.value)}
             />
@@ -296,13 +301,15 @@ export function AgentFeedbackScreen(): ReactElement {
 
         {feedback.length >= AGENT_FEEDBACK_LIMIT && (
           <p className="text-sm text-muted-foreground">
-            Showing the latest {AGENT_FEEDBACK_LIMIT} notes. Older ones are not listed.
+            {t('Showing the latest {limit} notes. Older ones are not listed.', {
+              limit: AGENT_FEEDBACK_LIMIT,
+            })}
           </p>
         )}
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Could not load agent feedback</AlertTitle>
+            <AlertTitle>{t('Could not load agent feedback')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
@@ -316,11 +323,11 @@ export function AgentFeedbackScreen(): ReactElement {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Received</TableHead>
-                  <TableHead>Kind</TableHead>
-                  <TableHead>Feedback</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-end">Actions</TableHead>
+                  <TableHead>{t('Received')}</TableHead>
+                  <TableHead>{t('Kind')}</TableHead>
+                  <TableHead>{t('Feedback')}</TableHead>
+                  <TableHead>{t('Status')}</TableHead>
+                  <TableHead className="text-end">{t('Actions')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -328,8 +335,8 @@ export function AgentFeedbackScreen(): ReactElement {
                   <TableRow>
                     <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
                       {feedback.length === 0
-                        ? 'No agent has sent feedback yet.'
-                        : 'No feedback matches.'}
+                        ? t('No agent has sent feedback yet.')
+                        : t('No feedback matches.')}
                     </TableCell>
                   </TableRow>
                 ) : (

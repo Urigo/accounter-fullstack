@@ -1,19 +1,20 @@
 import type { ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 
 type SwiftTransferState = 'PENDING' | 'AWAITING_FOREIGN_BANK' | 'DONE' | 'CANCELLED' | 'UNKNOWN';
 
 const LOOKS: Record<SwiftTransferState, { label: string; className: string } | null> = {
-  PENDING: { label: 'Transfer pending', className: 'bg-gray-100 text-gray-700' },
+  PENDING: { label: t('Transfer pending'), className: 'bg-gray-100 text-gray-700' },
   AWAITING_FOREIGN_BANK: {
-    label: 'Awaiting foreign bank',
+    label: t('Awaiting foreign bank'),
     className: 'bg-amber-100 text-amber-800',
   },
   // A completed transfer is the normal end state: nothing to point at.
   DONE: null,
-  CANCELLED: { label: 'Transfer cancelled', className: 'bg-red-100 text-red-700' },
-  UNKNOWN: { label: 'Transfer status unknown', className: 'bg-gray-100 text-gray-700' },
+  CANCELLED: { label: t('Transfer cancelled'), className: 'bg-red-100 text-red-700' },
+  UNKNOWN: { label: t('Transfer status unknown'), className: 'bg-gray-100 text-gray-700' },
 };
 
 /**

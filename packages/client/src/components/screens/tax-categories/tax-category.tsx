@@ -4,6 +4,7 @@ import { useLoaderData, useParams } from 'react-router-dom';
 import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
 import { TaxCategoryPage } from '@/components/tax-category/index.js';
 import type { UserInfo } from '@/providers/user-provider.js';
+import { t } from '../../../i18n/index.js';
 import type { TaxCategoryQuery } from '../../../relay/__generated__/TaxCategoryQuery.graphql.js';
 import { RelayProvider } from '../../../relay/environment.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -70,7 +71,7 @@ export const TaxCategoryScreen = (): ReactElement => {
 
   // The loader has already turned anything else into a 404.
   if (!financialEntity.taxCategory) {
-    return <div>Tax category not found</div>;
+    return <div>{t('Tax category not found')}</div>;
   }
 
   // Keyed by the entity, so the tabs' own state (a merge selection) starts over when the route

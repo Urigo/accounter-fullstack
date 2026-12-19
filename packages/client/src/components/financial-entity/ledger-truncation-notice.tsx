@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 
 interface Props {
@@ -10,10 +11,12 @@ interface Props {
 export function LedgerTruncationNotice({ limit }: Props): ReactElement {
   return (
     <Alert data-testid="ledger-truncation" className="mb-4">
-      <AlertTitle>Ledger records may be incomplete</AlertTitle>
+      <AlertTitle>{t('Ledger records may be incomplete')}</AlertTitle>
       <AlertDescription>
-        Showing the newest {limit.toLocaleString('en-US')} records; older records may be missing.
-        Narrow the period to see them.
+        {t('Showing the newest {limit} records; older records may be missing.', {
+          limit: limit.toLocaleString('en-US'),
+        })}{' '}
+        {t('Narrow the period to see them.')}
       </AlertDescription>
     </Alert>
   );

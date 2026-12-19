@@ -1,3 +1,4 @@
+import { t } from '../../../../i18n/index.js';
 import { REPORT_ROOT } from './report-tree.js';
 import { buildNodeStats, type CustomData, type FlatNode, type NodeStats } from './types.js';
 
@@ -83,7 +84,7 @@ function rehydrateBaseline(baseline: Baseline): FlatNode<CustomData>[] {
 
 /** Human-readable name of a node's parent, for "moved from …". */
 function parentLabel(parentId: string, byId: Map<string, { text: string }>): string {
-  if (parentId === REPORT_ROOT) return 'Report';
+  if (parentId === REPORT_ROOT) return t('Report');
   return byId.get(parentId)?.text ?? parentId;
 }
 

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { ArrowDown01 } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
 import { getIrsCodeSource } from '../../helpers/irs-codes.js';
+import { t } from '../../i18n/index.js';
 import type { TaxCategoryHeader_taxCategory$key } from '../../relay/__generated__/TaxCategoryHeader_taxCategory.graphql.js';
 import {
   activeStatusBadge,
@@ -61,22 +62,28 @@ function IrsCodeValue({
       return NO_VALUE;
     case 'derived':
       return (
-        <span title="Derived from the sort code's default IRS code">
-          {defaultIrsCode} <span className="text-gray-500">(sort code default)</span>
+        <span title={t("Derived from the sort code's default IRS code")}>
+          {defaultIrsCode} <span className="text-gray-500">{t('(sort code default)')}</span>
         </span>
       );
     case 'redundant':
       return (
-        <span title="The category sets the IRS code its sort code already defaults to: the override is redundant">
-          {irsCode} <span className="text-amber-700">(redundant override)</span>
+        <span
+          title={t(
+            'The category sets the IRS code its sort code already defaults to: the override is redundant',
+          )}
+        >
+          {irsCode} <span className="text-amber-700">{t('(redundant override)')}</span>
         </span>
       );
     case 'override':
       return defaultIrsCode == null ? (
         String(irsCode)
       ) : (
-        <span title={`Overrides the sort code's default IRS code, ${defaultIrsCode}`}>
-          {irsCode} <span className="text-gray-500">(override)</span>
+        <span
+          title={t("Overrides the sort code's default IRS code, {code}", { code: defaultIrsCode })}
+        >
+          {irsCode} <span className="text-gray-500">{t('(override)')}</span>
         </span>
       );
   }
@@ -90,22 +97,22 @@ export function TaxCategoryHeader({ taxCategory: taxCategoryKey }: Props): React
   const taxCategory = useFragment(taxCategoryFragment, taxCategoryKey);
 
   const badges: EntityPageHeaderBadge[] = [
-    { label: 'Tax category', variant: 'outline' },
+    { label: t('Tax category'), variant: 'outline' },
     activeStatusBadge(taxCategory.isActive),
   ];
-  if (taxCategory.taxExcluded) badges.push({ label: 'Tax excluded', variant: 'outline' });
+  if (taxCategory.taxExcluded) badges.push({ label: t('Tax excluded'), variant: 'outline' });
   if (taxCategory.revalueAtYearEnd)
-    badges.push({ label: 'Revalued at year-end', variant: 'outline' });
+    badges.push({ label: t('Revalued at year-end'), variant: 'outline' });
 
   return (
     <EntityPageHeader
       icon={ArrowDown01}
       title={taxCategory.name}
       badges={badges}
-      subtitle={`Tax category ID: ${taxCategory.id}`}
+      subtitle={t('Tax category ID: {id}', { id: taxCategory.id })}
       facts={[
         {
-          label: 'Sort code',
+          label: t('Sort code'),
           value: taxCategory.sortCode ? (
             <SortCodeValue sortCode={taxCategory.sortCode} />
           ) : (
@@ -113,7 +120,7 @@ export function TaxCategoryHeader({ taxCategory: taxCategoryKey }: Props): React
           ),
         },
         {
-          label: 'IRS code',
+          label: t('IRS code'),
           value: (
             <IrsCodeValue
               irsCode={taxCategory.irsCode}

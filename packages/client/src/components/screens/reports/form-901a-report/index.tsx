@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from 'urql';
 import { Form901aReportScreenDocument } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { ROUTES } from '../../../../router/routes.js';
 import {
@@ -80,8 +81,10 @@ export function Form901aReport(): ReactElement {
 
   return (
     <PrintableReportPage
-      title="Form 901א"
-      description="Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)"
+      title={t('Form 901א')}
+      description={t(
+        'Annual notice of an industrial preferred enterprise (s.18A of the Law for the Encouragement of Capital Investments)',
+      )}
       printFileName={form901aFileName(year)}
       ready={report !== undefined}
       fetching={fetching}
@@ -98,15 +101,19 @@ export function Form901aReport(): ReactElement {
       {report && (
         <>
           {!report.required && (
-            <NotRequiredBanner title={`Form 901א is not required for ${report.year}`}>
-              Per the recorded tax-incentive regime, this company is not an industrial preferred
-              enterprise in {report.year}. The form is still shown below, filled in from the books.
+            <NotRequiredBanner
+              title={t('Form 901א is not required for {year}', { year: report.year })}
+            >
+              {t(
+                'Per the recorded tax-incentive regime, this company is not an industrial preferred enterprise in {year}. The form is still shown below, filled in from the books.',
+                { year: report.year },
+              )}
             </NotRequiredBanner>
           )}
           <Form901aIssues data={report} />
           <CompetitivenessNote data={report} />
           <p className="text-xs text-gray-500 print:hidden" data-testid="population-footnote">
-            Population figures: {report.populationSourceYear} estimates.
+            {t('Population figures: {year} estimates.', { year: report.populationSourceYear })}
           </p>
           <ReloadingFade fetching={fetching}>
             <Form901aSheet data={report} />

@@ -14,9 +14,9 @@ import { t } from '../../i18n/index.js';
 <p>{t('Showing {shown} of {total} charges', { shown, total })}</p>
 ```
 
-- `t` is a plain function, not a hook. It works in components, column definitions, constants,
-  toasts and validation messages alike. The language is fixed for the life of the page, and
-  changing it reloads.
+- `t` is a plain function, not a hook. It works in components, column definitions, constants, toasts
+  and validation messages alike. The language is fixed for the life of the page, and changing it
+  reloads.
 - The Hebrew is in `he/*.json`, one file per area of the app: `{ "Save": "שמירה" }`. The key is the
   English exactly as passed to `t`, placeholders included. The files share one namespace.
 - A sentence with no Hebrew falls back to English, so nothing breaks when a translation is missing.
@@ -34,8 +34,8 @@ Do not wrap:
   parts, query-string values, GraphQL documents, CSS classes, test ids, `console.*` messages, keys
   of React lists.
 - Text that is already Hebrew, and the Israeli tax forms (1214, 973, 901א, 1342, 6111, the
-  securities report, payslips and forms 101/102/106/126). Those reproduce official documents and
-  are Hebrew in both languages. Translate only the English controls around them.
+  securities report, payslips and forms 101/102/106/126). Those reproduce official documents and are
+  Hebrew in both languages. Translate only the English controls around them.
 - Text in files under `__tests__`, in `*.test.*` and in `*.stories.*`.
 
 ## Rules
@@ -50,8 +50,8 @@ Do not wrap:
   `count === 1 ? t('1 charge') : t('{count} charges', { count })`.
 - A label that is also used as a value (an option whose text is its value) keeps the English as the
   value and translates only what is shown.
-- The key must be a string literal, so the test can find it. For a label that comes from a map,
-  wrap each literal in the map: `{ PAID: t('Paid') }`.
+- The key must be a string literal, so the test can find it. For a label that comes from a map, wrap
+  each literal in the map: `{ PAID: t('Paid') }`.
 - Keep English wording as it is. Do not rewrite it while wrapping it.
 
 ## Right-to-left
@@ -64,6 +64,20 @@ Do not wrap:
 - Numbers, amounts, dates, ids and code stay left-to-right. Inside Hebrew text, wrap a mixed value
   in `<bdi>` or give its element `dir="ltr"` when it would otherwise be reordered.
 
+## One English word, two Hebrew words
+
+"Open" is a status on a deposit and a button on a row; Hebrew needs "פתוח" for one and "פתיחה" for
+the other. When that happens, use `tc(context, source)` at the place that needs the other meaning:
+
+```tsx
+<Button>{tc('action', 'Open')}</Button>
+```
+
+Its dictionary key is the English followed by the context in square brackets, `"Open [action]"`, and
+these live in `he/shell.json`. English is unchanged, and a missing context falls back to the plain
+translation. The same English must never have two different translations under one key:
+`__tests__/dictionary.test.ts` fails when two files disagree.
+
 ## Hebrew style
 
 - Plain, modern, concise Hebrew, as in Israeli banking and accounting software. No nikud.
@@ -72,85 +86,85 @@ Do not wrap:
 - Address the user in the plural when a sentence must address them ("בחרו", "נסו שוב").
 - Keep product and standard names in Latin: Accounter, Green Invoice, Deel, PCN874, SHAAM 6111,
   MASAV, IBAN, SWIFT, CSV, PDF.
-- Quotes inside Hebrew abbreviations are the gershayim in the word: מע"מ, ח"פ, עו"ש, דו"ח, סה"כ.
-  In JSON write them as `\"`.
+- Quotes inside Hebrew abbreviations are the gershayim in the word: מע"מ, ח"פ, עו"ש, דו"ח, סה"כ. In
+  JSON write them as `\"`.
 
 ## Glossary
 
 Use these terms everywhere, so the same thing has one name.
 
-| English                       | Hebrew               |
-| ----------------------------- | -------------------- |
-| Charge                        | חיוב                 |
-| Transaction                   | תנועה                |
-| Document                      | מסמך                 |
-| Invoice / Tax invoice         | חשבונית / חשבונית מס |
-| Receipt                       | קבלה                 |
-| Invoice-receipt               | חשבונית מס קבלה      |
-| Credit invoice                | חשבונית זיכוי        |
-| Proforma                      | חשבון עסקה           |
-| Ledger                        | הנהלת חשבונות        |
-| Ledger record                 | פקודת יומן           |
-| Business ledger (card)        | כרטסת                |
-| Debit / Credit                | חובה / זכות          |
-| Balance                       | יתרה                 |
-| Amount                        | סכום                 |
-| Business                      | עסק                  |
-| Counterparty                  | צד נגדי              |
-| Client / Supplier             | לקוח / ספק           |
-| Owner                         | בעלים                |
-| Financial account             | חשבון פיננסי         |
-| Bank account / Credit card    | חשבון בנק / כרטיס אשראי |
-| Financial entity              | ישות פיננסית         |
-| Tax category                  | קטגוריית מס          |
-| Sort code                     | קוד מיון             |
-| Tag                           | תגית                 |
-| VAT                           | מע"מ                 |
-| VAT report                    | דו"ח מע"מ            |
-| Income tax / Corporate tax    | מס הכנסה / מס חברות  |
-| Withholding tax               | ניכוי במקור          |
-| Tax Authority                 | רשות המסים           |
-| National Insurance            | ביטוח לאומי          |
-| Report                        | דו"ח                 |
-| Trial balance                 | מאזן בוחן            |
-| Profit and loss               | רווח והפסד           |
-| Balance sheet                 | מאזן                 |
-| Annual audit                  | ביקורת שנתית         |
-| Depreciation                  | פחת                  |
-| Fixed asset                   | רכוש קבוע            |
-| Securities                    | ניירות ערך           |
-| Bank deposit                  | פיקדון בנקאי         |
-| Exchange rate                 | שער חליפין           |
-| Currency                      | מטבע                 |
-| Business trip                 | נסיעת עסקים          |
-| Contract                      | חוזה                 |
-| Payroll                       | שכר                  |
-| Salary                        | משכורת               |
-| Payslip                       | תלוש שכר             |
-| Employee / Employer           | עובד / מעסיק         |
-| Gross / Net                   | ברוטו / נטו          |
-| Pension fund                  | קרן פנסיה            |
-| Training fund                 | קרן השתלמות          |
-| Severance                     | פיצויים              |
-| Vacation / Sick / Reserve duty | חופשה / מחלה / מילואים |
-| Accountant                    | רואה חשבון           |
-| Accountant approval           | אישור רואה חשבון     |
-| Approved / Pending / Unapproved | מאושר / ממתין / לא מאושר |
-| Missing info                  | מידע חסר             |
-| Match / Matching              | התאמה                |
-| Discussion                    | דיון                 |
-| Description                   | תיאור                |
-| Date / Value date             | תאריך / תאריך ערך    |
-| Reference                     | אסמכתא               |
-| Fee                           | עמלה                 |
-| Conversion                    | המרה                 |
-| Dividend / Interest           | דיבידנד / ריבית      |
-| Settings                      | הגדרות               |
-| Filter / Filters              | סינון / מסננים       |
-| Search                        | חיפוש                |
-| Save / Cancel / Delete / Edit | שמירה / ביטול / מחיקה / עריכה |
-| Add / Create / Update         | הוספה / יצירה / עדכון |
-| Upload / Download / Export    | העלאה / הורדה / ייצוא |
-| Loading…                      | טוען…                |
-| Year / Month / Quarter        | שנה / חודש / רבעון   |
-| Total                         | סה"כ                 |
+| English                         | Hebrew                        |
+| ------------------------------- | ----------------------------- |
+| Charge                          | חיוב                          |
+| Transaction                     | תנועה                         |
+| Document                        | מסמך                          |
+| Invoice / Tax invoice           | חשבונית / חשבונית מס          |
+| Receipt                         | קבלה                          |
+| Invoice-receipt                 | חשבונית מס קבלה               |
+| Credit invoice                  | חשבונית זיכוי                 |
+| Proforma                        | חשבון עסקה                    |
+| Ledger                          | הנהלת חשבונות                 |
+| Ledger record                   | פקודת יומן                    |
+| Business ledger (card)          | כרטסת                         |
+| Debit / Credit                  | חובה / זכות                   |
+| Balance                         | יתרה                          |
+| Amount                          | סכום                          |
+| Business                        | עסק                           |
+| Counterparty                    | צד נגדי                       |
+| Client / Supplier               | לקוח / ספק                    |
+| Owner                           | בעלים                         |
+| Financial account               | חשבון פיננסי                  |
+| Bank account / Credit card      | חשבון בנק / כרטיס אשראי       |
+| Financial entity                | ישות פיננסית                  |
+| Tax category                    | קטגוריית מס                   |
+| Sort code                       | קוד מיון                      |
+| Tag                             | תגית                          |
+| VAT                             | מע"מ                          |
+| VAT report                      | דו"ח מע"מ                     |
+| Income tax / Corporate tax      | מס הכנסה / מס חברות           |
+| Withholding tax                 | ניכוי במקור                   |
+| Tax Authority                   | רשות המסים                    |
+| National Insurance              | ביטוח לאומי                   |
+| Report                          | דו"ח                          |
+| Trial balance                   | מאזן בוחן                     |
+| Profit and loss                 | רווח והפסד                    |
+| Balance sheet                   | מאזן                          |
+| Annual audit                    | ביקורת שנתית                  |
+| Depreciation                    | פחת                           |
+| Fixed asset                     | רכוש קבוע                     |
+| Securities                      | ניירות ערך                    |
+| Bank deposit                    | פיקדון בנקאי                  |
+| Exchange rate                   | שער חליפין                    |
+| Currency                        | מטבע                          |
+| Business trip                   | נסיעת עסקים                   |
+| Contract                        | חוזה                          |
+| Payroll                         | שכר                           |
+| Salary                          | משכורת                        |
+| Payslip                         | תלוש שכר                      |
+| Employee / Employer             | עובד / מעסיק                  |
+| Gross / Net                     | ברוטו / נטו                   |
+| Pension fund                    | קרן פנסיה                     |
+| Training fund                   | קרן השתלמות                   |
+| Severance                       | פיצויים                       |
+| Vacation / Sick / Reserve duty  | חופשה / מחלה / מילואים        |
+| Accountant                      | רואה חשבון                    |
+| Accountant approval             | אישור רואה חשבון              |
+| Approved / Pending / Unapproved | מאושר / ממתין / לא מאושר      |
+| Missing info                    | מידע חסר                      |
+| Match / Matching                | התאמה                         |
+| Discussion                      | דיון                          |
+| Description                     | תיאור                         |
+| Date / Value date               | תאריך / תאריך ערך             |
+| Reference                       | אסמכתא                        |
+| Fee                             | עמלה                          |
+| Conversion                      | המרה                          |
+| Dividend / Interest             | דיבידנד / ריבית               |
+| Settings                        | הגדרות                        |
+| Filter / Filters                | סינון / מסננים                |
+| Search                          | חיפוש                         |
+| Save / Cancel / Delete / Edit   | שמירה / ביטול / מחיקה / עריכה |
+| Add / Create / Update           | הוספה / יצירה / עדכון         |
+| Upload / Download / Export      | העלאה / הורדה / ייצוא         |
+| Loading…                        | טוען…                         |
+| Year / Month / Quarter          | שנה / חודש / רבעון            |
+| Total                           | סה"כ                          |

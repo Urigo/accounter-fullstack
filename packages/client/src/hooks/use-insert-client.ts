@@ -3,6 +3,7 @@ import {
   type InsertClientMutation,
   type InsertClientMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -41,12 +42,15 @@ export const useInsertClient = (): UseInsertClient => {
   const { fetching, execute } = useApiMutation({
     document: InsertClientDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.fields.businessId}`,
-    loadingMessage: 'Creating Client...',
-    errorMessage: variables => `Error creating client [${variables.fields.businessId}]`,
+    loadingMessage: t('Creating Client...'),
+    errorMessage: variables =>
+      t('Error creating client [{businessId}]', { businessId: variables.fields.businessId }),
     commonErrorPath: 'insertClient',
     select: data => data.insertClient,
     successToast: (_result, variables) => ({
-      description: `Client [${variables.fields.businessId}] was created`,
+      description: t('Client [{businessId}] was created', {
+        businessId: variables.fields.businessId,
+      }),
     }),
   });
 

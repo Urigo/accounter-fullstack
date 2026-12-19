@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { DeleteBusinessDocument, type DeleteBusinessMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -20,10 +21,11 @@ export const useDeleteBusiness = (): UseDeleteBusiness => {
   const { fetching, execute } = useApiMutation({
     document: DeleteBusinessDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
-    loadingMessage: 'Deleting business',
-    errorMessage: variables => `Error deleting business ID [${variables.businessId}]`,
+    loadingMessage: t('Deleting business'),
+    errorMessage: variables =>
+      t('Error deleting business ID [{businessId}]', { businessId: variables.businessId }),
     select: () => true,
-    successToast: { description: 'Business deleted' },
+    successToast: { description: t('Business deleted') },
   });
 
   const deleteBusiness = useCallback(

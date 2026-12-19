@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { Form901aIssuesFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { formatFormAmount, formatFormPercent, FormIssues } from '../tax-form-print-kit/index.js';
 
@@ -56,12 +57,15 @@ export function Form901aIssues({ data }: Props): ReactElement | null {
           >
             <CircleAlert className="size-4" />
             <AlertTitle>
-              ₪ {formatFormAmount(unattributedRevenue.raw)} (
-              {formatFormPercent(unattributedSharePercent)}) of the revenue is on no row of the form
+              {t('₪ {amount} ({percent}) of the revenue is on no row of the form', {
+                amount: formatFormAmount(unattributedRevenue.raw),
+                percent: formatFormPercent(unattributedSharePercent),
+              })}
             </AlertTitle>
             <AlertDescription>
-              This revenue has no customer or country, so the rows below add up to the total less
-              this amount. The form has no line for it: attribute it to a customer before filing.
+              {t(
+                'This revenue has no customer or country, so the rows below add up to the total less this amount. The form has no line for it: attribute it to a customer before filing.',
+              )}
             </AlertDescription>
           </Alert>
         )

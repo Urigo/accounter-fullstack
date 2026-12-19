@@ -4,6 +4,7 @@ import { graphql } from 'react-relay';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import type { VatMonthlyReportQuery } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
@@ -163,7 +164,13 @@ const VatMonthlyReportScreen = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`VAT Monthly Report${filter.monthDate ? `, ${format(new Date(filter.monthDate), 'MMMM yyyy')}` : ''}`}
+      title={
+        filter.monthDate
+          ? t('VAT Monthly Report, {month}', {
+              month: format(new Date(filter.monthDate), 'MMMM yyyy'),
+            })
+          : t('VAT Monthly Report')
+      }
     >
       {report ? (
         <ChargeSidePanel onReportChanged={refetchReport}>

@@ -3,6 +3,7 @@ import {
   type LockDynamicReportTemplateMutation,
   type LockDynamicReportTemplateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -30,12 +31,13 @@ export const useLockDynamicReportTemplate = (): UseLockDynamicReportTemplate => 
   const { fetching, execute } = useApiMutation({
     document: LockDynamicReportTemplateDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Locking report template...',
-    errorMessage: variables => `Error locking report template "${variables.name}"`,
+    loadingMessage: t('Locking report template...'),
+    errorMessage: variables =>
+      t('Error locking report template "{name}"', { name: variables.name }),
     select: data => data.lockDynamicReportTemplate,
     successToast: template => ({
-      title: 'Locked',
-      description: `Report template "${template.name}" is now locked`,
+      title: t('Locked'),
+      description: t('Report template "{name}" is now locked', { name: template.name }),
     }),
   });
 

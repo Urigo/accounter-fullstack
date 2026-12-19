@@ -3,6 +3,7 @@ import {
   type RemoveDiscussionMessageMutation,
   type RemoveDiscussionMessageMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,10 +32,10 @@ export const useRemoveDiscussionMessage = (): UseRemoveDiscussionMessage => {
   const { fetching, execute } = useApiMutation({
     document: RemoveDiscussionMessageDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.messageId}`,
-    loadingMessage: 'Removing message',
-    errorMessage: 'Error removing the message',
+    loadingMessage: t('Removing message'),
+    errorMessage: t('Error removing the message'),
     select: data => data.removeDiscussionMessage,
-    successToast: { description: 'Message was removed' },
+    successToast: { description: t('Message was removed') },
   });
 
   return {

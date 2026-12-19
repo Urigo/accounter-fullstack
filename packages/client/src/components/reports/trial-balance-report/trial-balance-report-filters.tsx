@@ -8,6 +8,7 @@ import { isObjectEmpty, TIMELESS_DATE_REGEX } from '../../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { DatePickerInput, PopUpModal } from '../../common/index.js';
 import { NegatableMultiSelect } from '../../common/inputs/negatable-multi-select.js';
@@ -73,7 +74,7 @@ function TrialBalanceReportFilterForm({
 
   return (
     <>
-      {businessesLoading ? <div>Loading...</div> : <div />}
+      {businessesLoading ? <div>{t('Loading…')}</div> : <div />}
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-2">
           <FormField
@@ -82,7 +83,7 @@ function TrialBalanceReportFilterForm({
             defaultValue={undefined}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Owners</FormLabel>
+                <FormLabel>{t('Owners')}</FormLabel>
                 <FormControl>
                   <NegatableMultiSelect
                     ref={field.ref}
@@ -92,8 +93,8 @@ function TrialBalanceReportFilterForm({
                     onValueChange={field.onChange}
                     loading={ownersLoading}
                     disabled={!!soleAdminBusinessId}
-                    placeholder="Scroll to see all options"
-                    aria-label="Owners"
+                    placeholder={t('Scroll to see all options')}
+                    aria-label={t('Owners')}
                   />
                 </FormControl>
                 <FormMessage />
@@ -106,7 +107,7 @@ function TrialBalanceReportFilterForm({
             defaultValue={undefined}
             render={({ field }): ReactElement => (
               <FormItem>
-                <FormLabel>Businesses</FormLabel>
+                <FormLabel>{t('Businesses')}</FormLabel>
                 <FormControl>
                   <NegatableMultiSelect
                     ref={field.ref}
@@ -115,8 +116,8 @@ function TrialBalanceReportFilterForm({
                     value={field.value ?? []}
                     onValueChange={field.onChange}
                     loading={businessesLoading}
-                    placeholder="Scroll to see all options"
-                    aria-label="Businesses"
+                    placeholder={t('Scroll to see all options')}
+                    aria-label={t('Businesses')}
                   />
                 </FormControl>
                 <FormMessage />
@@ -128,15 +129,15 @@ function TrialBalanceReportFilterForm({
             control={control}
             defaultValue={filter.fromDate}
             rules={{
-              required: 'Required',
+              required: t('Required'),
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="trial-balance-from-date">From Date</FormLabel>
+                <FormLabel htmlFor="trial-balance-from-date">{t('From Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="trial-balance-from-date"
@@ -159,12 +160,12 @@ function TrialBalanceReportFilterForm({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="trial-balance-to-date">To Date</FormLabel>
+                <FormLabel htmlFor="trial-balance-to-date">{t('To Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="trial-balance-to-date"
@@ -186,7 +187,7 @@ function TrialBalanceReportFilterForm({
             render={({ field }) => (
               <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                 <div className="space-y-0.5">
-                  <FormLabel>Show zeroed accounts</FormLabel>
+                  <FormLabel>{t('Show zeroed accounts')}</FormLabel>
                 </div>
                 <div className="flex flex-row items-center gap-1">
                   <FormControl>
@@ -196,7 +197,7 @@ function TrialBalanceReportFilterForm({
                       checked={field.value === true}
                     />
                   </FormControl>
-                  <span>{field.value ? 'show' : 'remove'}</span>
+                  <span>{field.value ? t('show') : t('remove')}</span>
                 </div>
               </FormItem>
             )}
@@ -206,21 +207,21 @@ function TrialBalanceReportFilterForm({
               type="submit"
               className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
             >
-              Filter
+              {t('Filter')}
             </button>
             <button
               type="button"
               className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
               onClick={clearFilter}
             >
-              Clear
+              {t('Clear')}
             </button>
             <button
               type="button"
               className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
               onClick={closeModal}
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </form>

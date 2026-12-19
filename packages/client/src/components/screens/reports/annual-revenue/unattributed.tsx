@@ -5,6 +5,7 @@ import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-react';
 import { Card } from '@/components/ui/card.js';
 import { AnnualRevenueReportRecordFragmentDoc, Currency } from '@/gql/graphql.js';
 import type { FragmentType } from '@/gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
@@ -32,14 +33,20 @@ export const AnnualRevenueUnattributed = ({
           {expanded ? (
             <ChevronDown className="size-5 text-muted-foreground flex-shrink-0" />
           ) : (
-            <ChevronRight className="size-5 text-muted-foreground flex-shrink-0" />
+            <ChevronRight className="size-5 text-muted-foreground flex-shrink-0 rtl:rotate-180" />
           )}
           <AlertTriangle className="size-5 text-amber-600 flex-shrink-0" />
           <div className="text-start">
-            <p className="font-semibold text-foreground text-lg">Unattributed</p>
+            <p className="font-semibold text-foreground text-lg">{t('Unattributed')}</p>
             <p className="text-sm text-muted-foreground">
-              {records.length} record{records.length === 1 ? '' : 's'} with no single customer
-              (included in the total, in no country)
+              {records.length === 1
+                ? t('1 record with no single customer (included in the total, in no country)')
+                : t(
+                    '{count} records with no single customer (included in the total, in no country)',
+                    {
+                      count: records.length,
+                    },
+                  )}
             </p>
           </div>
         </div>

@@ -27,6 +27,7 @@ import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dynamic-report-template-name.js';
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { ChangePeriodDialog, type ChangePeriodDialogRef } from './dialogs/change-period-dialog.js';
 import {
@@ -346,7 +347,7 @@ export function DynamicReport() {
   // baseline changes stay on the page and ask through guardScopeChange below
   useUnsavedChangesGuard(
     hasUnsavedChanges,
-    'You have unsaved changes in the dynamic report. Discard them and leave?',
+    t('You have unsaved changes in the dynamic report. Discard them and leave?'),
   );
   // A period, owner or baseline change waiting on the discard prompt. Wrapped in an object because
   // useState would call a bare function as an updater.
@@ -1080,9 +1081,12 @@ export function DynamicReport() {
         }}
         diffSuspendedReason={
           snapshots.length === 0
-            ? 'No baseline yet — save this draft to start tracking changes'
+            ? t('No baseline yet — save this draft to start tracking changes')
             : baselineSnapshot && !isBaselineComparable
-              ? `Baseline covers ${baselineSnapshot.fromDate} to ${baselineSnapshot.toDate} — changes are hidden`
+              ? t('Baseline covers {from} to {to} — changes are hidden', {
+                  from: baselineSnapshot.fromDate,
+                  to: baselineSnapshot.toDate,
+                })
               : null
         }
       />
@@ -1095,10 +1099,10 @@ export function DynamicReport() {
         <div className="flex gap-4 h-full">
           <TreePanel
             treeId="bank"
-            title="Bank"
+            title={t('Bank')}
             nodes={bankTree}
             editMode={editMode}
-            emptyMessage="No entities remaining"
+            emptyMessage={t('No entities remaining')}
             isCollapsed={collapsedPanel === 'bank'}
             onToggleCollapse={() => handleToggleCollapse('bank')}
             onAddBranch={() => handleAddBranch('bank')}
@@ -1113,10 +1117,10 @@ export function DynamicReport() {
 
           <TreePanel
             treeId="report"
-            title="Report"
+            title={t('Report')}
             nodes={reportTree}
             editMode={editMode}
-            emptyMessage="Drop entities here to build your report"
+            emptyMessage={t('Drop entities here to build your report')}
             isCollapsed={collapsedPanel === 'report'}
             onToggleCollapse={() => handleToggleCollapse('report')}
             onAddBranch={() => handleAddBranch('report')}

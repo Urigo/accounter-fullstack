@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import { Tooltip } from './tooltip.js';
 
@@ -316,7 +317,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
     <div
       ref={panelRef}
       role="complementary"
-      aria-label="Document preview"
+      aria-label={t('Document preview')}
       style={{ width }}
       className="pointer-events-auto fixed inset-y-0 end-0 z-1001 flex flex-col border-s bg-white shadow-xl"
       // Keep clicks from reaching the row or form it was opened from (React bubbles portal events
@@ -327,22 +328,22 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the preview"
-        title="Drag to resize"
+        aria-label={t('Resize the preview')}
+        title={t('Drag to resize')}
         onPointerDown={startResize}
         className="absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
       />
       <div className="flex items-center gap-1 border-b px-2 py-1.5">
         <h2 className="me-auto text-sm font-semibold">
-          Document preview
+          {t('Document preview')}
           {pages.length > 1 && (
             <span className="ms-2 font-normal text-gray-500">
               {pages.length}
-              {probe ? '+' : ''} pages
+              {probe ? '+' : ''} {t('pages')}
             </span>
           )}
         </h2>
-        <Tooltip content="Zoom out" asChild>
+        <Tooltip content={t('Zoom out')} asChild>
           <Button
             variant="ghost"
             size="icon"
@@ -355,7 +356,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
         <span className="w-12 text-center text-xs tabular-nums text-gray-600">
           {Math.round(zoom * 100)}%
         </span>
-        <Tooltip content="Zoom in" asChild>
+        <Tooltip content={t('Zoom in')} asChild>
           <Button
             variant="ghost"
             size="icon"
@@ -365,19 +366,19 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
             <Plus className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip content="Fit to width" asChild>
+        <Tooltip content={t('Fit to width')} asChild>
           <Button variant="ghost" size="icon" className="size-7" onClick={() => zoomTo(() => 1)}>
             <Maximize2 className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip content="Open in a new tab" asChild>
+        <Tooltip content={t('Open in a new tab')} asChild>
           <Button variant="ghost" size="icon" className="size-7" asChild>
             <a href={src} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" />
             </a>
           </Button>
         </Tooltip>
-        <Tooltip content="Close" asChild>
+        <Tooltip content={t('Close')} asChild>
           <Button variant="ghost" size="icon" className="size-7" onClick={onClose}>
             <X className="size-4 text-gray-500" />
           </Button>
@@ -400,7 +401,11 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
             <img
               key={page}
               src={page}
-              alt={pages.length > 1 ? `Document page ${index + 1}` : 'Document scan'}
+              alt={
+                pages.length > 1
+                  ? t('Document page {page}', { page: index + 1 })
+                  : t('Document scan')
+              }
               draggable={false}
               className="block h-auto w-full max-w-none bg-white shadow"
             />

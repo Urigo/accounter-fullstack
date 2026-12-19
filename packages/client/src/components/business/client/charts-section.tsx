@@ -2,6 +2,7 @@ import { DollarSign, TrendingUp } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart.js';
+import { t } from '../../../i18n/index.js';
 
 const revenueData = [
   { month: 'Jan', revenue: 12_500, expenses: 8200 },
@@ -23,48 +24,48 @@ export function ChartsSection() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Revenue Analytics</CardTitle>
-        <CardDescription>Revenue and expenses over time</CardDescription>
+        <CardTitle>{t('Revenue Analytics')}</CardTitle>
+        <CardDescription>{t('Revenue and expenses over time')}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="grid gap-4 md:grid-cols-3 mb-6">
           <div className="rounded-lg border p-4 space-y-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <DollarSign className="h-4 w-4" />
-              Total Revenue
+              {t('Total Revenue')}
             </div>
             <p className="text-2xl font-bold">${totalRevenue.toLocaleString()}</p>
             <div className="flex items-center gap-1 text-sm text-green-600">
               <TrendingUp className="h-3 w-3" />
-              <span>+24.5% from last period</span>
+              <span>{t('+24.5% from last period')}</span>
             </div>
           </div>
 
           <div className="rounded-lg border p-4 space-y-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <DollarSign className="h-4 w-4" />
-              Average Monthly
+              {t('Average Monthly')}
             </div>
             <p className="text-2xl font-bold">
               ${avgRevenue.toLocaleString(undefined, { maximumFractionDigits: 0 })}
             </p>
             <div className="flex items-center gap-1 text-sm text-green-600">
               <TrendingUp className="h-3 w-3" />
-              <span>+18.2% growth rate</span>
+              <span>{t('+18.2% growth rate')}</span>
             </div>
           </div>
 
           <div className="rounded-lg border p-4 space-y-2">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <DollarSign className="h-4 w-4" />
-              Current Month
+              {t('Current Month')}
             </div>
             <p className="text-2xl font-bold">
               ${revenueData[revenueData.length - 1].revenue.toLocaleString()}
             </p>
             <div className="flex items-center gap-1 text-sm text-green-600">
               <TrendingUp className="h-3 w-3" />
-              <span>+8.0% from last month</span>
+              <span>{t('+8.0% from last month')}</span>
             </div>
           </div>
         </div>
@@ -72,11 +73,11 @@ export function ChartsSection() {
         <ChartContainer
           config={{
             revenue: {
-              label: 'Revenue',
+              label: t('Revenue'),
               color: 'var(--chart-1)',
             },
             expenses: {
-              label: 'Expenses',
+              label: t('Expenses'),
               color: 'var(--chart-2)',
             },
           }}

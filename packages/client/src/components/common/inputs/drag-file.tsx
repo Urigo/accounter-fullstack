@@ -1,6 +1,7 @@
 import { useCallback, useState, type DragEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { useUploadMultipleDocuments } from '../../../hooks/use-upload-multiple-documents.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 
 type DropHandlers<T extends HTMLElement> = {
@@ -59,7 +60,7 @@ export function useChargeFileDrop<T extends HTMLElement>(
       setDragging(false);
       const documents = [...event.dataTransfer.files];
       if (documents.length === 0) {
-        toast.error('Error', { description: 'No files found in the drop', duration: 5000 });
+        toast.error(t('Error'), { description: t('No files found in the drop'), duration: 5000 });
         return;
       }
       void uploadMultipleDocuments({ documents, chargeId, isSensitive: false }).then(uploaded => {

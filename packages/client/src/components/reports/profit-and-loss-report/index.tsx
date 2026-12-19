@@ -8,6 +8,7 @@ import {
   parseYearListSearchParam,
   parseYearSearchParam,
 } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import {
   getReportYearsSearchParams,
@@ -236,7 +237,7 @@ export const ProfitAndLossReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Profit and Loss Report"
+      title={t('Profit and Loss Report')}
       headerActions={<PrintToPdfButton filename={`profit_and_loss_${year}`} />}
     >
       {fetching ? (
@@ -259,7 +260,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableHead>Revenue</TableHead>
+                      <TableHead>{t('Revenue')}</TableHead>
                       <TableHead>{report.revenue.amount.formatted}</TableHead>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -272,7 +273,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Cost of Sales</TableCell>
+                      <TableCell>{t('Cost of Sales')}</TableCell>
                       <TableCell>{report.costOfSales.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -285,7 +286,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.costOfSales}
                 />
                 <TableRow>
-                  <TableHead>Gross Profit</TableHead>
+                  <TableHead>{t('Gross Profit')}</TableHead>
                   <TableHead>{report.grossProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -295,7 +296,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>R&D Expenses</TableCell>
+                      <TableCell>{t('R&D Expenses')}</TableCell>
                       <TableCell>
                         {report.researchAndDevelopmentExpenses.amount.formatted}
                       </TableCell>
@@ -312,7 +313,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Marketing Expenses</TableCell>
+                      <TableCell>{t('Marketing Expenses')}</TableCell>
                       <TableCell>{report.marketingExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -327,7 +328,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Management and General Expenses</TableCell>
+                      <TableCell>{t('Management and General Expenses')}</TableCell>
                       <TableCell>{report.managementAndGeneralExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -340,7 +341,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.managementAndGeneralExpenses}
                 />
                 <TableRow>
-                  <TableHead>Operating Profit</TableHead>
+                  <TableHead>{t('Operating Profit')}</TableHead>
                   <TableHead>{report.operatingProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -350,7 +351,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Financial Expenses</TableCell>
+                      <TableCell>{t('Financial Expenses')}</TableCell>
                       <TableCell>{report.financialExpenses.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -365,7 +366,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Other Income</TableCell>
+                      <TableCell>{t('Other Income')}</TableCell>
                       <TableCell>{report.otherIncome.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -378,7 +379,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   commentaryData={report.otherIncome}
                 />
                 <TableRow>
-                  <TableHead>Profit Before Tax</TableHead>
+                  <TableHead>{t('Profit Before Tax')}</TableHead>
                   <TableHead>{report.profitBeforeTax.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -386,7 +387,7 @@ export const ProfitAndLossReport = (): ReactElement => {
                   ))}
                 </TableRow>
                 <TableRow>
-                  <TableCell>Tax</TableCell>
+                  <TableCell>{t('Tax')}</TableCell>
                   <TableCell>{report.tax.formatted}</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -396,7 +397,7 @@ export const ProfitAndLossReport = (): ReactElement => {
               </TableBody>
               <tfoot>
                 <TableRow>
-                  <TableHead>Net Profit</TableHead>
+                  <TableHead>{t('Net Profit')}</TableHead>
                   <TableHead>{report.netProfit.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (

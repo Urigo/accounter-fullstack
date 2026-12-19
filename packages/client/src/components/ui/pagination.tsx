@@ -2,11 +2,12 @@ import React, { type ComponentProps } from 'react';
 import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 const Pagination = ({ className, ...props }: React.ComponentProps<'nav'>) => (
   <nav
     role="navigation"
-    aria-label="pagination"
+    aria-label={t('pagination')}
     className={cn('mx-auto flex w-full justify-center', className)}
     {...props}
   />
@@ -53,24 +54,24 @@ const PaginationPrevious = ({
   ...props
 }: React.ComponentProps<typeof PaginationLink>) => (
   <PaginationLink
-    aria-label="Go to previous page"
+    aria-label={t('Go to previous page')}
     size="default"
     className={cn('gap-1 ps-2.5', className)}
     {...props}
   >
-    <ChevronLeftIcon className="h-4 w-4" />
+    <ChevronLeftIcon className="h-4 w-4 rtl:rotate-180" />
   </PaginationLink>
 );
 PaginationPrevious.displayName = 'PaginationPrevious';
 
 const PaginationNext = ({ className, ...props }: React.ComponentProps<typeof PaginationLink>) => (
   <PaginationLink
-    aria-label="Go to next page"
+    aria-label={t('Go to next page')}
     size="default"
     className={cn('gap-1 pe-2.5', className)}
     {...props}
   >
-    <ChevronRightIcon className="h-4 w-4" />
+    <ChevronRightIcon className="h-4 w-4 rtl:rotate-180" />
   </PaginationLink>
 );
 PaginationNext.displayName = 'PaginationNext';
@@ -82,7 +83,7 @@ const PaginationEllipsis = ({ className, ...props }: React.ComponentProps<'span'
     {...props}
   >
     <EllipsisIcon className="h-4 w-4" />
-    <span className="sr-only">More pages</span>
+    <span className="sr-only">{t('More pages')}</span>
   </span>
 );
 PaginationEllipsis.displayName = 'PaginationEllipsis';

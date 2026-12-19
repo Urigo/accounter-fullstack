@@ -1,3 +1,4 @@
+import { t } from '../../../../i18n/index.js';
 import { rollup } from './rollup.js';
 import type { CustomData, FlatNode } from './types.js';
 import type { RowVisibility } from './visibility.js';
@@ -75,7 +76,7 @@ export type CommentView = { fromDate: string; toDate: string; scopeOwnerId: stri
 
 export const MAX_COMMENT_LENGTH = 10_000;
 
-export const COMMENTS_NEED_TEMPLATE = 'Save the template to start a discussion';
+export const COMMENTS_NEED_TEMPLATE = t('Save the template to start a discussion');
 
 /** Summarises each thread for its row, keyed by node id. */
 export function indexThreads(threads: readonly CommentThread[]): ThreadIndex {
@@ -206,7 +207,7 @@ export function messagePeriodChip(
   if (!periodDiffers && !ownerDiffers) return null;
   const parts: string[] = [];
   if (periodDiffers) parts.push(`${message.fromDate} – ${message.toDate}`);
-  if (ownerDiffers) parts.push(ownerName?.(message.scopeOwnerId) ?? 'another owner');
+  if (ownerDiffers) parts.push(ownerName?.(message.scopeOwnerId) ?? t('another owner'));
   return parts.join(' · ');
 }
 
@@ -244,7 +245,7 @@ export function groupDiscussions(
 
 /** "3 open threads inside", for a branch's dot. */
 export function openBelowLabel(count: number): string {
-  return `${count} open ${count === 1 ? 'thread' : 'threads'} inside`;
+  return count === 1 ? t('1 open thread inside') : t('{count} open threads inside', { count });
 }
 
 /** Whether a draft can be sent: something besides whitespace, within the length limit. */

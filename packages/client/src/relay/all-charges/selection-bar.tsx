@@ -5,6 +5,7 @@ import { ChargesBatchActionsMenu } from '../../components/charges/charges-batch-
 import type { ChargeRow } from '../../components/charges/charges-table.js';
 import { MergeChargesButton } from '../../components/common/index.js';
 import { Button } from '../../components/ui/button.js';
+import { t } from '../../i18n/index.js';
 import type { PaginatedTableFeaturesConfig } from '../../lib/table-features.js';
 
 type Props = {
@@ -35,11 +36,13 @@ export function SelectionBar({
   return (
     <div
       role="toolbar"
-      aria-label="Selected charges"
+      aria-label={t('Selected charges')}
       className="flex flex-wrap items-center gap-2 rounded-md bg-foreground py-1 pe-1 ps-4 text-background"
     >
-      <span className="me-2 text-sm font-semibold tabular-nums">{selected.length} selected</span>
-      <MergeChargesButton selected={selected} resetMergeList={onClear} label="Merge charges" />
+      <span className="me-2 text-sm font-semibold tabular-nums">
+        {t('{count} selected', { count: selected.length })}
+      </span>
+      <MergeChargesButton selected={selected} resetMergeList={onClear} label={t('Merge charges')} />
       <ChargesBatchActionsMenu table={table} variant="buttons" />
       <div className="grow" />
       <Button
@@ -49,7 +52,7 @@ export function SelectionBar({
         className="text-background hover:bg-background/10 hover:text-background"
       >
         <X className="size-4" />
-        Clear selection
+        {t('Clear selection')}
       </Button>
     </div>
   );

@@ -4,6 +4,7 @@ import {
   type ReportSubCommentaryTableFieldsFragment,
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { LedgerTable } from '../../ledger-table/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
@@ -80,8 +81,8 @@ export const ReportSubCommentaryRow = ({ subCommentaryData, dataRow }: Props): R
             <Table className="ms-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Entity</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('Entity')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>

@@ -14,6 +14,7 @@ import {
 } from '../../gql/graphql.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { AccounterTableRow, Tooltip } from '../common/index.js';
@@ -103,7 +104,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
     setFiltersContext(
       <div className="flex flex-row gap-x-5">
         <BusinessLedgerRecordsFilters filter={filter} setFilter={setFilter} />
-        <Tooltip content="Expand all accounts" asChild>
+        <Tooltip content={t('Expand all accounts')} asChild>
           <Button
             variant="outline"
             size="icon"
@@ -117,7 +118,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
             )}
           </Button>
         </Tooltip>
-        <Tooltip content="Expand all currencies" asChild>
+        <Tooltip content={t('Expand all currencies')} asChild>
           <Button
             variant="outline"
             size="icon"
@@ -153,11 +154,11 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
 
   const columns: Array<CellInfo> = [
     {
-      title: 'Business Name',
+      title: t('Business Name'),
       value: data => data.business.name,
     },
     {
-      title: 'Debit / Credit',
+      title: t('Debit / Credit'),
       value: data => (
         <div className="flex flex-col items-center">
           <p className="flex flex-row gap-2 whitespace-nowrap">
@@ -171,7 +172,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: 'Total',
+      title: t('Total'),
       value: data => (
         <div
           className={cn(
@@ -199,7 +200,10 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
   ];
 
   return (
-    <PageLayout title="Business Ledger Records" description="Business Ledger Records Summary">
+    <PageLayout
+      title={t('Business Ledger Records')}
+      description={t('Business Ledger Records Summary')}
+    >
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
@@ -209,7 +213,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
               {columns.map((c, index) =>
                 c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
               )}
-              <TableHead>More Info</TableHead>
+              <TableHead>{t('More Info')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -234,7 +238,7 @@ export const BusinessLedgerRecordsSummery = (): ReactElement => {
 function getCurrencyCells(currency: Currency): CellInfo[] {
   return [
     {
-      title: `${currency} Debit / Credit`,
+      title: t('{currency} Debit / Credit', { currency }),
       value: (data): ReactNode => {
         const currencySum = data.foreignCurrenciesSum.find(c => c.currency === currency);
         return currencySum ? (
@@ -251,7 +255,7 @@ function getCurrencyCells(currency: Currency): CellInfo[] {
       style: { whiteSpace: 'nowrap' },
     },
     {
-      title: `${currency} Total`,
+      title: t('{currency} Total', { currency }),
       value: (data): ReactNode => {
         const currencySum = data.foreignCurrenciesSum.find(c => c.currency === currency);
 

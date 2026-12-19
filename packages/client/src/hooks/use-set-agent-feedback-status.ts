@@ -3,6 +3,7 @@ import {
   SetAgentFeedbackStatusDocument,
   type SetAgentFeedbackStatusMutation,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { operationContextForBusiness } from '../providers/urql.js';
 import { notifyAgentFeedbackChanged } from './use-agent-feedback.js';
 import { useApiMutation } from './use-api-mutation.js';
@@ -29,10 +30,10 @@ type UseSetAgentFeedbackStatus = {
 };
 
 const STATUS_LABELS: Record<AgentFeedbackStatus, string> = {
-  [AgentFeedbackStatus.New]: 'new',
-  [AgentFeedbackStatus.Acknowledged]: 'acknowledged',
-  [AgentFeedbackStatus.Done]: 'done',
-  [AgentFeedbackStatus.Dismissed]: 'dismissed',
+  [AgentFeedbackStatus.New]: t('new'),
+  [AgentFeedbackStatus.Acknowledged]: t('acknowledged'),
+  [AgentFeedbackStatus.Done]: t('done'),
+  [AgentFeedbackStatus.Dismissed]: t('dismissed'),
 };
 
 /**
@@ -45,11 +46,13 @@ export const useSetAgentFeedbackStatus = (): UseSetAgentFeedbackStatus => {
   const { fetching, execute } = useApiMutation({
     document: SetAgentFeedbackStatusDocument,
     notificationId: variables => `setAgentFeedbackStatus-${variables.id}`,
-    loadingMessage: 'Updating feedback',
-    errorMessage: 'Could not update the feedback status',
+    loadingMessage: t('Updating feedback'),
+    errorMessage: t('Could not update the feedback status'),
     errorDescription: error => (error instanceof Error ? error.message : String(error)),
     select: data => data.setAgentFeedbackStatus,
-    successToast: result => ({ description: `Marked as ${STATUS_LABELS[result.status]}` }),
+    successToast: result => ({
+      description: t('Marked as {status}', { status: STATUS_LABELS[result.status] }),
+    }),
     onSuccess: () => notifyAgentFeedbackChanged(),
   });
 

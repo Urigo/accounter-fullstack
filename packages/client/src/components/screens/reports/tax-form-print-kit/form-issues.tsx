@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
+import { t } from '../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import {
   groupIssues,
@@ -17,20 +18,22 @@ const GROUP_STYLES: Record<
     className: 'border-2 border-red-500 bg-red-50 text-red-900 [&>svg]:text-red-600',
     icon: <CircleAlert className="size-4" />,
     title: count =>
-      `${count === 1 ? '1 error' : `${count} errors`}: the form cannot be filed until ${
-        count === 1 ? 'it is' : 'they are'
-      } resolved`,
+      count === 1
+        ? t('1 error: the form cannot be filed until it is resolved')
+        : t('{count} errors: the form cannot be filed until they are resolved', { count }),
   },
   WARNING: {
     className: 'border-amber-300 bg-amber-50 text-amber-900 [&>svg]:text-amber-700',
     icon: <TriangleAlert className="size-4" />,
     title: count =>
-      count === 1 ? '1 item to review before filing' : `${count} items to review before filing`,
+      count === 1
+        ? t('1 item to review before filing')
+        : t('{count} items to review before filing', { count }),
   },
   INFO: {
     className: 'border-blue-200 bg-blue-50 text-blue-900 [&>svg]:text-blue-700',
     icon: <Info className="size-4" />,
-    title: () => 'For information',
+    title: () => t('For information'),
   },
 };
 

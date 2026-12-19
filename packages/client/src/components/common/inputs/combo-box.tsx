@@ -1,6 +1,7 @@
 import React, { useMemo, type ComponentProps, type Ref } from 'react';
 import { Check, ChevronDownIcon, PlusIcon, XIcon } from 'lucide-react';
 import { useMediaQuery } from '../../../hooks/use-media-query.js';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -135,7 +136,7 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
-              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              clearLabel={clearable ? (clearLabel ?? t('Clear selection')) : undefined}
               onCreate={onCreate}
               createLabel={createLabel}
             />
@@ -177,7 +178,7 @@ export function ComboBox({
               data={data}
               placeholder={placeholder}
               value={value}
-              clearLabel={clearable ? (clearLabel ?? 'Clear selection') : undefined}
+              clearLabel={clearable ? (clearLabel ?? t('Clear selection')) : undefined}
               onCreate={onCreate}
               createLabel={createLabel}
             />
@@ -265,12 +266,12 @@ function OptionsList({
     // Filtering and ordering happen in `rankOptions`; see there for why cmdk's own filter isn't used.
     <Command shouldFilter={false}>
       <CommandInput
-        placeholder={placeholder ?? 'Filter options...'}
+        placeholder={placeholder ?? t('Filter options...')}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList ref={listRef}>
-        <CommandEmpty>No results found.</CommandEmpty>
+        <CommandEmpty>{t('No results found.')}</CommandEmpty>
         {/* Only offered before searching, so it never sits among (or stands in for) results. */}
         {clearLabel && value && !search ? (
           <CommandGroup>
@@ -323,7 +324,11 @@ function OptionsList({
               }}
             >
               <PlusIcon className="opacity-65" aria-hidden="true" />
-              <span>{createLabel ? createLabel(createSearch) : `Create "${createSearch}"`}</span>
+              <span>
+                {createLabel
+                  ? createLabel(createSearch)
+                  : t('Create "{search}"', { search: createSearch })}
+              </span>
             </CommandItem>
           </CommandGroup>
         ) : null}

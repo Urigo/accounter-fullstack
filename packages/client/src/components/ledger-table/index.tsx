@@ -17,6 +17,7 @@ import {
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import { EMPTY_UUID } from '@/helpers/consts.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { columns } from './columns.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -277,7 +278,7 @@ export const LedgerTable = ({
           ) : (
             <TableRow>
               <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
+                {t('No results.')}
               </TableCell>
             </TableRow>
           )}

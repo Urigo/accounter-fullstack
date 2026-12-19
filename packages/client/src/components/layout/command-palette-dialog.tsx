@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { Building2, FileSearch, Receipt } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import {
   CommandDialog,
@@ -79,18 +80,18 @@ export function CommandPaletteDialog({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Search"
-      description="Find a page, a business or a charge"
+      title={t('Search')}
+      description={t('Find a page, a business or a charge')}
     >
       <CommandInput
-        placeholder="Search pages, businesses, or charges…"
+        placeholder={t('Search pages, businesses, or charges…')}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList>
         {text && (
           // Always shown for any text: cmdk would hide a group none of whose items match it.
-          <CommandGroup heading="Charges" forceMount>
+          <CommandGroup heading={t('Charges')} forceMount>
             {UUID_PATTERN.test(text) && (
               <CommandItem
                 forceMount
@@ -98,7 +99,7 @@ export function CommandPaletteDialog({
                 onSelect={() => go(ROUTES.CHARGES.DETAIL(text))}
               >
                 <Receipt />
-                Open charge {text}
+                {t('Open charge {text}', { text })}
               </CommandItem>
             )}
             <CommandItem
@@ -107,11 +108,11 @@ export function CommandPaletteDialog({
               onSelect={() => go(ROUTES.CHARGES.ALL({ freeText: text }))}
             >
               <FileSearch />
-              Search charges for “{text}”
+              {t('Search charges for “{text}”', { text })}
             </CommandItem>
           </CommandGroup>
         )}
-        <CommandGroup heading="Pages">
+        <CommandGroup heading={t('Pages')}>
           {PAGES.map(page => (
             <CommandItem
               key={page.key}
@@ -125,7 +126,7 @@ export function CommandPaletteDialog({
           ))}
         </CommandGroup>
         {businesses.length > 0 && (
-          <CommandGroup heading="Businesses">
+          <CommandGroup heading={t('Businesses')}>
             {businesses.map(business => (
               <CommandItem
                 key={business.id}

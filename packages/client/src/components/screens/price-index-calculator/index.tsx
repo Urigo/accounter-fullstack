@@ -5,6 +5,7 @@ import {
   PriceIndexCalculatorSeriesDocument,
 } from '../../../gql/graphql.js';
 import { useUrlFilterState } from '../../../hooks/use-url-filter-state.js';
+import { t } from '../../../i18n/index.js';
 import { normalizeFilter } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { CalculatorForm } from './calculator-form.js';
@@ -109,8 +110,8 @@ export const PriceIndexCalculator = (): ReactElement => {
 
   return (
     <PageLayout
-      title="CPI Linkage Calculator"
-      description="Link an amount to the Israeli consumer price index between two dates"
+      title={t('CPI Linkage Calculator')}
+      description={t('Link an amount to the Israeli consumer price index between two dates')}
     >
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
         <CalculatorForm
@@ -133,12 +134,12 @@ export const PriceIndexCalculator = (): ReactElement => {
           fetching={seriesFetching}
           endpoints={[
             {
-              label: 'From',
+              label: t('From'),
               period: linkage.fromIndex.period,
               valueInLatestBase: linkage.fromIndex.valueInLatestBase,
             },
             {
-              label: 'To',
+              label: t('To'),
               period: linkage.toIndex.period,
               valueInLatestBase: linkage.toIndex.valueInLatestBase,
             },

@@ -4,6 +4,7 @@ import {
   type AddDepreciationRecordMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -38,11 +39,11 @@ export const useAddDepreciationRecord = (): UseAddDepreciationRecord => {
     document: AddDepreciationRecordDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding depreciation record',
-    errorMessage: 'Error adding depreciation record',
+    loadingMessage: t('Adding depreciation record'),
+    errorMessage: t('Error adding depreciation record'),
     commonErrorPath: 'insertDepreciationRecord',
     select: data => data.insertDepreciationRecord,
-    successToast: { description: 'Depreciation record was added' },
+    successToast: { description: t('Depreciation record was added') },
   });
 
   return {

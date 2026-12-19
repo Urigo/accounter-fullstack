@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { CombinedError } from 'urql';
 import { AcceptInvitationDocument, type AcceptInvitationMutation } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -26,10 +27,10 @@ export const useAcceptInvitation = (): UseAcceptInvitation => {
   const { fetching, error, execute } = useApiMutation({
     document: AcceptInvitationDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Accepting invitation',
-    errorMessage: 'Error accepting invitation',
+    loadingMessage: t('Accepting invitation'),
+    errorMessage: t('Error accepting invitation'),
     select: data => data.acceptInvitation,
-    successToast: { description: 'Invitation accepted successfully' },
+    successToast: { description: t('Invitation accepted successfully') },
     errorToast: { duration: 10_000 },
   });
 

@@ -1,5 +1,6 @@
 import type { BenefitedIntangibleAssetInput, BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
+import { t } from '../../../i18n/index.js';
 
 /**
  * The asset kinds, in the order form 973 Part C lists them, with English and Hebrew names. The
@@ -104,54 +105,63 @@ export function formStateToInput(
 ): { input: BenefitedIntangibleAssetInput } | { error: string } {
   const description = form.description.trim();
   if (!description) {
-    return { error: 'Describe the asset' };
+    return { error: t('Describe the asset') };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(form.developmentStartDate)) {
-    return { error: 'Enter the date the development started' };
+    return { error: t('Enter the date the development started') };
   }
   const fromYear = parseYear(form.fromYear);
   if (fromYear === null) {
-    return { error: 'Enter the first year as four digits' };
+    return { error: t('Enter the first year as four digits') };
   }
   let toYear: number | null = null;
   if (form.toYear.trim()) {
     toYear = parseYear(form.toYear);
     if (toYear === null) {
-      return { error: 'Enter the last year as four digits, or leave it empty' };
+      return { error: t('Enter the last year as four digits, or leave it empty') };
     }
     if (toYear < fromYear) {
-      return { error: 'The last year cannot be before the first year' };
+      return { error: t('The last year cannot be before the first year') };
     }
   }
   const openingQualifyingRd = parseAmount(form.openingQualifyingRd);
   if (openingQualifyingRd === null) {
     return {
-      error: `Enter the qualifying R&D amount as a number up to ${MAX_ASSET_AMOUNT}, with up to two decimals`,
+      error: t('Enter the qualifying R&D amount as a number up to {max}, with up to two decimals', {
+        max: MAX_ASSET_AMOUNT,
+      }),
     };
   }
   const openingTotalRd = parseAmount(form.openingTotalRd);
   if (openingTotalRd === null) {
     return {
-      error: `Enter the total R&D amount as a number up to ${MAX_ASSET_AMOUNT}, with up to two decimals`,
+      error: t('Enter the total R&D amount as a number up to {max}, with up to two decimals', {
+        max: MAX_ASSET_AMOUNT,
+      }),
     };
   }
   if (openingQualifyingRd > openingTotalRd) {
-    return { error: 'The qualifying R&D amount cannot exceed the total' };
+    return { error: t('The qualifying R&D amount cannot exceed the total') };
   }
   let openingAsOfYear: number | null = null;
   if (form.openingAsOfYear.trim()) {
     openingAsOfYear = parseYear(form.openingAsOfYear);
     if (openingAsOfYear === null) {
-      return { error: 'Enter the opening balance year as four digits, or leave it empty' };
+      return { error: t('Enter the opening balance year as four digits, or leave it empty') };
     }
     const developmentStartYear = Number(form.developmentStartDate.slice(0, 4));
     if (openingAsOfYear < developmentStartYear) {
       return {
-        error: `The opening balance year cannot be before the year development started (${developmentStartYear})`,
+        error: t(
+          'The opening balance year cannot be before the year development started ({year})',
+          {
+            year: developmentStartYear,
+          },
+        ),
       };
     }
   } else if (openingTotalRd > 0) {
-    return { error: 'Enter the year the opening balance is as of' };
+    return { error: t('Enter the year the opening balance is as of') };
   }
   return {
     input: {

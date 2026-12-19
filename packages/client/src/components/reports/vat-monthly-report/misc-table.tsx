@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import type { VatReportFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import type { MiscTableApprovals_charges$key } from '../../../relay/__generated__/MiscTableApprovals_charges.graphql.js';
 import type { MiscTableCountsQuery } from '../../../relay/__generated__/MiscTableCountsQuery.graphql.js';
 import type { MiscTableGroupQuery } from '../../../relay/__generated__/MiscTableGroupQuery.graphql.js';
@@ -80,23 +81,24 @@ const GROUPS: Array<{
 }> = [
   {
     group: 'TO_DO',
-    title: 'Other charges: to do',
-    description: 'Not approved, and the ledger is missing, out of date or does not balance.',
+    title: t('Other charges: to do'),
+    description: t('Not approved, and the ledger is missing, out of date or does not balance.'),
     count: counts => counts.toDo,
     tone: 'warning',
   },
   {
     group: 'IN_PROGRESS',
-    title: 'Other charges: half done',
-    description:
+    title: t('Other charges: half done'),
+    description: t(
       'Approved but the ledger needs work, or the ledger is current but the charge is not approved.',
+    ),
     count: counts => counts.inProgress,
     tone: 'default',
   },
   {
     group: 'DONE',
-    title: 'Other charges: done',
-    description: 'Approved, with a current ledger.',
+    title: t('Other charges: done'),
+    description: t('Approved, with a current ledger.'),
     count: counts => counts.done,
     tone: 'success',
   },

@@ -11,6 +11,7 @@ import {
   standardPlan,
 } from '@/helpers/index.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
+import { t } from '../../../i18n/index.js';
 import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
@@ -88,7 +89,7 @@ export function ContractsSection({ clientId }: Props) {
   }, [data?.contractsByClient]);
 
   if (fetching) {
-    return <div>Loading contracts...</div>;
+    return <div>{t('Loading contracts...')}</div>;
   }
 
   return (
@@ -96,8 +97,10 @@ export function ContractsSection({ clientId }: Props) {
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Contracts</CardTitle>
-            <CardDescription>Current and past contracts sorted by start date</CardDescription>
+            <CardTitle>{t('Contracts')}</CardTitle>
+            <CardDescription>
+              {t('Current and past contracts sorted by start date')}
+            </CardDescription>
           </div>
           <ModifyContractDialog clientId={clientId} onDone={refetch} />
         </div>
@@ -134,7 +137,7 @@ function ContractCard({
           <div className="flex items-center gap-2">
             <h4 className="font-semibold">{contract.product}</h4>
             <Badge variant={isActive ? 'default' : 'secondary'}>
-              {contract.isActive ? 'Active' : 'Inactive'}
+              {contract.isActive ? t('Active') : t('Inactive')}
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground font-mono">{contract.id}</p>
@@ -159,7 +162,7 @@ function ContractCard({
         <div className="space-y-0">
           <p className="text-sm text-muted-foreground flex items-center gap-1">
             <Calendar className="h-3 w-3" />
-            Contract Period
+            {t('Contract Period')}
           </p>
           <p className="text-sm font-medium">
             {new Date(contract.startDate).toLocaleDateString()} →{' '}
@@ -168,7 +171,7 @@ function ContractCard({
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">PO Numbers</p>
+          <p className="text-sm text-muted-foreground">{t('PO Numbers')}</p>
           <p className="text-sm font-medium font-mono">
             {contract.purchaseOrders.toReversed()[0] ?? ''}
           </p>
@@ -187,43 +190,45 @@ function ContractCard({
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Payment</p>
+          <p className="text-sm text-muted-foreground">{t('Payment')}</p>
           <p className="text-sm font-medium">
             {formatAmountWithCurrency(contract.amount.raw, contract.amount.currency)}
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Billing Cycle</p>
+          <p className="text-sm text-muted-foreground">{t('Billing Cycle')}</p>
           <p className="text-sm font-medium">{standardBillingCycle(contract.billingCycle)}</p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Subscription Plan</p>
+          <p className="text-sm text-muted-foreground">{t('Subscription Plan')}</p>
           <p className="text-sm font-medium">
-            {contract.plan ? standardPlan(contract.plan) : 'N/A'}
+            {contract.plan ? standardPlan(contract.plan) : t('N/A')}
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Operations limit / month</p>
+          <p className="text-sm text-muted-foreground">{t('Operations limit / month')}</p>
           <p
             className="text-sm font-medium"
-            title={`${contract.operationsLimit.toLocaleString()} operations a month`}
+            title={t('{count} operations a month', {
+              count: contract.operationsLimit.toLocaleString(),
+            })}
           >
             {formatCompactNumber(contract.operationsLimit as unknown as bigint)}
           </p>
         </div>
 
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Document Type</p>
+          <p className="text-sm text-muted-foreground">{t('Document Type')}</p>
           <p className="text-sm font-medium">{getDocumentNameFromType(contract.documentType)}</p>
         </div>
       </div>
 
       {contract.remarks && (
         <div className="space-y-0">
-          <p className="text-sm text-muted-foreground">Remark</p>
+          <p className="text-sm text-muted-foreground">{t('Remark')}</p>
           <p className="text-sm">{contract.remarks}</p>
         </div>
       )}

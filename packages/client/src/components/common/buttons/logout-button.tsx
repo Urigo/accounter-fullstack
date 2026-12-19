@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 import { useLogout } from '../../../hooks/use-logout.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 
 export function LogoutButton(): ReactElement {
@@ -7,7 +8,7 @@ export function LogoutButton(): ReactElement {
 
   return (
     <Button variant="ghost" onClick={handleLogout}>
-      Log out
+      {t('Log out')}
     </Button>
   );
 }

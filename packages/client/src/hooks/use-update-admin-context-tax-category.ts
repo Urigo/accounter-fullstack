@@ -3,6 +3,7 @@ import {
   type UpdateAdminContextTaxCategoryMutation,
   type UpdateAdminContextTaxCategoryMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -26,10 +27,10 @@ export const useUpdateAdminContextTaxCategory = (): UseUpdateAdminContextTaxCate
   const { fetching, execute } = useApiMutation({
     document: UpdateAdminContextTaxCategoryDocument,
     notificationId: 'updateAdminContextTaxCategory',
-    loadingMessage: 'Saving the tax category setting',
-    errorMessage: 'Error saving the tax category setting',
+    loadingMessage: t('Saving the tax category setting'),
+    errorMessage: t('Error saving the tax category setting'),
     select: data => data.updateAdminContext,
-    successToast: { description: 'The tax category setting was saved' },
+    successToast: { description: t('The tax category setting was saved') },
   });
 
   return { fetching, updateAdminContextTaxCategory: execute };

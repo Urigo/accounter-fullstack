@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { Badge } from '@/components/ui/badge.js';
 import { cn } from '@/lib/utils.js';
+import { t, tc } from '../../../i18n/index.js';
 import { formatCommentDate, type TitleComponent } from './thread-view.js';
 import type { CommentThread, DetachedThread, DiscussionGroups } from './utils/comments.js';
 
@@ -10,8 +11,8 @@ function DefaultTitle({ className, children }: { className?: string; children?: 
 }
 
 function detachedReasonText(entry: DetachedThread): string {
-  if (entry.reason === 'hidden-in-period') return 'No activity in this period';
-  return entry.isGhost ? 'Removed from the report since the last save' : 'Not in the report';
+  if (entry.reason === 'hidden-in-period') return t('No activity in this period');
+  return entry.isGhost ? t('Removed from the report since the last save') : t('Not in the report');
 }
 
 export type DiscussionsListProps = {
@@ -57,7 +58,7 @@ export function DiscussionsList({
             'flex w-full flex-col gap-1 rounded-md border px-3 py-2 text-start transition-colors',
             'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           )}
-          aria-label={`Open the discussion on ${label}`}
+          aria-label={t('Open the discussion on {label}', { label })}
           data-discussion={thread.nodeId}
         >
           {path.length > 0 && (
@@ -72,11 +73,11 @@ export function DiscussionsList({
           </span>
           {last && (
             <span className="line-clamp-2 text-xs text-muted-foreground">
-              <span className="font-medium">{last.author ?? 'a former user'}</span>
+              <span className="font-medium">{last.author ?? t('a former user')}</span>
               {' · '}
               {formatCommentDate(last.createdAt)}
               {' — '}
-              {last.deletedAt ? <em>Message deleted</em> : last.content}
+              {last.deletedAt ? <em>{t('Message deleted')}</em> : last.content}
             </span>
           )}
           {extra}
@@ -104,30 +105,32 @@ export function DiscussionsList({
   if (error) {
     body = <p className="py-8 text-center text-sm text-destructive">{error}</p>;
   } else if (isLoading && total === 0) {
-    body = <p className="py-8 text-center text-sm text-muted-foreground">Loading discussions…</p>;
+    body = (
+      <p className="py-8 text-center text-sm text-muted-foreground">{t('Loading discussions…')}</p>
+    );
   } else if (total === 0) {
     body = (
       <p className="py-8 text-center text-sm text-muted-foreground">
-        No discussions yet. Hover a report row and click its speech bubble to start one.
+        {t('No discussions yet. Hover a report row and click its speech bubble to start one.')}
       </p>
     );
   } else {
     body = (
       <div className="flex flex-col gap-6">
         {section(
-          'Open',
+          t('Open'),
           'open',
           groups.open.length,
           groups.open.map(thread => item(thread)),
         )}
         {section(
-          'Resolved',
+          t('Resolved'),
           'resolved',
           groups.resolved.length,
           groups.resolved.map(thread => item(thread)),
         )}
         {section(
-          'Not in report',
+          t('Not in report'),
           'detached',
           groups.detached.length,
           groups.detached.map(entry =>
@@ -139,7 +142,7 @@ export function DiscussionsList({
                 </Badge>
                 {entry.thread.resolvedAt && (
                   <Badge variant="secondary" className="text-xs">
-                    Resolved
+                    {tc('status', 'Resolved')}
                   </Badge>
                 )}
               </span>,
@@ -153,9 +156,9 @@ export function DiscussionsList({
   return (
     <div className="flex h-full min-h-0 flex-col" data-discussions-list>
       <div className="border-b p-4 pe-12">
-        <Title className="text-base font-semibold">Discussions</Title>
+        <Title className="text-base font-semibold">{t('Discussions')}</Title>
         <p className="text-xs text-muted-foreground">
-          Shared by every period of this template. Posting takes effect immediately.
+          {t('Shared by every period of this template. Posting takes effect immediately.')}
         </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>

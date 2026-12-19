@@ -13,6 +13,7 @@ import {
   DepositTransactionFieldsFragmentDoc,
   SharedDepositTransactionsDocument,
 } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import {
   DiscussionCounter,
   itemDiscussionsOf,
@@ -181,7 +182,7 @@ export function DepositsTransactionsTable({
           ? [
               {
                 id: 'actions',
-                header: 'Actions',
+                header: t('Actions'),
                 cell: ({ row }) => (
                   <div className="flex items-center gap-1">
                     {enableChargeLink && row.original.chargeId ? (
@@ -191,7 +192,7 @@ export function DepositsTransactionsTable({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Charge
+                          {t('Charge')}
                           <ExternalLink className="ms-1 size-3" />
                         </Link>
                       </Button>
@@ -214,7 +215,7 @@ export function DepositsTransactionsTable({
           ? [
               {
                 id: 'discussions',
-                header: () => <span className="sr-only">Discussions</span>,
+                header: () => <span className="sr-only">{t('Discussions')}</span>,
                 enableSorting: false,
                 cell: ({ row }) =>
                   row.original.kind === 'transaction' ? (
@@ -272,8 +273,9 @@ export function DepositsTransactionsTable({
         <div className="mb-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">
           {timelineMissing && (
             <div>
-              The deposit timeline couldn&apos;t be built, so capitalized interest, tax and
-              revaluations are not shown and the balances cover the transactions only.
+              {t(
+                "The deposit timeline couldn't be built, so capitalized interest, tax and revaluations are not shown and the balances cover the transactions only.",
+              )}
             </div>
           )}
           {timelineWarnings.map(warning => (
@@ -281,8 +283,10 @@ export function DepositsTransactionsTable({
           ))}
           {unmatchedTaxEvents.length > 0 && (
             <div>
-              {unmatchedTaxEvents.length} bank tax event(s) of this account match no deposit event
-              (is a deposit charge unassigned?):{' '}
+              {t(
+                '{count} bank tax event(s) of this account match no deposit event (is a deposit charge unassigned?):',
+                { count: unmatchedTaxEvents.length },
+              )}{' '}
               {unmatchedTaxEvents
                 .map(e => `${e.date} ${e.actionTypeDescription} ${e.taxableAmount.formatted}`)
                 .join(', ')}
@@ -318,7 +322,7 @@ export function DepositsTransactionsTable({
           ) : (
             <TableRow>
               <TableCell colSpan={columnsWithActions.length} className="h-24 text-center">
-                No transactions in this deposit.
+                {t('No transactions in this deposit.')}
               </TableCell>
             </TableRow>
           )}

@@ -3,6 +3,7 @@ import {
   type UpdateContractMutation,
   type UpdateContractMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -30,11 +31,12 @@ export const useUpdateContract = (): UseUpdateContract => {
   const { fetching, execute } = useApiMutation({
     document: UpdateContractDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.contractId}`,
-    loadingMessage: 'Updating contract',
-    errorMessage: variables => `Error updating contract ID [${variables.contractId}]`,
+    loadingMessage: t('Updating contract'),
+    errorMessage: variables =>
+      t('Error updating contract ID [{contractId}]', { contractId: variables.contractId }),
     commonErrorPath: 'updateContract',
     select: data => data.updateContract,
-    successToast: { description: 'Contract updated' },
+    successToast: { description: t('Contract updated') },
   });
 
   return {

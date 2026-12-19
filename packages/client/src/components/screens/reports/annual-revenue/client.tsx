@@ -8,6 +8,7 @@ import {
   type AnnualRevenueReportClientFragment,
 } from '@/gql/graphql.js';
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
@@ -87,13 +88,14 @@ export const AnnualRevenueClient = ({
           {expanded ? (
             <ChevronDown className="size-4 text-muted-foreground flex-shrink-0" />
           ) : (
-            <ChevronRight className="size-4 text-muted-foreground flex-shrink-0" />
+            <ChevronRight className="size-4 text-muted-foreground flex-shrink-0 rtl:rotate-180" />
           )}
           <div className="text-start">
             <p className="font-medium text-foreground text-sm">{client.name}</p>
             <p className="text-xs text-muted-foreground">
-              {client.records?.length || 0} record
-              {client.records?.length === 1 ? '' : 's'}
+              {client.records?.length === 1
+                ? t('1 record')
+                : t('{count} records', { count: client.records?.length || 0 })}
             </p>
           </div>
         </div>

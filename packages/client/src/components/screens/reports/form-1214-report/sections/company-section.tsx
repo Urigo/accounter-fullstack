@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Form1214CompanySectionFragmentDoc } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { Form1214CompanyEditor, Form1214PreparerEditor } from '../company-editor.js';
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
@@ -57,7 +58,7 @@ export function Form1214CompanySection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="company" title="Company details">
+    <Section id="company" title={t('Company details')}>
       <div className="space-y-6">
         <Form1214CompanyEditor key={`company-${year}`} company={company} />
         <Form1214PreparerEditor key={`preparer-${year}`} preparer={preparer} />

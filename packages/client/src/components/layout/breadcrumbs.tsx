@@ -2,6 +2,7 @@ import { Fragment, useMemo, type ReactElement } from 'react';
 import { ChevronRight, Home } from 'lucide-react';
 import { Link, useLocation, useMatches } from 'react-router-dom';
 import type { RouteHandle } from '@/router/types.js';
+import { t } from '../../i18n/index.js';
 
 interface Crumb {
   title: string;
@@ -30,7 +31,7 @@ export function Breadcrumbs(): ReactElement {
       const title =
         typeof handle.breadcrumb === 'function'
           ? handle.breadcrumb(match.params, { data: match.data, searchParams })
-          : handle.breadcrumb || 'Page';
+          : handle.breadcrumb || t('Page');
 
       return {
         title,
@@ -45,12 +46,12 @@ export function Breadcrumbs(): ReactElement {
   }
 
   return (
-    <nav aria-label="Breadcrumb" className="flex items-center space-x-1 text-sm text-gray-600">
+    <nav aria-label={t('Breadcrumb')} className="flex items-center gap-1 text-sm text-gray-600">
       {/* Home icon as first item */}
       <Link
         to="/"
         className="flex items-center hover:text-gray-900 transition-colors"
-        aria-label="Home"
+        aria-label={t('Home')}
       >
         <Home className="h-4 w-4" />
       </Link>
@@ -58,7 +59,7 @@ export function Breadcrumbs(): ReactElement {
       {/* Breadcrumb items */}
       {crumbs.map((crumb, index) => (
         <Fragment key={`${crumb.path}-${index}`}>
-          <ChevronRight className="h-4 w-4 text-gray-400" />
+          <ChevronRight className="h-4 w-4 text-gray-400 rtl:rotate-180" />
           {crumb.isLast ? (
             <span className="font-medium text-gray-900" aria-current="page">
               {crumb.title}

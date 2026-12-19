@@ -4,6 +4,7 @@ import {
   type CreateEmailIngestionSenderTagRuleMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -39,12 +40,15 @@ export const useCreateEmailIngestionSenderTagRule = (): UseCreateEmailIngestionS
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables =>
       `createEmailIngestionSenderTagRule-${variables.input.senderEmail}-${variables.input.tagId}`,
-    loadingMessage: 'Adding sender tag rule',
-    errorMessage: variables => `Error adding a tag rule for ${variables.input.senderEmail}`,
+    loadingMessage: t('Adding sender tag rule'),
+    errorMessage: variables =>
+      t('Error adding a tag rule for {senderEmail}', { senderEmail: variables.input.senderEmail }),
     commonErrorPath: 'createEmailIngestionSenderTagRule',
     select: data => data.createEmailIngestionSenderTagRule,
     successToast: (_result, variables) => ({
-      description: `Mail from ${variables.input.senderEmail} will be tagged`,
+      description: t('Mail from {senderEmail} will be tagged', {
+        senderEmail: variables.input.senderEmail,
+      }),
     }),
   });
 

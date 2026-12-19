@@ -445,7 +445,7 @@ exports[`Form901aReport markup > a failed load 1`] = `
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
 <h5 class="font-medium leading-none mb-1 tracking-tight">Could not load the report</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">Not allowed</div>
 </div>
@@ -485,7 +485,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-gray-950 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-white border border-gray-200 print:hidden px-4 py-3 relative rounded-lg text-gray-950 text-sm w-full" data-testid="not-required-banner">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-gray-950 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-white border border-gray-200 print:hidden px-4 py-3 relative rounded-lg text-gray-950 text-sm w-full" data-testid="not-required-banner">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -498,7 +498,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <div class="[&amp;_p]:leading-relaxed text-sm">Per the recorded tax-incentive regime, this company is not an industrial preferred enterprise in 2024. The form is still shown below, filled in from the books.</div>
 </div>
 <div class="flex flex-col gap-3 print:hidden" data-testid="form-901a-issues">
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="unattributed-revenue">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="unattributed-revenue">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-circle lucide-circle-alert lucide-circle-exclamation-point size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -510,7 +510,7 @@ exports[`Form901aReport markup > a form that is not required, with errors and un
 <h5 class="font-medium leading-none mb-1 tracking-tight">₪ 5,000 (4.50%) of the revenue is on no row of the form</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">This revenue has no customer or country, so the rows below add up to the total less this amount. The form has no line for it: attribute it to a customer before filing.</div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-600 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="issues-error">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-600 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-red-50 border-2 border-red-500 px-4 py-3 relative rounded-lg text-red-900 text-sm w-full" data-testid="issues-error">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-circle lucide-circle-alert lucide-circle-exclamation-point size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>
@@ -890,7 +890,7 @@ exports[`Form901aReport markup > a load error while the previous report is still
 </button>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-red-500 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 border border-red-500/50 print:hidden px-4 py-3 relative rounded-lg text-red-500 text-sm w-full">
 <h5 class="font-medium leading-none mb-1 tracking-tight">Could not load the report</h5>
 <div class="[&amp;_p]:leading-relaxed text-sm">offline</div>
 </div>
@@ -1257,7 +1257,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 </div>
 </div>
 <div class="flex flex-col gap-3 print:hidden" data-testid="form-901a-issues">
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-amber-700 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-amber-50 border border-amber-300 px-4 py-3 relative rounded-lg text-amber-900 text-sm w-full" data-testid="issues-warning">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-amber-700 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-amber-50 border border-amber-300 px-4 py-3 relative rounded-lg text-amber-900 text-sm w-full" data-testid="issues-warning">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-alert-triangle lucide-triangle-alert lucide-triangle-exclamation-point size-4" aria-hidden="true">
 <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3">
 </path>
@@ -1274,7 +1274,7 @@ exports[`Form901aReport markup > a required form with markets, warnings and info
 </ul>
 </div>
 </div>
-<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:left-4 [&amp;>svg]:text-blue-700 [&amp;>svg]:top-4 [&amp;>svg~*]:pl-7 bg-blue-50 border border-blue-200 px-4 py-3 relative rounded-lg text-blue-900 text-sm w-full" data-testid="issues-info">
+<div role="alert" class="[&amp;>svg+div]:translate-y-[-3px] [&amp;>svg]:absolute [&amp;>svg]:start-4 [&amp;>svg]:text-blue-700 [&amp;>svg]:top-4 [&amp;>svg~*]:ps-7 bg-blue-50 border border-blue-200 px-4 py-3 relative rounded-lg text-blue-900 text-sm w-full" data-testid="issues-info">
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-info size-4" aria-hidden="true">
 <circle cx="12" cy="12" r="10">
 </circle>

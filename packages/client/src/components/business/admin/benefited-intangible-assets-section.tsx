@@ -43,6 +43,7 @@ import type { BenefitedIntangibleAssetKind } from '@/gql/graphql.js';
 import { useDeleteBenefitedIntangibleAsset } from '@/hooks/use-delete-benefited-intangible-asset.js';
 import { useInsertBenefitedIntangibleAsset } from '@/hooks/use-insert-benefited-intangible-asset.js';
 import { useUpdateBenefitedIntangibleAsset } from '@/hooks/use-update-benefited-intangible-asset.js';
+import { t } from '../../../i18n/index.js';
 import type { BenefitedIntangibleAssetsSectionQuery } from '../../../relay/__generated__/BenefitedIntangibleAssetsSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import {
@@ -152,17 +153,17 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
           <div className="flex flex-col gap-1.5">
             <CardTitle className="flex items-center gap-2">
               <Cpu className="size-5" />
-              Benefited intangible assets
+              {t('Benefited intangible assets')}
             </CardTitle>
             <CardDescription>
-              The patents, software and know-how the business holds under a technology regime, by
-              tax year. Annual form 973 lists the assets active in its year (Part C); assets under
-              one product group are reported together.
+              {t(
+                'The patents, software and know-how the business holds under a technology regime, by tax year. Annual form 973 lists the assets active in its year (Part C); assets under one product group are reported together.',
+              )}
             </CardDescription>
           </div>
           <Button type="button" size="sm" onClick={() => setEditing({ kind: 'new' })}>
             <Plus className="size-4" />
-            Add asset
+            {t('Add asset')}
           </Button>
         </div>
       </CardHeader>
@@ -170,22 +171,24 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
         {fetching && !assets && <AccounterSpinner className="size-12 self-center" />}
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Failed to load benefited intangible assets</AlertTitle>
+            <AlertTitle>{t('Failed to load benefited intangible assets')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
         {assets && assets.length === 0 && (
-          <p className="text-sm text-muted-foreground">No benefited intangible asset is set.</p>
+          <p className="text-sm text-muted-foreground">
+            {t('No benefited intangible asset is set.')}
+          </p>
         )}
         {assets && assets.length > 0 && (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Asset</TableHead>
-                <TableHead>Years</TableHead>
-                <TableHead>Development started</TableHead>
-                <TableHead>Product group</TableHead>
-                <TableHead>Opening R&amp;D (qualifying / total)</TableHead>
+                <TableHead>{t('Asset')}</TableHead>
+                <TableHead>{t('Years')}</TableHead>
+                <TableHead>{t('Development started')}</TableHead>
+                <TableHead>{t('Product group')}</TableHead>
+                <TableHead>{t('Opening R&D (qualifying / total)')}</TableHead>
                 <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
@@ -206,7 +209,11 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
                   <TableCell>
                     {asset.openingAsOfYear == null
                       ? '-'
-                      : `${amountFormat.format(asset.openingQualifyingRd)} / ${amountFormat.format(asset.openingTotalRd)} (as of ${asset.openingAsOfYear})`}
+                      : t('{qualifying} / {total} (as of {year})', {
+                          qualifying: amountFormat.format(asset.openingQualifyingRd),
+                          total: amountFormat.format(asset.openingTotalRd),
+                          year: asset.openingAsOfYear,
+                        })}
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
@@ -214,7 +221,7 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label="Edit asset"
+                        aria-label={t('Edit asset')}
                         onClick={() => setEditing({ kind: 'edit', asset })}
                       >
                         <Pencil className="size-4" />
@@ -223,7 +230,7 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label="Delete asset"
+                        aria-label={t('Delete asset')}
                         onClick={() => setDeleting(asset)}
                       >
                         <Trash2 className="size-4" />
@@ -254,17 +261,24 @@ export function BenefitedIntangibleAssetsCard({ adminBusinessId }: Props): React
       <AlertDialog open={!!deleting} onOpenChange={open => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this asset?</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete this asset?')}</AlertDialogTitle>
             <AlertDialogDescription>
               {deleting &&
-                `${deleting.description} (${assetKindLabel(deleting.kind)}), ${formatYearRange(deleting.fromYear, deleting.toYear)}. Form 973 for those years will no longer list it.`}
+                t(
+                  '{description} ({kind}), {years}. Form 973 for those years will no longer list it.',
+                  {
+                    description: deleting.description,
+                    kind: assetKindLabel(deleting.kind),
+                    years: formatYearRange(deleting.fromYear, deleting.toYear),
+                  },
+                )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingNow}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletingNow}>{t('Cancel')}</AlertDialogCancel>
             {/* a plain button: an AlertDialogAction closes the dialog even when the delete fails */}
             <Button type="button" disabled={deletingNow} onClick={onConfirmDelete}>
-              Delete
+              {t('Delete')}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -328,14 +342,14 @@ function AssetDialog({
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{editing.kind === 'edit' ? 'Edit asset' : 'Add asset'}</DialogTitle>
+          <DialogTitle>{editing.kind === 'edit' ? t('Edit asset') : t('Add asset')}</DialogTitle>
           <DialogDescription>
-            Years are inclusive. Leave the last year empty for an asset still benefited.
+            {t('Years are inclusive. Leave the last year empty for an asset still benefited.')}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-kind">Kind</Label>
+            <Label htmlFor="asset-kind">{t('Kind')}</Label>
             <Select
               value={form.kind}
               onValueChange={value => set('kind', value as BenefitedIntangibleAssetKind)}
@@ -353,7 +367,7 @@ function AssetDialog({
             </Select>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-start-date">Development started on</Label>
+            <Label htmlFor="asset-start-date">{t('Development started on')}</Label>
             <Input
               id="asset-start-date"
               type="date"
@@ -362,7 +376,7 @@ function AssetDialog({
             />
           </div>
           <div className="flex flex-col gap-2 md:col-span-2">
-            <Label htmlFor="asset-description">Description</Label>
+            <Label htmlFor="asset-description">{t('Description')}</Label>
             <Input
               id="asset-description"
               value={form.description}
@@ -370,7 +384,7 @@ function AssetDialog({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-from-year">First year</Label>
+            <Label htmlFor="asset-from-year">{t('First year')}</Label>
             <Input
               id="asset-from-year"
               inputMode="numeric"
@@ -380,21 +394,21 @@ function AssetDialog({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-to-year">Last year</Label>
+            <Label htmlFor="asset-to-year">{t('Last year')}</Label>
             <Input
               id="asset-to-year"
               inputMode="numeric"
-              placeholder="Still benefited"
+              placeholder={t('Still benefited')}
               value={form.toYear}
               onChange={event => set('toYear', event.target.value)}
             />
           </div>
           <div className="flex flex-col gap-2 md:col-span-2">
-            <Label htmlFor="asset-product-group">Product group</Label>
+            <Label htmlFor="asset-product-group">{t('Product group')}</Label>
             <Input
               id="asset-product-group"
               list="asset-product-groups"
-              placeholder="Assets under one group are reported together"
+              placeholder={t('Assets under one group are reported together')}
               value={form.productGroup}
               onChange={event => set('productGroup', event.target.value)}
             />
@@ -405,7 +419,7 @@ function AssetDialog({
             </datalist>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-opening-qualifying">Opening qualifying R&amp;D</Label>
+            <Label htmlFor="asset-opening-qualifying">{t('Opening qualifying R&D')}</Label>
             <Input
               id="asset-opening-qualifying"
               inputMode="decimal"
@@ -414,7 +428,7 @@ function AssetDialog({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-opening-total">Opening total R&amp;D</Label>
+            <Label htmlFor="asset-opening-total">{t('Opening total R&D')}</Label>
             <Input
               id="asset-opening-total"
               inputMode="decimal"
@@ -423,7 +437,7 @@ function AssetDialog({
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="asset-opening-year">Opening balance as of (year)</Label>
+            <Label htmlFor="asset-opening-year">{t('Opening balance as of (year)')}</Label>
             <Input
               id="asset-opening-year"
               inputMode="numeric"
@@ -432,9 +446,9 @@ function AssetDialog({
             />
           </div>
           <p className="text-xs text-muted-foreground md:col-span-2">
-            R&amp;D spent on this asset before the books start, up to and including the year below;
-            Part D adds the books' R&amp;D of the later years. When several assets share the same
-            pre-books R&amp;D, enter it on one asset only. Leave it empty if there is none.
+            {t(
+              "R&D spent on this asset before the books start, up to and including the year below; Part D adds the books' R&D of the later years. When several assets share the same pre-books R&D, enter it on one asset only. Leave it empty if there is none.",
+            )}
           </p>
         </div>
         {problem && (
@@ -444,10 +458,10 @@ function AssetDialog({
         )}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button type="button" disabled={saving} onClick={onSave}>
-            Save
+            {t('Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

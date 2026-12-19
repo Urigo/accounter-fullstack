@@ -4,6 +4,7 @@ import {
   type UpdateReport1214ProfileMutation,
   type UpdateReport1214ProfileMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -45,12 +46,15 @@ export const useUpdateReport1214Profile = (): UseUpdateReport1214Profile => {
   >({
     document: UpdateReport1214ProfileDocument,
     notificationId: variables => `updateReport1214Profile-${variables.year}-${blockName.current}`,
-    loadingMessage: () => `Saving the form 1214 ${blockName.current}`,
-    errorMessage: () => `Error saving the form 1214 ${blockName.current}`,
+    loadingMessage: () => t('Saving the form 1214 {current}', { current: blockName.current }),
+    errorMessage: () => t('Error saving the form 1214 {current}', { current: blockName.current }),
     select: () => true,
     successToast: (_result, variables) => ({
-      title: 'Saved',
-      description: `Saved the form 1214 ${blockName.current} for ${variables.year}`,
+      title: t('Saved'),
+      description: t('Saved the form 1214 {current} for {year}', {
+        current: blockName.current,
+        year: variables.year,
+      }),
     }),
   });
 

@@ -12,6 +12,7 @@ import { prefetchTags } from '@/hooks/use-get-tags.js';
 import { prefetchTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import type { UserInfo } from '@/providers/user-provider.js';
 import { BUSINESS_DEFAULT_TAB } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
 import { RelayProvider } from '../../../relay/environment.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -104,7 +105,7 @@ export const BusinessScreen = (): ReactElement => {
   const financialEntity = data?.financialEntity ?? loaded.financialEntity;
 
   if (!financialEntity.business) {
-    return <div>Business not found</div>;
+    return <div>{t('Business not found')}</div>;
   }
 
   return (

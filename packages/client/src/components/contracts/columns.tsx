@@ -5,6 +5,7 @@ import type { BillingCycle, SubscriptionPlan } from '@/gql/graphql.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { ModifyContractDialog } from '../clients/contracts/modify-contract-dialog.js';
 import { DataTableColumnHeader } from '../common/index.js';
 import { Badge } from '../ui/badge.js';
@@ -22,14 +23,14 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ContractRow>[] = [
           table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')
         }
         onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
+        aria-label={t('Select all')}
       />
     ),
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={value => row.toggleSelected(!!value)}
-        aria-label="Select row"
+        aria-label={t('Select row')}
       />
     ),
     enableSorting: false,
@@ -37,36 +38,36 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ContractRow>[] = [
   },
   {
     accessorKey: 'isActive',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Is Active" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Is Active')} />,
     cell: ({ row }) => {
       const isActive = row.getValue<boolean>('isActive');
       return isActive ? (
-        <Badge variant="default">Active</Badge>
+        <Badge variant="default">{t('Active')}</Badge>
       ) : (
-        <Badge variant="destructive">Inactive</Badge>
+        <Badge variant="destructive">{t('Inactive')}</Badge>
       );
     },
   },
   {
     accessorKey: 'client.name',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Client" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Client')} />,
     cell: ({ row }) => {
       return <Client id={row.original.client.id} name={row.original.client.name} />;
     },
   },
   {
     accessorKey: 'startDate',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Start" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Start')} />,
     cell: ({ row }) => <DateCell timelessDate={row.getValue<TimelessDateString>('startDate')} />,
   },
   {
     accessorKey: 'endDate',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="End" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('End')} />,
     cell: ({ row }) => <DateCell timelessDate={row.getValue<TimelessDateString>('endDate')} />,
   },
   {
     accessorKey: 'purchaseOrder',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Purchase Order" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Purchase Order')} />,
     cell: ({ row }) => (
       <div className="flex flex-row gap-1 items-center">
         {row.original.msCloud && (
@@ -82,31 +83,35 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ContractRow>[] = [
   },
   {
     accessorKey: 'product',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Product" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Product')} />,
     cell: ({ row }) => <p className="text-sm font-medium">{row.getValue<string>('product')}</p>,
   },
   {
     accessorKey: 'plan',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Subscription Plan" />,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title={t('Subscription Plan')} />
+    ),
     cell: ({ row }) => (
       <p className="text-sm font-medium">{row.getValue<SubscriptionPlan>('plan')}</p>
     ),
   },
   {
     accessorKey: 'billingCycle',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Billing Cycle" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Billing Cycle')} />,
     cell: ({ row }) => (
       <p className="text-sm font-medium">{row.getValue<BillingCycle>('billingCycle')}</p>
     ),
   },
   {
     accessorKey: 'amount.raw',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Amount')} />,
     cell: ({ row }) => <p className="text-sm font-medium">{row.original.amount.formatted}</p>,
   },
   {
     accessorKey: 'operationsLimit',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Operations / month" />,
+    header: ({ column }) => (
+      <DataTableColumnHeader column={column} title={t('Operations / month')} />
+    ),
     cell: ({ row }) => {
       const operationsLimit = row.getValue<bigint>('operationsLimit');
       if (!operationsLimit) {
@@ -115,7 +120,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ContractRow>[] = [
       return (
         <p
           className="text-sm font-medium"
-          title={`${operationsLimit.toLocaleString()} operations a month`}
+          title={t('{count} operations a month', { count: operationsLimit.toLocaleString() })}
         >
           {formatCompactNumber(operationsLimit)}
         </p>

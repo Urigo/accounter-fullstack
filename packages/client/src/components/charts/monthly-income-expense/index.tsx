@@ -7,6 +7,7 @@ import {
 } from '../../../gql/graphql.js';
 import { currencyCodeToSymbol, type TimelessDateString } from '../../../helpers/index.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -60,13 +61,16 @@ export const MonthlyIncomeExpenseChart = (): ReactElement => {
     );
   }, [data, filter, fetching, setFiltersContext, error]);
 
-  const basicDescription = 'Total Income and Expense';
   const description = data?.incomeExpenseChart
-    ? `${basicDescription}, currency ${currencyCodeToSymbol(data.incomeExpenseChart.currency)}, ${format(new Date(data.incomeExpenseChart.fromDate), "MMM ''yy")} - ${format(new Date(data.incomeExpenseChart.toDate), "MMM ''yy")}`
-    : `${basicDescription} per Month`;
+    ? t('Total Income and Expense, currency {currency}, {from} - {to}', {
+        currency: currencyCodeToSymbol(data.incomeExpenseChart.currency),
+        from: format(new Date(data.incomeExpenseChart.fromDate), "MMM ''yy"),
+        to: format(new Date(data.incomeExpenseChart.toDate), "MMM ''yy"),
+      })
+    : t('Total Income and Expense per Month');
 
   return (
-    <PageLayout title="Monthly Income / Expense Chart" description={description}>
+    <PageLayout title={t('Monthly Income / Expense Chart')} description={description}>
       {fetching || !data ? (
         <AccounterBarSpinner className="self-center" />
       ) : (

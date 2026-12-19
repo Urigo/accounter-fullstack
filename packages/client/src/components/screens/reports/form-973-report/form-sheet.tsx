@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement, type ReactNode } from 'react';
 import { Form973SheetFragmentDoc } from '../../../../gql/graphql.js';
 import { type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import {
   Blank,
@@ -496,8 +497,9 @@ export function Form973Sheet({ data, issues }: Props): ReactElement {
         className="mb-3 rounded border border-dashed border-gray-400 px-2 py-1 text-xs text-gray-600 print:hidden"
         data-testid="later-parts-note"
       >
-        Parts {manualParts.join(', ')} are not computed yet. They print as empty boxes to fill in by
-        hand.
+        {t('Parts {parts} are not computed yet. They print as empty boxes to fill in by hand.', {
+          parts: manualParts.join(', '),
+        })}
       </p>
     ) : null;
 

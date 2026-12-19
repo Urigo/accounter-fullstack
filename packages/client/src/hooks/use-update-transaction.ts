@@ -2,6 +2,7 @@ import {
   UpdateTransactionDocument,
   type UpdateTransactionMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -35,11 +36,14 @@ export const useUpdateTransaction = (): UseUpdateTransaction => {
   const { fetching, execute } = useApiMutation({
     document: UpdateTransactionDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.transactionId}`,
-    loadingMessage: 'Updating Transaction',
-    errorMessage: variables => `Error updating transaction ID [${variables.transactionId}]`,
+    loadingMessage: t('Updating Transaction'),
+    errorMessage: variables =>
+      t('Error updating transaction ID [{transactionId}]', {
+        transactionId: variables.transactionId,
+      }),
     commonErrorPath: 'updateTransaction',
     select: data => data.updateTransaction,
-    successToast: { description: 'Transaction updated' },
+    successToast: { description: t('Transaction updated') },
   });
 
   return {

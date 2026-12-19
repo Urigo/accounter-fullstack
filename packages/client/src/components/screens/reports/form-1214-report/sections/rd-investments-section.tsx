@@ -4,6 +4,7 @@ import { useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Form1214RdInvestmentsSectionFragmentDoc } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { Button } from '../../../../ui/button.js';
 import { Form } from '../../../../ui/form.js';
 import {
@@ -59,7 +60,7 @@ export function Form1214RdInvestmentsSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="rd-investments" title="R&D investments">
+    <Section id="rd-investments" title={t('R&D investments')}>
       <RdInvestmentsEditor key={year} rdInvestments={profile.rdInvestments} />
     </Section>
   );
@@ -76,7 +77,7 @@ function RdInvestmentsEditor({
   );
   const { form, saving, onSubmit, cancel } = useProfileBlockForm<RdInvestmentsFormState>({
     section: 'rd-investments',
-    blockName: 'R&D investments',
+    blockName: t('R&D investments'),
     defaults,
     resolver: zodResolver(rdInvestmentsFormSchema),
     toInput: values => {
@@ -97,23 +98,23 @@ function RdInvestmentsEditor({
 
   return (
     <Form {...form}>
-      <form onSubmit={onSubmit} className="space-y-3" aria-label="R&D investments">
+      <form onSubmit={onSubmit} className="space-y-3" aria-label={t('R&D investments')}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           {fields.length === 0 ? (
             <Empty>
               {isDirty
-                ? 'Every R&D investment is removed: save to clear the year.'
-                : 'No R&D investments are saved for this year.'}
+                ? t('Every R&D investment is removed: save to clear the year.')
+                : t('No R&D investments are saved for this year.')}
             </Empty>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Company</TableHead>
-                  <TableHead>File number</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead>{t('Company')}</TableHead>
+                  <TableHead>{t('File number')}</TableHead>
+                  <TableHead className="text-end">{t('Amount')}</TableHead>
                   <TableHead className="w-10">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t('Actions')}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -124,7 +125,7 @@ function RdInvestmentsEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.companyName`}
-                        label={`R&D investment ${index + 1} company name`}
+                        label={t('R&D investment {n} company name', { n: index + 1 })}
                         dir="auto"
                       />
                     </TableCell>
@@ -132,7 +133,7 @@ function RdInvestmentsEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.companyFileNumber`}
-                        label={`R&D investment ${index + 1} file number`}
+                        label={t('R&D investment {n} file number', { n: index + 1 })}
                         inputMode="numeric"
                         className="w-32 font-mono"
                       />
@@ -141,9 +142,9 @@ function RdInvestmentsEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.investmentAmount`}
-                        label={`R&D investment ${index + 1} amount`}
+                        label={t('R&D investment {n} amount', { n: index + 1 })}
                         inputMode="decimal"
-                        className="ml-auto w-36 text-right"
+                        className="ms-auto w-36 text-end"
                       />
                     </TableCell>
                     <TableCell>
@@ -151,7 +152,7 @@ function RdInvestmentsEditor({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`Remove R&D investment ${index + 1}`}
+                        aria-label={t('Remove R&D investment {n}', { n: index + 1 })}
                         onClick={() => removeRow(index)}
                       >
                         <Trash2 />
@@ -161,9 +162,9 @@ function RdInvestmentsEditor({
                 ))}
                 <TableRow>
                   <TableCell colSpan={2} className="font-semibold">
-                    Total (code {RD_TOTAL_CODE})
+                    {t('Total (code {code})', { code: RD_TOTAL_CODE })}
                   </TableCell>
-                  <TableCell className="text-right font-semibold">
+                  <TableCell className="text-end font-semibold">
                     {totalFormat.format(rdInvestmentsTotal(rows ?? []))}
                   </TableCell>
                   <TableCell />
@@ -172,13 +173,17 @@ function RdInvestmentsEditor({
             </Table>
           )}
           <p className="text-sm text-muted-foreground">
-            The total is reported as code {RD_TOTAL_CODE} automatically, each amount rounded to
-            whole shekels.
+            {t(
+              'The total is reported as code {code} automatically, each amount rounded to whole shekels.',
+              { code: RD_TOTAL_CODE },
+            )}
           </p>
           {fields.length > RD_INVESTMENTS_FORM_LIMIT && (
             <p className="text-sm text-amber-700 ">
-              The form has room for {RD_INVESTMENTS_FORM_LIMIT} R&D investments. You can save more,
-              but the report validation lists the extra ones as an issue.
+              {t(
+                'The form has room for {limit} R&D investments. You can save more, but the report validation lists the extra ones as an issue.',
+                { limit: RD_INVESTMENTS_FORM_LIMIT },
+              )}
             </p>
           )}
           <Button
@@ -188,7 +193,7 @@ function RdInvestmentsEditor({
             size="sm"
             onClick={() => append(emptyRdInvestmentRow())}
           >
-            <Plus /> Add investment
+            <Plus /> {t('Add investment')}
           </Button>
         </fieldset>
         <EditorActions isDirty={isDirty} saving={saving} onCancel={cancel} />

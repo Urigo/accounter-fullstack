@@ -16,6 +16,7 @@ import { DEPRECIATION_REPORT_FILTERS_QUERY_PARAM } from '@/components/screens/re
 import { TAX_CATEGORIES_USED_IN_YEAR_PARAM } from '@/components/tax-categories/table-state.js';
 import type { ChargeFilter, DepreciationReportFilter } from '@/gql/graphql.js';
 import { isObjectEmpty } from '@/helpers/form.js';
+import { t } from '../i18n/index.js';
 
 export function encodeFilters(filter?: Record<string, unknown> | null): string | null {
   return !filter || isObjectEmpty(filter) ? null : encodeURIComponent(JSON.stringify(filter));
@@ -161,11 +162,11 @@ export const TAX_CATEGORY_DEFAULT_TAB: TaxCategoryTab = 'details';
 
 /** What the tax category page's tabs and its breadcrumb call each tab */
 export const TAX_CATEGORY_TAB_LABELS: Record<TaxCategoryTab, string> = {
-  details: 'Details',
-  charges: 'Charges',
-  ledger: 'Ledger',
-  balance: 'Balance',
-  businesses: 'Businesses',
+  details: t('Details'),
+  charges: t('Charges'),
+  ledger: t('Ledger'),
+  balance: t('Balance'),
+  businesses: t('Businesses'),
 };
 
 /** The `?tab=` values of the business page */
@@ -192,20 +193,20 @@ export const BUSINESS_DEFAULT_TAB: BusinessTab = 'contact';
 
 /** What the business page's tabs and its breadcrumb call each tab */
 export const BUSINESS_TAB_LABELS: Record<BusinessTab, string> = {
-  contact: 'Contact',
-  config: 'Config',
-  charges: 'Charges',
-  transactions: 'Transactions',
-  documents: 'Documents',
-  ledger: 'Ledger',
-  balance: 'Balance',
-  security: 'Security',
-  contracts: 'Contracts',
-  integrations: 'Integrations',
-  charts: 'Charts',
-  accounts: 'Accounts',
-  admin: 'Admin',
-  'admin-config': 'Admin Config',
+  contact: t('Contact'),
+  config: t('Config'),
+  charges: t('Charges'),
+  transactions: t('Transactions'),
+  documents: t('Documents'),
+  ledger: t('Ledger'),
+  balance: t('Balance'),
+  security: t('Security'),
+  contracts: t('Contracts'),
+  integrations: t('Integrations'),
+  charts: t('Charts'),
+  accounts: t('Accounts'),
+  admin: t('Admin'),
+  'admin-config': t('Admin Config'),
 };
 
 /** The `?tab=` values of a worker's page */
@@ -221,13 +222,13 @@ export const WORKER_TABS = [
 export type WorkerTab = (typeof WORKER_TABS)[number];
 export const WORKER_DEFAULT_TAB: WorkerTab = 'profile';
 export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
-  profile: 'Profile',
-  terms: 'Employment terms',
-  funds: 'Funds',
-  tax: 'Tax profile',
-  inputs: 'Monthly inputs',
-  payslips: 'Payslips',
-  pension: 'Pension',
+  profile: t('Profile'),
+  terms: t('Employment terms'),
+  funds: t('Funds'),
+  tax: t('Tax profile'),
+  inputs: t('Monthly inputs'),
+  payslips: t('Payslips'),
+  pension: t('Pension'),
 };
 
 export type FinancialEntityTypename =

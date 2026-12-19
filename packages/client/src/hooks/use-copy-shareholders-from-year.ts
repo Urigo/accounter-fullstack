@@ -4,6 +4,7 @@ import {
   type CopyShareholdersFromYearMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -41,16 +42,23 @@ export const useCopyShareholdersFromYear = (): UseCopyShareholdersFromYear => {
   const { fetching, execute } = useApiMutation({
     document: CopyShareholdersFromYearDocument,
     notificationId: ({ fromYear, toYear }) => `copyShareholdersFromYear-${fromYear}-${toYear}`,
-    loadingMessage: ({ fromYear }) => `Copying the shareholders of ${fromYear}`,
+    loadingMessage: ({ fromYear }) => t('Copying the shareholders of {fromYear}', { fromYear }),
     errorMessage: ({ fromYear, toYear }) =>
-      `Error copying the shareholders of ${fromYear} into ${toYear}`,
+      t('Error copying the shareholders of {fromYear} into {toYear}', { fromYear, toYear }),
     select: data => data.copyShareholdersFromYear,
     successToast: (shareholders, { fromYear, toYear }) =>
       shareholders.length === 0
-        ? { variant: 'info', title: `No shareholders in ${fromYear}` }
+        ? { variant: 'info', title: t('No shareholders in {fromYear}', { fromYear }) }
         : {
-            title: 'Shareholders copied',
-            description: `${shareholders.length} shareholder${shareholders.length === 1 ? '' : 's'} copied from ${fromYear} into ${toYear}`,
+            title: t('Shareholders copied'),
+            description:
+              shareholders.length === 1
+                ? t('1 shareholder copied from {fromYear} into {toYear}', { fromYear, toYear })
+                : t('{count} shareholders copied from {fromYear} into {toYear}', {
+                    count: shareholders.length,
+                    fromYear,
+                    toYear,
+                  }),
           },
     // Creates rows: a double click must not send it twice (the second would fail anyway, as the
     // target year is no longer empty)

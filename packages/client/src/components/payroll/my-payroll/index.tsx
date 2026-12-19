@@ -14,6 +14,7 @@ import {
   useSubmitMyMonthInputs,
 } from '../../../hooks/use-payroll-self-service.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../i18n/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -79,8 +80,8 @@ export function MyPayroll(): ReactElement {
   const mine = data?.myPayroll;
 
   return (
-    <PageLayout title="My payroll" description="Your payslips, forms and monthly days.">
-      <PayrollErrorAlert error={error} subject="your payroll" />
+    <PageLayout title={t('My payroll')} description={t('Your payslips, forms and monthly days.')}>
+      <PayrollErrorAlert error={error} subject={t('your payroll')} />
       {fetching && !data ? (
         <div className="flex justify-center">
           <AccounterBarSpinner />
@@ -90,10 +91,11 @@ export function MyPayroll(): ReactElement {
       ) : error ? null : (
         <Card data-testid="no-linked-worker">
           <CardHeader>
-            <CardTitle>No payroll here</CardTitle>
+            <CardTitle>{t('No payroll here')}</CardTitle>
             <CardDescription>
-              Your login is not linked to an employee of this business. Ask your employer to invite
-              you from your worker page.
+              {t(
+                'Your login is not linked to an employee of this business. Ask your employer to invite you from your worker page.',
+              )}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -122,7 +124,7 @@ function MyPayrollContent({
           <CardHeader>
             <CardTitle className="text-base">{worker.name}</CardTitle>
             <CardDescription>
-              Employed since {worker.startDate}
+              {t('Employed since {date}', { date: worker.startDate })}
               {worker.email ? ` · ${worker.email}` : ''}
             </CardDescription>
           </CardHeader>
@@ -130,13 +132,14 @@ function MyPayrollContent({
             {worker.payslipConsent ? (
               <p className="flex items-center gap-2 text-green-800" data-testid="consent-given">
                 <ShieldCheck className="size-4" />
-                You receive payslips digitally (since{' '}
-                {new Date(worker.payslipConsent.consentedAt).toLocaleDateString()})
+                {t('You receive payslips digitally (since {date})', {
+                  date: new Date(worker.payslipConsent.consentedAt).toLocaleDateString(),
+                })}
               </p>
             ) : (
               <>
                 <p className="text-gray-600">
-                  By law your employer may send payslips digitally only with your consent.
+                  {t('By law your employer may send payslips digitally only with your consent.')}
                 </p>
                 <Button
                   className="w-fit"
@@ -147,7 +150,8 @@ function MyPayrollContent({
                     }
                   }}
                 >
-                  <ShieldCheck className="size-4" />I agree to receive payslips digitally
+                  <ShieldCheck className="size-4" />
+                  {t('I agree to receive payslips digitally')}
                 </Button>
               </>
             )}
@@ -158,9 +162,9 @@ function MyPayrollContent({
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Tax forms</CardTitle>
+            <CardTitle className="text-base">{t('Tax forms')}</CardTitle>
             <CardDescription>
-              Form 101 to sign each year, Form 106 after the year ends.
+              {t('Form 101 to sign each year, Form 106 after the year ends.')}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
@@ -178,7 +182,7 @@ function MyPayrollContent({
               }
             >
               <FileDown className="size-4" />
-              Form 101 for {formYear}
+              {t('Form 101 for {year}', { year: formYear })}
             </Button>
             <Button
               variant="outline"
@@ -193,36 +197,36 @@ function MyPayrollContent({
               }
             >
               <FileDown className="size-4" />
-              Form 106 for {formYear}
+              {t('Form 106 for {year}', { year: formYear })}
             </Button>
           </CardContent>
         </Card>
       </div>
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Payslips</h3>
+        <h3 className="text-lg font-semibold">{t('Payslips')}</h3>
         <PayslipList workerId={worker.id} payslips={mine.payslips} showEmployerCost={false} />
       </section>
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">Days you reported</h3>
+        <h3 className="text-lg font-semibold">{t('Days you reported')}</h3>
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-end">Vacation</TableHead>
-                <TableHead className="text-end">Sick</TableHead>
-                <TableHead className="text-end">Reserve duty</TableHead>
-                <TableHead>Note</TableHead>
+                <TableHead>{t('Month')}</TableHead>
+                <TableHead>{t('Status')}</TableHead>
+                <TableHead className="text-end">{t('Vacation')}</TableHead>
+                <TableHead className="text-end">{t('Sick')}</TableHead>
+                <TableHead className="text-end">{t('Reserve duty')}</TableHead>
+                <TableHead>{t('Note')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {mine.monthInputs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center text-gray-500">
-                    Nothing reported yet
+                    {t('Nothing reported yet')}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -278,7 +282,7 @@ function SubmitDaysCard({
         (parseOptionalNumber(sickDays) ?? 0) !== (current?.sickDays ?? 0) ||
         (parseOptionalNumber(reserveDays) ?? 0) !== (current?.reserveDays ?? 0) ||
         note.trim() !== (current?.employeeNote ?? '')),
-    'You have days you have not submitted. Discard them and leave?',
+    t('You have days you have not submitted. Discard them and leave?'),
   );
 
   const onSubmit = async (event: FormEvent): Promise<void> => {
@@ -299,20 +303,20 @@ function SubmitDaysCard({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          Days in {formatMonth(month)}
+          {t('Days in {month}', { month: formatMonth(month) })}
           {current && <InputsStatusBadge status={current.status} />}
         </CardTitle>
         <CardDescription>
           {current?.status === PayrollMonthInputsStatus.Approved
-            ? 'Approved. Submitting again replaces them and needs approval again.'
-            : 'Vacation, sick and reserve-duty days, for your employer to approve.'}
+            ? t('Approved. Submitting again replaces them and needs approval again.')
+            : t('Vacation, sick and reserve-duty days, for your employer to approve.')}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-3" data-testid="submit-days">
           <fieldset disabled={closed || fetching} className="grid grid-cols-3 gap-2">
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-vacation">Vacation</Label>
+              <Label htmlFor="my-vacation">{t('Vacation')}</Label>
               <Input
                 id="my-vacation"
                 type="number"
@@ -323,7 +327,7 @@ function SubmitDaysCard({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-sick">Sick</Label>
+              <Label htmlFor="my-sick">{t('Sick')}</Label>
               <Input
                 id="my-sick"
                 type="number"
@@ -334,7 +338,7 @@ function SubmitDaysCard({
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="my-reserve">Reserve duty</Label>
+              <Label htmlFor="my-reserve">{t('Reserve duty')}</Label>
               <Input
                 id="my-reserve"
                 type="number"
@@ -346,14 +350,14 @@ function SubmitDaysCard({
             </div>
           </fieldset>
           <Textarea
-            aria-label="Note"
-            placeholder="A note for your employer (optional)"
+            aria-label={t('Note')}
+            placeholder={t('A note for your employer (optional)')}
             value={note}
             disabled={closed || fetching}
             onChange={event => setNote(event.target.value)}
           />
           <Button type="submit" className="w-fit" disabled={closed || fetching}>
-            Submit for approval
+            {t('Submit for approval')}
           </Button>
         </form>
       </CardContent>

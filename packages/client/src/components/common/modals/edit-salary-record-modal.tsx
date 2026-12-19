@@ -4,6 +4,7 @@ import { useQuery } from 'urql';
 import { EditSalaryRecordDocument, type SalaryRecordInput } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { useUpdateSalaryRecord } from '../../../hooks/use-update-salary-record.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
 
@@ -205,9 +206,9 @@ export const EditSalaryRecordModalContent = ({
       position="bottom"
       title={
         <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Edit Salary Record:</h1>
+          <h1 className="sm:text-2xl font-small text-gray-900">{t('Edit Salary Record:')}</h1>
           <div className="flex flex-row gap-2">
-            month: {recordVariables.month} employeeId: {recordVariables.employeeId}
+            {t('month:')} {recordVariables.month} {t('employeeId:')} {recordVariables.employeeId}
           </div>
         </div>
       }

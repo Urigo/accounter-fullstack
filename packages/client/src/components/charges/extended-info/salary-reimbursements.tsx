@@ -10,6 +10,7 @@ import {
   type SalaryChargeReimbursementsQuery,
 } from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -119,7 +120,7 @@ export function SalaryChargeReimbursements({
     return <AccounterBarSpinner />;
   }
   if (error) {
-    return <PayrollErrorAlert error={error} subject="the refunded expenses" />;
+    return <PayrollErrorAlert error={error} subject={t('the refunded expenses')} />;
   }
   const charge = data?.charge;
   if (charge?.__typename !== 'SalaryCharge') {
@@ -136,7 +137,7 @@ export function SalaryChargeReimbursements({
     const typed = amounts[key]?.trim();
     const amount = typed ? Number(typed) : null;
     if (amount != null && (!Number.isFinite(amount) || amount <= 0)) {
-      toast.error('The refund must be a positive amount');
+      toast.error(t('The refund must be a positive amount'));
       return;
     }
     const result = await reimburse({
@@ -149,7 +150,9 @@ export function SalaryChargeReimbursements({
       toast.error(result.error.graphQLErrors[0]?.message ?? result.error.message);
       return;
     }
-    toast.success(`Recorded as refunded to ${suggestion.employee.name} with this salary`);
+    toast.success(
+      t('Recorded as refunded to {name} with this salary', { name: suggestion.employee.name }),
+    );
     changed();
   };
 
@@ -169,19 +172,20 @@ export function SalaryChargeReimbursements({
 
   return (
     <div className="flex flex-col gap-2" data-testid="salary-reimbursements">
-      <div className="text-sm font-medium">Expenses refunded with this salary</div>
+      <div className="text-sm font-medium">{t('Expenses refunded with this salary')}</div>
       <p className="text-xs text-gray-600">
-        Transferred to the employee on top of the net salary. Not salary: the charge of the expense
-        owes it to the employee. Regenerate this charge&apos;s ledger after a change.
+        {t(
+          "Transferred to the employee on top of the net salary. Not salary: the charge of the expense owes it to the employee. Regenerate this charge's ledger after a change.",
+        )}
       </p>
       {reimbursements.length > 0 && (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Expense</TableHead>
-                <TableHead className="text-end">Refunded</TableHead>
+                <TableHead>{t('Employee')}</TableHead>
+                <TableHead>{t('Expense')}</TableHead>
+                <TableHead className="text-end">{t('Refunded')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -205,7 +209,9 @@ export function SalaryChargeReimbursements({
                       size="icon"
                       variant="ghost"
                       disabled={removing}
-                      aria-label={`Remove the refund of ${chargeLabel(row.reimbursedCharge)}`}
+                      aria-label={t('Remove the refund of {charge}', {
+                        charge: chargeLabel(row.reimbursedCharge),
+                      })}
                       onClick={() => unlink(row.id)}
                     >
                       <Trash2 className="size-4" />
@@ -222,10 +228,10 @@ export function SalaryChargeReimbursements({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Still owed to</TableHead>
-                <TableHead>Expense</TableHead>
-                <TableHead className="text-end">Owed</TableHead>
-                <TableHead className="text-end">Refunded here</TableHead>
+                <TableHead>{t('Still owed to')}</TableHead>
+                <TableHead>{t('Expense')}</TableHead>
+                <TableHead className="text-end">{t('Owed')}</TableHead>
+                <TableHead className="text-end">{t('Refunded here')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -256,7 +262,9 @@ export function SalaryChargeReimbursements({
                         className="ms-auto h-8 w-28 text-end"
                         inputMode="decimal"
                         placeholder={String(suggestion.owed.raw)}
-                        aria-label={`Amount refunded for ${chargeLabel(suggestion.charge)}`}
+                        aria-label={t('Amount refunded for {charge}', {
+                          charge: chargeLabel(suggestion.charge),
+                        })}
                         value={amounts[key] ?? ''}
                         onChange={event =>
                           setAmounts(current => ({ ...current, [key]: event.target.value }))
@@ -270,7 +278,7 @@ export function SalaryChargeReimbursements({
                         disabled={linking}
                         onClick={() => link(suggestion)}
                       >
-                        Refunded here
+                        {t('Refunded here')}
                       </Button>
                     </TableCell>
                   </TableRow>

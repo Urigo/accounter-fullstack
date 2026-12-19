@@ -3,6 +3,7 @@ import {
   type CreateFinancialAccountMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -29,11 +30,14 @@ export const useCreateFinancialAccount = (): UseCreateFinancialAccount => {
     document: CreateFinancialAccountDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.input.name}`,
-    loadingMessage: 'Creating account',
-    errorMessage: variables => `Error creating new account "${variables.input.name}"`,
+    loadingMessage: t('Creating account'),
+    errorMessage: variables =>
+      t('Error creating new account "{name}"', { name: variables.input.name }),
     select: () => void 0,
     successToast: (_result, variables) => ({
-      description: `Financial Account ${variables.input.name} was successfully created`,
+      description: t('Financial Account {name} was successfully created', {
+        name: variables.input.name,
+      }),
     }),
   });
 

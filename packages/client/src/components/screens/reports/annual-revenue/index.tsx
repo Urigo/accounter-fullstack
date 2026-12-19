@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button.js';
 import { Card } from '@/components/ui/card.js';
 import { AnnualRevenueReportScreenDocument, Currency } from '../../../../gql/graphql.js';
 import { useReportYearBounds } from '../../../../hooks/use-report-year-bounds.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { AccounterLoader } from '../../../common/index.js';
 import { YearPickerInput } from '../../../common/inputs/year-picker-input.js';
@@ -101,7 +102,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   const { setFiltersContext } = useContext(FiltersContext);
 
   const description = useMemo(() => {
-    return `Annual Revenue Report for ${year}`;
+    return t('Annual Revenue Report for {year}', { year });
   }, [year]);
 
   const { totalClients, totalRevenueIls, totalRevenueUsd } = useMemo(() => {
@@ -200,7 +201,7 @@ export const AnnualRevenueReport = (): ReactElement => {
           className="flex items-center gap-2 bg-transparent"
         >
           <Download className="h-4 w-4" />
-          <span className="hidden sm:inline">Export CSV</span>
+          <span className="hidden sm:inline">{t('Export CSV')}</span>
         </Button>
       </div>,
     );
@@ -213,7 +214,7 @@ export const AnnualRevenueReport = (): ReactElement => {
   }, [data]);
 
   return (
-    <PageLayout title="Annual Revenue Report" description={description}>
+    <PageLayout title={t('Annual Revenue Report')} description={description}>
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -227,8 +228,12 @@ export const AnnualRevenueReport = (): ReactElement => {
                 <div className="w-full px-4 py-2 ps-12 transition-colors flex items-center justify-between">
                   <div className="flex items-center gap-2 flex-1">
                     <div className="text-start">
-                      <p className="font-semibold text-foreground text-lg">Total Revenue</p>
-                      <p className="text-sm text-muted-foreground">{totalClients} clients</p>
+                      <p className="font-semibold text-foreground text-lg">{t('Total Revenue')}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {totalClients === 1
+                          ? t('1 client')
+                          : t('{count} clients', { count: totalClients })}
+                      </p>
                     </div>
                   </div>
 

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { encodeFilters } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import {
   BusinessExtendedInfo,
   prefetchBusinessExtendedInfo,
@@ -80,11 +81,11 @@ export function BalanceSection({
     <Card>
       <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
         <div>
-          <CardTitle>Balance</CardTitle>
+          <CardTitle>{t('Balance')}</CardTitle>
           <CardDescription>
             {year === 'all'
-              ? 'Balance overview of all years'
-              : `Movements in ${year} (opening balance not included)`}
+              ? t('Balance overview of all years')
+              : t('Movements in {year} (opening balance not included)', { year })}
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">
@@ -98,7 +99,7 @@ export function BalanceSection({
           <Button asChild variant="outline" size="icon">
             <Link
               to={getFullscreenHref(fullscreenHref, range)}
-              aria-label="Open full-screen ledger"
+              aria-label={t('Open full-screen ledger')}
             >
               <Fullscreen />
             </Link>

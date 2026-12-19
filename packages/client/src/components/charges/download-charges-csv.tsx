@@ -6,6 +6,7 @@ import {
   ChargesForCsvExportDocument,
   type ChargeForCsvExportFieldsFragment,
 } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { DownloadCSVButton } from '../common/index.js';
 import { convertChargesToCsv } from './charges-csv.js';
 
@@ -119,7 +120,7 @@ export const DownloadChargesCsv = ({ chargeIds, businessName }: Props): ReactEle
     // On a network/GraphQL error `data` is undefined; without this guard we'd silently download a
     // header-only CSV. Surface the failure and abort so no misleading empty file is produced.
     if (error) {
-      toast.error('Error', { description: 'Failed to fetch charges for CSV export' });
+      toast.error(t('Error'), { description: t('Failed to fetch charges for CSV export') });
       throw error;
     }
     const charges = (data?.chargesByIDs ?? []) as ChargeForCsvExportFieldsFragment[];
@@ -127,6 +128,9 @@ export const DownloadChargesCsv = ({ chargeIds, businessName }: Props): ReactEle
   }, [client, chargeIds, businessName]);
 
   return (
-    <DownloadCSVButton createFileVariables={createFileVariables} label="Download charges CSV" />
+    <DownloadCSVButton
+      createFileVariables={createFileVariables}
+      label={t('Download charges CSV')}
+    />
   );
 };

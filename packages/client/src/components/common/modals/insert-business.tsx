@@ -57,6 +57,7 @@ import { useGetTags } from '@/hooks/use-get-tags.js';
 import { UserContext } from '@/providers/user-provider.js';
 import type { InsertNewBusinessInput, Pcn874RecordType } from '../../../gql/graphql.js';
 import { useInsertBusiness } from '../../../hooks/use-insert-business.js';
+import { t } from '../../../i18n/index.js';
 import {
   ComboBox,
   IrsCodeSelect,
@@ -68,8 +69,8 @@ import {
 // Zod schema for the business form
 const businessFormSchema = z
   .object({
-    businessName: z.string().min(1, 'Business name is required'),
-    locality: z.string().min(1, 'Locality is required'),
+    businessName: z.string().min(1, t('Business name is required')),
+    locality: z.string().min(1, t('Locality is required')),
     localName: z.string().optional(),
     govId: z.string().optional(),
     address: z.string().optional(),
@@ -77,7 +78,7 @@ const businessFormSchema = z
     zipCode: z.string().optional(),
     generalContacts: z
       .array(z.email())
-      .refine(hasNoDuplicateEmails, { message: 'Contacts must be unique' }),
+      .refine(hasNoDuplicateEmails, { message: t('Contacts must be unique') }),
     website: z.url().optional().or(z.literal('')),
     phone: z.string().optional(),
     taxCategory: z.string().optional(),
@@ -88,11 +89,11 @@ const businessFormSchema = z
     defaultTags: z.array(z.string()),
     isClient: z.boolean().default(false).optional(),
     transactionPhrases: z.array(z.string()).refine(hasNoPhraseOverlap, {
-      message: 'Phrases must be unique and not overlap one another',
+      message: t('Phrases must be unique and not overlap one another'),
     }),
     emailAddresses: z
       .array(z.email())
-      .refine(hasNoDuplicateEmails, { message: 'Emails must be unique' }),
+      .refine(hasNoDuplicateEmails, { message: t('Emails must be unique') }),
   })
   .superRefine((data, ctx) => {
     if (data.locality !== CountryCode.Israel) {
@@ -101,14 +102,14 @@ const businessFormSchema = z
     if (!data.localName?.trim()) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Local name is required for Israeli businesses',
+        message: t('Local name is required for Israeli businesses'),
         path: ['localName'],
       });
     }
     if (!data.govId?.trim()) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Government ID is required for Israeli businesses',
+        message: t('Government ID is required for Israeli businesses'),
         path: ['govId'],
       });
     }
@@ -204,13 +205,13 @@ export function InsertBusiness({
         <DialogTrigger asChild>
           <Button>
             <Plus className="size-4 me-2" />
-            New Business
+            {t('New Business')}
           </Button>
         </DialogTrigger>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Create New Business</DialogTitle>
-            <DialogDescription>Add a new business to Accounter.</DialogDescription>
+            <DialogTitle>{t('Create New Business')}</DialogTitle>
+            <DialogDescription>{t('Add a new business to Accounter.')}</DialogDescription>
           </DialogHeader>
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
@@ -222,10 +223,10 @@ export function InsertBusiness({
 
               <div className="flex justify-end gap-3 pt-4 border-t">
                 <Button type="button" variant="outline" onClick={() => setIsNewBusinessOpen(false)}>
-                  Cancel
+                  {t('Cancel')}
                 </Button>
                 <Button type="submit" disabled={addingInProcess}>
-                  Create Business
+                  {t('Create Business')}
                 </Button>
               </div>
             </form>
@@ -298,14 +299,14 @@ function ContactInformationSection({ form }: SectionProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Contact Information</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Contact Information')}</h3>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <FormField
           control={control}
           name="businessName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Business Name *</FormLabel>
+              <FormLabel>{t('Business Name *')}</FormLabel>
               <FormControl>
                 <Input {...field} required />
               </FormControl>
@@ -319,7 +320,7 @@ function ContactInformationSection({ form }: SectionProps) {
           name="locality"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Locality / Country *</FormLabel>
+              <FormLabel>{t('Locality / Country *')}</FormLabel>
               <ComboBox
                 onChange={field.onChange}
                 data={countries.map(country => ({
@@ -328,7 +329,7 @@ function ContactInformationSection({ form }: SectionProps) {
                 }))}
                 value={field.value}
                 disabled={fetchingCountries}
-                placeholder="Scroll to see all options"
+                placeholder={t('Scroll to see all options')}
                 formPart
               />
               <FormMessage />
@@ -343,9 +344,9 @@ function ContactInformationSection({ form }: SectionProps) {
               name="localName"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Local Name *</FormLabel>
+                  <FormLabel>{t('Local Name *')}</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="Business name in local language" />
+                    <Input {...field} placeholder={t('Business name in local language')} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -357,9 +358,9 @@ function ContactInformationSection({ form }: SectionProps) {
               name="govId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Government ID *</FormLabel>
+                  <FormLabel>{t('Government ID *')}</FormLabel>
                   <FormControl>
-                    <Input {...field} placeholder="Enter Government ID" />
+                    <Input {...field} placeholder={t('Enter Government ID')} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -377,10 +378,10 @@ function ContactInformationSection({ form }: SectionProps) {
             <FormItem className="md:col-span-2">
               <FormLabel>
                 <MapPin className="size-4" />
-                Address
+                {t('Address')}
               </FormLabel>
               <FormControl>
-                <Textarea {...field} rows={2} placeholder="Enter business address" />
+                <Textarea {...field} rows={2} placeholder={t('Enter business address')} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -392,9 +393,9 @@ function ContactInformationSection({ form }: SectionProps) {
           name="city"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>City</FormLabel>
+              <FormLabel>{t('City')}</FormLabel>
               <FormControl>
-                <Input {...field} placeholder="Enter business city" />
+                <Input {...field} placeholder={t('Enter business city')} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -406,9 +407,9 @@ function ContactInformationSection({ form }: SectionProps) {
           name="zipCode"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Zip Code</FormLabel>
+              <FormLabel>{t('Zip Code')}</FormLabel>
               <FormControl>
-                <Input {...field} placeholder="Enter business zip code" />
+                <Input {...field} placeholder={t('Enter business zip code')} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -422,7 +423,7 @@ function ContactInformationSection({ form }: SectionProps) {
             <FormItem className="md:col-span-2">
               <FormLabel className="flex items-center gap-2">
                 <Mail className="size-4" />
-                General Contacts
+                {t('General Contacts')}
               </FormLabel>
               <FormControl>
                 <div className="space-y-2">
@@ -448,7 +449,7 @@ function ContactInformationSection({ form }: SectionProps) {
                           addGeneralContact(field.value ?? []);
                         }
                       }}
-                      placeholder="Add contact email"
+                      placeholder={t('Add contact email')}
                       type="email"
                     />
                     <Button
@@ -475,7 +476,7 @@ function ContactInformationSection({ form }: SectionProps) {
             <FormItem>
               <FormLabel>
                 <Globe className="size-4" />
-                Website
+                {t('Website')}
               </FormLabel>
               <FormControl>
                 <Input {...field} type="url" placeholder="https://example.com" />
@@ -491,7 +492,7 @@ function ContactInformationSection({ form }: SectionProps) {
             <FormItem>
               <FormLabel>
                 <Phone className="size-4" />
-                Phone
+                {t('Phone')}
               </FormLabel>
               <FormControl>
                 <Input {...field} type="tel" />
@@ -542,14 +543,14 @@ function DefaultsSection({ form }: SectionProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Defaults</h3>
+      <h3 className="text-sm font-semibold text-foreground">{t('Defaults')}</h3>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <FormField
           control={control}
           name="sortCode"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Sort Code</FormLabel>
+              <FormLabel>{t('Sort Code')}</FormLabel>
               <FormControl>
                 <ComboBox
                   onChange={sortCode => {
@@ -559,7 +560,7 @@ function DefaultsSection({ form }: SectionProps) {
                   data={selectableSortCodes}
                   value={field.value}
                   disabled={fetchingSortCodes}
-                  placeholder="Scroll to see all options"
+                  placeholder={t('Scroll to see all options')}
                   formPart
                 />
               </FormControl>
@@ -573,7 +574,7 @@ function DefaultsSection({ form }: SectionProps) {
           name="taxCategory"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Tax Category</FormLabel>
+              <FormLabel>{t('Tax Category')}</FormLabel>
               <FormControl>
                 <TaxCategorySelect
                   value={field.value}
@@ -592,11 +593,11 @@ function DefaultsSection({ form }: SectionProps) {
           name="pcn874RecordType"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>PCN874 Record Type</FormLabel>
+              <FormLabel>{t('PCN874 Record Type')}</FormLabel>
               <Select value={field.value} onValueChange={field.onChange}>
                 <FormControl>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select record type" />
+                    <SelectValue placeholder={t('Select record type')} />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
@@ -617,7 +618,7 @@ function DefaultsSection({ form }: SectionProps) {
           name="irsCode"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>IRS Code</FormLabel>
+              <FormLabel>{t('IRS Code')}</FormLabel>
               <FormControl>
                 <IrsCodeSelect
                   value={field.value}
@@ -629,7 +630,9 @@ function DefaultsSection({ form }: SectionProps) {
                   placeholder={
                     selectedSortCode?.defaultIrsCode == null
                       ? undefined
-                      : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                      : t('Sort code default: {code}', {
+                          code: formatIrsCode(selectedSortCode.defaultIrsCode),
+                        })
                   }
                 />
               </FormControl>
@@ -648,9 +651,9 @@ function DefaultsSection({ form }: SectionProps) {
           name="defaultDescription"
           render={({ field }) => (
             <FormItem className="md:col-span-2">
-              <FormLabel>Default Description</FormLabel>
+              <FormLabel>{t('Default Description')}</FormLabel>
               <FormControl>
-                <Input placeholder="Enter default charge description" {...field} />
+                <Input placeholder={t('Enter default charge description')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -662,7 +665,7 @@ function DefaultsSection({ form }: SectionProps) {
           name="defaultTags"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Tags</FormLabel>
+              <FormLabel>{t('Tags')}</FormLabel>
               <FormControl>
                 <MultiSelect
                   options={Object.values(selectableTags).map(({ value, label }) => ({
@@ -672,7 +675,7 @@ function DefaultsSection({ form }: SectionProps) {
                   onValueChange={field.onChange}
                   defaultValue={field.value}
                   value={field.value}
-                  placeholder="Select Default Tags"
+                  placeholder={t('Select Default Tags')}
                   variant="default"
                   disabled={fetchingTags}
                   asChild
@@ -689,8 +692,8 @@ function DefaultsSection({ form }: SectionProps) {
           render={({ field }) => (
             <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
               <div className="space-y-0.5">
-                <FormLabel>Client</FormLabel>
-                <FormDescription>Business is a client</FormDescription>
+                <FormLabel>{t('Client')}</FormLabel>
+                <FormDescription>{t('Business is a client')}</FormDescription>
               </div>
               <FormControl>
                 <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -759,9 +762,9 @@ function AutoMatchingSection({ form }: SectionProps) {
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-foreground">Auto Matching</h3>{' '}
+      <h3 className="text-sm font-semibold text-foreground">{t('Auto Matching')}</h3>{' '}
       <p className="text-sm text-muted-foreground">
-        Configure patterns for automatic matching of bank transactions and documents
+        {t('Configure patterns for automatic matching of bank transactions and documents')}
       </p>
       <div className="grid grid-cols-1 gap-4">
         <FormField
@@ -769,7 +772,7 @@ function AutoMatchingSection({ form }: SectionProps) {
           name="transactionPhrases"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Transaction Phrases</FormLabel>
+              <FormLabel>{t('Transaction Phrases')}</FormLabel>
               {!!field.value?.length && (
                 <div className="flex flex-wrap gap-2">
                   {field.value.map((phrase, index) => (
@@ -789,7 +792,7 @@ function AutoMatchingSection({ form }: SectionProps) {
               )}
               <div className="flex gap-2">
                 <Input
-                  placeholder="Add phrase..."
+                  placeholder={t('Add phrase...')}
                   value={newPhrase}
                   onChange={e => setNewPhrase(e.target.value)}
                   onKeyDown={e => {
@@ -813,7 +816,7 @@ function AutoMatchingSection({ form }: SectionProps) {
           name="emailAddresses"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Email Addresses</FormLabel>
+              <FormLabel>{t('Email Addresses')}</FormLabel>
               {!!field.value?.length && (
                 <div className="flex flex-wrap gap-2">
                   {field.value.map((email, index) => (
@@ -834,7 +837,7 @@ function AutoMatchingSection({ form }: SectionProps) {
               <div className="flex gap-2">
                 <Input
                   type="email"
-                  placeholder="Add email..."
+                  placeholder={t('Add email...')}
                   value={newEmail}
                   onChange={e => setNewEmail(e.target.value)}
                   onKeyDown={e => {

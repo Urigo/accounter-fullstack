@@ -6,6 +6,7 @@ import {
   currencyCodeToName,
   currencyCodeToSymbol,
 } from '../../../helpers/currency.js';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -43,7 +44,7 @@ export const CurrencyCodeInput = forwardRef<HTMLButtonElement, CurrencyCodeProps
         {label && <Label className="sr-only">{label}</Label>}
         <Select value={value} onValueChange={onChange} disabled={disabled} name={name} form={form}>
           <SelectTrigger>
-            <SelectValue placeholder="Currency" />
+            <SelectValue placeholder={t('Currency')} />
           </SelectTrigger>
           <SelectContent container={portalContainer}>
             {CURRENCIES.map(currency => (
@@ -85,7 +86,7 @@ function CurrencySelect({
   onChange,
   onBlur,
   ref,
-  label = 'Currency',
+  label = t('Currency'),
   disabled,
   form,
   currencies = CURRENCIES,
@@ -129,7 +130,7 @@ function CurrencySelect({
           onClick={e => e.stopPropagation()}
         >
           <span className={cn('font-medium', !symbol && 'text-gray-500 font-normal')}>
-            {symbol ?? 'Currency'}
+            {symbol ?? t('Currency')}
           </span>
           <ChevronDownIcon
             strokeWidth={2}
@@ -184,13 +185,13 @@ function CurrencyOptionsList({
   return (
     <Command shouldFilter={false}>
       <CommandInput
-        placeholder="Search currency..."
+        placeholder={t('Search currency...')}
         form={form}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList ref={listRef}>
-        <CommandEmpty>No currency found.</CommandEmpty>
+        <CommandEmpty>{t('No currency found.')}</CommandEmpty>
         <CommandGroup>
           {rankedCurrencies.map(currency => (
             <CommandItem key={currency} value={currency} onSelect={() => onSelect(currency)}>

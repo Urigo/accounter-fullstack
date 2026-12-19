@@ -4,6 +4,7 @@ import {
   type DeleteSecurityPriceMutationVariables,
   type UpsertSecurityPriceMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -36,26 +37,32 @@ type UseSecurityPrices = {
 };
 
 const NOTIFICATION_ID = 'securityPrice';
-const REGENERATE_HINT =
-  'Regenerate the year-end securities fair value charge of that year to book the change.';
 
 /** Sets or removes a security's market price on a date (its year-end price, for fair value) */
 export const useSecurityPrices = (): UseSecurityPrices => {
   const { fetching: upserting, execute: upsertSecurityPrice } = useApiMutation({
     document: UpsertSecurityPriceDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}-${variables.date}`,
-    loadingMessage: 'Saving security price',
-    errorMessage: 'Error saving security price',
+    loadingMessage: t('Saving security price'),
+    errorMessage: t('Error saving security price'),
     select: data => data.upsertSecurityPrice.id,
-    successToast: { description: `Security price saved. ${REGENERATE_HINT}` },
+    successToast: {
+      description: t(
+        'Security price saved. Regenerate the year-end securities fair value charge of that year to book the change.',
+      ),
+    },
   });
   const { fetching: deleting, execute: deleteSecurityPrice } = useApiMutation({
     document: DeleteSecurityPriceDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}-${variables.date}`,
-    loadingMessage: 'Removing security price',
-    errorMessage: 'Error removing security price',
+    loadingMessage: t('Removing security price'),
+    errorMessage: t('Error removing security price'),
     select: data => data.deleteSecurityPrice.id,
-    successToast: { description: `Security price removed. ${REGENERATE_HINT}` },
+    successToast: {
+      description: t(
+        'Security price removed. Regenerate the year-end securities fair value charge of that year to book the change.',
+      ),
+    },
   });
 
   return {

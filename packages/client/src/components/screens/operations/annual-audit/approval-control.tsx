@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.j
 import { useSetAnnualAuditStepStatus } from '@/hooks/use-set-annual-audit-step-status.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { AnnualAuditStepStatus } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Label } from '../../../ui/label.js';
 import {
@@ -27,6 +28,13 @@ export function gqlStatusToStepStatus(status: AnnualAuditStepStatus): StepStatus
       return 'pending';
   }
 }
+
+/** The status as it reads on screen: the enum value in words */
+const STATUS_LABELS: Record<string, string> = {
+  PENDING: t('PENDING'),
+  IN_PROGRESS: t('IN PROGRESS'),
+  COMPLETED: t('COMPLETED'),
+};
 
 const APPROVABLE_STATUSES: AnnualAuditStepStatus[] = [
   AnnualAuditStepStatus.Pending,
@@ -61,7 +69,7 @@ export function ApprovalControl({
   const { fetching, setStepStatus } = useSetAnnualAuditStepStatus();
   useUnsavedChangesGuard(
     selectedStatus !== saved.status || notes !== saved.notes,
-    'You have an unsaved accountant approval. Discard it and leave?',
+    t('You have an unsaved accountant approval. Discard it and leave?'),
   );
 
   useEffect(() => {
@@ -88,11 +96,11 @@ export function ApprovalControl({
     <Card className="mt-3 ps-4">
       <CardHeader className="pb-2 pt-3 px-3">
         <div className="w-4" />
-        <CardTitle className="text-lg">Accountant Approval</CardTitle>
+        <CardTitle className="text-lg">{t('Accountant Approval')}</CardTitle>
       </CardHeader>
       <CardContent className="px-3 pb-3 pt-0 space-y-4">
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Status</Label>
+          <Label className="text-xs text-muted-foreground">{t('Status')}</Label>
           <Select
             value={selectedStatus}
             onValueChange={v => setSelectedStatus(v as AnnualAuditStepStatus)}
@@ -103,24 +111,24 @@ export function ApprovalControl({
             <SelectContent>
               {APPROVABLE_STATUSES.map(s => (
                 <SelectItem key={s} value={s} className="text-xs">
-                  {s.replace('_', ' ')}
+                  {STATUS_LABELS[s] ?? s.replace('_', ' ')}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Notes (optional)</Label>
+          <Label className="text-xs text-muted-foreground">{t('Notes (optional)')}</Label>
           <Textarea
             value={notes}
             onChange={e => setNotes(e.target.value)}
             rows={2}
             className="text-xs"
-            placeholder="Add any review notes..."
+            placeholder={t('Add any review notes…')}
           />
         </div>
         <Button size="sm" className="w-fit" disabled={fetching} onClick={handleSave}>
-          {fetching ? 'Saving...' : 'Save Approval'}
+          {fetching ? t('Saving…') : t('Save Approval')}
         </Button>
       </CardContent>
     </Card>

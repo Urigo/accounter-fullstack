@@ -3,6 +3,7 @@ import {
   type ResolveDiscussionMutation,
   type ResolveDiscussionMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,10 +32,10 @@ export const useResolveDiscussion = (): UseResolveDiscussion => {
   const { fetching, execute } = useApiMutation({
     document: ResolveDiscussionDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.discussionId}`,
-    loadingMessage: 'Resolving issue',
-    errorMessage: 'Error resolving the issue',
+    loadingMessage: t('Resolving issue'),
+    errorMessage: t('Error resolving the issue'),
     select: data => data.resolveDiscussion,
-    successToast: { description: 'Issue was resolved' },
+    successToast: { description: t('Issue was resolved') },
   });
 
   return {

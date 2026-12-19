@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label.js';
 import { EditDocumentDocument, type UpdateDocumentFieldsInput } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/form.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Form } from '../../ui/form.js';
 import { DocumentImageDrawer, SimpleGrid } from '../index.js';
@@ -159,7 +160,7 @@ export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElem
                   <ModifyDocumentFields document={document} formManager={formManager} />
 
                   <div className="space-y-2">
-                    <Label htmlFor="file">File</Label>
+                    <Label htmlFor="file">{t('File')}</Label>
                     <Link
                       to={document?.file?.toString() || ''}
                       target="_blank"
@@ -167,7 +168,7 @@ export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElem
                       className="flex flex-col items-center justify-center mt-5"
                     >
                       <Button variant="outline" className="w-full mb-2">
-                        Open File
+                        {t('Open File')}
                       </Button>
                     </Link>
                   </div>
@@ -178,7 +179,7 @@ export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElem
                     variant="default"
                     disabled={fetching || Object.keys(dirtyFields).length === 0}
                   >
-                    Save
+                    {t('Save')}
                   </Button>
                 </div>
               </form>
@@ -202,7 +203,7 @@ export const EditDocument = ({ documentId, onDone, onChange }: Props): ReactElem
                 className="w-full cursor-pointer bg-gray-300 p-5"
               >
                 <img
-                  alt="Open document scan"
+                  alt={t('Open document scan')}
                   src={document?.image?.toString()}
                   className="block w-full h-auto"
                 />

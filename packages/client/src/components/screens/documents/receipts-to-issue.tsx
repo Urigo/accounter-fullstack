@@ -5,6 +5,7 @@ import { useQuery } from 'urql';
 import { ReceiptsToIssueDocument } from '../../../gql/graphql.js';
 import { formatTimelessDate, formatTimelessDateString } from '../../../helpers/dates.js';
 import { useOnDocumentIssued } from '../../../hooks/use-on-document-issued.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PreviewDocumentModal } from '../../common/modals/preview-document-modal.js';
@@ -102,17 +103,19 @@ export function ReceiptsToIssuePage(): ReactElement {
 
   return (
     <PageLayout
-      title="Receipts to Issue"
-      description="Income with no receipt yet, oldest payment first. Receipts are numbered in the order they are issued, so issue them from the top."
+      title={t('Receipts to Issue')}
+      description={t(
+        'Income with no receipt yet, oldest payment first. Receipts are numbered in the order they are issued, so issue them from the top.',
+      )}
       headerActions={
         <Button variant="outline" asChild>
-          <Link to={ROUTES.CHARGES.ALL(filters)}>Open in All Charges</Link>
+          <Link to={ROUTES.CHARGES.ALL(filters)}>{t('Open in All Charges')}</Link>
         </Button>
       }
     >
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Could not load the income waiting for a receipt</AlertTitle>
+          <AlertTitle>{t('Could not load the income waiting for a receipt')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
@@ -123,8 +126,10 @@ export function ReceiptsToIssuePage(): ReactElement {
             <EmptyMedia variant="icon">
               <ReceiptText />
             </EmptyMedia>
-            <EmptyTitle>Nothing to issue</EmptyTitle>
-            <EmptyDescription>Every payment in the last year has its receipt.</EmptyDescription>
+            <EmptyTitle>{t('Nothing to issue')}</EmptyTitle>
+            <EmptyDescription>
+              {t('Every payment in the last year has its receipt.')}
+            </EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
@@ -132,17 +137,20 @@ export function ReceiptsToIssuePage(): ReactElement {
         <>
           {totalCount > charges.length && (
             <p className="text-sm text-muted-foreground">
-              Showing the oldest {charges.length} of {totalCount}.
+              {t('Showing the oldest {shown} of {total}.', {
+                shown: charges.length,
+                total: totalCount,
+              })}
             </p>
           )}
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Paid on</TableHead>
-                {severalBusinesses && <TableHead>Business</TableHead>}
-                <TableHead>Client</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="text-end">Amount</TableHead>
+                <TableHead>{t('Paid on')}</TableHead>
+                {severalBusinesses && <TableHead>{t('Business')}</TableHead>}
+                <TableHead>{t('Client')}</TableHead>
+                <TableHead>{t('Description')}</TableHead>
+                <TableHead className="text-end">{t('Amount')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -163,7 +171,7 @@ export function ReceiptsToIssuePage(): ReactElement {
                     <TableCell>{charge.counterparty?.name ?? '—'}</TableCell>
                     <TableCell className="max-w-md truncate" title={description}>
                       <Link to={ROUTES.CHARGES.DETAIL(charge.id)} className="hover:underline">
-                        {description || 'Open charge'}
+                        {description || t('Open charge')}
                       </Link>
                     </TableCell>
                     <TableCell className="text-end whitespace-nowrap">
@@ -172,7 +180,7 @@ export function ReceiptsToIssuePage(): ReactElement {
                     <TableCell className="text-end whitespace-nowrap">
                       {isNext && (
                         <Badge variant="secondary" className="me-2">
-                          Next
+                          {t('Next')}
                         </Badge>
                       )}
                       <Button
@@ -181,11 +189,13 @@ export function ReceiptsToIssuePage(): ReactElement {
                         title={
                           isNext
                             ? undefined
-                            : 'An older payment still waits for its receipt: issuing this one first numbers it before that one'
+                            : t(
+                                'An older payment still waits for its receipt: issuing this one first numbers it before that one',
+                              )
                         }
                         onClick={() => setPreviewChargeId(charge.id)}
                       >
-                        Preview &amp; issue
+                        {t('Preview & issue')}
                       </Button>
                     </TableCell>
                   </TableRow>

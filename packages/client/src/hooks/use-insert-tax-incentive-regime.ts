@@ -4,6 +4,7 @@ import {
   type InsertTaxIncentiveRegimeMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -26,14 +27,14 @@ export const useInsertTaxIncentiveRegime = (): UseInsertTaxIncentiveRegime => {
   const { fetching, execute } = useApiMutation({
     document: InsertTaxIncentiveRegimeDocument,
     notificationId: 'insertTaxIncentiveRegime',
-    loadingMessage: 'Adding tax incentive regime',
-    errorMessage: 'Error adding the tax incentive regime',
+    loadingMessage: t('Adding tax incentive regime'),
+    errorMessage: t('Error adding the tax incentive regime'),
     errorDescription: error =>
-      error instanceof Error ? error.message : 'Error adding the tax incentive regime',
+      error instanceof Error ? error.message : t('Error adding the tax incentive regime'),
     // a repeat with identical variables would add the same regime twice
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     select: data => data.insertTaxIncentiveRegime,
-    successToast: { description: 'Tax incentive regime was added' },
+    successToast: { description: t('Tax incentive regime was added') },
   });
 
   return { fetching, insertTaxIncentiveRegime: execute };

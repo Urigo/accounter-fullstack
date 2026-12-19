@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useUploadMultipleDocuments } from '../../../hooks/use-upload-multiple-documents.js';
+import { t } from '../../../i18n/index.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
@@ -37,7 +38,7 @@ export const UploadDocuments = ({ chargeId, closeModal, onChange }: Props): Reac
         with `value` anyway. `clearable` goes: the native control re-picks in place, and the
         modal closes on submit.
       */}
-      <Label htmlFor="upload-documents-file">File Upload</Label>
+      <Label htmlFor="upload-documents-file">{t('File Upload')}</Label>
       <div className="flex items-center gap-2">
         <Input
           id="upload-documents-file"
@@ -54,14 +55,14 @@ export const UploadDocuments = ({ chargeId, closeModal, onChange }: Props): Reac
           disabled={uploading || !value}
           onClick={onSubmit}
         >
-          Accept
+          {t('Accept')}
         </button>
         <button
           type="button"
           className=" text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
           onClick={closeModal}
         >
-          Cancel
+          {t('Cancel')}
         </button>
       </div>
     </div>

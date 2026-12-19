@@ -4,6 +4,7 @@ import {
   type UploadDocumentMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -48,14 +49,14 @@ export const useUploadDocument = (): UseUploadDocument => {
     document: UploadDocumentDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Uploading Document',
+    loadingMessage: t('Uploading Document'),
     errorMessage: variables =>
       variables.chargeId
-        ? `Error uploading document to charge ID [${variables.chargeId}]`
-        : 'Error uploading document',
+        ? t('Error uploading document to charge ID [{chargeId}]', { chargeId: variables.chargeId })
+        : t('Error uploading document'),
     commonErrorPath: 'uploadDocument',
     select: data => data.uploadDocument,
-    successToast: { description: 'Document was added' },
+    successToast: { description: t('Document was added') },
   });
 
   return {

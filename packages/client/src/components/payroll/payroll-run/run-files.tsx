@@ -16,6 +16,7 @@ import {
   type PayrollMonth,
 } from '../../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
 import { GenerateFilesDialog } from './generate-files-dialog.js';
@@ -63,8 +64,10 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
         .toPromise();
       const file = result.data?.payrollRunFiles.find(candidate => candidate.id === fileId);
       if (!file || !downloadEncodedFile(file)) {
-        toast.error('Could not download the file', {
-          description: result.error ? describePayrollError(result.error).message : 'File not found',
+        toast.error(t('Could not download the file'), {
+          description: result.error
+            ? describePayrollError(result.error).message
+            : t('File not found'),
         });
       }
     } finally {
@@ -75,16 +78,16 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Files</CardTitle>
+        <CardTitle className="text-base">{t('Files')}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         {run === null ? (
-          <p className="text-gray-500">Files are generated once a run is created.</p>
+          <p className="text-gray-500">{t('Files are generated once a run is created.')}</p>
         ) : run.files.length === 0 ? (
           <p className="text-gray-500">
             {finalized
-              ? 'No files generated for this run yet.'
-              : 'Files are generated when the run is finalized.'}
+              ? t('No files generated for this run yet.')
+              : t('Files are generated when the run is finalized.')}
           </p>
         ) : (
           run.files.map(file => (
@@ -110,12 +113,12 @@ export function RunFiles({ month, run, isOwner, onChange }: Props): ReactElement
           onClick={() => downloadForm({ form: PayrollFormKind.Form_102, year, month: monthNumber })}
         >
           <FileDown className="size-4" />
-          Form 102 (PDF)
+          {t('Form 102 (PDF)')}
         </Button>
         {isOwner && finalized && (
           <Button className="justify-start" onClick={() => setGenerating(true)}>
             <FileCog className="size-4" />
-            Generate files
+            {t('Generate files')}
           </Button>
         )}
         {generating && (

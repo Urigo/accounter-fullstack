@@ -11,6 +11,7 @@ import {
   AllSortCodesForScreenDocument,
   type AllSortCodesForScreenQuery,
 } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, EditSortCode, InsertSortCode } from '../../common/index.js';
 import { IrsCodeLabel } from '../../common/irs-code-label.js';
@@ -47,7 +48,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Key
+          {t('Key')}
           <ArrowUpDown />
         </Button>
       );
@@ -63,7 +64,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Name
+          {t('Name')}
           <ArrowUpDown />
         </Button>
       );
@@ -77,7 +78,7 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
         {row.original.defaultIrsCode != null && <IrsCodeLabel code={row.original.defaultIrsCode} />}
       </TableCell>
     ),
-    header: 'Default IRS Code',
+    header: t('Default IRS Code'),
   },
   {
     id: 'edit',
@@ -136,16 +137,16 @@ export const SortCodes = (): ReactElement => {
   useEffect(() => {
     if (error) {
       console.error('Error fetching sort codes', error);
-      toast.error('Error', {
-        description: 'Error fetching sort codes',
+      toast.error(t('Error'), {
+        description: t('Error fetching sort codes'),
       });
     }
   }, [error]);
 
   return (
     <PageLayout
-      title={`Sort Codes (${sortCodes.length})`}
-      description="All sort codes"
+      title={t('Sort Codes ({count})', { count: sortCodes.length })}
+      description={t('All sort codes')}
       headerActions={<InsertSortCode onAdd={() => refetchSortCodes()} />}
     >
       {fetching ? (
@@ -172,7 +173,7 @@ export const SortCodes = (): ReactElement => {
               {table.getRowModel().rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="text-center py-8">
-                    No sort codes found
+                    {t('No sort codes found')}
                   </TableCell>
                 </TableRow>
               ) : (

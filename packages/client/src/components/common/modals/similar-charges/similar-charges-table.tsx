@@ -7,6 +7,7 @@ import { getFragmentData, type FragmentType } from '../../../../gql/fragment-mas
 import { SimilarChargesTableFragmentDoc } from '../../../../gql/graphql.js';
 import { getChargeTypeName, type TimelessDateString } from '../../../../helpers/index.js';
 import { useBatchUpdateCharges } from '../../../../hooks/use-batch-update-charges.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Card } from '../../../ui/card.js';
 import { Checkbox } from '../../../ui/checkbox.js';
@@ -92,14 +93,14 @@ const columns: ColumnDef<TableFeaturesConfig, SimilarCharge>[] = [
           table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && 'indeterminate')
         }
         onCheckedChange={value => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
+        aria-label={t('Select all')}
       />
     ),
     cell: ({ row }) => (
       <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={value => row.toggleSelected(!!value)}
-        aria-label="Select row"
+        aria-label={t('Select row')}
       />
     ),
     enableSorting: false,
@@ -107,61 +108,61 @@ const columns: ColumnDef<TableFeaturesConfig, SimilarCharge>[] = [
   },
   {
     accessorKey: 'chargeType',
-    header: 'Type',
+    header: t('Type'),
     cell: ({ row }) => <div>{row.getValue('chargeType')}</div>,
   },
   {
     accessorKey: 'counterpartyName',
-    header: 'Counterparty',
+    header: t('Counterparty'),
     cell: ({ row }) => <div>{row.getValue('counterpartyName')}</div>,
   },
   {
     accessorKey: 'date',
-    header: 'Date',
+    header: t('Date'),
     cell: ({ row }) => {
       const date = row.getValue('date') as TimelessDateString | undefined;
-      return <div>{date ?? 'Missing'}</div>;
+      return <div>{date ?? t('Missing')}</div>;
     },
   },
   {
     accessorKey: 'amountRaw',
-    header: 'Amount',
+    header: t('Amount'),
     cell: ({ row }) => <div>{row.original.amountFormatted}</div>,
   },
   {
     accessorKey: 'vatAmountRaw',
-    header: 'VAT Amount',
+    header: t('VAT Amount'),
     cell: ({ row }) => <div>{row.original.vatAmountFormatted}</div>,
   },
   {
     accessorKey: 'description',
-    header: 'Description',
+    header: t('Description'),
     cell: ({ row }) => <div>{row.getValue('description')}</div>,
   },
   {
     accessorKey: 'taxCategoryName',
-    header: 'Tax Category',
+    header: t('Tax Category'),
     cell: ({ row }) => <div>{row.getValue('taxCategoryName')}</div>,
   },
   {
     accessorKey: 'tags',
-    header: 'Tags',
+    header: t('Tags'),
     cell: ({ row }) => {
       const tagsValue = row.getValue('tags');
       if (!tagsValue || !Array.isArray(tagsValue) || tagsValue.length === 0) {
-        return <div>No tags</div>;
+        return <div>{t('No tags')}</div>;
       }
       return <div>{tagsValue.join(' | ')}</div>;
     },
   },
   {
     accessorKey: 'businessTripName',
-    header: 'Business Trip',
+    header: t('Business Trip'),
     cell: ({ row }) => <div>{row.getValue('businessTripName')}</div>,
   },
   {
     accessorKey: 'moreInfo',
-    header: 'More Info',
+    header: t('More Info'),
     cell: ({ row }) => {
       const transactions: number = row.original.transactions || 0;
       const documents: number = row.original.documents || 0;
@@ -169,10 +170,26 @@ const columns: ColumnDef<TableFeaturesConfig, SimilarCharge>[] = [
       const ledgerRecords: number = row.original.ledgerRecords || 0;
       return (
         <div className="flex flex-col justify-center text-sm">
-          {transactions > 0 && <div>Transactions: {transactions}</div>}
-          {documents > 0 && <div>Documents: {documents}</div>}
-          {miscExpenses > 0 && <div>Misc Expenses: {miscExpenses}</div>}
-          {ledgerRecords > 0 && <div>Ledger Records: {ledgerRecords}</div>}
+          {transactions > 0 && (
+            <div>
+              {t('Transactions:')} {transactions}
+            </div>
+          )}
+          {documents > 0 && (
+            <div>
+              {t('Documents:')} {documents}
+            </div>
+          )}
+          {miscExpenses > 0 && (
+            <div>
+              {t('Misc Expenses:')} {miscExpenses}
+            </div>
+          )}
+          {ledgerRecords > 0 && (
+            <div>
+              {t('Ledger Records:')} {ledgerRecords}
+            </div>
+          )}
         </div>
       );
     },
@@ -185,7 +202,7 @@ export function SimilarChargesTable({
   tagIds,
   description,
   onOpenChange,
-  title = 'Similar Charges',
+  title = t('Similar Charges'),
 }: {
   data: FragmentType<typeof SimilarChargesTableFragmentDoc>[];
   tagIds?: { id: string }[];
@@ -272,7 +289,7 @@ export function SimilarChargesTable({
     <>
       <DialogHeader className="flex flex-row items-center justify-between pe-8">
         <DialogTitle>{title}</DialogTitle>
-        <Button onClick={onApproveSelected}>Approve selected</Button>
+        <Button onClick={onApproveSelected}>{t('Approve selected')}</Button>
       </DialogHeader>
       <Card>
         <Table>

@@ -2,6 +2,7 @@ import { useCallback, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import type { InsertMiscExpenseInput } from '../../../gql/graphql.js';
 import { useInsertMiscExpense } from '../../../hooks/use-insert-misc-expense.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Form } from '../../ui/form.js';
 import { ModifyMiscExpenseFields } from './index.js';
@@ -83,7 +84,7 @@ const InsertForm = ({ onInsertDone, defaultValues, fetching }: FormProps): React
               className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
               disabled={fetching || Object.keys(dirtyFields).length === 0}
             >
-              Accept
+              {t('Accept')}
             </button>
           </div>
         </div>

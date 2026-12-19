@@ -14,6 +14,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
 import { useGetAllClients } from '../../../../hooks/use-get-all-clients.js';
+import { t } from '../../../../i18n/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
@@ -190,13 +191,13 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Settings className="w-5 h-5" />
-            Document Settings
+            {t('Document Settings')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="documentType">Document Type</Label>
+              <Label htmlFor="documentType">{t('Document Type')}</Label>
               <Select
                 value={formData.type}
                 onValueChange={(value: DocumentType) => updateFormData('type', value)}
@@ -214,7 +215,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="language">Language</Label>
+              <Label htmlFor="language">{t('Language')}</Label>
               <Select
                 value={formData.language}
                 onValueChange={(value: DocumentLanguage) => updateFormData('language', value)}
@@ -236,10 +237,11 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
           {canChooseCancellation && (
             <div className="flex flex-row items-center justify-between gap-4 rounded-lg border p-4">
               <div className="space-y-0.5">
-                <Label htmlFor="cancelLinkedDocuments">Cancel the original document</Label>
+                <Label htmlFor="cancelLinkedDocuments">{t('Cancel the original document')}</Label>
                 <p className="text-sm text-gray-500">
-                  Turn off for a partial credit - the credit invoice is only linked, and the
-                  original stays as it is.
+                  {t(
+                    'Turn off for a partial credit - the credit invoice is only linked, and the original stays as it is.',
+                  )}
                 </p>
               </div>
               <Switch
@@ -257,7 +259,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="currency">Currency</Label>
+              <Label htmlFor="currency">{t('Currency')}</Label>
               <Select
                 value={formData.currency}
                 onValueChange={(value: Currency) => updateFormData('currency', value)}
@@ -275,7 +277,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="vatType">VAT Type</Label>
+              <Label htmlFor="vatType">{t('VAT Type')}</Label>
               <Select
                 value={formData.vatType}
                 onValueChange={(value: DocumentVatType) => updateFormData('vatType', value)}
@@ -296,10 +298,10 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="clientSelect">Select Client</Label>
+              <Label htmlFor="clientSelect">{t('Select Client')}</Label>
               <Select value={selectedClientId} onValueChange={handleClientSelection}>
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Choose existing client or create new" />
+                  <SelectValue placeholder={t('Choose existing client or create new')} />
                 </SelectTrigger>
                 <SelectContent>
                   {selectableClients.map(client => (
@@ -312,7 +314,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="date">Document Date</Label>
+              <Label htmlFor="date">{t('Document Date')}</Label>
               <Input
                 id="date"
                 type="date"
@@ -325,7 +327,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
           {isPaymentRequest && (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="maxPayments">Max Payments</Label>
+                <Label htmlFor="maxPayments">{t('Max Payments')}</Label>
                 <Input
                   id="maxPayments"
                   type="number"
@@ -339,7 +341,7 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="dueDate">Due Date</Label>
+                <Label htmlFor="dueDate">{t('Due Date')}</Label>
                 <Input
                   id="dueDate"
                   type="date"
@@ -362,23 +364,23 @@ export function EditIssuedDocumentForm({ formData, updateFormData }: GenerateDoc
                 </div> */}
 
           <div className="space-y-2">
-            <Label htmlFor="description">Description</Label>
+            <Label htmlFor="description">{t('Description')}</Label>
             <Textarea
               id="description"
               value={formData.description || ''}
               onChange={e => updateFormData('description', e.target.value)}
-              placeholder="Main description"
+              placeholder={t('Main description')}
               className="min-h-[60px]"
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="remarks">Remarks</Label>
+            <Label htmlFor="remarks">{t('Remarks')}</Label>
             <Textarea
               id="remarks"
               value={formData.remarks || ''}
               onChange={e => updateFormData('remarks', e.target.value)}
-              placeholder="Additional remarks"
+              placeholder={t('Additional remarks')}
               className="min-h-[60px]"
             />
           </div>

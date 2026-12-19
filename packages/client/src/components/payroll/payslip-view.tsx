@@ -6,6 +6,7 @@ import {
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { formatIls, formatMonth, formatNumber } from '../../helpers/payroll.js';
+import { t, tc } from '../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -103,16 +104,16 @@ function LinesTable({
         <TableHeader>
           <TableRow>
             <TableHead>{title}</TableHead>
-            <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Rate</TableHead>
-            <TableHead className="text-right">Amount</TableHead>
+            <TableHead className="text-end">{t('Qty')}</TableHead>
+            <TableHead className="text-end">{tc('pay', 'Rate')}</TableHead>
+            <TableHead className="text-end">{t('Amount')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {lines.length === 0 ? (
             <TableRow>
               <TableCell colSpan={4} className="text-center text-gray-500">
-                None
+                {tc('empty', 'None')}
               </TableCell>
             </TableRow>
           ) : (
@@ -120,23 +121,23 @@ function LinesTable({
               <TableRow key={`${line.code}-${line.label}`}>
                 <TableCell>
                   {line.label}
-                  <span className="ml-2 text-xs text-gray-400">{line.code}</span>
+                  <span className="ms-2 text-xs text-gray-400">{line.code}</span>
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="text-end tabular-nums">
                   {line.quantity == null ? '' : formatNumber(line.quantity)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="text-end tabular-nums">
                   {line.rate == null ? '' : formatNumber(line.rate, 4)}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{formatIls(line.amount)}</TableCell>
+                <TableCell className="text-end tabular-nums">{formatIls(line.amount)}</TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell colSpan={3}>Total</TableCell>
-            <TableCell className="text-right tabular-nums">{formatIls(total)}</TableCell>
+            <TableCell colSpan={3}>{t('Total')}</TableCell>
+            <TableCell className="text-end tabular-nums">{formatIls(total)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
@@ -180,23 +181,26 @@ export function PayslipView({ data, actions }: Props): ReactElement {
     <div className="flex flex-col gap-4 rounded-md bg-gray-50 p-4" data-testid="payslip-view">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="grid grid-cols-2 gap-x-8 gap-y-2 sm:grid-cols-4 lg:grid-cols-6">
-          <Fact label="Month" value={formatMonth(payslip.month)} />
-          <Fact label="Gross" value={formatIls(payslip.gross)} />
-          <Fact label="Taxable income" value={formatIls(payslip.taxableIncome)} />
-          <Fact label="Insurable income" value={formatIls(payslip.insurableIncome)} />
-          <Fact label="Net" value={formatIls(payslip.net)} />
+          <Fact label={t('Month')} value={formatMonth(payslip.month)} />
+          <Fact label={t('Gross')} value={formatIls(payslip.gross)} />
+          <Fact label={t('Taxable income')} value={formatIls(payslip.taxableIncome)} />
+          <Fact label={t('Insurable income')} value={formatIls(payslip.insurableIncome)} />
+          <Fact label={t('Net')} value={formatIls(payslip.net)} />
           {payslip.reimbursements !== 0 && (
-            <Fact label="Reimbursements" value={formatIls(payslip.reimbursements)} />
+            <Fact label={t('Reimbursements')} value={formatIls(payslip.reimbursements)} />
           )}
           {payslip.voluntaryDeductions !== 0 && (
-            <Fact label="Voluntary deductions" value={formatIls(payslip.voluntaryDeductions)} />
+            <Fact
+              label={t('Voluntary deductions')}
+              value={formatIls(payslip.voluntaryDeductions)}
+            />
           )}
-          <Fact label="Net to pay" value={formatIls(payslip.netToPay)} emphasis />
-          <Fact label="Employer cost" value={formatIls(payslip.employerCost)} />
-          <Fact label="Credit points" value={formatNumber(payslip.creditPoints)} />
-          <Fact label="Imputed income" value={formatIls(payslip.imputedIncome)} />
-          <Fact label="Vacation balance" value={formatNumber(payslip.vacationBalance)} />
-          <Fact label="Sick balance" value={formatNumber(payslip.sickBalance)} />
+          <Fact label={t('Net to pay')} value={formatIls(payslip.netToPay)} emphasis />
+          <Fact label={t('Employer cost')} value={formatIls(payslip.employerCost)} />
+          <Fact label={t('Credit points')} value={formatNumber(payslip.creditPoints)} />
+          <Fact label={t('Imputed income')} value={formatIls(payslip.imputedIncome)} />
+          <Fact label={t('Vacation balance')} value={formatNumber(payslip.vacationBalance)} />
+          <Fact label={t('Sick balance')} value={formatNumber(payslip.sickBalance)} />
         </div>
         {actions}
       </div>
@@ -213,17 +217,21 @@ export function PayslipView({ data, actions }: Props): ReactElement {
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <LinesTable title="Earnings" lines={payslip.earnings} total={sum(payslip.earnings)} />
+        <LinesTable title={t('Earnings')} lines={payslip.earnings} total={sum(payslip.earnings)} />
         {payslip.benefits.length > 0 && (
           <LinesTable
-            title="Benefits (taxed, not paid)"
+            title={t('Benefits (taxed, not paid)')}
             lines={payslip.benefits}
             total={sum(payslip.benefits)}
           />
         )}
-        <LinesTable title="Deductions" lines={payslip.deductions} total={sum(payslip.deductions)} />
         <LinesTable
-          title="Employer contributions"
+          title={t('Deductions')}
+          lines={payslip.deductions}
+          total={sum(payslip.deductions)}
+        />
+        <LinesTable
+          title={t('Employer contributions')}
           lines={payslip.employerContributions}
           total={sum(payslip.employerContributions)}
         />
@@ -234,39 +242,42 @@ export function PayslipView({ data, actions }: Props): ReactElement {
           <TableHeader>
             <TableRow>
               <TableHead>
-                Year to date ({ytd.taxYear}, {ytd.months} months)
+                {t('Year to date ({year}, {months} months)', {
+                  year: ytd.taxYear,
+                  months: ytd.months,
+                })}
               </TableHead>
-              <TableHead className="text-right">Gross</TableHead>
-              <TableHead className="text-right">Taxable</TableHead>
-              <TableHead className="text-right">Income tax</TableHead>
-              <TableHead className="text-right">National insurance</TableHead>
-              <TableHead className="text-right">Health</TableHead>
-              <TableHead className="text-right">Pension</TableHead>
-              <TableHead className="text-right">Training fund</TableHead>
-              <TableHead className="text-right">Imputed</TableHead>
+              <TableHead className="text-end">{t('Gross')}</TableHead>
+              <TableHead className="text-end">{t('Taxable')}</TableHead>
+              <TableHead className="text-end">{t('Income tax')}</TableHead>
+              <TableHead className="text-end">{t('National insurance')}</TableHead>
+              <TableHead className="text-end">{t('Health')}</TableHead>
+              <TableHead className="text-end">{t('Pension')}</TableHead>
+              <TableHead className="text-end">{t('Training fund')}</TableHead>
+              <TableHead className="text-end">{t('Imputed')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             <TableRow>
-              <TableCell className="text-gray-500">Cumulative</TableCell>
-              <TableCell className="text-right tabular-nums">{formatIls(ytd.gross)}</TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-gray-500">{t('Cumulative')}</TableCell>
+              <TableCell className="text-end tabular-nums">{formatIls(ytd.gross)}</TableCell>
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.taxableIncome)}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{formatIls(ytd.incomeTax)}</TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">{formatIls(ytd.incomeTax)}</TableCell>
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.nationalInsuranceEmployee)}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.healthInsurance)}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.pensionEmployee)}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.trainingFundEmployee)}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(ytd.imputedIncome)}
               </TableCell>
             </TableRow>

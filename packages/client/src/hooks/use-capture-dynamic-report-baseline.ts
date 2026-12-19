@@ -4,6 +4,7 @@ import {
   type CaptureDynamicReportBaselineMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -38,11 +39,14 @@ export const useCaptureDynamicReportBaseline = (): UseCaptureDynamicReportBaseli
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
     // The mutation backs the toolbar's Save review, so its messages speak of a review.
-    loadingMessage: 'Saving review',
-    errorMessage: variables => `Error saving review for report "${variables.name}"`,
+    loadingMessage: t('Saving review'),
+    errorMessage: variables =>
+      t('Error saving review for report "{name}"', { name: variables.name }),
     select: data => data.captureDynamicReportBaseline,
     successToast: template => ({
-      description: `Review saved for "${template.name}" — changes will be tracked from here`,
+      description: t('Review saved for "{name}" — changes will be tracked from here', {
+        name: template.name,
+      }),
     }),
   });
 

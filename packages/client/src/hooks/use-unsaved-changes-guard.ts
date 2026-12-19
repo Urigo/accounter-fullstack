@@ -1,12 +1,13 @@
 import { useCallback, useEffect } from 'react';
 import type { BlockerFunction } from 'react-router-dom';
+import { t } from '../i18n/index.js';
 
 type Guard = { isUnsaved: () => boolean; message: string };
 
 /** Every mounted guard. `UnsavedChangesBlocker`, mounted once at the root, asks on their behalf */
 const guards = new Set<Guard>();
 
-const GENERIC_MESSAGE = 'You have unsaved changes on this page. Discard them and leave?';
+const GENERIC_MESSAGE = t('You have unsaved changes on this page. Discard them and leave?');
 
 /**
  * The search param of a tabbed page (businesses, tax categories, payroll workers). An inactive

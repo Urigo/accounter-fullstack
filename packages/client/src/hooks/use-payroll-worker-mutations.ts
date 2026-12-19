@@ -15,6 +15,7 @@ import {
   type UpdateWorkerMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -120,10 +121,10 @@ export function useCreateWorker(): {
     document: CreateWorkerDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: 'createWorker',
-    loadingMessage: 'Adding worker',
-    errorMessage: 'Error adding worker',
+    loadingMessage: t('Adding worker'),
+    errorMessage: t('Error adding worker'),
     select: data => data.createWorker.id,
-    successToast: { description: 'Worker added' },
+    successToast: { description: t('Worker added') },
   });
   return { fetching, createWorker: execute };
 }
@@ -132,10 +133,10 @@ export function useUpdateWorker(): Mutation<UpdateWorkerMutationVariables> {
   const { fetching, execute } = useApiMutation({
     document: UpdateWorkerDocument,
     notificationId: variables => `updateWorker-${variables.id}`,
-    loadingMessage: 'Saving worker',
-    errorMessage: 'Error saving worker',
+    loadingMessage: t('Saving worker'),
+    errorMessage: t('Error saving worker'),
     select: ok,
-    successToast: { description: 'Worker saved' },
+    successToast: { description: t('Worker saved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -144,11 +145,13 @@ export function useAddEmployeeTerms(): Mutation<AddEmployeeTermsMutationVariable
   const { fetching, execute } = useApiMutation({
     document: AddEmployeeTermsDocument,
     notificationId: variables => `addEmployeeTerms-${variables.workerId}`,
-    loadingMessage: 'Saving employment terms',
-    errorMessage: 'Error saving employment terms',
+    loadingMessage: t('Saving employment terms'),
+    errorMessage: t('Error saving employment terms'),
     select: ok,
     successToast: (_, variables) => ({
-      description: `Terms from ${variables.input.effectiveFrom} saved`,
+      description: t('Terms from {effectiveFrom} saved', {
+        effectiveFrom: variables.input.effectiveFrom,
+      }),
     }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
@@ -158,10 +161,10 @@ export function useAddEmployeeFundAccount(): Mutation<AddEmployeeFundAccountMuta
   const { fetching, execute } = useApiMutation({
     document: AddEmployeeFundAccountDocument,
     notificationId: variables => `addEmployeeFundAccount-${variables.workerId}`,
-    loadingMessage: 'Saving fund account',
-    errorMessage: 'Error saving fund account',
+    loadingMessage: t('Saving fund account'),
+    errorMessage: t('Error saving fund account'),
     select: ok,
-    successToast: { description: 'Fund account saved' },
+    successToast: { description: t('Fund account saved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -170,11 +173,11 @@ export function useAddEmployeeTaxProfile(): Mutation<AddEmployeeTaxProfileMutati
   const { fetching, execute } = useApiMutation({
     document: AddEmployeeTaxProfileDocument,
     notificationId: variables => `addEmployeeTaxProfile-${variables.workerId}`,
-    loadingMessage: 'Saving tax profile',
-    errorMessage: 'Error saving tax profile',
+    loadingMessage: t('Saving tax profile'),
+    errorMessage: t('Error saving tax profile'),
     select: ok,
     successToast: (_, variables) => ({
-      description: `Tax profile for ${variables.input.taxYear} saved`,
+      description: t('Tax profile for {taxYear} saved', { taxYear: variables.input.taxYear }),
     }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
@@ -184,11 +187,11 @@ export function useRecordPayslipConsent(): Mutation<RecordPayslipConsentMutation
   const { fetching, execute } = useApiMutation({
     document: RecordPayslipConsentDocument,
     notificationId: variables => `recordPayslipConsent-${variables.workerId}`,
-    loadingMessage: 'Recording payslip consent',
-    errorMessage: 'Error recording payslip consent',
+    loadingMessage: t('Recording payslip consent'),
+    errorMessage: t('Error recording payslip consent'),
     select: ok,
     successToast: (_, variables) => ({
-      description: variables.method ? 'Consent recorded' : 'Consent cleared',
+      description: variables.method ? t('Consent recorded') : t('Consent cleared'),
     }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
@@ -209,8 +212,8 @@ export function useInviteEmployee(): {
     // Creates an invitation (or links a login): a double click must not make two.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `inviteEmployee-${variables.workerId}`,
-    loadingMessage: 'Creating invitation',
-    errorMessage: 'Error inviting employee',
+    loadingMessage: t('Creating invitation'),
+    errorMessage: t('Error inviting employee'),
     select: (data): InviteEmployeeOutcome =>
       data.setUpWorkerSelfService.invitation
         ? {
@@ -222,8 +225,10 @@ export function useInviteEmployee(): {
     successToast: (outcome, variables) => ({
       description:
         outcome.kind === 'linked'
-          ? `Linked to the existing login of ${variables.email}`
-          : `Invitation created for ${variables.email}: copy the link and send it to them`,
+          ? t('Linked to the existing login of {email}', { email: variables.email })
+          : t('Invitation created for {email}: copy the link and send it to them', {
+              email: variables.email,
+            }),
     }),
   });
   return { fetching, execute };

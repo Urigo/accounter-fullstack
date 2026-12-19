@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../../../i18n/index.js';
 import type { RecordsTable_records$key } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -175,7 +176,7 @@ export const RecordsTable = ({
           >
             {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
           </Button>
-          {side === 'income' ? 'Income' : 'Expenses'}
+          {side === 'income' ? t('Income') : t('Expenses')}
         </h2>
       </div>
       {isOpened && (
@@ -221,7 +222,7 @@ export const RecordsTable = ({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No results.
+                  {t('No results.')}
                 </TableCell>
               </TableRow>
             )}

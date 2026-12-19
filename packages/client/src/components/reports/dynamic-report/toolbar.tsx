@@ -37,6 +37,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import type { TimelessDateString } from '@/helpers/index.js';
+import { t, tc } from '../../../i18n/index.js';
 import { formatApprovalProgress, type ApprovalSummary } from './utils/approvals.js';
 import { saveActions } from './utils/save-actions.js';
 import { type Owner, type Template } from './utils/types.js';
@@ -167,7 +168,7 @@ export function Toolbar({
       month: 'short',
       year: 'numeric',
     });
-    return snapshot.id === latestBaselineId ? `Last save · ${when}` : when;
+    return snapshot.id === latestBaselineId ? t('Last save · {when}', { when }) : when;
   };
 
   return (
@@ -176,7 +177,7 @@ export function Toolbar({
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
           <Label htmlFor="from-date" className="text-sm text-muted-foreground">
-            From
+            {t('From')}
           </Label>
           <DatePickerInput
             key={`from-${datePickersKey}`}
@@ -190,7 +191,7 @@ export function Toolbar({
 
         <div className="flex items-center gap-2">
           <Label htmlFor="to-date" className="text-sm text-muted-foreground">
-            To
+            {t('To')}
           </Label>
           <DatePickerInput
             key={`to-${datePickersKey}`}
@@ -204,7 +205,7 @@ export function Toolbar({
 
         <Select value={selectedOwner} onValueChange={onOwnerChange} disabled={ownerDisabled}>
           <SelectTrigger className="w-40">
-            <SelectValue placeholder="Select owner" />
+            <SelectValue placeholder={t('Select owner')} />
           </SelectTrigger>
           <SelectContent>
             {owners.map(owner => (
@@ -218,7 +219,7 @@ export function Toolbar({
         <div className="flex items-center gap-2">
           <Switch id="show-zeroed" checked={showZeroed} onCheckedChange={onShowZeroedChange} />
           <Label htmlFor="show-zeroed" className="text-sm cursor-pointer">
-            Show zeroed accounts
+            {t('Show zeroed accounts')}
           </Label>
         </div>
 
@@ -229,7 +230,7 @@ export function Toolbar({
             onCheckedChange={onShowSortCodesChange}
           />
           <Label htmlFor="show-sort-codes" className="text-sm cursor-pointer">
-            Sort codes
+            {t('Sort codes')}
           </Label>
         </div>
 
@@ -240,7 +241,7 @@ export function Toolbar({
             onCheckedChange={onShowIrsCodesChange}
           />
           <Label htmlFor="show-irs-codes" className="text-sm cursor-pointer">
-            IRS codes
+            {t('IRS codes')}
           </Label>
         </div>
 
@@ -248,7 +249,7 @@ export function Toolbar({
           <div className="flex items-center gap-2">
             <Switch id="needs-review" checked={reviewOnly} onCheckedChange={onReviewOnlyChange} />
             <Label htmlFor="needs-review" className="text-sm cursor-pointer">
-              Needs review
+              {t('Needs review')}
             </Label>
           </div>
         )}
@@ -256,10 +257,13 @@ export function Toolbar({
         {periodOverride && (
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="bg-sky-100 text-sky-800 border-sky-300">
-              Draft period is {periodOverride.draftFromDate} to {periodOverride.draftToDate}
+              {t('Draft period is {from} to {to}', {
+                from: periodOverride.draftFromDate,
+                to: periodOverride.draftToDate,
+              })}
             </Badge>
             <Button variant="ghost" size="sm" onClick={onRestoreDraftPeriod}>
-              Back to draft period
+              {t('Back to draft period')}
             </Button>
           </div>
         )}
@@ -271,21 +275,21 @@ export function Toolbar({
           <div className="flex items-center gap-2">
             <Switch id="edit-mode" checked={editMode} onCheckedChange={onEditModeChange} />
             <Label htmlFor="edit-mode" className="text-sm cursor-pointer font-medium">
-              Edit Mode
+              {t('Edit Mode')}
             </Label>
           </div>
         )}
 
         {(isDirty || hasStagedApprovals) && (
           <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300">
-            Unsaved changes
+            {t('Unsaved changes')}
           </Badge>
         )}
 
         {actions.showSaveReviewButton && (
           <Button size="sm" onClick={onSaveReview} disabled={isSavingReview}>
             <ClipboardCheck className="size-4 me-2" />
-            Save review
+            {t('Save review')}
           </Button>
         )}
 
@@ -304,14 +308,14 @@ export function Toolbar({
         {hasTemplate && snapshots.length > 0 && (
           <div className="flex items-center gap-2">
             <Label htmlFor="baseline" className="text-sm text-muted-foreground">
-              Compare to
+              {t('Compare to')}
             </Label>
             <Select
               value={activeBaselineId ?? undefined}
               onValueChange={value => onBaselineChange(value)}
             >
               <SelectTrigger id="baseline" className="w-52">
-                <SelectValue placeholder="Last save" />
+                <SelectValue placeholder={t('Last save')} />
               </SelectTrigger>
               <SelectContent>
                 {snapshots.map(snapshot => (
@@ -339,7 +343,7 @@ export function Toolbar({
                     data-discussions-button
                   >
                     <MessageSquare className="size-4" />
-                    Discussions
+                    {t('Discussions')}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>{discussions.disabledReason}</TooltipContent>
@@ -353,7 +357,7 @@ export function Toolbar({
               data-discussions-button
             >
               <MessageSquare className="size-4" />
-              Discussions · {discussions.openCount} open
+              {t('Discussions · {count} open', { count: discussions.openCount })}
             </Button>
           ))}
 
@@ -361,7 +365,7 @@ export function Toolbar({
           <DropdownMenuTrigger asChild>
             <Button variant="outline" className="gap-2">
               <FileText className="size-4" />
-              {currentTemplate?.name || 'No template'}
+              {currentTemplate?.name || t('No template')}
               <ChevronDown className="size-4" />
             </Button>
           </DropdownMenuTrigger>
@@ -372,23 +376,23 @@ export function Toolbar({
                     on it, so a tooltip never fires — the reason has to be visible outright. */}
                 <div className="flex items-start gap-2 px-2 py-1.5 text-xs text-amber-700">
                   <Lock className="size-3.5 mt-0.5 shrink-0" />
-                  <span>Locked by an annual audit sign-off. Unlock it to make changes.</span>
+                  <span>{t('Locked by an annual audit sign-off. Unlock it to make changes.')}</span>
                 </div>
                 <DropdownMenuSeparator />
               </>
             )}
             <DropdownMenuItem onClick={onSelectTemplate}>
               <FileText className="size-4 me-2" />
-              Select template
+              {t('Select template')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onSaveAsNew}>
               <Save className="size-4 me-2" />
-              Save as new
+              {t('Save as new')}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onResave} disabled={!actions.resaveEnabled}>
               <Save className="size-4 me-2" />
-              Resave
+              {t('Resave')}
             </DropdownMenuItem>
             {actions.showSaveReviewItem && (
               // Writes a snapshot only, never the template row, so a locked draft's sign-off still
@@ -398,20 +402,20 @@ export function Toolbar({
                 disabled={!actions.saveReviewItemEnabled || isSavingReview}
               >
                 <ClipboardCheck className="size-4 me-2" />
-                Save review
+                {t('Save review')}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onClick={onChangePeriod} disabled={!hasTemplate || isLocked}>
               <CalendarRange className="size-4 me-2" />
-              Change period
+              {t('Change period')}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onRename} disabled={!hasTemplate || isLocked}>
               <Edit2 className="size-4 me-2" />
-              Rename
+              {t('Rename')}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onDuplicate} disabled={!hasTemplate}>
               <Copy className="size-4 me-2" />
-              Duplicate
+              {tc('action', 'Duplicate')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -420,14 +424,14 @@ export function Toolbar({
               className="text-destructive focus:text-destructive"
             >
               <Trash2 className="size-4 me-2" />
-              Delete
+              {t('Delete')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
 
         <Button variant="outline" onClick={onDownloadCSV}>
           <Download className="size-4 me-2" />
-          Download CSV
+          {t('Download CSV')}
         </Button>
       </div>
     </div>

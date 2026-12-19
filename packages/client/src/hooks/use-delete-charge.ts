@@ -5,6 +5,7 @@ import {
   discussionsToDeleteMismatch,
   type DiscussionsChanged,
 } from '../helpers/discussions-to-delete.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -33,8 +34,9 @@ export const useDeleteCharge = (): UseDeleteCharge => {
   const { fetching, execute } = useApiMutation({
     document: DeleteChargeDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Deleting charge',
-    errorMessage: variables => `Error deleting charge ID [${variables.chargeId}]`,
+    loadingMessage: t('Deleting charge'),
+    errorMessage: variables =>
+      t('Error deleting charge ID [{chargeId}]', { chargeId: variables.chargeId }),
     select: (data): boolean | DiscussionsChanged => {
       if (data.deleteCharge === false) {
         throw new Error('Unsuccessful deletion');
@@ -45,7 +47,7 @@ export const useDeleteCharge = (): UseDeleteCharge => {
       const discussions = discussionsToDeleteMismatch(error);
       return discussions === null ? undefined : { discussionsChanged: discussions };
     },
-    successToast: { description: 'Charge was deleted' },
+    successToast: { description: t('Charge was deleted') },
   });
 
   const deleteCharge = useCallback(

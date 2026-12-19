@@ -3,6 +3,7 @@ import {
   UpdateOrInsertSalaryRecordsDocument,
   type UpdateOrInsertSalaryRecordsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -41,11 +42,11 @@ export const useUpdateOrInsertSalaryRecords = (): UseUpdateOrInsertSalaryRecords
   const { fetching, execute } = useApiMutation({
     document: UpdateOrInsertSalaryRecordsDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Updating Salary Records',
-    errorMessage: 'Error updating salary records',
+    loadingMessage: t('Updating Salary Records'),
+    errorMessage: t('Error updating salary records'),
     commonErrorPath: 'insertOrUpdateSalaryRecords',
     select: data => data.insertOrUpdateSalaryRecords.salaryRecords,
-    successToast: { description: 'Salary records were updated' },
+    successToast: { description: t('Salary records were updated') },
   });
 
   const updateOrInsertSalaryRecords = useCallback(

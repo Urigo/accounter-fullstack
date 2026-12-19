@@ -7,6 +7,7 @@ import {
   TIMELESS_DATE_REGEX,
   type TimelessDateString,
 } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 
 /** URL query parameter the submitted calculation is persisted under. */
 export const CPI_CALCULATOR_PARAM = 'cpiCalculator';
@@ -15,7 +16,7 @@ const YEAR_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const timelessDateString = z.custom<TimelessDateString>(
   value => typeof value === 'string' && TIMELESS_DATE_REGEX.test(value),
-  { error: 'Pick a valid date' },
+  { error: t('Pick a valid date') },
 );
 
 export type CalculatorInput = {
@@ -33,8 +34,8 @@ export type CalculatorInput = {
  */
 export const calculatorInputSchema: z.ZodType<CalculatorInput, CalculatorInput> = z.object({
   amount: z
-    .number({ error: 'Enter an amount' })
-    .positive({ error: 'Amount must be greater than zero' }),
+    .number({ error: t('Enter an amount') })
+    .positive({ error: t('Amount must be greater than zero') }),
   fromDate: timelessDateString,
   fromMode: z.enum(PriceIndexMode),
   toDate: timelessDateString,
@@ -54,12 +55,12 @@ export function defaultCalculatorInput(today: Date = new Date()): CalculatorInpu
 
 export const PRICE_INDEX_MODE_LABELS: Record<PriceIndexMode, { label: string; hint: string }> = {
   [PriceIndexMode.Known]: {
-    label: 'Known index',
-    hint: 'The index last published before this date (Income Tax Ordinance §88)',
+    label: t('Known index'),
+    hint: t('The index last published before this date (Income Tax Ordinance §88)'),
   },
   [PriceIndexMode.ForPeriod]: {
-    label: 'Index for period',
-    hint: "The index for this date's month",
+    label: t('Index for period'),
+    hint: t("The index for this date's month"),
   },
 };
 

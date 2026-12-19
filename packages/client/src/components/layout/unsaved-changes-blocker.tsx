@@ -7,6 +7,7 @@ import {
   shouldBlockUnsavedChanges,
   subscribeToDiscardQuestion,
 } from '../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../i18n/index.js';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,18 +66,18 @@ export function UnsavedChangesBlocker(): ReactElement {
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogTitle>{t('Discard unsaved changes?')}</AlertDialogTitle>
           <AlertDialogDescription>{question.message}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={() => answerDiscardQuestion(false)}>
-            Keep editing
+            {t('Keep editing')}
           </AlertDialogCancel>
           <AlertDialogAction
             className={buttonVariants({ variant: 'destructive' })}
             onClick={() => answerDiscardQuestion(true)}
           >
-            Discard changes
+            {t('Discard changes')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

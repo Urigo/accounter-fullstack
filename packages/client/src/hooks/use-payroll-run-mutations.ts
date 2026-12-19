@@ -18,6 +18,7 @@ import {
   type SubmitPayrollRunForReviewMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -137,10 +138,13 @@ export function useCreatePayrollRun(): Mutation<CreatePayrollRunMutationVariable
   const { fetching, execute } = useApiMutation({
     document: CreatePayrollRunDocument,
     notificationId: variables => `createPayrollRun-${variables.month}`,
-    loadingMessage: 'Calculating payroll run',
-    errorMessage: variables => `Error calculating the payroll run of ${variables.month}`,
+    loadingMessage: t('Calculating payroll run'),
+    errorMessage: variables =>
+      t('Error calculating the payroll run of {month}', { month: variables.month }),
     select: ok,
-    successToast: (_, variables) => ({ description: `Draft run of ${variables.month} saved` }),
+    successToast: (_, variables) => ({
+      description: t('Draft run of {month} saved', { month: variables.month }),
+    }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -149,10 +153,11 @@ export function useSubmitPayrollRunForReview(): Mutation<SubmitPayrollRunForRevi
   const { fetching, execute } = useApiMutation({
     document: SubmitPayrollRunForReviewDocument,
     notificationId: variables => `submitPayrollRun-${variables.month}`,
-    loadingMessage: 'Sending run for review',
-    errorMessage: variables => `Error sending the run of ${variables.month} for review`,
+    loadingMessage: t('Sending run for review'),
+    errorMessage: variables =>
+      t('Error sending the run of {month} for review', { month: variables.month }),
     select: ok,
-    successToast: { description: 'Sent to the accountant for review' },
+    successToast: { description: t('Sent to the accountant for review') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -162,10 +167,10 @@ export function useCommentOnPayrollRun(): Mutation<CommentOnPayrollRunMutationVa
     document: CommentOnPayrollRunDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `commentOnPayrollRun-${variables.month}`,
-    loadingMessage: 'Adding comment',
-    errorMessage: 'Error adding comment',
+    loadingMessage: t('Adding comment'),
+    errorMessage: t('Error adding comment'),
     select: ok,
-    successToast: { description: 'Comment added' },
+    successToast: { description: t('Comment added') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -174,10 +179,10 @@ export function useApprovePayrollRun(): Mutation<ApprovePayrollRunMutationVariab
   const { fetching, execute } = useApiMutation({
     document: ApprovePayrollRunDocument,
     notificationId: variables => `approvePayrollRun-${variables.month}`,
-    loadingMessage: 'Approving run',
-    errorMessage: variables => `Error approving the run of ${variables.month}`,
+    loadingMessage: t('Approving run'),
+    errorMessage: variables => t('Error approving the run of {month}', { month: variables.month }),
     select: ok,
-    successToast: { description: 'Run approved' },
+    successToast: { description: t('Run approved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -188,10 +193,10 @@ export function useFinalizePayrollRun(): Mutation<FinalizePayrollRunMutationVari
     // Writes the month's salary records: never twice by accident.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `finalizePayrollRun-${variables.month}`,
-    loadingMessage: 'Finalizing run',
-    errorMessage: variables => `Error finalizing the run of ${variables.month}`,
+    loadingMessage: t('Finalizing run'),
+    errorMessage: variables => t('Error finalizing the run of {month}', { month: variables.month }),
     select: ok,
-    successToast: { description: 'Run finalized: the salary charge was filled' },
+    successToast: { description: t('Run finalized: the salary charge was filled') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -210,17 +215,21 @@ export function useGeneratePayrollRunFiles(): {
     // Creates the run's file records: a double click should not generate them twice.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `generatePayrollRunFiles-${variables.month}`,
-    loadingMessage: 'Generating payroll files',
-    errorMessage: variables => `Error generating the files of ${variables.month}`,
+    loadingMessage: t('Generating payroll files'),
+    errorMessage: variables =>
+      t('Error generating the files of {month}', { month: variables.month }),
     select: data => data.generatePayrollRunFiles,
     successToast: result =>
       result.skipped.length > 0
         ? {
             variant: 'warning',
-            title: 'Some files were skipped',
-            description: `${result.files.length} generated, ${result.skipped.length} skipped`,
+            title: t('Some files were skipped'),
+            description: t('{filesCount} generated, {skippedCount} skipped', {
+              filesCount: result.files.length,
+              skippedCount: result.skipped.length,
+            }),
           }
-        : { description: `${result.files.length} files generated` },
+        : { description: t('{filesCount} files generated', { filesCount: result.files.length }) },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? null };
 }
@@ -229,10 +238,10 @@ export function useSetPayrollMonthInputs(): Mutation<SetPayrollMonthInputsMutati
   const { fetching, execute } = useApiMutation({
     document: SetPayrollMonthInputsDocument,
     notificationId: variables => `setPayrollMonthInputs-${variables.workerId}-${variables.month}`,
-    loadingMessage: 'Saving month inputs',
-    errorMessage: variables => `Error saving the inputs of ${variables.month}`,
+    loadingMessage: t('Saving month inputs'),
+    errorMessage: variables => t('Error saving the inputs of {month}', { month: variables.month }),
     select: ok,
-    successToast: { description: 'Month inputs saved' },
+    successToast: { description: t('Month inputs saved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }
@@ -241,10 +250,11 @@ export function useApproveMonthInputs(): Mutation<ApproveMonthInputsMutationVari
   const { fetching, execute } = useApiMutation({
     document: ApproveMonthInputsDocument,
     notificationId: variables => `approveMonthInputs-${variables.month}`,
-    loadingMessage: 'Approving month inputs',
-    errorMessage: variables => `Error approving the inputs of ${variables.month}`,
+    loadingMessage: t('Approving month inputs'),
+    errorMessage: variables =>
+      t('Error approving the inputs of {month}', { month: variables.month }),
     select: ok,
-    successToast: { description: 'Month inputs approved' },
+    successToast: { description: t('Month inputs approved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }

@@ -2,6 +2,7 @@ import {
   SetEmailIngestionSenderTagRuleActiveDocument,
   type SetEmailIngestionSenderTagRuleActiveMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -33,12 +34,12 @@ export const useSetEmailIngestionSenderTagRuleActive =
       document: SetEmailIngestionSenderTagRuleActiveDocument,
       notificationId: variables => `setEmailIngestionSenderTagRuleActive-${variables.id}`,
       loadingMessage: variables =>
-        variables.isActive ? 'Turning sender tag rule on' : 'Turning sender tag rule off',
-      errorMessage: 'Error updating the sender tag rule',
+        variables.isActive ? t('Turning sender tag rule on') : t('Turning sender tag rule off'),
+      errorMessage: t('Error updating the sender tag rule'),
       commonErrorPath: 'setEmailIngestionSenderTagRuleActive',
       select: data => data.setEmailIngestionSenderTagRuleActive,
       successToast: (_result, variables) => ({
-        description: variables.isActive ? 'Sender tag rule is on' : 'Sender tag rule is off',
+        description: variables.isActive ? t('Sender tag rule is on') : t('Sender tag rule is off'),
       }),
     });
 

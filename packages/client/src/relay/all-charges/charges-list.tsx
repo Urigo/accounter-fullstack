@@ -53,6 +53,7 @@ import {
   TableRow,
 } from '../../components/ui/table.js';
 import { useHeightVariable } from '../../hooks/use-height-variable.js';
+import { t } from '../../i18n/index.js';
 import {
   paginatedTableFeaturesConfig,
   type PaginatedTableFeaturesConfig,
@@ -325,7 +326,7 @@ export function ChargesList({
   const { rows } = table.getRowModel();
   const chargesCount = (
     <span className="shrink-0 text-sm text-muted-foreground" data-testid="charges-count">
-      Showing {loaded} of {connection.totalCount} charges
+      {t('Showing {shown} of {total} charges', { shown: loaded, total: connection.totalCount })}
     </span>
   );
 
@@ -416,7 +417,7 @@ export function ChargesList({
                 ) : (
                   <TableRow>
                     <TableCell colSpan={columns.length} className="h-24 text-center">
-                      No results.
+                      {t('No results.')}
                     </TableCell>
                   </TableRow>
                 )}
@@ -429,7 +430,7 @@ export function ChargesList({
                 <AccounterBarSpinner />
               ) : (
                 <Button variant="outline" size="sm" onClick={loadMore}>
-                  Load more charges
+                  {t('Load more charges')}
                 </Button>
               )}
             </div>

@@ -3,6 +3,7 @@ import { CalendarCheck, TriangleAlert, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
@@ -79,10 +80,21 @@ const amount = (value: number): string =>
 /** e.g. "Acme: EUR 100.00 settled as USD 110.00 on 2025-01-15, at 1.1000 USD/EUR; official 1.0500 (+4.8%, over 2%)" */
 export function describeRateGap(gap: RateGap): string {
   const sign = gap.gapPercent > 0 ? '+' : '';
-  return (
-    `${gap.entity.name}: ${gap.from} ${amount(gap.fromAmount)} settled as ${gap.to} ` +
-    `${amount(gap.toAmount)} on ${gap.date}, at ${gap.appliedRate.toFixed(4)} ${gap.to}/${gap.from}; ` +
-    `official ${gap.officialRate.toFixed(4)} (${sign}${gap.gapPercent.toFixed(1)}%, over ${gap.thresholdPercent}%)`
+  return t(
+    '{name}: {from} {fromAmount} settled as {to} {toAmount} on {date}, at {appliedRate} {to}/{from}; official {officialRate} ({sign}{gapPercent}%, over {thresholdPercent}%)',
+    {
+      name: gap.entity.name,
+      from: gap.from,
+      fromAmount: amount(gap.fromAmount),
+      to: gap.to,
+      toAmount: amount(gap.toAmount),
+      date: gap.date,
+      appliedRate: gap.appliedRate.toFixed(4),
+      officialRate: gap.officialRate.toFixed(4),
+      sign,
+      gapPercent: gap.gapPercent.toFixed(1),
+      thresholdPercent: gap.thresholdPercent,
+    },
   );
 }
 
@@ -120,7 +132,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
     <Card className="p-4 shadow-xs">
       {hasErrors && (
         <>
-          <div className="text-red-500">Errors:</div>
+          <div className="text-red-500">{t('Errors:')}</div>
           <ul className="list-disc list-inside ps-8 text-sm">
             {errors.map((error, i) => (
               <li key={i} className="text-red-500">
@@ -133,7 +145,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
       {generalFeesSuggestion && (
         <div className={hasErrors ? 'pt-3' : undefined}>
           <div className="text-red-500">
-            Only fee transactions: a charge of fees alone has no counterparty or documents.
+            {t('Only fee transactions: a charge of fees alone has no counterparty or documents.')}
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-3 ps-8">
             <GeneralFeesSuggestionButton
@@ -148,7 +160,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
         <div className={hasErrors || generalFeesSuggestion ? 'pt-3' : undefined}>
           <div className="flex items-center gap-1.5 text-amber-600">
             <TriangleAlert className="size-4" aria-hidden="true" />
-            Exchange rate far from the official rate:
+            {t('Exchange rate far from the official rate:')}
           </div>
           <ul className="list-disc list-inside ps-8 text-sm text-amber-700">
             {flaggedRateGaps.map(gap => (
@@ -168,8 +180,15 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
             >
               <Link to={ROUTES.BUSINESSES.EDIT_FINANCIAL_ACCOUNT(ownerId, account.id, currency)}>
                 <Wallet className="size-4" aria-hidden="true" />
-                Set {currency} {nonTradable ? 'Long-Term Investments ' : ''}tax category for{' '}
-                {account.name}
+                {nonTradable
+                  ? t('Set {currency} Long-Term Investments tax category for {account}', {
+                      currency,
+                      account: account.name,
+                    })
+                  : t('Set {currency} tax category for {account}', {
+                      currency,
+                      account: account.name,
+                    })}
               </Link>
             </Button>
           ))}
@@ -180,8 +199,12 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           <Button size="sm" variant="outline" asChild>
             <Link to={ROUTES.SECURITIES_YEAR_END_PRICES(missingSecurityPrices.year)}>
               <CalendarCheck className="size-4" aria-hidden="true" />
-              Set {missingSecurityPrices.count} missing 31/12/{missingSecurityPrices.year}{' '}
-              {missingSecurityPrices.count === 1 ? 'price' : 'prices'}
+              {missingSecurityPrices.count === 1
+                ? t('Set 1 missing 31/12/{year} price', { year: missingSecurityPrices.year })
+                : t('Set {count} missing 31/12/{year} prices', {
+                    count: missingSecurityPrices.count,
+                    year: missingSecurityPrices.year,
+                  })}
             </Link>
           </Button>
         </div>

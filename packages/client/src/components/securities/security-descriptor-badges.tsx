@@ -4,6 +4,7 @@ import {
   type SecurityDescriptorFieldsFragment,
 } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -44,7 +45,7 @@ export function SecurityDescriptorBadges({ security, withIsin = true }: Props): 
       {descriptors.itemType && <Badge variant="outline">{descriptors.itemType}</Badge>}
       {descriptors.stockType && <Badge variant="outline">{descriptors.stockType}</Badge>}
       {descriptors.isEtf && <Badge variant="outline">ETF</Badge>}
-      {descriptors.isForeign && <Badge variant="outline">Foreign</Badge>}
+      {descriptors.isForeign && <Badge variant="outline">{t('Foreign')}</Badge>}
     </div>
   );
 }

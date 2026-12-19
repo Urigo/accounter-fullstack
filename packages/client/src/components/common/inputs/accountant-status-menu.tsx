@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Check, CircleDashed, Clock, X } from 'lucide-react';
 import { AccountantStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   DropdownMenu,
@@ -18,21 +19,21 @@ export const accountantApprovalOptions: Record<
     icon: Check,
     color: 'text-green-600',
     bgColor: 'hover:bg-green-50',
-    label: 'Approved',
+    label: t('Approved'),
     value: AccountantStatus.Approved,
   },
   [AccountantStatus.Pending]: {
     icon: Clock,
     color: 'text-yellow-600',
     bgColor: 'hover:bg-yellow-50',
-    label: 'Pending',
+    label: t('Pending'),
     value: AccountantStatus.Pending,
   },
   [AccountantStatus.Unapproved]: {
     icon: X,
     color: 'text-red-600',
     bgColor: 'hover:bg-red-50',
-    label: 'Unapproved',
+    label: t('Unapproved'),
     value: AccountantStatus.Unapproved,
   },
 };
@@ -42,7 +43,7 @@ const placeholderOption = {
   icon: CircleDashed,
   color: 'text-gray-400',
   bgColor: 'hover:bg-gray-50',
-  label: 'No status',
+  label: t('No status'),
 };
 
 const MENU_ORDER = [

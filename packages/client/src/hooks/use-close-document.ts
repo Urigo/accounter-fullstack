@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { CloseDocumentDocument, type CloseDocumentMutationVariables } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -25,11 +26,12 @@ export const useCloseDocument = (): UseCloseDocument => {
     document: CloseDocumentDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.documentId}`,
-    loadingMessage: 'Closing Document...',
-    errorMessage: variables => `Error closing document ID [${variables.documentId}]`,
+    loadingMessage: t('Closing Document...'),
+    errorMessage: variables =>
+      t('Error closing document ID [{documentId}]', { documentId: variables.documentId }),
     commonErrorPath: 'closeDocument',
     select: data => data.closeDocument,
-    successToast: { description: 'Document closed' },
+    successToast: { description: t('Document closed') },
   });
 
   const closeDocument = useCallback(

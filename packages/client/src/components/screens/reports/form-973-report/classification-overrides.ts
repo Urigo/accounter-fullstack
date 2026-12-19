@@ -1,4 +1,5 @@
 import type { Report973RndClassificationOverrideInput } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import type { ClassificationRowView } from './parts-bcd.js';
 
 /**
@@ -40,11 +41,11 @@ export type RndOverrideMembers = {
 export type RndOverrideDraft = { row: string; location: string; qualifying: string };
 
 export const RND_ROWS: readonly { row: number; label: string }[] = [
-  { row: 20, label: '20 · Direct' },
-  { row: 21, label: '21 · Knowledge acquisition' },
-  { row: 22, label: '22 · Related subcontractor' },
-  { row: 23, label: '23 · Unrelated subcontractor' },
-  { row: 24, label: '24 · Loaned employer' },
+  { row: 20, label: t('20 · Direct') },
+  { row: 21, label: t('21 · Knowledge acquisition') },
+  { row: 22, label: t('22 · Related subcontractor') },
+  { row: 23, label: t('23 · Unrelated subcontractor') },
+  { row: 24, label: t('24 · Loaned employer') },
 ];
 
 const keyOf = (override: Pick<RndOverrideValue, 'chargeId' | 'taxCategoryId'>): string =>
@@ -153,18 +154,19 @@ export function inheritedOverride(
 
 /** "Row 22, place as computed, not qualifying": what an override sets, each member null as computed */
 export function describeMembers(members: RndOverrideMembers): string {
-  const rowText = members.row === null ? 'row as computed' : `row ${members.row}`;
+  const rowText =
+    members.row === null ? t('row as computed') : t('row {row}', { row: members.row });
   const place =
     members.location === null
-      ? 'place as computed'
+      ? t('place as computed')
       : members.location === 'ISRAEL'
-        ? 'in Israel'
-        : 'abroad';
-  let qualifying = 'qualifying as computed';
+        ? t('in Israel')
+        : t('abroad');
+  let qualifying = t('qualifying as computed');
   if (members.qualifying !== null) {
-    qualifying = members.qualifying ? 'qualifying' : 'not qualifying';
+    qualifying = members.qualifying ? t('qualifying') : t('not qualifying');
   }
-  return `${rowText}, ${place}, ${qualifying}`;
+  return t('{row}, {place}, {qualifying}', { row: rowText, place, qualifying });
 }
 
 /**
@@ -280,9 +282,12 @@ export function overrideListProblem(
   }
   const stale =
     staleCount > 0
-      ? ` ${staleCount} of this year's entries match no line any more: remove them under the table.`
+      ? ` ${t("{count} of this year's entries match no line any more: remove them under the table.", { count: staleCount })}`
       : '';
-  return `A year holds at most ${MAX_RND_OVERRIDES} classification overrides (this would make ${overrides.length}). Change the vendor's R&D role or relation instead.${stale}`;
+  return `${t(
+    "A year holds at most {max} classification overrides (this would make {count}). Change the vendor's R&D role or relation instead.",
+    { max: MAX_RND_OVERRIDES, count: overrides.length },
+  )}${stale}`;
 }
 
 /** The overrides as the mutation takes them: a member that is null is left out */

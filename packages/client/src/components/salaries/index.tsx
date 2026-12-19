@@ -12,6 +12,7 @@ import {
   toPayrollMonth,
   type PayrollMonth,
 } from '../../helpers/payroll.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/user-provider.js';
 import { decodeFilters, encodeFilters, normalizeFilter } from '../../router/routes.js';
 import { EditSalaryRecordModal, InsertSalaryRecordModal } from '../common/index.js';
@@ -226,19 +227,19 @@ export const Salaries = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Salaries"
-      description="The salary records of each month, as booked on the salary charges."
+      title={t('Salaries')}
+      description={t('The salary records of each month, as booked on the salary charges.')}
       headerActions={
         <Button onClick={() => setInsertRecord({})}>
           <Plus className="size-4" />
-          Add record
+          {t('Add record')}
         </Button>
       }
     >
       <div className="flex flex-wrap items-end gap-4">
         <PayrollMonthInput
           id="salaries-from"
-          label="From"
+          label={t('From')}
           month={fromMonth}
           onChange={month =>
             setFilter({ ...filter, fromDate: `${month}-01` as TimelessDateString })
@@ -246,13 +247,13 @@ export const Salaries = (): ReactElement => {
         />
         <PayrollMonthInput
           id="salaries-to"
-          label="To"
+          label={t('To')}
           month={toMonth}
           onChange={month => setFilter({ ...filter, toDate: lastDayOf(month) })}
         />
         <div className="flex min-w-72 flex-col gap-1.5">
           <span id="salaries-employees-label" className="text-sm font-medium">
-            Employees
+            {t('Employees')}
           </span>
           <NegatableMultiSelect
             id="salaries-employees"
@@ -260,7 +261,7 @@ export const Salaries = (): ReactElement => {
             value={employeeIDs}
             onValueChange={value => setFilter({ ...filter, employeeIDs: value })}
             loading={employeesFetching}
-            placeholder="All employees"
+            placeholder={t('All employees')}
             aria-labelledby="salaries-employees-label"
           />
         </div>
@@ -268,14 +269,14 @@ export const Salaries = (): ReactElement => {
           variant="ghost"
           onClick={() => setFilter({ ...filter, fromDate: `${addMonths(fromMonth, -12)}-01` })}
         >
-          A year earlier
+          {t('A year earlier')}
         </Button>
         <Button
           variant="ghost"
           onClick={() => setFilter({})}
           disabled={!searchParams.get(FILTER_PARAM)}
         >
-          Reset
+          {t('Reset')}
         </Button>
       </div>
 
@@ -284,17 +285,17 @@ export const Salaries = (): ReactElement => {
           <AccounterBarSpinner />
         </div>
       ) : months.length === 0 ? (
-        <p className="text-gray-500">No salary records in this period.</p>
+        <p className="text-gray-500">{t('No salary records in this period.')}</p>
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Total label="Gross" value={allTotals.gross} />
-            <Total label="Net paid" value={allTotals.net} />
+            <Total label={t('Gross')} value={allTotals.gross} />
+            <Total label={t('Net paid')} value={allTotals.net} />
             <Total
-              label="Tax, NI and health"
+              label={t('Tax, NI and health')}
               value={allTotals.incomeTax + allTotals.nationalInsurance + allTotals.health}
             />
-            <Total label="Employer cost" value={allTotals.employerCost} />
+            <Total label={t('Employer cost')} value={allTotals.employerCost} />
           </div>
           {months.map(([month, monthRecords]) => (
             <SalariesMonthTable

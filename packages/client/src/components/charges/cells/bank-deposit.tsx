@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../../i18n/index.js';
 import { Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 
@@ -34,7 +35,7 @@ export const BankDeposit = ({ deposit }: BankDepositProps): ReactElement => {
   if (deposit) {
     return (
       <span className="text-xs text-muted-foreground">
-        Deposit:{' '}
+        {t('Deposit:')}{' '}
         <Link
           to={ROUTES.BANK_DEPOSITS.ALL}
           target="_blank"
@@ -51,7 +52,9 @@ export const BankDeposit = ({ deposit }: BankDepositProps): ReactElement => {
   return (
     <Tooltip
       asChild
-      content="This deposit charge is not assigned to a bank deposit yet. Expand the charge to assign it to one, or to create a new deposit."
+      content={t(
+        'This deposit charge is not assigned to a bank deposit yet. Expand the charge to assign it to one, or to create a new deposit.',
+      )}
     >
       <span className="w-fit">
         <Indicator inline size={8} color="red">
@@ -60,7 +63,7 @@ export const BankDeposit = ({ deposit }: BankDepositProps): ReactElement => {
             className="inline-flex items-center gap-1 rounded-md border border-orange-200 bg-orange-50 px-1.5 py-0.5 text-xs font-medium text-orange-800"
           >
             <TriangleAlert className="size-3.5" aria-hidden />
-            No deposit assigned
+            {t('No deposit assigned')}
           </span>
         </Indicator>
       </span>

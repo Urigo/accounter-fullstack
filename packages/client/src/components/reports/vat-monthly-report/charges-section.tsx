@@ -53,7 +53,9 @@ export function ReportSection({
         onPointerEnter={isOpened ? undefined : onIntent}
         onFocus={isOpened ? undefined : onIntent}
       >
-        <Chevron className="mt-1 size-5 shrink-0 text-muted-foreground" />
+        <Chevron
+          className={`mt-1 size-5 shrink-0 text-muted-foreground ${isOpened ? '' : 'rtl:rotate-180'}`}
+        />
         <span className="flex flex-col gap-1">
           <span className="flex items-center gap-2 text-lg font-semibold">
             {title}

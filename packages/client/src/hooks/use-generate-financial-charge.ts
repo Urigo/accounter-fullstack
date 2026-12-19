@@ -26,6 +26,7 @@ import {
   MUTATION_DEDUPE_WINDOW_MS,
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 
 /* GraphQL */ `
   mutation GenerateRevaluationCharge($ownerId: UUID!, $date: TimelessDate!) {
@@ -187,7 +188,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
   const generateFinancialCharge = useCallback(
     async (variablesAndType: Variables<FinancialChargeEnum>) => {
       const { type, ...variables } = variablesAndType;
-      const message = `Error generating financial charge [${type}]`;
+      const message = t('Error generating financial charge [{type}]', { type });
       const notificationId = `${NOTIFICATION_ID}-${type}`;
 
       // Every call inserts a new charge, with no check for an existing one, so a repeat is
@@ -203,7 +204,7 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
         return false;
       }
 
-      toast.loading('Generating financial charge', {
+      toast.loading(t('Generating financial charge'), {
         id: notificationId,
       });
 
@@ -251,13 +252,13 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
             const res = await mutateSecuritiesFairValueCharge(variables);
             const settingsMissing = getSecuritiesSettingsMissing(res);
             if (settingsMissing) {
-              toast.error('Securities settings needed', {
+              toast.error(t('Securities settings needed'), {
                 id: notificationId,
                 description: settingsMissing.message,
                 // a new tab, so the screen that asked stays as it was and the charge can be
                 // generated again from it once the settings are saved
                 action: {
-                  label: 'Open settings',
+                  label: t('Open settings'),
                   onClick: () =>
                     window.open(
                       ROUTES.BUSINESSES.DETAIL_TAB(settingsMissing.ownerId, 'admin'),
@@ -280,15 +281,18 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
             throw new Error(`Unknown financial charge type: ${type}`);
         }
         if (charge?.id) {
-          toast.success('Success', {
+          toast.success(t('Success'), {
             id: notificationId,
-            description: ChargeLink({ chargeId: charge.id, label: `New ${type} charge created` }),
+            description: ChargeLink({
+              chargeId: charge.id,
+              label: t('New {type} charge created', { type }),
+            }),
           });
           return true;
         }
       } catch (e) {
         console.error(`${message}: ${e}`);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           id: notificationId,
           description: message,
           duration: 100_000,

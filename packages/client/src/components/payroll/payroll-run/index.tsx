@@ -18,6 +18,7 @@ import {
   type PayrollMonth,
 } from '../../../helpers/payroll.js';
 import { usePayrollRole } from '../../../hooks/use-payroll-role.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -228,11 +229,13 @@ export function PayrollScreen(): ReactElement {
 
   return (
     <PageLayout
-      title={`Payroll — ${formatMonth(month)}`}
+      title={t('Payroll — {month}', { month: formatMonth(month) })}
       description={
         run
-          ? `Stored run, rules ${run.rulesVersion ?? 'unknown'}`
-          : 'Preview: calculated now from the employees’ terms and month inputs. Nothing is stored until a run is created.'
+          ? t('Stored run, rules {version}', { version: run.rulesVersion ?? t('unknown') })
+          : t(
+              'Preview: calculated now from the employees’ terms and month inputs. Nothing is stored until a run is created.',
+            )
       }
       headerActions={
         <div className="flex flex-wrap items-center gap-2">
@@ -255,7 +258,9 @@ export function PayrollScreen(): ReactElement {
               to={ROUTES.CHARGES.DETAIL(charge.id)}
             >
               <Receipt className="size-4" />
-              {salaryCharges.length > 1 ? `Salary charge ${index + 1}` : 'Salary charge'}
+              {salaryCharges.length > 1
+                ? t('Salary charge {number}', { number: index + 1 })
+                : t('Salary charge')}
             </Link>
           ))}
         </div>
@@ -269,18 +274,20 @@ export function PayrollScreen(): ReactElement {
         />
       </div>
 
-      <PayrollErrorAlert error={runResult.error} subject="the payroll run" />
+      <PayrollErrorAlert error={runResult.error} subject={t('the payroll run')} />
       {previewUnavailable && (
-        <PayrollErrorAlert error={previewResult.error} subject="the payroll preview" />
+        <PayrollErrorAlert error={previewResult.error} subject={t('the payroll preview')} />
       )}
 
       {previewDiffers && (
         <Alert className="border-amber-300 bg-amber-50">
           <AlertTriangle className="size-4" />
-          <AlertTitle>The run is out of date</AlertTitle>
+          <AlertTitle>{t('The run is out of date')}</AlertTitle>
           <AlertDescription>
-            Calculated now, the month’s gross is {formatIls(preview.totals.gross)}, not{' '}
-            {formatIls(totals?.gross)}. Recalculate the run before approving it.
+            {t(
+              'Calculated now, the month’s gross is {now}, not {stored}. Recalculate the run before approving it.',
+              { now: formatIls(preview.totals.gross), stored: formatIls(totals?.gross) },
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -289,8 +296,11 @@ export function PayrollScreen(): ReactElement {
         <Alert className="border-amber-300 bg-amber-50" data-testid="unapproved-inputs">
           <ShieldAlert className="size-4" />
           <AlertTitle>
-            {preview.unapprovedInputs.length} employee
-            {preview.unapprovedInputs.length > 1 ? 's have' : ' has'} days waiting for approval
+            {preview.unapprovedInputs.length > 1
+              ? t('{count} employees have days waiting for approval', {
+                  count: preview.unapprovedInputs.length,
+                })
+              : t('1 employee has days waiting for approval')}
           </AlertTitle>
           <AlertDescription>
             <ul>
@@ -302,8 +312,15 @@ export function PayrollScreen(): ReactElement {
                   >
                     {input.worker.name}
                   </Link>
-                  : {input.vacationDays} vacation, {input.sickDays} sick, {input.reserveDays}{' '}
-                  reserve duty. Not counted until approved.
+                  :{' '}
+                  {t(
+                    '{vacation} vacation, {sick} sick, {reserve} reserve duty. Not counted until approved.',
+                    {
+                      vacation: input.vacationDays,
+                      sick: input.sickDays,
+                      reserve: input.reserveDays,
+                    },
+                  )}
                 </li>
               ))}
             </ul>
@@ -314,7 +331,7 @@ export function PayrollScreen(): ReactElement {
       {source && source.skippedWorkers.length > 0 && (
         <Alert data-testid="skipped-workers">
           <AlertTriangle className="size-4" />
-          <AlertTitle>Left out of this month</AlertTitle>
+          <AlertTitle>{t('Left out of this month')}</AlertTitle>
           <AlertDescription>
             <ul>
               {source.skippedWorkers.map(skipped => (
@@ -340,18 +357,20 @@ export function PayrollScreen(): ReactElement {
       ) : source && totals ? (
         <>
           <div className="grid gap-4 md:grid-cols-4">
-            <Stat label="Employees" value={String(totals.workerCount)} />
-            <Stat label="Gross" value={formatIls(totals.gross)} />
+            <Stat label={t('Employees')} value={String(totals.workerCount)} />
+            <Stat label={t('Gross')} value={formatIls(totals.gross)} />
             <Stat
-              label="Net to pay"
+              label={t('Net to pay')}
               value={formatIls(totals.netToPay)}
               note={
                 Math.abs(totals.netToPay - totals.net) >= 0.01
-                  ? `Net ${formatIls(totals.net)}, after reimbursements and voluntary deductions`
+                  ? t('Net {net}, after reimbursements and voluntary deductions', {
+                      net: formatIls(totals.net),
+                    })
                   : undefined
               }
             />
-            <Stat label="Employer cost" value={formatIls(totals.employerCost)} />
+            <Stat label={t('Employer cost')} value={formatIls(totals.employerCost)} />
           </div>
 
           <PayrollSummaryTable
@@ -364,68 +383,68 @@ export function PayrollScreen(): ReactElement {
           <div className="grid gap-4 lg:grid-cols-3">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Form 102 (Bituach Leumi and tax)</CardTitle>
+                <CardTitle className="text-base">{t('Form 102 (Bituach Leumi and tax)')}</CardTitle>
               </CardHeader>
               <CardContent className="text-sm">
                 {totals.form102 ? (
                   <dl className="grid grid-cols-2 gap-y-1" data-testid="form-102">
-                    <dt className="text-gray-500">Employees</dt>
+                    <dt className="text-gray-500">{t('Employees')}</dt>
                     <dd className="text-end tabular-nums">
                       {totals.form102.employeeCount}
                       {totals.form102.controllingShareholderCount > 0 &&
-                        ` (${totals.form102.controllingShareholderCount} controlling)`}
+                        ` (${t('{count} controlling', { count: totals.form102.controllingShareholderCount })})`}
                     </dd>
-                    <dt className="text-gray-500">NI base</dt>
+                    <dt className="text-gray-500">{t('NI base')}</dt>
                     <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceBase)}
                     </dd>
-                    <dt className="text-gray-500">NI employee</dt>
+                    <dt className="text-gray-500">{t('NI employee')}</dt>
                     <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceEmployee)}
                     </dd>
-                    <dt className="text-gray-500">NI employer</dt>
+                    <dt className="text-gray-500">{t('NI employer')}</dt>
                     <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.nationalInsuranceEmployer)}
                     </dd>
-                    <dt className="text-gray-500">Health</dt>
+                    <dt className="text-gray-500">{t('Health')}</dt>
                     <dd className="text-end tabular-nums">
                       {formatIls(totals.form102.healthInsurance)}
                     </dd>
-                    <dt className="font-medium">To Bituach Leumi</dt>
+                    <dt className="font-medium">{t('To Bituach Leumi')}</dt>
                     <dd className="text-end font-medium tabular-nums">
                       {formatIls(totals.form102.totalContributions)}
                     </dd>
-                    <dt className="font-medium">Income tax withheld</dt>
+                    <dt className="font-medium">{t('Income tax withheld')}</dt>
                     <dd className="text-end font-medium tabular-nums">
                       {formatIls(totals.form102.incomeTax)}
                     </dd>
                   </dl>
                 ) : (
-                  <p className="text-gray-500">Not calculated for this month.</p>
+                  <p className="text-gray-500">{t('Not calculated for this month.')}</p>
                 )}
               </CardContent>
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Funds</CardTitle>
+                <CardTitle className="text-base">{t('Funds')}</CardTitle>
               </CardHeader>
               <CardContent className="text-sm">
                 <dl className="grid grid-cols-2 gap-y-1">
-                  <dt className="text-gray-500">Pension (employee)</dt>
+                  <dt className="text-gray-500">{t('Pension (employee)')}</dt>
                   <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployee)}</dd>
-                  <dt className="text-gray-500">Pension (employer)</dt>
+                  <dt className="text-gray-500">{t('Pension (employer)')}</dt>
                   <dd className="text-end tabular-nums">{formatIls(totals.pensionEmployer)}</dd>
-                  <dt className="text-gray-500">Severance</dt>
+                  <dt className="text-gray-500">{t('Severance')}</dt>
                   <dd className="text-end tabular-nums">{formatIls(totals.severance)}</dd>
-                  <dt className="text-gray-500">Training fund (employee)</dt>
+                  <dt className="text-gray-500">{t('Training fund (employee)')}</dt>
                   <dd className="text-end tabular-nums">
                     {formatIls(totals.trainingFundEmployee)}
                   </dd>
-                  <dt className="text-gray-500">Training fund (employer)</dt>
+                  <dt className="text-gray-500">{t('Training fund (employer)')}</dt>
                   <dd className="text-end tabular-nums">
                     {formatIls(totals.trainingFundEmployer)}
                   </dd>
-                  <dt className="font-medium">To the funds</dt>
+                  <dt className="font-medium">{t('To the funds')}</dt>
                   <dd className="text-end font-medium tabular-nums">
                     {formatIls(
                       totals.pensionEmployee +
@@ -440,7 +459,7 @@ export function PayrollScreen(): ReactElement {
                   className="mt-3 inline-block text-blue-700 hover:underline"
                   to={ROUTES.PENSIONS(Number(month.slice(0, 4)))}
                 >
-                  Deposits of the year
+                  {t('Deposits of the year')}
                 </Link>
               </CardContent>
             </Card>
@@ -458,13 +477,17 @@ export function PayrollScreen(): ReactElement {
 
           <p className="text-sm text-gray-500">
             <Link className="text-blue-700 hover:underline" to={ROUTES.PAYROLL.AUDIT(month, month)}>
-              Audit this month
+              {t('Audit this month')}
             </Link>{' '}
-            against the rules (minimum wage, mandatory pension, credit points, Bituach Leumi bands).
+            {t(
+              'against the rules (minimum wage, mandatory pension, credit points, Bituach Leumi bands).',
+            )}
           </p>
         </>
       ) : previewUnavailable || runResult.error ? null : (
-        <p className="text-gray-500">Nothing to show for {formatMonth(month)}.</p>
+        <p className="text-gray-500">
+          {t('Nothing to show for {month}.', { month: formatMonth(month) })}
+        </p>
       )}
     </PageLayout>
   );

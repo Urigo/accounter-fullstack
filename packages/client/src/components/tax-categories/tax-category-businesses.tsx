@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 
 interface Props {
   businesses: readonly { id: string; name: string }[];
@@ -12,7 +13,9 @@ interface Props {
 /** The businesses a tax category is the default for, each linking to its page. */
 export const TaxCategoryBusinesses = ({ businesses, className }: Props): ReactElement => {
   if (businesses.length === 0) {
-    return <span className="text-sm text-muted-foreground">No businesses use this default</span>;
+    return (
+      <span className="text-sm text-muted-foreground">{t('No businesses use this default')}</span>
+    );
   }
 
   return (

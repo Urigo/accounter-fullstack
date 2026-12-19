@@ -6,6 +6,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { isObjectEmpty } from '../../../../helpers/form.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { itemDiscussionsOf } from '../../../charges/discussions/discussion-counter.js';
 import {
@@ -137,13 +138,13 @@ export const DocumentsReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Documents"
-      description="All documents"
+      title={t('Documents')}
+      description={t('All documents')}
       headerActions={
         <div className="flex items-center py-4 gap-4">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="ms-auto">Columns</Button>
+              <Button className="ms-auto">{t('Columns')}</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {table
@@ -163,7 +164,7 @@ export const DocumentsReport = (): ReactElement => {
                 })}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button onClick={() => setUploadModalOpen(true)}>Upload Documents</Button>
+          <Button onClick={() => setUploadModalOpen(true)}>{t('Upload Documents')}</Button>
         </div>
       }
     >

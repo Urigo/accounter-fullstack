@@ -3,6 +3,7 @@ import { useQuery } from 'urql';
 import { type Row } from '@tanstack/react-table';
 import { ChargeExtendedInfoForChargeMatchesDocument } from '@/gql/graphql.js';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { TableSkeleton } from '../common/index.js';
 import { DocumentsTable } from '../documents-table/index.js';
 import { TransactionsTable } from '../transactions-table/index.js';
@@ -58,7 +59,7 @@ export function ChargeMatchesRowExtensions({ row }: Props) {
         <AccordionItem value="transactions" className="rounded-lg border-2">
           <div className="px-2 bg-gray-600/10 rounded-t-lg">
             <AccordionTrigger className="p-2" disabled={!hasTransactions}>
-              <h3 className="font-semibold text-lg">Transactions</h3>
+              <h3 className="font-semibold text-lg">{t('Transactions')}</h3>
             </AccordionTrigger>
           </div>
           {fetchingData ? (
@@ -84,7 +85,7 @@ export function ChargeMatchesRowExtensions({ row }: Props) {
         <AccordionItem value="documents" className="rounded-lg border-2">
           <div className="px-2 bg-gray-600/10 rounded-t-lg">
             <AccordionTrigger className="p-2" disabled={!hasDocuments}>
-              <h3 className="font-semibold text-lg">Documents</h3>
+              <h3 className="font-semibold text-lg">{t('Documents')}</h3>
             </AccordionTrigger>
           </div>
           {fetchingData ? (

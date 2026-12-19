@@ -3,6 +3,7 @@ import {
   type SetAnnualAuditWorkingTemplateMutation,
   type SetAnnualAuditWorkingTemplateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { reportTypeLabel } from './use-set-annual-audit-step09-status.js';
 
@@ -37,14 +38,19 @@ export const useSetAnnualAuditWorkingTemplate = (): UseSetAnnualAuditWorkingTemp
     document: SetAnnualAuditWorkingTemplateDocument,
     notificationId: ({ input }) =>
       `${NOTIFICATION_ID}-${input.ownerId}-${input.year}-${input.reportType ?? 'ALL'}`,
-    loadingMessage: 'Saving working template...',
-    errorMessage: 'Error saving working dynamic report template',
+    loadingMessage: t('Saving working template...'),
+    errorMessage: t('Error saving working dynamic report template'),
     select: data => data.setAnnualAuditWorkingTemplate,
     successToast: (_result, { input }) => ({
-      title: 'Working template updated',
+      title: t('Working template updated'),
       description: input.templateName
-        ? `${reportTypeLabel(input.reportType)}: "${input.templateName}"`
-        : `${reportTypeLabel(input.reportType)}: back to last year's template`,
+        ? t('{reportType}: "{templateName}"', {
+            reportType: reportTypeLabel(input.reportType),
+            templateName: input.templateName,
+          })
+        : t("{reportType}: back to last year's template", {
+            reportType: reportTypeLabel(input.reportType),
+          }),
     }),
     // This flow keeps sonner's default toast lifetime rather than the app-wide long-lived one.
     errorToast: { duration: undefined, closeButton: undefined },

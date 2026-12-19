@@ -3,6 +3,7 @@ import {
   type SetProviderTaxCategoriesMutation,
   type SetProviderTaxCategoriesMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -40,11 +41,11 @@ export const useSetProviderTaxCategories = (): UseSetProviderTaxCategories => {
   const { fetching, execute } = useApiMutation({
     document: SetProviderTaxCategoriesDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Saving bookkeeping accounts',
-    errorMessage: 'Failed to save bookkeeping accounts',
+    loadingMessage: t('Saving bookkeeping accounts'),
+    errorMessage: t('Failed to save bookkeeping accounts'),
     commonErrorPath: 'setProviderTaxCategories',
     select: data => data.setProviderTaxCategories,
-    successToast: { title: 'Bookkeeping accounts saved' },
+    successToast: { title: t('Bookkeeping accounts saved') },
   });
 
   return { fetching, setProviderTaxCategories: execute };

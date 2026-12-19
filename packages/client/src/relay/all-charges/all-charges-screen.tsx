@@ -10,6 +10,7 @@ import { AccounterBarSpinner } from '../../components/ui/accounter-spinner.js';
 import type { ChargeFilter } from '../../gql/graphql.js';
 import { isObjectEmpty } from '../../helpers/form.js';
 import { useHeightVariable } from '../../hooks/use-height-variable.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { RelayProvider } from '../environment.js';
 import {
@@ -55,7 +56,7 @@ const AllChargesScreen = (): ReactElement => {
   }, [setFiltersContext]);
 
   return (
-    <PageLayout title="All Charges" description="Manage charges">
+    <PageLayout title={t('All Charges')} description={t('Manage charges')}>
       {/* The filters, the list's toolbar and its column header all stick to the top as the list
           scrolls, one below the other. Each passes its height down, as a CSS variable, to the
           next one's offset. */}
@@ -103,7 +104,7 @@ const AllChargesScreen = (): ReactElement => {
             </Suspense>
           </ErrorBoundary>
         ) : (
-          <span>Please apply filters</span>
+          <span>{t('Please apply filters')}</span>
         )}
       </div>
     </PageLayout>

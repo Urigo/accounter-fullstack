@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { UpdateTagDocument, type UpdateTagMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -23,11 +24,11 @@ export const useUpdateTag = (): UseUpdateTag => {
   const { fetching, execute } = useApiMutation({
     document: UpdateTagDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.tagId}`,
-    loadingMessage: 'Updating Tag...',
-    errorMessage: variables => `Error updating tag ID [${variables.tagId}]`,
+    loadingMessage: t('Updating Tag...'),
+    errorMessage: variables => t('Error updating tag ID [{tagId}]', { tagId: variables.tagId }),
     commonErrorPath: 'updateTag',
     select: data => data.updateTag,
-    successToast: { description: 'Tag updated' },
+    successToast: { description: t('Tag updated') },
   });
 
   const updateTag = useCallback(

@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactElement } from 'react';
 import { AccountantStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { accountantApprovalOptions } from './accountant-status-menu.js';
 
@@ -67,7 +68,7 @@ export function AccountantStatusToggle({
     // eslint-disable-next-line jsx-a11y/interactive-supports-focus
     <div
       role="radiogroup"
-      aria-label="Accountant status"
+      aria-label={t('Accountant status')}
       onKeyDown={onKeyDown}
       className={cn(
         'inline-flex shrink-0 overflow-hidden rounded-md border border-gray-300 ',

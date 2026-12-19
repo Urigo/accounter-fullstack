@@ -3,6 +3,7 @@ import type { VariantProps } from 'class-variance-authority';
 import { format } from 'date-fns';
 import type { LucideIcon } from 'lucide-react';
 import { Badge, type badgeVariants } from '@/components/ui/badge.js';
+import { t } from '../../i18n/index.js';
 
 export interface EntityPageHeaderBadge {
   label: string;
@@ -17,13 +18,13 @@ export interface EntityPageHeaderFact {
 /** The status badge every entity page starts with */
 export function activeStatusBadge(isActive: boolean): EntityPageHeaderBadge {
   return isActive
-    ? { label: 'Active', variant: 'secondary' }
-    : { label: 'Inactive', variant: 'destructive' };
+    ? { label: t('Active'), variant: 'secondary' }
+    : { label: t('Inactive'), variant: 'destructive' };
 }
 
 /** The month the entity was created in */
 export function sinceFact(createdAt: Date | string): EntityPageHeaderFact {
-  return { label: 'Since', value: format(new Date(createdAt), 'MMM yyyy') };
+  return { label: t('Since'), value: format(new Date(createdAt), 'MMM yyyy') };
 }
 
 export interface EntityPageHeaderProps {

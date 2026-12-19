@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dropdown-menu.js';
 import type { AnyColumn } from '@/lib/table-features.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 interface DataTableColumnHeaderProps<
@@ -50,16 +51,16 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
         <DropdownMenuContent align="start">
           <DropdownMenuItem onClick={() => column.toggleSorting(false)}>
             <ArrowUp />
-            Asc
+            {t('Asc')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => column.toggleSorting(true)}>
             <ArrowDown />
-            Desc
+            {t('Desc')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => column.toggleVisibility(false)}>
             <EyeOff />
-            Hide
+            {t('Hide')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

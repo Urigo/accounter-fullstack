@@ -19,6 +19,7 @@ import {
   type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import {
   CHARGE_EXPLANATIONS,
   ChargeExplanationSection,
@@ -267,12 +268,12 @@ export function Step04FinancialCharges(props: Step04Props) {
 
   const getChargeBadge = (item: { exists: boolean; required: boolean }) => {
     if (item.exists) {
-      return <Badge variant="default">Exists</Badge>;
+      return <Badge variant="default">{t('Exists')}</Badge>;
     }
     if (item.required) {
-      return <Badge variant="outline">Missing</Badge>;
+      return <Badge variant="outline">{t('Missing')}</Badge>;
     }
-    return <Badge variant="secondary">Optional</Badge>;
+    return <Badge variant="secondary">{t('Optional')}</Badge>;
   };
   const finalStatus = overriddenStatus ?? status;
   const statusMismatch = overriddenStatus && overriddenStatus !== status;
@@ -286,7 +287,7 @@ export function Step04FinancialCharges(props: Step04Props) {
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : statusMismatch ? (
           <Badge variant="outline" className="text-xs border-blue-200 text-blue-700">
-            Manual override
+            {t('Manual override')}
           </Badge>
         ) : undefined
       }
@@ -298,9 +299,9 @@ export function Step04FinancialCharges(props: Step04Props) {
           <CollapsibleContent>
             <CardContent className="pt-0 border-t">
               <p className="mt-3 text-xs text-muted-foreground">
-                Each charge is booked on 31/12 of the year, and its ledger also includes any misc
-                expenses added to it. Open a charge to see how it is calculated and what it books
-                to.
+                {t(
+                  'Each charge is booked on 31/12 of the year, and its ledger also includes any misc expenses added to it. Open a charge to see how it is calculated and what it books to.',
+                )}
               </p>
               <div className="space-y-2 mt-2">
                 {chargeRows.map(item => {
@@ -317,12 +318,16 @@ export function Step04FinancialCharges(props: Step04Props) {
                           <button
                             type="button"
                             className="flex items-center gap-2 text-start rounded-sm hover:text-foreground/80"
-                            aria-label={`${open ? 'Hide' : 'Show'} how the ${item.label} is calculated`}
+                            aria-label={
+                              open
+                                ? t('Hide how the {label} is calculated', { label: item.label })
+                                : t('Show how the {label} is calculated', { label: item.label })
+                            }
                           >
                             {open ? (
                               <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                             ) : (
-                              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground rtl:rotate-180" />
                             )}
                             {getChargeStatusIcon(item)}
                             <span className="text-sm font-medium">{item.label}</span>
@@ -332,7 +337,7 @@ export function Step04FinancialCharges(props: Step04Props) {
 
                         {item.exists && item.chargeId ? (
                           <Button variant="outline" size="sm" asChild>
-                            <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
+                            <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>{t('View')}</a>
                           </Button>
                         ) : (
                           <Button
@@ -342,7 +347,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                             disabled={generatingCharge || status === 'loading'}
                           >
                             <PlusCircle className="h-4 w-4 me-1" />
-                            Generate
+                            {t('Generate')}
                           </Button>
                         )}
                       </div>

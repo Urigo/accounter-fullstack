@@ -2,6 +2,7 @@ import { useMemo, type ReactElement } from 'react';
 import { TrialBalanceTableFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { formatStringifyAmount } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { DownloadCSV } from './download-csv.js';
 import type { TrialBalanceReportFilters } from './trial-balance-report-filters.js';
@@ -66,7 +67,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
       record.business.sortCode ??= {
         id: '-999',
         key: -999,
-        name: 'Misc',
+        name: t('Misc'),
       };
       // ignore if no total sum
       const sumIsZero =
@@ -122,12 +123,12 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
     <Table>
       <TableHeader className="sticky top-0 z-20">
         <TableRow className="bg-gray-300">
-          <TableHead>Sort Code</TableHead>
-          <TableHead>Account</TableHead>
-          <TableHead>Account Name</TableHead>
-          <TableHead>Total Debit</TableHead>
-          <TableHead>Total Credit</TableHead>
-          <TableHead>Balance</TableHead>
+          <TableHead>{t('Sort Code')}</TableHead>
+          <TableHead>{t('Account')}</TableHead>
+          <TableHead>{t('Account Name')}</TableHead>
+          <TableHead>{t('Total Debit')}</TableHead>
+          <TableHead>{t('Total Credit')}</TableHead>
+          <TableHead>{t('Balance')}</TableHead>
           <TableHead>
             <DownloadCSV
               data={sortCodesGroups}
@@ -148,7 +149,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
           />
         ))}
         <TableRow className="bg-gray-100">
-          <TableCell colSpan={2}>Report total:</TableCell>
+          <TableCell colSpan={2}>{t('Report total:')}</TableCell>
           <TableCell />
           <TableCell>
             (

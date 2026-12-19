@@ -4,6 +4,7 @@ import {
   type InsertMiscExpenseMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,10 +33,10 @@ export const useInsertMiscExpense = (): UseInsertMiscExpense => {
     document: InsertMiscExpenseDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Creating misc expense',
-    errorMessage: 'Error creating misc expense',
+    loadingMessage: t('Creating misc expense'),
+    errorMessage: t('Error creating misc expense'),
     select: data => data.insertMiscExpense,
-    successToast: { description: 'Misc expense was created' },
+    successToast: { description: t('Misc expense was created') },
   });
 
   return {
