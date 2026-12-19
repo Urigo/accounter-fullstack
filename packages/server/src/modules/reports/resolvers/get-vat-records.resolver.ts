@@ -205,7 +205,7 @@ export const getVatRecords = async (
           reportIssuerId
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'EXPENSE') {
+        if (filters?.chargesType !== 'INCOME') {
           expenseRecords.push({ charge, doc, business });
         }
       } else if (
@@ -219,7 +219,7 @@ export const getVatRecords = async (
         !isReimbursement
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'INCOME') {
+        if (filters?.chargesType !== 'EXPENSE') {
           incomeRecords.push({ charge, doc, business });
         }
       }

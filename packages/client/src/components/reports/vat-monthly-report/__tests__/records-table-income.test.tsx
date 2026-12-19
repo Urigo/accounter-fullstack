@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IncomeTable } from '../income-section/income-table.js';
+import { RecordsTable } from '../records-section/records-table.js';
 
 // The table reads its records through Relay: `useFragment` hands back the plain fixture it is given
 // (see `src/relay/testing.ts`). The charge detail panel only mounts on expansion.
@@ -69,12 +69,12 @@ describe('VAT report income table', () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <IncomeTable
+          <RecordsTable
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
-            data={{ income } as any}
+            side="income"
+            records={income as any}
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
-            onReportChanged={() => undefined}
             rowFilter={{ search: '', onlyNotApproved: false }}
           />
         </MemoryRouter>,

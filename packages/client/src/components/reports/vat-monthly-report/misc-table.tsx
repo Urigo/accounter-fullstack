@@ -1,6 +1,7 @@
-import { useCallback, useMemo, type ReactElement } from 'react';
-import { graphql } from 'react-relay';
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import type { VatReportFilter } from '../../../gql/graphql.js';
+import type { MiscTableApprovals_charges$key } from '../../../relay/__generated__/MiscTableApprovals_charges.graphql.js';
 import type { MiscTableCountsQuery } from '../../../relay/__generated__/MiscTableCountsQuery.graphql.js';
 import type { MiscTableGroupQuery } from '../../../relay/__generated__/MiscTableGroupQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -13,7 +14,7 @@ type VatReportMiscGroup = MiscTableGroupQuery['variables']['group'];
 const miscTableCountsQuery = graphql`
   query MiscTableCountsQuery($filters: VatReportFilter!) {
     vatReport(filters: $filters) {
-      differentMonthDocGroups {
+      otherChargeGroups {
         toDo
         inProgress
         done
@@ -25,21 +26,56 @@ const miscTableCountsQuery = graphql`
 const miscTableGroupQuery = graphql`
   query MiscTableGroupQuery($filters: VatReportFilter!, $group: VatReportMiscGroup!) {
     vatReport(filters: $filters) {
-      differentMonthDoc(group: $group) {
+      otherCharges(group: $group) {
         id
         ...ChargeRowsTable_charges
+        ...MiscTableApprovals_charges
       }
     }
   }
 `;
 
+/** What decides a charge's group and an edit can change in place: its approval. */
+const miscTableApprovalsFragment = graphql`
+  fragment MiscTableApprovals_charges on Charge @relay(plural: true) {
+    id
+    accountantApproval
+  }
+`;
+
+/**
+ * Calls `onChange` when the approval of a listed charge changes in the store (an edit saved from a
+ * row), so the groups and the counts are read again and the charge moves to the group it now
+ * belongs to. A charge joining or leaving the list (that re-read itself) does not count, so a
+ * re-read never sets off another.
+ */
+export function ApprovalWatcher({
+  charges,
+  onChange,
+}: {
+  charges: MiscTableApprovals_charges$key;
+  onChange: () => void;
+}): null {
+  const approvals = useFragment(miscTableApprovalsFragment, charges);
+  const previous = useRef(new Map(approvals.map(charge => [charge.id, charge.accountantApproval])));
+  useEffect(() => {
+    const current = new Map(approvals.map(charge => [charge.id, charge.accountantApproval]));
+    const edited = [...current].some(
+      ([id, approval]) => previous.current.has(id) && previous.current.get(id) !== approval,
+    );
+    previous.current = current;
+    if (edited) {
+      onChange();
+    }
+  }, [approvals, onChange]);
+  return null;
+}
+
 const GROUPS: Array<{
   group: VatReportMiscGroup;
   title: string;
   description: string;
-  count: (
-    counts: MiscTableCountsQuery['response']['vatReport']['differentMonthDocGroups'],
-  ) => number;
+  count: (counts: MiscTableCountsQuery['response']['vatReport']['otherChargeGroups']) => number;
   tone: 'warning' | 'default' | 'success';
 }> = [
   {
@@ -76,7 +112,7 @@ export const MiscTable = ({
   ...props
 }: ChargesSectionProps & { filter: VatReportFilter }): ReactElement => {
   const variables = useMemo(() => vatReportVariables(filter), [filter]);
-  const [{ data: countsData }] = useSectionQuery<MiscTableCountsQuery>(
+  const [{ data: countsData }, refetchCounts] = useSectionQuery<MiscTableCountsQuery>(
     miscTableCountsQuery,
     variables,
     {
@@ -84,10 +120,28 @@ export const MiscTable = ({
       quiet: true,
     },
   );
-  const counts = countsData?.vatReport.differentMonthDocGroups;
+  const counts = countsData?.vatReport.otherChargeGroups;
   const selectCharges = useCallback(
-    (data: MiscTableGroupQuery['response']) => data.vatReport.differentMonthDoc,
+    (data: MiscTableGroupQuery['response']) => data.vatReport.otherCharges,
     [],
+  );
+  // The open groups' refetches: an edit in one can move its charge into another.
+  const openGroups = useRef(new Map<VatReportMiscGroup, () => void>());
+  const onApprovalEdited = useCallback(() => {
+    for (const refetchList of openGroups.current.values()) {
+      refetchList();
+    }
+    void refetchCounts();
+  }, [refetchCounts]);
+  const watch = useCallback(
+    (group: VatReportMiscGroup) =>
+      function watchGroup(data: MiscTableGroupQuery['response'], refetchList: () => void) {
+        openGroups.current.set(group, refetchList);
+        return (
+          <ApprovalWatcher charges={data.vatReport.otherCharges} onChange={onApprovalEdited} />
+        );
+      },
+    [onApprovalEdited],
   );
   return (
     <>
@@ -101,6 +155,7 @@ export const MiscTable = ({
           query={miscTableGroupQuery}
           variables={{ ...variables, group }}
           selectCharges={selectCharges}
+          watch={watch(group)}
           {...props}
         />
       ))}

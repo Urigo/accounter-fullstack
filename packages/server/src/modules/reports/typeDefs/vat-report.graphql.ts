@@ -13,7 +13,7 @@ export default gql`
   input VatReportFilter {
     " any day of the month to report (YYYY-MM-DD). The report covers that whole calendar month, by each document's VAT date: its VAT report date override, else its document date "
     monthDate: TimelessDate!
-    " leave unset (or ALL) for the full report. As implemented it works inverted on the document lists: EXPENSE returns an empty expenses list and INCOME an empty income list, and the charge lists are only partly narrowed (charges pulled in by a document of the month stay). summary always covers the whole month "
+    " leave unset (or ALL) for the full report. INCOME keeps only the income list and EXPENSE only the expenses list (the other comes back empty). The charge lists are only partly narrowed, by the sign of each charge's transactions (charges pulled in by a document of the month stay). summary always covers the whole month "
     chargesType: ChargeFilterType
     " the reporting business: the owner of the documents and charges, one of your own businesses and never a counterparty. Its side on each document (creditor or debtor) decides income or expense "
     financialEntityId: UUID!
@@ -27,17 +27,23 @@ export default gql`
     income: [VatReportRecord!]!
     " charges of the month that fail charge validation, or that hold a VAT document without an amount, currency or date (such a document is left out of income and expenses). A to-do list: any failing validation reason counts, also ones that change no VAT figure. Charges of the month are those whose main date is inside it, as ChargeFilter.fromDate and toDate test, plus those holding an invoice, invoice-receipt or credit invoice whose VAT date is in it. So this list can hold charges that a charges search by missingInfo, fromDate and toDate leaves out, and it leaves out business trip charges unless one of their documents is incomplete (see businessTrips) "
     missingInfo: [Charge!]!
-    " valid charges of the month that gave no income or expense record, for example because their invoice is VAT-dated in another month. With group, only the charges of that group (see VatReportMiscGroup): telling the groups apart generates each charge's ledger, so ask for one group at a time "
-    differentMonthDoc(group: VatReportMiscGroup): [Charge!]!
-    " how many differentMonthDoc charges fall in each VatReportMiscGroup. Costly like differentMonthDoc(group): it generates each charge's ledger "
-    differentMonthDocGroups: VatReportMiscGroupCounts!
-    " charges of the month that are attached to a business trip, whether valid or not; they are not listed in differentMonthDoc or, unless a document is incomplete, in missingInfo "
+    " other charges of the month: valid charges that gave no income or expense record, for example because their invoice is VAT-dated in another month, or they hold no VAT document at all (salaries, bank deposits, securities). With group, only the charges of that group (see VatReportMiscGroup): telling the groups apart generates each charge's ledger, so ask for one group at a time "
+    otherCharges(group: VatReportMiscGroup): [Charge!]!
+    " how many otherCharges fall in each VatReportMiscGroup. Costly like otherCharges(group): it generates each charge's ledger "
+    otherChargeGroups: VatReportMiscGroupCounts!
+    " the same as otherCharges "
+    differentMonthDoc(group: VatReportMiscGroup): [Charge!]! @deprecated(reason: "Use otherCharges")
+    " the same as otherChargeGroups "
+    differentMonthDocGroups: VatReportMiscGroupCounts! @deprecated(reason: "Use otherChargeGroups")
+    " the owner's payments to or refunds from the VAT authority for this month: charges with the VAT authority whose description names the month, as the monthly VAT ledger reads it (for example 'VAT for 09/2026'). Looked for up to four months after the month. Compare their amount with summary.totalVat "
+    vatPayments: [Charge!]!
+    " charges of the month that are attached to a business trip, whether valid or not; they are not listed in otherCharges or, unless a document is incomplete, in missingInfo "
     businessTrips: [Charge!]!
     " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply "
     summary: VatReportSummary!
   }
 
-  " where a differentMonthDoc charge stands. Done means both: the accountant approved it, and its stored ledger matches a fresh generation (Charge.metadata.invalidLedger is VALID) "
+  " where an otherCharges charge stands. Done means both: the accountant approved it, and its stored ledger matches a fresh generation (Charge.metadata.invalidLedger is VALID) "
   enum VatReportMiscGroup {
     " neither approved nor with a current ledger "
     TO_DO
@@ -47,7 +53,7 @@ export default gql`
     DONE
   }
 
-  " the number of differentMonthDoc charges in each VatReportMiscGroup "
+  " the number of otherCharges in each VatReportMiscGroup "
   type VatReportMiscGroupCounts {
     toDo: Int!
     inProgress: Int!
@@ -78,13 +84,16 @@ export default gql`
   type VatReportRecord {
     " stable id of the row: the document and its side of the report (income or expense). The same document reads the same on every report it appears in "
     id: ID!
-    " the charge the document belongs to, with its own fields (accountant approval, tags, description). The client store keeps one charge record, so an edit to the charge shows on every row of it "
+    " the charge the document belongs to, with its own fields (accountant approval, tags, description). The client store keeps one charge record, so an edit to the charge shows on every row of it. A charge with several documents in the month has several records, so count charges by distinct charge id "
     charge: Charge!
-    " accountant approval status of the document's charge. The same as charge.accountantApproval "
-    chargeAccountantStatus: AccountantStatus
-    " the charge the document belongs to. A charge with several documents in the month has several records, so count charges by distinct chargeId "
-    chargeId: UUID!
-    documentId: UUID
+    " the document behind the record: an invoice, invoice-receipt or credit invoice "
+    document: Document
+    " accountant approval status of the document's charge "
+    chargeAccountantStatus: AccountantStatus @deprecated(reason: "Use charge.accountantApproval")
+    " id of the document's charge "
+    chargeId: UUID! @deprecated(reason: "Use charge.id")
+    " id of the document "
+    documentId: UUID @deprecated(reason: "Use document.id")
     " the counterparty on the document: the supplier of an expense, the customer of an income record "
     business: FinancialEntity
     " the counterparty's VAT number (tax ID), when it has one "

@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExpensesTable } from '../expenses-section/expenses-table.js';
+import { RecordsTable } from '../records-section/records-table.js';
 
 // The table reads its records through Relay: `useFragment` hands back the plain fixture it is given
 // (see `src/relay/testing.ts`). The charge detail panel only mounts on expansion.
@@ -62,12 +62,12 @@ beforeEach(() => {
   act(() => {
     root.render(
       <MemoryRouter>
-        <ExpensesTable
+        <RecordsTable
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
-          data={{ expenses } as any}
+          side="expenses"
+            records={expenses as any}
           toggleMergeCharge={() => {}}
           mergeSelectedCharges={new Set()}
-          onReportChanged={() => undefined}
           rowFilter={{ search: '', onlyNotApproved: false }}
         />
       </MemoryRouter>,
@@ -118,21 +118,17 @@ describe('VAT report expenses table', () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <ExpensesTable
+          <RecordsTable
             // eslint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
-            data={
-              {
-                expenses: [
+            side="expenses"
+            records={[
                   {
                     ...expenses[0],
                     business: { __typename: 'TaxCategory', id: 'tc-1', name: 'VAT' },
                   },
-                ],
-              } as any
-            }
+                ] as any}
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
-            onReportChanged={() => undefined}
             rowFilter={{ search: '', onlyNotApproved: false }}
           />
         </MemoryRouter>,

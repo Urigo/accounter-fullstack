@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import {
   BarChart3,
   ChevronDownIcon,
@@ -12,14 +12,11 @@ import {
   flexRender,
   useTable,
   type ColumnVisibilityState,
-  type ExpandedState,
   type SortingState,
 } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
-import type { ExpensesTable_report$key } from '../../../../relay/__generated__/ExpensesTable_report.graphql.js';
-import { useRefreshCharge } from '../../../../relay/all-charges/charges-list.js';
-import { RowExpansion } from '../../../../relay/all-charges/row-expansion.js';
+import type { RecordsTable_records$key } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { Button } from '../../../ui/button.js';
 import {
   Table,
@@ -29,96 +26,104 @@ import {
   TableHeader,
   TableRow,
 } from '../../../ui/table.js';
+import { useOpenChargePanel } from '../charge-side-panel.js';
 import { SectionSummary } from '../section-summary.js';
 import { matchesVatReportRowFilter, type VatReportRowFilter } from '../utils.js';
-import { columns, type ExpensesTableRowType } from './columns.js';
+import { recordColumns, type RecordsTableRowType, type VatReportSide } from './record-columns.js';
 
-const expensesTableFragment = graphql`
-  fragment ExpensesTable_report on VatReportResult {
-    expenses {
+/**
+ * The records of one side of the report, income or expenses: one row per document. The two sides
+ * read the same fields and differ only in their columns.
+ */
+const recordsTableFragment = graphql`
+  fragment RecordsTable_records on VatReportRecord @relay(plural: true) {
+    id
+    ...AccountantApproval_record
+    business {
+      __typename
       id
-      ...AccountantApproval_record
-      business {
-        __typename
-        id
-        name
-      }
-      charge {
-        id
-        accountantApproval
-        userDescription
-      }
-      vatNumber
-      image
-      allocationNumber
-      documentSerial
-      documentDate
-      chargeDate
-      chargeId
-      amount {
-        formatted
-        raw
-      }
-      localAmount {
-        formatted
-        raw
-      }
-      localVat {
-        formatted
-        raw
-      }
-      foreignVatAfterDeduction {
-        formatted
-        raw
-      }
-      localVatAfterDeduction {
-        formatted
-        raw
-      }
-      roundedLocalVatAfterDeduction {
-        formatted
-        raw
-      }
-      taxReducedLocalAmount {
-        formatted
-        raw
-      }
-      recordType
+      name
     }
+    charge {
+      id
+      accountantApproval
+      userDescription
+    }
+    vatNumber
+    image
+    allocationNumber
+    documentSerial
+    documentDate
+    chargeDate
+    document {
+      id
+    }
+    amount {
+      formatted
+      raw
+    }
+    localAmount {
+      formatted
+      raw
+    }
+    localVat {
+      formatted
+      raw
+    }
+    foreignVatAfterDeduction {
+      formatted
+      raw
+    }
+    localVatAfterDeduction {
+      formatted
+      raw
+    }
+    roundedLocalVatAfterDeduction {
+      formatted
+      raw
+    }
+    taxReducedLocalAmount {
+      formatted
+      raw
+    }
+    taxReducedForeignAmount {
+      formatted
+      raw
+    }
+    recordType
   }
 `;
 
 interface Props {
-  data: ExpensesTable_report$key;
-  /** A charge of the table was deleted: the report reads it again. */
-  onReportChanged: () => void;
+  side: VatReportSide;
+  records: RecordsTable_records$key;
   toggleMergeCharge: (chargeId: string) => void;
   mergeSelectedCharges: Set<string>;
   /** The screen's search and approval filter. */
   rowFilter: VatReportRowFilter;
 }
 
-export const ExpensesTable = ({
-  data,
+export const RecordsTable = ({
+  side,
+  records: recordsKey,
   toggleMergeCharge,
   mergeSelectedCharges,
-  onReportChanged,
   rowFilter,
 }: Props): ReactElement => {
-  const { expenses } = useFragment(expensesTableFragment, data);
-  const refreshCharge = useRefreshCharge();
+  const records = useFragment(recordsTableFragment, recordsKey);
+  const openCharge = useOpenChargePanel();
+  const columns = recordColumns[side];
   const [isOpened, setIsOpened] = useState(true);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>({});
-  const [expanded, setExpanded] = useState<ExpandedState>({});
-  const [expensesView, setExpensesView] = useState<'detailed' | 'summarized'>('detailed');
+  const [view, setView] = useState<'detailed' | 'summarized'>('detailed');
 
-  const tableData: ExpensesTableRowType[] = useMemo(() => {
-    let expensesCumulativeAmount = 0;
-    let expensesCumulativeVat = 0;
-    const rows: ExpensesTableRowType[] = [];
+  const tableData: RecordsTableRowType[] = useMemo(() => {
+    let cumulativeAmount = 0;
+    let cumulativeVat = 0;
+    const rows: RecordsTableRowType[] = [];
 
-    for (const item of expenses) {
+    for (const item of records) {
       if (
         !matchesVatReportRowFilter(rowFilter, item.charge.accountantApproval, [
           item.business?.name,
@@ -129,19 +134,20 @@ export const ExpensesTable = ({
       ) {
         continue;
       }
-      expensesCumulativeAmount += item.taxReducedLocalAmount?.raw ?? 0;
-      expensesCumulativeVat += item.roundedLocalVatAfterDeduction?.raw ?? 0;
+      cumulativeAmount += item.taxReducedLocalAmount?.raw ?? 0;
+      cumulativeVat += item.roundedLocalVatAfterDeduction?.raw ?? 0;
       rows.push({
         data: item,
         toggleMergeCharge,
         mergeSelectedCharges,
-        cumulativeVat: expensesCumulativeVat,
-        cumulativeAmount: expensesCumulativeAmount,
+        openCharge,
+        cumulativeVat,
+        cumulativeAmount,
       });
     }
 
     return rows;
-  }, [expenses, toggleMergeCharge, mergeSelectedCharges, rowFilter]);
+  }, [records, toggleMergeCharge, mergeSelectedCharges, openCharge, rowFilter]);
 
   const table = useTable({
     features: tableFeaturesConfig,
@@ -150,14 +156,9 @@ export const ExpensesTable = ({
     getRowId: row => row.data.id,
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
-    onExpandedChange: setExpanded,
-    // Detail-panel expansion, not sub-rows: v9 refuses to expand a row whose default
-    // `getRowCanExpand` (`!!row.subRows.length`) is false.
-    getRowCanExpand: () => true,
     state: {
       sorting,
       columnVisibility,
-      expanded,
     },
   });
 
@@ -173,22 +174,22 @@ export const ExpensesTable = ({
           >
             {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
           </Button>
-          Expenses
+          {side === 'income' ? 'Income' : 'Expenses'}
         </h2>
         {isOpened && (
           <div className="flex gap-2">
             <Button
-              variant={expensesView === 'detailed' ? 'default' : 'outline'}
+              variant={view === 'detailed' ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setExpensesView('detailed')}
+              onClick={() => setView('detailed')}
             >
               <FileText className="h-4 w-4 mr-2" />
               Detailed
             </Button>
             <Button
-              variant={expensesView === 'summarized' ? 'default' : 'outline'}
+              variant={view === 'summarized' ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setExpensesView('summarized')}
+              onClick={() => setView('summarized')}
             >
               <BarChart3 className="h-4 w-4 mr-2" />
               Summarized
@@ -197,7 +198,7 @@ export const ExpensesTable = ({
         )}
       </div>
       {isOpened &&
-        (expensesView === 'detailed' ? (
+        (view === 'detailed' ? (
           <Table className="text-xs">
             <TableHeader>
               {table.getHeaderGroups().map(headerGroup => (
@@ -228,35 +229,15 @@ export const ExpensesTable = ({
             </TableHeader>
             <TableBody>
               {table.getRowModel().rows?.length ? (
-                table.getRowModel().rows.map(row => {
-                  const expense = row.original.data;
-                  return (
-                    <Fragment key={row.id}>
-                      <TableRow data-state={row.getIsSelected() && 'selected'}>
-                        {row.getVisibleCells().map(cell => (
-                          <TableCell key={cell.id} className="px-1 whitespace-normal">
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                      {row.getIsExpanded() && (
-                        <TableRow>
-                          <TableCell colSpan={columns.length}>
-                            <Card className="w-full shadow-lg">
-                              <RowExpansion
-                                chargeId={expense.chargeId}
-                                expandAll={false}
-                                batchDetails={undefined}
-                                onChange={() => refreshCharge(expense.chargeId, true)}
-                                onChargeDeleted={onReportChanged}
-                              />
-                            </Card>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </Fragment>
-                  );
-                })
+                table.getRowModel().rows.map(row => (
+                  <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
+                    {row.getVisibleCells().map(cell => (
+                      <TableCell key={cell.id} className="px-1 whitespace-normal">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center">
@@ -267,7 +248,7 @@ export const ExpensesTable = ({
             </TableBody>
           </Table>
         ) : (
-          <SectionSummary records={expenses} />
+          <SectionSummary records={records} />
         ))}
     </Card>
   );

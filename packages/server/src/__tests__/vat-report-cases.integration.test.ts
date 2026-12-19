@@ -24,6 +24,7 @@ import type {
 } from './factories/index.js';
 import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { clientQuery, fewestStatements } from './helpers/statement-count.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture, FixtureDepreciationRecords } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
@@ -79,6 +80,8 @@ const PRIVATE_CUSTOMER_ID = id('business', 'private-customer');
 const FOREIGN_CUSTOMER_ID = id('business', 'foreign-customer');
 /** The owner's VAT authority: listed in the admin context, so excluded from the VAT report */
 const VAT_AUTHORITY_ID = id('business', 'vat-authority');
+/** The owner's payment of March 2019's VAT, made in April */
+const VAT_PAYMENT_CHARGE_ID = id('charge', 'vat-payment-2019-03');
 
 const EXPENSES_TAX_CATEGORY_ID = id('tax-category', 'expenses');
 const INCOME_TAX_CATEGORY_ID = id('tax-category', 'income');
@@ -547,6 +550,37 @@ function buildFixture(): Fixture {
       });
     }
   }
+
+  // The owner's payment of March 2019's VAT, in April: a transaction to the VAT authority and a
+  // description that names the month, as the monthly VAT ledger reads it.
+  charges.push(
+    createCharge(
+      {
+        owner_id: OWNER_ID,
+        tax_category_id: EXPENSES_TAX_CATEGORY_ID,
+        user_description: 'VAT for 03/2019',
+      },
+      { id: VAT_PAYMENT_CHARGE_ID },
+    ),
+  );
+  transactions.push(
+    createTransaction(
+      {
+        charge_id: VAT_PAYMENT_CHARGE_ID,
+        business_id: VAT_AUTHORITY_ID,
+        amount: '-1000.00',
+        currency: Currency.Ils,
+        event_date: '2019-04-15',
+        owner_id: OWNER_ID,
+      },
+      {
+        id: id('transaction', 'vat-payment-2019-03'),
+        account_id: ACCOUNT_NUMBER,
+        debit_date: '2019-04-15',
+        owner_id: OWNER_ID,
+      },
+    ),
+  );
 
   return {
     businesses: {
@@ -1263,6 +1297,104 @@ describe('VAT report cases, March 2025 (18%)', () => {
     `);
     // the same documents always give the same file
     expect((await pcnFile(MARCH_2025)).reportContent).toBe(file.reportContent);
+  });
+});
+
+describe('VAT report, income or expenses only', () => {
+  const recordIds = (records: Array<{ id: string }>) => records.map(record => record.id).sort();
+  const byType = (chargesType: 'INCOME' | 'EXPENSE') =>
+    execute<{ vatReport: VatReport }>(VAT_REPORT_QUERY, {
+      filters: { monthDate: MARCH_2019, financialEntityId: OWNER_ID, chargesType },
+    }).then(data => data.vatReport);
+
+  it('keeps only the list asked for, and the summary of the whole month', async () => {
+    const whole = await vatReport(MARCH_2019);
+    expect(whole.income.length).toBeGreaterThan(0);
+    expect(whole.expenses.length).toBeGreaterThan(0);
+
+    const income = await byType('INCOME');
+    expect(recordIds(income.income)).toEqual(recordIds(whole.income));
+    expect(income.expenses).toEqual([]);
+    expect(income.summary).toEqual(whole.summary);
+
+    const expenses = await byType('EXPENSE');
+    expect(recordIds(expenses.expenses)).toEqual(recordIds(whole.expenses));
+    expect(expenses.income).toEqual([]);
+    expect(expenses.summary).toEqual(whole.summary);
+  });
+});
+
+describe('VAT report, schema fields', () => {
+  const read = (monthDate: string) =>
+    execute<{
+      vatReport: {
+        vatPayments: Array<{ id: string }>;
+        otherCharges: Array<{ id: string }>;
+        differentMonthDoc: Array<{ id: string }>;
+        expenses: Array<{ id: string; charge: { id: string }; document: { id: string } | null }>;
+      };
+    }>(
+      /* GraphQL */ `
+        query VatReportCasesSchemaFields($filters: VatReportFilter!) {
+          vatReport(filters: $filters) {
+            vatPayments {
+              id
+            }
+            otherCharges {
+              id
+            }
+            differentMonthDoc {
+              id
+            }
+            expenses {
+              id
+              charge {
+                id
+              }
+              document {
+                id
+              }
+            }
+          }
+        }
+      `,
+      { filters: { monthDate, financialEntityId: OWNER_ID } },
+    ).then(data => data.vatReport);
+
+  it('finds the payment of the month by its description, not in other months', async () => {
+    expect((await read(MARCH_2019)).vatPayments.map(charge => charge.id)).toEqual([
+      VAT_PAYMENT_CHARGE_ID,
+    ]);
+    expect((await read('2019-04-01')).vatPayments).toEqual([]);
+  });
+
+  it('gives each record its document, and otherCharges as differentMonthDoc did', async () => {
+    const report = await read(MARCH_2019);
+    expect(report.expenses.length).toBeGreaterThan(0);
+    for (const record of report.expenses) {
+      expect(record.document?.id).toBeTruthy();
+      expect(record.id).toContain(record.document!.id);
+    }
+    expect(report.otherCharges).toEqual(report.differentMonthDoc);
+  });
+});
+
+describe('VAT report statements per request', () => {
+  // The queries the report page sends on load, with the statements each sent when this test was
+  // written (the fewest of three runs, see statement-count.ts). A query that needs more has gained
+  // a round trip: lower the budget with a fix, and give a reason in the pull request to raise it.
+  const PAGE_QUERIES = [
+    { name: 'VatMonthlyReportQuery', budget: 15 },
+    { name: 'MiscTableCountsQuery', budget: 29 },
+  ];
+
+  it.each(PAGE_QUERIES)('$name stays within its budget', async ({ name, budget }) => {
+    const statements = await fewestStatements(() =>
+      execute(clientQuery(name), {
+        filters: { monthDate: MARCH_2019, financialEntityId: OWNER_ID },
+      }),
+    );
+    expect(statements.length, statements.join('\n')).toBeLessThanOrEqual(budget);
   });
 });
 
