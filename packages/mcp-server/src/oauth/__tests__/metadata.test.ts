@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildProtectedResourceMetadata,
+  PROTECTED_RESOURCE_MCP_METADATA_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
   protectedResourceMetadataUrl,
 } from '../metadata.js';
@@ -46,6 +47,14 @@ describe('buildProtectedResourceMetadata', () => {
     const servers = ['https://tenant.auth0.com/'];
     const doc = buildProtectedResourceMetadata({ resource: 'https://x', authorizationServers: servers });
     expect(doc.authorization_servers).not.toBe(servers);
+  });
+});
+
+describe('PROTECTED_RESOURCE_MCP_METADATA_PATH', () => {
+  it('is the path-suffixed alias for the /mcp resource', () => {
+    expect(PROTECTED_RESOURCE_MCP_METADATA_PATH).toBe(
+      '/.well-known/oauth-protected-resource/mcp',
+    );
   });
 });
 

@@ -10,6 +10,12 @@
 /** Well-known path for the protected resource metadata document. */
 export const PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
+/**
+ * Path-suffixed alias for clients that append the resource path (`/mcp`) to the
+ * well-known route, as RFC 9728 allows for resources with a path component.
+ */
+export const PROTECTED_RESOURCE_MCP_METADATA_PATH = `${PROTECTED_RESOURCE_METADATA_PATH}/mcp`;
+
 /** Inputs for building the metadata document. Kept explicit for testability. */
 export interface ProtectedResourceMetadataConfig {
   /** Canonical resource identifier — the MCP server's public base URL. */
