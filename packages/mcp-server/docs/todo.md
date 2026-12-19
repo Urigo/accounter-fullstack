@@ -202,3 +202,6 @@ docs and PR descriptions reference them.
 - **`TaxCategory.isActive` missing resolver** (F1) — resolved by rebasing onto `main` (#4090).
 - **Phase 0 RLS pre-flight** — PASS on production; `FORCE ROW LEVEL SECURITY` is the load-bearing
   setting. Still to re-check on dev → O2.
+- **Protected-resource metadata named the origin, not `/mcp`** — fixed 2026-12-19: `resource` is now
+  `<origin>/mcp`, the document is served at `/.well-known/oauth-protected-resource/mcp` (root alias
+  kept), and the 401 `resource_metadata` pointer uses the path-suffixed URL.

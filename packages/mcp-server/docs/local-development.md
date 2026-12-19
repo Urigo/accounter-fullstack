@@ -62,13 +62,13 @@ In `packages/mcp-server/.env`:
 MCP_PUBLIC_BASE_URL=https://clip-austin-cohen-threaded.trycloudflare.com
 ```
 
-**`MCP_PUBLIC_BASE_URL` is an origin — scheme and host, no path.** The server appends
-`/.well-known/oauth-protected-resource` to it (`src/oauth/metadata.ts`) and publishes it verbatim as
-the OAuth `resource` identifier (`src/server.ts`). Appending `/mcp` makes the discovery pointer
-`404` and makes `resource` disagree with the origin Claude validates.
+**`MCP_PUBLIC_BASE_URL` is an origin — scheme and host, no path.** The server builds the OAuth
+`resource` identifier as `${MCP_PUBLIC_BASE_URL}/mcp` and serves the metadata at
+`/.well-known/oauth-protected-resource/mcp` (and at the root alias
+`/.well-known/oauth-protected-resource` for clients that probe the origin). The `resource` value
+must match the connector URL including `/mcp`.
 
-The connector URL in step 5 _does_ include `/mcp`. Keep the asymmetry straight — it is the single
-easiest thing to get wrong here.
+The connector URL in step 5 also includes `/mcp`.
 
 Restart the server; `.env` is only read at startup.
 
@@ -109,15 +109,15 @@ Connect, and complete the Auth0 login in the browser.
 ```bash
 BASE=https://clip-austin-cohen-threaded.trycloudflare.com
 
-curl -s -o /dev/null -w '%{http_code}\n' "$BASE/health" # 200
-curl -s "$BASE/.well-known/oauth-protected-resource"    # resource == $BASE
+curl -s -o /dev/null -w '%{http_code}\n' "$BASE/health"  # 200
+curl -s "$BASE/.well-known/oauth-protected-resource/mcp" # resource == $BASE/mcp
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "$BASE/mcp" \
   -H 'Content-Type: application/json' -d '{}' # 401
 
 curl -s http://localhost:3100/metrics # after a tool call
 ```
 
-`resource` must equal the origin exactly — not `.../mcp`. A healthy connector shows entries under
+`resource` must equal the connector URL, including `/mcp`. A healthy connector shows entries under
 `requestsTotal` (e.g. `accounter_search_charges|success`) and nothing new in `authFailuresTotal`.
 
 ### End-to-end business scoping
