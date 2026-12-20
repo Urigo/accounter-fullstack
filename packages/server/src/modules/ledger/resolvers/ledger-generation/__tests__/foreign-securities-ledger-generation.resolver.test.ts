@@ -2693,6 +2693,44 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not a removal: a transfer in to another of the owner's accounts took the units in. Delete the charge's misc expense; if the charge holds nothing else, it can be deleted.`,
       ]);
     });
+
+    it('costs units of a new fund series at the old series purchase', async () => {
+      // 200 units of an old series bought for $200,000, exchanged for the new one with no cash
+      const OLD_SERIES = '7654320';
+      const exchangeLeg = (id: string, tradeType: string, security: string) =>
+        buildExecution({
+          id,
+          security,
+          isin: null,
+          trade_type: tradeType,
+          payment_type: 'הצעת רכש כפויה',
+          trade_date: '2025-02-01',
+          value_date: '2025-02-01',
+          nv: '200',
+          trade_gross_value_trade_currency: '0',
+          net_value_trade_currency: '0',
+          net_value_settlement_currency: '0',
+          net_value_nis: '0',
+        });
+      const removal = removalExecution();
+      const portfolio = [
+        { ...buyExecution('execution-buy', '2024-06-01', 200, 200_000), security: OLD_SERIES },
+        exchangeLeg('execution-out', 'העברה לחובת הפקדון', OLD_SERIES),
+        exchangeLeg('execution-in', 'העברה לזכות הפקדון', removal.security),
+        removal,
+      ];
+
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        portfolio,
+        miscExpenses: [miscExpense()],
+        rates,
+      });
+
+      expect(records.map(summarize)).toEqual([removalRecord]);
+      expect(errors).toEqual([]);
+    });
   });
 
   describe('stock distributions booked directly', () => {

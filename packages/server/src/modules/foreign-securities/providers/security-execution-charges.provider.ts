@@ -29,6 +29,10 @@ import {
   tradeTypeToRaw,
   transactionTypeToRaw,
 } from '../helpers/security-execution-enums.helper.js';
+import {
+  providerSeriesExchangeSource,
+  resolveSeriesExchanges,
+} from '../helpers/security-series-exchange.helper.js';
 import type {
   IGetChargeIdsByExecutionIdsQuery,
   IGetExecutionIdsByChargeIdsQuery,
@@ -379,7 +383,13 @@ export class SecurityExecutionChargesProvider {
     if (!currency) {
       return 'its execution reports no trade currency';
     }
-    const costBasis = calculateFifoCostBasis(history, removal, currency);
+    // units that came from a fund series exchange carry the old series' lots
+    const seriesExchanges = await resolveSeriesExchanges(
+      history,
+      currency,
+      providerSeriesExchangeSource(this.foreignSecuritiesProvider, ownerId),
+    );
+    const costBasis = calculateFifoCostBasis(history, removal, currency, seriesExchanges);
     const problem = costBasisProblem(removal, costBasis);
     if (problem) {
       return problem;

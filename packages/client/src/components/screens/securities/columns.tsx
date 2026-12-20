@@ -6,6 +6,7 @@ import { ROUTES } from '../../../router/routes.js';
 import { DataTableColumnHeader } from '../../common/data-table-column-header.js';
 import { SecurityDescriptorBadges } from '../../securities/security-descriptor-badges.js';
 import {
+  formatCostOfHolding,
   formatSecurityDate,
   formatSecurityDecimal,
 } from '../../securities/security-executions-table.js';
@@ -143,7 +144,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     sortFn: sortByCostBasis,
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
-        {row.original.position.costBasis?.amount.formatted ?? '—'}
+        {formatCostOfHolding(row.original.position.costBasis)}
       </span>
     ),
   },

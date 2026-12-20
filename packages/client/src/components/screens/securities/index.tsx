@@ -58,6 +58,8 @@ import { columns, holdingSearchFields } from './columns.js';
             raw
             formatted
           }
+          coveredQuantity
+          unknownCostQuantity
         }
         historyStartDate
         lastExecutionDate
