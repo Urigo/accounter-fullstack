@@ -111,7 +111,7 @@ describe('annualFinancialCharges', () => {
     getChargesByFilters.mockImplementationOnce(async () => [
       {
         ...charge('tax-2025-dated', CATEGORIES.tax, 'Renamed description with no year'),
-        business_array: [],
+        business_array: [CATEGORIES.tax],
       },
     ]);
     const result = await resolver.annualFinancialCharges({}, { year: '2025-12-31' }, { injector });

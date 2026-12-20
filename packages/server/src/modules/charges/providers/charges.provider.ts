@@ -26,6 +26,7 @@ import type {
   IGetChargesMissingInfoQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
@@ -218,6 +219,14 @@ const generateCharge = sql<IGenerateChargeQuery>`
   VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
+
+/**
+ * Serializes the generation of one kind of year-end financial charge, for one owner and one period,
+ * until the transaction ends. Two requests that both found no such charge would otherwise both
+ * create one. The lock is an advisory one, so it blocks nothing else.
+ */
+const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -1280,6 +1289,18 @@ export class ChargesProvider {
       this.getChargeByIdLoader.prime(newCharge.id, newCharge);
     }
     return newCharge;
+  }
+
+  /**
+   * Holds the generation lock of one kind of financial charge, for one owner and period, until the
+   * transaction of `client` ends. Call it inside a `transaction()` scope, before looking for an
+   * existing charge of that kind.
+   */
+  public async lockFinancialChargeGeneration(
+    params: { ownerId: string; kind: string; period: string },
+    client: PoolClient,
+  ) {
+    await lockFinancialChargeGeneration.run(params, client);
   }
 
   public getChargesByFilters(filters: ChargesListFilters) {
