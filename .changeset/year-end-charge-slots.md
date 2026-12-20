@@ -1,5 +1,4 @@
 ---
-'@accounter-helper/migrations': minor
 '@accounter/server': minor
 '@accounter/client': patch
 ---
