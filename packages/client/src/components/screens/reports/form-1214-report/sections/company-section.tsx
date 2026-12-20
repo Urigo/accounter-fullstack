@@ -5,7 +5,7 @@ import { Form1214CompanyEditor, Form1214PreparerEditor } from '../company-editor
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214CompanySection on Report1214 {
     id

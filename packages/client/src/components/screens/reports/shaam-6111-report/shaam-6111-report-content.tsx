@@ -17,7 +17,7 @@ import { ProfitAndLossTab } from './profit-and-loss-tab.js';
 import { TaxAdjustmentTab } from './tax-adjustment-tab.js';
 import { Shaam6111ValidationIssues } from './validation-issues.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111DataContent on Shaam6111Data {
     id

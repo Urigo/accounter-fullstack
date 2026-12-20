@@ -141,7 +141,7 @@ async function parseFixtureData(bkmvDataPath: string): Promise<ParsedFixtureData
     if (!parseResult.success) {
       if (parseResult.error) {
         // For debugging, log the line that caused the parsing error.
-        // eslint-disable-next-line no-console
+        // oxlint-disable-next-line no-console
         console.error(`Failed to parse line: ${cleanLine}`, parseResult.error);
       }
       // Skip parsing errors for invalid lines

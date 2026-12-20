@@ -6,7 +6,7 @@ import {
 import { useRefreshCharges } from '../providers/charge-refresh.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation BatchUpdateCharges($chargeIds: [UUID!]!, $fields: UpdateChargeInput!) {
     batchUpdateCharges(chargeIds: $chargeIds, fields: $fields) {

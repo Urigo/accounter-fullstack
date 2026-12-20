@@ -9,12 +9,14 @@
  * Skipped automatically when SCRAPER_API_KEY is not set.
  */
 
-import { config } from 'dotenv';
+import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HapoalimILSTransactions } from '@accounter/modern-poalim-scraper';
 import { createUploadClient, type ScraperUploadResult } from '../graphql/client.js';
 
-config({ path: ['../../.env', '.env'] });
+for (const file of ['../../.env', '.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 const SERVER_URL = process.env['ACCOUNTER_SERVER_URL'] ?? 'http://localhost:4000/graphql';
 const API_KEY = process.env['SCRAPER_API_KEY'] ?? '';

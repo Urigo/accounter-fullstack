@@ -100,11 +100,9 @@ export class PayrollEmployerSettingsProvider {
   private cache = new Map<string, Promise<PayrollEmployerSettingsRow | null>>();
 
   public getSettings(ownerId: string): Promise<PayrollEmployerSettingsRow | null> {
-    let cached = this.cache.get(ownerId);
-    if (!cached) {
-      cached = getPayrollEmployerSettings.run({ ownerId }, this.db).then(([row]) => row ?? null);
-      this.cache.set(ownerId, cached);
-    }
+    const cached = this.cache.getOrInsertComputed(ownerId, () =>
+      getPayrollEmployerSettings.run({ ownerId }, this.db).then(([row]) => row ?? null),
+    );
     return cached;
   }
 

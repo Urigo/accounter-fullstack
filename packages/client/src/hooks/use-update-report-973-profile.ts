@@ -6,7 +6,7 @@ import {
 } from '../gql/graphql.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateReport973Profile($year: Int!, $input: Report973ProfileInput!) {
     updateReport973Profile(year: $year, input: $input) {

@@ -16,7 +16,7 @@
   "license": "MIT",
   "private": true,
   "engines": {
-    "node": "26.15.0"
+    "node": "26.15.1"
   },
   "main": "dist/index.js",
   "module": "dist/index.js",
@@ -34,7 +34,7 @@
     "benchmark": "cd ../.. && vitest run --project unit packages/mcp-server/src/__tests__/perf.test.ts",
     "build": "tsc",
     "dev": "tsx watch --import ./src/bootstrap-telemetry.ts src/index.ts",
-    "lint": "eslint './src/**/*.{js,ts,tsx}' --quiet",
+    "lint": "oxlint --quiet src",
     "start": "node --import ./dist/bootstrap-telemetry.js dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -48,15 +48,16 @@
     "@opentelemetry/sdk-node": "0.302.0",
     "@opentelemetry/sdk-trace": "3.1.1",
     "@opentelemetry/semantic-conventions": "1.45.0",
-    "dotenv": "18.0.10",
     "graphql": "16.15.0",
     "jose": "6.3.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.12",
+    "@typescript/native": "npm:typescript@7.1.2",
+    "oxlint": "1.98.0",
     "tsx": "4.23.15",
-    "typescript": "6.0.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest": "5.1.1"
   }
 }

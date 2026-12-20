@@ -11,7 +11,7 @@ import { DepreciationDisposalModal } from './depreciation-disposal-modal.js';
 import { DepreciationDisposalsList } from './depreciation-disposals-list.js';
 import { DepreciationRow } from './depreciation-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeDepreciation($chargeId: UUID!) {
     depreciationRecordsByCharge(chargeId: $chargeId) {

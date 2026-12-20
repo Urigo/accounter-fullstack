@@ -36,7 +36,7 @@ import type {
   PreviewDocumentInput,
 } from '../forms/issue-document/types/document.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment IssueDocumentClientFields on Client {
     id
@@ -80,7 +80,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   return client;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query NewDocumentDraftByCharge($chargeId: UUID!) {
     newDocumentDraftByCharge(chargeId: $chargeId) {
@@ -89,7 +89,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query NewDocumentDraftByDocument($documentId: UUID!, $type: DocumentType) {
     newDocumentDraftByDocument(documentId: $documentId, type: $type) {
@@ -98,7 +98,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment NewDocumentDraft on DocumentDraft {
     description

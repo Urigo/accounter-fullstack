@@ -9,7 +9,7 @@ import {
 import { DownloadCSVButton } from '../common/index.js';
 import { convertChargesToCsv } from './charges-csv.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeForCsvExportFields on Charge {
     id
@@ -88,7 +88,7 @@ import { convertChargesToCsv } from './charges-csv.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargesForCsvExport($chargeIDs: [UUID!]!) {
     chargesByIDs(chargeIDs: $chargeIDs) {

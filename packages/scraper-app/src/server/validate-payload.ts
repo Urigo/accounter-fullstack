@@ -102,7 +102,7 @@ export class PayloadValidationError extends Error {
   }
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const schemas: Record<PayloadType, z.ZodType<any>> = {
   'poalim-ils': PoalimIlsPayloadSchema,
   'poalim-foreign': PoalimForeignPayloadSchema,

@@ -13,7 +13,7 @@ import { AddAccommodationExpense } from '../buttons/add-accommodation-expense.js
 import { AccommodationsRow } from './accommodations-row.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAccommodationsTableFields on BusinessTripAccommodationExpense {
     id
@@ -37,7 +37,7 @@ export const AccommodationsTable = ({
     return onChange ? (
       <AddAccommodationExpense businessTripId={businessTripId} onAdd={onChange} />
     ) : (
-      // eslint-disable-next-line react/jsx-no-useless-fragment
+      // oxlint-disable-next-line react/jsx-no-useless-fragment
       <></>
     );
   }

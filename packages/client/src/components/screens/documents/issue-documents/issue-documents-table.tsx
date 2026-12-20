@@ -37,7 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js'
 import { AddDocumentToIssue } from './add-document-to-issue.js';
 import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllOpenContracts {
     allOpenContracts {

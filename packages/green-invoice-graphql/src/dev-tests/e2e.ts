@@ -1,7 +1,10 @@
-import { config } from 'dotenv';
+import { existsSync } from 'node:fs';
 import { init } from '../index.js';
 
-config({ path: [`.env`, `../../.env`] });
+// Either file may be missing; neither overrides a variable that is already set, so the first wins.
+for (const file of ['.env', '../../.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 const testRun = async () => {
   const id = process.env['GREEN_INVOICE_ID'] as string;

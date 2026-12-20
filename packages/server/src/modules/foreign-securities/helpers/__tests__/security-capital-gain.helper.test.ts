@@ -109,6 +109,8 @@ function makeInjector(params: {
   series?: PriceIndexSeries;
   ownerCurrency?: Currency | null;
   requestCurrency?: Currency;
+  /** Every execution of the owner, when the history spans more than one security */
+  portfolio?: SecurityExecutionRow[];
 }) {
   const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6 };
   const series = params.series ?? cpiSeries();
@@ -127,7 +129,22 @@ function makeInjector(params: {
         ),
       },
     ],
-    [ForeignSecuritiesProvider, { getSecurityOwnerHistory: vi.fn(async () => params.history) }],
+    [
+      ForeignSecuritiesProvider,
+      {
+        getSecurityOwnerHistory: vi.fn(async (row: Pick<SecurityExecutionRow, 'security'>) =>
+          params.portfolio
+            ? params.portfolio.filter(other => other.security === row.security)
+            : params.history,
+        ),
+        getOwnerExecutionsByTradeDates: vi.fn(
+          async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
+            (params.portfolio ?? params.history).filter(
+              row => row.trade_date >= fromDate && row.trade_date <= toDate,
+            ),
+        ),
+      },
+    ],
     [
       ExchangeProvider,
       {
@@ -217,6 +234,56 @@ describe('getSecurityCapitalGain', () => {
     expect(gain).not.toBeNull();
     expect(gain!.localCurrency).toBe(Currency.Ils);
     expect(gain!.nominalGain).toBeCloseTo(460, 6);
+  });
+
+  it('costs a new fund series at the purchase of the old one it was exchanged for', async () => {
+    const exchangeDay: TimelessDateString = '2025-02-10';
+    const noCashLeg = (id: string, tradeType: string, security: string, price: string) =>
+      execution({
+        id,
+        security,
+        isin: null,
+        trade_type: tradeType,
+        transaction_type: 'תשלומים ואירועי חברה',
+        payment_type: 'הצעת רכש כפויה',
+        trade_date: exchangeDay,
+        value_date: exchangeDay,
+        nv: '10',
+        trade_price: price,
+        trade_gross_value_trade_currency: '0',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+      });
+    const NEW_SERIES = '7654322';
+    const oldBuy = { ...buy, isin: null };
+    const newRedemption = execution({
+      ...sale,
+      id: 'execution-redemption',
+      security: NEW_SERIES,
+      isin: null,
+      trade_type: 'פדיון',
+    });
+    const portfolio = [
+      oldBuy,
+      noCashLeg('execution-out', 'העברה לחובת הפקדון', oldBuy.security, '0'),
+      noCashLeg('execution-in', 'העברה לזכות הפקדון', NEW_SERIES, '105'),
+      newRedemption,
+    ];
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [], portfolio }),
+      newRedemption,
+    );
+
+    expect(gain!.cost).toBeCloseTo(1000, 6);
+    expect(gain!.nominalGain).toBeCloseTo(460, 6);
+    expect(gain!.lots).toEqual([
+      expect.objectContaining({
+        purchaseExecutionId: 'execution-buy',
+        purchaseDate: LOT_DAY,
+        purchaseRate: 3.5,
+      }),
+    ]);
   });
 
   it('is null for an execution that is not a disposal', async () => {

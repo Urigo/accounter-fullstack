@@ -95,6 +95,7 @@ function position(
       execution('sold-sell', SOLD, '7', 'מכירה', '2026-03-01'),
       execution('unscraped-buy', UNSCRAPED, '1'),
     ],
+    history: [],
     includesAccount,
   };
 }

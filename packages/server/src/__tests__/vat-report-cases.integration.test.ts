@@ -1384,7 +1384,8 @@ describe('VAT report statements per request', () => {
   // written (the fewest of three runs, see statement-count.ts). A query that needs more has gained
   // a round trip: lower the budget with a fix, and give a reason in the pull request to raise it.
   const PAGE_QUERIES = [
-    { name: 'VatMonthlyReportQuery', budget: 15 },
+    // 16 since the records read their document's allocation check: one batched statement.
+    { name: 'VatMonthlyReportQuery', budget: 16 },
     { name: 'MiscTableCountsQuery', budget: 29 },
   ];
 

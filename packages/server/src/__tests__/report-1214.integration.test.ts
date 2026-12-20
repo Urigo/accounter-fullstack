@@ -4,7 +4,6 @@ import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decode } from 'iconv-lite';
 import { parse1214 } from '@accounter/opcn1214-generator';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
@@ -255,7 +254,7 @@ async function getReport(year = YEAR) {
 /** The report's file, decoded and parsed */
 function parseFile(file: NonNullable<Report['file']>) {
   const bytes = Buffer.from(file.encodedContent, 'base64');
-  return { text: decode(bytes, 'windows-1255'), parsed: parse1214(new Uint8Array(bytes)) };
+  return { text: new TextDecoder('windows-1255').decode(bytes), parsed: parse1214(new Uint8Array(bytes)) };
 }
 
 async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

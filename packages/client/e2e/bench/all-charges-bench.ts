@@ -1,4 +1,4 @@
-/* eslint-disable no-console -- a command-line tool: it reports on stdout */
+/* oxlint-disable no-console -- a command-line tool: it reports on stdout */
 /**
  * Load benchmark for the All Charges screen: compares builds of the client against one server.
  *

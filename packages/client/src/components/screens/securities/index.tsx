@@ -17,7 +17,7 @@ import { Switch } from '../../ui/switch.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { columns, holdingSearchFields } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SecurityHoldingsScreen($includeClosed: Boolean!, $financialAccountId: UUID) {
     securityHoldings(includeClosed: $includeClosed, financialAccountId: $financialAccountId) {
@@ -52,6 +52,15 @@ import { columns, holdingSearchFields } from './columns.js';
           raw
           formatted
         }
+        costBasis {
+          id
+          amount {
+            raw
+            formatted
+          }
+          coveredQuantity
+          unknownCostQuantity
+        }
         historyStartDate
         lastExecutionDate
       }
@@ -61,7 +70,7 @@ import { columns, holdingSearchFields } from './columns.js';
 
 // A query of its own so the account picker stays put while the holdings refetch for a new
 // selection.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SecurityAccounts {
     securityAccounts {

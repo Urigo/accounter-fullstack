@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -126,7 +126,7 @@ export function ChartFilter({ filter, setFilter }: ChargeFilterProps): ReactElem
       toDate: format(new Date(), 'yyyy-MM-DD') as TimelessDateString,
     };
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
     }
   }

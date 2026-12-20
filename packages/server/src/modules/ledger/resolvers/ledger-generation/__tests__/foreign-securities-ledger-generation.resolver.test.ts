@@ -19,6 +19,7 @@ import type { IGetTransactionsByChargeIdsResult } from '../../../../transactions
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../../types.js';
 import { generateLedgerRecordsForForeignSecurities } from '../foreign-securities-ledger-generation.resolver.js';
 import {
+  at,
   buildTransaction as buildMockTransaction,
   expectGeneratedRecords,
   makeExchangeProvider,
@@ -277,6 +278,11 @@ type Scenario = {
   executions?: Record<string, SecurityExecutionRow>;
   /** The ingested history of the security across the owner's accounts, for sales and redemptions */
   history?: SecurityExecutionRow[];
+  /**
+   * Every execution of the owner, of every security: when set, a security's history is its own
+   * executions out of these, and a day's executions are looked up in them
+   */
+  portfolio?: SecurityExecutionRow[];
   /** Exchange rates; defaults to `RATES` */
   rates?: MockRate[];
   /**
@@ -288,6 +294,8 @@ type Scenario = {
   taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   /** Executions with no cash leg that the charge books directly */
   distributions?: SecurityExecutionRow[];
+  /** The charge's misc expenses */
+  miscExpenses?: unknown[];
   /**
    * Whether a lookup by account number resolves another in-scope business's securities account,
    * which the owner-scoped lookups must not book to
@@ -307,14 +315,26 @@ function makeInjector(scenario: Scenario) {
       async () => new Map(Object.entries(scenario.executions ?? {})),
     ),
     getSecurityAccountHistory: vi.fn(async () => scenario.history ?? []),
-    getSecurityOwnerHistory: vi.fn(async () => scenario.history ?? []),
+    getSecurityOwnerHistory: vi.fn(async (execution: Pick<SecurityExecutionRow, 'security'>) =>
+      scenario.portfolio
+        ? scenario.portfolio.filter(row => row.security === execution.security)
+        : (scenario.history ?? []),
+    ),
+    getOwnerExecutionsByTradeDates: vi.fn(
+      async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
+        (scenario.portfolio ?? scenario.history ?? []).filter(
+          row => row.trade_date >= fromDate && row.trade_date <= toDate,
+        ),
+    ),
     getSecurityOwnerTransactionsByExecutionId: vi.fn(
-      async () =>
+      async (security: Pick<SecurityExecutionRow, 'security'>) =>
         new Map(
           Object.entries(
             scenario.acquisitionTransactions ??
               Object.fromEntries(
-                (scenario.history ?? [])
+                (scenario.portfolio?.filter(row => row.security === security.security) ??
+                  scenario.history ??
+                  [])
                   .filter(execution => execution.trade_type === TRADE_TYPES.buy)
                   .map(execution => [
                     execution.id,
@@ -408,7 +428,10 @@ function makeInjector(scenario: Scenario) {
           },
         },
       ],
-      [MiscExpensesProvider, { getExpensesByChargeIdLoader: { load: async () => [] } }],
+      [
+        MiscExpensesProvider,
+        { getExpensesByChargeIdLoader: { load: async () => scenario.miscExpenses ?? [] } },
+      ],
       [
         FinancialEntitiesProvider,
         makeFinancialEntitiesProvider(scenario.businessIds ?? [BANK_BUSINESS_ID]),
@@ -1107,6 +1130,78 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(errors).toEqual([
         expect.stringContaining('reverses a cancelled sale of MOCK (US0000000001)'),
       ]);
+    });
+  });
+
+  describe('a fund series exchange', () => {
+    // 10 units of the old series bought on 15 Jan at 3.70, exchanged on 1 Feb for 10 units of the
+    // new series at no cash, which is redeemed on DAY for 1,100 at 3.50
+    const LOT_DAY: TimelessDateString = '2025-01-15';
+    const EXCHANGE_DAY: TimelessDateString = '2025-02-01';
+    const OLD_SERIES = '7654321';
+    const NEW_SERIES = '7654322';
+    const RATES_WITH_LOT: MockRate[] = [...RATES, [Currency.Usd, LOT_DAY, 3.7]];
+    const noCashLeg = (id: string, tradeType: string, security: string, price: string) =>
+      buildExecution({
+        id,
+        security,
+        isin: null,
+        trade_type: tradeType,
+        payment_type: 'הצעת רכש כפויה',
+        trade_date: EXCHANGE_DAY,
+        value_date: EXCHANGE_DAY,
+        nv: '10',
+        trade_price: price,
+        trade_gross_value_trade_currency: '0',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+      });
+    const redemption = () => redemptionExecution(10, 1100, { security: NEW_SERIES, isin: null });
+    const portfolio = () => [
+      { ...buyExecution('execution-buy', LOT_DAY, 10, 1000), isin: null },
+      noCashLeg('execution-out', 'העברה לחובת הפקדון', OLD_SERIES, '0'),
+      noCashLeg('execution-in', 'העברה לזכות הפקדון', NEW_SERIES, '110'),
+      redemption(),
+    ];
+
+    it('redeems the new series at the old series purchase cost and rate', async () => {
+      const transaction = buildTransaction({ id: 'transaction-redemption', amount: '1100' });
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: redemption() },
+        portfolio: portfolio(),
+        rates: RATES_WITH_LOT,
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(summarize)).toEqual([
+        {
+          ...baseCashInRecord(1100),
+          creditForeign1: usd(1000).foreign,
+          creditLocal1: usd(1000).local,
+          credit2: TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_GAIN,
+          creditForeign2: usd(100).foreign,
+          creditLocal2: usd(100).local,
+        },
+        // the lot is carried at the old series' purchase rate: 1,000 × (3.50 − 3.70)
+        localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 200),
+      ]);
+    });
+
+    it('says a reclassification is needed when the two series are held in different accounts', async () => {
+      const transaction = buildTransaction({ id: 'transaction-redemption', amount: '1100' });
+
+      const { errors } = await generate({
+        transactions: [transaction],
+        executions: { [transaction.id]: redemption() },
+        portfolio: portfolio(),
+        rates: RATES_WITH_LOT,
+        nonTradableSecurities: [OLD_SERIES],
+      });
+
+      expect(errors).toEqual([expect.stringContaining('needs a reclassification entry at cost')]);
     });
   });
 
@@ -2452,6 +2547,190 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         creditLocal1: 25,
       }),
     ]);
+  });
+
+  describe('units removed without cash', () => {
+    /** The bank cancels a fraction of a fund unit with no cash: net value 0, a price and a gross value */
+    const removalExecution = (overrides: Partial<SecurityExecutionRow> = {}) =>
+      buildExecution({
+        id: 'execution-removal',
+        trade_type: 'העברה לחובת הפקדון',
+        payment_type: 'פקיעה',
+        trade_date: DAY,
+        value_date: LATER_DAY,
+        nv: '0.5',
+        trade_price: '1100',
+        trade_gross_value_trade_currency: '550',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+        trade_commission_value_trade_currency: '0',
+        ...overrides,
+      });
+
+    // 200 units for $200,000: $1,000 a unit
+    const history = [buyExecution('execution-buy', '2024-06-01', 200, 200_000)];
+
+    /** As ingestion creates it: the FIFO cost, from the securities account to fees */
+    const VALUE_TIME = at(LATER_DAY, 0, 0);
+    const miscExpense = (amount = 500) => ({
+      id: 'misc-expense-removal',
+      charge_id: CHARGE_ID,
+      owner_id: OWNER_ID,
+      amount: amount.toFixed(2),
+      currency: Currency.Usd,
+      creditor_id: SECURITIES_USD,
+      debtor_id: FEES_TAX_CATEGORY_ID,
+      description: 'Units removed without cash: 0.5 × MOCK',
+      invoice_date: DAY,
+      value_date: VALUE_TIME,
+    });
+    const rates: MockRate[] = [...RATES, [Currency.Usd, VALUE_TIME, LATER_USD_RATE]];
+
+    /** The misc expense's entry, at the value date's rate */
+    const removalRecord = {
+      currency: Currency.Usd,
+      debit1: FEES_TAX_CATEGORY_ID,
+      debitForeign1: 500,
+      debitLocal1: 500 * LATER_USD_RATE,
+      debit2: null,
+      debitForeign2: null,
+      debitLocal2: null,
+      credit1: SECURITIES_USD,
+      creditForeign1: 500,
+      creditLocal1: 500 * LATER_USD_RATE,
+      credit2: null,
+      creditForeign2: null,
+      creditLocal2: null,
+    };
+
+    const removalOn = `the removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY}`;
+
+    beforeEach(() => {
+      // a charge created for a removal has no counterparty
+      vi.mocked(getChargeBusinesses).mockResolvedValue({ mainBusinessId: null } as never);
+    });
+
+    it('books the misc expense, and reports nothing more', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+        miscExpenses: [miscExpense()],
+        rates,
+      });
+
+      expect(records.map(summarize)).toEqual([removalRecord]);
+      expect(errors).toEqual([]);
+    });
+
+    it('reports a misc expense that books another amount than the FIFO cost', async () => {
+      const removal = removalExecution();
+      const { errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+        miscExpenses: [miscExpense(400)],
+        rates,
+      });
+
+      expect(errors).toEqual([
+        `The misc expenses of ${removalOn} book 400.00 USD, but the FIFO cost of the units comes to 500.00 USD`,
+      ]);
+    });
+
+    it('reports a charge with no misc expense, with the cost to book', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: the charge has no misc expense for it. Add one of 500.00 USD, its FIFO cost, debiting foreign securities fees and crediting the securities account the units were held in.`,
+      ]);
+    });
+
+    it('reports why there is no misc expense when the cost is unknown', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [removal],
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: the charge has no misc expense for it. Could not find the purchase of 0.5 of 0.5 units of MOCK (US0000000001) removed on ${DAY}: the scraped securities history of account 12-600-123456 starts on ${DAY}. Scrape older securities transactions to complete it.`,
+      ]);
+    });
+
+    it('reports units a transfer in to another account took in', async () => {
+      const removal = removalExecution();
+      const arrival = buildExecution({
+        id: 'execution-transfer-in',
+        trade_type: 'העברה לזכות הפקדון',
+        transaction_type: 'העברות',
+        trade_date: LATER_DAY,
+        nv: '0.5',
+        account_number: 654321,
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        net_value_nis: '0',
+      });
+      const { errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal, arrival],
+        miscExpenses: [miscExpense()],
+        rates,
+      });
+
+      expect(errors).toEqual([
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not a removal: a transfer in to another of the owner's accounts took the units in. Delete the charge's misc expense; if the charge holds nothing else, it can be deleted.`,
+      ]);
+    });
+
+    it('costs units of a new fund series at the old series purchase', async () => {
+      // 200 units of an old series bought for $200,000, exchanged for the new one with no cash
+      const OLD_SERIES = '7654320';
+      const exchangeLeg = (id: string, tradeType: string, security: string) =>
+        buildExecution({
+          id,
+          security,
+          isin: null,
+          trade_type: tradeType,
+          payment_type: 'הצעת רכש כפויה',
+          trade_date: '2025-02-01',
+          value_date: '2025-02-01',
+          nv: '200',
+          trade_gross_value_trade_currency: '0',
+          net_value_trade_currency: '0',
+          net_value_settlement_currency: '0',
+          net_value_nis: '0',
+        });
+      const removal = removalExecution();
+      const portfolio = [
+        { ...buyExecution('execution-buy', '2024-06-01', 200, 200_000), security: OLD_SERIES },
+        exchangeLeg('execution-out', 'העברה לחובת הפקדון', OLD_SERIES),
+        exchangeLeg('execution-in', 'העברה לזכות הפקדון', removal.security),
+        removal,
+      ];
+
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        portfolio,
+        miscExpenses: [miscExpense()],
+        rates,
+      });
+
+      expect(records.map(summarize)).toEqual([removalRecord]);
+      expect(errors).toEqual([]);
+    });
   });
 
   describe('stock distributions booked directly', () => {

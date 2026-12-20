@@ -342,10 +342,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         }
         suggestionData.phrases.map(phrase => {
           const description = phrase.toLowerCase();
-          if (!businessIdsPerDescription.has(description)) {
-            businessIdsPerDescription.set(description, new Set());
-          }
-          businessIdsPerDescription.get(description)?.add(business.id);
+          businessIdsPerDescription
+            .getOrInsertComputed(description, () => new Set())
+            .add(business.id);
         });
       });
 
@@ -384,10 +383,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             pair => pair[0] === t.source_description,
           );
           if (businessId) {
-            if (!businessTransactions.has(businessId[1])) {
-              businessTransactions.set(businessId[1], []);
-            }
-            businessTransactions.get(businessId[1])?.push(t.id);
+            businessTransactions.getOrInsertComputed(businessId[1], () => []).push(t.id);
           }
         }
       });

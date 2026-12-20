@@ -18,7 +18,7 @@ import {
 import { IndexTrendChart } from './index-trend-chart.js';
 import { LinkageResult } from './linkage-result.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PriceIndexCalculatorLinkage(
     $amount: Float!
@@ -51,7 +51,7 @@ import { LinkageResult } from './linkage-result.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PriceIndexCalculatorSeries($fromPeriod: String!, $toPeriod: String!) {
     priceIndexValues(type: CONSUMER_PRICE_INDEX, fromPeriod: $fromPeriod, toPeriod: $toPeriod) {

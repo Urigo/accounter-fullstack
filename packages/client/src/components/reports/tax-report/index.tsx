@@ -26,7 +26,7 @@ import { TaxReportFilter } from './tax-report-filters.js';
 // document on each render just to arrive at the same operation key.
 const taxReportQuery = dedupeFragments(TaxReportDocument);
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TaxReport($reportYear: Int!, $referenceYears: [Int!]!) {
     taxReport(reportYear: $reportYear, referenceYears: $referenceYears) {

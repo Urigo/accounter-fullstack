@@ -21,6 +21,10 @@ import {
   currencyOfSecurityLabel,
   isCancelledExecution,
 } from './security-execution-enums.helper.js';
+import {
+  ownerSeriesExchangeSource,
+  resolveSeriesExchanges,
+} from './security-series-exchange.helper.js';
 
 /** Why a disposal's capital gain cannot be worked out, in words for the user */
 export class SecurityCapitalGainError extends Error {
@@ -32,7 +36,8 @@ export class SecurityCapitalGainError extends Error {
 
 /**
  * The capital gain of a sale or a redemption, from the FIFO lots of the account it was made in;
- * lots moved in from another of the owner's accounts keep their cost. Null for any other execution,
+ * lots moved in from another of the owner's accounts keep their cost, and so do lots a fund series
+ * exchange brought over from the old series (`resolveSeriesExchanges`). Null for any other execution,
  * and for a cancelled one: the cancellation row, or the sale it cancels.
  *
  * Everything is in the local currency of the execution owner at the Bank of Israel representative
@@ -75,7 +80,13 @@ export async function getSecurityCapitalGain(
   if (pairCancellations(history).pairs.some(({ original }) => original.id === execution.id)) {
     return null;
   }
-  const costBasis = calculateFifoCostBasis(history, execution, currency);
+  // units that came from a fund series exchange carry the old series' lots
+  const seriesExchanges = await resolveSeriesExchanges(
+    history,
+    currency,
+    ownerSeriesExchangeSource(injector, execution.owner_id),
+  );
+  const costBasis = calculateFifoCostBasis(history, execution, currency, seriesExchanges);
   const problem = costBasisProblem(execution, costBasis);
   if (problem) {
     throw new SecurityCapitalGainError(problem);
