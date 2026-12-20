@@ -43,15 +43,13 @@ async function chargeCounterpartyShares(
   const platformShares: RndCounterpartyShare[] = [];
   for (const platformId of platformIds) {
     for (const document of documents.filter(found => isDeelDocument(found, platformId))) {
-      const [workerId, feeOnly] = await Promise.all([
-        injector.get(DeelContractsProvider).getEmployeeIdByDocumentIdLoader.load(document.id),
-        injector.get(DeelContractsProvider).isFeeDocumentLoader.load(document.id),
-      ]);
+      const workerId = await injector
+        .get(DeelContractsProvider)
+        .getEmployeeIdByDocumentIdLoader.load(document.id);
       platformShares.push({
         counterpartyId: workerId ?? platformId,
         reference: document.serial_number,
         weight: document.total_amount ?? 0,
-        feeOnly,
       });
     }
   }

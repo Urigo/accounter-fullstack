@@ -91,20 +91,6 @@ export class DeelContractsProvider {
     this.batchEmployeeIdsByDocumentIds(documentIds),
   );
 
-  private async batchIsFeeDocument(documentIds: readonly string[]) {
-    const matches = await getEmployeeIdsByDocumentIds.run({ documentIds }, this.db);
-    // a document whose Deel invoice lines are all fees (none bills a worker)
-    return documentIds.map(documentId => {
-      const lines = matches.filter(match => match.document_id === documentId);
-      return lines.length > 0 && lines.every(match => !billsWorker(match.billing_type));
-    });
-  }
-
-  /** Whether a Deel document bills only fees, so it is no worker's cost. */
-  public isFeeDocumentLoader = new DataLoader((documentIds: readonly string[]) =>
-    this.batchIsFeeDocument(documentIds),
-  );
-
   public async insertDeelContract(params: IInsertDeelContractParams) {
     try {
       const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
