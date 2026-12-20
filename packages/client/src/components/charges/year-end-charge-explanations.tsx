@@ -219,7 +219,8 @@ export const CHARGE_EXPLANATIONS: Record<
           role: 'Exchange revaluation',
           entity: adminContext?.exchangeRateRevaluationTaxCategory,
           kind: 'taxCategory',
-          usage: 'the other side of every entry: income when a balance rose, expense when it fell',
+          usage:
+            "the other side of every entry but the securities accounts': income when a balance rose, expense when it fell",
           identifiesCharge: true,
         },
         {
