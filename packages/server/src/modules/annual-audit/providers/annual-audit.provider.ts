@@ -22,6 +22,7 @@ import type {
   IRemoveWorkingTemplateQuery,
   IRenameWorkingTemplateQuery,
   IResetStep09ForTemplateQuery,
+  IUpsertCutoffReviewQuery,
   IUpsertStep05EvidenceQuery,
   IUpsertStep09StatusQuery,
   IUpsertStepStatusQuery,
@@ -191,6 +192,36 @@ const getBalanceCharge = sql<IGetBalanceChargeQuery>`
     AND l.min_value_date <= make_date($year, 12, 31)
     AND l.max_value_date >= make_date($year, 12, 31)
     AND user_description ILIKE '%balance%'`;
+
+/**
+ * Sets or removes one review decision of the cut-off step (3a) in one statement: the key under
+ * the section (bills or swings) of the step's evidence. A null value removes the key. The other
+ * keys, the status and the notes are left as they are, so overlapping calls cannot overwrite each
+ * other.
+ */
+const upsertCutoffReview = sql<IUpsertCutoffReviewQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, evidence_json)
+  VALUES (
+    $ownerId, $year, $stepId, 'PENDING',
+    jsonb_build_object(
+      $section::text,
+      CASE WHEN $value::jsonb IS NULL THEN '{}'::jsonb
+           ELSE jsonb_build_object($key::text, $value::jsonb) END
+    )
+  )
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET evidence_json = jsonb_set(
+      CASE WHEN jsonb_typeof(annual_audit_step_status.evidence_json) = 'object'
+           THEN annual_audit_step_status.evidence_json ELSE '{}'::jsonb END,
+      ARRAY[$section::text],
+      CASE WHEN $value::jsonb IS NULL
+           THEN COALESCE(annual_audit_step_status.evidence_json -> $section::text, '{}'::jsonb) - $key::text
+           ELSE COALESCE(annual_audit_step_status.evidence_json -> $section::text, '{}'::jsonb)
+                || jsonb_build_object($key::text, $value::jsonb) END
+    )
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
 
 /** Step 05 evidence keys holding each report's working template. */
 const WORKING_TEMPLATE_KEYS: ReadonlyArray<{ reportType: AnnualAuditReportType; key: string }> = [
@@ -434,6 +465,40 @@ export class AnnualAuditProvider {
   /** Forgets a deleted dynamic report template in every year's working templates. */
   public async removeWorkingTemplate(ownerId: string, templateName: string): Promise<void> {
     await removeWorkingTemplate.run({ ownerId, templateName }, this.db);
+  }
+
+  // ─── Step 3a: cut-off review decisions ───────────────────────────────────
+
+  /** The stored evidence of a step, parsed; undefined when the step has no row. */
+  public async getStepEvidence(ownerId: string, year: number, stepId: string): Promise<unknown> {
+    const [row] = await getStepStatus.run({ ownerId, year, stepId }, this.db);
+    return row?.evidence_json ?? undefined;
+  }
+
+  /** Sets (or, with a null value, removes) one review decision in the cut-off step's evidence. */
+  public async setCutoffReview(params: {
+    ownerId: string;
+    year: number;
+    stepId: string;
+    section: 'bills' | 'swings';
+    key: string;
+    value: Record<string, unknown> | null;
+  }): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await upsertCutoffReview.run(
+      {
+        ownerId: params.ownerId,
+        year: params.year,
+        stepId: params.stepId,
+        section: params.section,
+        key: params.key,
+        value: params.value ? JSON.stringify(params.value) : null,
+      },
+      this.db,
+    );
+    if (!row) {
+      throw new Error('Failed to save the annual audit cut-off review');
+    }
+    return this.mapStepStatusRow(row);
   }
 
   private mapStepStatusRow(r: {

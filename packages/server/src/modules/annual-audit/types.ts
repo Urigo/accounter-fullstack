@@ -1,3 +1,12 @@
+import type { Currency } from '../../shared/enums.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
+import type {
+  AccrualAccountBalance,
+  CutoffBill,
+  CutoffBillReview,
+  CutoffStatus,
+  CutoffSwingReview,
+} from './helpers/cutoff.helper.js';
 import type { SetupCheckItem } from './helpers/setup-checks.helper.js';
 
 export type * from './__generated__/types.js';
@@ -61,4 +70,44 @@ export interface AnnualAuditSetupChecksProto {
   year: number;
   status: Extract<AnnualAuditStepStatus, 'COMPLETED' | 'PENDING'>;
   items: AnnualAuditSetupCheckProto[];
+}
+
+/** GraphQL `AnnualAuditAccrualAccountBalance` parent. */
+export type AnnualAuditAccrualAccountProto = AccrualAccountBalance & {
+  ownerId: string;
+  year: number;
+  localCurrency: Currency;
+  changeRatio: number | null;
+  flagged: boolean;
+  acknowledgement: CutoffSwingReview | null;
+};
+
+/** GraphQL `AnnualAuditCutoffBill` parent. */
+export type AnnualAuditCutoffBillProto = CutoffBill & {
+  ownerId: string;
+  year: number;
+  dismissal: CutoffBillReview | null;
+};
+
+/** GraphQL `AnnualAuditCutoff` parent. */
+export interface AnnualAuditCutoffProto {
+  ownerId: string;
+  year: number;
+  monthsAfterYearEnd: number;
+  windowEnd: TimelessDateString;
+  status: CutoffStatus;
+  localCurrency: Currency;
+  accounts: AnnualAuditAccrualAccountProto[];
+  bills: AnnualAuditCutoffBillProto[];
+}
+
+/** GraphQL `AnnualAuditAccrualChargeBalance` parent. */
+export interface AnnualAuditAccrualChargeProto {
+  ownerId: string;
+  year: number;
+  account: AccrualAccountBalance['role'];
+  chargeId: string;
+  closingAmount: number;
+  priorAmount: number;
+  localCurrency: Currency;
 }

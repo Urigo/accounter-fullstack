@@ -90,6 +90,12 @@ const config: CodegenConfig = {
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
+          AnnualAuditCutoff: '../modules/annual-audit/types.js#AnnualAuditCutoffProto',
+          AnnualAuditAccrualAccountBalance:
+            '../modules/annual-audit/types.js#AnnualAuditAccrualAccountProto',
+          AnnualAuditAccrualChargeBalance:
+            '../modules/annual-audit/types.js#AnnualAuditAccrualChargeProto',
+          AnnualAuditCutoffBill: '../modules/annual-audit/types.js#AnnualAuditCutoffBillProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',

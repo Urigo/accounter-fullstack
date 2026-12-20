@@ -31,9 +31,27 @@ export default gql`
     ): AnnualAuditSetupChecks!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " The cut-off and accruals step (step 3a) of the annual audit. Two parts: the four accrual accounts of the admin context (expenses to pay, expenses in advance, income to collect, income in advance) at the end of the audited year against the end of the year before, from the ledger, with a flag on a large swing and the charges behind each balance; and the bills dated in the first months after year end (expense and income invoices and receipts), which may belong to it under the accrual basis, each with whether its charge already spreads a share into the audited year. Derived on each call from the ledger, the documents, the charges' years of relevance and the step's saved review notes "
+    annualAuditCutoff(
+      " the business; an explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID!
+      " the audited tax year "
+      year: Int!
+      " how many months after year end are searched for bills, 1 to 12; default 2 "
+      monthsAfterYearEnd: Int
+      " a balance change of more than this share of last year's balance is a swing, 0.5 meaning 50%; default 0.5 "
+      swingRatio: Float
+      " ...when the change is also more than this amount in the local currency; default 10000 "
+      swingMinimumAmount: Float
+    ): AnnualAuditCutoff! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
+    " Saves, or clears, a review decision of the cut-off and accruals step (step 3a) in the step's evidence: a bill after year end dismissed with a note (it does not belong to the audited year), or a large swing of an accrual account acknowledged with a note. A swing acknowledgement holds the balances it was given for and lapses when either changes. The step's status and notes are not changed. To accrue a bill instead, set the charge's yearsOfRelevance with updateCharge and regenerate its ledger "
+    setAnnualAuditCutoffReview(input: SetAnnualAuditCutoffReviewInput!): AnnualAuditStepStatusInfo!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
     " Saves the manual status and notes of the opening balance step (step 03) of a business's annual audit, creating the row when needed. The same as setAnnualAuditStepStatus with stepId 3 "
     setAnnualAuditStep03Status(input: SetAnnualAuditStep03StatusInput!): AnnualAuditStepStatusInfo!
       @requiresAuth
@@ -195,6 +213,144 @@ export default gql`
     items: [AnnualAuditSetupCheck!]!
   }
 
+  " One of the four balance-sheet accounts that carry the cut-off, as named in the admin context "
+  enum AnnualAuditAccrualAccount {
+    " accrued expenses (הוצאות לשלם): a liability for services received in the year and billed later "
+    EXPENSES_TO_PAY
+    " prepaid expenses (הוצאות מראש): an asset for services paid in the year and received later "
+    EXPENSES_IN_ADVANCE
+    " accrued income (הכנסות לקבל): an asset for services given in the year and billed later "
+    INCOME_TO_COLLECT
+    " deferred income (הכנסות מראש): a liability for services billed in the year and given later "
+    INCOME_IN_ADVANCE
+  }
+
+  " Whether a bill after year end is an expense of the business or an income "
+  enum AnnualAuditCutoffBillDirection {
+    " the business is the debtor of the document "
+    EXPENSE
+    " the business is the creditor of the document "
+    INCOME
+  }
+
+  " The cut-off and accruals step (step 3a) of the annual audit "
+  type AnnualAuditCutoff {
+    " the owner ID and the year "
+    id: ID!
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " how many months after year end were searched for bills "
+    monthsAfterYearEnd: Int!
+    " the last date searched for bills "
+    windowEnd: TimelessDate!
+    " COMPLETED when every bill is accrued or dismissed and every flagged swing acknowledged; IN_PROGRESS when some are; PENDING when none is; BLOCKED when an accrual account is not set in the admin context "
+    status: AnnualAuditStepStatus!
+    " the four accrual accounts, in the order expenses to pay, expenses in advance, income to collect, income in advance "
+    accounts: [AnnualAuditAccrualAccountBalance!]!
+    " the bills dated after year end inside the window, oldest first: one per charge "
+    bills: [AnnualAuditCutoffBill!]!
+  }
+
+  " One accrual account at the end of the audited year and the year before. Balances are in the local currency with the account's normal side positive: credit for expenses to pay and income in advance, debit for expenses in advance and income to collect "
+  type AnnualAuditAccrualAccountBalance {
+    " the owner ID, the year and the account, joined with colons "
+    id: ID!
+    account: AnnualAuditAccrualAccount!
+    " the tax category the admin context names for the account; null when it is not set "
+    taxCategory: TaxCategory
+    " the balance on 31 December of the audited year "
+    closingBalance: FinancialAmount!
+    " the balance on 31 December of the year before "
+    priorBalance: FinancialAmount!
+    " closingBalance minus priorBalance "
+    change: FinancialAmount!
+    " the change as a share of priorBalance, 0.5 meaning 50%; null when priorBalance is zero "
+    changeRatio: Float
+    " true when the change is a large swing by the query's rule "
+    flagged: Boolean!
+    " the saved acknowledgement of the swing, when it still matches both balances "
+    acknowledgement: AnnualAuditCutoffSwingAcknowledgement
+    " the charges behind the balances, largest closing amount first; charges with nothing at either date are left out "
+    charges: [AnnualAuditAccrualChargeBalance!]!
+  }
+
+  " What one charge contributes to an accrual account's balances "
+  type AnnualAuditAccrualChargeBalance {
+    " the owner ID, the year, the account and the charge ID, joined with colons "
+    id: ID!
+    chargeId: UUID!
+    charge: Charge
+    " its share of the balance on 31 December of the audited year "
+    closingAmount: FinancialAmount!
+    " its share of the balance on 31 December of the year before "
+    priorAmount: FinancialAmount!
+  }
+
+  " A swing of an accrual account acknowledged with a note " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its account, which carries the id
+  type AnnualAuditCutoffSwingAcknowledgement {
+    note: String!
+    " when it was saved "
+    acknowledgedAt: DateTime
+  }
+
+  " A bill dated after year end, which may belong to the audited year: the charge and the document that dates it (its earliest invoice, or its earliest receipt when it has none) "
+  type AnnualAuditCutoffBill {
+    " the owner ID, the year and the charge ID, joined with colons "
+    id: ID!
+    chargeId: UUID!
+    charge: Charge
+    documentType: DocumentType!
+    documentDate: TimelessDate!
+    direction: AnnualAuditCutoffBillDirection!
+    " the other side of the document; null when it is not set "
+    counterparty: FinancialEntity
+    " the document total, VAT included, in the document currency "
+    totalAmount: FinancialAmount!
+    " the total less VAT, in the document currency: the share the ledger spreads across years "
+    netAmount: FinancialAmount!
+    description: String
+    remarks: String
+    " a service or billing period the description or remarks state, as written; null when they state none "
+    servicePeriodHint: String
+    " the charge's years of relevance as stored "
+    spreadYears: [TimelessDate!]!
+    " true when the charge's spread already books a share in the audited year "
+    accrued: Boolean!
+    " the note the bill was dismissed with; null when it was not dismissed "
+    dismissal: AnnualAuditCutoffDismissal
+  }
+
+  " A bill after year end dismissed as not belonging to the audited year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its bill, which carries the id
+  type AnnualAuditCutoffDismissal {
+    note: String!
+    " when it was saved "
+    dismissedAt: DateTime
+  }
+
+  " What a cut-off review decision is about "
+  enum AnnualAuditCutoffReviewKind {
+    " a bill after year end, keyed by its charge ID "
+    BILL
+    " a swing of an accrual account, keyed by the AnnualAuditAccrualAccount value "
+    SWING
+  }
+
+  " Input for setAnnualAuditCutoffReview "
+  input SetAnnualAuditCutoffReviewInput {
+    " the business; it must be the request's active business for the write to go through "
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    kind: AnnualAuditCutoffReviewKind!
+    " the charge ID for a BILL, the account (such as EXPENSES_TO_PAY) for a SWING "
+    key: String!
+    " the reason; required unless clear is true "
+    note: String
+    " true removes the saved decision "
+    clear: Boolean
+  }
+
   " Persisted manual status for a single annual audit step "
   type AnnualAuditStepStatusInfo {
     " the owner ID, the year and the step ID, joined with colons "
@@ -207,7 +363,7 @@ export default gql`
     status: AnnualAuditStepStatus!
     " free-text notes saved with the status "
     notes: String
-    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both "
+    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both. For step 3a an object with bills (dismissals by charge ID) and swings (acknowledgements by accrual account), written by setAnnualAuditCutoffReview "
     evidence: String
     " when the row was last changed "
     updatedAt: DateTime!
