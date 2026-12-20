@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query HeaderSyncStatus {
     allFinancialAccounts {

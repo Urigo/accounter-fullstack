@@ -32,7 +32,7 @@ import { RunComments } from './run-comments.js';
 import { RunFiles } from './run-files.js';
 import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment PayrollMonthTotalsFields on PayrollTotals {
     workerCount
@@ -62,7 +62,7 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollMonthSalaryCharges($month: String!) {
     payrollMonthSalaryCharges(month: $month) {
@@ -71,7 +71,7 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollMonthRun($month: String!) {
     payrollRun(month: $month) {
@@ -128,7 +128,7 @@ import { PayrollSummaryTable, type PayslipDiff } from './summary-table.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollMonthPreview($month: String!) {
     payrollPreview(month: $month) {

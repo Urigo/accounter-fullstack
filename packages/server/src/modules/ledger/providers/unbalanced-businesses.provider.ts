@@ -1,6 +1,6 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';

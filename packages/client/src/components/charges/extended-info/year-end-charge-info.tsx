@@ -10,7 +10,7 @@ import {
   YEAR_END_CHARGE_LABELS,
 } from '../year-end-charge-explanations.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearEndChargeInfo($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

@@ -7,6 +7,10 @@ import {
   marketPriceCurrency,
   marketUnitPrice,
 } from '../../foreign-securities/helpers/security-market-price.helper.js';
+import {
+  loadedSeriesExchangeSource,
+  resolveSeriesExchanges,
+} from '../../foreign-securities/helpers/security-series-exchange.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../foreign-securities/providers/security-businesses.provider.js';
 import { SecurityMarketPricesProvider } from '../../foreign-securities/providers/security-market-prices.provider.js';
@@ -37,6 +41,16 @@ export async function loadSecuritiesFairValueInputs(
 
   // only this owner's securities: the read scope may span several businesses
   const marketPrices = injector.get(SecurityMarketPricesProvider);
+  // a fund series exchange carries lots in from an old series, tradable or not
+  const seriesExchangeSource = loadedSeriesExchangeSource(
+    securityBusinesses
+      .filter(security => security.owner_id === ownerId)
+      .map(security =>
+        (executionsByBusinessId.get(security.id) ?? []).filter(
+          execution => execution.owner_id === ownerId,
+        ),
+      ),
+  );
   return Promise.all(
     securityBusinesses
       .filter(security => security.owner_id === ownerId && security.is_tradable)
@@ -63,7 +77,7 @@ export async function loadSecuritiesFairValueInputs(
             marketPriceGap = { hasBankKey: gap.hasPoalimKey, firstPriceAfter: gap.firstPriceAfter };
           }
         }
-        return {
+        const input: SecurityFairValueInput = {
           securityBusinessId: security.id,
           name: buildSecurityBusinessName({
             isin: security.isin,
@@ -78,6 +92,15 @@ export async function loadSecuritiesFairValueInputs(
           marketPrice,
           marketPriceGap,
         };
+        const currency = holdingCurrencyOf(input);
+        if (currency && history.length > 0) {
+          input.seriesExchanges = await resolveSeriesExchanges(
+            history,
+            currency,
+            seriesExchangeSource,
+          );
+        }
+        return input;
       }),
   );
 }

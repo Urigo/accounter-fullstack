@@ -1,15 +1,9 @@
-import { config as dotenv } from 'dotenv';
 import zod from 'zod';
+import { loadEnvFiles } from './env-files.js';
 
-dotenv({
-  path: '../../.env',
-});
-
-if (!process.env.RELEASE) {
-  dotenv({
-    debug: true,
-  });
-}
+// The root `.env` first, then (outside deployed environments) this package's own `.env`. Neither
+// overrides a variable that is already set, so the root file wins where both define one.
+loadEnvFiles(process.env.RELEASE ? '../../.env' : ['../../.env', '.env']);
 
 const isNumberString = (input: unknown) => zod.string().regex(/^\d+$/).safeParse(input).success;
 

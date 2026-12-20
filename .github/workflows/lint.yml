@@ -18,10 +18,8 @@ jobs:
           codegen: 'false'
           pgTyped: 'false'
 
-      - name: Lint ESLint
+      - name: Lint (Oxlint, and ESLint for GraphQL)
         run: yarn lint
-        env:
-          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Lint Prettier
         run: yarn prettier:check

@@ -100,11 +100,7 @@ export function resolveAssetLocalCost(
   injector: Injector,
   record: AssetCostRecord,
 ): Promise<AssetLocalCost> {
-  let perInjector = cache.get(injector);
-  if (!perInjector) {
-    perInjector = new WeakMap();
-    cache.set(injector, perInjector);
-  }
+  const perInjector = cache.getOrInsertComputed(injector, () => new WeakMap());
   let result = perInjector.get(record);
   if (!result) {
     result = computeAssetLocalCost(injector, record);

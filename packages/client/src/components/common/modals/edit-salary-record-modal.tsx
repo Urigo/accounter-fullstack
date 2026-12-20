@@ -7,7 +7,7 @@ import { useUpdateSalaryRecord } from '../../../hooks/use-update-salary-record.j
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditSalaryRecord($month: TimelessDate!, $employeeIDs: [UUID!]!) {
     salaryRecordsByDates(fromDate: $month, toDate: $month, employeeIDs: $employeeIDs) {
@@ -88,7 +88,9 @@ import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
         raw
       }
       vacationDays {
-        added
+        accrued
+        taken
+        redeemed
         balance
       }
       vacationTakeout {
@@ -102,6 +104,8 @@ import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
       }
       workDays
       sicknessDays {
+        accrued
+        taken
         balance
       }
     }
@@ -155,12 +159,11 @@ export const EditSalaryRecordModalContent = ({
   );
 
   if (!salaryRecord?.employer?.id || !salaryRecord?.employee?.id) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
 
   const defaultValues = {
-    addedVacationDays: salaryRecord?.vacationDays?.added,
     baseSalary: salaryRecord?.baseAmount?.raw,
     bonus: salaryRecord?.bonus?.raw,
     chargeId: salaryRecord?.charge?.id,
@@ -181,7 +184,9 @@ export const EditSalaryRecordModalContent = ({
     pensionEmployerPercentage: salaryRecord?.pensionEmployerPercentage,
     pensionFundId: salaryRecord?.pensionFund?.id,
     recovery: salaryRecord?.recovery?.raw,
+    sicknessDaysAccrued: salaryRecord?.sicknessDays?.accrued,
     sicknessDaysBalance: salaryRecord?.sicknessDays?.balance,
+    sicknessDaysTaken: salaryRecord?.sicknessDays?.taken,
     socialSecurityAmountEmployee: salaryRecord?.socialSecurityEmployeeAmount?.raw,
     socialSecurityAmountEmployer: salaryRecord?.socialSecurityEmployerAmount?.raw,
     taxAmount: salaryRecord?.incomeTaxAmount?.raw,
@@ -191,7 +196,10 @@ export const EditSalaryRecordModalContent = ({
     trainingFundEmployerPercentage: salaryRecord?.trainingFundEmployerPercentage,
     trainingFundId: salaryRecord?.trainingFund?.id,
     travelAndSubsistence: salaryRecord?.travelAndSubsistence?.raw,
+    vacationDaysAccrued: salaryRecord?.vacationDays?.accrued,
     vacationDaysBalance: salaryRecord?.vacationDays?.balance,
+    vacationDaysRedeemed: salaryRecord?.vacationDays?.redeemed,
+    vacationDaysTaken: salaryRecord?.vacationDays?.taken,
     vacationTakeout: salaryRecord?.vacationTakeout?.raw,
     reserveDutyPay: salaryRecord?.reserveDutyPay?.raw,
     voluntaryDeductions: salaryRecord?.voluntaryDeductions?.raw,

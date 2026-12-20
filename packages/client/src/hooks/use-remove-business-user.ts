@@ -3,7 +3,7 @@ import type { CombinedError } from 'urql';
 import { RemoveBusinessUserDocument, type RemoveBusinessUserMutation } from '../gql/graphql.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RemoveBusinessUser($userId: ID!) {
     removeBusinessUser(userId: $userId)

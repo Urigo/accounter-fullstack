@@ -3,7 +3,7 @@ import { useQuery, type CombinedError } from 'urql';
 import { ViewerDocument, type UserContextQuery, type ViewerQuery } from '../gql/graphql.js';
 import { UserContext } from '../providers/user-provider.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Viewer {
     viewer {

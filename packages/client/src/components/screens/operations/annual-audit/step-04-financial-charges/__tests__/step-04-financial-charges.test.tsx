@@ -127,7 +127,7 @@ function render(charges: Charges, context?: ExplanationsContext) {
       />,
     ),
   );
-  return { statuses, lastStatus: () => statuses.at(-1) };
+  return { statuses, lastStatus: () => statuses.at(-1), refetchCharges: chargesResult[1] };
 }
 
 function expand() {
@@ -207,6 +207,33 @@ describe('Step04FinancialCharges, securities fair value charge', () => {
       ownerId: 'owner',
       date: '2024-12-31',
     });
+  });
+
+  it('refreshes the charges when the charge exists afterwards, created or refused as existing', async () => {
+    // the hook resolves true also when the server refused the charge as already existing
+    generateFinancialChargeMock.mockResolvedValue(true);
+    const { refetchCharges } = render({ securitiesFairValueChargeRequired: false });
+    expand();
+
+    const generate = [...rowOf('Recovery Reserve Charge').querySelectorAll('button')].find(button =>
+      button.textContent?.includes('Generate'),
+    )!;
+    await act(async () => generate.click());
+
+    expect(refetchCharges).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh after a failure', async () => {
+    generateFinancialChargeMock.mockResolvedValue(false);
+    const { refetchCharges } = render({ securitiesFairValueChargeRequired: false });
+    expand();
+
+    const generate = [...rowOf('Recovery Reserve Charge').querySelectorAll('button')].find(button =>
+      button.textContent?.includes('Generate'),
+    )!;
+    await act(async () => generate.click());
+
+    expect(refetchCharges).not.toHaveBeenCalled();
   });
 });
 

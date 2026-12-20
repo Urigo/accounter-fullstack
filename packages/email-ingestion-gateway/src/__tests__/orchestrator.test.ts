@@ -3,7 +3,7 @@ import { IngestReasonCode } from '../contracts.js';
 import { orchestrate, type OrchestrateInput, type OrchestratorDeps } from '../orchestrator.js';
 import type { ControlResult, IngestResult } from '../server-client.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 

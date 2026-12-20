@@ -229,6 +229,11 @@ const config: CodegenConfig = {
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
+          VacationReserveSchedule:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
+          VacationReserveLine:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveLineProto',
+          EmployeeLeaveBalance: '../modules/salaries/types.js#IGetLeaveBalancesByOwnerResult',
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
@@ -263,6 +268,7 @@ const config: CodegenConfig = {
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
           Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
+          Suggestions: '../modules/financial-entities/types.js#SuggestionsProto',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',

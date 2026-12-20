@@ -1,55 +1,164 @@
-import { useState, type ReactElement } from 'react';
-import { PanelTopClose, PanelTopOpen } from 'lucide-react';
-import type { OnChangeFn, RowSelectionState } from '@tanstack/react-table';
-import { Card } from '@/components/ui/card.js';
-import { VatReportMiscTableFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
-import { ChargesTable } from '../../charges/charges-table.js';
-import { Button } from '../../ui/button.js';
+import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
+import type { VatReportFilter } from '../../../gql/graphql.js';
+import type { MiscTableApprovals_charges$key } from '../../../relay/__generated__/MiscTableApprovals_charges.graphql.js';
+import type { MiscTableCountsQuery } from '../../../relay/__generated__/MiscTableCountsQuery.graphql.js';
+import type { MiscTableGroupQuery } from '../../../relay/__generated__/MiscTableGroupQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
+import type { ChargesSectionProps } from './charges-section.js';
+import { LazyChargesSection } from './lazy-charges-section.js';
+import { vatReportVariables } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportMiscTableFields on VatReportResult {
-    differentMonthDoc {
-      id
-      ...ChargeForChargesTableFields
+type VatReportMiscGroup = MiscTableGroupQuery['variables']['group'];
+
+const miscTableCountsQuery = graphql`
+  query MiscTableCountsQuery($filters: VatReportFilter!) {
+    vatReport(filters: $filters) {
+      otherChargeGroups {
+        toDo
+        inProgress
+        done
+      }
     }
   }
 `;
 
-type Props = {
-  data?: FragmentType<typeof VatReportMiscTableFieldsFragmentDoc>;
-  rowSelection: RowSelectionState;
-  onRowSelectionChange: OnChangeFn<RowSelectionState>;
-};
+const miscTableGroupQuery = graphql`
+  query MiscTableGroupQuery($filters: VatReportFilter!, $group: VatReportMiscGroup!) {
+    vatReport(filters: $filters) {
+      otherCharges(group: $group) {
+        id
+        ...ChargeRowsTable_charges
+        ...MiscTableApprovals_charges
+      }
+    }
+  }
+`;
 
-export const MiscTable = ({ data, rowSelection, onRowSelectionChange }: Props): ReactElement => {
-  const chargesData = getFragmentData(VatReportMiscTableFieldsFragmentDoc, data);
-  const [isOpened, setIsOpened] = useState(true);
+/** What decides a charge's group and an edit can change in place: its approval. */
+const miscTableApprovalsFragment = graphql`
+  fragment MiscTableApprovals_charges on Charge @relay(plural: true) {
+    id
+    accountantApproval
+  }
+`;
 
+/**
+ * Calls `onChange` when the approval of a listed charge changes in the store (an edit saved from a
+ * row), so the groups and the counts are read again and the charge moves to the group it now
+ * belongs to. A charge joining or leaving the list (that re-read itself) does not count, so a
+ * re-read never sets off another.
+ */
+export function ApprovalWatcher({
+  charges,
+  onChange,
+}: {
+  charges: MiscTableApprovals_charges$key;
+  onChange: () => void;
+}): null {
+  const approvals = useFragment(miscTableApprovalsFragment, charges);
+  const previous = useRef(new Map(approvals.map(charge => [charge.id, charge.accountantApproval])));
+  useEffect(() => {
+    const current = new Map(approvals.map(charge => [charge.id, charge.accountantApproval]));
+    const edited = [...current].some(
+      ([id, approval]) => previous.current.has(id) && previous.current.get(id) !== approval,
+    );
+    previous.current = current;
+    if (edited) {
+      onChange();
+    }
+  }, [approvals, onChange]);
+  return null;
+}
+
+const GROUPS: Array<{
+  group: VatReportMiscGroup;
+  title: string;
+  description: string;
+  count: (counts: MiscTableCountsQuery['response']['vatReport']['otherChargeGroups']) => number;
+  tone: 'warning' | 'default' | 'success';
+}> = [
+  {
+    group: 'TO_DO',
+    title: 'Other charges: to do',
+    description: 'Not approved, and the ledger is missing, out of date or does not balance.',
+    count: counts => counts.toDo,
+    tone: 'warning',
+  },
+  {
+    group: 'IN_PROGRESS',
+    title: 'Other charges: half done',
+    description:
+      'Approved but the ledger needs work, or the ledger is current but the charge is not approved.',
+    count: counts => counts.inProgress,
+    tone: 'default',
+  },
+  {
+    group: 'DONE',
+    title: 'Other charges: done',
+    description: 'Approved, with a current ledger.',
+    count: counts => counts.done,
+    tone: 'success',
+  },
+];
+
+/**
+ * Valid charges of the month that gave no income or expense record (most have their invoice in
+ * another month), in three groups by where they stand. Each group is fetched when it opens; the
+ * counts come in a request of their own once the report is on screen.
+ */
+export const MiscTable = ({
+  filter,
+  ...props
+}: ChargesSectionProps & { filter: VatReportFilter }): ReactElement => {
+  const variables = useMemo(() => vatReportVariables(filter), [filter]);
+  const [{ data: countsData }, refetchCounts] = useSectionQuery<MiscTableCountsQuery>(
+    miscTableCountsQuery,
+    variables,
+    {
+      keepPreviousData: true,
+      quiet: true,
+    },
+  );
+  const counts = countsData?.vatReport.otherChargeGroups;
+  const selectCharges = useCallback(
+    (data: MiscTableGroupQuery['response']) => data.vatReport.otherCharges,
+    [],
+  );
+  // The open groups' refetches: an edit in one can move its charge into another.
+  const openGroups = useRef(new Map<VatReportMiscGroup, () => void>());
+  const onApprovalEdited = useCallback(() => {
+    for (const refetchList of openGroups.current.values()) {
+      refetchList();
+    }
+    void refetchCounts();
+  }, [refetchCounts]);
+  const watch = useCallback(
+    (group: VatReportMiscGroup) =>
+      function watchGroup(data: MiscTableGroupQuery['response'], refetchList: () => void) {
+        openGroups.current.set(group, refetchList);
+        return (
+          <ApprovalWatcher charges={data.vatReport.otherCharges} onChange={onApprovalEdited} />
+        );
+      },
+    [onApprovalEdited],
+  );
   return (
-    <Card className="p-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7.5"
-            onClick={(): void => setIsOpened(i => !i)}
-            disabled={!chargesData || chargesData.differentMonthDoc.length === 0}
-          >
-            {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
-          </Button>
-          Misc Charges (which are not on the above tables)
-        </h2>
-      </div>
-      {isOpened && chargesData && (
-        <ChargesTable
-          data={chargesData.differentMonthDoc}
-          rowSelection={rowSelection}
-          onRowSelectionChange={onRowSelectionChange}
+    <>
+      {GROUPS.map(({ group, title, description, count, tone }) => (
+        <LazyChargesSection<MiscTableGroupQuery>
+          key={group}
+          title={title}
+          description={description}
+          count={counts ? count(counts) : null}
+          tone={tone}
+          query={miscTableGroupQuery}
+          variables={{ ...variables, group }}
+          selectCharges={selectCharges}
+          watch={watch(group)}
+          {...props}
         />
-      )}
-    </Card>
+      ))}
+    </>
   );
 };

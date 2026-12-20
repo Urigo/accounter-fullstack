@@ -64,11 +64,7 @@ export async function getChargeType(
     return type;
   }
 
-  let cache = derivedChargeTypeCache.get(injector);
-  if (!cache) {
-    cache = new Map();
-    derivedChargeTypeCache.set(injector, cache);
-  }
+  const cache = derivedChargeTypeCache.getOrInsertComputed(injector, () => new Map());
   const cached = cache.get(charge.id);
   if (cached) {
     return cached;

@@ -153,6 +153,14 @@ export default gql`
     recoveryReserveTaxCategoryId: UUID
     vacationReserveExpensesTaxCategoryId: UUID
     vacationReserveTaxCategoryId: UUID
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 5-day week, 1 to 31 (21.67 when never set) "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 6-day week, 1 to 31 (25 when never set) "
+    vacationReserveDivisorSixDayWeek: Float
+    " a flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee, 0 to 100. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee's rate is derived from their December salary record "
+    vacationReserveEmployerCostRate: Float
+    " add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve; off: the reserve is the vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean
     poalimBusinessId: UUID
     discountBusinessId: UUID
     otsarHahayalBusinessId: UUID
@@ -276,6 +284,14 @@ export default gql`
     recoveryReserveTaxCategory: TaxCategory
     vacationReserveExpensesTaxCategory: TaxCategory
     vacationReserveTaxCategory: TaxCategory
+    " working days in a month that the vacation reserve divides a monthly wage by, 5-day week; null: 21.67 "
+    vacationReserveDivisorFiveDayWeek: Float
+    " working days in a month that the vacation reserve divides a monthly wage by, 6-day week; null: 25 "
+    vacationReserveDivisorSixDayWeek: Float
+    " flat employer cost rate for the vacation reserve, in percent, used when vacationReserveIncludeEmployerCosts is on; null or 0: derived per employee from the December salary record "
+    vacationReserveEmployerCostRate: Float
+    " whether the vacation reserve adds the employer costs on vacation pay; false (the default): vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean!
     " the business that stands for Bank Hapoalim; one of the financial-accounts businesses (see UserContext.financialAccountsBusinessesIds) "
     poalimBusiness: Business
     " the business that stands for Discount Bank; one of the financial-accounts businesses "

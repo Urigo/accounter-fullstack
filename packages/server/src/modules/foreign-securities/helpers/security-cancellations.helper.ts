@@ -189,3 +189,79 @@ export function pairCancellations<T extends CancellableExecution>(
     orphanCancellations,
   };
 }
+
+export type ReversalPairing<T> = {
+  /** The executions that stand: neither a reversing sale nor the buy it reverses */
+  live: T[];
+  /** Each reversing sale with the buy it reverses */
+  pairs: { buy: T; sale: T }[];
+};
+
+/**
+ * Whether an unflagged sale is the bank undoing a buy of the same day: same security and account,
+ * same units, and the same net amount, money in on the sale and out on the buy (and the same
+ * gross, when both report one). An ordinary
+ * round trip at one price differs in its net by the commissions on both legs, so an identical net
+ * on both sides is the reversal, not a trade.
+ */
+function reversesBuy(sale: CancellableExecution, buy: CancellableExecution): boolean {
+  if (
+    sale.trade_date !== buy.trade_date ||
+    sale.security !== buy.security ||
+    !sameAccount(sale, buy) ||
+    !(absAmount(sale.nv) ?? 0) ||
+    !sameUnits(sale, buy)
+  ) {
+    return false;
+  }
+  const saleNet = reportedNet(sale);
+  const buyNet = reportedNet(buy);
+  if (saleNet <= 0 || buyNet >= 0 || Math.abs(saleNet + buyNet) >= MIN_AMOUNT) {
+    return false;
+  }
+  const saleGross = absAmount(sale.trade_gross_value_trade_currency);
+  const buyGross = absAmount(buy.trade_gross_value_trade_currency);
+  return !saleGross || !buyGross || Math.abs(saleGross - buyGross) < MIN_AMOUNT;
+}
+
+/**
+ * Pairs a sale that reverses a buy of the same day, when the bank does not flag it as a
+ * cancellation (`pairCancellations` handles the flagged ones).
+ *
+ * The bank sometimes books a buy, and on the same day a sale of exactly its units for exactly its
+ * amount, next to another buy: a buy that was undone. Left to FIFO, the sale draws on whichever lot
+ * ranks first, so the cost left depends on which buy that is; what is really still held is the
+ * buy that was not undone.
+ *
+ * Kept narrow on purpose. A sale is paired only with a buy (neither flagged as a cancellation)
+ * that `reversesBuy` holds for, and only when the match is one to one: the sale matches that single
+ * buy and the buy that single sale. Anything ambiguous is left for FIFO.
+ */
+export function pairSameDayReversals<T extends CancellableExecution>(
+  executions: readonly T[],
+): ReversalPairing<T> {
+  const ofType = (type: SecurityTradeType) =>
+    executions.filter(
+      execution =>
+        tryToSecurityTradeType(execution.trade_type) === type && !isCancelledExecution(execution),
+    );
+  const buys = ofType(SecurityTradeType.Buy);
+  const sales = ofType(SecurityTradeType.Sell);
+  const pairs: ReversalPairing<T>['pairs'] = [];
+  const paired = new Set<string>();
+
+  for (const sale of sales) {
+    const candidates = buys.filter(buy => reversesBuy(sale, buy));
+    if (candidates.length !== 1) {
+      continue;
+    }
+    const [buy] = candidates;
+    if (sales.filter(other => reversesBuy(other, buy)).length !== 1) {
+      continue;
+    }
+    pairs.push({ buy, sale });
+    paired.add(buy.id).add(sale.id);
+  }
+
+  return { live: executions.filter(execution => !paired.has(execution.id)), pairs };
+}

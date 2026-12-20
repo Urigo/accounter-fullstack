@@ -44,11 +44,10 @@ export function requestIdOf(request: Request | undefined): string {
   if (!request) {
     return currentTraceId() ?? randomUUID();
   }
-  let id = requestIds.get(request);
-  if (!id) {
-    id = currentTraceId() ?? headerId(request, REQUEST_ID_HEADER) ?? randomUUID();
-    requestIds.set(request, id);
-  }
+  const id = requestIds.getOrInsertComputed(
+    request,
+    () => currentTraceId() ?? headerId(request, REQUEST_ID_HEADER) ?? randomUUID(),
+  );
   return id;
 }
 

@@ -26,7 +26,7 @@ import { DeleteDepreciationRecord } from './delete-depreciation-record.js';
 import { depreciationCategoryLabel } from './depreciation-category-label.js';
 import { depreciationTypes } from './index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment DepreciationRecordRowFields on DepreciationRecord {
     id

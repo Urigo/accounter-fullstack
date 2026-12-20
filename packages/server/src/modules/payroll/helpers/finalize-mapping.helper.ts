@@ -44,8 +44,13 @@ export interface SalaryRecordFromPayslip {
   hours: number | null;
   hourlyRate: number | null;
   jobPercentage: number;
-  addedVacationDays: number | null;
+  source: 'PAYROLL_ENGINE';
+  vacationDaysAccrued: number | null;
+  vacationDaysTaken: number | null;
+  vacationDaysRedeemed: number | null;
   vacationDaysBalance: number | null;
+  sicknessDaysAccrued: number | null;
+  sicknessDaysTaken: number | null;
   sicknessDaysBalance: number | null;
 }
 
@@ -166,8 +171,14 @@ export function payslipToSalaryRecord(
     hours: context.hours,
     hourlyRate: context.hourlyRate,
     jobPercentage: context.jobPercentage,
-    addedVacationDays: payslip.vacationAccrued,
+    source: 'PAYROLL_ENGINE',
+    vacationDaysAccrued: payslip.vacationAccrued,
+    vacationDaysTaken: payslip.vacationUsed,
+    // the calculator pays out vacation as an amount; it does not count redeemed days
+    vacationDaysRedeemed: null,
     vacationDaysBalance: payslip.vacationBalance,
+    sicknessDaysAccrued: payslip.sickAccrued,
+    sicknessDaysTaken: payslip.sickUsed,
     sicknessDaysBalance: payslip.sickBalance,
   };
 }

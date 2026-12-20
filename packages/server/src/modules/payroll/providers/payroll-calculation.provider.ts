@@ -1,5 +1,7 @@
 import { Injectable, Scope } from 'graphql-modules';
 import { addMonths } from '@accounter/israeli-payroll';
+import { workDaysPerWeekFromTerms } from '../../salaries/helpers/leave-balance.helper.js';
+import { LeaveBalancesProvider } from '../../salaries/providers/leave-balances.provider.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import { isEmployedInMonth, previousMonth, type YearMonth } from '../helpers/month.helper.js';
 import {
@@ -62,6 +64,7 @@ export class PayrollCalculationProvider {
     private inputsProvider: MonthInputsProvider,
     private runsProvider: PayrollRunsProvider,
     private salariesProvider: SalariesProvider,
+    private leaveBalancesProvider: LeaveBalancesProvider,
   ) {}
 
   /** The Israeli employees employed in `month`. */
@@ -100,21 +103,41 @@ export class PayrollCalculationProvider {
     month: YearMonth,
     workers?: ReadonlyMap<string, EngineWorkerMonth>,
   ): Promise<Map<string, YtdState>> {
-    const [salaryRows, payslipLists] = await Promise.all([
+    const [salaryRows, leaveRows, payslipLists, openingLists, termsLists] = await Promise.all([
       this.salaryHistory(ownerId, month),
+      // vacation and sick balances walk from the start of work or the latest known balance
+      this.salariesProvider.getSalaryRecordsByDates({
+        ownerId,
+        fromDate: '2000-01',
+        toDate: previousMonth(month),
+      }),
       Promise.all(
         workerIds.map(id => this.runsProvider.finalizedPayslipsByWorkerLoader(ownerId).load(id)),
       ),
+      Promise.all(
+        workerIds.map(id =>
+          this.leaveBalancesProvider.leaveBalancesByEmployeeLoader(ownerId).load(id),
+        ),
+      ),
+      Promise.all(workerIds.map(id => this.factsProvider.termsByWorkerLoader(ownerId).load(id))),
     ]);
     const states = new Map<string, YtdState>();
     for (const [index, workerId] of workerIds.entries()) {
+      const context = historyContext(workers?.get(workerId));
       states.set(
         workerId,
         buildYtdState({
           month,
           payslips: payslipLists[index].map(row => ({ month: row.month, ytd: ytdOfRow(row) })),
           salaryRows: salaryRows.filter(row => row.employee_id === workerId),
-          context: historyContext(workers?.get(workerId)),
+          context: {
+            ...context,
+            leave: {
+              rows: leaveRows.filter(row => row.employee_id === workerId),
+              openings: openingLists[index],
+              workDaysPerWeekOf: workDaysPerWeekFromTerms(termsLists[index]),
+            },
+          },
         }),
       );
     }

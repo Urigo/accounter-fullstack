@@ -1,5 +1,5 @@
-import { config } from 'dotenv';
 import pg from 'pg';
+import { loadEnvFiles } from '../packages/migrations/src/env-files.js';
 import {
   assertLocalDatabase,
   assertOptInsNotInEnvFile,
@@ -7,16 +7,16 @@ import {
 import { makeUUID } from '../packages/server/src/demo-fixtures/helpers/deterministic-uuid.js';
 import { seedCountries as seedCountriesUtil } from '../packages/server/src/modules/countries/helpers/seed-countries.helper.js';
 
-const loadedEnv = config();
+const loadedEnv = loadEnvFiles('.env');
 
 type FinancialAccountType = 'BANK_ACCOUNT' | 'CREDIT_CARD' | 'CRYPTO_WALLET';
 
 async function seed() {
   // This script INSERTs business, account and tax-category rows. It is named
   // `seed:production` and targeting a deployed database is a legitimate use -- but it must
-  // be a decision, so require ALLOW_REMOTE_DB=1 rather than inheriting it from .env. `config()`
+  // be a decision, so require ALLOW_REMOTE_DB=1 rather than inheriting it from .env. `loadEnvFiles()`
   // above has already copied .env into process.env, so refuse an opt-in found there first.
-  assertOptInsNotInEnvFile(loadedEnv.parsed, '.env');
+  assertOptInsNotInEnvFile(loadedEnv, '.env');
   assertLocalDatabase(
     {
       host: process.env.POSTGRES_HOST,

@@ -10,7 +10,7 @@ import { ChargesExtendedInfoBatchDocument, type FetchChargeQuery } from '../../g
 // This is the "loader" behind the table's batch-open (expand-all) action: instead of every
 // expanded row firing its own `FetchCharge` query (100 queries for a full page), one
 // `chargesByIDs` query hydrates them all.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargesExtendedInfoBatch($chargeIDs: [UUID!]!) {
     chargesByIDs(chargeIDs: $chargeIDs) {

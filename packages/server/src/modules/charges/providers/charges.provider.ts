@@ -1,6 +1,6 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
@@ -26,6 +26,7 @@ import type {
   IGetChargesMissingInfoQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
@@ -218,6 +219,14 @@ const generateCharge = sql<IGenerateChargeQuery>`
   VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
+
+/**
+ * Serializes the generation of one kind of year-end financial charge, for one owner and one period,
+ * until the transaction ends. Two requests that both found no such charge would otherwise both
+ * create one. The lock is an advisory one, so it blocks nothing else.
+ */
+const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -500,6 +509,36 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
         WHERE COALESCE(pst.value_date, pst.trade_date)
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
+      ))
+      -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
+      -- least one date of its own on or before the earlier of the two upper bounds. A month's
+      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- bound leaves out almost nothing and building its set costs more than it saves, so it
+      -- applies only to a bound more than six months back. Either way the exact filters decide.
+      AND (
+        LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) IS NULL
+        OR LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE) > CURRENT_DATE - INTERVAL '6 months'
+        OR c.id IN (
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE event_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.transactions
+        WHERE COALESCE(debit_date_override, debit_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.documents
+        WHERE date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE invoice_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT charge_id FROM accounter_schema.ledger_records
+        WHERE value_date <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
+        UNION ALL
+        SELECT cse.charge_id FROM accounter_schema.charges_securities_executions cse
+        JOIN accounter_schema.poalim_securities_transactions pst ON pst.id = cse.execution_id
+        WHERE COALESCE(pst.value_date, pst.trade_date)
+          <= LEAST($toAnyDate::TEXT::DATE, $toDate::TEXT::DATE)
       ))
   ),
 
@@ -1250,6 +1289,18 @@ export class ChargesProvider {
       this.getChargeByIdLoader.prime(newCharge.id, newCharge);
     }
     return newCharge;
+  }
+
+  /**
+   * Holds the generation lock of one kind of financial charge, for one owner and period, until the
+   * transaction of `client` ends. Call it inside a `transaction()` scope, before looking for an
+   * existing charge of that kind.
+   */
+  public async lockFinancialChargeGeneration(
+    params: { ownerId: string; kind: string; period: string },
+    client: PoolClient,
+  ) {
+    await lockFinancialChargeGeneration.run(params, client);
   }
 
   public getChargesByFilters(filters: ChargesListFilters) {

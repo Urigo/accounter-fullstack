@@ -14,7 +14,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { LoadingOverlay } from '../../ui/overlay.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MissingInfoCharges($page: Int, $limit: Int, $filters: ChargeFilter) {
     chargesWithMissingRequiredInfo(page: $page, limit: $limit, filters: $filters) {

@@ -35,7 +35,7 @@ import {
 } from './helpers.js';
 import { ProfileEditorDialog } from './profile-editor.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Form973ReportScreen($year: Int!) {
     report973(year: $year) {
@@ -55,7 +55,7 @@ import { ProfileEditorDialog } from './profile-editor.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Form973Profile($year: Int!) {
     report973Profile(year: $year) {

@@ -1,13 +1,13 @@
 import type { PoolConfig } from 'pg';
-import { config } from 'dotenv';
 import {
   assertLocalDatabase,
   assertOptInsNotInEnvFile,
 } from '../../../../migrations/src/local-db-guard.js';
+import { loadEnvFiles } from '../../shared/helpers/env-files.js';
 
 // Load environment variables. The result is kept so `assertTestDatabaseIsLocal` can tell an
 // opt-in that came from these files apart from one the caller typed.
-const loadedEnv = config({ path: [`.env`, `../../.env`] });
+const loadedEnv = loadEnvFiles(['.env', '../../.env']);
 
 /**
  * The database the test harness owns.
@@ -51,7 +51,7 @@ export const testDbConfig: PoolConfig = {
  * too, so the files are checked by the code that loaded them rather than by a copy of the list.
  */
 export function assertOptInsNotInTestEnvFiles(): void {
-  assertOptInsNotInEnvFile(loadedEnv.parsed, 'a .env file (.env or ../../.env)');
+  assertOptInsNotInEnvFile(loadedEnv, 'a .env file (.env or ../../.env)');
 }
 
 /**

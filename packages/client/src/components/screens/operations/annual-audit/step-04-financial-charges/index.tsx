@@ -33,7 +33,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../../..
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualFinancialCharges($ownerId: UUID, $year: TimelessDate!) {
     annualFinancialCharges(ownerId: $ownerId, year: $year) {
@@ -242,13 +242,15 @@ export function Step04FinancialCharges(props: Step04Props) {
       if (!adminBusinessId) {
         return;
       }
-      const generationSucceeded = await generateFinancialCharge({
+      // true also when the server refused it as already existing (stale data, another tab or
+      // user): the refetch then shows the existing charge in place of the Generate button
+      const chargeExists = await generateFinancialCharge({
         type,
         ownerId: adminBusinessId,
         date: yearEndDate,
       });
 
-      if (generationSucceeded) {
+      if (chargeExists) {
         await refetchFinancialCharges();
       }
     },

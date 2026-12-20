@@ -104,6 +104,14 @@ export type AdminContext = {
     recoveryReserveTaxCategoryId: string | null;
     vacationReserveExpensesTaxCategoryId: string | null;
     vacationReserveTaxCategoryId: string | null;
+    /** Working days in a month for the reserve's daily wage, 5-day week; null: 21.67. */
+    vacationReserveDivisorFiveDayWeek: number | null;
+    /** Working days in a month for the reserve's daily wage, 6-day week; null: 25. */
+    vacationReserveDivisorSixDayWeek: number | null;
+    /** Flat employer cost rate on the reserve, in percent; null or 0: derived per employee. */
+    vacationReserveEmployerCostRate: number | null;
+    /** Add employer costs to the reserve; false: vacation pay only. */
+    vacationReserveIncludeEmployerCosts: boolean;
   };
   businessTrips: {
     businessTripTaxCategoryId: string | null;
