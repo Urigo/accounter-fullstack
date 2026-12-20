@@ -1,41 +1,30 @@
 import { GraphQLError } from 'graphql';
-import { type Injector } from 'graphql-modules';
 import { ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { instantToTimelessDate } from '../../../shared/helpers/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
-import { isYearLocked } from '../../ledger/helpers/ledger-lock-date.helper.js';
 import { getMinDate } from '../../ledger/helpers/ledger-lock.js';
-import {
-  fairValueChargeDescription,
-  missingFairValueTaxCategories,
-  securitiesSettingsMissingError,
-} from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeLedgerMeta } from '../helpers/common.helper.js';
+import {
+  FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
+  findExistingFinancialCharges,
+  type ExistingFinancialCharge,
+  type FinancialChargeKind,
+} from '../helpers/financial-charge-lookup.helper.js';
 import { generateAndTagCharge } from '../helpers/financial-charge.helper.js';
-import { ChargesProvider } from '../providers/charges.provider.js';
-import type { ChargesModule } from '../types.js';
+import {
+  BULK_FINANCIAL_CHARGE_KINDS,
+  generateFinancialChargeOfKind,
+  getWriteTargetAdminContext,
+  isFinancialChargeKindConfigured,
+} from '../helpers/generate-financial-charge.helper.js';
+import type { ChargesModule, IGetChargesByIdsResult } from '../types.js';
 import { commonChargeFields } from './common.js';
-
-// Validate an explicit write-target business against the caller's memberships,
-// then load that business's admin context (not the request's primary), so
-// charge generation uses the correct per-business tax configuration.
-async function getWriteTargetAdminContext(injector: Injector, ownerId: string) {
-  const target = await injector.get(ScopeProvider).resolveWriteTarget(ownerId);
-  const targetAdminContext = await injector
-    .get(AdminContextProvider)
-    .adminContextByOwnerIdLoader.load(target);
-  if (!targetAdminContext) {
-    throw new GraphQLError('Admin context not found for the target business', {
-      extensions: { code: 'NOT_FOUND' },
-    });
-  }
-  return targetAdminContext;
-}
 
 export const financialChargesResolvers: ChargesModule.Resolvers = {
   Query: {
@@ -44,6 +33,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       // business is requested explicitly, validate it is within the read scope
       // and use its admin context; otherwise default to the request's primary.
       let targetAdminContext;
+      let reportOwnerId: string;
       if (ownerId) {
         const [scopedId] = await injector.get(ScopeProvider).getReadScope([ownerId]);
         targetAdminContext = await injector
@@ -54,328 +44,113 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
             extensions: { code: 'NOT_FOUND' },
           });
         }
+        reportOwnerId = scopedId!;
       } else {
         targetAdminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+        // the request's primary business, whose admin context this is
+        reportOwnerId = targetAdminContext.ownerId;
       }
 
-      const charges = await injector.get(ChargesProvider).getChargesByFilters({
-        ownerIds: [targetAdminContext.ownerId],
-        type: 'FINANCIAL',
-        fromAnyDate: year,
-        toAnyDate: year,
-      });
-
-      const { taxExpensesTaxCategoryId } = targetAdminContext.authorities;
-      let taxExpensesCharge = charges.find(c =>
-        c.business_array?.includes(taxExpensesTaxCategoryId),
+      // the same lookup the generate mutations refuse a duplicate by
+      const existing = await findExistingFinancialCharges(
+        injector,
+        reportOwnerId,
+        targetAdminContext,
+        year,
       );
-      if (!taxExpensesCharge) {
-        // A loss-year tax charge has no ledger (current tax is 0), hence no dates, so the
-        // year-filtered query misses it. Look it up by the description it is generated with.
-        const undatedCharges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: [targetAdminContext.ownerId],
-          type: 'FINANCIAL',
-          freeText: `Tax expenses charge for ${year.substring(0, 4)}`,
-        });
-        taxExpensesCharge = undatedCharges.find(
-          c => c.tax_category_id === taxExpensesTaxCategoryId,
-        );
-      }
-
-      // Found by its tax category; one that booked nothing (nothing held) has no dates, so the
-      // year-filtered query misses it, and it is looked up by the description it is generated with.
-      const securitiesFairValueAdjustmentId =
-        targetAdminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
-      let securitiesFairValueCharge = securitiesFairValueAdjustmentId
-        ? charges.find(c => c.tax_category_id === securitiesFairValueAdjustmentId)
-        : undefined;
-      if (securitiesFairValueAdjustmentId && !securitiesFairValueCharge) {
-        const undatedCharges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: [targetAdminContext.ownerId],
-          type: 'FINANCIAL',
-          freeText: fairValueChargeDescription(Number(year.substring(0, 4))),
-        });
-        securitiesFairValueCharge = undatedCharges.find(
-          c => c.tax_category_id === securitiesFairValueAdjustmentId,
-        );
-      }
 
       return {
         id: `${year}-financial-charges`,
-        securitiesFairValueCharge,
-        securitiesFairValueChargeRequired: !!securitiesFairValueAdjustmentId,
-        revaluationCharge: charges.find(c =>
-          c.business_array?.includes(
-            targetAdminContext.general.taxCategories.exchangeRevaluationTaxCategoryId,
-          ),
-        ),
-        taxExpensesCharge,
-        depreciationCharge: targetAdminContext.depreciation.accumulatedDepreciationTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(
-                targetAdminContext.depreciation.accumulatedDepreciationTaxCategoryId!,
-              ),
-            )
-          : null,
-        recoveryReserveCharge: targetAdminContext.salaries.recoveryReserveTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.salaries.recoveryReserveTaxCategoryId!),
-            )
-          : null,
-        vacationReserveCharge: targetAdminContext.salaries.vacationReserveTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.salaries.vacationReserveTaxCategoryId!),
-            )
-          : null,
-        bankDepositsRevaluationCharge: targetAdminContext.bankDeposits
-          .bankDepositInterestIncomeTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.bankDeposits.bankDepositBusinessId!),
-            )
-          : null,
+        securitiesFairValueCharge: existing.securitiesFairValue,
+        securitiesFairValueChargeRequired:
+          !!targetAdminContext.foreignSecurities.taxCategories
+            .FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
+        revaluationCharge: existing.revaluation,
+        taxExpensesCharge: existing.taxExpenses,
+        depreciationCharge: existing.depreciation ?? null,
+        recoveryReserveCharge: existing.recoveryReserve ?? null,
+        vacationReserveCharge: existing.vacationReserve ?? null,
+        bankDepositsRevaluationCharge: existing.bankDepositsRevaluation ?? null,
       };
     },
   },
   Mutation: {
-    generateRevaluationCharge: async (_, { date, ownerId }, context, info) => {
+    generateRevaluationCharge: (_, { date, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('revaluation', { ownerId, date }, context, info),
+    generateBankDepositsRevaluationCharge: (_, { date, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('bankDepositsRevaluation', { ownerId, date }, context, info),
+    generateTaxExpensesCharge: (_, { year, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('taxExpenses', { ownerId, date: year }, context, info),
+    generateDepreciationCharge: (_, { year, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('depreciation', { ownerId, date: year }, context, info),
+    generateRecoveryReserveCharge: (_, { year, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('recoveryReserve', { ownerId, date: year }, context, info),
+    generateVacationReserveCharge: (_, { year, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('vacationReserve', { ownerId, date: year }, context, info),
+    generateSecuritiesFairValueCharge: (_, { year, ownerId }, context, info) =>
+      generateFinancialChargeOfKind('securitiesFairValue', { ownerId, date: year }, context, info),
+    generateFinancialCharges: async (_, { date, ownerId }, context, info) => {
       const { injector } = context;
-      const {
-        ledgerLock,
-        general: {
-          taxCategories: { exchangeRevaluationTaxCategoryId },
-        },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (ledgerLock && date <= ledgerLock) {
-        throw new GraphQLError(
-          `Cannot generate revaluation charge for ${date}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          exchangeRevaluationTaxCategoryId,
-          `Revaluation charge for ${date}`,
-        );
+      const { ownerId: targetId, adminContext } = await getWriteTargetAdminContext(
+        injector,
+        ownerId,
+      );
+      const yearEnd = `${date.substring(0, 4)}-12-31` as TimelessDateString;
 
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating revaluation charge', e);
-      }
-    },
-    generateBankDepositsRevaluationCharge: async (_, { date, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        bankDeposits: { bankDepositInterestIncomeTaxCategoryId },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (ledgerLock && date <= ledgerLock) {
-        throw new GraphQLError(
-          `Cannot generate bank deposits revaluation charge for ${date}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      try {
-        if (!bankDepositInterestIncomeTaxCategoryId) {
-          throw new GraphQLError('Bank deposit interest income tax category missing');
+      // Only the missing ones: each generation also checks again under its own lock, so a charge
+      // created meanwhile is skipped rather than duplicated.
+      const existing = await findExistingFinancialCharges(
+        injector,
+        targetId,
+        adminContext,
+        yearEnd,
+      );
+      const result: Partial<
+        Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>
+      > = { ...existing };
+      for (const kind of BULK_FINANCIAL_CHARGE_KINDS) {
+        if (result[kind] || !isFinancialChargeKindConfigured(kind, targetId, adminContext)) {
+          continue;
         }
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          bankDepositInterestIncomeTaxCategoryId,
-          `Bank deposits revaluation charge for ${date}`,
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating bank deposits revaluation charge', e);
-      }
-    },
-    generateTaxExpensesCharge: async (_, { year, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        authorities: { taxExpensesTaxCategoryId },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (isYearLocked(year, ledgerLock)) {
-        throw new GraphQLError(
-          `Cannot generate tax expenses charge for ${year.substring(0, 4)}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          taxExpensesTaxCategoryId,
-          `Tax expenses charge for ${year.substring(0, 4)}`,
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating tax expenses charge', e);
-      }
-    },
-    generateDepreciationCharge: async (_, { year, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        depreciation: { accumulatedDepreciationTaxCategoryId },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (isYearLocked(year, ledgerLock)) {
-        throw new GraphQLError(
-          `Cannot generate depreciation charge for ${year.substring(0, 4)}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      if (!accumulatedDepreciationTaxCategoryId) {
-        throw new GraphQLError('Accumulated depreciation tax category missing');
-      }
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          accumulatedDepreciationTaxCategoryId,
-          `Depreciation charge for ${year.substring(0, 4)}`,
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating depreciation charge', e);
-      }
-    },
-    generateRecoveryReserveCharge: async (_, { year, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        salaries: { recoveryReserveTaxCategoryId },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (isYearLocked(year, ledgerLock)) {
-        throw new GraphQLError(
-          `Cannot generate recovery reserve charge for ${year.substring(0, 4)}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      if (!recoveryReserveTaxCategoryId) {
-        throw new GraphQLError('Recovery reserve tax category missing');
-      }
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          recoveryReserveTaxCategoryId,
-          `Recovery reserve charge for ${year.substring(0, 4)}`,
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating recovery reserve charge', e);
-      }
-    },
-    generateVacationReserveCharge: async (_, { year, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        salaries: { vacationReserveTaxCategoryId },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      if (isYearLocked(year, ledgerLock)) {
-        throw new GraphQLError(
-          `Cannot generate vacation reserves charge for ${year.substring(0, 4)}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      if (!vacationReserveTaxCategoryId) {
-        throw new GraphQLError('Vacation reserve tax category missing');
+        try {
+          result[kind] = await generateFinancialChargeOfKind(
+            kind,
+            { ownerId: targetId, date: yearEnd },
+            context,
+            info,
+          );
+        } catch (e) {
+          if (
+            e instanceof GraphQLError &&
+            e.extensions?.code === FINANCIAL_CHARGE_ALREADY_EXISTS_CODE
+          ) {
+            // created by a concurrent request after the lookup above: report it, create nothing
+            const found = await findExistingFinancialCharges(
+              injector,
+              targetId,
+              adminContext,
+              yearEnd,
+              [kind],
+            );
+            result[kind] = found[kind];
+            continue;
+          }
+          throw e;
+        }
       }
 
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          vacationReserveTaxCategoryId,
-          `Vacation reserves charge for ${year.substring(0, 4)}`,
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating vacation reserves charge', e);
-      }
-    },
-    generateSecuritiesFairValueCharge: async (_, { year, ownerId }, context, info) => {
-      const { injector } = context;
-      const {
-        ledgerLock,
-        foreignSecurities: { taxCategories },
-      } = await getWriteTargetAdminContext(injector, ownerId);
-      const fullYear = Number(year.substring(0, 4));
-      if (isYearLocked(year, ledgerLock)) {
-        throw new GraphQLError(
-          `Cannot generate securities fair value charge for ${year.substring(0, 4)}: ledger is locked until ${ledgerLock}`,
-        );
-      }
-      // all three, not only the one the charge is tagged with: without the gain and loss
-      // categories the charge would be created with a ledger that cannot be booked
-      const missingKeys = missingFairValueTaxCategories(taxCategories);
-      const adjustmentTaxCategoryId = taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
-      if (missingKeys.length > 0 || !adjustmentTaxCategoryId) {
-        throw securitiesSettingsMissingError(ownerId, missingKeys);
-      }
-      try {
-        const charge = await generateAndTagCharge(
-          injector,
-          ownerId,
-          adjustmentTaxCategoryId,
-          fairValueChargeDescription(fullYear),
-        );
-
-        await generateLedgerRecordsForFinancialCharge(
-          charge,
-          { insertLedgerRecordsIfNotExists: true },
-          context,
-          info,
-        );
-
-        return charge;
-      } catch (e) {
-        throw errorSimplifier('Error generating securities fair value charge', e);
-      }
+      return {
+        id: `${yearEnd}-financial-charges`,
+        securitiesFairValueCharge: result.securitiesFairValue,
+        securitiesFairValueChargeRequired:
+          !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
+        revaluationCharge: result.revaluation,
+        taxExpensesCharge: result.taxExpenses,
+        depreciationCharge: result.depreciation ?? null,
+        recoveryReserveCharge: result.recoveryReserve ?? null,
+        vacationReserveCharge: result.vacationReserve ?? null,
+        bankDepositsRevaluationCharge: result.bankDepositsRevaluation ?? null,
+      };
     },
     generateBalanceCharge: async (_, { description, balanceRecords }, context, info) => {
       const { injector } = context;
