@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronRight, XCircle } from 'lucide-react';
 import {
+  AnnualAuditTaxPayableAccountsSource,
   AnnualAuditTaxPayableBalanceMeaning,
   AnnualAuditTaxPayableLineKind,
   type AnnualAuditTaxPayableRollForwardQuery,
@@ -33,11 +34,22 @@ import {
         id
         name
       }
+      accountsSource
+      sortCode
+      missingAccounts {
+        id
+        name
+      }
+      outsideLineAccounts {
+        id
+        name
+      }
       openingBalance {
         raw
         formatted
       }
       lines {
+        id
         kind
         amount {
           raw
@@ -56,7 +68,10 @@ import {
           description
           relatedYear
           reason
+          advancePeriod
+          advancePeriodDeduced
           expenseAccounts {
+            id
             account {
               id
               name
@@ -76,6 +91,40 @@ import {
       ledgerClosingBalance {
         formatted
       }
+      advancesForYear {
+        id
+        amount {
+          formatted
+        }
+        movements {
+          id
+          charge {
+            id
+          }
+          amount {
+            raw
+            formatted
+          }
+          date
+          description
+          relatedYear
+          reason
+          advancePeriod
+          advancePeriodDeduced
+          expenseAccounts {
+            id
+            account {
+              id
+              name
+            }
+            amount {
+              formatted
+            }
+            addedBack
+          }
+          note
+        }
+      }
       closingBalanceMeaning
       computedTax {
         formatted
@@ -86,6 +135,7 @@ import {
         formatted
       }
       checks {
+        id
         kind
         passed
         message
@@ -103,7 +153,7 @@ type Movement = Line['movements'][number];
 export const LINE_LABELS: Record<AnnualAuditTaxPayableLineKind, string> = {
   [AnnualAuditTaxPayableLineKind.PriorYearBalance]:
     'Prior-year balance paid, with its linkage and interest',
-  [AnnualAuditTaxPayableLineKind.Advances]: 'Advances paid for the year',
+  [AnnualAuditTaxPayableLineKind.Advances]: 'Advances paid in the year',
   [AnnualAuditTaxPayableLineKind.Withholding]: 'Withholding at source credited',
   [AnnualAuditTaxPayableLineKind.TaxForYear]: 'Tax for the year as booked',
   [AnnualAuditTaxPayableLineKind.Other]: 'Other movements',
@@ -252,6 +302,12 @@ function LineRow({
                         {movement.amount.formatted}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
+                        {movement.advancePeriod && (
+                          <div className="font-medium text-foreground">
+                            Advance for {movement.advancePeriod}
+                            {movement.advancePeriodDeduced ? ' (from the payment date)' : ''}
+                          </div>
+                        )}
                         {movement.reason}
                         {movement.expenseAccounts.map(account => (
                           <div
@@ -287,10 +343,14 @@ function LineRow({
 function TaxPayableAccountsEditor({
   ownerId,
   accounts,
+  accountsSource,
+  sortCode,
   onSaved,
 }: {
   ownerId: string;
   accounts: TaxPayableRollForwardData['accounts'];
+  accountsSource: AnnualAuditTaxPayableAccountsSource;
+  sortCode: number | null | undefined;
   onSaved: () => void;
 }): ReactElement {
   const [editing, setEditing] = useState(false);
@@ -309,9 +369,27 @@ function TaxPayableAccountsEditor({
             {account.name}
           </Badge>
         ))}
+        <span className="text-xs text-muted-foreground">
+          {accountsSource === AnnualAuditTaxPayableAccountsSource.SortCode
+            ? `every account on sort code ${sortCode ?? '—'}, the tax authority's`
+            : 'set in the admin context'}
+        </span>
         <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
           Change
         </Button>
+        {accountsSource === AnnualAuditTaxPayableAccountsSource.AdminContext && (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={fetching}
+            onClick={async () => {
+              const result = await updateTaxPayableAccounts({ ownerId, accountIds: [] });
+              if (result) onSaved();
+            }}
+          >
+            Use the sort code
+          </Button>
+        )}
       </div>
     );
   }
@@ -324,7 +402,9 @@ function TaxPayableAccountsEditor({
           options={selectableFinancialEntities}
           defaultValue={selected}
           onValueChange={setSelected}
-          placeholder={fetchingEntities ? 'Loading...' : 'The tax authority alone'}
+          placeholder={
+            fetchingEntities ? 'Loading...' : "Every account on the tax authority's sort code"
+          }
           maxCount={4}
         />
       </div>
@@ -345,8 +425,73 @@ function TaxPayableAccountsEditor({
         Cancel
       </Button>
       <span className="text-xs text-muted-foreground">
-        Leave empty for the tax authority alone. Saved in the admin context.
+        Leave empty for every account on the tax authority&apos;s sort code. Saved in the admin
+        context.
       </span>
+    </div>
+  );
+}
+
+function AdvancesForYear({
+  data,
+  year,
+}: {
+  data: TaxPayableRollForwardData['advancesForYear'];
+  year: number;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-sm">
+      <button
+        type="button"
+        className="flex items-center gap-1"
+        onClick={() => setOpen(current => !current)}
+      >
+        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+        Advances for {year} (for form 1214):{' '}
+        <span className="tabular-nums">{data.amount.formatted}</span>
+        <span className="text-xs text-muted-foreground">
+          ({data.movements.length} payments, February {year} to January {year + 1})
+        </span>
+      </button>
+      {open && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>For</TableHead>
+              <TableHead>Paid on</TableHead>
+              <TableHead>Charge</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.movements.map(movement => (
+              <TableRow key={movement.id}>
+                <TableCell>
+                  {movement.advancePeriod}
+                  {movement.advancePeriodDeduced && (
+                    <span className="ml-1 text-xs text-muted-foreground">(from the date)</span>
+                  )}
+                </TableCell>
+                <TableCell>{movement.date}</TableCell>
+                <TableCell>
+                  <a
+                    href={ROUTES.CHARGES.DETAIL(movement.charge.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline-offset-4 hover:underline"
+                  >
+                    {movement.description || 'Open charge'}
+                  </a>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {movement.amount.formatted}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </div>
   );
 }
@@ -369,7 +514,34 @@ export function TaxPayableRollForward({
 
   return (
     <div className="space-y-3">
-      <TaxPayableAccountsEditor ownerId={ownerId} accounts={data.accounts} onSaved={onChanged} />
+      <TaxPayableAccountsEditor
+        ownerId={ownerId}
+        accounts={data.accounts}
+        accountsSource={data.accountsSource}
+        sortCode={data.sortCode}
+        onSaved={onChanged}
+      />
+
+      {(data.missingAccounts.length > 0 || data.outsideLineAccounts.length > 0) && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle>The tax payable accounts are not the balance-sheet line</AlertTitle>
+          <AlertDescription>
+            {data.missingAccounts.length > 0 && (
+              <div>
+                On sort code {data.sortCode} with a balance, but not counted:{' '}
+                {data.missingAccounts.map(account => account.name).join(', ')}
+              </div>
+            )}
+            {data.outsideLineAccounts.length > 0 && (
+              <div>
+                Counted, but not on sort code {data.sortCode}:{' '}
+                {data.outsideLineAccounts.map(account => account.name).join(', ')}
+              </div>
+            )}
+          </AlertDescription>
+        </Alert>
+      )}
 
       <Table>
         <TableHeader>
@@ -406,7 +578,10 @@ export function TaxPayableRollForward({
             </TableCell>
           </TableRow>
           <TableRow>
-            <TableCell className="text-muted-foreground">Ledger balance of the accounts</TableCell>
+            <TableCell className="text-muted-foreground">
+              Ledger balance of{' '}
+              {data.sortCode == null ? 'the accounts' : `sort code ${data.sortCode}`}
+            </TableCell>
             <TableCell className="text-right tabular-nums text-muted-foreground">
               {data.ledgerClosingBalance.formatted}
             </TableCell>
@@ -429,6 +604,8 @@ export function TaxPayableRollForward({
           )}
         </TableBody>
       </Table>
+
+      <AdvancesForYear data={data.advancesForYear} year={year} />
 
       {data.computedTaxError && (
         <Alert variant="destructive">

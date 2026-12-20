@@ -3,7 +3,8 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 /**
  * The tax payable roll-forward of the annual audit (step 13): how the corporate tax payable moved
  * from the end of the year before to the end of the audited year, read from the ledger of the
- * accounts that make it up (the admin context's tax payable accounts).
+ * accounts that make it up: every account on the tax authority's sort code (the balance-sheet
+ * line), or the admin context's list when one is set.
  *
  * Every amount is signed as its effect on the payable: a credit to the accounts (tax booked, a
  * refund received) is positive, a debit (an advance paid, withholding credited) is negative. A
@@ -28,7 +29,27 @@ export type TaxPayableCheckKind =
   | 'TAX_FOR_YEAR_MATCHES'
   | 'OTHER_MOVEMENTS_EXPLAINED'
   | 'NON_DEDUCTIBLE_ADDED_BACK'
+  | 'REFUND_LINKAGE_EXCLUDED'
   | 'CLOSING_BALANCE_MATCHES_LEDGER';
+
+/** Where the tax payable accounts come from */
+export type TaxPayableAccountsSource = 'SORT_CODE' | 'ADMIN_CONTEXT';
+
+/** An account of the balance-sheet line, with its ledger balance at the end of the year */
+export interface TaxPayableLineAccount {
+  entityId: string;
+  name: string;
+  /** Credit positive */
+  balance: number;
+}
+
+/** The month an advance pays for */
+export interface TaxPayableAdvancePeriod {
+  year: number;
+  month: number;
+  /** True when read off the payment date, not named in the description */
+  deduced: boolean;
+}
 
 /** Whether the closing balance is owed to the tax authority, due back from it, or nil */
 export type TaxPayableBalanceMeaning = 'PAYABLE' | 'REFUNDABLE' | 'SETTLED';
@@ -67,7 +88,19 @@ export interface TaxPayableRollForwardInput {
   year: number;
   /** The tax payable accounts; the records of other accounts are only read as counter-accounts */
   accountIds: readonly string[];
-  /** Every ledger record that names one of the accounts, up to the end of the year */
+  accountsSource: TaxPayableAccountsSource;
+  /** The tax authority's sort code: the balance-sheet line the closing balance must equal */
+  sortCode: number | null;
+  /**
+   * The accounts of that balance-sheet line, other authorities (VAT, social security, withholding
+   * on salaries and dividends) left out, with their ledger balances at the end of the year. Without
+   * a sort code: the tax payable accounts themselves.
+   */
+  lineAccounts: readonly TaxPayableLineAccount[];
+  /**
+   * Every ledger record that names one of the accounts, up to the end of February of the year
+   * after: the payment in January of the advance for December belongs to the year's advances
+   */
   records: readonly RollForwardLedgerRecord[];
   charges: ReadonlyMap<string, RollForwardChargeInfo>;
   entities: ReadonlyMap<string, RollForwardEntityInfo>;
@@ -83,16 +116,20 @@ export interface TaxPayableRollForwardInput {
   profitLossSortCodes: readonly number[];
   /** The current tax computed in step 13 for the year, or null when it could not be computed */
   computedTax: number | null;
-  /** The ledger balance of the accounts at the end of the year, read on its own; credit positive */
-  ledgerClosingBalance: number;
   /** The accountant's notes on movements, by charge ID */
   notes: ReadonlyMap<string, string>;
 }
 
 export interface TaxPayableExpenseAccount {
   entityId: string;
-  /** The expense booked against the tax payable, positive for an expense */
+  /** Booked to the profit and loss against the tax payable: positive for an expense, negative for income */
   amount: number;
+  /**
+   * Whether the tax computation treats it as it must: an expense (linkage, interest, fines paid)
+   * is added back when on the fines tax category or a tax-excluded account on sort code 990, and
+   * income (linkage and interest on a refund) is left out of taxable income when on a tax-excluded
+   * account on sort code 990
+   */
   addedBack: boolean;
 }
 
@@ -107,6 +144,8 @@ export interface TaxPayableMovement {
   relatedYear: number | null;
   /** Why the movement is counted in its line */
   reason: string;
+  /** For an advance, the month it pays for */
+  advancePeriod: TaxPayableAdvancePeriod | null;
   /**
    * Linkage, interest and fines booked to the profit and loss against the tax payable, in this
    * charge. In Israel these are not deductible, so each must be an add-back of the tax computation.
@@ -131,10 +170,23 @@ export interface TaxPayableCheck {
 export interface TaxPayableRollForwardResult {
   year: number;
   accountIds: string[];
+  accountsSource: TaxPayableAccountsSource;
+  sortCode: number | null;
+  /** Accounts of the balance-sheet line with a balance that are not tax payable accounts */
+  missingAccountIds: string[];
+  /** Tax payable accounts outside the balance-sheet line */
+  outsideLineAccountIds: string[];
   openingBalance: number;
   lines: TaxPayableRollForwardLine[];
   closingBalance: number;
+  /** The ledger balance of the balance-sheet line at the end of the year; credit positive */
   ledgerClosingBalance: number;
+  /**
+   * The advances paid for the year's months, as form 1214 reports them: those paid in the year for
+   * February to December and the one paid in January of the year after for December. `amount` is
+   * what was paid, positive.
+   */
+  advancesForYear: { amount: number; movements: TaxPayableMovement[] };
   closingBalanceMeaning: TaxPayableBalanceMeaning;
   computedTax: number | null;
   /** Tax for the year as booked less the tax computed; null when the tax could not be computed */
@@ -151,6 +203,14 @@ const WITHHOLDING_TEXT = /withholding|ניכוי\s*(מס\s*)?במקור/i;
 const ADVANCE_TEXT = /advance|מקדמ/i;
 const PRIOR_YEAR_TEXT = /assessment|prior[\s-]*year|שומ[הת]|שנים\s*קודמות|שנה\s*קודמת/i;
 const YEAR_IN_TEXT = /\b(20\d{2})\b/g;
+/** A month and year such as 12/2024, 12-2024 or 12.2024, and not the tail of a full date */
+const PERIOD_IN_TEXT = /(?<![\d/.-])(0?[1-9]|1[0-2])\s*[/.-]\s*(20\d{2})(?!\d)/;
+
+/**
+ * The last day of a month on which a payment still counts as the advance for the month before.
+ * Advances are due on the 15th of the following month, a little later when paid online.
+ */
+export const ADVANCE_LATEST_DAY_FOR_PREVIOUS_MONTH = 23;
 
 function toCents(amount: number): number {
   return Math.round(amount * 100) / 100;
@@ -171,19 +231,54 @@ function recordSlots(record: RollForwardLedgerRecord): Array<{ entityId: string;
   return slots;
 }
 
-/** The years the charge is tied to: its years of relevance, else the years its description names */
-export function relatedYearsOfCharge(charge: RollForwardChargeInfo | undefined): number[] {
-  if (!charge) {
-    return [];
-  }
-  if (charge.yearsOfRelevance.length > 0) {
-    return [...new Set(charge.yearsOfRelevance)].sort();
-  }
+function yearsInText(text: string | null | undefined): number[] {
   const years = new Set<number>();
-  for (const match of (charge.userDescription ?? '').matchAll(YEAR_IN_TEXT)) {
+  for (const match of (text ?? '').matchAll(YEAR_IN_TEXT)) {
     years.add(Number(match[1]));
   }
   return [...years].sort();
+}
+
+/**
+ * The years the charge is tied to: its years of relevance, else the years its description names,
+ * else the years its ledger records' descriptions name
+ */
+export function relatedYearsOfCharge(
+  charge: RollForwardChargeInfo | undefined,
+  records: readonly RollForwardLedgerRecord[] = [],
+): number[] {
+  if (charge && charge.yearsOfRelevance.length > 0) {
+    return [...new Set(charge.yearsOfRelevance)].sort();
+  }
+  const fromDescription = yearsInText(charge?.userDescription);
+  if (fromDescription.length > 0) {
+    return fromDescription;
+  }
+  return yearsInText(records.map(record => record.description ?? '').join(' '));
+}
+
+/** The month a text names as MM/YYYY, if any */
+export function periodInText(text: string): { year: number; month: number } | null {
+  const match = text.match(PERIOD_IN_TEXT);
+  return match ? { year: Number(match[2]), month: Number(match[1]) } : null;
+}
+
+/**
+ * The month an advance paid on `date` is for, when nothing names it: a payment early in a month
+ * (up to {@link ADVANCE_LATEST_DAY_FOR_PREVIOUS_MONTH}) pays the month before, a later one its own
+ */
+export function deducedAdvancePeriod(date: TimelessDateString): TaxPayableAdvancePeriod {
+  const [year, month, day] = date.split('-').map(Number);
+  if (day > ADVANCE_LATEST_DAY_FOR_PREVIOUS_MONTH) {
+    return { year, month, deduced: true };
+  }
+  return month === 1
+    ? { year: year - 1, month: 12, deduced: true }
+    : { year, month: month - 1, deduced: true };
+}
+
+function formatPeriod(period: { year: number; month: number }) {
+  return `${String(period.month).padStart(2, '0')}/${period.year}`;
 }
 
 function chargeText(charge: RollForwardChargeInfo | undefined, records: RollForwardLedgerRecord[]) {
@@ -198,6 +293,8 @@ interface ChargeFacts {
   chargeId: string;
   year: number;
   amount: number;
+  /** The latest invoice date of the charge's records */
+  date: TimelessDateString;
   counterAccountIds: Set<string>;
   relatedYears: number[];
   text: string;
@@ -211,6 +308,7 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
   kind: TaxPayableMovementKind;
   relatedYear: number | null;
   reason: string;
+  advancePeriod: TaxPayableAdvancePeriod | null;
 } {
   const { year, relatedYears } = facts;
   const earlierYears = relatedYears.filter(relatedYear => relatedYear < year);
@@ -222,14 +320,34 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
         ? year
         : (earlierYears.at(-1) ?? laterYears[0] ?? null);
 
+  const isPayment = [...facts.counterAccountIds].some(id => facts.internalWalletIds.has(id));
+  const namedPeriod = periodInText(facts.text);
+  const advance = (reason: string, period: TaxPayableAdvancePeriod | null) => ({
+    kind: 'ADVANCES' as const,
+    relatedYear: period?.year ?? relatedYear,
+    reason: period ? `${reason}, for ${formatPeriod(period)}` : reason,
+    advancePeriod: period,
+  });
+  /** The deduced period, unless the years of relevance say otherwise */
+  const deducedPeriod = () => {
+    const period = deducedAdvancePeriod(facts.date);
+    return relatedYears.length === 0 || relatedYears.includes(period.year) ? period : null;
+  };
+
   if (facts.isTaxExpensesCharge) {
-    return { kind: 'TAX_FOR_YEAR', relatedYear: year, reason: `the ${year} tax-expense charge` };
+    return {
+      kind: 'TAX_FOR_YEAR',
+      relatedYear: year,
+      reason: `the ${year} tax-expense charge`,
+      advancePeriod: null,
+    };
   }
   if ([...facts.counterAccountIds].some(id => facts.withholdingAccountIds.has(id))) {
     return {
       kind: 'WITHHOLDING',
       relatedYear,
       reason: 'booked against a withholding tax account',
+      advancePeriod: null,
     };
   }
   if (WITHHOLDING_TEXT.test(facts.text)) {
@@ -237,13 +355,27 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
       kind: 'WITHHOLDING',
       relatedYear,
       reason: 'its description or tags name withholding at source',
+      advancePeriod: null,
     };
+  }
+  // an advance names itself, or the month it pays for: this comes before the year of relevance,
+  // since the January payment of the December advance is tied to the year before and still an
+  // advance
+  if (isPayment && facts.amount < 0 && (ADVANCE_TEXT.test(facts.text) || namedPeriod)) {
+    if (namedPeriod) {
+      return advance('a payment whose description names the month it pays', {
+        ...namedPeriod,
+        deduced: false,
+      });
+    }
+    return advance('a payment whose description or tags name an advance', deducedPeriod());
   }
   if (relatedYears.length > 0 && earlierYears.length === relatedYears.length) {
     return {
       kind: 'PRIOR_YEAR_BALANCE',
       relatedYear,
       reason: `tied to ${earlierYears.join(', ')} by its year of relevance or description`,
+      advancePeriod: null,
     };
   }
   if (relatedYears.length > 0 && laterYears.length === relatedYears.length) {
@@ -251,39 +383,32 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
       kind: 'OTHER',
       relatedYear,
       reason: `tied to a later year (${laterYears.join(', ')})`,
+      advancePeriod: null,
     };
   }
-  const isPayment = [...facts.counterAccountIds].some(id => facts.internalWalletIds.has(id));
   if (isPayment && facts.amount < 0) {
-    if (relatedYears.includes(year)) {
-      return { kind: 'ADVANCES', relatedYear, reason: `a payment tied to ${year}` };
-    }
-    if (ADVANCE_TEXT.test(facts.text)) {
-      return {
-        kind: 'ADVANCES',
-        relatedYear,
-        reason: 'a payment whose description or tags name an advance',
-      };
-    }
     if (PRIOR_YEAR_TEXT.test(facts.text)) {
       return {
         kind: 'PRIOR_YEAR_BALANCE',
         relatedYear,
         reason: 'a payment whose description or tags name an assessment or an earlier year',
+        advancePeriod: null,
       };
     }
-    return {
-      kind: 'ADVANCES',
-      relatedYear,
-      reason:
-        'a payment in the year with no year of relevance: counted as an advance. Set the year of relevance of a payment of an earlier year',
-    };
+    if (relatedYears.includes(year)) {
+      return advance(`a payment tied to ${year}`, deducedPeriod());
+    }
+    return advance(
+      'a payment with no year of relevance: counted as an advance, for the month its date implies. Set the year of relevance of a payment of an earlier year',
+      deducedPeriod(),
+    );
   }
   if (PRIOR_YEAR_TEXT.test(facts.text)) {
     return {
       kind: 'PRIOR_YEAR_BALANCE',
       relatedYear,
       reason: 'its description or tags name an assessment or an earlier year',
+      advancePeriod: null,
     };
   }
   return {
@@ -292,6 +417,7 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
     reason: isPayment
       ? 'money received from the tax authority with no year it relates to'
       : 'not a payment, a withholding credit or the tax-expense charge',
+    advancePeriod: null,
   };
 }
 
@@ -310,44 +436,25 @@ const LINE_LABELS: Record<TaxPayableMovementKind, string> = {
   OTHER: 'other movements',
 };
 
-export function buildTaxPayableRollForward(
+/** The movements of a set of charges on the accounts, classified as of `year` */
+function buildMovements(
   input: TaxPayableRollForwardInput,
-): TaxPayableRollForwardResult {
-  const { year } = input;
+  recordsByCharge: ReadonlyMap<string, RollForwardLedgerRecord[]>,
+  year: number,
+): TaxPayableMovement[] {
   const accounts = new Set(input.accountIds);
   const withholdingAccountIds = new Set(input.withholdingAccountIds.filter(Boolean));
   const internalWalletIds = new Set(input.internalWalletIds.filter(Boolean));
   const profitLossSortCodes = new Set(input.profitLossSortCodes);
-  const yearStart = `${year}-01-01`;
-
-  let openingBalance = 0;
-  const recordsByCharge = new Map<string, RollForwardLedgerRecord[]>();
-  for (const record of input.records) {
-    if (record.invoice_date > `${year}-12-31`) {
-      continue;
-    }
-    const movement = recordSlots(record)
-      .filter(slot => accounts.has(slot.entityId))
-      .reduce((sum, slot) => sum + slot.amount, 0);
-    if (record.invoice_date < yearStart) {
-      openingBalance += movement;
-      continue;
-    }
-    const chargeRecords = recordsByCharge.get(record.charge_id) ?? [];
-    chargeRecords.push(record);
-    recordsByCharge.set(record.charge_id, chargeRecords);
-  }
-  openingBalance = toCents(openingBalance);
 
   const movements: TaxPayableMovement[] = [];
   for (const [chargeId, records] of recordsByCharge) {
     let amount = 0;
     const counterAccountIds = new Set<string>();
-    const expenseByEntity = new Map<string, number>();
+    const profitLossByEntity = new Map<string, number>();
     for (const record of records) {
       const slots = recordSlots(record);
-      const touchesAccounts = slots.some(slot => accounts.has(slot.entityId));
-      if (!touchesAccounts) {
+      if (!slots.some(slot => accounts.has(slot.entityId))) {
         continue;
       }
       for (const slot of slots) {
@@ -358,66 +465,100 @@ export function buildTaxPayableRollForward(
         counterAccountIds.add(slot.entityId);
         const entity = input.entities.get(slot.entityId);
         if (entity?.sortCode != null && profitLossSortCodes.has(entity.sortCode)) {
-          // a debit to a profit and loss account is an expense
-          expenseByEntity.set(
+          // a debit to a profit and loss account is an expense, a credit is income
+          profitLossByEntity.set(
             slot.entityId,
-            (expenseByEntity.get(slot.entityId) ?? 0) - slot.amount,
+            (profitLossByEntity.get(slot.entityId) ?? 0) - slot.amount,
           );
         }
       }
     }
     amount = toCents(amount);
-    const hasExpense = [...expenseByEntity.values()].some(expense => Math.abs(expense) >= 0.005);
-    // a charge that nets to nil on the accounts is no movement, unless it books an expense
-    // against them (linkage paid together with it), which the add-back check must see
-    if (Math.abs(amount) < 0.005 && !hasExpense) {
+    const hasProfitLoss = [...profitLossByEntity.values()].some(value => Math.abs(value) >= 0.005);
+    // a charge that nets to nil on the accounts is no movement, unless it books linkage or
+    // interest against them (paid or refunded together with the balance), which a check must see
+    if (Math.abs(amount) < 0.005 && !hasProfitLoss) {
       continue;
     }
 
     const charge = input.charges.get(chargeId);
-    const { kind, relatedYear, reason } = classifyTaxPayableMovement({
+    const date = records
+      .map(record => record.invoice_date)
+      .sort()
+      .at(-1)!;
+    const { kind, relatedYear, reason, advancePeriod } = classifyTaxPayableMovement({
       chargeId,
       year,
       amount,
+      date,
       counterAccountIds,
-      relatedYears: relatedYearsOfCharge(charge),
+      relatedYears: relatedYearsOfCharge(charge, records),
       text: chargeText(charge, records),
       isTaxExpensesCharge: chargeId === input.taxExpensesChargeId,
       withholdingAccountIds,
       internalWalletIds,
     });
 
-    const expenseAccounts: TaxPayableExpenseAccount[] = [...expenseByEntity]
-      .map(([entityId, expense]) => {
+    const expenseAccounts: TaxPayableExpenseAccount[] = [...profitLossByEntity]
+      .map(([entityId, value]) => {
         const entity = input.entities.get(entityId);
+        const nontaxableLinkage = entity?.sortCode === 990 && entity.taxExcluded;
         return {
           entityId,
-          amount: toCents(expense),
+          amount: toCents(value),
           addedBack:
-            entityId === input.fineTaxCategoryId ||
-            (entity?.sortCode === 990 && entity.taxExcluded),
+            value > 0
+              ? entityId === input.fineTaxCategoryId || nontaxableLinkage
+              : nontaxableLinkage,
         };
       })
       .filter(account => Math.abs(account.amount) >= 0.005);
 
-    const note = input.notes.get(chargeId)?.trim() || null;
     movements.push({
       chargeId,
       kind,
       amount,
-      date: records
-        .map(record => record.invoice_date)
-        .sort()
-        .at(-1)!,
+      date,
       description: charge?.userDescription ?? records[0]?.description ?? null,
       relatedYear,
       reason,
+      advancePeriod,
       expenseAccounts,
-      note,
+      note: input.notes.get(chargeId)?.trim() || null,
       recordIds: records.map(record => record.id),
     });
   }
-  movements.sort((a, b) => a.date.localeCompare(b.date) || a.chargeId.localeCompare(b.chargeId));
+  return movements.sort(
+    (a, b) => a.date.localeCompare(b.date) || a.chargeId.localeCompare(b.chargeId),
+  );
+}
+
+export function buildTaxPayableRollForward(
+  input: TaxPayableRollForwardInput,
+): TaxPayableRollForwardResult {
+  const { year } = input;
+  const accounts = new Set(input.accountIds);
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+
+  let openingBalance = 0;
+  const recordsByCharge = new Map<string, RollForwardLedgerRecord[]>();
+  const nextYearRecordsByCharge = new Map<string, RollForwardLedgerRecord[]>();
+  for (const record of input.records) {
+    if (record.invoice_date < yearStart) {
+      openingBalance += recordSlots(record)
+        .filter(slot => accounts.has(slot.entityId))
+        .reduce((sum, slot) => sum + slot.amount, 0);
+      continue;
+    }
+    const byCharge = record.invoice_date > yearEnd ? nextYearRecordsByCharge : recordsByCharge;
+    const chargeRecords = byCharge.get(record.charge_id) ?? [];
+    chargeRecords.push(record);
+    byCharge.set(record.charge_id, chargeRecords);
+  }
+  openingBalance = toCents(openingBalance);
+
+  const movements = buildMovements(input, recordsByCharge, year);
 
   const lines = TAX_PAYABLE_MOVEMENT_KINDS.map(kind => {
     const lineMovements = movements.filter(movement => movement.kind === kind);
@@ -429,10 +570,22 @@ export function buildTaxPayableRollForward(
   });
   const lineOf = (kind: TaxPayableMovementKind) => lines.find(line => line.kind === kind)!;
 
+  // the advances for the year's months: paid in the year, and in the start of the year after
+  const advancesForYearMovements = [
+    ...movements,
+    ...buildMovements(input, nextYearRecordsByCharge, year + 1),
+  ].filter(movement => movement.kind === 'ADVANCES' && movement.advancePeriod?.year === year);
+  const advancesForYear = {
+    amount: toCents(-advancesForYearMovements.reduce((sum, movement) => sum + movement.amount, 0)),
+    movements: advancesForYearMovements,
+  };
+
   const closingBalance = toCents(
     openingBalance + lines.reduce((sum, line) => sum + line.amount, 0),
   );
-  const ledgerClosingBalance = toCents(input.ledgerClosingBalance);
+  const ledgerClosingBalance = toCents(
+    input.lineAccounts.reduce((sum, account) => sum + account.balance, 0),
+  );
   const taxForYear = lineOf('TAX_FOR_YEAR');
   const taxForYearDifference =
     input.computedTax == null ? null : toCents(taxForYear.amount - input.computedTax);
@@ -475,37 +628,69 @@ export function buildTaxPayableRollForward(
           : `${unexplained.length} of the ${other.movements.length} other movements have no note`,
   });
 
-  const notAddedBack = movements.filter(
-    movement =>
-      movement.expenseAccounts.some(account => !account.addedBack && account.amount > 0) &&
-      !movement.note,
-  );
+  const flagged = (wrong: (account: TaxPayableExpenseAccount) => boolean) =>
+    movements.filter(movement => movement.expenseAccounts.some(wrong) && !movement.note);
+  const notAddedBack = flagged(account => account.amount > 0 && !account.addedBack);
   checks.push({
     kind: 'NON_DEDUCTIBLE_ADDED_BACK',
     passed: notAddedBack.length === 0,
     message:
       notAddedBack.length === 0
-        ? 'Linkage, interest and fines on tax are booked to accounts the tax computation adds back'
+        ? 'Linkage, interest and fines paid on tax are booked to accounts the tax computation adds back'
         : `${notAddedBack.length} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on sort code 990)`,
   });
+  const refundIncomeTaxed = flagged(account => account.amount < 0 && !account.addedBack);
+  checks.push({
+    kind: 'REFUND_LINKAGE_EXCLUDED',
+    passed: refundIncomeTaxed.length === 0,
+    message:
+      refundIncomeTaxed.length === 0
+        ? 'Linkage and interest received on tax refunds are booked to accounts left out of taxable income'
+        : `${refundIncomeTaxed.length} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on sort code 990)`,
+  });
 
+  const lineAccountIds = new Set(input.lineAccounts.map(account => account.entityId));
+  const missing = input.lineAccounts.filter(
+    account => !accounts.has(account.entityId) && Math.abs(account.balance) >= 0.01,
+  );
+  const outsideLineAccountIds =
+    input.sortCode == null ? [] : input.accountIds.filter(id => !lineAccountIds.has(id));
   const ledgerDifference = toCents(closingBalance - ledgerClosingBalance);
+  const line = input.sortCode == null ? 'the tax payable accounts' : `sort code ${input.sortCode}`;
+  const problems = [
+    Math.abs(ledgerDifference) >= 0.01
+      ? `The closing balance differs from the ledger balance of ${line} by ${ledgerDifference.toFixed(2)}`
+      : null,
+    missing.length > 0
+      ? `on ${line} with a balance but not counted as tax payable: ${missing
+          .map(account => `${account.name} (${account.balance.toFixed(2)})`)
+          .join(', ')}`
+      : null,
+    outsideLineAccountIds.length > 0
+      ? `${outsideLineAccountIds.length} tax payable accounts are not on ${line}`
+      : null,
+  ].filter(Boolean);
   checks.push({
     kind: 'CLOSING_BALANCE_MATCHES_LEDGER',
-    passed: Math.abs(ledgerDifference) < 0.01,
+    passed: problems.length === 0,
     message:
-      Math.abs(ledgerDifference) < 0.01
-        ? 'The closing balance equals the ledger balance of the tax payable accounts'
-        : `The closing balance differs from the ledger balance of the tax payable accounts by ${ledgerDifference.toFixed(2)}`,
+      problems.length === 0
+        ? `The closing balance equals the ledger balance of ${line}${input.sortCode == null ? '' : ', the balance-sheet line'}`
+        : problems.join('; '),
   });
 
   return {
     year,
     accountIds: [...input.accountIds],
+    accountsSource: input.accountsSource,
+    sortCode: input.sortCode,
+    missingAccountIds: missing.map(account => account.entityId),
+    outsideLineAccountIds,
     openingBalance,
     lines,
     closingBalance,
     ledgerClosingBalance,
+    advancesForYear,
     closingBalanceMeaning: balanceMeaning(closingBalance),
     computedTax: input.computedTax,
     taxForYearDifference,
