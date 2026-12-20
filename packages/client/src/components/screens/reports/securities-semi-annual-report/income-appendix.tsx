@@ -1,11 +1,14 @@
 import type { ReactElement } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  SecuritiesCapitalLossOffsetRule,
   SecuritiesIncomeKind,
+  SecuritiesIncomeLocality,
   SecuritiesSemiAnnualIncomeFragmentDoc,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { Checkbox } from '../../../ui/checkbox.js';
 import { Amount, BilingualLabel, SectionHeading } from './declaration-line.js';
 import {
   formatShekels,
@@ -18,6 +21,7 @@ import {
 /* GraphQL */ `
   fragment SecuritiesSemiAnnualIncome on SecuritiesSemiAnnualReport {
     id
+    capitalLossOffsetRule
     incomeItems {
       id
       kind
@@ -35,6 +39,10 @@ import {
       israeliTaxWithheld {
         raw
       }
+      capitalLossOffsetEligible
+      capitalLossOffset {
+        raw
+      }
     }
   }
 `;
@@ -46,15 +54,36 @@ const COLUMNS: { he: string; en: string; numeric?: boolean }[] = [
   { he: 'ברוטו', en: 'Gross', numeric: true },
   { he: 'מס זר', en: 'Foreign tax', numeric: true },
   { he: 'מס שנוכה בישראל', en: 'Israeli tax', numeric: true },
+  { he: 'קיזוז הפסד הון', en: 'Capital loss offset', numeric: true },
 ];
+
+const RULE_NOTES: Record<SecuritiesCapitalLossOffsetRule, string> = {
+  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]:
+    'הפסד ההון של השנה קוזז מכל ההכנסות החייבות, תחילה מאלה שנוכה מהן הכי מעט מס זר.',
+  [SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld]:
+    'הפסד ההון של השנה קוזז רק מהכנסות שלא נוכה מהן מס זר.',
+  [SecuritiesCapitalLossOffsetRule.SelectedItems]: 'הפסד ההון של השנה קוזז רק מההכנסות שנבחרו.',
+};
+
+/** Local dividends are exempt for a company, so no loss offsets them */
+const isExempt = (item: { kind: SecuritiesIncomeKind; locality: SecuritiesIncomeLocality }) =>
+  item.kind === SecuritiesIncomeKind.Dividend && item.locality === SecuritiesIncomeLocality.Local;
 
 type Props = {
   data: FragmentType<typeof SecuritiesSemiAnnualIncomeFragmentDoc>;
+  /** When the accountant chooses the income the capital loss offsets: a record was (un)selected */
+  onToggleLossOffset?: (itemId: string, selected: boolean) => void;
 };
 
-/** Appendix B: the half's dividend and interest ledger records, by kind */
-export function IncomeAppendix({ data }: Props): ReactElement {
-  const { incomeItems } = getFragmentData(SecuritiesSemiAnnualIncomeFragmentDoc, data);
+/**
+ * Appendix B: the half's dividend and interest ledger records, by kind, with the capital loss each
+ * one took
+ */
+export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElement {
+  const { incomeItems, capitalLossOffsetRule } = getFragmentData(
+    SecuritiesSemiAnnualIncomeFragmentDoc,
+    data,
+  );
 
   return (
     <section
@@ -79,6 +108,11 @@ export function IncomeAppendix({ data }: Props): ReactElement {
               <table className="w-full text-xs">
                 <thead className="table-header-group">
                   <tr className="border-b border-gray-300 text-gray-600">
+                    {onToggleLossOffset && (
+                      <th className="px-1 py-2 align-bottom font-medium print:hidden">
+                        <span className="sr-only">Offset the capital loss</span>
+                      </th>
+                    )}
                     {COLUMNS.map(column => (
                       <th
                         key={column.en}
@@ -99,6 +133,18 @@ export function IncomeAppendix({ data }: Props): ReactElement {
                       key={item.id}
                       className="break-inside-avoid border-b border-gray-100 align-top"
                     >
+                      {onToggleLossOffset && (
+                        <td className="px-1 py-1.5 print:hidden">
+                          <Checkbox
+                            aria-label="Offset the capital loss against this income"
+                            checked={item.capitalLossOffsetEligible}
+                            disabled={isExempt(item)}
+                            onCheckedChange={checked =>
+                              onToggleLossOffset(item.id, checked === true)
+                            }
+                          />
+                        </td>
+                      )}
                       <td className="px-1 py-1.5">
                         <Link
                           to={ROUTES.CHARGES.DETAIL(item.chargeId)}
@@ -122,6 +168,13 @@ export function IncomeAppendix({ data }: Props): ReactElement {
                       <td className="px-1 py-1.5 text-end">
                         <Amount>{formatShekels(item.israeliTaxWithheld.raw)}</Amount>
                       </td>
+                      <td className="px-1 py-1.5 text-end">
+                        {item.capitalLossOffsetEligible ? (
+                          <Amount>{formatShekels(item.capitalLossOffset.raw)}</Amount>
+                        ) : (
+                          <span className="text-gray-400">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -132,7 +185,7 @@ export function IncomeAppendix({ data }: Props): ReactElement {
       })}
       <p className="text-xs text-gray-500">
         לפי רישומי הספרים בקטגוריות המס של הכנסות מניירות ערך, לפי תאריך הרישום. סכום שלילי הוא
-        ביטול.
+        ביטול. {RULE_NOTES[capitalLossOffsetRule]}
       </p>
     </section>
   );

@@ -12,6 +12,8 @@ export default gql`
       priorYearsLosses: Float
       " The company to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
+      " Which dividends and interest the year's capital loss may offset (s.92(a)(4)); all taxable income when omitted. Applies to the whole year: in the second half it also decides what the first half's loss offset, and so what it carries "
+      capitalLossOffset: SecuritiesCapitalLossOffsetInput
     ): SecuritiesSemiAnnualReport!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -39,6 +41,23 @@ export default gql`
     LOCAL
     " the issuer resides abroad "
     FOREIGN
+  }
+
+  " Which dividends and interest a year's capital loss may offset (s.92(a)(4)). Offsetting income on which foreign tax was withheld loses its foreign tax credit, so the accountant chooses "
+  enum SecuritiesCapitalLossOffsetRule {
+    " Every taxable dividend and interest, the kinds with the least foreign tax per shekel first: the default "
+    ALL_TAXABLE_INCOME
+    " Only the dividends and interest with no foreign tax withheld "
+    NO_FOREIGN_TAX_WITHHELD
+    " Only the dividends and interest named in itemIds "
+    SELECTED_ITEMS
+  }
+
+  " The dividends and interest a year's capital loss may offset in the semi-annual securities report "
+  input SecuritiesCapitalLossOffsetInput {
+    rule: SecuritiesCapitalLossOffsetRule!
+    " For SELECTED_ITEMS: the income records to offset, each by its ledger record id, its charge id or its execution id (see incomeItems). An empty list offsets no income; not allowed with another rule "
+    itemIds: [ID!]
   }
 
   " Why the advance is lower than the tax on the half's events, or nothing at all "
@@ -101,6 +120,8 @@ export default gql`
     incomeSummary: [SecuritiesIncomeSummary!]!
     " The year's capital loss offset against the half's dividends and interest (s.92(a)(4)) "
     capitalLossOffsetAgainstIncome: FinancialIntAmount!
+    " The rule that chose the dividends and interest the capital loss could offset; see incomeItems for what it offset in each "
+    capitalLossOffsetRule: SecuritiesCapitalLossOffsetRule!
     " Of the capital loss offset against the dividends and interest, the part from the first half's loss, carried into the second (the older loss is used first); the rest is the half's own "
     firstHalfCapitalLossOffsetAgainstIncome: FinancialIntAmount!
 
@@ -212,6 +233,8 @@ export default gql`
     locality: SecuritiesIncomeLocality!
     " The charge the ledger record belongs to "
     chargeId: UUID!
+    " The securities execution behind the record, when it can be traced "
+    executionId: UUID
     " The ledger record's invoice date; it decides the half "
     date: TimelessDate!
     " The security, as the bank names it, when the record's execution is known "
@@ -224,6 +247,10 @@ export default gql`
     foreignTaxWithheld: FinancialAmount!
     " Israeli tax withheld at source on the record's income, in ILS "
     israeliTaxWithheld: FinancialAmount!
+    " Whether the capital loss offset selection lets the year's capital loss offset this record; never for exempt local dividends "
+    capitalLossOffsetEligible: Boolean!
+    " The year's capital loss offset against this record (s.92(a)(4)), in ILS "
+    capitalLossOffset: FinancialAmount!
   }
 
   " A securities expense tax category and what the ledger booked on it in the half "

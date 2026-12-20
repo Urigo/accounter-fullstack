@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { SemiAnnualAdvanceNote, YearHalf } from '../../../../../gql/graphql.js';
+import {
+  SecuritiesCapitalLossOffsetRule,
+  SemiAnnualAdvanceNote,
+  YearHalf,
+} from '../../../../../gql/graphql.js';
 import {
   advanceNoteText,
+  capitalLossOffsetInput,
   defaultSemiAnnualFilter,
   formatShekels,
   formatShortDate,
@@ -11,6 +16,7 @@ import {
   selectableYears,
   semiAnnualFileName,
   semiAnnualFilterSchema,
+  toggleLossOffsetItem,
 } from '../helpers.js';
 
 describe('defaultSemiAnnualFilter', () => {
@@ -170,5 +176,60 @@ describe('formatting', () => {
   it('writes a tax rate as a percentage', () => {
     expect(formatTaxRate(0.23)).toBe('23%');
     expect(formatTaxRate(0.075)).toBe('7.5%');
+  });
+});
+
+describe('capitalLossOffsetInput', () => {
+  it('sends nothing for the default rule', () => {
+    expect(capitalLossOffsetInput({})).toBeNull();
+    expect(
+      capitalLossOffsetInput({ lossOffsetRule: SecuritiesCapitalLossOffsetRule.AllTaxableIncome }),
+    ).toBeNull();
+  });
+
+  it('sends a rule without item ids', () => {
+    expect(
+      capitalLossOffsetInput({
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld,
+        lossOffsetItemIds: ['stale'],
+      }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld });
+  });
+
+  it('sends the selected items, none when nothing is selected yet', () => {
+    expect(
+      capitalLossOffsetInput({ lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.SelectedItems, itemIds: [] });
+    expect(
+      capitalLossOffsetInput({
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems,
+        lossOffsetItemIds: ['a'],
+      }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.SelectedItems, itemIds: ['a'] });
+  });
+});
+
+describe('toggleLossOffsetItem', () => {
+  const filter = {
+    year: 2026,
+    half: YearHalf.H1,
+    lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems,
+    lossOffsetItemIds: ['a'],
+  };
+
+  it('adds an item once', () => {
+    expect(toggleLossOffsetItem(filter, 'b', true).lossOffsetItemIds).toEqual(['a', 'b']);
+    expect(toggleLossOffsetItem(filter, 'a', true).lossOffsetItemIds).toEqual(['a']);
+  });
+
+  it('removes an item', () => {
+    expect(toggleLossOffsetItem(filter, 'a', false).lossOffsetItemIds).toEqual([]);
+  });
+
+  it('keeps the selection in the URL filter', () => {
+    expect(semiAnnualFilterSchema.parse(toggleLossOffsetItem(filter, 'b', true))).toEqual({
+      ...filter,
+      lossOffsetItemIds: ['a', 'b'],
+    });
   });
 });

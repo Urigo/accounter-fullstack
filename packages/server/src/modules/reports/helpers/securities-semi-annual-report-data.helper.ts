@@ -100,6 +100,8 @@ export type SemiAnnualSale = SemiAnnualSaleFigures & {
 export type SemiAnnualIncomeItem = SemiAnnualIncomeFigures & {
   id: string;
   chargeId: string;
+  /** The execution behind the record, when it can be traced */
+  executionId: string | null;
   date: TimelessDateString;
   security: string | null;
   description: string | null;
@@ -414,6 +416,7 @@ export async function collectHalfSecuritiesIncome(
       kind: bucket.kind,
       locality: bucket.locality,
       chargeId: record.charge_id,
+      executionId: execution?.id ?? null,
       date: record.invoice_date,
       security: execution ? describeSecurity(execution) : null,
       description: record.description,

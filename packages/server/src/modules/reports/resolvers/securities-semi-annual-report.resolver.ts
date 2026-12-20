@@ -16,16 +16,34 @@ import {
 import {
   computeSemiAnnualDeclaration,
   getSemiAnnualPeriod,
+  type CapitalLossOffsetSelection,
 } from '../helpers/securities-semi-annual-report.helper.js';
 import type { ReportsModule } from '../types.js';
 
 const MIN_YEAR = 2000;
 
+function toCapitalLossOffsetSelection(
+  input: ReportsModule.SecuritiesCapitalLossOffsetInput | null | undefined,
+): CapitalLossOffsetSelection {
+  if (!input) {
+    return { rule: 'ALL_TAXABLE_INCOME' };
+  }
+  if (input.rule === 'SELECTED_ITEMS') {
+    return { rule: 'SELECTED_ITEMS', itemIds: input.itemIds ?? [] };
+  }
+  if (input.itemIds != null) {
+    throw new GraphQLError(`itemIds can only be given with the SELECTED_ITEMS rule`, {
+      extensions: { code: 'BAD_USER_INPUT' },
+    });
+  }
+  return { rule: input.rule };
+}
+
 export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
   Query: {
     securitiesSemiAnnualReport: async (
       _,
-      { year, half, priorYearsLosses, businessId: requestedBusinessId },
+      { year, half, priorYearsLosses, businessId: requestedBusinessId, capitalLossOffset },
       { injector },
     ) => {
       if (!Number.isInteger(year) || year < MIN_YEAR || year > currentTenantYear()) {
@@ -39,6 +57,8 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           extensions: { code: 'BAD_USER_INPUT' },
         });
       }
+
+      const lossOffsetSelection = toCapitalLossOffsetSelection(capitalLossOffset);
 
       // A requested business must be within the read scope; default to the request's own
       let ownerId: string;
@@ -96,6 +116,7 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
         sales: disposals.sales,
         income: securitiesIncome.income,
         expenses: expenses.reduce((total, expense) => total + expense.amount, 0),
+        capitalLossOffset: lossOffsetSelection,
       };
       const declaration = computeSemiAnnualDeclaration(
         firstHalfDisposals && firstHalfIncome
@@ -131,7 +152,13 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
         ),
       );
 
-      const id = `securities-semi-annual:${ownerId}:${year}:${half}:${priorYearsLosses ?? 0}`;
+      const id = [
+        `securities-semi-annual:${ownerId}:${year}:${half}:${priorYearsLosses ?? 0}`,
+        lossOffsetSelection.rule,
+        ...(lossOffsetSelection.rule === 'SELECTED_ITEMS'
+          ? [[...new Set(lossOffsetSelection.itemIds)].sort().join(',')]
+          : []),
+      ].join(':');
       const int = (amount: number) => formatFinancialIntAmount(amount, localCurrency);
       const intOrNull = (amount: number | null) => (amount == null ? null : int(amount));
       const amount = (value: number, currency: Currency = localCurrency) =>
@@ -171,6 +198,7 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           foreignTaxCredit: intOrNull(bucket.foreignTaxCredit),
         })),
         capitalLossOffsetAgainstIncome: int(declaration.capitalLossOffsetAgainstIncome),
+        capitalLossOffsetRule: declaration.capitalLossOffsetRule,
         firstHalfCapitalLossOffsetAgainstIncome: int(
           declaration.firstHalfCapitalLossOffsetAgainstIncome,
         ),
@@ -213,17 +241,20 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           israeliTaxWithheld: amount(sale.israeliTaxWithheld),
           error: sale.error,
         })),
-        incomeItems: securitiesIncome.income.map(item => ({
+        incomeItems: securitiesIncome.income.map((item, index) => ({
           id: item.id,
           kind: item.kind,
           locality: item.locality,
           chargeId: item.chargeId,
+          executionId: item.executionId,
           date: item.date,
           security: item.security,
           description: item.description,
           gross: amount(item.gross),
           foreignTaxWithheld: amount(item.foreignTaxWithheld),
           israeliTaxWithheld: amount(item.israeliTaxWithheld),
+          capitalLossOffsetEligible: declaration.incomeItemOffsets[index]?.eligible ?? false,
+          capitalLossOffset: amount(declaration.incomeItemOffsets[index]?.capitalLossOffset ?? 0),
         })),
         issues: issues.map((issue, index) => ({
           id: `${id}:issue:${index}`,

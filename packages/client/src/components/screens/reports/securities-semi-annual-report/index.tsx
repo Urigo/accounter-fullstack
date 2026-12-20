@@ -1,7 +1,10 @@
 import { useCallback, useContext, useMemo, type ReactElement } from 'react';
 import { Printer } from 'lucide-react';
 import { useQuery } from 'urql';
-import { SecuritiesSemiAnnualReportScreenDocument } from '../../../../gql/graphql.js';
+import {
+  SecuritiesCapitalLossOffsetRule,
+  SecuritiesSemiAnnualReportScreenDocument,
+} from '../../../../gql/graphql.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
@@ -13,10 +16,12 @@ import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Button } from '../../../ui/button.js';
 import { DeclarationDocument } from './declaration-document.js';
 import {
+  capitalLossOffsetInput,
   defaultSemiAnnualFilter,
   SECURITIES_SEMI_ANNUAL_PARAM,
   semiAnnualFileName,
   semiAnnualFilterSchema,
+  toggleLossOffsetItem,
   type SemiAnnualFilter,
 } from './helpers.js';
 import { IncomeAppendix } from './income-appendix.js';
@@ -31,12 +36,14 @@ import { SalesAppendix } from './sales-appendix.js';
     $half: YearHalf!
     $priorYearsLosses: Float
     $businessId: UUID
+    $capitalLossOffset: SecuritiesCapitalLossOffsetInput
   ) {
     securitiesSemiAnnualReport(
       year: $year
       half: $half
       priorYearsLosses: $priorYearsLosses
       businessId: $businessId
+      capitalLossOffset: $capitalLossOffset
     ) {
       id
       year
@@ -88,6 +95,7 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
       half: filter.half,
       priorYearsLosses: filter.priorYearsLosses ?? null,
       businessId: businessId || null,
+      capitalLossOffset: capitalLossOffsetInput(filter),
     },
   });
   const report = data?.securitiesSemiAnnualReport;
@@ -145,7 +153,15 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
                   issueCount={report.issues.length}
                 />
                 <SalesAppendix data={report} />
-                <IncomeAppendix data={report} />
+                <IncomeAppendix
+                  data={report}
+                  onToggleLossOffset={
+                    filter.lossOffsetRule === SecuritiesCapitalLossOffsetRule.SelectedItems
+                      ? (itemId, selected) =>
+                          onFilterChange(toggleLossOffsetItem(filter, itemId, selected))
+                      : undefined
+                  }
+                />
               </div>
             </div>
           </>

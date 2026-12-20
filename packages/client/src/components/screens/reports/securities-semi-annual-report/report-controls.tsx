@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { YearHalf } from '../../../../gql/graphql.js';
+import { SecuritiesCapitalLossOffsetRule, YearHalf } from '../../../../gql/graphql.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import type { AdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { cn } from '../../../../lib/utils.js';
@@ -12,7 +12,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import { HALF_LABELS, selectableYears, type SemiAnnualFilter } from './helpers.js';
+import {
+  HALF_LABELS,
+  LOSS_OFFSET_RULE_LABELS,
+  selectableYears,
+  type SemiAnnualFilter,
+} from './helpers.js';
 
 const HALVES = [YearHalf.H1, YearHalf.H2];
 
@@ -116,9 +121,16 @@ export function ReportControls({
         <Label>Tax year</Label>
         <Select
           value={String(filter.year)}
-          // the carried-forward losses are as of 1 January of a year, so they don't carry to another
+          // the carried-forward losses are as of 1 January of a year, and the loss offset selection
+          // is the year's, so neither carries to another
           onValueChange={year =>
-            onChange({ ...filter, year: Number(year), priorYearsLosses: undefined })
+            onChange({
+              ...filter,
+              year: Number(year),
+              priorYearsLosses: undefined,
+              lossOffsetRule: undefined,
+              lossOffsetItemIds: undefined,
+            })
           }
         >
           <SelectTrigger className="w-28">
@@ -166,6 +178,37 @@ export function ReportControls({
           value={filter.priorYearsLosses}
           onCommit={priorYearsLosses => onChange({ ...filter, priorYearsLosses })}
         />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Capital loss offsets</Label>
+        <Select
+          value={filter.lossOffsetRule ?? SecuritiesCapitalLossOffsetRule.AllTaxableIncome}
+          onValueChange={rule =>
+            onChange({
+              ...filter,
+              lossOffsetRule:
+                rule === SecuritiesCapitalLossOffsetRule.AllTaxableIncome
+                  ? undefined
+                  : (rule as SecuritiesCapitalLossOffsetRule),
+              lossOffsetItemIds:
+                rule === SecuritiesCapitalLossOffsetRule.SelectedItems
+                  ? filter.lossOffsetItemIds
+                  : undefined,
+            })
+          }
+        >
+          <SelectTrigger className="w-80">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.values(SecuritiesCapitalLossOffsetRule).map(rule => (
+              <SelectItem key={rule} value={rule}>
+                {LOSS_OFFSET_RULE_LABELS[rule]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </div>
   );
