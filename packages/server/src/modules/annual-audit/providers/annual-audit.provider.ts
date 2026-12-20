@@ -25,7 +25,7 @@ import type {
   IUpsertStep05EvidenceQuery,
   IUpsertStep09StatusQuery,
   IUpsertStepStatusQuery,
-  IUpsertTaxPayableEvidenceEntryQuery,
+  IUpsertTaxPayableNoteQuery,
   SetAnnualAuditStep09StatusInput,
   SetAnnualAuditStepStatusInput,
   SetAnnualAuditWorkingTemplateInput,
@@ -194,29 +194,28 @@ const getBalanceCharge = sql<IGetBalanceChargeQuery>`
     AND user_description ILIKE '%balance%'`;
 
 /**
- * Sets, or with a null value drops, one entry of a step 13 evidence map (the notes on tax payable
- * movements, or the months of advance payments), keyed by charge, in one statement: the other
- * entries, the other evidence keys, the status and the step notes are left as they are, and two
- * entries saved at once cannot overwrite each other.
+ * Sets, or with a null note drops, the accountant's note on one tax payable movement in the step 13
+ * evidence, in one statement: the other notes, the other evidence keys, the status and the step
+ * notes are left as they are, and two notes saved at once cannot overwrite each other.
  */
-const upsertTaxPayableEvidenceEntry = sql<IUpsertTaxPayableEvidenceEntryQuery>`
+const upsertTaxPayableNote = sql<IUpsertTaxPayableNoteQuery>`
   INSERT INTO accounter_schema.annual_audit_step_status
     (owner_id, year, step_id, status, evidence_json)
   VALUES (
     $ownerId!, $year!, '13', 'PENDING',
-    CASE WHEN $value::text IS NULL THEN '{}'::jsonb
-      ELSE jsonb_build_object($key!::text, jsonb_build_object($chargeId!::text, $value::text))
+    CASE WHEN $note::text IS NULL THEN '{}'::jsonb
+      ELSE jsonb_build_object('taxPayableNotes', jsonb_build_object($chargeId!::text, $note::text))
     END
   )
   ON CONFLICT (owner_id, year, step_id) DO UPDATE
     SET evidence_json = jsonb_set(
       COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb),
-      ARRAY[$key!::text],
-      CASE WHEN $value::text IS NULL
-        THEN COALESCE(annual_audit_step_status.evidence_json->$key!::text, '{}'::jsonb)
+      '{taxPayableNotes}',
+      CASE WHEN $note::text IS NULL
+        THEN COALESCE(annual_audit_step_status.evidence_json->'taxPayableNotes', '{}'::jsonb)
           - $chargeId!::text
-        ELSE COALESCE(annual_audit_step_status.evidence_json->$key!::text, '{}'::jsonb)
-          || jsonb_build_object($chargeId!::text, $value::text)
+        ELSE COALESCE(annual_audit_step_status.evidence_json->'taxPayableNotes', '{}'::jsonb)
+          || jsonb_build_object($chargeId!::text, $note::text)
       END
     )
   RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
@@ -224,8 +223,6 @@ const upsertTaxPayableEvidenceEntry = sql<IUpsertTaxPayableEvidenceEntryQuery>`
 
 /** The step 13 evidence key holding the notes on tax payable movements, by charge ID */
 const TAX_PAYABLE_NOTES_KEY = 'taxPayableNotes';
-/** The step 13 evidence key holding the months of advance payments set by the user, by charge ID */
-const TAX_PAYABLE_ADVANCE_PERIODS_KEY = 'taxPayableAdvancePeriods';
 
 /** Step 05 evidence keys holding each report's working template. */
 const WORKING_TEMPLATE_KEYS: ReadonlyArray<{ reportType: AnnualAuditReportType; key: string }> = [
@@ -487,72 +484,12 @@ export class AnnualAuditProvider {
     note?: string | null;
   }): Promise<AnnualAuditStepStatusResult> {
     const note = input.note?.trim() || null;
-    const [row] = await upsertTaxPayableEvidenceEntry.run(
-      {
-        ownerId: input.ownerId,
-        year: input.year,
-        chargeId: input.chargeId,
-        key: TAX_PAYABLE_NOTES_KEY,
-        value: note,
-      },
+    const [row] = await upsertTaxPayableNote.run(
+      { ownerId: input.ownerId, year: input.year, chargeId: input.chargeId, note },
       this.db,
     );
     if (!row) {
       throw new Error('Failed to save the tax payable movement note');
-    }
-    return this.mapStepStatusRow(row);
-  }
-
-  /**
-   * The months set for advance payments, by charge ID, from the step 13 evidence of the given years
-   * (a payment's month is stored with the year it was paid in)
-   */
-  public async getTaxPayableAdvancePeriods(
-    ownerId: string,
-    years: readonly number[],
-  ): Promise<Map<string, { year: number; month: number }>> {
-    const periods = new Map<string, { year: number; month: number }>();
-    for (const year of years) {
-      const [row] = await getStepStatus.run({ ownerId, year, stepId: '13' }, this.db);
-      for (const [chargeId, value] of readEvidenceMap(
-        row?.evidence_json,
-        TAX_PAYABLE_ADVANCE_PERIODS_KEY,
-      )) {
-        const period = parseAdvancePeriod(value);
-        if (period) {
-          periods.set(chargeId, period);
-        }
-      }
-    }
-    return periods;
-  }
-
-  /**
-   * Sets, or with a null period removes, the month an advance payment pays for (YYYY-MM). It is
-   * stored with the year the payment was made in, `paymentYear`
-   */
-  public async setTaxPayableAdvancePeriod(input: {
-    ownerId: string;
-    paymentYear: number;
-    chargeId: string;
-    period?: string | null;
-  }): Promise<AnnualAuditStepStatusResult> {
-    const period = input.period?.trim() || null;
-    if (period && !parseAdvancePeriod(period)) {
-      throw new GraphQLError(`Invalid advance period "${period}": expected YYYY-MM`);
-    }
-    const [row] = await upsertTaxPayableEvidenceEntry.run(
-      {
-        ownerId: input.ownerId,
-        year: input.paymentYear,
-        chargeId: input.chargeId,
-        key: TAX_PAYABLE_ADVANCE_PERIODS_KEY,
-        value: period,
-      },
-      this.db,
-    );
-    if (!row) {
-      throw new Error('Failed to save the advance period');
     }
     return this.mapStepStatusRow(row);
   }
@@ -581,35 +518,20 @@ export class AnnualAuditProvider {
   }
 }
 
-/** Reads one map of step 13 evidence (charge ID to text), ignoring anything malformed */
-function readEvidenceMap(evidence: unknown, key: string): Map<string, string> {
-  const entries = new Map<string, string>();
-  if (!evidence || typeof evidence !== 'object') {
-    return entries;
-  }
-  const stored = (evidence as Record<string, unknown>)[key];
-  if (!stored || typeof stored !== 'object') {
-    return entries;
-  }
-  for (const [chargeId, value] of Object.entries(stored)) {
-    if (typeof value === 'string' && value.trim()) {
-      entries.set(chargeId, value.trim());
-    }
-  }
-  return entries;
-}
-
 /** Reads the notes on tax payable movements out of step 13 evidence, ignoring anything malformed */
 export function readTaxPayableNotes(evidence: unknown): Map<string, string> {
-  return readEvidenceMap(evidence, TAX_PAYABLE_NOTES_KEY);
-}
-
-/** A YYYY-MM month, or null when it is not one */
-export function parseAdvancePeriod(value: string): { year: number; month: number } | null {
-  const match = value.match(/^(\d{4})-(\d{2})$/);
-  if (!match) {
-    return null;
+  const notes = new Map<string, string>();
+  if (!evidence || typeof evidence !== 'object') {
+    return notes;
   }
-  const month = Number(match[2]);
-  return month >= 1 && month <= 12 ? { year: Number(match[1]), month } : null;
+  const stored = (evidence as Record<string, unknown>)[TAX_PAYABLE_NOTES_KEY];
+  if (!stored || typeof stored !== 'object') {
+    return notes;
+  }
+  for (const [chargeId, note] of Object.entries(stored)) {
+    if (typeof note === 'string' && note.trim()) {
+      notes.set(chargeId, note.trim());
+    }
+  }
+  return notes;
 }

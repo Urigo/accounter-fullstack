@@ -15,18 +15,12 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 
 /** The line of the roll-forward a movement is counted in */
 export type TaxPayableMovementKind =
-  | 'PRIOR_YEAR_BALANCE'
-  | 'ADVANCES'
-  | 'WITHHOLDING'
-  | 'FOREIGN_WITHHOLDING'
-  | 'TAX_FOR_YEAR'
-  | 'OTHER';
+  'PRIOR_YEAR_BALANCE' | 'ADVANCES' | 'WITHHOLDING' | 'TAX_FOR_YEAR' | 'OTHER';
 
 export const TAX_PAYABLE_MOVEMENT_KINDS: readonly TaxPayableMovementKind[] = [
   'PRIOR_YEAR_BALANCE',
   'ADVANCES',
   'WITHHOLDING',
-  'FOREIGN_WITHHOLDING',
   'TAX_FOR_YEAR',
   'OTHER',
 ];
@@ -36,8 +30,6 @@ export type TaxPayableCheckKind =
   | 'OTHER_MOVEMENTS_EXPLAINED'
   | 'NON_DEDUCTIBLE_ADDED_BACK'
   | 'REFUND_LINKAGE_EXCLUDED'
-  | 'FOREIGN_TAX_CREDIT'
-  | 'ADVANCE_PERIODS_CONFIRMED'
   | 'CLOSING_BALANCE_MATCHES_LEDGER';
 
 /** Where the tax payable accounts come from */
@@ -55,14 +47,8 @@ export interface TaxPayableLineAccount {
 export interface TaxPayableAdvancePeriod {
   year: number;
   month: number;
-  /** True when read off the payment date, not named in the description nor set by the user */
+  /** True when read off the payment date, not named in the description */
   deduced: boolean;
-  /**
-   * True for a January payment that names no month: it is proposed as the advance for the
-   * December before, which the user confirms (or sets to January), since late December advances
-   * are paid in January too
-   */
-  needsConfirmation: boolean;
 }
 
 /** Whether the closing balance is owed to the tax authority, due back from it, or nil */
@@ -121,14 +107,11 @@ export interface TaxPayableRollForwardInput {
   /** The year's tax-expense charge (generated in step 4), when there is one */
   taxExpensesChargeId: string | null;
   /**
-   * Accounts Israeli tax withheld at source is booked to before it is credited against the tax
-   * payable (bank deposit interest, local dividends and bonds)
+   * Accounts withheld tax is booked to before it is credited against the tax payable (bank deposit
+   * interest, local and foreign dividends and bonds). They can sit on the tax authority's sort
+   * code, and so be tax payable accounts themselves
    */
   withholdingAccountIds: readonly string[];
-  /** Accounts foreign tax withheld abroad is booked to: a foreign tax credit, not an Israeli advance */
-  foreignWithholdingAccountIds: readonly string[];
-  /** The months the user set or confirmed for advance payments, by charge ID */
-  advancePeriods: ReadonlyMap<string, { year: number; month: number }>;
   /** The business's own bank, card and wallet accounts: a movement against one is a payment */
   internalWalletIds: readonly string[];
   /** The admin context's fines tax category: added back in the tax computation */
@@ -167,6 +150,8 @@ export interface TaxPayableMovement {
   reason: string;
   /** For an advance, the month it pays for */
   advancePeriod: TaxPayableAdvancePeriod | null;
+  /** Money received from the tax authority: a credit to the accounts against the business's own accounts */
+  moneyReceived: boolean;
   /**
    * Linkage, interest and fines booked to the profit and loss against the tax payable, in this
    * charge. In Israel these are not deductible, so each must be an add-back of the tax computation.
@@ -290,14 +275,12 @@ export function periodInText(text: string): { year: number; month: number } | nu
  */
 export function deducedAdvancePeriod(date: TimelessDateString): TaxPayableAdvancePeriod {
   const [year, month, day] = date.split('-').map(Number);
-  if (month === 1) {
-    // the December advance, or a January one paid early: proposed as December, for the user
-    return { year: year - 1, month: 12, deduced: true, needsConfirmation: true };
-  }
   if (day > ADVANCE_LATEST_DAY_FOR_PREVIOUS_MONTH) {
-    return { year, month, deduced: true, needsConfirmation: false };
+    return { year, month, deduced: true };
   }
-  return { year, month: month - 1, deduced: true, needsConfirmation: false };
+  return month === 1
+    ? { year: year - 1, month: 12, deduced: true }
+    : { year, month: month - 1, deduced: true };
 }
 
 function formatPeriod(period: { year: number; month: number }) {
@@ -319,10 +302,7 @@ interface ChargeFacts {
   /** The latest invoice date of the charge's records */
   date: TimelessDateString;
   /** The tax payable accounts the charge moves */
-  payableAccountIds: Set<string>;
-  /** The month the user set or confirmed for this payment */
-  confirmedPeriod?: { year: number; month: number } | null;
-  foreignWithholdingAccountIds: ReadonlySet<string>;
+  payableAccountIds: ReadonlySet<string>;
   counterAccountIds: Set<string>;
   relatedYears: number[];
   text: string;
@@ -370,32 +350,19 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
       advancePeriod: null,
     };
   }
-  // tax withheld abroad or at source, booked to a withholding account that is itself part of the
-  // tax payable line, or credited against the tax payable from one
-  const onAccount = (ids: ReadonlySet<string>) =>
-    [...facts.payableAccountIds].some(id => ids.has(id));
-  const againstAccount = (ids: ReadonlySet<string>) =>
-    [...facts.counterAccountIds].some(id => ids.has(id));
-  if (
-    onAccount(facts.foreignWithholdingAccountIds) ||
-    againstAccount(facts.foreignWithholdingAccountIds)
-  ) {
-    return {
-      kind: 'FOREIGN_WITHHOLDING',
-      relatedYear,
-      reason: onAccount(facts.foreignWithholdingAccountIds)
-        ? 'tax withheld abroad, booked to a foreign withholding account'
-        : 'credited against a foreign withholding account',
-      advancePeriod: null,
-    };
-  }
-  if (onAccount(facts.withholdingAccountIds) || againstAccount(facts.withholdingAccountIds)) {
+  if ([...facts.payableAccountIds].some(id => facts.withholdingAccountIds.has(id))) {
     return {
       kind: 'WITHHOLDING',
       relatedYear,
-      reason: onAccount(facts.withholdingAccountIds)
-        ? 'tax withheld at source, booked to a withholding account'
-        : 'credited against a withholding tax account',
+      reason: 'tax withheld, booked to a withholding account of the tax payable line',
+      advancePeriod: null,
+    };
+  }
+  if ([...facts.counterAccountIds].some(id => facts.withholdingAccountIds.has(id))) {
+    return {
+      kind: 'WITHHOLDING',
+      relatedYear,
+      reason: 'booked against a withholding tax account',
       advancePeriod: null,
     };
   }
@@ -410,19 +377,11 @@ export function classifyTaxPayableMovement(facts: ChargeFacts): {
   // an advance names itself, or the month it pays for: this comes before the year of relevance,
   // since the January payment of the December advance is tied to the year before and still an
   // advance
-  if (isPayment && facts.amount < 0 && facts.confirmedPeriod) {
-    return advance('a payment whose month was set in this step', {
-      ...facts.confirmedPeriod,
-      deduced: false,
-      needsConfirmation: false,
-    });
-  }
   if (isPayment && facts.amount < 0 && (ADVANCE_TEXT.test(facts.text) || namedPeriod)) {
     if (namedPeriod) {
       return advance('a payment whose description names the month it pays', {
         ...namedPeriod,
         deduced: false,
-        needsConfirmation: false,
       });
     }
     return advance('a payment whose description or tags name an advance', deducedPeriod());
@@ -489,7 +448,6 @@ const LINE_LABELS: Record<TaxPayableMovementKind, string> = {
   PRIOR_YEAR_BALANCE: 'prior-year balance paid',
   ADVANCES: 'advances paid',
   WITHHOLDING: 'withholding credited',
-  FOREIGN_WITHHOLDING: 'foreign tax withheld',
   TAX_FOR_YEAR: 'tax for the year',
   OTHER: 'other movements',
 };
@@ -502,11 +460,8 @@ function buildMovements(
 ): TaxPayableMovement[] {
   const accounts = new Set(input.accountIds);
   const withholdingAccountIds = new Set(input.withholdingAccountIds.filter(Boolean));
-  const foreignWithholdingAccountIds = new Set(input.foreignWithholdingAccountIds.filter(Boolean));
   const internalWalletIds = new Set(input.internalWalletIds.filter(Boolean));
   const profitLossSortCodes = new Set(input.profitLossSortCodes);
-  const isWithholdingAccount = (id: string) =>
-    withholdingAccountIds.has(id) || foreignWithholdingAccountIds.has(id);
 
   const movements: TaxPayableMovement[] = [];
   for (const [chargeId, records] of recordsByCharge) {
@@ -520,9 +475,11 @@ function buildMovements(
       if (payableSlots.length === 0) {
         continue;
       }
-      // income or expense against a withholding account is the income the tax was withheld from
-      // (a dividend, interest), not linkage or interest on tax
-      const onTaxAuthoritySide = payableSlots.some(slot => !isWithholdingAccount(slot.entityId));
+      // income against a withholding account is the income the tax was withheld from (a dividend,
+      // interest), not linkage or interest on tax
+      const onTaxAuthoritySide = payableSlots.some(
+        slot => !withholdingAccountIds.has(slot.entityId),
+      );
       for (const slot of slots) {
         if (accounts.has(slot.entityId)) {
           amount += slot.amount;
@@ -564,8 +521,6 @@ function buildMovements(
       date,
       counterAccountIds,
       payableAccountIds,
-      confirmedPeriod: input.advancePeriods.get(chargeId) ?? null,
-      foreignWithholdingAccountIds,
       relatedYears: relatedYearsOfCharge(charge, records),
       text: chargeText(charge, records),
       isTaxExpensesCharge: chargeId === input.taxExpensesChargeId,
@@ -597,6 +552,7 @@ function buildMovements(
       relatedYear,
       reason,
       advancePeriod,
+      moneyReceived: amount > 0 && [...counterAccountIds].some(id => internalWalletIds.has(id)),
       expenseAccounts,
       note: input.notes.get(chargeId)?.trim() || null,
       recordIds: records.map(record => record.id),
@@ -713,7 +669,10 @@ export function buildTaxPayableRollForward(
         ? 'Linkage, interest and fines paid on tax are booked to accounts the tax computation adds back'
         : `${notAddedBack.length} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on sort code 990)`,
   });
-  const refundIncomeTaxed = flagged(account => account.amount < 0 && !account.addedBack);
+  // only money received from the tax authority (a refund) can carry linkage and interest on it
+  const refundIncomeTaxed = flagged(account => account.amount < 0 && !account.addedBack).filter(
+    movement => movement.moneyReceived,
+  );
   checks.push({
     kind: 'REFUND_LINKAGE_EXCLUDED',
     passed: refundIncomeTaxed.length === 0,
@@ -721,44 +680,6 @@ export function buildTaxPayableRollForward(
       refundIncomeTaxed.length === 0
         ? 'Linkage and interest received on tax refunds are booked to accounts left out of taxable income'
         : `${refundIncomeTaxed.length} movements book income against the tax payable to an account the tax computation does not leave out of taxable income (a tax-excluded account on sort code 990)`,
-  });
-
-  // foreign tax withheld is a credit against the Israeli tax, which the tax computation does not
-  // give yet (#5877): an open balance needs the accountant's note
-  const foreignIds = new Set(input.foreignWithholdingAccountIds);
-  const openForeignWithholding = toCents(
-    input.lineAccounts
-      .filter(account => foreignIds.has(account.entityId) && accounts.has(account.entityId))
-      .reduce((sum, account) => sum + account.balance, 0),
-  );
-  const foreignMovements = lineOf('FOREIGN_WITHHOLDING').movements;
-  const foreignNoted =
-    foreignMovements.length > 0 && foreignMovements.every(movement => !!movement.note);
-  checks.push({
-    kind: 'FOREIGN_TAX_CREDIT',
-    passed: Math.abs(openForeignWithholding) < 0.01 || foreignNoted,
-    message:
-      Math.abs(openForeignWithholding) < 0.01
-        ? 'No foreign tax withheld is left open at the end of the year'
-        : foreignNoted
-          ? `Foreign tax withheld of ${(-openForeignWithholding).toFixed(2)} is open at the end of the year, and each foreign withholding movement is explained with a note`
-          : `Foreign tax withheld of ${(-openForeignWithholding).toFixed(2)} is open at the end of the year. The tax computation gives no foreign tax credit: note on each foreign withholding movement how it is credited, or override the step with a note`,
-  });
-
-  const unconfirmed = [
-    ...new Map(
-      [...movements, ...advancesForYearMovements]
-        .filter(movement => movement.advancePeriod?.needsConfirmation)
-        .map(movement => [movement.chargeId, movement]),
-    ).values(),
-  ];
-  checks.push({
-    kind: 'ADVANCE_PERIODS_CONFIRMED',
-    passed: unconfirmed.length === 0,
-    message:
-      unconfirmed.length === 0
-        ? 'Every advance has the month it pays'
-        : `${unconfirmed.length} January payments name no month: confirm each is the advance for December, or set it to January`,
   });
 
   const lineAccountIds = new Set(input.lineAccounts.map(account => account.entityId));

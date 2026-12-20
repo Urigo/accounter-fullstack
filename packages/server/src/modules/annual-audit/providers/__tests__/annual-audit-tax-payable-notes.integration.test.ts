@@ -145,47 +145,4 @@ describe('step 13 tax payable notes', () => {
     });
     expect((await createProvider().getTaxPayableNotes(OWNER_ID, YEAR)).size).toBe(0);
   });
-
-  it('stores advance months next to the notes, by payment year, and reads them across years', async () => {
-    const provider = createProvider();
-    await provider.setTaxPayableNote({ ownerId: OWNER_ID, year: YEAR, chargeId: CHARGE_A, note: 'A note' });
-    await provider.setTaxPayableAdvancePeriod({
-      ownerId: OWNER_ID,
-      paymentYear: YEAR,
-      chargeId: CHARGE_A,
-      period: '2024-12',
-    });
-    await provider.setTaxPayableAdvancePeriod({
-      ownerId: OWNER_ID,
-      paymentYear: YEAR + 1,
-      chargeId: CHARGE_B,
-      period: '2025-12',
-    });
-
-    const periods = await provider.getTaxPayableAdvancePeriods(OWNER_ID, [YEAR, YEAR + 1]);
-    expect(Object.fromEntries(periods)).toEqual({
-      [CHARGE_A]: { year: 2024, month: 12 },
-      [CHARGE_B]: { year: 2025, month: 12 },
-    });
-    expect((await provider.getTaxPayableNotes(OWNER_ID, YEAR)).get(CHARGE_A)).toBe('A note');
-
-    await provider.setTaxPayableAdvancePeriod({
-      ownerId: OWNER_ID,
-      paymentYear: YEAR,
-      chargeId: CHARGE_A,
-      period: null,
-    });
-    expect((await provider.getTaxPayableAdvancePeriods(OWNER_ID, [YEAR])).size).toBe(0);
-  });
-
-  it('refuses a period that is not YYYY-MM', async () => {
-    await expect(
-      createProvider().setTaxPayableAdvancePeriod({
-        ownerId: OWNER_ID,
-        paymentYear: YEAR,
-        chargeId: CHARGE_A,
-        period: '2025-13',
-      }),
-    ).rejects.toThrow('expected YYYY-MM');
-  });
 });
