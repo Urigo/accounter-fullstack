@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
+import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { ChargesProvider } from '../../providers/charges.provider.js';
 import { chargesResolvers, MAX_CHARGES_FIELDS_UPDATES } from '../charges.resolver.js';
 
@@ -29,7 +30,10 @@ const updateChargesFields = chargesResolvers.Mutation!.updateChargesFields as un
   context: unknown,
 ) => Promise<Result>;
 
-function setup({ existingIds = [A, B, C] }: { existingIds?: string[] } = {}) {
+function setup({
+  existingIds = [A, B, C],
+  withTransactions = [],
+}: { existingIds?: string[]; withTransactions?: string[] } = {}) {
   const loadMany = vi.fn(async (ids: string[]) =>
     ids.map(id => (existingIds.includes(id) ? { id } : new Error('not found'))),
   );
@@ -54,6 +58,14 @@ function setup({ existingIds = [A, B, C] }: { existingIds?: string[] } = {}) {
       if (token === ChargesProvider) {
         return { getChargeByIdLoader: { loadMany }, updateChargesDescriptionAndType };
       }
+      if (token === TransactionsProvider) {
+        return {
+          transactionsByChargeIDLoader: {
+            loadMany: async (ids: string[]) =>
+              ids.map(id => (withTransactions.includes(id) ? [{ id: `tx-of-${id}` }] : [])),
+          },
+        };
+      }
       throw new Error('unexpected provider requested');
     },
   } as unknown as Injector;
@@ -63,6 +75,26 @@ function setup({ existingIds = [A, B, C] }: { existingIds?: string[] } = {}) {
 describe('Mutation.updateChargesFields', () => {
   beforeEach(() => {
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
+  });
+
+  it('refuses the whole list when a charge with bank transactions would become FINANCIAL', async () => {
+    const { context, updateChargesDescriptionAndType } = setup({ withTransactions: [B] });
+
+    const result = await updateChargesFields(
+      null,
+      {
+        updates: [
+          { chargeId: A, type: 'FINANCIAL' },
+          { chargeId: B, type: 'FINANCIAL' },
+          { chargeId: C, userDescription: 'Bank fees' },
+        ],
+      },
+      context,
+    );
+
+    expect(result).toMatchObject({ __typename: 'CommonError' });
+    expect((result as { message: string }).message).toContain(`"${B}" holds bank transactions`);
+    expect(updateChargesDescriptionAndType).not.toHaveBeenCalled();
   });
 
   it('sends each charge its own values in one statement, nulls for the fields it leaves', async () => {
