@@ -3,6 +3,8 @@ import * as api from '../../src/index.js';
 import type {
   AssetLocation,
   BettermentTaxAppendix,
+  CapitalGains27Amounts,
+  CapitalGains77InputAmounts,
   CapitalGainsAppendix,
   CapitalGainsCode,
   CapitalGainsSymbol,
@@ -20,12 +22,15 @@ import type {
   FieldKind,
   ForcedVirtualCurrencyAppendix,
   ForeignAppendix,
+  ForeignAppendixAmounts,
   ForeignAppendixCode,
   GenerateOptions,
   GenerateResult,
   IsoDate,
   Issue,
+  MainFormAmounts,
   MainFormCode,
+  MainFormInputAmounts,
   MainFormInputCode,
   NoWithholding1322Appendix,
   NoWithholding1326Appendix,
@@ -229,6 +234,13 @@ describe('public API', () => {
     expectTypeOf<Phone['prefix']>().toEqualTypeOf<PhonePrefix>();
     expectTypeOf<IsoDate>().toEqualTypeOf<string>();
     expectTypeOf<keyof Report1214Input['amounts']>().toEqualTypeOf<MainFormInputCode>();
+    expectTypeOf<Report1214Input['amounts']>().toEqualTypeOf<MainFormInputAmounts>();
+    expectTypeOf<keyof MainFormAmounts>().toEqualTypeOf<MainFormCode>();
+    expectTypeOf<ForeignAppendix['amounts']>().toEqualTypeOf<ForeignAppendixAmounts>();
+    expectTypeOf<SharesAppendix['amounts']>().toEqualTypeOf<CapitalGains27Amounts>();
+    expectTypeOf<
+      OtherTransactionsAppendix['amounts']
+    >().toEqualTypeOf<CapitalGains77InputAmounts>();
     expectTypeOf<MainFormInputCode>().toEqualTypeOf<Exclude<MainFormCode, DerivedMainCode>>();
     expectTypeOf<CountryBreakdownCode>().toExtend<ForeignAppendixCode>();
     expectTypeOf<CapitalGainsCode<CapitalGainsSymbol>>().toExtend<string>();
@@ -325,14 +337,38 @@ describe('public API', () => {
         'SupportedTaxYear',
         'Withholder',
         'WithholdingStatus',
-        // §5.3 code unions
+        // §5.3 code unions and keyed amount interfaces
+        'CapitalGains27Amounts',
+        'CapitalGains27InputAmounts',
+        'CapitalGains50Amounts',
+        'CapitalGains50InputAmounts',
+        'CapitalGains51Amounts',
+        'CapitalGains51InputAmounts',
+        'CapitalGains54Amounts',
+        'CapitalGains54InputAmounts',
+        'CapitalGains60Amounts',
+        'CapitalGains60InputAmounts',
+        'CapitalGains63Amounts',
+        'CapitalGains63InputAmounts',
+        'CapitalGains64Amounts',
+        'CapitalGains64InputAmounts',
+        'CapitalGains65Amounts',
+        'CapitalGains65InputAmounts',
+        'CapitalGains66Amounts',
+        'CapitalGains66InputAmounts',
+        'CapitalGains77Amounts',
+        'CapitalGains77InputAmounts',
         'CapitalGainsCode',
         'CapitalGainsSymbol',
+        'CountryBreakdownAmounts',
         'CountryBreakdownCode',
         'CountryCode',
         'DerivedMainCode',
+        'ForeignAppendixAmounts',
         'ForeignAppendixCode',
+        'MainFormAmounts',
         'MainFormCode',
+        'MainFormInputAmounts',
         'MainFormInputCode',
         // issues and rules
         'Issue',

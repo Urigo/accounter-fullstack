@@ -4,12 +4,20 @@
  * keyed by the 3-digit code string.
  */
 import type {
-  CapitalGainsCode,
-  CapitalGainsInputCode,
+  CapitalGains27Amounts,
+  CapitalGains50Amounts,
+  CapitalGains51Amounts,
+  CapitalGains54Amounts,
+  CapitalGains60Amounts,
+  CapitalGains63Amounts,
+  CapitalGains64Amounts,
+  CapitalGains65Amounts,
+  CapitalGains66Amounts,
+  CapitalGains77InputAmounts,
   CountryBreakdownCode,
   CountryCode,
-  ForeignAppendixCode,
-  MainFormInputCode,
+  ForeignAppendixAmounts,
+  MainFormInputAmounts,
 } from './codes.generated.js';
 
 /** An ISO calendar date, `YYYY-MM-DD` (SPEC §7.2). */
@@ -133,7 +141,7 @@ export interface Report1214Input {
     account: string;
   };
   /** Record 1000 code-amount section; derived codes (SPEC §7.4) are not accepted. */
-  amounts: Partial<Record<MainFormInputCode, number>>;
+  amounts: MainFormInputAmounts;
   /** Records 1010: at most 3 (struct.relatedCompanies.max). */
   relatedCompanies?: RelatedCompany[];
   /** Records 1020: 1–99 (0 allowed only for a kibbutz). */
@@ -353,7 +361,7 @@ export interface ForeignAppendix {
   /** 2000@248; expected when `taxRefundDeclaration` (foreign.refund.amount). */
   taxRefundDeclarationAmount?: number;
   /** Record 2000 code-amount section; a 0 is written only for the zeroAllowed code 442 (SPEC §4.5). */
-  amounts: Partial<Record<ForeignAppendixCode, number>>;
+  amounts: ForeignAppendixAmounts;
   /**
    * Records 2200, one per per-country code written in `amounts` (SPEC §3.6): required for each such
    * code with a value other than 0 (foreign.breakdown.required; 442 = 0 may have one or not, SPEC
@@ -431,7 +439,7 @@ export interface SecuritiesAppendix {
   /** 3060/3064@314 (3065: 315), losses carried forward, whole shekels. */
   lossesCarriedForward?: number;
   /** Record 3060 code-amount section; no code of 3060 is zeroAllowed (SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<60>, number>>;
+  amounts: CapitalGains60Amounts;
 }
 
 /** Capital gains from securities under section 6, record 3063 (SPEC §7.2). */
@@ -442,7 +450,7 @@ export interface Section6SecuritiesAppendix {
   /** 3063@143, losses carried forward, whole shekels. */
   lossesCarriedForward?: number;
   /** Record 3063 code-amount section; no code of 3063 is zeroAllowed (SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<63>, number>>;
+  amounts: CapitalGains63Amounts;
 }
 
 /**
@@ -452,7 +460,7 @@ export interface Section6SecuritiesAppendix {
 export interface ReitAppendix extends Omit<SecuritiesAppendix, 'symbol' | 'amounts'> {
   symbol: 64;
   /** Record 3064 code-amount section; no code of 3064 is zeroAllowed (SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<64>, number>>;
+  amounts: CapitalGains64Amounts;
 }
 
 /**
@@ -476,7 +484,7 @@ export interface NoWithholding1322Appendix extends Omit<SecuritiesAppendix, 'sym
   /** 3065@315, losses carried forward, whole shekels. */
   lossesCarriedForward?: number;
   /** Record 3065 code-amount section; no code of 3065 is zeroAllowed (SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<65>, number>>;
+  amounts: CapitalGains65Amounts;
 }
 
 /**
@@ -492,7 +500,7 @@ export interface NoWithholding1326Appendix {
   /** 3066@144, losses carried forward, whole shekels. */
   lossesCarriedForward?: number;
   /** Record 3066 code-amount section; no code of 3066 is zeroAllowed (SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<66>, number>>;
+  amounts: CapitalGains66Amounts;
 }
 
 /** "מקום הנכס" of records 3027 (193), 3051 (192) and 3077 (193): abroad → 1, israel → 2 (SPEC §7.2). */
@@ -520,7 +528,7 @@ export interface SharesAppendix {
    * Record 3027 code-amount section: 020, 053 and 027 take agorot (written ×100), 018 is the rate
    * 23 or 50 (written ×100); no code of 3027 is zeroAllowed (SPEC §4.5).
    */
-  amounts: Partial<Record<CapitalGainsCode<27>, number>>;
+  amounts: CapitalGains27Amounts;
 }
 
 /** Capital gains from an asset sale under betterment tax, record 3050 (SPEC §7.2, p.37–38). */
@@ -538,7 +546,7 @@ export interface BettermentTaxAppendix {
    * Record 3050 code-amount section: 014 is 10 or 20, 018 the rate 23 or 50 (written ×100); no
    * code of 3050 is zeroAllowed (SPEC §4.5).
    */
-  amounts: Partial<Record<CapitalGainsCode<50>, number>>;
+  amounts: CapitalGains50Amounts;
 }
 
 /**
@@ -564,7 +572,7 @@ export interface ForcedVirtualCurrencyAppendix {
    * Record 3051 code-amount section: 071 (= 1) and 016 are required (field.required); no code of
    * 3051 is zeroAllowed (SPEC §4.5).
    */
-  amounts: Partial<Record<CapitalGainsCode<51>, number>>;
+  amounts: CapitalGains51Amounts;
 }
 
 /** Capital gains from an oil-partnership asset, record 3054 (SPEC §7.2, p.41–42). */
@@ -577,7 +585,7 @@ export interface OilPartnershipAppendix {
   /** The date of code 15 (3054@202, required), written DD/MM/YYYY. */
   dates: { code15: IsoDate };
   /** Record 3054 code-amount section: 016 is zeroAllowed (written when 0, SPEC §4.5). */
-  amounts: Partial<Record<CapitalGainsCode<54>, number>>;
+  amounts: CapitalGains54Amounts;
 }
 
 /**
@@ -628,5 +636,5 @@ export interface OtherTransactionsAppendix {
    * (written ×100), 018 is the rate 23 or 50 (written ×100), 092 is 1 (SPEC §15 A-31),
    * 071 = 1 marks virtual currency; no code of 3077 is zeroAllowed (SPEC §4.5).
    */
-  amounts: Partial<Record<CapitalGainsInputCode<77>, number>>;
+  amounts: CapitalGains77InputAmounts;
 }

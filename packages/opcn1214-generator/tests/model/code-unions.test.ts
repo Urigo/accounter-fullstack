@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { getLayout } from '../../src/layout/registry.js';
 import type { RecordType } from '../../src/layout/types.js';
 import {
@@ -10,17 +11,27 @@ import {
   FOREIGN_APPENDIX_CODES,
   MAIN_FORM_CODES,
   MAIN_FORM_INPUT_CODES,
+  type CapitalGains27Amounts,
+  type CapitalGains77InputAmounts,
   type CapitalGainsCode,
   type CapitalGainsInputCode,
   type CapitalGainsSymbol,
+  type CountryBreakdownAmounts,
   type CountryBreakdownCode,
   type CountryCode,
   type DerivedMainCode,
+  type ForeignAppendixAmounts,
   type ForeignAppendixCode,
+  type MainFormAmounts,
   type MainFormCode,
+  type MainFormInputAmounts,
   type MainFormInputCode,
 } from '../../src/model/index.js';
-import type { OtherTransactionsAppendix } from '../../src/model/input.js';
+import type {
+  OtherTransactionsAppendix,
+  Report1214Input,
+  SharesAppendix,
+} from '../../src/model/input.js';
 
 const layout = getLayout(2024);
 const codesOf = (type: RecordType) => layout.records[type].codes;
@@ -54,6 +65,36 @@ describe('code unions — types', () => {
     expectTypeOf<keyof OtherTransactionsAppendix['amounts']>().toEqualTypeOf<
       CapitalGainsInputCode<77>
     >();
+  });
+
+  it('types amounts maps with the generated keyed interfaces', () => {
+    expectTypeOf<keyof MainFormAmounts>().toEqualTypeOf<MainFormCode>();
+    expectTypeOf<keyof MainFormInputAmounts>().toEqualTypeOf<MainFormInputCode>();
+    expectTypeOf<keyof ForeignAppendixAmounts>().toEqualTypeOf<ForeignAppendixCode>();
+    expectTypeOf<keyof CountryBreakdownAmounts>().toEqualTypeOf<CountryBreakdownCode>();
+    expectTypeOf<keyof CapitalGains27Amounts>().toEqualTypeOf<CapitalGainsCode<27>>();
+    expectTypeOf<keyof CapitalGains77InputAmounts>().toEqualTypeOf<CapitalGainsInputCode<77>>();
+    expectTypeOf<MainFormAmounts['072']>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<Report1214Input['amounts']>().toEqualTypeOf<MainFormInputAmounts>();
+    expectTypeOf<SharesAppendix['amounts']>().toEqualTypeOf<CapitalGains27Amounts>();
+    expectTypeOf<
+      OtherTransactionsAppendix['amounts']
+    >().toEqualTypeOf<CapitalGains77InputAmounts>();
+  });
+
+  it('emits the code notes as JSDoc on the keyed amount interface properties', () => {
+    const source = readFileSync(
+      new URL('../../src/model/codes.generated.ts', import.meta.url),
+      'utf8',
+    );
+    const mainInput =
+      /export interface MainFormInputAmounts \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+    const cg77Input =
+      /export interface CapitalGains77InputAmounts \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';
+
+    expect(mainInput).toMatch(/\/\*\* יכול להיות 0 \*\/ '072'\?: number;/);
+    expect(mainInput).not.toContain("'008'");
+    expect(cg77Input).not.toContain("'501'");
   });
 
   it('types each runtime array exactly as its union', () => {

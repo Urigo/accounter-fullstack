@@ -43,8 +43,7 @@ export function normalizeForeignAppendix(
     },
     options.rounding,
   );
-  const amounts: Readonly<Partial<Record<string, number>>> = appendix.amounts;
-  const section = codeSection(def, 0, amounts, options.rounding);
+  const section = codeSection(def, 0, appendix.amounts, options.rounding);
   return {
     record: {
       recordType: '2000',
