@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { YearHalf } from '../../../../gql/schema-types.js';
+import { SecuritiesCapitalLossOffsetRule, YearHalf } from '../../../../gql/schema-types.js';
 import { useBusinessYearRange } from '../../../../hooks/use-business-year-range.js';
 import type { AdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { t } from '../../../../i18n/index.js';
@@ -16,6 +16,14 @@ import {
 import { selectableYears, type SemiAnnualFilter } from './helpers.js';
 
 const HALVES = [YearHalf.H1, YearHalf.H2];
+
+const LOSS_OFFSET_RULE_LABELS: Record<SecuritiesCapitalLossOffsetRule, string> = {
+  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: t('All taxable income'),
+  [SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld]: t(
+    'Only income with no foreign tax withheld',
+  ),
+  [SecuritiesCapitalLossOffsetRule.SelectedItems]: t('Only the items selected in Appendix B'),
+};
 
 const HALF_TOGGLE_LABELS: Record<YearHalf, { label: string; months: string }> = {
   [YearHalf.H1]: { label: t('First half'), months: t('Jan – Jun') },
@@ -122,9 +130,16 @@ export function ReportControls({
         <Label>{t('Tax year')}</Label>
         <Select
           value={String(filter.year)}
-          // the carried-forward losses are as of 1 January of a year, so they don't carry to another
+          // the carried-forward losses are as of 1 January of a year, and the loss offset selection
+          // is the year's, so neither carries to another
           onValueChange={year =>
-            onChange({ ...filter, year: Number(year), priorYearsLosses: undefined })
+            onChange({
+              ...filter,
+              year: Number(year),
+              priorYearsLosses: undefined,
+              lossOffsetRule: undefined,
+              lossOffsetItemIds: undefined,
+            })
           }
         >
           <SelectTrigger className="w-28">
@@ -174,6 +189,37 @@ export function ReportControls({
           value={filter.priorYearsLosses}
           onCommit={priorYearsLosses => onChange({ ...filter, priorYearsLosses })}
         />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>{t('Capital loss offsets')}</Label>
+        <Select
+          value={filter.lossOffsetRule ?? SecuritiesCapitalLossOffsetRule.AllTaxableIncome}
+          onValueChange={rule =>
+            onChange({
+              ...filter,
+              lossOffsetRule:
+                rule === SecuritiesCapitalLossOffsetRule.AllTaxableIncome
+                  ? undefined
+                  : (rule as SecuritiesCapitalLossOffsetRule),
+              lossOffsetItemIds:
+                rule === SecuritiesCapitalLossOffsetRule.SelectedItems
+                  ? filter.lossOffsetItemIds
+                  : undefined,
+            })
+          }
+        >
+          <SelectTrigger className="w-80">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.values(SecuritiesCapitalLossOffsetRule).map(rule => (
+              <SelectItem key={rule} value={rule}>
+                {LOSS_OFFSET_RULE_LABELS[rule]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
     </div>
   );

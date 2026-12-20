@@ -340,6 +340,8 @@
   "The half has not ended yet: the figures cover it until today": "המחצית עדיין לא הסתיימה: הנתונים מכסים אותה עד היום",
   "No corporate tax rate is set for {0}, so no tax or advance is worked out": "לא הוגדר שיעור מס חברות ל-{0}, ולכן לא מחושבים מס או מקדמה",
   "First half (losses carried to this one): {0}": "מחצית ראשונה (הפסדים שהועברו למחצית הזו): {0}",
+  "itemIds can only be given with the SELECTED_ITEMS rule": "אפשר לציין itemIds רק עם הכלל SELECTED_ITEMS",
+  "The first half's capital loss is carried into this one after offsetting {0} of the first half's own dividends and interest, under the capital loss offset selection now set (see the first half's records in Appendix B). Check that this matches the first half's report as filed, or select the same income": "הפסד ההון של המחצית הראשונה מועבר למחצית הזו לאחר שקיזז {0} מהדיבידנדים והריבית של המחצית הראשונה עצמה, לפי בחירת ההכנסות לקיזוז הפסד ההון שנקבעה כעת (ראו את רישומי המחצית הראשונה בנספח ב׳). יש לוודא שזה תואם לדוח המחצית הראשונה כפי שהוגש, או לבחור את אותן הכנסות",
   "Tax-adjustment line {0} can't take a manual amount": "לא ניתן להזין סכום ידני בשורת התאמות המס {0}",
   "The 6111 report does not pass SHAAM validation; see the report validation issues": "דו\"ח 6111 אינו עובר את בדיקות SHAAM; ראו את בעיות האימות של הדו\"ח",
   "Salary records of month {0} cannot be changed: the payroll run of that month is finalized, so {1} salary records are locked to {2} payslips. No correction run exists yet; the month stays locked by the finalized payroll run.": "לא ניתן לשנות את רשומות המשכורת של חודש {0}: הרצת השכר של אותו חודש נסגרה סופית, ולכן רשומות המשכורת שלו נעולות לפי תלושי השכר שלו. עדיין אין הרצת תיקון; החודש נשאר נעול בגלל הרצת השכר הסופית.",
