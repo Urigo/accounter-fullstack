@@ -4,17 +4,27 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import {
+  Currency,
   SecurityPaymentType,
   SecurityTradeType,
   SecurityTransactionType,
 } from '../../../shared/enums.js';
 import { utcDateToTimelessDate } from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { classifyUnitRemoval } from '../helpers/security-cost-basis.helper.js';
+import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
+import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
+import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
+import {
+  calculateFifoCostBasis,
+  classifyUnitRemoval,
+} from '../helpers/security-cost-basis.helper.js';
+import { costBasisProblem } from '../helpers/security-disposal.helper.js';
 import {
   CANCELLED_EXECUTION_FLAG,
+  currencyOfSecurityLabel,
   paymentTypeToRaw,
   tradeTypeToRaw,
   transactionTypeToRaw,
@@ -26,8 +36,10 @@ import type {
   IGetUnlinkedDistributionsQuery,
   IInsertChargeSecurityExecutionQuery,
   IReplaceChargeSecurityExecutionsChargeIdQuery,
+  SecurityExecutionRow,
 } from '../types.js';
 import { ForeignSecuritiesProvider } from './foreign-securities.provider.js';
+import { SecurityBusinessesProvider } from './security-businesses.provider.js';
 
 /**
  * `accounter_schema.charges_securities_executions`: the executions a charge books directly,
@@ -150,6 +162,23 @@ function securityNameOf(execution: NamedExecution): string {
   return execution.symbol?.trim() || execution.eng_name?.trim() || execution.security;
 }
 
+/** The misc expense a charge is created with, before it has an id */
+type LinkedChargeMiscExpense = {
+  creditorId: string;
+  debtorId: string;
+  amount: string;
+  currency: Currency;
+  description: string;
+  invoiceDate: TimelessDateString;
+  valueDate: TimelessDateString;
+};
+
+type LinkedChargeInput = {
+  executionId: string;
+  description: string;
+  miscExpense?: LinkedChargeMiscExpense;
+};
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -159,6 +188,11 @@ export class SecurityExecutionChargesProvider {
     private db: TenantAwareDBClient,
     private chargesProvider: ChargesProvider,
     private foreignSecuritiesProvider: ForeignSecuritiesProvider,
+    private securityBusinessesProvider: SecurityBusinessesProvider,
+    private miscExpensesProvider: MiscExpensesProvider,
+    private adminContextProvider: AdminContextProvider,
+    private financialAccountsProvider: FinancialAccountsProvider,
+    private taxCategoriesProvider: TaxCategoriesProvider,
   ) {}
 
   private async batchExecutionIdsByChargeIds(chargeIds: readonly string[]): Promise<string[][]> {
@@ -261,8 +295,15 @@ export class SecurityExecutionChargesProvider {
   /**
    * Creates a charge for each of the owner's cash-less unit removals that no charge books yet, and
    * links the two: units the bank took out of a holding with no cash, such as a cancelled fraction
-   * of a fund's units (`isCashlessUnitExpiration`). The charge books their FIFO cost out of the
-   * securities account into fees; with no cash leg, no transaction would bring it into a charge.
+   * of a fund's units (`isCashlessUnitExpiration`). With no cash leg, no transaction would bring it
+   * into a charge.
+   *
+   * The charge books the units' FIFO cost through a misc expense of its own
+   * (`cashlessRemovalMiscExpense`): from the securities account they were held under to foreign
+   * securities fees, in the trade currency, dated on the execution. A misc expense rather than an
+   * entry the ledger builds, so the cost is a record of the charge that the accountant can see and
+   * correct. When the cost or an account is not known, the charge is created without one, and its
+   * ledger says why.
    *
    * Only a removal whose units left the owner gets one (`classifyUnitRemoval`): a cancelled one, a
    * reverse split or a move to another of the owner's accounts is not a removal at all. One that
@@ -286,7 +327,7 @@ export class SecurityExecutionChargesProvider {
       this.db,
     );
 
-    const removals: { executionId: string; description: string }[] = [];
+    const removals: LinkedChargeInput[] = [];
     for (const candidate of candidates) {
       try {
         const history = await this.foreignSecuritiesProvider.getSecurityOwnerHistory(
@@ -295,12 +336,25 @@ export class SecurityExecutionChargesProvider {
         );
         const removal = history.find(execution => execution.id === candidate.id);
         // no security business for its key yet: the next upload retries it
-        if (removal && classifyUnitRemoval(history, removal, asOf) === 'LEFT_OWNER') {
-          removals.push({
-            executionId: candidate.id,
-            description: `Units removed without cash: ${securityNameOf(candidate)}`,
-          });
+        if (!removal || classifyUnitRemoval(history, removal, asOf) !== 'LEFT_OWNER') {
+          continue;
         }
+        const miscExpense = await this.cashlessRemovalMiscExpense(
+          ownerId,
+          removal,
+          history,
+          securityNameOf(candidate),
+        );
+        if (typeof miscExpense === 'string') {
+          console.warn(
+            `The unit removal ${candidate.id} gets a charge with no misc expense: ${miscExpense}`,
+          );
+        }
+        removals.push({
+          executionId: candidate.id,
+          description: `Units removed without cash: ${securityNameOf(candidate)}`,
+          miscExpense: typeof miscExpense === 'string' ? undefined : miscExpense,
+        });
       } catch (e) {
         console.error(`Failed to classify the unit removal ${candidate.id}:`, e);
       }
@@ -310,7 +364,70 @@ export class SecurityExecutionChargesProvider {
   }
 
   /**
-   * A foreign-securities charge for each execution, linked to it. Each charge and its link are
+   * The misc expense that books a removal's FIFO cost: debit foreign securities fees, credit the
+   * securities account's tax category in the trade currency (its non-tradable one for a security
+   * marked so), at the cost in the trade currency, invoiced on the trade date and valued (and so
+   * priced, by the misc-expense ledger) on the value date. Why not, when it cannot be worked out.
+   */
+  private async cashlessRemovalMiscExpense(
+    ownerId: string,
+    removal: SecurityExecutionRow,
+    history: readonly SecurityExecutionRow[],
+    securityName: string,
+  ): Promise<LinkedChargeMiscExpense | string> {
+    const currency = currencyOfSecurityLabel(removal.trade_currency);
+    if (!currency) {
+      return 'its execution reports no trade currency';
+    }
+    const costBasis = calculateFifoCostBasis(history, removal, currency);
+    const problem = costBasisProblem(removal, costBasis);
+    if (problem) {
+      return problem;
+    }
+
+    const {
+      foreignSecurities: { taxCategories },
+    } = await this.adminContextProvider.getVerifiedAdminContext();
+    const feesTaxCategoryId = taxCategories.FOREIGN_SECURITIES_FEES;
+    if (!feesTaxCategoryId) {
+      return 'no foreign securities fees tax category is set up';
+    }
+
+    const securitiesAccount = (
+      await this.financialAccountsProvider.getFinancialAccountsByOwnerIdLoader.load(ownerId)
+    ).find(account => account.type === 'FOREIGN_SECURITIES');
+    if (!securitiesAccount) {
+      return 'the owner has no foreign securities account';
+    }
+    const [accountTaxCategory, security] = await Promise.all([
+      this.taxCategoriesProvider.taxCategoryByFinancialAccountIdsAndCurrenciesLoader.load({
+        financialAccountId: securitiesAccount.id,
+        currency,
+      }),
+      this.securityBusinessesProvider.getSecurityBusinessOfExecution(ownerId, removal),
+    ]);
+    const nonTradable = security?.is_tradable === false;
+    const securitiesTaxCategoryId = nonTradable
+      ? accountTaxCategory?.non_tradable_tax_category_id
+      : accountTaxCategory?.id;
+    if (!securitiesTaxCategoryId) {
+      return `the foreign securities account has no ${nonTradable ? 'non-tradable ' : ''}tax category for ${currency}`;
+    }
+
+    return {
+      creditorId: securitiesTaxCategoryId,
+      debtorId: feesTaxCategoryId,
+      amount: costBasis.costForeign.toFixed(2),
+      currency,
+      description: `Units removed without cash: ${costBasis.redeemedUnits} × ${securityName}`,
+      invoiceDate: removal.trade_date,
+      valueDate: removal.value_date ?? removal.trade_date,
+    };
+  }
+
+  /**
+   * A foreign-securities charge for each execution, linked to it, with its misc expense if it has
+   * one. Each charge and its link are
    * written together: when another run linked the execution first, the charge is rolled back
    * rather than left empty (the scraper cannot delete charges). A failure on one execution is
    * logged and the rest still get their charges; the next upload retries it. Returns the ids of
@@ -318,12 +435,12 @@ export class SecurityExecutionChargesProvider {
    */
   private async createLinkedCharges(
     ownerId: string,
-    executions: readonly { executionId: string; description: string }[],
+    executions: readonly LinkedChargeInput[],
     kind: string,
   ): Promise<string[]> {
     const chargeIds: string[] = [];
     try {
-      for (const { executionId, description } of executions) {
+      for (const { executionId, description, miscExpense } of executions) {
         let createdChargeId: string | undefined;
         try {
           const chargeId = await this.db.transaction(async client => {
@@ -341,6 +458,12 @@ export class SecurityExecutionChargesProvider {
             );
             if (!link) {
               throw new AlreadyLinkedError();
+            }
+            if (miscExpense) {
+              await this.miscExpensesProvider.insertExpenses(
+                { miscExpenses: [{ ...miscExpense, chargeId: charge.id, ownerId }] },
+                client,
+              );
             }
             return charge.id;
           });

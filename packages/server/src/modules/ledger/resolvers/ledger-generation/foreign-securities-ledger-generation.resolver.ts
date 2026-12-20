@@ -43,12 +43,12 @@ import {
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
+import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
 import { ledgerEntryFromMainTransaction } from '../../helpers/common-charge-ledger.helper.js';
 import { splitFeeTransactions } from '../../helpers/fee-transactions.js';
 import {
-  buildCashlessRemovalEntry,
   buildDisposalEntry,
   buildDistributionEntry,
   buildIncomeEntry,
@@ -749,7 +749,7 @@ async function distributionLedgerEntry(params: {
   }
 }
 
-/** Why a cash-less removal the history explains otherwise is not booked */
+/** Why a cash-less removal the history explains otherwise is not a removal */
 const UNBOOKED_REMOVAL_REASONS: Record<Exclude<UnitRemovalKind, 'LEFT_OWNER'>, string> = {
   CANCELLED: 'the bank cancelled it',
   UNIT_RESTATEMENT: 'it restates the holding in place, as a reverse split',
@@ -758,106 +758,78 @@ const UNBOOKED_REMOVAL_REASONS: Record<Exclude<UnitRemovalKind, 'LEFT_OWNER'>, s
     "a transfer in to another of the owner's accounts may still take the units in",
 };
 
+/** How far a removal's misc expenses may be from its FIFO cost: they are booked in cents */
+const REMOVAL_COST_TOLERANCE = 0.01;
+
 /**
- * The entry for units the bank removed with no cash (`isCashlessUnitExpiration`), which a charge
- * books directly: their FIFO cost moves from the securities account they were held under to
- * foreign securities fees (`buildCashlessRemovalEntry`). Null after recording why it cannot be
- * booked: an unknown cost, or a history that shows the units did not leave the owner after all.
- *
- * A booked removal is the accountant's decision to review, so until the charge is approved the
- * ledger reports it as a (non-fatal) error, which the charge's errors show.
+ * Checks units the bank removed with no cash (`isCashlessUnitExpiration`), which a charge books
+ * through a misc expense that ingestion creates with it
+ * (`SecurityExecutionChargesProvider.ensureCashlessRemovalCharges`). The misc expense is booked
+ * like any other; this only records what needs the user's attention:
+ * - the history shows the units did not leave the owner after all;
+ * - the charge has no misc expense for the removal, with the reason when its cost is unknown;
+ * - the misc expenses book another amount than the units' FIFO cost now comes to;
+ * - until the accountant approves the charge, the removal itself, for review.
  */
-async function cashlessRemovalLedgerEntry(params: {
+async function checkCashlessRemoval(params: {
   injector: Injector;
   ownerId: string;
   chargeId: string;
   /** Whether the accountant approved the charge */
   isApproved: boolean;
-  defaultLocalCurrency: Currency;
   execution: SecurityExecutionRow;
-  /** The owner's foreign-securities account */
-  securitiesAccountId: string;
-  taxCategories: SecuritiesTaxCategoryIds;
   errors: Set<string>;
-  missingTaxCategories: Set<SecuritiesTaxCategoryKey>;
-}): Promise<StrictLedgerProto | null> {
+}): Promise<void> {
   const { injector, ownerId, execution, errors } = params;
   const removal = `the removal of ${Number(execution.nv ?? 0)} units of ${describeSecurity(execution)} without cash on ${execution.trade_date}`;
+  const Removal = `${removal[0]!.toUpperCase()}${removal.slice(1)}`;
 
   try {
     const currency = currencyOfLabel(execution.trade_currency);
     if (!currency) {
-      throw new LedgerError(`Cannot book ${removal}: its execution reports no trade currency`);
+      throw new LedgerError(`Cannot check ${removal}: its execution reports no trade currency`);
     }
 
-    const history = await injector
-      .get(ForeignSecuritiesProvider)
-      .getSecurityOwnerHistory(execution, ownerId);
+    const [history, expenses] = await Promise.all([
+      injector.get(ForeignSecuritiesProvider).getSecurityOwnerHistory(execution, ownerId),
+      injector.get(MiscExpensesProvider).getExpensesByChargeIdLoader.load(params.chargeId),
+    ]);
     const kind = classifyUnitRemoval(history, execution, utcDateToTimelessDate(new Date()));
     if (kind !== 'LEFT_OWNER') {
       throw new LedgerError(
-        `${removal[0]!.toUpperCase()}${removal.slice(1)} is not booked: ${kind ? UNBOOKED_REMOVAL_REASONS[kind] : 'it is not a transfer out'}. If the charge holds nothing else, it can be deleted.`,
+        `${Removal} is not a removal: ${kind ? UNBOOKED_REMOVAL_REASONS[kind] : 'it is not a transfer out'}. Delete the charge's misc expense; if the charge holds nothing else, it can be deleted.`,
       );
     }
 
     const costBasis = calculateFifoCostBasis(history, execution, currency);
     const problem = costBasisProblem(execution, costBasis);
-    if (problem) {
-      throw new LedgerError(problem);
-    }
-
-    const ids = requireTaxCategories(
-      ['FOREIGN_SECURITIES_FEES'],
-      params.taxCategories,
-      errors,
-      params.missingTaxCategories,
-    );
-    if (!ids) {
-      return null;
-    }
-
-    const securitiesTaxCategoryId = await securitiesTaxCategoryIdOf(
-      injector,
-      ownerId,
-      { account_id: params.securitiesAccountId, currency },
-      execution,
-    );
-    const rate =
-      currency === params.defaultLocalCurrency
-        ? 1
-        : await injector
-            .get(ExchangeProvider)
-            .getExchangeRates(
-              currency,
-              params.defaultLocalCurrency,
-              distributionValueDate(execution),
-            );
-
-    const entry = buildCashlessRemovalEntry({
-      execution,
-      units: costBasis.redeemedUnits,
-      costForeign: costBasis.costForeign,
-      securitiesTaxCategoryId,
-      feesTaxCategoryId: ids.FOREIGN_SECURITIES_FEES,
-      currency,
-      defaultLocalCurrency: params.defaultLocalCurrency,
-      rate,
-      ownerId,
-      chargeId: params.chargeId,
-    });
-    if (!params.isApproved) {
-      errors.add(
-        `Review ${removal}: the bank reported no cash for the units, so their purchase cost of ${formatStringifyAmount(costBasis.costForeign)} ${currency} is booked to foreign securities fees. Approve the charge once it is reviewed.`,
+    if (expenses.length === 0) {
+      throw new LedgerError(
+        `${Removal} is not booked: the charge has no misc expense for it. ${problem ?? `Add one of ${formatStringifyAmount(costBasis.costForeign)} ${currency}, its FIFO cost, debiting foreign securities fees and crediting the securities account the units were held in.`}`,
       );
     }
-    return entry;
+
+    const booked = expenses
+      .filter(expense => expense.currency === currency)
+      .reduce((sum, expense) => sum + Number(expense.amount), 0);
+    if (problem) {
+      errors.add(problem);
+    } else if (Math.abs(booked - costBasis.costForeign) >= REMOVAL_COST_TOLERANCE) {
+      errors.add(
+        `The misc expenses of ${removal} book ${formatStringifyAmount(booked)} ${currency}, but the FIFO cost of the units comes to ${formatStringifyAmount(costBasis.costForeign)} ${currency}`,
+      );
+    }
+    if (!params.isApproved) {
+      errors.add(
+        `Review ${removal}: the bank reported no cash for the units, so the charge's misc expense books their purchase cost of ${formatStringifyAmount(booked)} ${currency} to foreign securities fees. Approve the charge once it is reviewed.`,
+      );
+    }
   } catch (e) {
     errors.add(
       e instanceof LedgerError
         ? e.message
-        : `Failed to book ${removal}: ${(e as Error)?.message ?? e}`,
+        : `Failed to check ${removal}: ${(e as Error)?.message ?? e}`,
     );
-    return null;
   }
 }
 
@@ -921,7 +893,8 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     const ownExecutions = linkedExecutions.filter(
       execution => execution.owner_id === charge.owner_id,
     );
-    // units removed with no cash book their cost out; everything else linked is a distribution
+    // units removed with no cash are booked by the charge's misc expense, and only checked here;
+    // everything else linked is a distribution
     const cashlessRemovals = ownExecutions.filter(isCashlessUnitExpiration);
     const distributions = ownExecutions.filter(execution => !isCashlessUnitExpiration(execution));
 
@@ -1162,24 +1135,16 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       }
     });
 
-    const cashlessRemovalsPromises = cashlessRemovals.map(async execution => {
-      const entry = await cashlessRemovalLedgerEntry({
+    const cashlessRemovalsPromises = cashlessRemovals.map(execution =>
+      checkCashlessRemoval({
         injector,
         ownerId: charge.owner_id,
         chargeId,
         isApproved: charge.accountant_status === 'APPROVED',
-        defaultLocalCurrency,
         execution,
-        securitiesAccountId: foreignSecuritiesAccountId,
-        taxCategories,
         errors,
-        missingTaxCategories,
-      });
-      if (entry) {
-        distributionLedgerEntries.push(entry);
-        updateLedgerBalanceByEntry(entry, ledgerBalance, defaultLocalCurrency);
-      }
-    });
+      }),
+    );
 
     entriesPromises.push(
       ...mainTransactionsPromises,

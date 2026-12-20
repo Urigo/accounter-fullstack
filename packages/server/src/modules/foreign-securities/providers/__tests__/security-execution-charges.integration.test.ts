@@ -2,13 +2,18 @@ import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import type { ChargesAuthorizationProvider } from '../../../charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
+import type { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
+import type { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import type { SecurityExecutionRow } from '../../types.js';
 import type { ForeignSecuritiesProvider } from '../foreign-securities.provider.js';
+import type { SecurityBusinessesProvider } from '../security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../security-execution-charges.provider.js';
 
 /*
@@ -20,11 +25,20 @@ import { SecurityExecutionChargesProvider } from '../security-execution-charges.
 let pool: Pool;
 
 const TEST_OWNER_ID = '00000000-0000-0000-0000-0000000008ec';
+/** Stand-ins for the tax categories a removal's misc expense moves its cost between */
+const FEES_TAX_CATEGORY_ID = '00000000-0000-0000-0000-0000000008ed';
+const SECURITIES_TAX_CATEGORY_ID = '00000000-0000-0000-0000-0000000008ee';
+const NON_TRADABLE_TAX_CATEGORY_ID = '00000000-0000-0000-0000-0000000008ef';
+const TAX_CATEGORY_IDS = [
+  FEES_TAX_CATEGORY_ID,
+  SECURITIES_TAX_CATEGORY_ID,
+  NON_TRADABLE_TAX_CATEGORY_ID,
+];
 
 const DISTRIBUTION = 'הטבה חלוקת מניות';
 const DIVIDEND_IN_KIND = 'דיבידנד בעין';
 
-function createProvider() {
+function createProvider({ nonTradable = false }: { nonTradable?: boolean } = {}) {
   const authContextProvider = {
     getAuthContext: () =>
       Promise.resolve({
@@ -61,10 +75,37 @@ function createProvider() {
       return rows;
     },
   } as unknown as ForeignSecuritiesProvider;
+  const adminContext = {
+    getVerifiedAdminContext: async () => ({
+      ownerId: TEST_OWNER_ID,
+      foreignSecurities: { taxCategories: { FOREIGN_SECURITIES_FEES: FEES_TAX_CATEGORY_ID } },
+    }),
+  } as unknown as AdminContextProvider;
+  const financialAccounts = {
+    getFinancialAccountsByOwnerIdLoader: {
+      load: async () => [{ id: 'account-securities', type: 'FOREIGN_SECURITIES' }],
+    },
+  } as unknown as FinancialAccountsProvider;
+  const taxCategories = {
+    taxCategoryByFinancialAccountIdsAndCurrenciesLoader: {
+      load: async () => ({
+        id: SECURITIES_TAX_CATEGORY_ID,
+        non_tradable_tax_category_id: NON_TRADABLE_TAX_CATEGORY_ID,
+      }),
+    },
+  } as unknown as TaxCategoriesProvider;
+  const securityBusinesses = {
+    getSecurityBusinessOfExecution: async () => ({ is_tradable: !nonTradable }),
+  } as unknown as SecurityBusinessesProvider;
   return new SecurityExecutionChargesProvider(
     dbClient,
     new ChargesProvider(dbClient, chargesAuthorization),
     foreignSecurities,
+    securityBusinesses,
+    new MiscExpensesProvider(dbClient, adminContext),
+    adminContext,
+    financialAccounts,
+    taxCategories,
   );
 }
 
@@ -121,6 +162,9 @@ async function linksOf(executionIds: string[]) {
 }
 
 async function cleanUp() {
+  await pool.query('DELETE FROM accounter_schema.misc_expenses WHERE owner_id = $1', [
+    TEST_OWNER_ID,
+  ]);
   await pool.query(
     'DELETE FROM accounter_schema.charges_securities_executions WHERE owner_id = $1',
     [TEST_OWNER_ID],
@@ -147,12 +191,23 @@ beforeAll(async () => {
      ON CONFLICT (id) DO NOTHING`,
     [TEST_OWNER_ID],
   );
+  for (const id of TAX_CATEGORY_IDS) {
+    await pool.query(
+      `INSERT INTO accounter_schema.financial_entities (id, name, owner_id)
+       VALUES ($1, 'security-execution-charges-test-tax-category', $2)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, TEST_OWNER_ID],
+    );
+  }
 });
 
 afterEach(cleanUp);
 
 afterAll(async () => {
   await cleanUp();
+  await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = ANY($1)', [
+    TAX_CATEGORY_IDS,
+  ]);
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [TEST_OWNER_ID]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [
     TEST_OWNER_ID,
@@ -318,6 +373,17 @@ describe('SecurityExecutionChargesProvider.ensureCashlessRemovalCharges', () => 
     return row!.id;
   }
 
+  async function miscExpensesOf(chargeIds: string[]) {
+    const { rows } = await pool.query(
+      `SELECT charge_id, creditor_id, debtor_id, amount::TEXT AS amount, currency::TEXT AS currency,
+              description, invoice_date::TEXT AS invoice_date, value_date::DATE::TEXT AS value_date
+       FROM accounter_schema.misc_expenses
+       WHERE charge_id = ANY($1)`,
+      [chargeIds],
+    );
+    return rows;
+  }
+
   const insertBuy = () =>
     insertRow({ tradeType: 'קניה', transactionType: 'קניה', tradeDate: '2024-01-10', nv: 200, net: -200_000 });
   const insertExpiration = (overrides: Partial<Parameters<typeof insertRow>[0]> = {}) =>
@@ -343,10 +409,50 @@ describe('SecurityExecutionChargesProvider.ensureCashlessRemovalCharges', () => 
     expect(charges).toEqual([
       { type: 'FOREIGN_SECURITIES', user_description: 'Units removed without cash: MOCK' },
     ]);
+    // $1,000 a unit: the FIFO cost of half a unit, from the securities account to fees
+    expect(await miscExpensesOf(chargeIds)).toEqual([
+      {
+        charge_id: chargeIds[0],
+        creditor_id: SECURITIES_TAX_CATEGORY_ID,
+        debtor_id: FEES_TAX_CATEGORY_ID,
+        amount: '500.00',
+        currency: 'USD',
+        description: 'Units removed without cash: 0.5 × MOCK',
+        invoice_date: '2025-06-02',
+        value_date: '2025-06-03',
+      },
+    ]);
 
     const again = await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF);
     expect(again).toEqual([]);
     expect(await linksOf([removal])).toEqual([{ execution_id: removal, charge_id: chargeIds[0] }]);
+    expect(await miscExpensesOf(chargeIds)).toHaveLength(1);
+  });
+
+  it('credits the non-tradable tax category for a non-tradable security', async () => {
+    await insertBuy();
+    await insertExpiration();
+
+    const chargeIds = await createProvider({ nonTradable: true }).ensureCashlessRemovalCharges(
+      TEST_OWNER_ID,
+      null,
+      AS_OF,
+    );
+
+    expect((await miscExpensesOf(chargeIds)).map(expense => expense.creditor_id)).toEqual([
+      NON_TRADABLE_TAX_CATEGORY_ID,
+    ]);
+  });
+
+  it('creates the charge without a misc expense when the cost is unknown', async () => {
+    // no purchase in the history
+    const removal = await insertExpiration();
+
+    const chargeIds = await createProvider().ensureCashlessRemovalCharges(TEST_OWNER_ID, null, AS_OF);
+
+    expect(chargeIds).toHaveLength(1);
+    expect(await linksOf([removal])).toEqual([{ execution_id: removal, charge_id: chargeIds[0] }]);
+    expect(await miscExpensesOf(chargeIds)).toEqual([]);
   });
 
   it('waits while a transfer in to another account may still take the units in', async () => {

@@ -19,6 +19,7 @@ import type { IGetTransactionsByChargeIdsResult } from '../../../../transactions
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../../types.js';
 import { generateLedgerRecordsForForeignSecurities } from '../foreign-securities-ledger-generation.resolver.js';
 import {
+  at,
   buildTransaction as buildMockTransaction,
   expectGeneratedRecords,
   makeExchangeProvider,
@@ -290,6 +291,8 @@ type Scenario = {
   distributions?: SecurityExecutionRow[];
   /** Fields of the charge itself, such as its accountant status */
   charge?: Partial<IGetChargesByIdsResult>;
+  /** The charge's misc expenses */
+  miscExpenses?: unknown[];
   /**
    * Whether a lookup by account number resolves another in-scope business's securities account,
    * which the owner-scoped lookups must not book to
@@ -410,7 +413,10 @@ function makeInjector(scenario: Scenario) {
           },
         },
       ],
-      [MiscExpensesProvider, { getExpensesByChargeIdLoader: { load: async () => [] } }],
+      [
+        MiscExpensesProvider,
+        { getExpensesByChargeIdLoader: { load: async () => scenario.miscExpenses ?? [] } },
+      ],
       [
         FinancialEntitiesProvider,
         makeFinancialEntitiesProvider(scenario.businessIds ?? [BANK_BUSINESS_ID]),
@@ -2478,7 +2484,23 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
     // 200 units for $200,000: $1,000 a unit
     const history = [buyExecution('execution-buy', '2024-06-01', 200, 200_000)];
 
-    /** $500 of cost, priced at the value date's rate like a distribution */
+    /** As ingestion creates it: the FIFO cost, from the securities account to fees */
+    const VALUE_TIME = at(LATER_DAY, 0, 0);
+    const miscExpense = (amount = 500) => ({
+      id: 'misc-expense-removal',
+      charge_id: CHARGE_ID,
+      owner_id: OWNER_ID,
+      amount: amount.toFixed(2),
+      currency: Currency.Usd,
+      creditor_id: SECURITIES_USD,
+      debtor_id: FEES_TAX_CATEGORY_ID,
+      description: 'Units removed without cash: 0.5 × MOCK',
+      invoice_date: DAY,
+      value_date: VALUE_TIME,
+    });
+    const rates: MockRate[] = [...RATES, [Currency.Usd, VALUE_TIME, LATER_USD_RATE]];
+
+    /** The misc expense's entry, at the value date's rate */
     const removalRecord = {
       currency: Currency.Usd,
       debit1: FEES_TAX_CATEGORY_ID,
@@ -2495,24 +2517,26 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       creditLocal2: null,
     };
 
+    const removalOn = `the removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY}`;
+
     beforeEach(() => {
       // a charge created for a removal has no counterparty
       vi.mocked(getChargeBusinesses).mockResolvedValue({ mainBusinessId: null } as never);
     });
 
-    it('books the FIFO cost of the units to fees, against the securities account, for review', async () => {
+    it('books the misc expense, and asks for review until the charge is approved', async () => {
       const removal = removalExecution();
-      const { records, errors, missingSecuritiesTaxCategories } = await generate({
+      const { records, errors } = await generate({
         transactions: [],
         distributions: [removal],
         history: [...history, removal],
+        miscExpenses: [miscExpense()],
+        rates,
       });
 
       expect(records.map(summarize)).toEqual([removalRecord]);
-      expect(records[0]!.description).toBe('Units removed without cash: 0.5 × MOCK');
-      expect(missingSecuritiesTaxCategories ?? []).toEqual([]);
       expect(errors).toEqual([
-        `Review the removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY}: the bank reported no cash for the units, so their purchase cost of 500.00 USD is booked to foreign securities fees. Approve the charge once it is reviewed.`,
+        `Review ${removalOn}: the bank reported no cash for the units, so the charge's misc expense books their purchase cost of 500.00 USD to foreign securities fees. Approve the charge once it is reviewed.`,
       ]);
     });
 
@@ -2522,6 +2546,8 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         transactions: [],
         distributions: [removal],
         history: [...history, removal],
+        miscExpenses: [miscExpense()],
+        rates,
         charge: { accountant_status: 'APPROVED' },
       });
 
@@ -2529,20 +2555,37 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(errors).toEqual([]);
     });
 
-    it('credits the non-tradable tax category for a non-tradable security', async () => {
+    it('reports a misc expense that books another amount than the FIFO cost', async () => {
       const removal = removalExecution();
-      const { records } = await generate({
+      const { errors } = await generate({
         transactions: [],
         distributions: [removal],
         history: [...history, removal],
-        nonTradableSecurities: [removal.security],
+        miscExpenses: [miscExpense(400)],
+        rates,
         charge: { accountant_status: 'APPROVED' },
       });
 
-      expect(records.map(summarize)).toEqual([{ ...removalRecord, credit1: NON_TRADABLE_USD }]);
+      expect(errors).toEqual([
+        `The misc expenses of ${removalOn} book 400.00 USD, but the FIFO cost of the units comes to 500.00 USD`,
+      ]);
     });
 
-    it('reports an unknown cost instead of booking one', async () => {
+    it('reports a charge with no misc expense, with the cost to book', async () => {
+      const removal = removalExecution();
+      const { records, errors } = await generate({
+        transactions: [],
+        distributions: [removal],
+        history: [...history, removal],
+      });
+
+      expect(records).toEqual([]);
+      expect(errors).toEqual([
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: the charge has no misc expense for it. Add one of 500.00 USD, its FIFO cost, debiting foreign securities fees and crediting the securities account the units were held in.`,
+      ]);
+    });
+
+    it('reports why there is no misc expense when the cost is unknown', async () => {
       const removal = removalExecution();
       const { records, errors } = await generate({
         transactions: [],
@@ -2552,11 +2595,11 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
       expect(records).toEqual([]);
       expect(errors).toEqual([
-        `Could not find the purchase of 0.5 of 0.5 units of MOCK (US0000000001) removed on ${DAY}: the scraped securities history of account 12-600-123456 starts on ${DAY}. Scrape older securities transactions to complete it.`,
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: the charge has no misc expense for it. Could not find the purchase of 0.5 of 0.5 units of MOCK (US0000000001) removed on ${DAY}: the scraped securities history of account 12-600-123456 starts on ${DAY}. Scrape older securities transactions to complete it.`,
       ]);
     });
 
-    it('does not book units a transfer in to another account took in', async () => {
+    it('reports units a transfer in to another account took in', async () => {
       const removal = removalExecution();
       const arrival = buildExecution({
         id: 'execution-transfer-in',
@@ -2569,30 +2612,17 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         net_value_settlement_currency: '0',
         net_value_nis: '0',
       });
-      const { records, errors } = await generate({
+      const { errors } = await generate({
         transactions: [],
         distributions: [removal],
         history: [...history, removal, arrival],
+        miscExpenses: [miscExpense()],
+        rates,
       });
 
-      expect(records).toEqual([]);
       expect(errors).toEqual([
-        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not booked: a transfer in to another of the owner's accounts took the units in. If the charge holds nothing else, it can be deleted.`,
+        `The removal of 0.5 units of MOCK (US0000000001) without cash on ${DAY} is not a removal: a transfer in to another of the owner's accounts took the units in. Delete the charge's misc expense; if the charge holds nothing else, it can be deleted.`,
       ]);
-    });
-
-    it('reports a missing fees tax category', async () => {
-      const removal = removalExecution();
-      const { FOREIGN_SECURITIES_FEES: _fees, ...taxCategories } = TAX_CATEGORIES;
-      const { records, missingSecuritiesTaxCategories } = await generate({
-        transactions: [],
-        distributions: [removal],
-        history: [...history, removal],
-        taxCategories,
-      });
-
-      expect(records).toEqual([]);
-      expect(missingSecuritiesTaxCategories).toEqual(['FOREIGN_SECURITIES_FEES']);
     });
   });
 
