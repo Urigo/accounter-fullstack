@@ -51,6 +51,8 @@ export default gql`
     FOREIGN_SECURITIES_FAIR_VALUE_GAIN
     " unrealized loss of the year-end fair value charge; left out of taxable income "
     FOREIGN_SECURITIES_FAIR_VALUE_LOSS
+    " the year-end currency revaluation of the securities holding accounts (the foreign securities account's tax categories, Long-Term Investments included), booked by the revaluation charge instead of the general exchange revaluation tax category; the currency revaluation of investments is left out of taxable income "
+    FOREIGN_SECURITIES_EXCHANGE_REVALUATION
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }

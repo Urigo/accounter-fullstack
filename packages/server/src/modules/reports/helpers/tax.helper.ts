@@ -163,11 +163,13 @@ export async function calculateTaxAmounts(
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
   // the start of the next year) is in the books but not in taxable income: securities are taxed
-  // when sold, on their cost
+  // when sold, on their cost. So is the year-end currency revaluation of the securities holding
+  // accounts, and its reversal by a later year's revaluation
   const securitiesFairValueTaxCategoryIds = new Set(
     [
       securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
+      securitiesTaxCategories.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
     ].filter(Boolean),
   );
   const securitiesFairValueFilter: FilteringOptions = {

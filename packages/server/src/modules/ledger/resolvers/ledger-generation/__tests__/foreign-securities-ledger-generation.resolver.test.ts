@@ -76,6 +76,7 @@ const TAX_CATEGORIES: Record<SecuritiesTaxCategoryKey, string> = {
   FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: 'tax-category-securities-fair-value-adjustment',
   FOREIGN_SECURITIES_FAIR_VALUE_GAIN: 'tax-category-securities-fair-value-gain',
   FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'tax-category-securities-fair-value-loss',
+  FOREIGN_SECURITIES_EXCHANGE_REVALUATION: 'tax-category-securities-exchange-revaluation',
   FINANCIAL_CONSULTANCY: 'tax-category-financial-consultancy',
 };
 
