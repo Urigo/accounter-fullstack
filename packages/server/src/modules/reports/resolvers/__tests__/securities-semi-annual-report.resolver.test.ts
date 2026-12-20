@@ -18,14 +18,23 @@ import { securitiesSemiAnnualReportResolvers } from '../securities-semi-annual-r
 const OWNER_ID = 'owner-business';
 const YEAR = 2025;
 
+type Half = 'H1' | 'H2';
 const data = vi.hoisted(() => ({
-  sales: [] as SemiAnnualSale[],
-  income: [] as SemiAnnualIncomeItem[],
+  sales: { H1: [], H2: [] } as Record<Half, SemiAnnualSale[]>,
+  income: { H1: [], H2: [] } as Record<Half, SemiAnnualIncomeItem[]>,
 }));
 
 vi.mock('../../helpers/securities-semi-annual-report-data.helper.js', () => ({
-  collectHalfDisposals: vi.fn(async () => ({ sales: data.sales, issues: [] })),
-  collectHalfSecuritiesIncome: vi.fn(async () => ({ income: data.income, issues: [] })),
+  collectHalfDisposals: vi.fn(async (_injector: unknown, { period }: { period: { half: Half } }) => ({
+    sales: data.sales[period.half],
+    issues: [],
+  })),
+  collectHalfSecuritiesIncome: vi.fn(
+    async (_injector: unknown, { period }: { period: { half: Half } }) => ({
+      income: data.income[period.half],
+      issues: [],
+    }),
+  ),
   collectHalfSecuritiesExpenses: vi.fn(async () => ({ expenses: [], issues: [] })),
 }));
 
@@ -98,12 +107,17 @@ type Report = {
   capitalLossOffsetAgainstIncome: { raw: number };
   foreignTaxCredit: { raw: number } | null;
   taxLiability: { raw: number } | null;
-  incomeItems: {
-    id: string;
-    executionId: string | null;
-    capitalLossOffsetEligible: boolean;
-    capitalLossOffset: { raw: number };
-  }[];
+  lossesCarriedForward: { raw: number };
+  firstHalfCapitalLossOffsetAgainstOwnIncome: { raw: number } | null;
+  incomeItems: ReportIncomeItem[];
+  firstHalfIncomeItems: ReportIncomeItem[] | null;
+  issues: { message: string }[];
+};
+type ReportIncomeItem = {
+  id: string;
+  executionId: string | null;
+  capitalLossOffsetEligible: boolean;
+  capitalLossOffset: { raw: number };
 };
 
 async function report(args: Record<string, unknown> = {}) {
@@ -120,8 +134,11 @@ async function report(args: Record<string, unknown> = {}) {
 describe('securitiesSemiAnnualReport: the income the capital loss offsets', () => {
   beforeEach(() => {
     // a capital loss of 10,000; dividend A had 2,500 of foreign tax withheld, B none
-    data.sales = [sale(-10_000)];
-    data.income = [dividend('a', 2500, '00000000-0000-0000-0000-00000000000a'), dividend('b', 0)];
+    data.sales = { H1: [sale(-10_000)], H2: [] };
+    data.income = {
+      H1: [dividend('a', 2500, '00000000-0000-0000-0000-00000000000a'), dividend('b', 0)],
+      H2: [],
+    };
   });
 
   it('offsets only the selected items, and says how much each took', async () => {
@@ -179,5 +196,57 @@ describe('securitiesSemiAnnualReport: the income the capital loss offsets', () =
     await expect(
       report({ capitalLossOffset: { rule: 'NO_FOREIGN_TAX_WITHHELD', itemIds: ['a'] } }),
     ).rejects.toThrow('itemIds can only be given with the SELECTED_ITEMS rule');
+  });
+
+  describe('second half', () => {
+    beforeEach(() => {
+      // H1: the loss of 10,000 and dividends A and B; H2: a gain of 10,000 and dividend C
+      data.sales = { H1: [sale(-10_000)], H2: [sale(10_000)] };
+      data.income = {
+        H1: [dividend('a', 2500), dividend('b', 0)],
+        H2: [dividend('c', 0)],
+      };
+    });
+
+    it("lists the first half's records with what the selection let its loss offset there", async () => {
+      const result = await report({
+        half: 'H2',
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['charge-b'] },
+      });
+
+      expect(result.firstHalfCapitalLossOffsetAgainstOwnIncome?.raw).toBe(10_000);
+      expect(
+        result.firstHalfIncomeItems?.map(item => [item.id, item.capitalLossOffset.raw]),
+      ).toEqual([
+        ['a', 0],
+        ['b', 10_000],
+      ]);
+      expect(result.lossesCarriedForward.raw).toBe(0);
+      expect(result.incomeItems.map(item => item.id)).toEqual(['c']);
+    });
+
+    it("warns that the selection re-settles the first half, and shows a mismatch's effect", async () => {
+      // only H2's record ticked: the first half's loss offsets none of its income and all carries
+      const result = await report({
+        half: 'H2',
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['charge-c'] },
+      });
+
+      expect(result.firstHalfCapitalLossOffsetAgainstOwnIncome?.raw).toBe(0);
+      expect(result.lossesCarriedForward.raw).toBe(10_000);
+      expect(result.issues.map(issue => issue.message)).toContainEqual(
+        expect.stringContaining('Check that this matches the first half\'s report as filed'),
+      );
+    });
+
+    it('has no first-half records in the first half', async () => {
+      const result = await report();
+
+      expect(result.firstHalfIncomeItems).toBeNull();
+      expect(result.firstHalfCapitalLossOffsetAgainstOwnIncome).toBeNull();
+      expect(result.issues.map(issue => issue.message)).not.toContainEqual(
+        expect.stringContaining('as filed'),
+      );
+    });
   });
 });

@@ -478,6 +478,42 @@ describe('computeSemiAnnualDeclaration', () => {
       expect(declaration.taxableCapitalGain).toBe(6000);
     });
 
+    it("says what the selection lets the first half's loss offset there, record by record", () => {
+      const firstHalf = {
+        half: 'H2' as const,
+        firstHalfSales: [sale(-5000)],
+        firstHalfIncome: [
+          income('INTEREST', 'LOCAL', 1000, { id: 'selected' }),
+          income('INTEREST', 'LOCAL', 3000, { id: 'left-out' }),
+        ],
+      };
+      const declaration = declare({
+        ...firstHalf,
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: ['selected'] },
+      });
+
+      expect(declaration.firstHalfCapitalLossOffsetAgainstOwnIncome).toBe(1000);
+      expect(declaration.firstHalfIncomeItemOffsets).toEqual([
+        { eligible: true, capitalLossOffset: 1000 },
+        { eligible: false, capitalLossOffset: 0 },
+      ]);
+
+      // a selection that names none of the first half's records: its whole loss carries
+      const noneOfTheFirstHalf = declare({
+        ...firstHalf,
+        capitalLossOffset: { rule: 'SELECTED_ITEMS', itemIds: [] },
+      });
+      expect(noneOfTheFirstHalf.firstHalfCapitalLossOffsetAgainstOwnIncome).toBe(0);
+      expect(noneOfTheFirstHalf.lossesCarriedForward).toBe(5000);
+    });
+
+    it('has no first-half offsets in the first half', () => {
+      const declaration = declare({ sales: [sale(-1000)], income: [taxedDividend] });
+
+      expect(declaration.firstHalfCapitalLossOffsetAgainstOwnIncome).toBeNull();
+      expect(declaration.firstHalfIncomeItemOffsets).toBeNull();
+    });
+
     it("applies the year's selection to the second half's own income", () => {
       const declaration = declare({
         half: 'H2',

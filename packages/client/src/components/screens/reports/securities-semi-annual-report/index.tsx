@@ -157,8 +157,8 @@ export function SecuritiesSemiAnnualReport(): ReactElement {
                   data={report}
                   onToggleLossOffset={
                     filter.lossOffsetRule === SecuritiesCapitalLossOffsetRule.SelectedItems
-                      ? (itemId, selected) =>
-                          onFilterChange(toggleLossOffsetItem(filter, itemId, selected))
+                      ? (item, selected) =>
+                          onFilterChange(toggleLossOffsetItem(filter, item, selected))
                       : undefined
                   }
                 />

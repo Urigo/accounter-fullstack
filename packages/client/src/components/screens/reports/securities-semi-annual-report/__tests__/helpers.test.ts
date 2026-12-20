@@ -11,6 +11,7 @@ import {
   formatShekels,
   formatShortDate,
   formatTaxRate,
+  lossOffsetKey,
   formatWholeShekels,
   MIN_REPORT_YEAR,
   selectableYears,
@@ -209,27 +210,48 @@ describe('capitalLossOffsetInput', () => {
   });
 });
 
+describe('lossOffsetKey', () => {
+  it("selects a record by its execution's id, which a ledger regeneration keeps", () => {
+    expect(lossOffsetKey({ id: 'record', chargeId: 'charge', executionId: 'execution' })).toBe(
+      'execution',
+    );
+  });
+
+  it("falls back to its charge's id", () => {
+    expect(lossOffsetKey({ id: 'record', chargeId: 'charge', executionId: null })).toBe('charge');
+  });
+});
+
 describe('toggleLossOffsetItem', () => {
   const filter = {
     year: 2026,
     half: YearHalf.H1,
     lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems,
-    lossOffsetItemIds: ['a'],
+    lossOffsetItemIds: ['execution-a'],
   };
+  const a = { id: 'record-a', chargeId: 'charge-a', executionId: 'execution-a' };
+  const b = { id: 'record-b', chargeId: 'charge-b', executionId: null };
 
-  it('adds an item once', () => {
-    expect(toggleLossOffsetItem(filter, 'b', true).lossOffsetItemIds).toEqual(['a', 'b']);
-    expect(toggleLossOffsetItem(filter, 'a', true).lossOffsetItemIds).toEqual(['a']);
+  it('adds an item once, by its execution or charge id', () => {
+    expect(toggleLossOffsetItem(filter, b, true).lossOffsetItemIds).toEqual([
+      'execution-a',
+      'charge-b',
+    ]);
+    expect(toggleLossOffsetItem(filter, a, true).lossOffsetItemIds).toEqual(['execution-a']);
   });
 
-  it('removes an item', () => {
-    expect(toggleLossOffsetItem(filter, 'a', false).lossOffsetItemIds).toEqual([]);
+  it('removes an item by every id that names it', () => {
+    expect(toggleLossOffsetItem(filter, a, false).lossOffsetItemIds).toEqual([]);
+    expect(
+      toggleLossOffsetItem({ ...filter, lossOffsetItemIds: ['record-a', 'charge-a'] }, a, false)
+        .lossOffsetItemIds,
+    ).toEqual([]);
   });
 
   it('keeps the selection in the URL filter', () => {
-    expect(semiAnnualFilterSchema.parse(toggleLossOffsetItem(filter, 'b', true))).toEqual({
+    expect(semiAnnualFilterSchema.parse(toggleLossOffsetItem(filter, b, true))).toEqual({
       ...filter,
-      lossOffsetItemIds: ['a', 'b'],
+      lossOffsetItemIds: ['execution-a', 'charge-b'],
     });
   });
 });

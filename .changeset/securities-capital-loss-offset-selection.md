@@ -10,5 +10,10 @@ foreign tax withheld. `securitiesSemiAnnualReport` takes a `capitalLossOffset` a
 `SELECTED_ITEMS` with ledger record, charge or execution ids). The selection applies to the whole
 year, so in the second half it also decides what the first half's loss offset and carried. The
 report gives the rule it used and, for each income record, whether the loss could offset it and how
-much it did. In the client, a "Capital loss offsets" picker sets the rule, and with "Only the items
-selected" each record in Appendix B gets a checkbox; the selection is kept in the URL for the year.
+much it did. In the second half, the report also lists the first half's records with what the selection let
+the first half's loss offset there (`firstHalfIncomeItems`,
+`firstHalfCapitalLossOffsetAgainstOwnIncome`), and an issue asks to check that against the first
+half's report as filed. In the client, a "Capital loss offsets" picker sets the rule, and with "Only
+the items selected" each record in Appendix B gets a checkbox; in the second half the first half's
+records are listed there too. A record is selected by its execution's id, else its charge's, which
+outlast a ledger regeneration. The selection is kept in the URL for the year.

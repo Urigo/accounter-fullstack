@@ -5,6 +5,7 @@ import {
   SecuritiesIncomeKind,
   SecuritiesIncomeLocality,
   SecuritiesSemiAnnualIncomeFragmentDoc,
+  type SecuritiesSemiAnnualIncomeFragment,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { ROUTES } from '../../../../router/routes.js';
@@ -15,6 +16,7 @@ import {
   formatShortDate,
   INCOME_KIND_LABELS,
   INCOME_LOCALITY_LABELS,
+  type LossOffsetItemIds,
 } from './helpers.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -27,6 +29,33 @@ import {
       kind
       locality
       chargeId
+      executionId
+      date
+      security
+      description
+      gross {
+        raw
+      }
+      foreignTaxWithheld {
+        raw
+      }
+      israeliTaxWithheld {
+        raw
+      }
+      capitalLossOffsetEligible
+      capitalLossOffset {
+        raw
+      }
+    }
+    firstHalfCapitalLossOffsetAgainstOwnIncome {
+      raw
+    }
+    firstHalfIncomeItems {
+      id
+      kind
+      locality
+      chargeId
+      executionId
       date
       security
       description
@@ -69,34 +98,28 @@ const RULE_NOTES: Record<SecuritiesCapitalLossOffsetRule, string> = {
 const isExempt = (item: { kind: SecuritiesIncomeKind; locality: SecuritiesIncomeLocality }) =>
   item.kind === SecuritiesIncomeKind.Dividend && item.locality === SecuritiesIncomeLocality.Local;
 
+type IncomeItem = SecuritiesSemiAnnualIncomeFragment['incomeItems'][number];
+
+type ToggleLossOffset = (item: LossOffsetItemIds, selected: boolean) => void;
+
 type Props = {
   data: FragmentType<typeof SecuritiesSemiAnnualIncomeFragmentDoc>;
   /** When the accountant chooses the income the capital loss offsets: a record was (un)selected */
-  onToggleLossOffset?: (itemId: string, selected: boolean) => void;
+  onToggleLossOffset?: ToggleLossOffset;
 };
 
-/**
- * Appendix B: the half's dividend and interest ledger records, by kind, with the capital loss each
- * one took
- */
-export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElement {
-  const { incomeItems, capitalLossOffsetRule } = getFragmentData(
-    SecuritiesSemiAnnualIncomeFragmentDoc,
-    data,
-  );
-
+/** A half's income records, a table per kind */
+function IncomeTables({
+  items: allItems,
+  onToggleLossOffset,
+}: {
+  items: readonly IncomeItem[];
+  onToggleLossOffset?: ToggleLossOffset;
+}): ReactElement {
   return (
-    <section
-      dir="rtl"
-      lang="he"
-      className="mx-auto w-full max-w-[210mm] rounded-xl border border-gray-200 bg-white p-10 text-gray-900 shadow-sm print:max-w-none print:break-before-page print:rounded-none print:border-0 print:p-0 print:shadow-none"
-    >
-      <SectionHeading
-        he="נספח ב׳ – פירוט הכנסות מדיבידנד ומריבית"
-        en="Appendix B – dividend and interest income"
-      />
+    <>
       {[SecuritiesIncomeKind.Dividend, SecuritiesIncomeKind.Interest].map(kind => {
-        const items = incomeItems.filter(item => item.kind === kind);
+        const items = allItems.filter(item => item.kind === kind);
         return (
           <div key={kind} className="mb-6">
             <h4 className="mb-1 mt-4 text-sm font-semibold">
@@ -139,9 +162,7 @@ export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElemen
                             aria-label="Offset the capital loss against this income"
                             checked={item.capitalLossOffsetEligible}
                             disabled={isExempt(item)}
-                            onCheckedChange={checked =>
-                              onToggleLossOffset(item.id, checked === true)
-                            }
+                            onCheckedChange={checked => onToggleLossOffset(item, checked === true)}
                           />
                         </td>
                       )}
@@ -183,10 +204,57 @@ export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElemen
           </div>
         );
       })}
+    </>
+  );
+}
+
+/**
+ * Appendix B: the half's dividend and interest ledger records, by kind, with the capital loss each
+ * one took
+ */
+export function IncomeAppendix({ data, onToggleLossOffset }: Props): ReactElement {
+  const {
+    incomeItems,
+    capitalLossOffsetRule,
+    firstHalfIncomeItems,
+    firstHalfCapitalLossOffsetAgainstOwnIncome,
+  } = getFragmentData(SecuritiesSemiAnnualIncomeFragmentDoc, data);
+
+  return (
+    <section
+      dir="rtl"
+      lang="he"
+      className="mx-auto w-full max-w-[210mm] rounded-xl border border-gray-200 bg-white p-10 text-gray-900 shadow-sm print:max-w-none print:break-before-page print:rounded-none print:border-0 print:p-0 print:shadow-none"
+    >
+      <SectionHeading
+        he="נספח ב׳ – פירוט הכנסות מדיבידנד ומריבית"
+        en="Appendix B – dividend and interest income"
+      />
+      <IncomeTables items={incomeItems} onToggleLossOffset={onToggleLossOffset} />
       <p className="text-xs text-gray-500">
         לפי רישומי הספרים בקטגוריות המס של הכנסות מניירות ערך, לפי תאריך הרישום. סכום שלילי הוא
         ביטול. {RULE_NOTES[capitalLossOffsetRule]}
       </p>
+      {firstHalfIncomeItems && (
+        // for the accountant, not the filing: the year's selection re-settles the first half
+        <div className="mt-8 rounded-lg border border-amber-300 bg-amber-50 p-4 print:hidden">
+          <h4 className="text-sm font-semibold">
+            <BilingualLabel
+              he="הכנסות המחצית הראשונה – לבדיקת ההפסד המועבר"
+              en="First half's income – to check the loss carried into this half"
+            />
+          </h4>
+          <p dir="ltr" className="my-2 text-left text-xs text-gray-700">
+            The capital loss offset selection is the year&apos;s, so it also decides what the first
+            half&apos;s loss offset there and carried into this half. Under the selection now set it
+            offset{' '}
+            <strong>{formatShekels(firstHalfCapitalLossOffsetAgainstOwnIncome?.raw ?? 0)}</strong>{' '}
+            of the first half&apos;s income. Check that this matches the first half&apos;s report as
+            filed; select its income here if it does not.
+          </p>
+          <IncomeTables items={firstHalfIncomeItems} onToggleLossOffset={onToggleLossOffset} />
+        </div>
+      )}
     </section>
   );
 }

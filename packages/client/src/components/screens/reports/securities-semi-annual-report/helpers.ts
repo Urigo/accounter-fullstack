@@ -55,14 +55,28 @@ export function capitalLossOffsetInput(
   }
 }
 
-/** The filter with an income record added to, or taken off, the capital loss offset selection */
+/** The ids the report accepts for an income record in a capital loss offset selection */
+export type LossOffsetItemIds = { id: string; chargeId: string; executionId?: string | null };
+
+/**
+ * The id a record is selected by: its execution's, else its charge's. Both outlast a ledger
+ * regeneration, which gives the record itself a new id. A charge id selects every income record of
+ * the charge, such as a record and its reversal.
+ */
+export const lossOffsetKey = (item: LossOffsetItemIds) => item.executionId ?? item.chargeId;
+
+/**
+ * The filter with an income record added to, or taken off, the capital loss offset selection.
+ * Taking it off drops every id that names it, including a record id an older link selected it by.
+ */
 export function toggleLossOffsetItem(
   filter: SemiAnnualFilter,
-  itemId: string,
+  item: LossOffsetItemIds,
   selected: boolean,
 ): SemiAnnualFilter {
-  const others = (filter.lossOffsetItemIds ?? []).filter(id => id !== itemId);
-  return { ...filter, lossOffsetItemIds: selected ? [...others, itemId] : others };
+  const names = new Set([item.id, item.chargeId, item.executionId].filter(id => id != null));
+  const others = (filter.lossOffsetItemIds ?? []).filter(id => !names.has(id));
+  return { ...filter, lossOffsetItemIds: selected ? [...others, lossOffsetKey(item)] : others };
 }
 
 export const LOSS_OFFSET_RULE_LABELS: Record<SecuritiesCapitalLossOffsetRule, string> = {
