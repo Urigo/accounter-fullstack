@@ -229,6 +229,8 @@ const config: CodegenConfig = {
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          FinancialChargesGenerationResult:
+            '../modules/charges/types.js#FinancialChargesGenerationResultProto',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
           VacationReserveSchedule:
             '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
@@ -238,6 +240,10 @@ const config: CodegenConfig = {
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
+          SecuritiesFairValueChargeStatus:
+            '../modules/charges/types.js#SecuritiesFairValueChargeStatusProto',
+          SecuritiesFairValueMissingPrice:
+            '../modules/ledger/types.js#SecurityMissingFairValuePrice',
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
           SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',

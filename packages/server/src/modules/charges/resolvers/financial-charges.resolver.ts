@@ -28,7 +28,12 @@ import {
   getWriteTargetAdminContext,
   isFinancialChargeKindConfigured,
 } from '../helpers/generate-financial-charge.helper.js';
-import type { ChargesModule, IGetChargesByIdsResult } from '../types.js';
+import { assessSecuritiesFairValueCharge } from '../helpers/securities-fair-value-charge-status.helper.js';
+import type {
+  ChargesModule,
+  FinancialChargesGenerationResultProto,
+  IGetChargesByIdsResult,
+} from '../types.js';
 import { commonChargeFields } from './common.js';
 
 /**
@@ -38,7 +43,16 @@ import { commonChargeFields } from './common.js';
  */
 function financialChargesResult(
   id: string,
-  adminContext: AdminContext,
+  {
+    ownerId,
+    adminContext,
+    year,
+  }: {
+    /** The business the charges are of, with its own admin context */
+    ownerId: string;
+    adminContext: AdminContext;
+    year: number;
+  },
   {
     registered,
     unassigned,
@@ -48,9 +62,12 @@ function financialChargesResult(
     >;
     unassigned: Partial<Record<FinancialChargeKind, ExistingFinancialCharge[]>>;
   },
-) {
+): FinancialChargesGenerationResultProto {
   return {
     id,
+    ownerId,
+    adminContext,
+    year,
     securitiesFairValueCharge: registered.securitiesFairValue ?? null,
     securitiesFairValueChargeRequired:
       !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
@@ -102,7 +119,15 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         year,
       );
 
-      return financialChargesResult(`${year}-financial-charges`, targetAdminContext, existing);
+      return financialChargesResult(
+        `${year}-financial-charges`,
+        {
+          ownerId: reportOwnerId,
+          adminContext: targetAdminContext,
+          year: Number(year.substring(0, 4)),
+        },
+        existing,
+      );
     },
   },
   Mutation: {
@@ -171,10 +196,14 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         }
       }
 
-      return financialChargesResult(`${yearEnd}-financial-charges`, adminContext, {
-        registered,
-        unassigned,
-      });
+      return financialChargesResult(
+        `${yearEnd}-financial-charges`,
+        { ownerId: targetId, adminContext, year: Number(yearEnd.substring(0, 4)) },
+        {
+          registered,
+          unassigned,
+        },
+      );
     },
     assignYearEndFinancialCharge: async (_, { chargeId, kind, date }, { injector }) => {
       const financialKind = financialChargeKindOfValue(kind);
@@ -245,6 +274,44 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         throw errorSimplifier('Error generating balance charge', e);
       }
     },
+  },
+  FinancialChargesGenerationResult: {
+    securitiesFairValueChargeStatus: async (
+      { securitiesFairValueCharge, adminContext, year },
+      _,
+      { injector },
+    ) => {
+      if (!securitiesFairValueCharge) {
+        return null;
+      }
+      try {
+        return await assessSecuritiesFairValueCharge(
+          injector,
+          securitiesFairValueCharge,
+          adminContext,
+          year,
+        );
+      } catch (error) {
+        throw errorSimplifier('Failed to check the securities fair value charge', error);
+      }
+    },
+  },
+  SecuritiesFairValueChargeStatus: {
+    id: ({ chargeId }) => `${chargeId}-securities-fair-value-status`,
+    upToDate: ({ upToDate }) => upToDate,
+    final: ({ final }) => final,
+    addedSecurities: ({ addedSecurities }) => addedSecurities,
+    removedSecurities: ({ removedSecurities }) => removedSecurities,
+    changedSecurities: ({ changedSecurities }) => changedSecurities,
+    otherChanges: ({ otherChanges }) => otherChanges,
+    missingPrices: ({ missingPrices }) => missingPrices,
+    issues: ({ issues }) => issues,
+    locked: ({ locked }) => locked,
+  },
+  SecuritiesFairValueMissingPrice: {
+    id: ({ securityBusinessId }) => securityBusinessId,
+    name: ({ name }) => name,
+    reason: ({ reason }) => reason,
   },
   FinancialCharge: {
     __isTypeOf: async (DbCharge, { injector }) =>

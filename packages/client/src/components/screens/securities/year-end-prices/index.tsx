@@ -3,9 +3,11 @@ import { Info, Save, TriangleAlert } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
+  SecuritiesFairValueChargeOfYearDocument,
   SecuritiesYearEndPricesScreenDocument,
   type SecuritiesYearEndPricesScreenQuery,
 } from '../../../../gql/graphql.js';
+import type { TimelessDateString } from '../../../../helpers/dates.js';
 import { useSetSecuritiesYearEndPrices } from '../../../../hooks/use-set-securities-year-end-prices.js';
 import {
   confirmDiscardUnsavedChanges,
@@ -14,6 +16,7 @@ import {
 import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { ROUTES } from '../../../../router/routes.js';
+import { SecuritiesFairValueChargeStatusAlert } from '../../../charges/securities-fair-value-charge-status.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -94,6 +97,21 @@ import {
         priceSourcesDeviation
         exchangeRate
         issue
+      }
+    }
+  }
+`;
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query SecuritiesFairValueChargeOfYear($yearEnd: TimelessDate!) {
+    annualFinancialCharges(year: $yearEnd) {
+      id
+      securitiesFairValueCharge {
+        id
+      }
+      securitiesFairValueChargeStatus {
+        ...SecuritiesFairValueChargeStatusFields
       }
     }
   }
@@ -208,6 +226,23 @@ export function SecuritiesYearEndPrices(): ReactElement {
     variables: { year },
     context: QUERY_CONTEXT,
   });
+  // the year's booked charge, checked against the saved prices: a query of its own, so a failure
+  // (or a role that cannot read the year's charges) leaves the prices screen working
+  const yearEnd = `${year}-12-31` as TimelessDateString;
+  const [{ data: chargeData }, refetchCharge] = useQuery({
+    query: SecuritiesFairValueChargeOfYearDocument,
+    variables: { yearEnd },
+    context: QUERY_CONTEXT,
+  });
+  const chargeOfYear =
+    chargeData?.annualFinancialCharges.id === `${yearEnd}-financial-charges`
+      ? chargeData.annualFinancialCharges
+      : undefined;
+  const refreshCharge = useCallback(
+    () => refetchCharge({ requestPolicy: 'network-only' }),
+    [refetchCharge],
+  );
+
   // urql keeps the previous result while another year loads: never show one year as another
   const report =
     data?.securitiesYearEndPrices.year === year ? data.securitiesYearEndPrices : undefined;
@@ -271,8 +306,9 @@ export function SecuritiesYearEndPrices(): ReactElement {
     if (saved) {
       setDrafts({});
       refetch({ requestPolicy: 'network-only' });
+      refreshCharge();
     }
-  }, [changes, invalid, refetch, setSecuritiesYearEndPrices, year]);
+  }, [changes, invalid, refetch, refreshCharge, setSecuritiesYearEndPrices, year]);
 
   return (
     <PageLayout
@@ -341,6 +377,16 @@ export function SecuritiesYearEndPrices(): ReactElement {
       {!report && fetching && <AccounterBarSpinner className="mx-auto w-40" />}
       {report && (
         <div className="flex flex-col gap-4">
+          {chargeOfYear?.securitiesFairValueCharge &&
+            chargeOfYear.securitiesFairValueChargeStatus && (
+              <SecuritiesFairValueChargeStatusAlert
+                status={chargeOfYear.securitiesFairValueChargeStatus}
+                chargeId={chargeOfYear.securitiesFairValueCharge.id}
+                year={year}
+                onRegenerated={refreshCharge}
+                hidePricesLink
+              />
+            )}
           <Alert>
             <Info className="size-4" />
             <AlertDescription>
