@@ -68,8 +68,9 @@ export class CryptoExchangeProvider {
   }
 
   private async addRates(rates: IInsertRatesParams['rates']) {
+    const result = await insertRates.run({ rates }, this.db);
     this.clearCache();
-    return insertRates.run({ rates }, this.db);
+    return result;
   }
 
   private addCryptoRateLoader = new DataLoader(

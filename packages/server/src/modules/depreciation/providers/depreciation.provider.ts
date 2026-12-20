@@ -197,33 +197,43 @@ export class DepreciationProvider {
     return records;
   }
 
-  public updateDepreciationRecord(params: IUpdateDepreciationRecordParams) {
+  public async updateDepreciationRecord(params: IUpdateDepreciationRecordParams) {
+    const result = await updateDepreciationRecord.run(params, this.db);
     this.clearCache();
-    return updateDepreciationRecord.run(params, this.db);
+    return result;
   }
 
   public async insertDepreciationRecord(params: IInsertDepreciationRecordParams) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertDepreciationRecord.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await insertDepreciationRecord.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
+    this.clearCache();
+    return result;
   }
 
-  public replaceDepreciationRecordsChargeId(
+  public async replaceDepreciationRecordsChargeId(
     params: IReplaceDepreciationRecordsChargeIdParams,
     client?: PoolClient,
   ) {
+    const result = await replaceDepreciationRecordsChargeId.run(params, client ?? this.db);
     this.clearCache();
-    return replaceDepreciationRecordsChargeId.run(params, client ?? this.db);
+    return result;
   }
 
-  public deleteDepreciationRecord(params: IDeleteDepreciationRecordParams) {
+  public async deleteDepreciationRecord(params: IDeleteDepreciationRecordParams) {
+    const result = await deleteDepreciationRecord.run(params, this.db);
     this.clearCache();
-    return deleteDepreciationRecord.run(params, this.db);
+    return result;
   }
 
-  public deleteDepreciationRecordByChargeId(params: IDeleteDepreciationRecordByChargeIdParams) {
+  public async deleteDepreciationRecordByChargeId(
+    params: IDeleteDepreciationRecordByChargeIdParams,
+  ) {
+    const result = await deleteDepreciationRecordByChargeId.run(params, this.db);
     this.clearCache();
-    return deleteDepreciationRecordByChargeId.run(params, this.db);
+    return result;
   }
 
   public clearCache() {

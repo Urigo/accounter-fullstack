@@ -97,9 +97,9 @@ export class BankDepositsProvider {
   );
 
   public async insertBankDeposit(params: IInsertBankDepositParams) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const [result] = await insertBankDeposit.run(reassureOwnerIdExists(params, ownerId), this.db);
+    this.clearCache();
     if (result) {
       this.bankDepositByIdLoader.prime(result.id, result);
     }

@@ -85,8 +85,8 @@ export class LeaveBalancesProvider {
   }
 
   public async upsertLeaveBalance(params: IUpsertEmployeeLeaveBalanceParams) {
-    this.clearCache();
     const [row] = await upsertEmployeeLeaveBalance.run(params, this.db);
+    this.clearCache();
     return row;
   }
 
@@ -95,8 +95,8 @@ export class LeaveBalancesProvider {
     employeeId: string;
     asOfMonth: string;
   }) {
-    this.clearCache();
     const rows = await deleteEmployeeLeaveBalance.run(params, this.db);
+    this.clearCache();
     return rows.length > 0;
   }
 

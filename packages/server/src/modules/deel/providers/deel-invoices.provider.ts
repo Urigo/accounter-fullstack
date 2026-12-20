@@ -422,13 +422,17 @@ export class DeelInvoicesProvider {
   ) {
     try {
       const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-      if (params.id) {
-        this.getInvoicesByIdLoader.clear(params.id);
-      }
-      return await insertDeelInvoiceRecords.run(
+      const result = await insertDeelInvoiceRecords.run(
         reassureOwnerIdExists(params, ownerId),
         client ?? this.db,
       );
+      if (params.id) {
+        this.getInvoicesByIdLoader.clear(params.id);
+      }
+      for (const row of result) {
+        if (row.id) this.getInvoicesByIdLoader.clear(row.id);
+      }
+      return result;
     } catch (e) {
       const message = `Error inserting Deel invoice`;
       console.error(message, e);
@@ -441,10 +445,14 @@ export class DeelInvoicesProvider {
     client?: PoolClient,
   ) {
     try {
+      const result = await updateDeelInvoiceRecords.run(params, client ?? this.db);
       if (params.id) {
         this.getInvoicesByIdLoader.clear(params.id);
       }
-      return await updateDeelInvoiceRecords.run(params, client ?? this.db);
+      for (const row of result) {
+        if (row.id) this.getInvoicesByIdLoader.clear(row.id);
+      }
+      return result;
     } catch (e) {
       const message = `Error updating Deel invoice`;
       console.error(message, e);
