@@ -9,7 +9,8 @@ is limited to behavior actually implemented in `packages/mcp-server`.
   `src/index.ts`. Stateless — no database of its own; all data comes from the Accounter GraphQL
   server over HTTP.
 - **Endpoints**:
-  - `GET /health` — liveness/readiness (no auth).
+  - `GET /health` — liveness/readiness (no auth). Includes `release` when `RELEASE` (else
+    `RENDER_GIT_COMMIT`) is set, so a deploy's version and commit sha identify the instance.
   - `GET /metrics` — in-process telemetry snapshot (JSON, no auth).
   - `GET /.well-known/oauth-protected-resource` — RFC 9728 discovery (no auth).
   - `GET|POST /mcp` — MCP transport (JSON-RPC 2.0), bearer-authenticated.
