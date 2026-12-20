@@ -44,6 +44,7 @@ import {
       id
       year
       usesDefaultConditions
+      developmentAreaList
       conditions {
         id
         kind
@@ -62,11 +63,21 @@ import {
           value
         }
         isCompliant
+        undecidedReason
         excludedAreaAAmount {
           formatted
           raw
         }
         unknownAreaCount
+        unknownAreaAmount {
+          formatted
+          raw
+        }
+        misclassifiedCount
+        misclassifiedAmount {
+          formatted
+          raw
+        }
         base {
           id
           counterpartyId
@@ -81,6 +92,9 @@ import {
           developmentAreaSource
           matchedLocality
           developmentAreaNote
+          developmentAreaSetBy
+          developmentAreaSetAt
+          misclassification
           inBase
         }
       }
@@ -166,16 +180,28 @@ export function TaxRulingConditionsBase({ year, ownerId }: Props): ReactElement 
         <p className="text-sm text-muted-foreground">
           {report.usesDefaultConditions
             ? 'No tax incentive regime in force this year sets conditions of the tax ruling: the defaults are checked. Set the conditions on the regime (business admin page, Tax incentives).'
-            : 'The conditions of the tax ruling set on the regimes in force this year.'}
+            : 'The conditions of the tax ruling set on the regimes in force this year.'}{' '}
+          {report.developmentAreaList
+            ? `Development areas are derived from the published area A list ${report.developmentAreaList.split(':')[0]}.`
+            : null}
         </p>
         <DownloadCSVButton
           label="Download the ruling-conditions appendix (CSV)"
           createFileVariables={async () => ({
-            fileContent: conditionsAppendixCsv(year, report.conditions),
+            fileContent: conditionsAppendixCsv(year, report.conditions, report.developmentAreaList),
             fileName: `tax_ruling_conditions_${year}`,
           })}
         />
       </div>
+      {!report.developmentAreaList && (
+        <Alert>
+          <AlertTitle>No development area A list is loaded for {year}</AlertTitle>
+          <AlertDescription>
+            The area of an Israeli subcontractor cannot be derived from its city for this year, so
+            every one without an area set by hand is unknown and counted.
+          </AlertDescription>
+        </Alert>
+      )}
       {report.conditions.map(condition => (
         <div key={condition.id} className="flex flex-col gap-2 rounded-md border p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +218,9 @@ export function TaxRulingConditionsBase({ year, ownerId }: Props): ReactElement 
               {complianceText(condition.isCompliant)}
             </Badge>
           </div>
+          {condition.undecidedReason && (
+            <p className="text-sm text-muted-foreground">{condition.undecidedReason}</p>
+          )}
           <p className="text-sm">
             {condition.numerator.formatted} of {condition.denominator.formatted}
             {condition.ratio ? ` = ${condition.ratio.formatted}` : ''}
@@ -203,8 +232,20 @@ export function TaxRulingConditionsBase({ year, ownerId }: Props): ReactElement 
               <AlertDescription>
                 {condition.unknownAreaCount} counterpart
                 {condition.unknownAreaCount === 1 ? 'y has' : 'ies have'} an unknown development
-                area and {condition.unknownAreaCount === 1 ? 'is' : 'are'} counted in the base. Fix
-                the city of the business, or set its area with a note.
+                area ({condition.unknownAreaAmount.formatted}) and{' '}
+                {condition.unknownAreaCount === 1 ? 'is' : 'are'} counted in the base. Fix the city
+                of the business, or set its area with a note.
+              </AlertDescription>
+            </Alert>
+          )}
+          {condition.misclassifiedCount > 0 && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {condition.misclassifiedCount} counterpart
+                {condition.misclassifiedCount === 1 ? 'y is' : 'ies are'} booked to the wrong
+                development category ({condition.misclassifiedAmount.formatted}). Move{' '}
+                {condition.misclassifiedCount === 1 ? 'it' : 'them'} to the right category: the
+                condition has no result until then.
               </AlertDescription>
             </Alert>
           )}
@@ -243,9 +284,27 @@ export function TaxRulingConditionsBase({ year, ownerId }: Props): ReactElement 
                         <TableCell>
                           <div className="flex flex-col gap-1">
                             <AreaBadge line={line} />
-                            {line.developmentAreaNote && (
+                            {line.misclassification && (
+                              <Badge variant="destructive" className="w-fit whitespace-nowrap">
+                                {line.misclassification === 'MOVE_TO_FOREIGN'
+                                  ? 'Move to the foreign category'
+                                  : 'Move to the local category'}
+                              </Badge>
+                            )}
+                            {/* the missing list is said once, above */}
+                            {line.developmentAreaNote &&
+                              (report.developmentAreaList ||
+                                line.developmentAreaSource === 'OVERRIDE') && (
+                                <span className="text-xs text-muted-foreground">
+                                  {line.developmentAreaNote}
+                                </span>
+                              )}
+                            {line.developmentAreaSource === 'OVERRIDE' && (
                               <span className="text-xs text-muted-foreground">
-                                {line.developmentAreaNote}
+                                Set by {line.developmentAreaSetBy ?? 'unknown'}
+                                {line.developmentAreaSetAt
+                                  ? ` on ${String(line.developmentAreaSetAt).slice(0, 10)}`
+                                  : ''}
                               </span>
                             )}
                           </div>

@@ -1,5 +1,5 @@
 import type { Injector } from 'graphql-modules';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
@@ -14,6 +14,14 @@ import { corporateTaxRulingComplianceReport } from '../reports/corporate-tax-rul
  * business trips, 930 and 931 are R&D salaries, everything else is not R&D. Written before the
  * classification moved to `rnd-classification.helper.ts`, and kept to show the report did not change.
  */
+
+// the main business of a charge, for an accrual line (see `loadRndLines`)
+const chargeMainBusiness = vi.hoisted(() => new Map<string, string>());
+vi.mock('../../../charges/helpers/common.helper.js', () => ({
+  getChargeBusinesses: async (chargeId: string) => ({
+    mainBusinessId: chargeMainBusiness.get(chargeId) ?? null,
+  }),
+}));
 
 const LOCAL = 'tc-local';
 const FOREIGN = 'tc-foreign';
@@ -91,6 +99,12 @@ function injector(setup: Setup = {}, ledger: Record<string, unknown>[] = records
         getVerifiedAdminContext: async () => ({
           ownerId: 'owner',
           defaultLocalCurrency: 'ILS',
+          crossYear: {
+            expensesToPayTaxCategoryId: 'expenses-to-pay',
+            expensesInAdvanceTaxCategoryId: 'expenses-in-advance',
+            incomeToCollectTaxCategoryId: 'income-to-collect',
+            incomeInAdvanceTaxCategoryId: 'income-in-advance',
+          },
           general: {
             taxCategories: {
               developmentForeignTaxCategoryId: FOREIGN,
@@ -179,7 +193,9 @@ describe('corporateTaxRulingComplianceReport', () => {
  * Supplier C with no city (400); the rest is R&D salaries (7,800).
  */
 describe('corporateTaxRulingComplianceReport conditions', () => {
-  const conditionEntities = ['biz-a', 'biz-b', 'biz-c'].map(id => entity(id, null));
+  const conditionEntities = ['biz-a', 'biz-b', 'biz-c', 'biz-d', 'expenses-to-pay'].map(id =>
+    entity(id, null),
+  );
   entities.push(...conditionEntities);
 
   const ledger2025 = [
@@ -194,6 +210,7 @@ describe('corporateTaxRulingComplianceReport conditions', () => {
     'biz-a': { name: 'Supplier A', country: 'ISR', city: 'באר שבע' },
     'biz-b': { name: 'Supplier B', country: 'ISR', city: 'Tel Aviv' },
     'biz-c': { name: 'Supplier C', country: 'ISR', city: null },
+    'biz-d': { name: 'Supplier D Inc', country: 'USA', city: 'Example City' },
   };
   const regime = { id: 'regime-1', from_year: 2024, to_year: null };
   const condition = (overrides: Record<string, unknown>) => ({
@@ -309,5 +326,116 @@ describe('corporateTaxRulingComplianceReport conditions', () => {
     // no figures in 2026: the ratio is undefined, not a pass
     expect(localCheck(report2026).ratio).toBeNull();
     expect(localCheck(report2026).isCompliant).toBeNull();
+  });
+
+  it('shows the amount still unknown and the list the areas come from', async () => {
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses }, ledger2025),
+    );
+    const check = localCheck(report);
+    expect(check.unknownAreaAmount.raw).toBe(400);
+    expect(report.developmentAreaList).toMatch(/^2024-2027: /);
+    const [report2023] = await runReport(
+      [2023],
+      injector({ regimes: [regime], conditions: [], businesses }, []),
+    );
+    expect(report2023.developmentAreaList).toBeNull();
+  });
+
+  it('records who set an area and when', async () => {
+    const setAt = new Date('2025-06-01T00:00:00Z');
+    const overrides = new Map([
+      [
+        'biz-c',
+        {
+          business_id: 'biz-c',
+          development_area: 'OTHER',
+          note: 'Invoice address',
+          set_by_email: 'reviewer@example.com',
+          set_by_user_id: null,
+          set_at: setAt,
+        },
+      ],
+    ]);
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses, overrides }, ledger2025),
+    );
+    const supplierC = localCheck(report).base.find(
+      (line: { counterpartyId: string }) => line.counterpartyId === 'biz-c',
+    );
+    expect(supplierC).toMatchObject({
+      developmentArea: 'OUTSIDE_AREA_A',
+      developmentAreaSource: 'OVERRIDE',
+      developmentAreaNote: 'Invoice address',
+      developmentAreaSetBy: 'reviewer@example.com',
+      developmentAreaSetAt: setAt,
+    });
+  });
+
+  describe('a year-end accrual on the local development category', () => {
+    // 500 accrued against "expenses to pay"; the charge's supplier is a company abroad
+    const accrual = record({
+      charge_id: 'accrual-1',
+      invoice_date: '2025-12-31',
+      debit_entity1: LOCAL,
+      debit_local_amount1: '500',
+      credit_entity1: 'expenses-to-pay',
+      credit_local_amount1: '500',
+    });
+
+    it('is attributed to the supplier of its charge and flagged as booked to the wrong category', async () => {
+      chargeMainBusiness.set('accrual-1', 'biz-d');
+      const [report] = await runReport(
+        [2025],
+        injector(
+          { regimes: [regime], conditions: [condition({})], businesses },
+          [...ledger2025, accrual],
+        ),
+      );
+      const check = localCheck(report);
+      const line = check.base.find(
+        (entry: { counterpartyId: string }) => entry.counterpartyId === 'biz-d',
+      );
+      expect(line).toMatchObject({
+        counterpartyName: 'Supplier D Inc',
+        developmentArea: 'ABROAD',
+        misclassification: 'MOVE_TO_FOREIGN',
+        inBase: true,
+      });
+      expect(check.base.some((entry: { counterpartyId: string }) => entry.counterpartyId === 'expenses-to-pay')).toBe(false);
+      expect(check.misclassifiedCount).toBe(1);
+      expect(check.misclassifiedAmount.raw).toBe(500);
+      // 1,700 of 10,500 is under 15%, but not a pass while a line is on the wrong category
+      expect(check.isCompliant).toBeNull();
+      expect(check.undecidedReason).toMatch(/foreign development category/);
+      expect(report.localDevelopmentRelativeToRnd.isCompliant).toBe(false);
+    });
+  });
+
+  it('flags an Israeli counterparty on the foreign development category', async () => {
+    const foreignLine = record({
+      charge_id: 'f1',
+      invoice_date: '2025-03-01',
+      debit_entity1: FOREIGN,
+      debit_local_amount1: '300',
+      credit_entity1: 'biz-b',
+      credit_local_amount1: '300',
+    });
+    const [report] = await runReport(
+      [2025],
+      injector(
+        {
+          regimes: [regime],
+          conditions: [condition({ kind: 'FOREIGN_SUBCONTRACTING_SHARE_OF_RND', id: 'c-foreign' })],
+          businesses,
+        },
+        [...ledger2025, foreignLine],
+      ),
+    );
+    const [check] = report.conditions;
+    expect(check.base[0]).toMatchObject({ counterpartyId: 'biz-b', misclassification: 'MOVE_TO_LOCAL' });
+    expect(check.isCompliant).toBeNull();
   });
 });

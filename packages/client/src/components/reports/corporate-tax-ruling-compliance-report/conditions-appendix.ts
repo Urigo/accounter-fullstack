@@ -5,6 +5,7 @@ export type AppendixCondition = {
   denominator: { raw: number };
   ratio?: { formatted: string } | null;
   isCompliant?: boolean | null;
+  undecidedReason?: string | null;
   excludedAreaAAmount: { raw: number };
   base: readonly {
     counterpartyName?: string | null;
@@ -12,7 +13,11 @@ export type AppendixCondition = {
     city?: string | null;
     country?: string | null;
     developmentArea?: string | null;
+    developmentAreaSource?: string | null;
     developmentAreaNote?: string | null;
+    developmentAreaSetBy?: string | null;
+    developmentAreaSetAt?: unknown;
+    misclassification?: string | null;
     inBase: boolean;
   }[];
 };
@@ -24,13 +29,25 @@ const AREA_LABELS: Record<string, string> = {
   UNKNOWN: 'Unknown',
 };
 
+const AREA_SOURCE_LABELS: Record<string, string> = {
+  OVERRIDE: 'Set by hand',
+  CITY: 'City match',
+  COUNTRY: 'Country',
+  NONE: 'Not found',
+};
+
+const MISCLASSIFICATION_LABELS: Record<string, string> = {
+  MOVE_TO_FOREIGN: 'Move to the foreign development category',
+  MOVE_TO_LOCAL: 'Move to the local development category',
+};
+
 export function developmentAreaText(area: string | null | undefined): string {
   return area ? (AREA_LABELS[area] ?? area) : '';
 }
 
 export function complianceText(isCompliant: boolean | null | undefined): string {
   if (isCompliant == null) {
-    return 'Undefined (no base)';
+    return 'Undecided';
   }
   return isCompliant ? 'Met' : 'Not met';
 }
@@ -42,30 +59,44 @@ function cell(value: string | number): string {
 
 const amount = (value: number) => value.toFixed(2);
 
+const dateText = (value: unknown) => (value ? String(value).slice(0, 10) : '');
+
+const HEADER = [
+  'Year',
+  'Condition',
+  'Line',
+  'Counterparty',
+  'City',
+  'Country',
+  'Area',
+  'Area found by',
+  'Area note',
+  'Area set by',
+  'Area set on',
+  'Category check',
+  'Counted',
+  'Amount',
+  'Denominator',
+  'Ratio',
+  'Result',
+];
+
 /**
- * The ruling-conditions appendix of a year as CSV: for each condition, a summary line (the
- * condition, numerator, denominator, ratio, result) followed by the counterparties of its base.
+ * The ruling-conditions appendix of a year as CSV: a first line naming the development area A list
+ * the areas come from, then for each condition a summary line (numerator, denominator, ratio,
+ * result) followed by the counterparties of its base, each with how its area was found.
  */
 export function conditionsAppendixCsv(
   year: number,
   conditions: readonly AppendixCondition[],
+  developmentAreaList?: string | null,
 ): string {
   const rows: (string | number)[][] = [
     [
-      'Year',
-      'Condition',
-      'Line',
-      'Counterparty',
-      'City',
-      'Country',
-      'Area',
-      'Area note',
-      'Counted',
-      'Amount',
-      'Denominator',
-      'Ratio',
-      'Result',
+      'Development area A list',
+      developmentAreaList ?? `None loaded for ${year}: areas are unknown unless set by hand`,
     ],
+    HEADER,
   ];
   for (const condition of conditions) {
     rows.push([
@@ -76,9 +107,13 @@ export function conditionsAppendixCsv(
       '',
       '',
       '',
+      '',
       condition.excludedAreaAAmount.raw
         ? `Development area A left out: ${amount(condition.excludedAreaAAmount.raw)}`
         : '',
+      '',
+      '',
+      condition.undecidedReason ?? '',
       '',
       amount(condition.numerator.raw),
       amount(condition.denominator.raw),
@@ -86,6 +121,7 @@ export function conditionsAppendixCsv(
       complianceText(condition.isCompliant),
     ]);
     for (const line of condition.base) {
+      const setByHand = line.developmentAreaSource === 'OVERRIDE';
       rows.push([
         year,
         condition.rule,
@@ -94,7 +130,11 @@ export function conditionsAppendixCsv(
         line.city ?? '',
         line.country ?? '',
         developmentAreaText(line.developmentArea),
+        line.developmentAreaSource ? (AREA_SOURCE_LABELS[line.developmentAreaSource] ?? '') : '',
         line.developmentAreaNote ?? '',
+        setByHand ? (line.developmentAreaSetBy ?? '') : '',
+        setByHand ? dateText(line.developmentAreaSetAt) : '',
+        line.misclassification ? (MISCLASSIFICATION_LABELS[line.misclassification] ?? '') : '',
         line.inBase ? 'Yes' : 'No',
         amount(line.amount.raw),
         '',

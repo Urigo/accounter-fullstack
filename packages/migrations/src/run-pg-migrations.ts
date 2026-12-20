@@ -281,6 +281,7 @@ import migration_2026_12_20T11_00_00_security_eod_prices from './actions/2026-12
 import migration_2026_12_21T12_00_00_salaries_leave_days from './actions/2026-12-21T12-00-00.salaries-leave-days.js';
 import migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in from './actions/2026-12-21T12-30-00.vacation-reserve-employer-costs-opt-in.js';
 import migration_2026_12_21T13_00_00_tax_ruling_conditions from './actions/2026-12-21T13-00-00.tax-ruling-conditions.js';
+import migration_2026_12_21T13_30_00_business_development_areas_set_by from './actions/2026-12-21T13-30-00.business-development-areas-set-by.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -566,6 +567,7 @@ export const MIGRATIONS = [
   migration_2026_12_21T12_00_00_salaries_leave_days,
   migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in,
   migration_2026_12_21T13_00_00_tax_ruling_conditions,
+  migration_2026_12_21T13_30_00_business_development_areas_set_by,
 ] as const;
 
 export const LATEST_MIGRATION_NAME = MIGRATIONS[MIGRATIONS.length - 1]?.name;

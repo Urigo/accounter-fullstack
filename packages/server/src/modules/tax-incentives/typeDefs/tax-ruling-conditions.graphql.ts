@@ -123,5 +123,9 @@ export default gql`
     area: DevelopmentArea!
     " why the area was set "
     note: String!
+    " who set it: the user's email (or user ID); null when no user did "
+    setBy: String
+    " when it was set "
+    setAt: DateTime!
   }
 `;

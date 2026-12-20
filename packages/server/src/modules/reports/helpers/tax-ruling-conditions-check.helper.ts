@@ -36,6 +36,15 @@ export interface TaxRulingBaseLineProto {
   developmentAreaSource: SubcontractorAreaSource | null;
   matchedLocality: string | null;
   developmentAreaNote: string | null;
+  /** Who set the area of the business, for an area set by a person. */
+  developmentAreaSetBy: string | null;
+  developmentAreaSetAt: Date | null;
+  /**
+   * The line is on the wrong development category for where its counterparty is: an abroad
+   * counterparty on the local category (`MOVE_TO_FOREIGN`), an Israeli one on the foreign category
+   * (`MOVE_TO_LOCAL`).
+   */
+  misclassification: 'MOVE_TO_FOREIGN' | 'MOVE_TO_LOCAL' | null;
   inBase: boolean;
 }
 
@@ -53,8 +62,13 @@ export interface TaxRulingConditionCheckProto {
   denominator: ReturnType<typeof formatFinancialAmount>;
   ratio: { value: number; formatted: string } | null;
   isCompliant: boolean | null;
+  /** Why `isCompliant` is null; `null` when it is not. */
+  undecidedReason: string | null;
   excludedAreaAAmount: ReturnType<typeof formatFinancialAmount>;
   unknownAreaCount: number;
+  unknownAreaAmount: ReturnType<typeof formatFinancialAmount>;
+  misclassifiedCount: number;
+  misclassifiedAmount: ReturnType<typeof formatFinancialAmount>;
   base: TaxRulingBaseLineProto[];
 }
 
@@ -157,6 +171,10 @@ function groupByCounterparty(lines: readonly PartDLine[]): Grouped[] {
  * - Foreign subcontracting share of R&D: the lines of the foreign development tax category over
  *   R&D expenses.
  *
+ * A line on the local category whose counterparty is abroad, or on the foreign category whose
+ * counterparty is in Israel, is booked to the wrong category: it is flagged, and the condition has
+ * no result (`isCompliant` null, with the reason) until it moves.
+ *
  * Pure: the same input always gives the same checks.
  */
 export function checkTaxRulingConditions(
@@ -197,11 +215,17 @@ export function checkTaxRulingConditions(
     let numerator = 0;
     let excluded = 0;
     let unknownAreaCount = 0;
+    let unknownAmount = 0;
+    let misclassifiedCount = 0;
+    let misclassifiedAmount = 0;
     const base = groupByCounterparty(lines).map((group): TaxRulingBaseLineProto => {
       const counterparty =
         group.counterpartyId === null ? undefined : input.counterparties.get(group.counterpartyId);
       const business = counterparty?.business ?? null;
       let area: ReturnType<typeof deriveSubcontractorArea> | null = null;
+      const override = group.counterpartyId
+        ? (input.overrides.get(group.counterpartyId) ?? null)
+        : null;
       if (withArea) {
         area =
           business === null
@@ -214,14 +238,26 @@ export function checkTaxRulingConditions(
                     ? 'The ledger records have no counterparty.'
                     : 'The counterparty is not a business, so it has no address.',
               }
-            : deriveSubcontractorArea(
-                business,
-                year,
-                group.counterpartyId ? (input.overrides.get(group.counterpartyId) ?? null) : null,
-              );
+            : deriveSubcontractorArea(business, year, override);
         if (area.area === 'UNKNOWN') {
           unknownAreaCount += 1;
+          unknownAmount += group.amount;
         }
+      }
+      let misclassification: TaxRulingBaseLineProto['misclassification'] = null;
+      if (condition.kind === 'LOCAL_SUBCONTRACTING_SHARE_OF_RND' && area?.area === 'ABROAD') {
+        misclassification = 'MOVE_TO_FOREIGN';
+      } else if (
+        condition.kind === 'FOREIGN_SUBCONTRACTING_SHARE_OF_RND' &&
+        area !== null &&
+        area.area !== 'ABROAD' &&
+        (business?.country === 'ISR' || area.source === 'OVERRIDE')
+      ) {
+        misclassification = 'MOVE_TO_LOCAL';
+      }
+      if (misclassification) {
+        misclassifiedCount += 1;
+        misclassifiedAmount += group.amount;
       }
       const inBase = !(excludesAreaA && area?.area === 'AREA_A');
       if (inBase) {
@@ -240,6 +276,9 @@ export function checkTaxRulingConditions(
         developmentAreaSource: area?.source ?? null,
         matchedLocality: area?.matchedLocality ?? null,
         developmentAreaNote: area?.explanation ?? null,
+        developmentAreaSetBy: area?.source === 'OVERRIDE' ? (override?.setBy ?? null) : null,
+        developmentAreaSetAt: area?.source === 'OVERRIDE' ? (override?.setAt ?? null) : null,
+        misclassification,
         inBase,
       };
     });
@@ -249,6 +288,16 @@ export function checkTaxRulingConditions(
     }
 
     const ratioValue = denominator === 0 ? null : numerator / denominator;
+    let undecidedReason: string | null = null;
+    if (ratioValue === null) {
+      undecidedReason = 'The denominator is zero, so the ratio is undefined.';
+    } else if (misclassifiedCount > 0) {
+      // the figure is built on lines booked to the wrong category: it is no result until they move
+      undecidedReason =
+        condition.kind === 'LOCAL_SUBCONTRACTING_SHARE_OF_RND'
+          ? `${misclassifiedCount} counterpart${misclassifiedCount === 1 ? 'y is' : 'ies are'} abroad but booked to the local development category: move ${misclassifiedCount === 1 ? 'it' : 'them'} to the foreign development category.`
+          : `${misclassifiedCount} counterpart${misclassifiedCount === 1 ? 'y is' : 'ies are'} in Israel but booked to the foreign development category: move ${misclassifiedCount === 1 ? 'it' : 'them'} to the local development category.`;
+    }
     return {
       id: `corporate-tax-ruling-condition-${year}-${condition.id ?? `default-${condition.kind}`}`,
       conditionId: condition.id,
@@ -263,11 +312,15 @@ export function checkTaxRulingConditions(
       ratio:
         ratioValue === null ? null : { value: ratioValue, formatted: formatPercent(ratioValue) },
       isCompliant:
-        ratioValue === null
-          ? null
-          : meets(condition.direction, ratioValue, condition.thresholdPercent),
+        undecidedReason === null
+          ? meets(condition.direction, ratioValue!, condition.thresholdPercent)
+          : null,
+      undecidedReason,
       excludedAreaAAmount: amount(excluded),
       unknownAreaCount,
+      unknownAreaAmount: amount(unknownAmount),
+      misclassifiedCount,
+      misclassifiedAmount: amount(misclassifiedAmount),
       base,
     };
   };

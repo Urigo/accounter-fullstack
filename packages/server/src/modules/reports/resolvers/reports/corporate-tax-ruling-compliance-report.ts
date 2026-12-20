@@ -30,11 +30,13 @@ import { FinancialEntitiesProvider } from '../../../financial-entities/providers
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { ledgerGenerationByCharge } from '../../../ledger/helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import type { PartDLine } from '../../../report-973/domain/index.js';
+import { loadRndLines } from '../../../report-973/helpers/report-973-rnd-counterparties.helper.js';
+import type { RndLedgerRecord } from '../../../report-973/helpers/report-973-rnd-lines.helper.js';
 import {
-  extractRndLines,
-  type RndLedgerRecord,
-} from '../../../report-973/helpers/report-973-rnd-lines.helper.js';
-import type { DevelopmentAreaOverride } from '../../../tax-incentives/helpers/development-area/development-area.helper.js';
+  areaAListForYear,
+  type DevelopmentAreaOverride,
+} from '../../../tax-incentives/helpers/development-area/development-area.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
 import {
   mapTaxRulingConditionRow,
@@ -120,7 +122,12 @@ async function loadConditionsContext(
   const overrides = new Map<string, DevelopmentAreaOverride>();
   for (const [businessId, row] of overrideRows) {
     if (row.development_area === 'AREA_A' || row.development_area === 'OTHER') {
-      overrides.set(businessId, { area: row.development_area, note: row.note });
+      overrides.set(businessId, {
+        area: row.development_area,
+        note: row.note,
+        setBy: row.set_by_email ?? row.set_by_user_id,
+        setAt: row.set_at,
+      });
     }
   }
   return {
@@ -156,8 +163,7 @@ async function loadCounterparties(
 function checkYear(
   year: number,
   reportAmounts: ReportYearlyInfo,
-  records: readonly RndLedgerRecord[],
-  financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
+  lines: readonly PartDLine[],
   counterparties: Map<string, ConditionCounterparty>,
   conditionsContext: ConditionsContext,
   { defaultLocalCurrency, general }: AdminContext,
@@ -171,7 +177,7 @@ function checkYear(
     year,
     totalIncome: reportAmounts.totalIncome,
     researchAndDevelopmentExpenses: reportAmounts.researchAndDevelopmentExpenses,
-    lines: extractRndLines(records, financialEntitiesDict),
+    lines,
     localDevelopmentTaxCategoryId: general.taxCategories.developmentLocalTaxCategoryId,
     foreignDevelopmentTaxCategoryId: general.taxCategories.developmentForeignTaxCategoryId,
     conditions,
@@ -183,14 +189,15 @@ function checkYear(
   return { ...result, usesDefaultConditions: usesDefaults };
 }
 
-/** The counterparties of every R&D line of the records. */
-function counterpartyIdsOf(
-  records: readonly RndLedgerRecord[],
-  financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
-): string[] {
-  return extractRndLines(records, financialEntitiesDict).flatMap(line =>
-    line.counterpartyId ? [line.counterpartyId] : [],
-  );
+/** The published development area A list of a year, in words; `null` when none is loaded. */
+function describeAreaAList(year: number): string | null {
+  const list = areaAListForYear(year);
+  return list ? `${list.fromYear}-${list.toYear}: ${list.source}` : null;
+}
+
+/** The counterparties of R&D lines. */
+function counterpartyIdsOf(lines: readonly PartDLine[]): string[] {
+  return lines.flatMap(line => (line.counterpartyId ? [line.counterpartyId] : []));
 }
 
 export const corporateTaxRulingComplianceReport: ResolverFn<
@@ -292,13 +299,22 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
 
   // the report reads one business: the request's primary one, whose admin context gives its tax
   // categories and currency; its regimes and ruling conditions belong to the same business
-  const { defaultLocalCurrency, ownerId: reportOwnerId } = adminContext;
+  const { defaultLocalCurrency, ownerId: reportOwnerId, crossYear } = adminContext;
 
+  // an accrual line takes its supplier from the charge, as in form 973 Part D
+  const linesByYear = new Map<number, PartDLine[]>(
+    await Promise.all(
+      [...recordsByYear].map(
+        async ([year, records]) =>
+          [year, await loadRndLines(injector, records, financialEntitiesDict, crossYear)] as const,
+      ),
+    ),
+  );
   const [conditionsContext, counterparties] = await Promise.all([
     loadConditionsContext(injector, reportOwnerId),
     loadCounterparties(
       injector,
-      counterpartyIdsOf([...recordsByYear.values()].flat(), financialEntitiesDict),
+      counterpartyIdsOf([...linesByYear.values()].flat()),
       financialEntitiesDict,
     ),
   ]);
@@ -308,8 +324,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
     const checked = checkYear(
       year,
       reportAmounts,
-      recordsByYear.get(year) ?? [],
-      financialEntitiesDict,
+      linesByYear.get(year) ?? [],
       counterparties,
       conditionsContext,
       adminContext,
@@ -338,6 +353,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       ),
       rndRelativeToIncome: checked.rndRelativeToIncome,
       usesDefaultConditions: checked.usesDefaultConditions,
+      developmentAreaList: describeAreaAList(year),
       conditions: checked.checks,
       chargeIds: reportAmounts.chargeIds,
     });
@@ -473,21 +489,17 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
 
   // the report reads one business: the request's primary one, whose admin context gives its tax
   // categories and currency; its regimes and ruling conditions belong to the same business
-  const { defaultLocalCurrency, ownerId: reportOwnerId } = adminContext;
+  const { defaultLocalCurrency, ownerId: reportOwnerId, crossYear } = adminContext;
 
+  const lines = await loadRndLines(injector, ledgerRecords, financialEntitiesDict, crossYear);
   const [conditionsContext, counterparties] = await Promise.all([
     loadConditionsContext(injector, reportOwnerId),
-    loadCounterparties(
-      injector,
-      counterpartyIdsOf(ledgerRecords, financialEntitiesDict),
-      financialEntitiesDict,
-    ),
+    loadCounterparties(injector, counterpartyIdsOf(lines), financialEntitiesDict),
   ]);
   const checked = checkYear(
     year,
     reportAmounts,
-    ledgerRecords,
-    financialEntitiesDict,
+    lines,
     counterparties,
     conditionsContext,
     adminContext,

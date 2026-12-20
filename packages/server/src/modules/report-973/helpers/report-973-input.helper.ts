@@ -79,7 +79,7 @@ import type {
   Report973ProfileProto,
 } from '../types.js';
 import { mapReport973ProfileRow } from './report-973-profile.helper.js';
-import { extractRndLines } from './report-973-rnd-lines.helper.js';
+import { loadRndLines } from './report-973-rnd-counterparties.helper.js';
 
 /**
  * The form 973 report of an owner and tax year, in two steps that keep the database out of the
@@ -1326,12 +1326,18 @@ export async function loadReport973Data(
         };
       }
       try {
-        const ledger = await ownerLedger();
-        const lines = extractRndLines(ledger.ledgerRecords, ledger.financialEntitiesById);
-        const [counterparties, adminContext] = await Promise.all([
-          loadPartDCounterparties(injector, lines),
+        const [ledger, adminContext] = await Promise.all([
+          ownerLedger(),
           injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
         ]);
+        // an accrual line takes its supplier from the charge, not from the accrual account
+        const lines = await loadRndLines(
+          injector,
+          ledger.ledgerRecords,
+          ledger.financialEntitiesById,
+          adminContext?.crossYear,
+        );
+        const counterparties = await loadPartDCounterparties(injector, lines);
         const firstYear = Math.min(
           year,
           ...loadedAssets.assets.map(asset => Number(asset.developmentStartDate.slice(0, 4))),

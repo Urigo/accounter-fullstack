@@ -70,10 +70,23 @@ const getBusinessDevelopmentAreasByOwnerIds = sql<IGetBusinessDevelopmentAreasBy
   WHERE a.owner_id IN $$ownerIds;`;
 
 const upsertBusinessDevelopmentArea = sql<IUpsertBusinessDevelopmentAreaQuery>`
-  INSERT INTO accounter_schema.business_development_areas (owner_id, business_id, development_area, note)
-  VALUES ($ownerId, $businessId, $area, $note)
+  INSERT INTO accounter_schema.business_development_areas (
+    owner_id,
+    business_id,
+    development_area,
+    note,
+    set_by_user_id,
+    set_by_email,
+    set_at
+  )
+  VALUES ($ownerId, $businessId, $area, $note, $setByUserId, $setByEmail, now())
   ON CONFLICT (owner_id, business_id) DO UPDATE
-  SET development_area = EXCLUDED.development_area, note = EXCLUDED.note
+  SET
+    development_area = EXCLUDED.development_area,
+    note = EXCLUDED.note,
+    set_by_user_id = EXCLUDED.set_by_user_id,
+    set_by_email = EXCLUDED.set_by_email,
+    set_at = EXCLUDED.set_at
   RETURNING *;`;
 
 const clearBusinessDevelopmentArea = sql<IClearBusinessDevelopmentAreaQuery>`
@@ -154,10 +167,11 @@ export class TaxRulingConditionsProvider {
     businessId: string,
     area: 'AREA_A' | 'OTHER',
     note: string,
+    setBy: { userId: string | null; email: string | null },
   ): Promise<IGetBusinessDevelopmentAreasByOwnerIdsResult> {
     try {
       const [row] = await upsertBusinessDevelopmentArea.run(
-        { ownerId, businessId, area, note },
+        { ownerId, businessId, area, note, setByUserId: setBy.userId, setByEmail: setBy.email },
         this.db,
       );
       return row;

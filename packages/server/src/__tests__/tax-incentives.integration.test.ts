@@ -1278,6 +1278,8 @@ describe('tax ruling conditions', () => {
         businessId
         area
         note
+        setBy
+        setAt
       }
     }
   `;
@@ -1385,6 +1387,9 @@ describe('tax ruling conditions', () => {
       businessId: SUPPLIER_ID,
       area: 'AREA_A',
       note: 'Located in an area A industrial zone',
+      // who set it (the caller's email, or its user ID) and when
+      setBy: expect.any(String),
+      setAt: expect.any(String),
     });
     // a second set replaces the first
     await execute(SET_AREA, {

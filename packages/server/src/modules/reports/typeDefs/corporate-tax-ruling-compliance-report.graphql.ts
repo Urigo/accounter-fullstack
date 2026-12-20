@@ -35,6 +35,8 @@ export default gql`
     usesDefaultConditions: Boolean!
     " the conditions of the tax ruling checked for the year: those of the regimes in force (TaxIncentiveRegime.rulingConditions), or the defaults. Each lists the counterparties behind its figure, so the appendix filed with the return can be checked line by line "
     conditions: [CorporateTaxRulingConditionCheck!]!
+    " the published development area A list the year's subcontractor areas are derived from (its years and source); null when no loaded list covers the year, so every Israeli subcontractor without an area set by hand is UNKNOWN "
+    developmentAreaList: String
     " the same figures recomputed from a fresh ledger generation of the year's charges (nothing is saved). Slow: it regenerates the ledger of every charge of the year, so request it only when needed "
     differences: CorporateTaxRulingComplianceReportDifferences!
   }
@@ -92,12 +94,20 @@ export default gql`
     denominator: FinancialAmount!
     " numerator over denominator; null when the denominator is zero "
     ratio: CorporateTaxRulePercentage
-    " whether the ratio meets the condition; null when the ratio is undefined "
+    " whether the ratio meets the condition; null when it cannot be decided: the denominator is zero, or lines are booked to the wrong development category (see undecidedReason) "
     isCompliant: Boolean
+    " why isCompliant is null; null when it is not "
+    undecidedReason: String
     " local subcontracting with excludeAreaA: the amount of the subcontractors in development area A, left out of the numerator; zero otherwise "
     excludedAreaAAmount: FinancialAmount!
     " how many counterparties of the base have an unknown development area (no city, a city the published list does not settle, no counterparty): they are counted in the numerator, so the check stays conservative "
     unknownAreaCount: Int!
+    " the total amount of those counterparties: what could still move the ratio once their areas are known "
+    unknownAreaAmount: FinancialAmount!
+    " how many counterparties are booked to the wrong development category for where they are (abroad on the local category, in Israel on the foreign one) "
+    misclassifiedCount: Int!
+    " the total amount of those counterparties "
+    misclassifiedAmount: FinancialAmount!
     " the counterparties behind the numerator, largest amount first "
     base: [CorporateTaxRulingBaseLine!]!
   }
@@ -147,7 +157,21 @@ export default gql`
     matchedLocality: String
     " why the area is what it is: the note of an override, or why it is unknown "
     developmentAreaNote: String
+    " who set the development area of the business, for an area set by a person (developmentAreaSource OVERRIDE) "
+    developmentAreaSetBy: String
+    " when the development area was set, for an area set by a person "
+    developmentAreaSetAt: DateTime
+    " set when the line is booked to the wrong development category for where the counterparty is "
+    misclassification: TaxRulingLineMisclassification
     " whether the amount counts in the numerator (false for a development area A subcontractor left out) "
     inBase: Boolean!
+  }
+
+  " a line booked to the wrong development tax category "
+  enum TaxRulingLineMisclassification {
+    " the counterparty is abroad but the line is on the local development category "
+    MOVE_TO_FOREIGN
+    " the counterparty is in Israel but the line is on the foreign development category "
+    MOVE_TO_LOCAL
   }
 `;

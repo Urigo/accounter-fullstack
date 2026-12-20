@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { errorSimplifier } from '../../../shared/errors.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { resolveTaxIncentivesOwner } from '../helpers/owner.helper.js';
 import { mapTaxIncentiveRegimeRow } from '../helpers/tax-incentive-regime-row.helper.js';
@@ -20,6 +21,8 @@ function badUserInput(message: string): GraphQLError {
 }
 
 const MAX_NOTE_LENGTH = 1000;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const taxRulingConditionsResolvers: TaxIncentivesModule.Resolvers = {
   Mutation: {
@@ -107,14 +110,20 @@ export const taxRulingConditionsResolvers: TaxIncentivesModule.Resolvers = {
         if (!business) {
           throw notFound(`Business ${businessId} was not found`);
         }
+        const user = (await injector.get(AuthContextProvider).getAuthContext())?.user;
         const row = await injector
           .get(TaxRulingConditionsProvider)
-          .setDevelopmentArea(ownerId, businessId, area, trimmedNote);
+          .setDevelopmentArea(ownerId, businessId, area, trimmedNote, {
+            userId: user?.userId && UUID_PATTERN.test(user.userId) ? user.userId : null,
+            email: user?.email || null,
+          });
         return {
           id: row.id,
           businessId: row.business_id,
           area: row.development_area,
           note: row.note,
+          setBy: row.set_by_email ?? row.set_by_user_id,
+          setAt: row.set_at,
         };
       } catch (error) {
         throw errorSimplifier('Failed to set the development area of the business', error);

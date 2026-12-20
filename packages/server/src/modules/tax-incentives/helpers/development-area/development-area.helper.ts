@@ -35,6 +35,9 @@ export interface SubcontractorAreaResult {
 export interface DevelopmentAreaOverride {
   area: 'AREA_A' | 'OTHER';
   note: string;
+  /** Who set it (an email, or a user ID); `null` when no user did. */
+  setBy?: string | null;
+  setAt?: Date | null;
 }
 
 const ISRAEL = 'ISR';
