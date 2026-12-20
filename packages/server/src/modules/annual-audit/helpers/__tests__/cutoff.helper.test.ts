@@ -319,6 +319,56 @@ describe('selectCutoffBills', () => {
     expect(bill.blocking).toBe(true);
   });
 
+  it('reads an ambiguous range whose readings agree on the closing year', () => {
+    const bills = select({
+      // day first 1-1 January, month first all of January: no closing-year days either way
+      after: [
+        doc({
+          id: 'after',
+          charge_id: 'after',
+          date: '2031-02-03',
+          total_amount: 20_000,
+          vat_amount: 0,
+          description: 'Period: 01/01/2031 00:00 to 02/01/2031 00:00.',
+        }),
+      ],
+      // day first 1 February to 3 March, month first 2 January to 3 February: both wholly in 2030
+      inYear: [
+        doc({
+          id: 'in',
+          charge_id: 'inYear',
+          date: '2031-01-10',
+          total_amount: 20_000,
+          vat_amount: 0,
+          description: 'Charges 01/02/2030 - 02/03/2030',
+        }),
+      ],
+    });
+    const byCharge = new Map(bills.map(bill => [bill.chargeId, bill]));
+    expect(byCharge.get('after')).toMatchObject({ billClass: 'AFTER_YEAR_END', blocking: false });
+    expect(byCharge.get('inYear')).toMatchObject({
+      billClass: 'CLOSING_YEAR',
+      proposal: { closingYearShare: 20_000, wholeCharge: true },
+    });
+  });
+
+  it('keeps a range ambiguous when its readings split the closing year differently', () => {
+    const [bill] = select({
+      split: [
+        doc({
+          id: 'split',
+          charge_id: 'split',
+          date: '2031-01-10',
+          total_amount: 20_000,
+          vat_amount: 0,
+          description: 'Usage 12/01/2030 - 01/02/2031',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('AMBIGUOUS_PERIOD');
+    expect(bill.proposal?.choices).toHaveLength(2);
+  });
+
   it('lets the user confirm the amount of a bill with several periods', () => {
     const [bill] = select({
       several: [

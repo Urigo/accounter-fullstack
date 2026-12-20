@@ -449,10 +449,14 @@ function describeBillDocument(
       unreadable: others.flatMap(o => o.unreadable),
     };
   }
-  const yearEnd = `${year}-12-31`;
-  // an ambiguous range whose readings all fall after year end does not change anything
+  // an ambiguous range is read as its first reading when every reading gives the closing year the
+  // same share of the period (none of it, or all of it): the order does not change the answer
+  const closingShare = (reading: ServicePeriod) =>
+    daysInYear(reading, year) / daysBetween(reading.start, reading.end);
   const ambiguous = stated.ambiguous.filter(a =>
-    a.readings.some(reading => daysInYear(reading, year) > 0 || reading.start <= yearEnd),
+    a.readings.some(
+      reading => Math.abs(closingShare(reading) - closingShare(a.readings[0])) > 1e-9,
+    ),
   );
   const periods = [
     ...stated.periods,
