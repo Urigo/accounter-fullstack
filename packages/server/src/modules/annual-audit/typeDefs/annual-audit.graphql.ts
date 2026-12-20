@@ -222,7 +222,9 @@ export default gql`
     sortCode: Int
     " debits minus credits of its ledger records in the audited year, in the local currency "
     yearBalance: Float!
-    " true when this account keeps the step from being completed: always for a missing sort code; for a missing IRS code, when the year balance reaches the 6111 report (half a shekel or more) "
+    " debits minus credits of all its ledger records up to the end of the audited year, in the local currency: the balance form 6111 files "
+    closingBalance: Float!
+    " true when this account keeps the step from being completed: always for a missing sort code; for a missing IRS code, when form 6111 would leave a balance of it out (a closing balance of half a shekel or more) "
     blocking: Boolean!
   }
 
@@ -239,7 +241,9 @@ export default gql`
     chargeIds: [UUID!]!
     " debits minus credits of those records, in the local currency "
     yearBalance: Float!
-    " true when the year balance reaches the 6111 report (half a shekel or more): the step is then not completed. Postings that net to zero only warn "
+    " debits minus credits of all its ledger records up to the end of the audited year, in the local currency "
+    closingBalance: Float!
+    " true when the year balance or the closing balance reaches the 6111 report (half a shekel or more): the step is then not completed. Postings that net to zero only warn "
     blocking: Boolean!
   }
 
@@ -250,13 +254,13 @@ export default gql`
     ownerId: UUID!
     " the audited tax year "
     year: Int!
-    " COMPLETED when nothing blocks: no account without a sort code, no account with a year balance and no IRS code, and no year balance on the default tax category. PENDING otherwise "
+    " COMPLETED when nothing blocks: no account without a sort code, no account whose closing balance form 6111 would leave out for want of an IRS code, and no year or closing balance on the default tax category. PENDING otherwise "
     status: AnnualAuditStepStatus!
     " the accounts in the year's ledger with no sort code, by name. The default tax category is never listed: it is reported in defaultTaxCategory "
     missingSortCode: [AnnualAuditSortCodeEntity!]!
-    " the accounts in the year's ledger with a sort code for which the 6111 report resolves no IRS code (none of their own, no default on their sort code, and not the dividend category), by name. The report leaves them out "
+    " the accounts with a sort code for which the 6111 report resolves no IRS code (none of their own, no default on their sort code, and not the dividend category), by name: those with postings in the year, and those with a closing balance the report leaves out, postings in the year or not "
     missingIrsCode: [AnnualAuditSortCodeEntity!]!
-    " the year's postings to the admin context's default tax category; null when there are none or the business has no default category "
+    " the admin context's default tax category, when it has postings in the year or a closing balance; null otherwise, or when the business has no default category "
     defaultTaxCategory: AnnualAuditDefaultTaxCategoryCheck
   }
 

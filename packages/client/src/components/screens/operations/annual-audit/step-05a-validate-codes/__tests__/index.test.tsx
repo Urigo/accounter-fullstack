@@ -61,6 +61,7 @@ const SUPPLIER = {
   kind: AnnualAuditSortCodeEntityKind.Business,
   sortCode: null,
   yearBalance: 1000,
+  closingBalance: 1000,
   blocking: true,
 };
 const CATEGORY = {
@@ -69,6 +70,7 @@ const CATEGORY = {
   kind: AnnualAuditSortCodeEntityKind.TaxCategory,
   sortCode: null,
   yearBalance: -250.5,
+  closingBalance: -250.5,
   blocking: true,
 };
 const NO_IRS = {
@@ -77,14 +79,17 @@ const NO_IRS = {
   kind: AnnualAuditSortCodeEntityKind.Business,
   sortCode: 100,
   yearBalance: 0,
+  closingBalance: 0,
   blocking: false,
 };
 const DEFAULT_CATEGORY = {
+  id: 'owner:2025:default-category',
   taxCategoryId: 'default-category',
   name: 'Not categorised',
   ledgerRecordCount: 3,
   chargeIds: ['charge-1', 'charge-2'],
   yearBalance: 500,
+  closingBalance: 500,
   blocking: true,
 };
 
@@ -213,16 +218,17 @@ describe('Step05aValidateCodes', () => {
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
-  it('marks a missing IRS code with a year balance as blocking', async () => {
+  it('marks a missing IRS code with a closing balance as blocking', async () => {
     const { container, onStatusChange } = await render({
       status: AnnualAuditStepStatus.Pending,
       missingSortCode: [],
-      missingIrsCode: [{ ...NO_IRS, yearBalance: 300, blocking: true }],
+      missingIrsCode: [{ ...NO_IRS, yearBalance: 0, closingBalance: 300, blocking: true }],
     });
 
     expect(lastStatus(onStatusChange)).toBe('pending');
     const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
-    expect(irsSection.textContent).toContain('300.00');
+    // an opening balance with no postings in the year still blocks
+    expect(irsSection.textContent).toContain('Year 0.00 · Closing 300.00');
     expect(irsSection.textContent).toContain('Blocks');
   });
 
@@ -251,7 +257,12 @@ describe('Step05aValidateCodes', () => {
     const { container, onStatusChange } = await render({
       missingSortCode: [],
       missingIrsCode: [],
-      defaultTaxCategory: { ...DEFAULT_CATEGORY, yearBalance: 0, blocking: false },
+      defaultTaxCategory: {
+        ...DEFAULT_CATEGORY,
+        yearBalance: 0,
+        closingBalance: 0,
+        blocking: false,
+      },
     });
 
     expect(lastStatus(onStatusChange)).toBe('completed');

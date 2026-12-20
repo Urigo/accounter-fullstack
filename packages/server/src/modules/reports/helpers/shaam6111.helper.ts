@@ -119,6 +119,26 @@ const formatAmount = (amount: number) =>
  * is not a P&L / balance sheet line (a typo, a tax-adjustment code, or a summary code, which is
  * always computed from its lines). Groups them per sort code so a large client list stays short.
  */
+/**
+ * The entities the report leaves out for want of an IRS code: those with a balance up to year end
+ * (credit − debit, `cumulativeNetByEntity`) and no code in `irsCodeByEntity`. The balance is the
+ * cumulative one for every such entity: without an IRS code its section is unknown, and either way
+ * the balance is missing from the balance sheet, on its own line or through retained earnings.
+ * Anything that checks the books before the report (the annual audit) must use this.
+ */
+export function unmappedReportBalances(
+  cumulativeNetByEntity: ReadonlyMap<string, number>,
+  irsCodeByEntity: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const unmapped = new Map<string, number>();
+  for (const [entityId, amount] of cumulativeNetByEntity) {
+    if (hasReportBalance(amount) && !irsCodeByEntity.has(entityId)) {
+      unmapped.set(entityId, amount);
+    }
+  }
+  return unmapped;
+}
+
 function mappingIssues(
   cumulativeNetByEntity: ReadonlyMap<string, number>,
   financialEntitiesById: ReadonlyMap<string, IGetAllFinancialEntitiesResult>,
@@ -126,21 +146,21 @@ function mappingIssues(
   sortCodeNames: ReadonlyMap<number, string>,
 ): Shaam6111Issue[] {
   const unmappedBySortCode = new Map<number | null, { total: number; names: string[] }>();
+  for (const [entityId, amount] of unmappedReportBalances(cumulativeNetByEntity, irsCodeByEntity)) {
+    const entity = financialEntitiesById.get(entityId);
+    const sortCode = entity?.sort_code ?? null;
+    const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
+    group.total += amount;
+    group.names.push(entity?.name ?? entityId);
+    unmappedBySortCode.set(sortCode, group);
+  }
   const invalidCodes: string[] = [];
   for (const [entityId, amount] of cumulativeNetByEntity) {
-    if (!hasReportBalance(amount)) {
+    const irsCode = irsCodeByEntity.get(entityId);
+    if (!hasReportBalance(amount) || irsCode == null) {
       continue;
     }
     const entity = financialEntitiesById.get(entityId);
-    const irsCode = irsCodeByEntity.get(entityId);
-    if (irsCode == null) {
-      const sortCode = entity?.sort_code ?? null;
-      const group = unmappedBySortCode.get(sortCode) ?? { total: 0, names: [] };
-      group.total += amount;
-      group.names.push(entity?.name ?? entityId);
-      unmappedBySortCode.set(sortCode, group);
-      continue;
-    }
     const isLeaf =
       (isProfitLossCode(irsCode) && !PROFIT_LOSS_SUMMARY_CODES.has(irsCode)) ||
       (isBalanceSheetCode(irsCode) && !BALANCE_SHEET_SUMMARY_CODES.has(irsCode));

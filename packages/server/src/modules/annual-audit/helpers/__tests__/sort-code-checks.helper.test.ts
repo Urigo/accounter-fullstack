@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { netAmountsByFinancialEntity } from '../../../reports/helpers/shaam6111-computation.helper.js';
 import {
-  buildSortCodeChecks,
+  buildSortCodeChecks as buildChecks,
   type SortCodeAccount,
   type SortCodeLedgerRecord,
 } from '../sort-code-checks.helper.js';
@@ -38,6 +39,25 @@ function record(
   };
 }
 
+/**
+ * The check over the year's records, with `earlierRecords` from before the year: the closing
+ * balance nets both, as the 6111 report does
+ */
+function buildSortCodeChecks({
+  ledgerRecords,
+  earlierRecords = [],
+  ...rest
+}: Omit<
+  Parameters<typeof buildChecks>[0],
+  'yearLedgerRecords' | 'cumulativeNetByEntity'
+> & { ledgerRecords: SortCodeLedgerRecord[]; earlierRecords?: SortCodeLedgerRecord[] }) {
+  return buildChecks({
+    ...rest,
+    yearLedgerRecords: ledgerRecords,
+    cumulativeNetByEntity: netAmountsByFinancialEntity([...earlierRecords, ...ledgerRecords]),
+  });
+}
+
 /** Every account of the owner has an IRS code here unless a test says otherwise */
 const ALL_MAPPED = new Map(ACCOUNTS.map(account => [account.id, 1000]));
 
@@ -55,6 +75,7 @@ describe('buildSortCodeChecks', () => {
         kind: 'TAX_CATEGORY',
         sortCode: null,
         yearBalance: 40,
+        closingBalance: 40,
         blocking: true,
       },
       {
@@ -63,6 +84,7 @@ describe('buildSortCodeChecks', () => {
         kind: 'BUSINESS',
         sortCode: null,
         yearBalance: 60,
+        closingBalance: 60,
         blocking: true,
       },
     ]);
@@ -130,6 +152,7 @@ describe('buildSortCodeChecks', () => {
       ledgerRecordCount: 3,
       chargeIds: ['charge-1', 'charge-2'],
       yearBalance: 130,
+      closingBalance: 130,
       blocking: true,
     });
     expect(checks.status).toBe('PENDING');
@@ -151,6 +174,61 @@ describe('buildSortCodeChecks', () => {
       blocking: false,
     });
     expect(checks.status).toBe('COMPLETED');
+  });
+
+  it('blocks on a balance-sheet account with an opening balance, no postings in the year and no IRS code', () => {
+    const checks = buildSortCodeChecks({
+      // a deposit made before the year and still open, and a mapped supplier in the year
+      earlierRecords: [record('supplier-c', OWNER, 5000, 'charge-0')],
+      ledgerRecords: [record('supplier-b', OWNER, 100)],
+      accountsById: ACCOUNTS_BY_ID,
+      irsCodeByEntity: new Map([
+        [OWNER, 1000],
+        ['supplier-b', 1000],
+      ]),
+    });
+    expect(checks.missingIrsCode).toEqual([
+      {
+        id: 'supplier-c',
+        name: 'Supplier C',
+        kind: 'BUSINESS',
+        sortCode: 300,
+        yearBalance: 0,
+        closingBalance: 5000,
+        blocking: true,
+      },
+    ]);
+    expect(checks.status).toBe('PENDING');
+  });
+
+  it('goes by the closing balance: a year that nets an opening balance to zero does not block', () => {
+    const checks = buildSortCodeChecks({
+      earlierRecords: [record('supplier-c', OWNER, 100, 'charge-0')],
+      ledgerRecords: [record(OWNER, 'supplier-c', 100)],
+      accountsById: ACCOUNTS_BY_ID,
+      irsCodeByEntity: new Map([[OWNER, 1000]]),
+    });
+    expect(checks.missingIrsCode).toMatchObject([
+      { id: 'supplier-c', yearBalance: -100, closingBalance: 0, blocking: false },
+    ]);
+    expect(checks.status).toBe('COMPLETED');
+  });
+
+  it('blocks on an open balance carried in the default tax category', () => {
+    const checks = buildSortCodeChecks({
+      earlierRecords: [record(DEFAULT_CATEGORY, OWNER, 70, 'charge-0')],
+      ledgerRecords: [record('supplier-b', OWNER, 100)],
+      accountsById: ACCOUNTS_BY_ID,
+      irsCodeByEntity: ALL_MAPPED,
+      defaultTaxCategoryId: DEFAULT_CATEGORY,
+    });
+    expect(checks.defaultTaxCategory).toMatchObject({
+      ledgerRecordCount: 0,
+      yearBalance: 0,
+      closingBalance: 70,
+      blocking: true,
+    });
+    expect(checks.status).toBe('PENDING');
   });
 
   it('is completed with nothing to report when every account is mapped', () => {

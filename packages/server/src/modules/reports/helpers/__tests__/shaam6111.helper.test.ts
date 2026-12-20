@@ -15,6 +15,7 @@ import {
   irsCodesByEntity,
   RETAINED_EARNINGS_CODE,
   resolveReportIrsCodes,
+  unmappedReportBalances,
   validateShaam6111Report,
 } from '../shaam6111.helper.js';
 
@@ -231,5 +232,18 @@ describe('hasReportBalance', () => {
     expect(hasReportBalance(-0.4)).toBe(false);
     expect(hasReportBalance(0.5)).toBe(true);
     expect(hasReportBalance(-100)).toBe(true);
+  });
+});
+
+describe('unmappedReportBalances', () => {
+  it('returns the entities with a balance up to year end and no IRS code', () => {
+    const cumulative = new Map([
+      ['mapped', 500],
+      ['unmapped', -300],
+      ['unmapped-zero', 0.2],
+    ]);
+    expect(unmappedReportBalances(cumulative, new Map([['mapped', 1000]]))).toEqual(
+      new Map([['unmapped', -300]]),
+    );
   });
 });

@@ -1,12 +1,10 @@
 import { errorSimplifier } from '../../../shared/errors.js';
-import { endOfTimelessYear, startOfTimelessYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { assertValidUsedInYear } from '../../financial-entities/helpers/used-in-year.helper.js';
-import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
-import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
+import { loadOwnerLedger } from '../../reports/helpers/annual-tax-data.helper.js';
+import { netAmountsByFinancialEntity } from '../../reports/helpers/shaam6111-computation.helper.js';
 import { resolveReportIrsCodes } from '../../reports/helpers/shaam6111.helper.js';
-import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
 import { buildSortCodeChecks } from '../helpers/sort-code-checks.helper.js';
@@ -54,20 +52,25 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
           allowedRoles: ANNUAL_AUDIT_ROLES,
           subject: 'annual audit',
         });
-        // the year's ledger by invoice date, and the accounts and sort codes the 6111 report reads
-        const [ledgerRecords, accounts, sortCodes, adminContext] = await Promise.all([
-          injector.get(LedgerProvider).getLedgerRecordsByDates({
-            ownerId,
-            fromDate: startOfTimelessYear(year),
-            toDate: endOfTimelessYear(year),
-          }),
-          injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
-          injector.get(SortCodesProvider).getAllSortCodes(),
+        // the books up to the end of the year, with the accounts and sort codes, as the 6111
+        // report reads them
+        const [
+          {
+            ledgerRecords,
+            ledgerByYear,
+            financialEntities: accounts,
+            financialEntitiesById,
+            sortCodes,
+          },
+          adminContext,
+        ] = await Promise.all([
+          loadOwnerLedger(injector, ownerId, year),
           injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
         ]);
         const checks = buildSortCodeChecks({
-          ledgerRecords,
-          accountsById: new Map(accounts.map(account => [account.id, account])),
+          yearLedgerRecords: ledgerByYear.get(year) ?? [],
+          cumulativeNetByEntity: netAmountsByFinancialEntity(ledgerRecords),
+          accountsById: financialEntitiesById,
           irsCodeByEntity: resolveReportIrsCodes(accounts, sortCodes, {
             dividendTaxCategoryId: adminContext?.dividends.dividendTaxCategoryId ?? null,
           }),

@@ -33,6 +33,7 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         kind
         sortCode
         yearBalance
+        closingBalance
         blocking
       }
       missingIrsCode {
@@ -41,14 +42,17 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         kind
         sortCode
         yearBalance
+        closingBalance
         blocking
       }
       defaultTaxCategory {
+        id
         taxCategoryId
         name
         ledgerRecordCount
         chargeIds
         yearBalance
+        closingBalance
         blocking
       }
     }
@@ -97,10 +101,17 @@ export function deriveSortCodeStepStatus({
   return serverStatus === AnnualAuditStepStatus.Completed ? 'completed' : 'pending';
 }
 
-function YearBalance({ amount }: { amount: number }): ReactElement {
+/** Debits minus credits of the year, and up to its end (the balance form 6111 files) */
+function Balances({
+  yearBalance,
+  closingBalance,
+}: {
+  yearBalance: number;
+  closingBalance: number;
+}): ReactElement {
   return (
     <span className="text-xs tabular-nums text-muted-foreground" title="Debits minus credits">
-      {formatStringifyAmount(amount)}
+      Year {formatStringifyAmount(yearBalance)} · Closing {formatStringifyAmount(closingBalance)}
     </span>
   );
 }
@@ -240,8 +251,9 @@ export function Step05aValidateCodes({
             <CardContent className="pt-0 border-t space-y-4">
               <p className="mt-3 text-xs text-muted-foreground">
                 The businesses and tax categories that are an account of a ledger record of {year},
-                with their balance for the year (debits minus credits). The annual reports group the
-                books by sort code and IRS code; the step is done when nothing below blocks.
+                or carry a balance into its end, with their balance for the year and up to its end
+                (debits minus credits). The annual reports group the books by sort code and IRS
+                code; the step is done when nothing below blocks.
               </p>
 
               {error && (
@@ -280,7 +292,10 @@ export function Step05aValidateCodes({
                             <Badge variant="secondary" className="text-xs">
                               {kindLabel(entity)}
                             </Badge>
-                            <YearBalance amount={entity.yearBalance} />
+                            <Balances
+                              yearBalance={entity.yearBalance}
+                              closingBalance={entity.closingBalance}
+                            />
                           </div>
                           <div className="flex items-center gap-2">
                             {savingIds.has(entity.id) && <Spinner />}
@@ -312,9 +327,12 @@ export function Step05aValidateCodes({
                     {defaultTaxCategory.name} is where a charge lands when it has no category, so it
                     gets no sort code: give these charges their real tax category instead.{' '}
                     {defaultTaxCategory.blocking
-                      ? 'Its balance for the year is not zero, so the step is not done.'
-                      : 'Its postings net to zero for the year; accept it only if it is a deliberate clearing account.'}{' '}
-                    Year balance: <YearBalance amount={defaultTaxCategory.yearBalance} />
+                      ? 'Its balance is not zero, so the step is not done.'
+                      : 'Its postings net to zero; accept it only if it is a deliberate clearing account.'}{' '}
+                    <Balances
+                      yearBalance={defaultTaxCategory.yearBalance}
+                      closingBalance={defaultTaxCategory.closingBalance}
+                    />
                   </p>
                   <div className="flex flex-wrap gap-2 text-xs">
                     {defaultTaxCategory.chargeIds
@@ -351,9 +369,9 @@ export function Step05aValidateCodes({
                   </h4>
                   <p className="text-xs text-muted-foreground">
                     Neither the account nor its sort code has an IRS code, so form 6111 leaves its
-                    balance out. An account with a balance for the year holds the step back; one
-                    whose year nets to zero is a warning. Set a default IRS code on the sort code,
-                    or an IRS code on the account itself.
+                    closing balance out. An account with a closing balance holds the step back,
+                    whether it had postings this year or not; one that closes at zero is a warning.
+                    Set a default IRS code on the sort code, or an IRS code on the account itself.
                   </p>
                   <ul className="space-y-1">
                     {missingIrsCode.map(entity => (
@@ -373,7 +391,10 @@ export function Step05aValidateCodes({
                         <span className="text-xs text-muted-foreground">
                           ({kindLabel(entity)}, sort code {entity.sortCode})
                         </span>
-                        <YearBalance amount={entity.yearBalance} />
+                        <Balances
+                          yearBalance={entity.yearBalance}
+                          closingBalance={entity.closingBalance}
+                        />
                         <BlockingBadge blocking={entity.blocking} />
                       </li>
                     ))}

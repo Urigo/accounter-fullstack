@@ -17,9 +17,10 @@ vi.mock('../../../auth/helpers/report-owner.helper.js', () => ({
 
 const OWNER_ID = '00000000-0000-0000-0000-0000000000aa';
 
-function ledgerRecord(debit: string, credit: string, amount: number) {
+function ledgerRecord(debit: string, credit: string, amount: number, invoiceDate = '2025-06-30') {
   return {
     charge_id: 'charge-1',
+    invoice_date: invoiceDate,
     debit_entity1: debit,
     debit_local_amount1: String(amount),
     credit_entity1: credit,
@@ -46,6 +47,8 @@ function run() {
     ledgerRecord('supplier-unmapped', OWNER_ID, 100),
     ledgerRecord('dividends', OWNER_ID, 100),
     ledgerRecord('not-categorised', OWNER_ID, 100),
+    // an account opened in an earlier year, with no postings in this one
+    ledgerRecord('loan', OWNER_ID, 300, '2023-03-01'),
   ]);
   const injector = {
     get: (token: unknown) => {
@@ -60,6 +63,7 @@ function run() {
               entity('supplier-unmapped', 'Supplier B', 300),
               entity('dividends', 'Dividends', 300),
               entity('not-categorised', 'Not categorised', null),
+              entity('loan', 'Example loan', 300),
             ],
           };
         case SortCodesProvider:
@@ -92,14 +96,12 @@ function run() {
 }
 
 describe('annualAuditSortCodeChecks', () => {
-  it('reads the owner ledger of the calendar year', async () => {
+  it('reads the owner books up to the end of the year, as the 6111 report does', async () => {
     const { getLedgerRecordsByDates, result } = run();
     await result;
-    expect(getLedgerRecordsByDates).toHaveBeenCalledWith({
-      ownerId: OWNER_ID,
-      fromDate: '2025-01-01',
-      toDate: '2025-12-31',
-    });
+    expect(getLedgerRecordsByDates).toHaveBeenCalledWith(
+      expect.objectContaining({ ownerId: OWNER_ID, toDate: '2025-12-31' }),
+    );
   });
 
   it('resolves IRS codes as the 6111 report does and reports the default category apart', async () => {
@@ -109,7 +111,11 @@ describe('annualAuditSortCodeChecks', () => {
       status: 'PENDING',
       missingSortCode: [],
       // the sort code default maps supplier A, and the dividend category falls back to 9980
-      missingIrsCode: [{ id: 'supplier-unmapped', yearBalance: 100, blocking: true }],
+      // the loan has no posting in the year, but the report would leave its balance out
+      missingIrsCode: [
+        { id: 'loan', yearBalance: 0, closingBalance: 300, blocking: true },
+        { id: 'supplier-unmapped', yearBalance: 100, closingBalance: 100, blocking: true },
+      ],
       defaultTaxCategory: { taxCategoryId: 'not-categorised', yearBalance: 100, blocking: true },
     });
   });
