@@ -89,6 +89,32 @@ describe('AdminBusinessSection', () => {
     expect(refetchBusiness).toHaveBeenCalledTimes(1);
   });
 
+  it('clears the company tax id when the field is emptied', async () => {
+    await act(async () =>
+      root.render(<AdminBusinessSection business={fragmentKey<AdminBusinessSection_business$key>(business)} />),
+    );
+
+    const companyTaxId = container.querySelector<HTMLInputElement>(
+      'input[name="withholdingTaxCompanyId"]',
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        companyTaxId,
+        '',
+      );
+      companyTaxId.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => new Promise(resolve => setTimeout(resolve, 50)));
+    await act(async () => container.querySelector('form')!.requestSubmit());
+
+    expect(updateAdminBusinessMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminBusinessId: 'business-1',
+        fields: expect.objectContaining({ withholdingTaxCompanyId: '' }),
+      }),
+    );
+  });
+
   it('asks before an edit is lost, and not once the reloaded business holds it', async () => {
     /** Whether leaving the page would ask: the browser's prompt is the guard's observable side */
     const leavingAsks = (): boolean => {

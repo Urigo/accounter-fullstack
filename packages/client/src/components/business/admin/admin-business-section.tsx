@@ -87,11 +87,11 @@ const adminBusinessFormSchema = z.object({
     message: 'Business Registration Start Date is required',
   }),
   withholdingTaxAnnualIds: z.array(annualIdSchema),
-  withholdingTaxCompanyId: z.string().min(1, { message: 'Withholding Tax Company ID is required' }),
+  // Optional on the server; an empty value clears the stored company tax ID.
+  withholdingTaxCompanyId: z.string().trim().optional(),
   socialSecurityEmployerIds: z.array(annualIdSchema),
-  socialSecurityDeductionsId: z
-    .string()
-    .min(1, { message: 'Social Security Deductions ID is required' }),
+  // Derived from withholdingTaxCompanyId on the server; the form does not submit it.
+  socialSecurityDeductionsId: z.string().trim().optional(),
   taxAdvancesAnnualIds: z.array(annualIdSchema),
   taxAdvancesRates: z.array(
     z.object({
