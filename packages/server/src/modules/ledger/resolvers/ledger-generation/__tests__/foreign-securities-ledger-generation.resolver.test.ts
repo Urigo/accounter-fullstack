@@ -1772,6 +1772,108 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       ]);
     });
 
+    describe('a withholding correction on one posting date', () => {
+      // A $1,000 dividend was paid months ago at 30% withholding ($700). On LATER_DAY the bank
+      // cancels it (-$700, its ₪10 commission refunded) and pays it again at 25% ($750, a new ₪10
+      // commission).
+      const cancellationTransaction = buildTransaction({
+        id: 'transaction-cancellation',
+        amount: '-700',
+        debitDate: LATER_DAY,
+      });
+      const repaymentTransaction = buildTransaction({
+        id: 'transaction-repayment',
+        amount: '750',
+        debitDate: LATER_DAY,
+      });
+      const commission = (id: string, amount: string, description: string) => ({
+        ...buildTransaction({
+          id,
+          amount,
+          currency: Currency.Ils,
+          businessId: BANK_BUSINESS_ID,
+          isFee: true,
+          description,
+          debitDate: LATER_DAY,
+        }),
+        source_reference: '7654321',
+      });
+      const cancellationExecution = dividendExecution({
+        id: 'execution-cancellation',
+        trade_date: LATER_DAY,
+        value_date: LATER_DAY,
+        trade_gross_value_trade_currency: '1000',
+        net_value_trade_currency: '-700',
+        net_value_settlement_currency: '-700',
+        foreign_tax_value_settlement_currency: '-300',
+        commissions_currency: ILS_LABEL,
+        trade_commission_value_nis: '-10',
+        is_cancel_transaction: 'כן',
+      });
+      const repaymentExecution = dividendExecution({
+        id: 'execution-repayment',
+        trade_date: LATER_DAY,
+        value_date: LATER_DAY,
+        trade_gross_value_trade_currency: '1000',
+        net_value_trade_currency: '750',
+        net_value_settlement_currency: '750',
+        foreign_tax_value_settlement_currency: '250',
+        commissions_currency: ILS_LABEL,
+        trade_commission_value_nis: '10',
+      });
+
+      it('books the pair at the posting date, leaving the withholding refund and the cash', async () => {
+        const { records, errors } = await generate({
+          transactions: [
+            cancellationTransaction,
+            repaymentTransaction,
+            commission('transaction-commission-refund', '10', 'ביטול עמלה ני"ע CANC SEC FEE'),
+            commission('transaction-commission', '-10', "ניעז עמ' תשלום FSEC PYMNT FEE"),
+          ],
+          executions: {
+            [cancellationTransaction.id]: cancellationExecution,
+            [repaymentTransaction.id]: repaymentExecution,
+          },
+        });
+
+        expect(errors).toEqual([]);
+
+        // the reversal is priced at the posting date's rate, as the re-payment is
+        const reversal = records.find(
+          record => record.debit_entity1 === TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+        )!;
+        expect(summarize(reversal)).toMatchObject({
+          debitLocal1: 1000 * LATER_USD_RATE,
+          creditLocal1: 700 * LATER_USD_RATE,
+          creditLocal2: 300 * LATER_USD_RATE,
+        });
+
+        const foreign = netByEntity(records, 'foreign');
+        expect(foreign.get(TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME) ?? 0).toBeCloseTo(0);
+        expect(foreign.get(TAX_CATEGORIES.FOREIGN_DIVIDEND_WITHHOLDING_TAX)).toBeCloseTo(-50);
+        expect(foreign.get(BANK_USD)).toBeCloseTo(50);
+
+        const local = netByEntity(records, 'local');
+        expect(local.get(TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME) ?? 0).toBeCloseTo(0, 6);
+        expect(local.get(TAX_CATEGORIES.FOREIGN_DIVIDEND_WITHHOLDING_TAX)).toBeCloseTo(
+          -50 * LATER_USD_RATE,
+          6,
+        );
+        expect(local.get(BANK_USD)).toBeCloseTo(50 * LATER_USD_RATE, 6);
+        // the refunded and the new commission cancel out
+        expect(local.get(FEES_TAX_CATEGORY_ID) ?? 0).toBeCloseTo(0, 6);
+      });
+
+      it('still reports a cancellation whose re-payment is not in the charge', async () => {
+        const { errors } = await generate({
+          transactions: [cancellationTransaction],
+          executions: { [cancellationTransaction.id]: cancellationExecution },
+        });
+
+        expect(errors).toContainEqual(expect.stringContaining('that is not in this charge'));
+      });
+    });
+
     it('keeps the base entry of a cancellation whose cash came in, and says why', async () => {
       const transaction = buildTransaction({ id: 'transaction-cancellation', amount: '1000' });
 

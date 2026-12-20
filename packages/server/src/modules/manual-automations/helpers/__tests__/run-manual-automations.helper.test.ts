@@ -7,7 +7,9 @@ import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.hel
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
@@ -112,6 +114,8 @@ type ManualAutomationsProviderMock = {
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
   /** No ignored bank addresses when left out */
   getAddressSuggestionDismissals?: ReturnType<typeof vi.fn>;
+  /** No transactions around a withholding correction when left out */
+  getDividendCorrectionTransactions?: ReturnType<typeof vi.fn>;
 };
 
 function buildInjector(
@@ -120,8 +124,11 @@ function buildInjector(
   {
     deelCredentials = null,
     transferOrders = {},
+    securities = {},
   }: {
     deelCredentials?: { apiToken: string } | null;
+    /** Replaces methods of the foreign securities provider, which otherwise has no executions */
+    securities?: Record<string, unknown>;
     /** Replaces methods of the transfer orders provider, which otherwise has nothing to work on */
     transferOrders?: Record<string, unknown>;
   } = {},
@@ -136,6 +143,7 @@ function buildInjector(
         getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
         getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
         getAddressSuggestionDismissals: vi.fn().mockResolvedValue(new Map()),
+        getDividendCorrectionTransactions: vi.fn().mockResolvedValue([]),
         ...manualAutomationsProvider,
       },
     ],
@@ -161,6 +169,15 @@ function buildInjector(
       },
     ],
     [BusinessesProvider, { invalidateBusinessById: vi.fn() }],
+    [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ledgerLock: undefined }) }],
+    [
+      ForeignSecuritiesProvider,
+      {
+        getOwnerExecutionsByTradeDates: vi.fn().mockResolvedValue([]),
+        getAccountTuples: vi.fn().mockResolvedValue(new Map()),
+        ...securities,
+      },
+    ],
     [TenantAwareDBClient, { transaction }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -264,6 +281,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
       'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
@@ -317,6 +336,7 @@ describe('runManualAutomations', () => {
       'MERGE_CHARGES_BY_REFERENCE:SKIPPED',
       'MERGE_SWIFT_CHARGES:SKIPPED',
       'MERGE_TRANSFER_FEE_CHARGES:SKIPPED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SKIPPED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SKIPPED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
@@ -416,6 +436,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
       'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',
@@ -514,6 +536,104 @@ describe('runManualAutomations', () => {
     });
   });
 
+  it('gathers a securities withholding correction into the charge of the re-payment', async () => {
+    const day = '2025-03-19';
+    const account = { bankNumber: 12, branchNumber: 600, accountNumber: 123_456 };
+    const execution = (id: string, overrides: Record<string, unknown>) => ({
+      id,
+      security: '7654321',
+      bank_number: account.bankNumber,
+      branch_number: account.branchNumber,
+      account_number: account.accountNumber,
+      trade_date: day,
+      value_date: day,
+      trade_type: 'דבידנד תשלום',
+      trade_currency: 'דולר ארה"ב',
+      settlement_currency: 'דולר ארה"ב',
+      trade_gross_value_trade_currency: '1000',
+      net_value_trade_currency: '750',
+      net_value_settlement_currency: '750',
+      net_value_nis: '0',
+      is_cancel_transaction: null,
+      nv: '0',
+      commissions_currency: null,
+      trade_commission_value_nis: '0',
+      trade_commission_value_trade_currency: '0',
+      ...overrides,
+    });
+    const cash = (id: string, chargeId: string, amount: string) => ({
+      id,
+      charge_id: chargeId,
+      amount,
+      currency: 'USD',
+      event_date: day,
+      debit_date: day,
+      debit_date_override: null,
+      account_id: 'account-usd',
+      source_description: 'דיבידנד 0007654321',
+      source_reference: '99',
+      is_fee: false,
+    });
+    const getOwnerExecutionsByTradeDates = vi.fn().mockResolvedValue([
+      execution('cancellation', {
+        net_value_trade_currency: '-700',
+        net_value_settlement_currency: '-700',
+        is_cancel_transaction: 'כן',
+      }),
+      execution('repayment', {}),
+    ]);
+    const getDividendCorrectionTransactions = vi
+      .fn()
+      .mockResolvedValue([
+        cash('tx-cancellation', 'charge-cancellation', '-700'),
+        cash('tx-repayment', 'charge-repayment', '750'),
+      ]);
+    const charges = [buildCharge('charge-cancellation'), buildCharge('charge-repayment')];
+    const injector = buildInjector(
+      {
+        flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+        getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+        calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+        getDividendCorrectionTransactions,
+      },
+      charges,
+      {
+        securities: {
+          getOwnerExecutionsByTradeDates,
+          getAccountTuples: vi.fn().mockResolvedValue(new Map([['account-usd', account]])),
+        },
+      },
+    );
+
+    const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        __typename: 'ChargesMergedByReference',
+        reference: `7654321 ${day}`,
+        baseCharge: charges[1],
+        mergedCharges: [expect.objectContaining({ id: 'charge-cancellation' })],
+      }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        step: 'MERGE_DIVIDEND_CORRECTION_CHARGES',
+        state: 'SUCCEEDED',
+        affectedCount: 1,
+      }),
+    );
+    expect(mergeChargesExecutor).toHaveBeenCalledWith(
+      ['charge-cancellation'],
+      'charge-repayment',
+      injector,
+    );
+    expect(transaction).toHaveBeenCalled();
+    // the cash of a correction can move up to the settlement window away from its posting date
+    const { dates } = getDividendCorrectionTransactions.mock.calls[0]![0] as { dates: string[] };
+    expect(dates).toContain(day);
+    expect(dates).toHaveLength(21);
+  });
+
   it('keeps going when a single merge fails', async () => {
     vi.mocked(mergeChargesExecutor).mockRejectedValue(new Error('locked'));
     const injector = buildInjector(
@@ -541,6 +661,8 @@ describe('runManualAutomations', () => {
       'MERGE_SWIFT_CHARGES:SUCCEEDED',
       'MERGE_TRANSFER_FEE_CHARGES:RUNNING',
       'MERGE_TRANSFER_FEE_CHARGES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:RUNNING',
       'ASSIGN_TRANSFER_ORDER_COUNTERPARTIES:SUCCEEDED',
       'MERGE_TRANSFER_ORDER_DOCUMENTS:RUNNING',

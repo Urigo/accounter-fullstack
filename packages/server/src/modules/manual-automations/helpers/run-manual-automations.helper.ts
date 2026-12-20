@@ -7,17 +7,26 @@ import type {
   MergedChargeSnapshot,
   TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
+import { SecurityTradeType } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
-import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
+import {
+  addDaysToTimelessDate,
+  minTimelessDate,
+  utcDateToTimelessDate,
+} from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { CASH_SETTLEMENT_WINDOW_DAYS } from '../../foreign-securities/helpers/match-security-executions.helper.js';
+import { pairIncomeCorrections } from '../../foreign-securities/helpers/security-cancellations.helper.js';
+import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   matchBusinessByBeneficiary,
@@ -38,6 +47,7 @@ import {
   type MergeChargePlan,
 } from './merge-charges-by-reference.helper.js';
 import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
+import { buildDividendCorrectionMergePlans } from './merge-dividend-correction-charges.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
 import { buildTransferFeeMergePlans } from './merge-transfer-fee-charges.helper.js';
 import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
@@ -158,6 +168,8 @@ export async function* runManualAutomations(
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
     // after the merge by reference, which takes the fees that share their transfer's reference
     ['MERGE_TRANSFER_FEE_CHARGES', mergeTransferFeeCharges],
+    // after the merge by reference, which may already have put parts of a correction together
+    ['MERGE_DIVIDEND_CORRECTION_CHARGES', mergeDividendCorrectionCharges],
     ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
     // after the assignment, so the invoices are checked against the counterparty it set
     ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
@@ -256,6 +268,66 @@ async function* mergeTransferFeeCharges(
     plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
   );
   return yield* executeMergePlans(injector, plans, rows, chargeById, []);
+}
+
+/** The earliest day looked at when no ledger lock bounds the search */
+const EARLIEST_CORRECTION_DATE = '2000-01-01';
+
+/**
+ * Puts each correction of the tax withheld on a dividend or interest payment (the payment cancelled
+ * and paid again on one posting date) into one charge, with the commission movements of both. See
+ * `buildDividendCorrectionMergePlans` for what goes in and when a correction is left alone.
+ * Corrections posted on or before the ledger lock are left as they are.
+ */
+async function* mergeDividendCorrectionCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const securities = injector.get(ForeignSecuritiesProvider);
+  const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const executions = await securities.getOwnerExecutionsByTradeDates({
+    ownerId,
+    fromDate: ledgerLock ? addDaysToTimelessDate(ledgerLock, 1) : EARLIEST_CORRECTION_DATE,
+    toDate: utcDateToTimelessDate(new Date()),
+    tradeTypes: [SecurityTradeType.DividendPayment, SecurityTradeType.InterestPayment],
+  });
+  const postingDates = new Set(
+    pairIncomeCorrections(executions).map(({ cancellation }) => cancellation.trade_date),
+  );
+  if (postingDates.size === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+
+  // the days the cash of a correction can have moved on, as the matcher allows
+  const window = new Set<TimelessDateString>();
+  for (const date of postingDates) {
+    for (let day = -CASH_SETTLEMENT_WINDOW_DAYS; day <= CASH_SETTLEMENT_WINDOW_DAYS; day++) {
+      window.add(addDaysToTimelessDate(date, day));
+    }
+  }
+  const transactions = await injector
+    .get(ManualAutomationsProvider)
+    .getDividendCorrectionTransactions({ ownerId, dates: [...window] });
+  const accountTuples = await securities.getAccountTuples([
+    ...new Set(transactions.map(transaction => transaction.account_id)),
+  ]);
+  const { plans, skipped } = buildDividendCorrectionMergePlans(
+    executions.filter(execution => window.has(execution.trade_date)),
+    transactions,
+    accountTuples,
+  );
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
+  );
+  return yield* executeMergePlans(
+    injector,
+    plans,
+    transactions,
+    chargeById,
+    skipped,
+    executeMergePlanInTransaction,
+  );
 }
 
 /**

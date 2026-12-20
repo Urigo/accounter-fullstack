@@ -3,6 +3,7 @@ import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   cancelledTradeType,
   pairCancellations,
+  pairIncomeCorrections,
   pairSameDayReversals,
   type CancellableExecution,
 } from '../security-cancellations.helper.js';
@@ -347,5 +348,55 @@ describe('pairSameDayReversals', () => {
     ]);
 
     expect(result.pairs).toEqual([]);
+  });
+});
+
+describe('pairIncomeCorrections', () => {
+  const POSTING_DAY: TimelessDateString = '2025-03-19';
+  const dividend = (id: string, overrides: Partial<CancellableExecution> = {}) =>
+    execution(id, POSTING_DAY, {
+      trade_type: DIVIDEND,
+      nv: '0',
+      net_value_trade_currency: '750',
+      ...overrides,
+    });
+  const cancelledDividend = (id: string, overrides: Partial<CancellableExecution> = {}) =>
+    dividend(id, { is_cancel_transaction: 'כן', net_value_trade_currency: '-700', ...overrides });
+
+  it('pairs a cancelled dividend with its re-payment on the same posting date', () => {
+    const cancellation = cancelledDividend('c1');
+    const repayment = dividend('d1');
+
+    expect(pairIncomeCorrections([repayment, cancellation])).toEqual([
+      { cancellation, repayment },
+    ]);
+  });
+
+  it('needs the same security, account, gross and day', () => {
+    const cancellation = cancelledDividend('c1');
+
+    expect(
+      pairIncomeCorrections([
+        cancellation,
+        dividend('other-security', { security: '2222222' }),
+        dividend('other-account', { account_number: 222222 }),
+        dividend('other-gross', { trade_gross_value_trade_currency: '1200' }),
+        execution('other-day', '2025-03-20', { trade_type: DIVIDEND, nv: '0' }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('pairs each re-payment once', () => {
+    const first = cancelledDividend('c1');
+    const second = cancelledDividend('c2');
+    const repayment = dividend('d1');
+
+    expect(pairIncomeCorrections([first, second, repayment])).toEqual([
+      { cancellation: first, repayment },
+    ]);
+  });
+
+  it('does not pair a cancelled sale', () => {
+    expect(pairIncomeCorrections([cancellationOf('c1', POSTING_DAY), execution('s1', POSTING_DAY)])).toEqual([]);
   });
 });

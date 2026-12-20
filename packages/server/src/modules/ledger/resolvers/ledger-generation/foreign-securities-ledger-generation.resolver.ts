@@ -17,7 +17,10 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
-import { cancelledTradeType } from '../../../foreign-securities/helpers/security-cancellations.helper.js';
+import {
+  cancelledTradeType,
+  pairIncomeCorrections,
+} from '../../../foreign-securities/helpers/security-cancellations.helper.js';
 import {
   calculateFifoCostBasis,
   classifyUnitRemoval,
@@ -574,6 +577,11 @@ async function securitiesLedgerEntries(params: {
   execution: SecurityExecutionRow | undefined;
   /** The transaction of the payment a cancelled execution cancels, when it is in this charge */
   cancelledPaymentOf: (execution: SecurityExecutionRow) => IGetTransactionsByChargeIdsResult | null;
+  /**
+   * Whether the charge also holds the re-payment of the payment a cancelled execution cancels, on
+   * the same posting date (`pairIncomeCorrections`)
+   */
+  isRepaidInCharge: (execution: SecurityExecutionRow) => boolean;
   taxCategories: SecuritiesTaxCategoryIds;
   errors: Set<string>;
   missingTaxCategories: Set<SecuritiesTaxCategoryKey>;
@@ -670,9 +678,14 @@ async function securitiesLedgerEntries(params: {
       if (!isCancellation) {
         return [buildIncomeEntry(baseEntry, incomeParams)];
       }
-      // money coming in is no reversal, which building it reports; there is nothing to price
+      // Money coming in is no reversal, which building it reports; there is nothing to price. A
+      // correction (the payment cancelled and paid again beside it, on one posting date) stays at
+      // the posting date's rate: the re-payment is booked at that rate too, so its income cancels
+      // the reversal's out, and what is left is the change in the tax withheld.
       const reversalBase =
-        cashCurrency === params.defaultLocalCurrency || baseEntry.isCreditorCounterparty
+        cashCurrency === params.defaultLocalCurrency ||
+        baseEntry.isCreditorCounterparty ||
+        params.isRepaidInCharge(execution)
           ? baseEntry
           : await priceAtCancelledPaymentRate();
       return [buildIncomeReversalEntry(reversalBase, incomeParams)];
@@ -1042,6 +1055,13 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       );
       return matchedPayments.find(payment => payment.execution === original)?.transaction ?? null;
     };
+    const repaidCancellationIds = new Set(
+      pairIncomeCorrections(matchedPayments.map(payment => payment.execution)).map(
+        ({ cancellation }) => cancellation.id,
+      ),
+    );
+    const isRepaidInCharge = (execution: SecurityExecutionRow) =>
+      repaidCancellationIds.has(execution.id);
 
     // Each resolves to its entries (the main one, then a sale's revaluation) rather than pushing
     // them, so the entries keep the transactions' order however the lookups interleave.
@@ -1084,6 +1104,7 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         baseEntry,
         execution,
         cancelledPaymentOf,
+        isRepaidInCharge,
         taxCategories,
         errors,
         missingTaxCategories,

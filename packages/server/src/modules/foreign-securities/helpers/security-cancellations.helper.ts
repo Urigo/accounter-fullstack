@@ -265,3 +265,75 @@ export function pairSameDayReversals<T extends CancellableExecution>(
 
   return { live: executions.filter(execution => !paired.has(execution.id)), pairs };
 }
+
+/** A cancellation of a dividend or interest payment, and the same payment paid again */
+export type IncomeCorrectionPair<T> = { cancellation: T; repayment: T };
+
+const INCOME_PAYMENT_TYPES = new Set([
+  SecurityTradeType.DividendPayment,
+  SecurityTradeType.InterestPayment,
+]);
+
+/**
+ * Whether `candidate` pays again the dividend or interest payment that `cancellation` cancels: the
+ * bank's way of correcting the tax it withheld (to the treaty rate, say). It cancels the payment
+ * and pays it again on one posting date, often months after the original.
+ *
+ * "The same payment" is the same security and account, the same trade type, the same gross and the
+ * same posting (trade) date. Only the gross is compared, as the net is what the correction changes,
+ * so both have to report one.
+ */
+export function isIncomeRepayment(
+  cancellation: CancellableExecution,
+  candidate: CancellableExecution,
+): boolean {
+  if (
+    candidate.id === cancellation.id ||
+    !isCancelledExecution(cancellation) ||
+    isCancelledExecution(candidate)
+  ) {
+    return false;
+  }
+  const tradeType = cancelledTradeType(cancellation);
+  const kind = tryToSecurityTradeType(tradeType);
+  if (!kind || !INCOME_PAYMENT_TYPES.has(kind) || candidate.trade_type !== tradeType) {
+    return false;
+  }
+  const cancelledGross = absAmount(cancellation.trade_gross_value_trade_currency);
+  const repaidGross = absAmount(candidate.trade_gross_value_trade_currency);
+  return (
+    candidate.security === cancellation.security &&
+    sameAccount(candidate, cancellation) &&
+    candidate.trade_date === cancellation.trade_date &&
+    !!cancelledGross &&
+    !!repaidGross &&
+    Math.abs(cancelledGross - repaidGross) < MIN_AMOUNT
+  );
+}
+
+/**
+ * Pairs each cancelled dividend or interest payment with its re-payment on the same posting date
+ * (`isIncomeRepayment`), one to one. Cancellations and re-payments are taken in id order, so the
+ * pairing does not depend on row order; a cancellation with no re-payment beside it is left out.
+ */
+export function pairIncomeCorrections<T extends CancellableExecution>(
+  executions: readonly T[],
+): IncomeCorrectionPair<T>[] {
+  const byId = (a: T, b: T) => a.id.localeCompare(b.id);
+  const cancellations = executions.filter(isCancelledExecution).sort(byId);
+  const candidates = executions.filter(execution => !isCancelledExecution(execution)).sort(byId);
+  const taken = new Set<string>();
+  const pairs: IncomeCorrectionPair<T>[] = [];
+
+  for (const cancellation of cancellations) {
+    const repayment = candidates.find(
+      candidate => !taken.has(candidate.id) && isIncomeRepayment(cancellation, candidate),
+    );
+    if (repayment) {
+      taken.add(repayment.id);
+      pairs.push({ cancellation, repayment });
+    }
+  }
+
+  return pairs;
+}
