@@ -7,6 +7,7 @@ import {
   type AnnualAuditTaxPayableRollForwardQuery,
 } from '../../../../../gql/graphql.js';
 import { useGetFinancialEntities } from '../../../../../hooks/use-get-financial-entities.js';
+import { useSetAnnualAuditTaxPayableAdvancePeriod } from '../../../../../hooks/use-set-annual-audit-tax-payable-advance-period.js';
 import { useSetAnnualAuditTaxPayableNote } from '../../../../../hooks/use-set-annual-audit-tax-payable-note.js';
 import { useUpdateTaxPayableAccounts } from '../../../../../hooks/use-update-tax-payable-accounts.js';
 import { ROUTES } from '../../../../../router/routes.js';
@@ -70,6 +71,7 @@ import {
           reason
           advancePeriod
           advancePeriodDeduced
+          advancePeriodNeedsConfirmation
           expenseAccounts {
             id
             account {
@@ -111,6 +113,7 @@ import {
           reason
           advancePeriod
           advancePeriodDeduced
+          advancePeriodNeedsConfirmation
           expenseAccounts {
             id
             account {
@@ -155,6 +158,7 @@ export const LINE_LABELS: Record<AnnualAuditTaxPayableLineKind, string> = {
     'Prior-year balance paid, with its linkage and interest',
   [AnnualAuditTaxPayableLineKind.Advances]: 'Advances paid in the year',
   [AnnualAuditTaxPayableLineKind.Withholding]: 'Withholding at source credited',
+  [AnnualAuditTaxPayableLineKind.ForeignWithholding]: 'Foreign tax withheld (a foreign tax credit)',
   [AnnualAuditTaxPayableLineKind.TaxForYear]: 'Tax for the year as booked',
   [AnnualAuditTaxPayableLineKind.Other]: 'Other movements',
 };
@@ -166,6 +170,57 @@ export const BALANCE_MEANINGS: Record<AnnualAuditTaxPayableBalanceMeaning, strin
     'Debit balance: due back from the tax authority',
   [AnnualAuditTaxPayableBalanceMeaning.Settled]: 'Nil: nothing payable or due back',
 };
+
+/** The advance month of a movement, with a confirmation for a proposed one */
+function AdvancePeriod({
+  ownerId,
+  movement,
+  onSaved,
+}: {
+  ownerId: string;
+  movement: Movement;
+  onSaved: () => void;
+}): ReactElement | null {
+  const { fetching, setAdvancePeriod } = useSetAnnualAuditTaxPayableAdvancePeriod();
+  if (!movement.advancePeriod) return null;
+  const paymentYear = Number(movement.date.slice(0, 4));
+  const save = async (period: string) => {
+    const result = await setAdvancePeriod({
+      input: { ownerId, paymentYear, chargeId: movement.charge.id, period },
+    });
+    if (result) onSaved();
+  };
+  return (
+    <div className="font-medium text-foreground">
+      Advance for {movement.advancePeriod}
+      {movement.advancePeriodNeedsConfirmation ? (
+        <div className="mt-1 flex flex-wrap items-center gap-1 font-normal">
+          <span className="text-destructive">Proposed: confirm the month</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            disabled={fetching}
+            onClick={() => save(movement.advancePeriod!)}
+          >
+            {movement.advancePeriod}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6 px-2 text-xs"
+            disabled={fetching}
+            onClick={() => save(movement.date.slice(0, 7))}
+          >
+            {movement.date.slice(0, 7)}
+          </Button>
+        </div>
+      ) : (
+        movement.advancePeriodDeduced && ' (from the payment date)'
+      )}
+    </div>
+  );
+}
 
 /** Whether a movement needs the accountant's note for the checks to pass */
 export function movementNeedsNote(kind: AnnualAuditTaxPayableLineKind, movement: Movement) {
@@ -302,12 +357,7 @@ function LineRow({
                         {movement.amount.formatted}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
-                        {movement.advancePeriod && (
-                          <div className="font-medium text-foreground">
-                            Advance for {movement.advancePeriod}
-                            {movement.advancePeriodDeduced ? ' (from the payment date)' : ''}
-                          </div>
-                        )}
+                        <AdvancePeriod ownerId={ownerId} movement={movement} onSaved={onChanged} />
                         {movement.reason}
                         {movement.expenseAccounts.map(account => (
                           <div
@@ -435,11 +485,17 @@ function TaxPayableAccountsEditor({
 function AdvancesForYear({
   data,
   year,
+  ownerId,
+  onChanged,
 }: {
   data: TaxPayableRollForwardData['advancesForYear'];
   year: number;
+  ownerId: string;
+  onChanged: () => void;
 }): ReactElement {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() =>
+    data.movements.some(movement => movement.advancePeriodNeedsConfirmation),
+  );
   return (
     <div className="text-sm">
       <button
@@ -468,10 +524,7 @@ function AdvancesForYear({
             {data.movements.map(movement => (
               <TableRow key={movement.id}>
                 <TableCell>
-                  {movement.advancePeriod}
-                  {movement.advancePeriodDeduced && (
-                    <span className="ml-1 text-xs text-muted-foreground">(from the date)</span>
-                  )}
+                  <AdvancePeriod ownerId={ownerId} movement={movement} onSaved={onChanged} />
                 </TableCell>
                 <TableCell>{movement.date}</TableCell>
                 <TableCell>
@@ -605,7 +658,12 @@ export function TaxPayableRollForward({
         </TableBody>
       </Table>
 
-      <AdvancesForYear data={data.advancesForYear} year={year} />
+      <AdvancesForYear
+        data={data.advancesForYear}
+        year={year}
+        ownerId={ownerId}
+        onChanged={onChanged}
+      />
 
       {data.computedTaxError && (
         <Alert variant="destructive">
