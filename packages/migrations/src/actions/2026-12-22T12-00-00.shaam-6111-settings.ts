@@ -1,15 +1,21 @@
 import { type MigrationExecutor } from '../pg-migrator.js';
 
 /**
- * SHAAM 6111 settings that the ledger can't supply (issue #5091):
+ * SHAAM 6111 settings that the ledger can't supply (issue #5091). Facts other forms share keep one
+ * home: the business description and the company numbers come from the company identity, the
+ * currency from the admin context, and whether the company applies accounting standards or is a
+ * partner in a partnership from the year's 1214 declarations (882, 876).
  *
- * - `shaam6111_settings`: per business and tax year, the 6111 header fields (industry code,
- *   business type, audit opinion, …) and manual amounts for tax-adjustment lines. A header field
- *   left unset for a year is taken from the latest earlier year that sets it, except the audit
- *   opinion, which is set every year.
+ * - `businesses_admin` columns that describe the business, not the year: `industry_code` (4
+ *   digits, מספר ענף), `business_type`, `reporting_method`, `accounting_method` and
+ *   `accounting_system`, holding the GraphQL enum values of the 6111 header. NULL means not set.
  * - `businesses_admin.donations_tax_category_id`: the admin-context tax category whose expenses
- *   are donations (6111 tax-adjustment line 183). Optional, so it stays out of the CHECK
- *   `businesses_admin_admin_context_complete`.
+ *   are donations (6111 tax-adjustment line 183). All these columns are optional, so they stay out
+ *   of the CHECK `businesses_admin_admin_context_complete`.
+ * - `shaam6111_settings`: per business and tax year, the 6111-only header fields (the audit
+ *   opinion, amounts in thousands, the IFRS option and year, the partnership count and profit
+ *   share) and manual amounts for tax-adjustment lines. A field left unset for a year is taken
+ *   from the latest earlier year that sets it, except the audit opinion, which is set every year.
  *
  * RLS follows `2026-10-21T14-00-00.charges-securities-executions`.
  */
@@ -62,6 +68,22 @@ export default {
 
     ALTER TABLE accounter_schema.businesses_admin
       ADD COLUMN IF NOT EXISTS donations_tax_category_id UUID NULL
-        REFERENCES accounter_schema.tax_categories (id);
+        REFERENCES accounter_schema.tax_categories (id),
+      ADD COLUMN IF NOT EXISTS industry_code TEXT NULL,
+      ADD COLUMN IF NOT EXISTS business_type TEXT NULL,
+      ADD COLUMN IF NOT EXISTS reporting_method TEXT NULL,
+      ADD COLUMN IF NOT EXISTS accounting_method TEXT NULL,
+      ADD COLUMN IF NOT EXISTS accounting_system TEXT NULL;
+
+    COMMENT ON COLUMN accounter_schema.businesses_admin.industry_code IS
+      'Industry code (מספר ענף), 4 digits, printed on form 6111';
+    COMMENT ON COLUMN accounter_schema.businesses_admin.business_type IS
+      'Business type of form 6111 (GraphQL enum BusinessType)';
+    COMMENT ON COLUMN accounter_schema.businesses_admin.reporting_method IS
+      'Reporting method of form 6111 (GraphQL enum ReportingMethod)';
+    COMMENT ON COLUMN accounter_schema.businesses_admin.accounting_method IS
+      'Accounting method of form 6111 (GraphQL enum AccountingMethod)';
+    COMMENT ON COLUMN accounter_schema.businesses_admin.accounting_system IS
+      'Accounting system of form 6111 (GraphQL enum AccountingSystem)';
   `,
 } satisfies MigrationExecutor;

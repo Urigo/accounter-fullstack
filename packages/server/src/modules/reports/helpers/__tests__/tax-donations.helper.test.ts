@@ -9,8 +9,10 @@ import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts } from '../tax.helper.js';
 
 /*
- * Donations are not a deductible expense (they earn a section 46 credit instead), so the donations
- * category of the admin context is added back to taxable income. All values are made up.
+ * Donations are not a deductible expense: they earn a section 46 credit instead. The credit is not
+ * computed yet, so the donations category of the admin context is collected for 6111 line 183 but
+ * kept out of taxable income (adding it back without the credit would overstate the tax). All
+ * values are made up.
  */
 
 const DONATIONS = 'tax-category-donations';
@@ -59,7 +61,7 @@ const RECORDS = [record(BANK, INCOME, 1000), record(DONATIONS, BANK, 200)];
 const PROFIT_BEFORE_TAX = 800;
 
 describe('calculateTaxAmounts with donations', () => {
-  it('adds donations back to taxable income', async () => {
+  it('collects donations without adding them back to taxable income', async () => {
     const result = await calculateTaxAmounts(
       mockInjector(adminContext(DONATIONS)),
       2025,
@@ -70,10 +72,10 @@ describe('calculateTaxAmounts with donations', () => {
     );
 
     expect(result.donations.amount).toBeCloseTo(200, 6);
-    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
   });
 
-  it('adds nothing back when no donations category is set', async () => {
+  it('collects nothing when no donations category is set', async () => {
     const result = await calculateTaxAmounts(
       mockInjector(adminContext(null)),
       2025,
@@ -99,6 +101,6 @@ describe('calculateTaxAmounts with donations', () => {
     );
 
     expect(result.donations.amount).toBeCloseTo(200, 6);
-    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(800, 6);
   });
 });

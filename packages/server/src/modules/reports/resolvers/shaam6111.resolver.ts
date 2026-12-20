@@ -45,7 +45,7 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
     },
   },
   Mutation: {
-    updateShaam6111: async (
+    updateShaam6111Settings: async (
       _,
       { year, businessId: requestedBusinessId, header, taxAdjustmentOverrides },
       { injector },

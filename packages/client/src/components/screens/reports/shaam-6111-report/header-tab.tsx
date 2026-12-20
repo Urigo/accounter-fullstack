@@ -1,6 +1,7 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { Fragment } from 'react/jsx-runtime';
 import {
   ReportingMethod,
@@ -8,7 +9,9 @@ import {
   Shaam6111DataContentHeaderFragmentDoc,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { ROUTES } from '../../../../router/routes.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
+import { Button } from '../../../ui/button.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { DataField } from './data-field.js';
 import {
@@ -93,7 +96,13 @@ export function HeaderTab({
   return (
     <TabsContent value="header" className="border rounded-md p-4">
       {canEdit && (
-        <div className="flex justify-end mb-4" dir="rtl">
+        <div className="flex justify-end gap-2 mb-4" dir="rtl">
+          <Button asChild variant="outline" size="sm">
+            {/* industry code, business type and methods are the business's, not the year's */}
+            <Link to={ROUTES.BUSINESSES.DETAIL_TAB(businessId, 'admin')}>
+              פרטי העסק (ענף, סוג עסק, שיטות)
+            </Link>
+          </Button>
           <HeaderSettingsDialog
             businessId={businessId}
             year={year}

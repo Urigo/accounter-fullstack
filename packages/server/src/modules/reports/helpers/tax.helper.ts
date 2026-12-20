@@ -176,7 +176,9 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
-  // donations are not a deductible expense (they earn a section 46 credit instead)
+  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
+  // Until that credit is computed they stay out of taxable income, which taxes them as if
+  // deducted; adding them back without the credit would overstate the tax by about rate × amount
   const donationsFilter: FilteringOptions = {
     rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
     negate: true,
@@ -272,7 +274,6 @@ export async function calculateTaxAmounts(
     yearlyResearchAndDevelopmentExpensesAmount +
     fines.amount +
     untaxableGifts.amount +
-    donations.amount +
     businessTripsExcessExpensesAmount +
     salaryExcessExpensesAmount +
     reserves.amount +

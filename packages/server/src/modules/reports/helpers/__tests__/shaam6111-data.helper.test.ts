@@ -3,6 +3,7 @@ import type { Injector } from 'graphql-modules';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { AdminBusinessesProvider } from '../../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { Report1214ProfileProvider } from '../../../report-1214/providers/report-1214-profile.provider.js';
 import { Shaam6111SettingsProvider } from '../../providers/shaam6111-settings.provider.js';
 import { loadAnnualTaxData } from '../annual-tax-data.helper.js';
 import { SHAAM6111_MISSING_ADMIN_CONTEXT_MESSAGE } from '../shaam6111-computation.helper.js';
@@ -31,6 +32,7 @@ function injectorWith(reportedAdminContext: unknown): Injector {
       { getBusinessByIdLoader: { load: async () => ({ id: REPORTED_BUSINESS, vat_number: '1' }) } },
     ],
     [AdminBusinessesProvider, { getAdminBusinessByIdLoader: { load: async () => null } }],
+    [Report1214ProfileProvider, { getProfileByOwnerAndYearLoader: { load: async () => null } }],
     [
       Shaam6111SettingsProvider,
       { getSettings: async () => ({ header: {}, taxAdjustmentOverrides: {} }) },

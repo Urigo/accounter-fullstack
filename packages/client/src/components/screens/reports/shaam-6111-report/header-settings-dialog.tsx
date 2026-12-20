@@ -3,16 +3,11 @@
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
 import {
-  AccountingMethod,
-  AccountingSystem,
   AuditOpinionType,
-  BusinessType,
-  CurrencyType,
   IfrsReportingOption,
-  ReportingMethod,
   type Shaam6111HeaderInput,
 } from '../../../../gql/graphql.js';
-import { useUpdateShaam6111 } from '../../../../hooks/use-update-shaam6111.js';
+import { useUpdateShaam6111Settings } from '../../../../hooks/use-update-shaam6111-settings.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -32,30 +27,18 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../ui/select.js';
-import {
-  getAccountingMethodText,
-  getAccountingSystemText,
-  getAuditOpinionTypeText,
-  getBusinessTypeText,
-  getCurrencyTypeText,
-  getIfrsReportingOptionText,
-  getReportingMethodText,
-} from './header-labels.js';
+import { getAuditOpinionTypeText, getIfrsReportingOptionText } from './header-labels.js';
 
-/** The header values the dialog starts from: what the report currently uses */
+/**
+ * The header values the dialog starts from: what the report currently uses. `isPartnership` is
+ * read only: it comes from the year's 1214 declarations (876).
+ */
 export type HeaderSettingsValues = {
-  industryCode?: string | null;
-  businessType?: BusinessType | null;
-  reportingMethod?: ReportingMethod | null;
-  accountingMethod?: AccountingMethod | null;
-  accountingSystem?: AccountingSystem | null;
-  softwareRegistrationNumber?: string | null;
   isPartnership?: boolean | null;
   partnershipCount?: number | null;
   partnershipProfitShare?: number | null;
   ifrsImplementationYear?: string | null;
   ifrsReportingOption?: IfrsReportingOption | null;
-  currencyType?: CurrencyType | null;
   amountsInThousands?: boolean | null;
   auditOpinionType?: AuditOpinionType | null;
 };
@@ -117,18 +100,10 @@ function TextField({
 function toHeaderInput(values: HeaderSettingsValues): Required<Shaam6111HeaderInput> {
   const text = (value?: string | null) => value?.trim() || null;
   return {
-    industryCode: text(values.industryCode),
-    businessType: values.businessType ?? null,
-    reportingMethod: values.reportingMethod ?? null,
-    accountingMethod: values.accountingMethod ?? null,
-    accountingSystem: values.accountingSystem ?? null,
-    softwareRegistrationNumber: text(values.softwareRegistrationNumber),
-    isPartnership: values.isPartnership ?? null,
-    partnershipCount: values.isPartnership ? (values.partnershipCount ?? null) : null,
-    partnershipProfitShare: values.isPartnership ? (values.partnershipProfitShare ?? null) : null,
+    partnershipCount: values.partnershipCount ?? null,
+    partnershipProfitShare: values.partnershipProfitShare ?? null,
     ifrsImplementationYear: text(values.ifrsImplementationYear),
     ifrsReportingOption: values.ifrsReportingOption ?? null,
-    currencyType: values.currencyType ?? null,
     amountsInThousands: values.amountsInThousands ?? null,
     auditOpinionType: values.auditOpinionType ?? null,
   };
@@ -137,8 +112,10 @@ function toHeaderInput(values: HeaderSettingsValues): Required<Shaam6111HeaderIn
 const toNumber = (value: string) => (value.trim() === '' ? null : Number.parseInt(value, 10));
 
 /**
- * Edits the 6111 header fields that the books can't supply. They are stored for the report's
- * year; later years use them until changed, except the audit opinion, which is set every year.
+ * Edits the 6111 header fields only form 6111 prints. They are stored for the report's year; later
+ * years use them until changed, except the audit opinion, which is set every year. Facts other
+ * forms share are edited in their home: the business admin settings (industry code, business
+ * type, methods) and the year's 1214 profile (IFRS and partnership declarations).
  */
 export function HeaderSettingsDialog({
   businessId,
@@ -153,7 +130,7 @@ export function HeaderSettingsDialog({
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<HeaderSettingsValues>(initialValues);
-  const { updateShaam6111, fetching } = useUpdateShaam6111();
+  const { updateShaam6111Settings, fetching } = useUpdateShaam6111Settings();
 
   const set = <K extends keyof HeaderSettingsValues>(key: K, value: HeaderSettingsValues[K]) =>
     setValues(previous => ({ ...previous, [key]: value }));
@@ -179,7 +156,7 @@ export function HeaderSettingsDialog({
       setOpen(false);
       return;
     }
-    const result = await updateShaam6111({ businessId, year, header });
+    const result = await updateShaam6111Settings({ businessId, year, header });
     if (result) {
       setOpen(false);
       onSaved?.();
@@ -199,22 +176,12 @@ export function HeaderSettingsDialog({
           <DialogTitle>פרטי כותרת 6111 לשנת {year}</DialogTitle>
           <DialogDescription>
             הערכים נשמרים לשנה זו וחלים גם על השנים הבאות עד לשינוי. חוות דעת המבקר נקבעת לכל שנה
-            בנפרד. תיאור העסק נלקח מתיאור העיסוק בפרופיל טופס 1214 של השנה.
+            בנפרד. מספר הענף, סוג העסק ושיטות הדיווח נקבעים בהגדרות הניהול של העסק; תיאור העסק,
+            יישום תקני חשבונאות (882) ושותפות (876) נלקחים מפרופיל טופס 1214 של השנה, והמטבע ממטבע
+            הספרים.
           </DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-2">
-          <TextField
-            label="מספר ענף (4 ספרות)"
-            value={values.industryCode}
-            onChange={value => set('industryCode', value)}
-          />
-          <EnumField
-            label="סוג העסק"
-            value={values.businessType}
-            options={Object.values(BusinessType)}
-            getText={getBusinessTypeText}
-            onChange={value => set('businessType', value)}
-          />
           <EnumField
             label="חוות דעת המבקר"
             value={values.auditOpinionType}
@@ -223,68 +190,28 @@ export function HeaderSettingsDialog({
             onChange={value => set('auditOpinionType', value)}
           />
           <EnumField
-            label="שיטת דיווח"
-            value={values.reportingMethod}
-            options={Object.values(ReportingMethod)}
-            getText={getReportingMethodText}
-            onChange={value => set('reportingMethod', value)}
-          />
-          <EnumField
-            label="שיטת חשבונאות"
-            value={values.accountingMethod}
-            options={Object.values(AccountingMethod)}
-            getText={getAccountingMethodText}
-            onChange={value => set('accountingMethod', value)}
-          />
-          <EnumField
-            label="הנהלת חשבונות"
-            value={values.accountingSystem}
-            options={Object.values(AccountingSystem)}
-            getText={getAccountingSystemText}
-            onChange={value => set('accountingSystem', value)}
-          />
-          <EnumField
-            label="מטבע הסכומים"
-            value={values.currencyType}
-            options={Object.values(CurrencyType)}
-            getText={getCurrencyTypeText}
-            onChange={value => set('currencyType', value)}
-          />
-          <EnumField
             label="הסכומים באלפים"
             value={values.amountsInThousands == null ? null : String(values.amountsInThousands)}
             options={['true', 'false']}
             getText={value => booleanText(value === 'true')}
             onChange={value => set('amountsInThousands', value === 'true')}
           />
-          <TextField
-            label="מספר תעודת רישום תוכנה (99999999 אם אין)"
-            value={values.softwareRegistrationNumber}
-            onChange={value => set('softwareRegistrationNumber', value)}
-          />
-          <TextField
-            label="שנת יישום תקני חשבונאות (9999 אם אין)"
-            value={values.ifrsImplementationYear}
-            onChange={value => set('ifrsImplementationYear', value)}
-          />
           <EnumField
-            label="דיווח בחלופה (IFRS)"
+            label="דיווח בחלופה (IFRS), אם הוצהר על יישום תקני חשבונאות (882)"
             value={values.ifrsReportingOption}
             options={Object.values(IfrsReportingOption)}
             getText={getIfrsReportingOptionText}
             onChange={value => set('ifrsReportingOption', value)}
           />
-          <EnumField
-            label="דוח בגין שותפות"
-            value={values.isPartnership == null ? null : String(values.isPartnership)}
-            options={['true', 'false']}
-            getText={value => booleanText(value === 'true')}
-            onChange={value => set('isPartnership', value === 'true')}
+          <TextField
+            label="שנת יישום תקני חשבונאות"
+            value={values.ifrsImplementationYear}
+            onChange={value => set('ifrsImplementationYear', value)}
           />
-          {values.isPartnership && (
+          {initialValues.isPartnership && (
             <>
               <TextField
-                label="מספר שותפים"
+                label="מספר שותפויות"
                 type="number"
                 value={values.partnershipCount}
                 onChange={value => set('partnershipCount', toNumber(value))}

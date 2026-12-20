@@ -306,3 +306,68 @@ describe('AdminBusinessesProvider.updateAdminBusiness: form 1214 company fields'
     expect(await readCompanyDetails()).toEqual(COMPANY_DETAILS_SET);
   });
 });
+
+type Shaam6111HeaderRow = {
+  industry_code: string | null;
+  business_type: string | null;
+  reporting_method: string | null;
+  accounting_method: string | null;
+  accounting_system: string | null;
+};
+
+const SHAAM_6111_HEADER_SET: Shaam6111HeaderRow = {
+  industry_code: '6201',
+  business_type: 'SERVICE',
+  reporting_method: 'ACCRUAL',
+  accounting_method: 'DOUBLE_ENTRY',
+  accounting_system: 'COMPUTERIZED',
+};
+
+async function readShaam6111Header(): Promise<Shaam6111HeaderRow> {
+  const { rows } = await pool.query<Shaam6111HeaderRow>(
+    `SELECT industry_code, business_type, reporting_method, accounting_method, accounting_system
+     FROM accounter_schema.businesses_admin WHERE id = $1`,
+    [OWNER_ID],
+  );
+  return rows[0];
+}
+
+describe('AdminBusinessesProvider.updateAdminBusiness: SHAAM 6111 header fields', () => {
+  beforeEach(async () => {
+    await pool.query(
+      `UPDATE accounter_schema.businesses_admin
+       SET industry_code = NULL, business_type = NULL, reporting_method = NULL,
+           accounting_method = NULL, accounting_system = NULL
+       WHERE id = $1`,
+      [OWNER_ID],
+    );
+  });
+
+  it('sets the fields', async () => {
+    const result = await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      industryCode: ' 6201 ',
+      businessType: 'SERVICE',
+      reportingMethod: 'ACCRUAL',
+      accountingMethod: 'DOUBLE_ENTRY',
+      accountingSystem: 'COMPUTERIZED',
+    });
+
+    expect(result).toMatchObject(SHAAM_6111_HEADER_SET);
+    expect(await readShaam6111Header()).toEqual(SHAAM_6111_HEADER_SET);
+  });
+
+  it('keeps omitted fields and clears blank ones', async () => {
+    await createProvider().updateAdminBusiness({
+      id: OWNER_ID,
+      industryCode: '6201',
+      businessType: 'SERVICE',
+      reportingMethod: 'ACCRUAL',
+      accountingMethod: 'DOUBLE_ENTRY',
+      accountingSystem: 'COMPUTERIZED',
+    });
+    await createProvider().updateAdminBusiness({ id: OWNER_ID, businessType: '' });
+
+    expect(await readShaam6111Header()).toEqual({ ...SHAAM_6111_HEADER_SET, business_type: null });
+  });
+});

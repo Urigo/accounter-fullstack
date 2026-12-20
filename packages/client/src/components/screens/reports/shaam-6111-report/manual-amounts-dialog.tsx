@@ -2,7 +2,7 @@
 
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
-import { useUpdateShaam6111 } from '../../../../hooks/use-update-shaam6111.js';
+import { useUpdateShaam6111Settings } from '../../../../hooks/use-update-shaam6111-settings.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -39,7 +39,7 @@ export function ManualAmountsDialog({
     Object.fromEntries(overrides.map(({ code, amount }) => [code, String(amount)]));
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<number, string>>(toValues);
-  const { updateShaam6111, fetching } = useUpdateShaam6111();
+  const { updateShaam6111Settings, fetching } = useUpdateShaam6111Settings();
 
   const onOpenChange = (isOpen: boolean) => {
     if (isOpen) {
@@ -52,7 +52,7 @@ export function ManualAmountsDialog({
     const taxAdjustmentOverrides = Object.entries(values)
       .filter(([, value]) => value.trim() !== '' && Number.isFinite(Number(value)))
       .map(([code, value]) => ({ code: Number(code), amount: Math.round(Number(value)) }));
-    const result = await updateShaam6111({ businessId, year, taxAdjustmentOverrides });
+    const result = await updateShaam6111Settings({ businessId, year, taxAdjustmentOverrides });
     if (result) {
       setOpen(false);
       onSaved?.();

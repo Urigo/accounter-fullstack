@@ -11,12 +11,12 @@ describe('effectiveShaam6111Settings', () => {
   const rows: SettingsRow[] = [
     {
       year: 2023,
-      header: { industryCode: '6201', businessType: 'SERVICE', auditOpinionType: 'QUALIFIED' },
+      header: { partnershipCount: 2, amountsInThousands: true, auditOpinionType: 'QUALIFIED' },
       tax_adjustment_overrides: { '480': 100 },
     },
     {
       year: 2025,
-      header: { businessType: 'INDUSTRIAL' },
+      header: { amountsInThousands: false },
       tax_adjustment_overrides: { '160': 15 },
     },
   ];
@@ -24,8 +24,8 @@ describe('effectiveShaam6111Settings', () => {
   it("takes each header field from the latest year up to the report's year", () => {
     const { header } = effectiveShaam6111Settings(rows, 2026);
     expect(header).toEqual({
-      industryCode: '6201',
-      businessType: 'INDUSTRIAL',
+      partnershipCount: 2,
+      amountsInThousands: false,
     });
   });
 
@@ -37,10 +37,10 @@ describe('effectiveShaam6111Settings', () => {
   it('lets a later year unset a field with null, which stops inheritance', () => {
     const withUnset: SettingsRow[] = [
       ...rows,
-      { year: 2026, header: { industryCode: null }, tax_adjustment_overrides: {} },
+      { year: 2026, header: { partnershipCount: null }, tax_adjustment_overrides: {} },
     ];
     const { header } = effectiveShaam6111Settings(withUnset, 2027);
-    expect(header).toEqual({ businessType: 'INDUSTRIAL' });
+    expect(header).toEqual({ amountsInThousands: false });
   });
 
   it("uses only the year's own manual amounts", () => {

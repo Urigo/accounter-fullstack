@@ -5,7 +5,7 @@ import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditStep16Shaam6111Validation($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
@@ -31,9 +31,12 @@ export function Step16Shaam6111({ adminBusinessId, year, ...props }: Step16Props
     pause: !adminBusinessId,
   });
   const isValid = !!data?.shaam6111.validation.isValid;
+  // the server could not compute the report (missing settings, no admin context, ...): not ready,
+  // whatever was saved. A network error says nothing about the report, so it keeps the saved status
+  const failedToCompute = !fetching && !!error?.graphQLErrors.length;
   // until the check returns, keep the saved status (so the audit progress doesn't dip on every
   // load), but don't allow marking the step done
-  const isKnown = !!data && !fetching;
+  const isKnown = (!!data && !fetching) || failedToCompute;
 
   let notReadyMessage =
     'The 6111 report has blocking errors; fix them before marking this step done.';
@@ -51,8 +54,8 @@ export function Step16Shaam6111({ adminBusinessId, year, ...props }: Step16Props
       year={year}
       description="Generate the 6111 report; it must pass validation with no blocking errors"
       links={[{ label: 'Open 6111 Report', href }]}
-      ready={!isKnown || isValid}
-      canMarkDone={isKnown && isValid}
+      ready={!isKnown || (isValid && !failedToCompute)}
+      canMarkDone={isKnown && isValid && !failedToCompute}
       notReadyMessage={notReadyMessage}
     />
   );

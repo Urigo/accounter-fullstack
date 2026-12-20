@@ -19,6 +19,8 @@ import { AdminContextProvider } from '../../admin-context/providers/admin-contex
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
+import { mapReport1214ProfileRow } from '../../report-1214/helpers/report-1214-profile.helper.js';
+import { Report1214ProfileProvider } from '../../report-1214/providers/report-1214-profile.provider.js';
 import {
   Shaam6111SettingsProvider,
   type Shaam6111HeaderSettings,
@@ -148,12 +150,44 @@ function mappingIssues(
 }
 
 /**
- * The 6111 header fields that come from the stored settings. Fields with a conventional value
- * fall back to it; the ones only the business can tell (industry code, business type, audit
- * opinion) are left empty. Every unset field is reported, so the defaults are a choice. The
- * business description is not one of them: it comes from the year's form 1214 profile.
+ * Accounter's software registration number for the 6111 header. Accounter has none yet, and the
+ * form's "no registration" value is used until the accountant confirms what to report (Open
+ * items, 6111). A property of the software, not of a business.
  */
-export function headerFromSettings(settings: Shaam6111HeaderSettings): {
+export const ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER = '99999999';
+
+/** The facts of the 6111 header that other forms share, each read from its one home. */
+export type Shaam6111SharedHeaderFacts = {
+  /** The admin business: facts about the business, not the year */
+  adminBusiness?: {
+    industry_code?: string | null;
+    business_type?: string | null;
+    reporting_method?: string | null;
+    accounting_method?: string | null;
+    accounting_system?: string | null;
+  } | null;
+  /** The admin context's local currency (ILS, or USD under the dollar regulations) */
+  localCurrency?: string | null;
+  /** The year's 1214 declarations: 882 (applies accounting standards) and 876 (partner) */
+  declarations1214?: {
+    appliesAccountingStandards?: boolean | null;
+    partnerInPartnership?: boolean | null;
+  } | null;
+};
+
+/**
+ * The 6111 header fields that the books can't supply. Each shared fact comes from its home:
+ * industry code, business type, reporting and accounting methods and accounting system from the
+ * admin business; the currency from the admin context; whether accounting standards (IFRS) apply
+ * and whether the company is a partner in a partnership from the year's 1214 declarations. The
+ * stored 6111 settings add only what 6111 alone prints: the audit opinion, amounts in thousands,
+ * the IFRS option and year, the partnership count and share. Every unset fact is reported. The
+ * business description is not one of them: it comes from the company identity.
+ */
+export function headerFromSettings(
+  settings: Shaam6111HeaderSettings,
+  shared: Shaam6111SharedHeaderFacts = {},
+): {
   header: Pick<
     SchemaTypes.Shaam6111Header,
     | 'industryCode'
@@ -174,63 +208,111 @@ export function headerFromSettings(settings: Shaam6111HeaderSettings): {
   issues: Shaam6111Issue[];
 } {
   const issues: Shaam6111Issue[] = [];
-  const settingsHint = 'Set it on the 6111 report header tab (עריכת פרטי הכותרת).';
-  const required = {
-    industryCode: 'industry code (מספר ענף)',
-    businessType: 'business type (סוג עסק)',
-    auditOpinionType: "this year's audit opinion (חוות דעת)",
-  } as const;
-  for (const [field, label] of Object.entries(required)) {
-    if (settings[field as keyof typeof required] == null) {
-      issues.push({
-        severity: 'WARNING',
-        path: `header.${field}`,
-        message: `The ${label} is not set. ${settingsHint}`,
-      });
-    }
+  const admin = shared.adminBusiness ?? {};
+  const adminHint = 'Set it in the business admin settings (SHAAM 6111 header).';
+  const reportHint = 'Set it on the 6111 report header tab (עריכת פרטי הכותרת).';
+  const declarationsHint = "Answer it in the year's form 1214 profile (declarations).";
+
+  if (!admin.industry_code) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.industryCode',
+      message: `The industry code (מספר ענף) is not set. ${adminHint}`,
+    });
   }
+  if (!admin.business_type) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.businessType',
+      message: `The business type (סוג עסק) is not set. ${adminHint}`,
+    });
+  }
+  // the audit opinion is the year's own fact, and the form is wrong without it
+  if (!settings.auditOpinionType) {
+    issues.push({
+      severity: 'ERROR',
+      path: 'header.auditOpinionType',
+      message: `This year's audit opinion (חוות דעת) is not set. ${reportHint}`,
+    });
+  }
+
   const defaults = {
     reportingMethod: 'ACCRUAL',
     accountingMethod: 'DOUBLE_ENTRY',
     accountingSystem: 'COMPUTERIZED',
-    softwareRegistrationNumber: '99999999',
-    isPartnership: false,
-    ifrsImplementationYear: '9999',
-    ifrsReportingOption: 'NONE',
-    currencyType: 'SHEKELS',
-    amountsInThousands: false,
   } as const;
-  const defaulted = Object.keys(defaults).filter(
-    field => settings[field as keyof typeof defaults] == null,
-  );
+  const defaulted = (
+    [
+      ['reportingMethod', admin.reporting_method],
+      ['accountingMethod', admin.accounting_method],
+      ['accountingSystem', admin.accounting_system],
+    ] as const
+  ).filter(([, value]) => !value);
   if (defaulted.length) {
     issues.push({
       severity: 'WARNING',
       path: 'header',
-      message: `Header fields not set, using their defaults: ${defaulted.map(field => `${field} = ${defaults[field as keyof typeof defaults]}`).join(', ')}. ${settingsHint}`,
+      message: `Header fields not set, using their defaults: ${defaulted.map(([field]) => `${field} = ${defaults[field]}`).join(', ')}. ${adminHint}`,
     });
   }
+
+  // the currency of the books: dollars only for books kept under the dollar regulations
+  const currencyType: SchemaTypes.CurrencyType =
+    shared.localCurrency === 'USD' ? 'DOLLARS' : 'SHEKELS';
+  if (shared.localCurrency && shared.localCurrency !== 'ILS' && shared.localCurrency !== 'USD') {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.currencyType',
+      message: `The books' local currency is ${shared.localCurrency}, which 6111 can't report; amounts are reported as shekels.`,
+    });
+  }
+
+  // IFRS: 882 says whether standards apply; the option and year are 6111's own detail
+  const appliesStandards = shared.declarations1214?.appliesAccountingStandards;
+  if (appliesStandards == null) {
+    issues.push({
+      severity: 'WARNING',
+      path: 'header.ifrsReportingOption',
+      message: `Whether the company applies accounting standards (882) is not answered; taken as no (no IFRS). ${declarationsHint}`,
+    });
+  } else if (
+    appliesStandards &&
+    (!settings.ifrsReportingOption ||
+      settings.ifrsReportingOption === 'NONE' ||
+      !settings.ifrsImplementationYear)
+  ) {
+    issues.push({
+      severity: 'ERROR',
+      path: 'header.ifrsReportingOption',
+      message: `The year's 1214 declares that the company applies accounting standards (882), but the IFRS option and implementation year are not set. ${reportHint}`,
+    });
+  }
+
+  // partnership: 876 says whether the company is a partner; the count and share are 6111's own
+  const isPartnership = shared.declarations1214?.partnerInPartnership ?? false;
+
   return {
     header: {
-      industryCode: settings.industryCode ?? '',
-      businessType: settings.businessType as SchemaTypes.BusinessType | undefined,
-      reportingMethod: (settings.reportingMethod ??
+      industryCode: admin.industry_code ?? '',
+      businessType: (admin.business_type ?? undefined) as SchemaTypes.BusinessType | undefined,
+      reportingMethod: (admin.reporting_method ??
         defaults.reportingMethod) as SchemaTypes.ReportingMethod,
-      accountingMethod: (settings.accountingMethod ??
+      accountingMethod: (admin.accounting_method ??
         defaults.accountingMethod) as SchemaTypes.AccountingMethod,
-      accountingSystem: (settings.accountingSystem ??
+      accountingSystem: (admin.accounting_system ??
         defaults.accountingSystem) as SchemaTypes.AccountingSystem,
-      softwareRegistrationNumber:
-        settings.softwareRegistrationNumber ?? defaults.softwareRegistrationNumber,
-      isPartnership: settings.isPartnership ?? defaults.isPartnership,
-      // partnership details only describe a partnership
-      partnershipCount: settings.isPartnership ? settings.partnershipCount : undefined,
-      partnershipProfitShare: settings.isPartnership ? settings.partnershipProfitShare : undefined,
-      ifrsImplementationYear: settings.ifrsImplementationYear ?? defaults.ifrsImplementationYear,
-      ifrsReportingOption: (settings.ifrsReportingOption ??
-        defaults.ifrsReportingOption) as SchemaTypes.IfrsReportingOption,
-      currencyType: (settings.currencyType ?? defaults.currencyType) as SchemaTypes.CurrencyType,
-      amountsInThousands: settings.amountsInThousands ?? defaults.amountsInThousands,
+      softwareRegistrationNumber: ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
+      isPartnership,
+      partnershipCount: isPartnership ? settings.partnershipCount : undefined,
+      partnershipProfitShare: isPartnership ? settings.partnershipProfitShare : undefined,
+      ifrsImplementationYear: appliesStandards
+        ? (settings.ifrsImplementationYear ?? '9999')
+        : '9999',
+      ifrsReportingOption: (appliesStandards
+        ? (settings.ifrsReportingOption ?? 'NONE')
+        : 'NONE') as SchemaTypes.IfrsReportingOption,
+      currencyType,
+      amountsInThousands: settings.amountsInThousands ?? false,
       auditOpinionType: settings.auditOpinionType as SchemaTypes.AuditOpinionType | undefined,
     },
     issues,
@@ -259,6 +341,40 @@ export function taxAdjustmentWithOverrides(
   });
 }
 
+/**
+ * Notes on the tax adjustment section that follow from how it is computed:
+ * - manual amounts that move taxable income (400, 500) away from the computed amount: the tax
+ *   computation (tax report, tax expense charge, form 1214) keeps the computed one
+ * - tax depreciation (130) is taken as equal to book depreciation (120) unless a manual amount says
+ *   otherwise, so the two always cancel
+ */
+export function taxAdjustmentIssues(
+  taxAdjustment: ReadonlyArray<Shaam6111Entry & { computedAmount?: number }>,
+  overrides: Record<string, number>,
+): Shaam6111Issue[] {
+  const issues: Shaam6111Issue[] = [];
+  for (const code of [400, 500]) {
+    const entry = taxAdjustment.find(line => line.code === code);
+    if (entry?.computedAmount != null) {
+      issues.push({
+        severity: 'WARNING',
+        path: `taxAdjustment.${code}`,
+        message: `Manual amounts change line ${code} to ${formatAmount(entry.amount)}; the tax computation (tax report, tax expense charge, form 1214) still uses ${formatAmount(entry.computedAmount)}. Book the difference, or check the manual amounts.`,
+      });
+    }
+  }
+  const bookDepreciation = taxAdjustment.find(line => line.code === 120)?.amount ?? 0;
+  if (bookDepreciation !== 0 && !('130' in overrides)) {
+    issues.push({
+      severity: 'INFO',
+      path: 'taxAdjustment.130',
+      message:
+        'Tax depreciation (130) is taken as equal to book depreciation (120). If the tax rates differ from the book rates, enter 130 as a manual amount.',
+    });
+  }
+  return issues;
+}
+
 export type Shaam6111ComputedReport = {
   reportData: SchemaTypes.Shaam6111Data;
   issues: Shaam6111Issue[];
@@ -276,16 +392,27 @@ export async function getShaam6111Data(
 
   const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const financialEntityId = businessId || ownerId;
-  const [business, adminBusiness, ownerAdminContext, companyIdentity, settings, depreciation] =
-    await Promise.all([
-      injector.get(BusinessesProvider).getBusinessByIdLoader.load(financialEntityId),
-      injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(financialEntityId),
-      // tax categories and rates of the reported business, not the session's default one
-      injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(financialEntityId),
-      loadCompanyIdentity(injector, financialEntityId, year),
-      injector.get(Shaam6111SettingsProvider).getSettings(financialEntityId, year),
-      calculateDepreciationAmount(injector, year, financialEntityId),
-    ]);
+  const [
+    business,
+    adminBusiness,
+    ownerAdminContext,
+    companyIdentity,
+    profile1214Row,
+    settings,
+    depreciation,
+  ] = await Promise.all([
+    injector.get(BusinessesProvider).getBusinessByIdLoader.load(financialEntityId),
+    injector.get(AdminBusinessesProvider).getAdminBusinessByIdLoader.load(financialEntityId),
+    // tax categories and rates of the reported business, not the session's default one
+    injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(financialEntityId),
+    loadCompanyIdentity(injector, financialEntityId, year),
+    // the year's 1214 declarations (882, 876); the loader is shared with the identity above
+    injector
+      .get(Report1214ProfileProvider)
+      .getProfileByOwnerAndYearLoader.load({ ownerId: financialEntityId, year }),
+    injector.get(Shaam6111SettingsProvider).getSettings(financialEntityId, year),
+    calculateDepreciationAmount(injector, year, financialEntityId),
+  ]);
 
   if (!business) {
     throw new Error('Business not found');
@@ -367,7 +494,9 @@ export async function getShaam6111Data(
       securitiesFairValue: taxAmounts.securitiesFairValue.amount,
       depreciation: depreciation.totalDepreciationYearlyAmount,
       donations: taxAmounts.donations.amount,
-      taxableIncome: taxAmounts.taxableIncomeAmount,
+      // the tax computation leaves donations out of taxable income until the section 46 credit is
+      // computed; the 6111 adds them back on 183, so 510 follows 400
+      taxableIncome: taxAmounts.taxableIncomeAmount + taxAmounts.donations.amount,
       hasPreferredTaxRate: taxAmounts.taxRate !== taxAmounts.specialTaxRate,
       // 585: the year's net debit of the dividend category (credit − debit, negated)
       dividendsDistributed: dividendTaxCategoryId
@@ -380,6 +509,7 @@ export async function getShaam6111Data(
   issues.push(
     ...mappingIssues(cumulativeNetByEntity, financialEntitiesById, irsCodeByEntity, sortCodeNames),
   );
+  issues.push(...taxAdjustmentIssues(taxAdjustment, settings.taxAdjustmentOverrides));
   if (!dividendTaxCategoryId) {
     issues.push({
       severity: 'INFO',
@@ -388,7 +518,13 @@ export async function getShaam6111Data(
         'No dividend tax category is set in the admin context, so dividends distributed (585) are left empty. Set it in the admin settings (Dividends) if the company declared dividends.',
     });
   }
-  const { header: headerSettings, issues: headerIssues } = headerFromSettings(settings.header);
+  const declarations1214 = mapReport1214ProfileRow(profile1214Row, financialEntityId, year)
+    .declarations as Shaam6111SharedHeaderFacts['declarations1214'];
+  const { header: headerSettings, issues: headerIssues } = headerFromSettings(settings.header, {
+    adminBusiness,
+    localCurrency: ownerAdminContext.defaultLocalCurrency,
+    declarations1214,
+  });
   issues.push(...headerIssues);
 
   issues.push(
@@ -426,8 +562,6 @@ export async function getShaam6111Data(
     });
   }
 
-  // TODO(form 973): take the file numbers from `loadCompanyIdentity` (company-identity.helper.ts)
-  // like forms 1214, 1342 and 901א; 6111 maps the file number on its own for now
   const businessDescription = companyIdentity.occupationDescription
     ?.trim()
     .slice(0, BUSINESS_DESCRIPTION_MAX_LENGTH);
@@ -438,11 +572,13 @@ export async function getShaam6111Data(
       message: `No business description (תאור העסק) for ${year}: it is taken from the occupation description of the year's form 1214 profile. Set it there.`,
     });
   }
+  // the file numbers come from the company identity, like forms 1214, 1342, 901א and 973
+  const fileNumber = companyIdentity.fileNumber ?? business.vat_number;
   const header: SchemaTypes.Shaam6111Header = {
-    taxFileNumber: business.vat_number,
+    taxFileNumber: fileNumber,
     taxYear: year.toString(),
-    idNumber: business.vat_number,
-    vatFileNumber: business.vat_number,
+    idNumber: fileNumber,
+    vatFileNumber: fileNumber,
     withholdingTaxFileNumber,
     businessDescription,
     ...headerSettings,

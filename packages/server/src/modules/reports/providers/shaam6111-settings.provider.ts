@@ -29,22 +29,18 @@ const upsertShaam6111Settings = sql<IUpsertShaam6111SettingsQuery>`
   RETURNING *;`;
 
 /**
- * Stored 6111 header fields: the GraphQL header enums and values. A field missing from a year is
- * taken from an earlier year; a field stored as `null` is explicitly unset for that year.
+ * Stored 6111 header fields: only what 6111 alone prints. Facts other forms share have their own
+ * home (the admin business, the admin context, the 1214 declarations) and are not stored here. A
+ * field missing from a year is taken from an earlier year; a field stored as `null` is explicitly
+ * unset for that year.
  */
 export type Shaam6111HeaderSettings = Partial<{
-  industryCode: string | null;
-  businessType: string | null;
-  reportingMethod: string | null;
-  accountingMethod: string | null;
-  accountingSystem: string | null;
+  /** Used only when the year's 1214 declares that the company applies accounting standards (882) */
   ifrsImplementationYear: string | null;
   ifrsReportingOption: string | null;
-  softwareRegistrationNumber: string | null;
-  isPartnership: boolean | null;
+  /** Used only when the year's 1214 declares a partner in a partnership (876) */
   partnershipCount: number | null;
   partnershipProfitShare: number | null;
-  currencyType: string | null;
   amountsInThousands: boolean | null;
   auditOpinionType: string | null;
 }>;

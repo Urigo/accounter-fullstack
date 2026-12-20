@@ -94,7 +94,6 @@ export type TaxReportYearProto = {
   researchAndDevelopmentExpensesForTax: number;
   fines: CommentaryProto;
   untaxableGifts: CommentaryProto;
-  donations: CommentaryProto;
   businessTripsExcessExpensesAmount: number;
   salaryExcessExpensesAmount: number;
   reserves: CommentaryProto;
