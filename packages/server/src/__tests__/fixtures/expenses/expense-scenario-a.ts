@@ -174,11 +174,13 @@ export const expenseScenarioA: Fixture = {
     ledger: [
       {
         chargeId: makeUUID('charge', 'charge-office-supplies'),
-        recordCount: 2, // Debit expense + credit bank
-        debitEntities: [makeUUID('tax-category', 'expense-general')],
-        creditEntities: [makeUUID('tax-category', 'bank-account-tax-category')],
-        totalDebitLocal: 500.0,
-        totalCreditLocal: 500.0,
+        recordCount: 2, // Document + transaction entries
+        // Receipt: debit expense, credit supplier. Payment: debit supplier, credit bank.
+        debitEntities: [makeUUID('tax-category', 'expense-general'), makeUUID('business', 'supplier-local-ltd')],
+        creditEntities: [makeUUID('business', 'supplier-local-ltd'), makeUUID('tax-category', 'bank-account-tax-category')],
+        // Whole-ledger totals, as in scenario B: 500 ILS per entry × 2 entries
+        totalDebitLocal: 1000.0,
+        totalCreditLocal: 1000.0,
         balanced: true,
         ownerId: ADMIN_ID,
       },

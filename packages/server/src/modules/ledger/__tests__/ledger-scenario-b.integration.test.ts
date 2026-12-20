@@ -8,7 +8,7 @@ import { buildAdminContextFromDb } from '../../../__tests__/helpers/admin-contex
 import { mockExchangeRate } from '../../../__tests__/helpers/exchange-mock.js';
 import { env } from '../../../environment.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
-import { assertForeignExpenseScenario, assertAuditTrail } from './helpers/ledger-assertions.js';
+import { assertForeignExpenseScenario, assertAuditTrail, assertEntityAssignments } from './helpers/ledger-assertions.js';
 import { createLedgerTestContext } from '../../../test-utils/ledger-injector.js';
 import { Currency } from '../../../shared/enums.js';
 
@@ -217,6 +217,13 @@ describe('Ledger Generation - Expense Scenario B (Foreign Currency)', () => {
 
       // Retain record count sanity check (algorithm may add extra legs)
       expect(ledgerResult.rows.length).toBeGreaterThanOrEqual(ledgerExpectation?.recordCount || 2);
+
+      // The fixture's expected entities are what the generated ledger really debits and credits
+      assertEntityAssignments(ledgerResult.rows as any, {
+        expectedDebitEntities: ledgerExpectation?.debitEntities ?? [],
+        expectedCreditEntities: ledgerExpectation?.creditEntities ?? [],
+        allowSecondary: true,
+      });
 
       // Audit trail assertions
       assertAuditTrail(ledgerResult.rows as any);

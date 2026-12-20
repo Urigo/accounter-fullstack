@@ -93,13 +93,13 @@ describe('assembleReport1214Input: the company block (characterisation)', () => 
         email: 'books@example.com',
         phone: { prefix: '04', number: '7654321' },
         fax: { prefix: '04', number: '7654322' },
-        withholdingFileNumber: '951400002',
+        withholdingFileNumber: '951400035',
       }),
     });
     expect(input?.company).toEqual({
       fileNumber: '514000009', // always from the books
       registeredName: 'שם רשום בע"מ',
-      withholdingFileNumber: '951400002',
+      withholdingFileNumber: '951400035',
       vatFileNumber: '514000009',
       occupationDescription: 'פיתוח תוכנה',
       mailingAddress: 'ת.ד. 5, תל אביב',

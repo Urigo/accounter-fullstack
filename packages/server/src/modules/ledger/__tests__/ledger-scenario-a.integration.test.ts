@@ -7,7 +7,7 @@ import { qualifyTable } from '../../../__tests__/helpers/test-db-config.js';
 import { buildAdminContextFromDb } from '../../../__tests__/helpers/admin-context-builder.js';
 import { env } from '../../../environment.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
-import { assertSimpleLocalExpenseScenario, assertAuditTrail } from './helpers/ledger-assertions.js';
+import { assertSimpleLocalExpenseScenario, assertAuditTrail, assertEntityAssignments } from './helpers/ledger-assertions.js';
 import { createLedgerTestContext } from '../../../test-utils/ledger-injector.js';
 import { Currency } from '../../../shared/enums.js';
 
@@ -201,7 +201,15 @@ describe('Ledger Generation - Expense Scenario A', () => {
         expenseEntity: makeUUID('tax-category', 'expense-general'),
         bankEntity: makeUUID('tax-category', 'bank-account-tax-category'),
         expectedCurrency: Currency.Ils,
-        expectedTotal: ledgerExpectation?.totalDebitLocal || 500.0,
+        // Per entity: the expense is debited 500 and the bank is credited 500
+        expectedTotal: 500.0,
+      });
+
+      // The fixture's expected entities are what the generated ledger really debits and credits
+      assertEntityAssignments(ledgerResult.rows as any, {
+        expectedDebitEntities: ledgerExpectation?.debitEntities ?? [],
+        expectedCreditEntities: ledgerExpectation?.creditEntities ?? [],
+        allowSecondary: true,
       });
 
       // Audit trail assertions (timestamps, lock state)
@@ -304,10 +312,10 @@ describe('Ledger Generation - Expense Scenario A', () => {
     expect(ledgerExpectation?.chargeId).toBe(makeUUID('charge', 'charge-office-supplies'));
     expect(ledgerExpectation?.recordCount).toBe(2);
     expect(ledgerExpectation?.balanced).toBe(true);
-    expect(ledgerExpectation?.totalDebitLocal).toBe(500.0);
-    expect(ledgerExpectation?.totalCreditLocal).toBe(500.0);
-    expect(ledgerExpectation?.debitEntities).toHaveLength(1);
-    expect(ledgerExpectation?.creditEntities).toHaveLength(1);
+    expect(ledgerExpectation?.totalDebitLocal).toBe(1000.0);
+    expect(ledgerExpectation?.totalCreditLocal).toBe(1000.0);
+    expect(ledgerExpectation?.debitEntities).toHaveLength(2);
+    expect(ledgerExpectation?.creditEntities).toHaveLength(2);
   });
 
   it('should create deterministic UUIDs for reproducible tests', () => {

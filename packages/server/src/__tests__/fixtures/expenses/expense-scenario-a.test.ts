@@ -100,7 +100,8 @@ describe('Expense Scenario A Fixture', () => {
     const ledgerExpectation = expenseScenarioA.expectations?.ledger?.[0];
     expect(ledgerExpectation?.recordCount).toBe(2);
     expect(ledgerExpectation?.balanced).toBe(true);
-    expect(ledgerExpectation?.totalDebitLocal).toBe(500.0);
-    expect(ledgerExpectation?.totalCreditLocal).toBe(500.0);
+    // 500 ILS per entry × 2 entries (document + transaction)
+    expect(ledgerExpectation?.totalDebitLocal).toBe(1000.0);
+    expect(ledgerExpectation?.totalCreditLocal).toBe(1000.0);
   });
 });
