@@ -1,3 +1,15 @@
+import type { Currency } from '../../shared/enums.js';
+import type { TimelessDateString } from '../../shared/types/index.js';
+import type {
+  AccrualAccountBalance,
+  CutoffBill,
+  CutoffBillDocument,
+  CutoffSettings,
+  CutoffShareChoice,
+  CutoffStatus,
+  CutoffSwingReview,
+} from './helpers/cutoff.helper.js';
+import type { AmbiguousPeriod, ServicePeriod } from './helpers/service-period.helper.js';
 import type { SetupCheckItem } from './helpers/setup-checks.helper.js';
 
 export type * from './__generated__/types.js';
@@ -62,3 +74,65 @@ export interface AnnualAuditSetupChecksProto {
   status: Extract<AnnualAuditStepStatus, 'COMPLETED' | 'PENDING'>;
   items: AnnualAuditSetupCheckProto[];
 }
+
+/** GraphQL `AnnualAuditAccrualAccountBalance` parent. */
+export type AnnualAuditAccrualAccountProto = AccrualAccountBalance & {
+  ownerId: string;
+  year: number;
+  localCurrency: Currency;
+  changeRatio: number | null;
+  flagged: boolean;
+  acknowledgement: CutoffSwingReview | null;
+};
+
+/** GraphQL `AnnualAuditCutoffBill` parent. */
+export type AnnualAuditCutoffBillProto = CutoffBill & {
+  ownerId: string;
+  year: number;
+  localCurrency: Currency;
+  dismissal: { note: string; at: string; bulk: boolean } | null;
+};
+
+/** GraphQL `AnnualAuditCutoffBillDocument` parent. */
+export type AnnualAuditCutoffBillDocumentProto = CutoffBillDocument & { year: number };
+
+/** GraphQL `AnnualAuditCutoff` parent. */
+export interface AnnualAuditCutoffProto {
+  ownerId: string;
+  year: number;
+  settings: AnnualAuditCutoffSettingsProto;
+  windowEnd: TimelessDateString;
+  ledgerLock: TimelessDateString | null;
+  closingYearLocked: boolean;
+  status: CutoffStatus;
+  localCurrency: Currency;
+  accounts: AnnualAuditAccrualAccountProto[];
+  bills: AnnualAuditCutoffBillProto[];
+}
+
+/** GraphQL `AnnualAuditAccrualChargeBalance` parent. */
+export interface AnnualAuditAccrualChargeProto {
+  ownerId: string;
+  year: number;
+  account: AccrualAccountBalance['role'];
+  chargeId: string;
+  closingAmount: number;
+  priorAmount: number;
+  localCurrency: Currency;
+}
+
+/** GraphQL `AnnualAuditCutoffSettings` parent. */
+export type AnnualAuditCutoffSettingsProto = CutoffSettings & { ownerId: string };
+
+/** GraphQL `AnnualAuditStatedPeriod` parent. */
+export type AnnualAuditStatedPeriodProto = ServicePeriod & { year: number };
+
+/** GraphQL `AnnualAuditAmbiguousPeriod` parent. */
+export type AnnualAuditAmbiguousPeriodProto = AmbiguousPeriod & { year: number };
+
+/** GraphQL `AnnualAuditCutoffShareChoice` parent. */
+export type AnnualAuditCutoffShareChoiceProto = CutoffShareChoice & {
+  year: number;
+  netAmount: number;
+  currency: string | null;
+};

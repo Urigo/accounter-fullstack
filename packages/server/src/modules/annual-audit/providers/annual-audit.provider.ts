@@ -5,6 +5,7 @@ import { getTimelessDateYear } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { DynamicReportProvider } from '../../reports/providers/dynamic-report.provider.js';
+import { DEFAULT_CUTOFF_SETTINGS, type CutoffSettings } from '../helpers/cutoff.helper.js';
 import {
   assignTemplateSlot,
   readTemplateSlots,
@@ -17,11 +18,14 @@ import type {
   AnnualAuditStepStatus,
   AnnualAuditStepStatusResult,
   IGetBalanceChargeQuery,
+  IGetCutoffSettingsQuery,
   IGetStepStatusesQuery,
   IGetStepStatusQuery,
   IRemoveWorkingTemplateQuery,
   IRenameWorkingTemplateQuery,
   IResetStep09ForTemplateQuery,
+  IUpsertCutoffReviewQuery,
+  IUpsertCutoffSettingsQuery,
   IUpsertStep05EvidenceQuery,
   IUpsertStep09StatusQuery,
   IUpsertStepStatusQuery,
@@ -191,6 +195,75 @@ const getBalanceCharge = sql<IGetBalanceChargeQuery>`
     AND l.min_value_date <= make_date($year, 12, 31)
     AND l.max_value_date >= make_date($year, 12, 31)
     AND user_description ILIKE '%balance%'`;
+
+/**
+ * Sets or removes one review decision of the cut-off step (3a) in one statement: the key under
+ * the section (bills or swings) of the step's evidence. A null value removes the key. The other
+ * keys, the status and the notes are left as they are, so overlapping calls cannot overwrite each
+ * other.
+ */
+const upsertCutoffReview = sql<IUpsertCutoffReviewQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, evidence_json)
+  VALUES (
+    $ownerId, $year, $stepId, 'PENDING',
+    jsonb_build_object(
+      $section::text,
+      CASE WHEN $value::jsonb IS NULL THEN '{}'::jsonb
+           ELSE jsonb_build_object($key::text, $value::jsonb) END
+    )
+  )
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET evidence_json = jsonb_set(
+      CASE WHEN jsonb_typeof(annual_audit_step_status.evidence_json) = 'object'
+           THEN annual_audit_step_status.evidence_json ELSE '{}'::jsonb END,
+      ARRAY[$section::text],
+      CASE WHEN $value::jsonb IS NULL
+           THEN COALESCE(annual_audit_step_status.evidence_json -> $section::text, '{}'::jsonb) - $key::text
+           ELSE COALESCE(annual_audit_step_status.evidence_json -> $section::text, '{}'::jsonb)
+                || jsonb_build_object($key::text, $value::jsonb) END
+    )
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
+const getCutoffSettings = sql<IGetCutoffSettingsQuery>`
+  SELECT owner_id, swing_ratio, swing_minimum_amount, months_after_year_end, materiality_amount
+  FROM accounter_schema.annual_audit_cutoff_settings
+  WHERE owner_id = $ownerId;
+`;
+
+/** Sets the given thresholds of the cut-off step; an omitted one keeps its stored or default value. */
+const upsertCutoffSettings = sql<IUpsertCutoffSettingsQuery>`
+  INSERT INTO accounter_schema.annual_audit_cutoff_settings
+    (owner_id, swing_ratio, swing_minimum_amount, months_after_year_end, materiality_amount)
+  VALUES (
+    $ownerId,
+    COALESCE($swingRatio::numeric, 0.5),
+    COALESCE($swingMinimumAmount::numeric, 10000),
+    COALESCE($monthsAfterYearEnd::integer, 2),
+    COALESCE($materialityAmount::numeric, 5000)
+  )
+  ON CONFLICT (owner_id) DO UPDATE
+    SET swing_ratio           = COALESCE($swingRatio::numeric, annual_audit_cutoff_settings.swing_ratio),
+        swing_minimum_amount  = COALESCE($swingMinimumAmount::numeric, annual_audit_cutoff_settings.swing_minimum_amount),
+        months_after_year_end = COALESCE($monthsAfterYearEnd::integer, annual_audit_cutoff_settings.months_after_year_end),
+        materiality_amount    = COALESCE($materialityAmount::numeric, annual_audit_cutoff_settings.materiality_amount)
+  RETURNING owner_id, swing_ratio, swing_minimum_amount, months_after_year_end, materiality_amount;
+`;
+
+function mapCutoffSettingsRow(row: {
+  swing_ratio: string;
+  swing_minimum_amount: string;
+  months_after_year_end: number;
+  materiality_amount: string;
+}): CutoffSettings {
+  return {
+    swingRatio: Number(row.swing_ratio),
+    swingMinimumAmount: Number(row.swing_minimum_amount),
+    monthsAfterYearEnd: row.months_after_year_end,
+    materialityAmount: Number(row.materiality_amount),
+  };
+}
 
 /** Step 05 evidence keys holding each report's working template. */
 const WORKING_TEMPLATE_KEYS: ReadonlyArray<{ reportType: AnnualAuditReportType; key: string }> = [
@@ -434,6 +507,67 @@ export class AnnualAuditProvider {
   /** Forgets a deleted dynamic report template in every year's working templates. */
   public async removeWorkingTemplate(ownerId: string, templateName: string): Promise<void> {
     await removeWorkingTemplate.run({ ownerId, templateName }, this.db);
+  }
+
+  // ─── Step 3a: cut-off review decisions ───────────────────────────────────
+
+  /** The stored evidence of a step, parsed; undefined when the step has no row. */
+  public async getStepEvidence(ownerId: string, year: number, stepId: string): Promise<unknown> {
+    const [row] = await getStepStatus.run({ ownerId, year, stepId }, this.db);
+    return row?.evidence_json ?? undefined;
+  }
+
+  /** The cut-off step's thresholds of a business; the defaults when none are stored. */
+  public async getCutoffSettings(ownerId: string): Promise<CutoffSettings> {
+    const [row] = await getCutoffSettings.run({ ownerId }, this.db);
+    return row ? mapCutoffSettingsRow(row) : { ...DEFAULT_CUTOFF_SETTINGS };
+  }
+
+  /** Stores the given thresholds of the cut-off step; omitted ones keep their value. */
+  public async setCutoffSettings(
+    ownerId: string,
+    patch: Partial<CutoffSettings>,
+  ): Promise<CutoffSettings> {
+    const [row] = await upsertCutoffSettings.run(
+      {
+        ownerId,
+        swingRatio: patch.swingRatio ?? null,
+        swingMinimumAmount: patch.swingMinimumAmount ?? null,
+        monthsAfterYearEnd: patch.monthsAfterYearEnd ?? null,
+        materialityAmount: patch.materialityAmount ?? null,
+      },
+      this.db,
+    );
+    if (!row) {
+      throw new Error('Failed to save the annual audit cut-off settings');
+    }
+    return mapCutoffSettingsRow(row);
+  }
+
+  /** Sets (or, with a null value, removes) one review decision in the cut-off step's evidence. */
+  public async setCutoffReview(params: {
+    ownerId: string;
+    year: number;
+    stepId: string;
+    section: 'bills' | 'swings' | 'minorBills';
+    key: string;
+    value: Record<string, unknown> | null;
+  }): Promise<AnnualAuditStepStatusResult> {
+    const [row] = await upsertCutoffReview.run(
+      {
+        ownerId: params.ownerId,
+        year: params.year,
+        stepId: params.stepId,
+        section: params.section,
+        key: params.key,
+        value: params.value ? JSON.stringify(params.value) : null,
+      },
+      this.db,
+    );
+    if (!row) {
+      throw new Error('Failed to save the annual audit cut-off review');
+    }
+    return this.mapStepStatusRow(row);
   }
 
   private mapStepStatusRow(r: {

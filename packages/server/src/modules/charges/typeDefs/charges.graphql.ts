@@ -40,12 +40,12 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update one charge's own fields: description, type, tax category, flags, business trip, tags, accountant status, year spread. An omitted or null field is left as it is, so a value cannot be cleared; fields.tags and a non-empty fields.yearsOfRelevance replace the whole list. An APPROVED charge returns to PENDING when type, isDecreasedVAT, defaultTaxCategoryID, optionalVAT, optionalDocuments, businessTripID or yearsOfRelevance is passed without accountantApproval. Failures come back as CommonError. The stored ledger is not regenerated: call regenerateLedgerRecords afterwards. "
+    " Update one charge's own fields: description, type, tax category, flags, business trip, tags, accountant status, year spread. An omitted or null field is left as it is, so a value cannot be cleared; fields.tags and a non-empty fields.yearsOfRelevance replace the whole list. An APPROVED charge returns to PENDING when type, isDecreasedVAT, defaultTaxCategoryID, optionalVAT, optionalDocuments, businessTripID or yearsOfRelevance is passed without accountantApproval. Failures come back as CommonError, among them a change to yearsOfRelevance that adds, removes or changes a year the ledger has locked (checked before anything is written). The stored ledger is not regenerated: call regenerateLedgerRecords afterwards. "
     updateCharge(chargeId: UUID!, fields: UpdateChargeInput!): UpdateChargeResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Apply the same fields to every listed charge, as updateCharge does for one. fields.tags replaces each charge's whole tag set and a non-empty fields.yearsOfRelevance replaces each charge's year spread. An empty chargeIds list returns CommonError. To give each charge its own description or type use updateChargesFields; to add or remove tags without replacing the rest use batchUpdateChargesTags. "
+    " Apply the same fields to every listed charge, as updateCharge does for one. fields.tags replaces each charge's whole tag set and a non-empty fields.yearsOfRelevance replaces each charge's year spread. An empty chargeIds list returns CommonError, and so does a yearsOfRelevance change into a year the ledger has locked, before anything is written. To give each charge its own description or type use updateChargesFields; to add or remove tags without replacing the rest use batchUpdateChargesTags. "
     batchUpdateCharges(chargeIds: [UUID!]!, fields: UpdateChargeInput!): BatchUpdateChargesResult!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

@@ -6,6 +6,7 @@ import {
   FileText,
   ListChecks,
   Lock,
+  Scale,
   Settings,
   Upload,
   Users,
@@ -27,6 +28,7 @@ import { Step00CompanySetup } from './step-00-company-setup/index.js';
 import { Step01ValidateCharges } from './step-01-validate-charges/index.js';
 import { Step02LedgerChanges } from './step-02-ledger-changes/index.js';
 import { Step03OpeningBalance } from './step-03-opening-balance/index.js';
+import { CUTOFF_STEP_ID, Step03aCutoff } from './step-03a-cutoff/index.js';
 import { Step04FinancialCharges } from './step-04-financial-charges/index.js';
 import { Step05MainProcess } from './step-05-main-process/index.js';
 import { Step05aValidateCodes } from './step-05a-validate-codes/index.js';
@@ -109,8 +111,8 @@ export const AnnualAuditFlow = (): ReactNode => {
     year,
   });
 
-  // steps 0 to 21, and 5a
-  const totalSteps = 23;
+  // steps 0 to 21, and 3a and 5a
+  const totalSteps = 24;
 
   // Track step statuses to avoid double counting
   const stepStatusesRef = useRef<Map<string, StepStatus>>(new Map());
@@ -246,6 +248,20 @@ export const AnnualAuditFlow = (): ReactNode => {
               adminBusinessId={adminBusinessId}
               title="Verify Opening Balance"
               description="Handle opening balance verification based on user type"
+              onStatusChange={handleStatusChange}
+              manualData={data?.annualAuditStepStatuses}
+            />
+
+            {/* Step 3a - Cut-off and accruals: the accrual accounts year on year and the bills dated
+                after year end. A letter id, so the saved statuses of the steps after it keep their
+                ids */}
+            <Step03aCutoff
+              id={CUTOFF_STEP_ID}
+              year={year}
+              adminBusinessId={adminBusinessId}
+              title="Cut-off and Accruals"
+              description="Accrued and prepaid accounts against last year, and bills dated after year end that belong to the year"
+              icon={<Scale className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
             />

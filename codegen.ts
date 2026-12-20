@@ -90,6 +90,21 @@ const config: CodegenConfig = {
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
+          AnnualAuditCutoff: '../modules/annual-audit/types.js#AnnualAuditCutoffProto',
+          AnnualAuditAccrualAccountBalance:
+            '../modules/annual-audit/types.js#AnnualAuditAccrualAccountProto',
+          AnnualAuditAccrualChargeBalance:
+            '../modules/annual-audit/types.js#AnnualAuditAccrualChargeProto',
+          AnnualAuditCutoffBill: '../modules/annual-audit/types.js#AnnualAuditCutoffBillProto',
+          AnnualAuditCutoffBillDocument:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffBillDocumentProto',
+          AnnualAuditCutoffSettings:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffSettingsProto',
+          AnnualAuditCutoffShareChoice:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffShareChoiceProto',
+          AnnualAuditStatedPeriod: '../modules/annual-audit/types.js#AnnualAuditStatedPeriodProto',
+          AnnualAuditAmbiguousPeriod:
+            '../modules/annual-audit/types.js#AnnualAuditAmbiguousPeriodProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
