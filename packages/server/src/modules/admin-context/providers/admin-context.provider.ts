@@ -388,7 +388,12 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
     locality = COALESCE(
       $locality,
       locality
-    )
+    ),
+    tax_payable_account_ids = CASE
+      WHEN $taxPayableAccountIds::UUID[] IS NULL THEN tax_payable_account_ids
+      WHEN cardinality($taxPayableAccountIds::UUID[]) = 0 THEN NULL
+      ELSE $taxPayableAccountIds::UUID[]
+    END
   WHERE id = $ownerId
     AND default_tax_category_id IS NOT NULL
   RETURNING *;
@@ -464,6 +469,14 @@ type AdminContextRow = Omit<IGetAdminContextsResult, RequiredAdminContextColumn>
   [K in RequiredAdminContextColumn]: NonNullable<IGetAdminContextsResult[K]>;
 };
 
+/** The stored tax payable accounts, deduplicated, or null when none are set */
+export function taxPayableAccountIds(
+  stored: readonly (string | null)[] | null | undefined,
+): string[] | null {
+  const ids = [...new Set((stored ?? []).filter((id): id is string => !!id))];
+  return ids.length > 0 ? ids : null;
+}
+
 function toAdminContextRow(row: IGetAdminContextsResult): AdminContextRow {
   const missing = REQUIRED_ADMIN_CONTEXT_COLUMNS.filter(column => row[column] == null);
   if (missing.length > 0) {
@@ -536,6 +549,7 @@ export class AdminContextProvider {
         propertyOutputVatTaxCategoryId: rawContext.property_output_vat_tax_category_id,
         taxBusinessId: rawContext.tax_business_id,
         taxExpensesTaxCategoryId: rawContext.tax_expenses_tax_category_id,
+        taxPayableAccountIds: taxPayableAccountIds(rawContext.tax_payable_account_ids),
         deferredTaxAssetTaxCategoryId: rawContext.deferred_tax_asset_tax_category_id,
         deferredTaxExpensesTaxCategoryId: rawContext.deferred_tax_expenses_tax_category_id,
         socialSecurityBusinessId: rawContext.social_security_business_id,

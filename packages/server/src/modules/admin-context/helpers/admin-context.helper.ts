@@ -1,6 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Injector } from 'graphql-modules';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import type {
   IGetAllTaxCategoriesResult,
@@ -116,5 +117,31 @@ export async function validateSecuritiesContextPatch(
     if (!sortCode) {
       throw new GraphQLError(`Sort code ${patch.sortCode} not found`);
     }
+  }
+}
+
+/**
+ * Checks the tax payable accounts of an admin context update: each must be a business or a tax
+ * category of the business the request acts on.
+ */
+export async function validateTaxPayableAccounts(
+  injector: Injector,
+  accountIds: readonly string[],
+): Promise<void> {
+  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const entities = await Promise.all(
+    accountIds.map(id =>
+      injector.get(FinancialEntitiesProvider).getFinancialEntityByIdLoader.load(id),
+    ),
+  );
+  const unknown = accountIds.filter(
+    (_, index) =>
+      entities[index]?.owner_id !== ownerId ||
+      !['business', 'tax_category'].includes(entities[index]?.type ?? ''),
+  );
+  if (unknown.length) {
+    throw new GraphQLError(
+      `Tax payable account not found in this business: ${unknown.map(id => `ID="${id}"`).join(', ')}`,
+    );
   }
 }

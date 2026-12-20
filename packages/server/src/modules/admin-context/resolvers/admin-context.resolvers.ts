@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
@@ -6,12 +7,14 @@ import {
   fetchBusiness,
   fetchTaxCategory,
   validateSecuritiesContextPatch,
+  validateTaxPayableAccounts,
 } from '../helpers/admin-context.helper.js';
 import {
   parseSecuritiesContextPatch,
   SECURITIES_TAX_CATEGORY_KEYS,
   type SecuritiesContextPatch,
 } from '../helpers/securities-context.helper.js';
+import { resolveTaxPayableAccounts } from '../helpers/tax-payable-accounts.helper.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
 import type { AdminContext, AdminContextModule, SecuritiesContextProto } from '../types.js';
 
@@ -63,6 +66,9 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
           throw new GraphQLError(`${field} must be between ${min} and ${max}`);
         }
       }
+      if (context.taxPayableAccountIds?.length) {
+        await validateTaxPayableAccounts(injector, context.taxPayableAccountIds);
+      }
       // the foreign-securities inputs are stored in securities_context, which has no foreign keys:
       // validate them the way updateSecuritiesContext does
       await validateSecuritiesContextPatch(injector, {
@@ -81,6 +87,9 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
         .get(AdminContextProvider)
         .updateAdminContext({
           ...context,
+          taxPayableAccountIds: context.taxPayableAccountIds
+            ? [...context.taxPayableAccountIds]
+            : context.taxPayableAccountIds,
         })
         .then(res => {
           if (!res) {
@@ -179,6 +188,20 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       ),
     taxBusiness: async (dbAdminContext, _, { injector }) =>
       fetchBusiness(injector, 'taxBusiness', dbAdminContext.authorities.taxBusinessId),
+    taxPayableAccountsOverridden: dbAdminContext =>
+      !!dbAdminContext.authorities.taxPayableAccountIds,
+    taxPayableAccounts: async (dbAdminContext, _, { injector }) =>
+      Promise.all(
+        (await resolveTaxPayableAccounts(injector, dbAdminContext)).accountIds.map(async id => {
+          const entity = await injector
+            .get(FinancialEntitiesProvider)
+            .getFinancialEntityByIdLoader.load(id);
+          if (!entity) {
+            throw new GraphQLError(`Tax payable account ID="${id}" not found`);
+          }
+          return entity;
+        }),
+      ),
     taxExpensesTaxCategory: async (dbAdminContext, _, { injector }) =>
       fetchTaxCategory(
         injector,
