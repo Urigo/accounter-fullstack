@@ -283,6 +283,25 @@ describe('calculateVacationReserveAmount', () => {
     expect(schedule.totalReserve).toBe(Math.round(6 * daily));
   });
 
+  it('values an hourly part-week worker by a day of the 5-day week the balance is counted in', async () => {
+    const salaries = year('employee', 2024, {
+      job_percentage: '0',
+      hours: '91',
+      hourly_rate: '50',
+      base_salary: '4550',
+    });
+    const schedule = await buildVacationReserveSchedule(
+      makeInjector({
+        salaries,
+        terms: { employee: [{ effective_from: '2024-01', work_days_per_week: 3 }] },
+      }),
+      2024,
+    );
+    // 8.4 hours, as for a 5-day week, not 42 / 3 = 14
+    expect(schedule.lines[0].dailyWage).toBeCloseTo(50 * 8.4, 2);
+    expect(schedule.lines[0].days).toBeCloseTo(6, 2);
+  });
+
   it('divides a 6-day week employee by 25 working days', async () => {
     const salaries = year('employee', 2024);
     const schedule = await buildVacationReserveSchedule(

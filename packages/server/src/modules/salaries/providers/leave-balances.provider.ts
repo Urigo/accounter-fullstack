@@ -33,9 +33,12 @@ const upsertEmployeeLeaveBalance = sql<IUpsertEmployeeLeaveBalanceQuery>`
     $ownerId!, $employeeId!, $asOfMonth!, $vacationDays, $sicknessDays, $note, $createdBy
   )
   ON CONFLICT (employee_id, as_of_month) DO UPDATE SET
-    vacation_days = excluded.vacation_days,
-    sickness_days = excluded.sickness_days,
-    note = excluded.note
+    vacation_days = CASE WHEN $keepVacationDays!::boolean
+      THEN employee_leave_balances.vacation_days ELSE excluded.vacation_days END,
+    sickness_days = CASE WHEN $keepSicknessDays!::boolean
+      THEN employee_leave_balances.sickness_days ELSE excluded.sickness_days END,
+    note = CASE WHEN $keepNote!::boolean
+      THEN employee_leave_balances.note ELSE excluded.note END
   RETURNING *;
 `;
 

@@ -74,10 +74,14 @@ export const salariesResolvers: SalariesModule.Resolvers &
       try {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         const recordsPromises = params.salaryRecords.map(async salaryRecord => {
+          // built (and so validated) before either attempt: a bad leave field reaches the caller
+          // with its hint, instead of failing both attempts into a generic error
+          const recordEdit = manualSalaryRecordEdit(salaryRecord, { normalizeMonth: false });
+          const recordToInsert = manualSalaryRecordToInsert(salaryRecord, ownerId, {
+            normalizeMonth: false,
+          });
           try {
-            const res = await injector
-              .get(SalariesProvider)
-              .updateSalaryRecord(manualSalaryRecordEdit(salaryRecord, { normalizeMonth: false }));
+            const res = await injector.get(SalariesProvider).updateSalaryRecord(recordEdit);
             if (res.length !== 1) {
               throw new Error('Failed to update salary record');
             }
@@ -91,12 +95,9 @@ export const salariesResolvers: SalariesModule.Resolvers &
           }
 
           try {
-            const salaryRecordToUpdate = manualSalaryRecordToInsert(salaryRecord, ownerId, {
-              normalizeMonth: false,
-            });
             const res = await injector
               .get(SalariesProvider)
-              .insertSalaryRecords({ salaryRecords: [salaryRecordToUpdate] });
+              .insertSalaryRecords({ salaryRecords: [recordToInsert] });
             if (res.length !== 1) {
               throw new Error('Failed to insert salary record');
             }

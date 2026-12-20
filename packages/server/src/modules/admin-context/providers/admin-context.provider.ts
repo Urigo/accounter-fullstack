@@ -70,10 +70,6 @@ const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBu
     AND ba.default_tax_category_id IS NOT NULL;
 `;
 
-/**
- * The start date is the admin business's `registration_date`, the one date
- * `AdminBusiness.registrationDate` shows too.
- */
 /** A nullable numeric column as a number. */
 function optionalNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) {
@@ -82,6 +78,11 @@ function optionalNumber(value: string | number | null | undefined): number | nul
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
+
+/**
+ * The start date is the admin business's `registration_date`, the one date
+ * `AdminBusiness.registrationDate` shows too.
+ */
 
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
   UPDATE accounter_schema.businesses_admin

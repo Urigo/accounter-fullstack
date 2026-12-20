@@ -1,6 +1,8 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
+import { UUID_REGEX } from '../../../shared/constants.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { EmployeesProvider } from '../providers/employees.provider.js';
 import { LeaveBalancesProvider } from '../providers/leave-balances.provider.js';
 import type { SalariesModule } from '../types.js';
@@ -48,6 +50,7 @@ export const leaveBalancesResolvers: SalariesModule.Resolvers = {
         });
       }
       const ownerId = await ownerOfEmployee(injector, input.employeeId);
+      const userId = (await injector.get(AuthContextProvider).getAuthContext())?.user?.userId;
       const row = await injector.get(LeaveBalancesProvider).upsertLeaveBalance({
         ownerId,
         employeeId: input.employeeId,
@@ -55,7 +58,11 @@ export const leaveBalancesResolvers: SalariesModule.Resolvers = {
         vacationDays: input.vacationDays ?? null,
         sicknessDays: input.sicknessDays ?? null,
         note: input.note?.trim() || null,
-        createdBy: null,
+        // on an existing entry, a field left out keeps its value; an explicit null clears it
+        keepVacationDays: input.vacationDays === undefined,
+        keepSicknessDays: input.sicknessDays === undefined,
+        keepNote: input.note === undefined,
+        createdBy: userId && UUID_REGEX.test(userId) ? userId : null,
       });
       if (!row) {
         throw new GraphQLError('Failed to save the leave balance');

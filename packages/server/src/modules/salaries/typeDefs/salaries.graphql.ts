@@ -400,11 +400,11 @@ export default gql`
     employeeId: UUID!
     " YYYY-MM: the month whose end the balances are at "
     asOfMonth: String!
-    " vacation days balance, in full working days "
+    " vacation days balance, in full working days. On an existing entry, leaving it out keeps the stored value and null clears it "
     vacationDays: Float
-    " sick days balance "
+    " sick days balance. On an existing entry, leaving it out keeps the stored value and null clears it "
     sicknessDays: Float
-    " where the figure came from, such as the previous payroll provider's payslip "
+    " where the figure came from, such as the previous payroll provider's payslip. On an existing entry, leaving it out keeps the stored note and null clears it "
     note: String
   }
 `;

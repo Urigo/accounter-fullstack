@@ -340,12 +340,15 @@ describe('salaries leave days migration', () => {
           SELECT relname, relforcerowsecurity
           FROM pg_class
           WHERE relnamespace = 'accounter_schema'::regnamespace
-            AND relname IN ('salaries', 'payslips', 'payroll_runs', 'employee_leave_balances')
+            AND relname IN (
+              'salaries', 'payslips', 'payroll_runs', 'businesses_admin', 'employee_leave_balances'
+            )
           ORDER BY relname
         `,
       ),
     );
     expect(tables).toEqual([
+      { relname: 'businesses_admin', relforcerowsecurity: true },
       { relname: 'employee_leave_balances', relforcerowsecurity: true },
       { relname: 'payroll_runs', relforcerowsecurity: true },
       { relname: 'payslips', relforcerowsecurity: true },

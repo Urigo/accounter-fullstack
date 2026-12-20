@@ -189,7 +189,8 @@ export function vacationDailyWage(params: {
     !Number.isFinite(decemberPercentage) ||
     decemberPercentage <= 0;
   if (hourly) {
-    const hoursPerDay = round2(FULL_TIME_WEEKLY_HOURS / workDaysPerWeek);
+    // a day of the 5- or 6-day week the balance is counted in, as the accrual and the divisor
+    const hoursPerDay = round2(FULL_TIME_WEEKLY_HOURS / (workDaysPerWeek >= 6 ? 6 : 5));
     const lastThree = averageHourlyRate(rows.filter(row => row.month.slice(0, 7) >= `${year}-10`));
     const wholeYear = averageHourlyRate(rows);
     const rate = Math.max(lastThree ?? 0, wholeYear ?? 0);

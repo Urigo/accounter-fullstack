@@ -49,15 +49,21 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * one transaction. Every step can run twice: the rename is guarded, and the updates only touch rows
  * that still hold a balance and have no source.
  *
- * The migrator runs forward only. To roll back by hand:
+ * The migrator runs forward only. To roll back by hand (after rolling back
+ * `2026-12-21T12-30-00.vacation-reserve-employer-costs-opt-in`, which comes after it), turn days
+ * taken back into minus the days taken on every row that holds no balance, including rows imported
+ * or typed in after the deploy. A row written after the deploy that does hold a balance (a manual
+ * row given one) keeps it, and its days taken are lost with the column:
  * ```sql
  * ALTER TABLE accounter_schema.salaries
  *   DROP CONSTRAINT IF EXISTS salaries_leave_source_check,
  *   DROP CONSTRAINT IF EXISTS salaries_source_check;
  * UPDATE accounter_schema.salaries SET vacation_days_balance = -vacation_days_taken
- *   WHERE source IS NULL AND vacation_days_taken IS NOT NULL;
+ *   WHERE source IS DISTINCT FROM 'PAYROLL_ENGINE' AND vacation_days_balance IS NULL
+ *     AND vacation_days_taken IS NOT NULL;
  * UPDATE accounter_schema.salaries SET sickness_days_balance = -sickness_days_taken
- *   WHERE source IS NULL AND sickness_days_taken IS NOT NULL;
+ *   WHERE source IS DISTINCT FROM 'PAYROLL_ENGINE' AND sickness_days_balance IS NULL
+ *     AND sickness_days_taken IS NOT NULL;
  * UPDATE accounter_schema.salaries s
  *   SET vacation_days_balance = COALESCE((a.details->>'vacation_days_balance')::numeric, s.vacation_days_balance),
  *       sickness_days_balance = COALESCE((a.details->>'sickness_days_balance')::numeric, s.sickness_days_balance)
