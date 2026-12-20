@@ -25,3 +25,12 @@ export const validateCharge = async (
     missingInfo,
   };
 };
+
+/**
+ * Drops a charge's cached missing info, for a caller that changed what it is computed from (say,
+ * linked one of its bank transactions to a card statement) and returns the charge in the same
+ * request.
+ */
+export function forgetChargeValidation(injector: Injector, chargeId: string): void {
+  injector.get(ChargesProvider).getMissingInfoByChargeIdLoader.clear(chargeId);
+}
