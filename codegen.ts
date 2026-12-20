@@ -272,6 +272,8 @@ const config: CodegenConfig = {
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
+          TaxRulingCondition:
+            '../modules/tax-incentives/helpers/tax-ruling-condition-input.helper.js#TaxRulingConditionProto',
           TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
           TransferOrderCounterpartyAssigned:

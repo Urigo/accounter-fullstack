@@ -51,6 +51,8 @@ const OTHER_OWNER_ID = makeUUID('business', 'tax-incentives-other-owner');
 const OTHER_USER_ID = makeUUID('user', 'tax-incentives-other-user');
 /** Member of the owner, but only an `employee` of the other owner */
 const WEAK_MEMBER_USER_ID = makeUUID('user', 'tax-incentives-weak-member');
+/** A supplier of the owner (invented) */
+const SUPPLIER_ID = makeUUID('business', 'tax-incentives-supplier');
 
 const REGIME_FIELDS = /* GraphQL */ `
   id
@@ -286,7 +288,11 @@ async function ensureBusiness(client: PoolClient, id: string, name: string) {
 
 async function removeRegimes() {
   await withSuperuserClient(async client => {
-    for (const table of ['tax_incentive_regimes', 'benefited_intangible_assets']) {
+    for (const table of [
+      'business_development_areas',
+      'tax_incentive_regimes',
+      'benefited_intangible_assets',
+    ]) {
       await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = ANY($1)`, [
         [OWNER_ID, OTHER_OWNER_ID],
       ]);
@@ -315,6 +321,16 @@ beforeAll(async () => {
   await withSuperuserClient(async client => {
     await ensureBusiness(client, OWNER_ID, 'Tax incentives owner');
     await ensureBusiness(client, OTHER_OWNER_ID, 'Tax incentives other owner');
+    await client.query(
+      `INSERT INTO ${qualifyTable('financial_entities')} (id, name, type, owner_id)
+       VALUES ($1, 'Supplier A', 'business', $2) ON CONFLICT (id) DO NOTHING`,
+      [SUPPLIER_ID, OWNER_ID],
+    );
+    await client.query(
+      `INSERT INTO ${qualifyTable('businesses')} (id, country, city, owner_id)
+       VALUES ($1, 'ISR', 'Example Town', $2) ON CONFLICT (id) DO NOTHING`,
+      [SUPPLIER_ID, OWNER_ID],
+    );
     for (const [userId, businessId, role] of [
       [USER_ID, OWNER_ID, 'business_owner'],
       [OTHER_USER_ID, OTHER_OWNER_ID, 'business_owner'],
@@ -363,6 +379,10 @@ afterAll(async () => {
   await withSuperuserClient(async client => {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = ANY($1)`, [
       [USER_ID, OTHER_USER_ID, WEAK_MEMBER_USER_ID],
+    ]);
+    await client.query(`DELETE FROM ${qualifyTable('businesses')} WHERE id = $1`, [SUPPLIER_ID]);
+    await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = $1`, [
+      SUPPLIER_ID,
     ]);
     const ids = [OWNER_ID, OTHER_OWNER_ID];
     await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = ANY($1)`, [ids]);
@@ -1218,5 +1238,184 @@ describe('benefited intangible assets', () => {
 
       expect(await assetsOf(OWNER_ID)).toEqual([inserted]);
     });
+  });
+});
+
+describe('tax ruling conditions', () => {
+  const CONDITION_FIELDS = /* GraphQL */ `
+    id
+    regimeId
+    kind
+    direction
+    thresholdPercent
+    fromYear
+    toYear
+    excludeAreaA
+  `;
+  const INSERT_CONDITION = /* GraphQL */ `
+    mutation InsertCondition($ownerId: UUID, $regimeId: UUID!, $input: TaxRulingConditionInput!) {
+      insertTaxRulingCondition(ownerId: $ownerId, regimeId: $regimeId, input: $input) { ${CONDITION_FIELDS} }
+    }
+  `;
+  const UPDATE_CONDITION = /* GraphQL */ `
+    mutation UpdateCondition($ownerId: UUID, $id: UUID!, $input: TaxRulingConditionInput!) {
+      updateTaxRulingCondition(ownerId: $ownerId, id: $id, input: $input) { ${CONDITION_FIELDS} }
+    }
+  `;
+  const DELETE_CONDITION = /* GraphQL */ `
+    mutation DeleteCondition($ownerId: UUID, $id: UUID!) {
+      deleteTaxRulingCondition(ownerId: $ownerId, id: $id)
+    }
+  `;
+  const CONDITIONS_OF = /* GraphQL */ `
+    query ConditionsOf($id: UUID!) {
+      adminBusiness(id: $id) { id taxIncentiveRegimes { id rulingConditions { ${CONDITION_FIELDS} } } }
+    }
+  `;
+  const SET_AREA = /* GraphQL */ `
+    mutation SetArea($ownerId: UUID, $businessId: UUID!, $area: DevelopmentArea!, $note: String!) {
+      setBusinessDevelopmentArea(ownerId: $ownerId, businessId: $businessId, area: $area, note: $note) {
+        businessId
+        area
+        note
+        setBy
+        setAt
+      }
+    }
+  `;
+  const CLEAR_AREA = /* GraphQL */ `
+    mutation ClearArea($ownerId: UUID, $businessId: UUID!) {
+      clearBusinessDevelopmentArea(ownerId: $ownerId, businessId: $businessId)
+    }
+  `;
+  const local = {
+    kind: 'LOCAL_SUBCONTRACTING_SHARE_OF_RND',
+    direction: 'UNDER',
+    thresholdPercent: 15,
+  };
+
+  const conditionsOf = async (id: string, app: typeof yoga = yoga) => {
+    const data = await execute<{
+      adminBusiness: { taxIncentiveRegimes: { rulingConditions: Record<string, unknown>[] }[] };
+    }>(CONDITIONS_OF, { id }, app);
+    return data.adminBusiness.taxIncentiveRegimes.flatMap(regime => regime.rulingConditions);
+  };
+
+  it('adds, updates and deletes a condition of a regime', async () => {
+    const regime = await insertRegime(preferred);
+    const { insertTaxRulingCondition: inserted } = await execute<{
+      insertTaxRulingCondition: Record<string, unknown> & { id: string };
+    }>(INSERT_CONDITION, { ownerId: OWNER_ID, regimeId: regime.id, input: local });
+    expect(inserted).toMatchObject({
+      regimeId: regime.id,
+      ...local,
+      fromYear: null,
+      toYear: null,
+      excludeAreaA: true,
+    });
+    expect(await conditionsOf(OWNER_ID)).toEqual([inserted]);
+
+    const { updateTaxRulingCondition: updated } = await execute<{
+      updateTaxRulingCondition: Record<string, unknown>;
+    }>(UPDATE_CONDITION, {
+      ownerId: OWNER_ID,
+      id: inserted.id,
+      input: { ...local, thresholdPercent: 12.5, fromYear: 2021, excludeAreaA: false },
+    });
+    expect(updated).toMatchObject({ thresholdPercent: 12.5, fromYear: 2021, excludeAreaA: false });
+
+    const { deleteTaxRulingCondition } = await execute<{ deleteTaxRulingCondition: boolean }>(
+      DELETE_CONDITION,
+      { ownerId: OWNER_ID, id: inserted.id },
+    );
+    expect(deleteTaxRulingCondition).toBe(true);
+    expect(await conditionsOf(OWNER_ID)).toEqual([]);
+  });
+
+  it('refuses years outside the regime and an unknown regime', async () => {
+    const regime = await insertRegime(preferred);
+    const outside = await expectError(INSERT_CONDITION, {
+      ownerId: OWNER_ID,
+      regimeId: regime.id,
+      input: { ...local, fromYear: 2023 },
+    });
+    expect(outside).toMatchObject({ code: 'BAD_USER_INPUT' });
+    const missing = await expectError(INSERT_CONDITION, {
+      ownerId: OWNER_ID,
+      regimeId: makeUUID('tax-incentive-regime', 'missing'),
+      input: local,
+    });
+    expect(missing.code).toBe('NOT_FOUND');
+  });
+
+  it("does not show or change another owner's conditions", async () => {
+    const regime = await insertRegime(preferred);
+    const { insertTaxRulingCondition: inserted } = await execute<{
+      insertTaxRulingCondition: { id: string };
+    }>(INSERT_CONDITION, { ownerId: OWNER_ID, regimeId: regime.id, input: local });
+    const error = await expectError(
+      DELETE_CONDITION,
+      { ownerId: OTHER_OWNER_ID, id: inserted.id },
+      otherYoga,
+    );
+    expect(error.code).toBe('NOT_FOUND');
+    expect(await conditionsOf(OWNER_ID)).toHaveLength(1);
+  });
+
+  it('deletes the conditions with their regime', async () => {
+    const regime = await insertRegime(preferred);
+    await execute(INSERT_CONDITION, { ownerId: OWNER_ID, regimeId: regime.id, input: local });
+    await execute(DELETE, { ownerId: OWNER_ID, id: regime.id });
+    const remaining = await withSuperuserClient(client =>
+      client.query(`SELECT id FROM ${qualifyTable('tax_ruling_conditions')} WHERE regime_id = $1`, [
+        regime.id,
+      ]),
+    );
+    expect(remaining.rows).toEqual([]);
+  });
+
+  it('sets and clears the development area of a business, with a note', async () => {
+    const { setBusinessDevelopmentArea } = await execute<{
+      setBusinessDevelopmentArea: Record<string, unknown>;
+    }>(SET_AREA, {
+      ownerId: OWNER_ID,
+      businessId: SUPPLIER_ID,
+      area: 'AREA_A',
+      note: ' Located in an area A industrial zone ',
+    });
+    expect(setBusinessDevelopmentArea).toEqual({
+      businessId: SUPPLIER_ID,
+      area: 'AREA_A',
+      note: 'Located in an area A industrial zone',
+      // who set it (the caller's email, or its user ID) and when
+      setBy: expect.any(String),
+      setAt: expect.any(String),
+    });
+    // a second set replaces the first
+    await execute(SET_AREA, {
+      ownerId: OWNER_ID,
+      businessId: SUPPLIER_ID,
+      area: 'OTHER',
+      note: 'Moved',
+    });
+    expect(
+      (
+        await expectError(SET_AREA, {
+          ownerId: OWNER_ID,
+          businessId: SUPPLIER_ID,
+          area: 'DISTRIBUTED',
+          note: 'x',
+        })
+      ).code,
+    ).toBe('BAD_USER_INPUT');
+    expect(
+      (await expectError(SET_AREA, { ownerId: OWNER_ID, businessId: SUPPLIER_ID, area: 'OTHER', note: ' ' }))
+        .code,
+    ).toBe('BAD_USER_INPUT');
+    const { clearBusinessDevelopmentArea } = await execute<{ clearBusinessDevelopmentArea: boolean }>(
+      CLEAR_AREA,
+      { ownerId: OWNER_ID, businessId: SUPPLIER_ID },
+    );
+    expect(clearBusinessDevelopmentArea).toBe(true);
   });
 });

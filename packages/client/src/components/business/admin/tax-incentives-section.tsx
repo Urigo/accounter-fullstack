@@ -71,6 +71,7 @@ import {
   regimeToFormState,
   type TaxIncentiveRegimeFormState,
 } from './tax-incentive-regime-form.js';
+import { TaxRulingConditions } from './tax-ruling-conditions.js';
 
 const taxIncentivesSectionQuery = graphql`
   query TaxIncentivesSectionQuery($adminBusinessId: UUID!) {
@@ -92,6 +93,15 @@ const taxIncentivesSectionQuery = graphql`
         approvalStatus
         approvalAuthority
         approvalDate
+        rulingConditions {
+          id
+          kind
+          direction
+          thresholdPercent
+          fromYear
+          toYear
+          excludeAreaA
+        }
       }
     }
   }
@@ -231,8 +241,8 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
               </TableRow>
             </TableHeader>
             <TableBody>
-              {regimes.map(regime => (
-                <TableRow key={regime.id}>
+              {regimes.map(regime => [
+                <TableRow key={regime.id} className="border-b-0">
                   <TableCell>
                     <div className="flex flex-col gap-1">
                       <span>{regimeLabel(regime.regime)}</span>
@@ -278,8 +288,18 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
                       </Button>
                     </div>
                   </TableCell>
-                </TableRow>
-              ))}
+                </TableRow>,
+                <TableRow key={`${regime.id}-conditions`}>
+                  <TableCell colSpan={8} className="pt-0">
+                    <TaxRulingConditions
+                      adminBusinessId={adminBusinessId}
+                      regimeId={regime.id}
+                      conditions={regime.rulingConditions}
+                      onChanged={reload}
+                    />
+                  </TableCell>
+                </TableRow>,
+              ])}
             </TableBody>
           </Table>
         )}
