@@ -31,36 +31,82 @@ export function getLedgerValidationFromAnyDate(
   return maxTimelessDate(ledgerLock, fromAnyDate) ?? undefined;
 }
 
+/** Whether a charge's date range starts on/before the lock and continues after it. */
+export function chargeDatesSpanLock(
+  minDate: TimelessDateString | null | undefined,
+  maxDate: TimelessDateString | null | undefined,
+  lockDate: TimelessDateString | null | undefined,
+): boolean {
+  return !!lockDate && !!minDate && !!maxDate && minDate <= lockDate && lockDate < maxDate;
+}
+
 export async function isChargeLocked(
   charge: IGetChargesByIdsResult,
   injector: Injector,
   lockDate?: TimelessDateString,
 ): Promise<boolean> {
-  if (!lockDate) {
+  const { minDate } = await getChargeLedgerDateBounds(charge, injector, lockDate);
+  if (!lockDate || !minDate) {
     return false;
+  }
+  return lockDate >= minDate;
+}
+
+/**
+ * Whether the charge spans the ledger lock (some date on/before it and some after it). Such
+ * charges are only partially locked; the validation status uses this to keep them visible as
+ * needing attention instead of treating them as fully locked/VALID.
+ */
+export async function chargeSpansLedgerLock(
+  charge: IGetChargesByIdsResult,
+  injector: Injector,
+  lockDate?: TimelessDateString,
+): Promise<boolean> {
+  const { minDate, maxDate } = await getChargeLedgerDateBounds(charge, injector, lockDate);
+  return chargeDatesSpanLock(minDate, maxDate, lockDate);
+}
+
+async function getChargeLedgerDateBounds(
+  charge: IGetChargesByIdsResult,
+  injector: Injector,
+  lockDate?: TimelessDateString,
+): Promise<{
+  minDate: TimelessDateString | null;
+  maxDate: TimelessDateString | null;
+}> {
+  if (!lockDate) {
+    return { minDate: null, maxDate: null };
   }
 
   const [
-    { transactionsMinDebitDate, transactionsMinEventDate },
-    { ledgerMinInvoiceDate, ledgerMinValueDate },
-    { documentsMinDate },
+    {
+      transactionsMinDebitDate,
+      transactionsMinEventDate,
+      transactionsMaxDebitDate,
+      transactionsMaxEventDate,
+    },
+    { ledgerMinInvoiceDate, ledgerMinValueDate, ledgerMaxInvoiceDate, ledgerMaxValueDate },
+    { documentsMinDate, documentsMaxDate },
   ] = await Promise.all([
     getChargeTransactionsMeta(charge, injector),
     getChargeLedgerMeta(charge, injector),
     getChargeDocumentsMeta(charge, injector),
   ]);
 
-  const chargeMinDate = getMinDate([
-    ledgerMinInvoiceDate,
-    ledgerMinValueDate,
-    transactionsMinDebitDate,
-    transactionsMinEventDate,
-    documentsMinDate,
-  ]);
-
-  if (!chargeMinDate) {
-    return false;
-  }
-
-  return lockDate >= chargeMinDate;
+  return {
+    minDate: getMinDate([
+      ledgerMinInvoiceDate,
+      ledgerMinValueDate,
+      transactionsMinDebitDate,
+      transactionsMinEventDate,
+      documentsMinDate,
+    ]),
+    maxDate: maxTimelessDate(
+      ledgerMaxInvoiceDate,
+      ledgerMaxValueDate,
+      transactionsMaxDebitDate,
+      transactionsMaxEventDate,
+      documentsMaxDate,
+    ),
+  };
 }

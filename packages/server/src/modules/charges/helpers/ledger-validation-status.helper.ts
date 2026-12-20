@@ -4,7 +4,7 @@ import { ChargeTypeEnum } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { ledgerGenerationByCharge } from '../../ledger/helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
+import { chargeSpansLedgerLock, isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import { ledgerRecordsGenerationFullMatchComparison } from '../../ledger/helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
@@ -71,6 +71,11 @@ export async function getChargeLedgerValidationStatus(
   try {
     const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
     if (await isChargeLocked(DbCharge, injector, ledgerLock)) {
+      // A charge spanning the lock has open-period entries the lock does not protect; keep it
+      // flagged (DIFF) instead of treating it as fully locked and VALID.
+      if (await chargeSpansLedgerLock(DbCharge, injector, ledgerLock)) {
+        return 'DIFF';
+      }
       return 'VALID';
     }
 
