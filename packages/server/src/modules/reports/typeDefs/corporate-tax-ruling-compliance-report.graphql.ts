@@ -19,18 +19,22 @@ export default gql`
     totalIncome: FinancialAmount!
     " R&D expenses as a positive amount: sort codes 920 to 925, 930 and 931 "
     researchAndDevelopmentExpenses: FinancialAmount!
-    " rule: R&D expenses should be at least 7% of total income "
+    " rule: R&D expenses as a share of total income, checked against the year's first R&D share condition (default: at least 7%) "
     rndRelativeToIncome: CorporateTaxRule!
     " expenses on the admin context's local development tax category, as a positive amount "
     localDevelopmentExpenses: FinancialAmount!
-    " rule: local development expenses should be less than 10% of R&D expenses "
+    " rule: local development subcontracting as a share of R&D expenses, checked against the year's first local subcontracting condition (default: under 10%). When the condition leaves out development area A, subcontractors in area A are left out of the share (not of localDevelopmentExpenses) "
     localDevelopmentRelativeToRnd: CorporateTaxRule!
     " expenses on the admin context's foreign development tax category, as a positive amount "
     foreignDevelopmentExpenses: FinancialAmount!
-    " rule: foreign development expenses should be less than 10% of R&D expenses "
+    " rule: foreign development expenses as a share of R&D expenses, checked against the year's first foreign subcontracting condition (default: under 10%) "
     foreignDevelopmentRelativeToRnd: CorporateTaxRule!
     " R&D business trip expenses as a positive amount: sort code 921 "
     businessTripRndExpenses: FinancialAmount!
+    " true when no tax incentive regime in force that year sets conditions of the tax ruling, so the default conditions are checked: R&D at least 7% of income, local and foreign development subcontracting under 10% of R&D each "
+    usesDefaultConditions: Boolean!
+    " the conditions of the tax ruling checked for the year: those of the regimes in force (TaxIncentiveRegime.rulingConditions), or the defaults. Each lists the counterparties behind its figure, so the appendix filed with the return can be checked line by line "
+    conditions: [CorporateTaxRulingConditionCheck!]!
     " the same figures recomputed from a fresh ledger generation of the year's charges (nothing is saved). Slow: it regenerates the ledger of every charge of the year, so request it only when needed "
     differences: CorporateTaxRulingComplianceReportDifferences!
   }
@@ -65,5 +69,85 @@ export default gql`
     value: Float!
     " the ratio as a percentage with two decimals, such as 7.00% "
     formatted: String!
+  }
+
+  " a condition of the tax ruling checked for one year, with its base "
+  type CorporateTaxRulingConditionCheck {
+    id: ID!
+    " the stored condition; null for a default one "
+    conditionId: UUID
+    " the regime the condition belongs to; null for a default one "
+    regimeId: UUID
+    kind: TaxRulingConditionKind!
+    direction: TaxRulingConditionDirection!
+    " the threshold in percent: 7 is 7% "
+    thresholdPercent: Float!
+    " local subcontracting only: whether subcontractors in development area A are left out of the numerator "
+    excludeAreaA: Boolean!
+    " the condition, in English "
+    rule: String!
+    " what is measured: R&D expenses, or the development subcontracting counted, as a positive amount "
+    numerator: FinancialAmount!
+    " what it is measured against: total income, or R&D expenses "
+    denominator: FinancialAmount!
+    " numerator over denominator; null when the denominator is zero "
+    ratio: CorporateTaxRulePercentage
+    " whether the ratio meets the condition; null when the ratio is undefined "
+    isCompliant: Boolean
+    " local subcontracting with excludeAreaA: the amount of the subcontractors in development area A, left out of the numerator; zero otherwise "
+    excludedAreaAAmount: FinancialAmount!
+    " how many counterparties of the base have an unknown development area (no city, a city the published list does not settle, no counterparty): they are counted in the numerator, so the check stays conservative "
+    unknownAreaCount: Int!
+    " the counterparties behind the numerator, largest amount first "
+    base: [CorporateTaxRulingBaseLine!]!
+  }
+
+  " where a subcontractor is, for a condition that leaves out development area A "
+  enum SubcontractorDevelopmentArea {
+    " in development area A "
+    AREA_A
+    " in Israel, outside development area A "
+    OUTSIDE_AREA_A
+    " outside Israel "
+    ABROAD
+    " cannot be told: no city, a city not in the locality register, a locality only part of which is in area A, or a year no published list covers "
+    UNKNOWN
+  }
+
+  " how the development area of a subcontractor was found "
+  enum SubcontractorDevelopmentAreaSource {
+    " set by a person on the business, with a note (setBusinessDevelopmentArea) "
+    OVERRIDE
+    " derived from the business city and the published development area A list "
+    CITY
+    " derived from the business country "
+    COUNTRY
+    " not found "
+    NONE
+  }
+
+  " one counterparty behind the figure of a tax ruling condition "
+  type CorporateTaxRulingBaseLine {
+    id: ID!
+    " the counterparty (usually a business); null for amounts with no counterparty "
+    counterpartyId: UUID
+    " the counterparty name; null when there is none "
+    counterpartyName: String
+    " the counterparty's amount for the year, as a positive expense "
+    amount: FinancialAmount!
+    " the business city, as recorded "
+    city: String
+    " the business country code (ISO 3166-1 alpha-3) "
+    country: String
+    " local and foreign subcontracting: where the counterparty is; null for the R&D share of income "
+    developmentArea: SubcontractorDevelopmentArea
+    " how the development area was found; null with no development area "
+    developmentAreaSource: SubcontractorDevelopmentAreaSource
+    " the locality of the published list or register the city matched "
+    matchedLocality: String
+    " why the area is what it is: the note of an override, or why it is unknown "
+    developmentAreaNote: String
+    " whether the amount counts in the numerator (false for a development area A subcontractor left out) "
+    inBase: Boolean!
   }
 `;

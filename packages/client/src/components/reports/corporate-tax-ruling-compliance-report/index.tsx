@@ -10,6 +10,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { AmountCell } from './amount-cell.js';
+import { TaxRulingConditionsBase } from './conditions-base.js';
 import { CorporateTaxRulingComplianceReportFilter } from './corporate-tax-ruling-compliance-report-filters.js';
 import { RuleCell } from './rule-cell.js';
 
@@ -395,6 +396,12 @@ export const CorporateTaxRulingComplianceReport = (): ReactElement => {
               </TableBody>
             </Table>
           )}
+          {years.map(year => (
+            <section key={year} className="flex flex-col gap-2">
+              <h2 className="text-lg font-semibold">Tax ruling conditions {year}</h2>
+              <TaxRulingConditionsBase year={year} />
+            </section>
+          ))}
         </div>
       )}
     </PageLayout>

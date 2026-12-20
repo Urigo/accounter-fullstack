@@ -4,14 +4,17 @@ import type {
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeType,
+  TaxRulingConditionDirection,
+  TaxRulingConditionKind,
 } from '../../__generated__/types.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/tax-incentives.types.js';
 // both generated files declare it: name the one that wins
-export type { NumberOrString } from './__generated__/tax-incentives.types.js';
+export type { NumberOrString, development_area } from './__generated__/tax-incentives.types.js';
 export type * from './__generated__/benefited-intangible-assets.types.js';
+export type * from './__generated__/tax-ruling-conditions.types.js';
 
 export type {
   BenefitedIntangibleAssetKind,
@@ -19,6 +22,8 @@ export type {
   TaxIncentiveApprovalAuthority,
   TaxIncentiveApprovalStatus,
   TaxIncentiveRegimeType,
+  TaxRulingConditionDirection,
+  TaxRulingConditionKind,
 };
 
 /**

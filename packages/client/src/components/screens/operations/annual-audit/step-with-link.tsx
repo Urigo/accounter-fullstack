@@ -1,4 +1,4 @@
-import { useEffect, type ReactElement } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useAnnualAuditStep } from '../../../../hooks/use-annual-audit-step.js';
 import { Button } from '../../../ui/button.js';
@@ -15,6 +15,8 @@ interface StepWithLinkProps extends BaseStepProps {
   year: number;
   /** The screens to review for this step, each opened in a new tab */
   links: StepLink[];
+  /** More of the step, shown under its links */
+  children?: ReactNode;
 }
 
 export function StepWithLink({
@@ -22,6 +24,7 @@ export function StepWithLink({
   adminBusinessId,
   year,
   links,
+  children,
   ...props
 }: StepWithLinkProps): ReactElement {
   const { status, saving, fetchingStatus, handleMarkDone, handleUnmark } = useAnnualAuditStep({
@@ -56,6 +59,7 @@ export function StepWithLink({
               </Button>
             )}
           </div>
+          {children}
         </div>
       )}
     </BaseStepCard>

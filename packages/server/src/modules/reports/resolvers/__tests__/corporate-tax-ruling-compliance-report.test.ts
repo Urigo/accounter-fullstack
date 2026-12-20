@@ -1,8 +1,11 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import { TaxIncentivesProvider } from '../../../tax-incentives/providers/tax-incentives.provider.js';
+import { TaxRulingConditionsProvider } from '../../../tax-incentives/providers/tax-ruling-conditions.provider.js';
 import { corporateTaxRulingComplianceReport } from '../reports/corporate-tax-ruling-compliance-report.js';
 
 /**
@@ -70,12 +73,23 @@ const records = [
   record({ charge_id: 'c12', invoice_date: '2023-05-01', debit_entity1: LOCAL, debit_local_amount1: '9999', credit_entity1: 'supplier', credit_local_amount1: '9999' }),
 ];
 
-function injector(): Injector {
+interface Setup {
+  regimes?: { id: string; from_year: number; to_year: number | null }[];
+  conditions?: Record<string, unknown>[];
+  businesses?: Record<string, { name: string; country: string; city: string | null }>;
+  overrides?: Map<string, { business_id: string; development_area: string; note: string }>;
+}
+
+const loader = <T>(value: T) => ({ load: async () => value });
+
+function injector(setup: Setup = {}, ledger: Record<string, unknown>[] = records): Injector {
+  const businesses = setup.businesses ?? {};
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
+          ownerId: 'owner',
           defaultLocalCurrency: 'ILS',
           general: {
             taxCategories: {
@@ -86,19 +100,62 @@ function injector(): Injector {
         }),
       },
     ],
-    [LedgerProvider, { getLedgerRecordsByDates: async () => records }],
+    [LedgerProvider, { getLedgerRecordsByDates: async () => ledger }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => entities }],
+    [
+      TaxIncentivesProvider,
+      {
+        getRegimesByOwnerIdLoader: loader(
+          (setup.regimes ?? []).map(regime => ({
+            owner_id: 'owner',
+            regime: 'PREFERRED_TECHNOLOGY_ENTERPRISE',
+            is_industrial: false,
+            development_area: null,
+            area_a_share: null,
+            election_year: null,
+            form_908_filed_on: null,
+            notice_date: null,
+            tax_ruling_reference: null,
+            approval_status: null,
+            approval_authority: null,
+            approval_date: null,
+            ...regime,
+          })),
+        ),
+      },
+    ],
+    [
+      TaxRulingConditionsProvider,
+      {
+        getConditionsByOwnerIdLoader: loader(setup.conditions ?? []),
+        getDevelopmentAreasByOwnerIdLoader: loader(setup.overrides ?? new Map()),
+      },
+    ],
+    [
+      BusinessesProvider,
+      {
+        getBusinessByIdLoader: {
+          loadMany: async (ids: string[]) =>
+            ids.map(id => (businesses[id] ? { id, ...businesses[id] } : undefined)),
+        },
+      },
+    ],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
-describe('corporateTaxRulingComplianceReport', () => {
-  it('classifies the R&D sort codes as before', async () => {
-    const reports = await (corporateTaxRulingComplianceReport as unknown as (
+const runReport = (years: number[], inj: Injector) =>
+  (
+    corporateTaxRulingComplianceReport as unknown as (
       parent: unknown,
       args: { years: number[] },
       context: { injector: Injector },
-    ) => Promise<Record<string, any>[]>)(null, { years: [2024] }, { injector: injector() });
+    ) => Promise<Record<string, any>[]>
+  )(null, { years }, { injector: inj });
+
+describe('corporateTaxRulingComplianceReport', () => {
+  it('classifies the R&D sort codes as before', async () => {
+    const reports = await runReport([2024], injector());
 
     expect(reports).toHaveLength(1);
     const [report] = reports;
@@ -112,5 +169,145 @@ describe('corporateTaxRulingComplianceReport', () => {
     expect([...report.chargeIds].toSorted()).toEqual(
       ['c1', 'c10', 'c11', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'].toSorted(),
     );
+  });
+});
+
+/**
+ * Conditions from the regime setup and the development area of subcontractors (invented data). In
+ * 2025: income 100,000; R&D 10,000, of which local development 2,200 paid to three subcontractors:
+ * Supplier A in an area A locality (1,000), Supplier B in a locality outside area A (800) and
+ * Supplier C with no city (400); the rest is R&D salaries (7,800).
+ */
+describe('corporateTaxRulingComplianceReport conditions', () => {
+  const conditionEntities = ['biz-a', 'biz-b', 'biz-c'].map(id => entity(id, null));
+  entities.push(...conditionEntities);
+
+  const ledger2025 = [
+    record({ charge_id: 'i1', invoice_date: '2025-03-01', credit_entity1: 'revenue', credit_local_amount1: '100000', debit_entity1: 'supplier', debit_local_amount1: '100000' }),
+    record({ charge_id: 'l1', invoice_date: '2025-03-01', debit_entity1: LOCAL, debit_local_amount1: '1000', credit_entity1: 'biz-a', credit_local_amount1: '1000' }),
+    record({ charge_id: 'l2', invoice_date: '2025-03-01', debit_entity1: LOCAL, debit_local_amount1: '800', credit_entity1: 'biz-b', credit_local_amount1: '800' }),
+    record({ charge_id: 'l3', invoice_date: '2025-03-01', debit_entity1: LOCAL, debit_local_amount1: '400', credit_entity1: 'biz-c', credit_local_amount1: '400' }),
+    record({ charge_id: 's1', invoice_date: '2025-03-01', debit_entity1: 'salary', debit_local_amount1: '7800', credit_entity1: 'supplier', credit_local_amount1: '7800' }),
+  ];
+  const businesses = {
+    // Be'er Sheva and Tel Aviv are public locality names of the official lists
+    'biz-a': { name: 'Supplier A', country: 'ISR', city: 'באר שבע' },
+    'biz-b': { name: 'Supplier B', country: 'ISR', city: 'Tel Aviv' },
+    'biz-c': { name: 'Supplier C', country: 'ISR', city: null },
+  };
+  const regime = { id: 'regime-1', from_year: 2024, to_year: null };
+  const condition = (overrides: Record<string, unknown>) => ({
+    id: 'condition-local',
+    owner_id: 'owner',
+    regime_id: 'regime-1',
+    kind: 'LOCAL_SUBCONTRACTING_SHARE_OF_RND',
+    direction: 'UNDER',
+    threshold_percent: '15.0000',
+    from_year: null,
+    to_year: null,
+    exclude_area_a: true,
+    ...overrides,
+  });
+
+  const localCheck = (report: Record<string, any>) =>
+    report.conditions.find(
+      (entry: { kind: string }) => entry.kind === 'LOCAL_SUBCONTRACTING_SHARE_OF_RND',
+    );
+
+  it('checks against the threshold of the regime setup instead of the default 10%', async () => {
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses }, ledger2025),
+    );
+    expect(report.usesDefaultConditions).toBe(false);
+    expect(report.conditions).toHaveLength(1);
+    const check = localCheck(report);
+    expect(check.thresholdPercent).toBe(15);
+    // 1,200 of 10,000 = 12%: under 15%, though not under the default 10%
+    expect(check.ratio.value).toBeCloseTo(0.12);
+    expect(check.isCompliant).toBe(true);
+    expect(report.localDevelopmentRelativeToRnd.isCompliant).toBe(true);
+    expect(report.localDevelopmentRelativeToRnd.rule).toContain('15%');
+    // the report's own local development figure is still the whole category
+    expect(report.localDevelopmentExpenses.raw).toBe(2200);
+  });
+
+  it('leaves a development area A subcontractor out of the local base', async () => {
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses }, ledger2025),
+    );
+    const check = localCheck(report);
+    expect(check.numerator.raw).toBe(1200);
+    expect(check.excludedAreaAAmount.raw).toBe(1000);
+    const supplierA = check.base.find((line: { counterpartyId: string }) => line.counterpartyId === 'biz-a');
+    expect(supplierA).toMatchObject({ developmentArea: 'AREA_A', developmentAreaSource: 'CITY', inBase: false });
+    const supplierB = check.base.find((line: { counterpartyId: string }) => line.counterpartyId === 'biz-b');
+    expect(supplierB).toMatchObject({ developmentArea: 'OUTSIDE_AREA_A', inBase: true });
+  });
+
+  it('counts the whole category when the condition does not exclude area A', async () => {
+    const [report] = await runReport(
+      [2025],
+      injector(
+        { regimes: [regime], conditions: [condition({ exclude_area_a: false })], businesses },
+        ledger2025,
+      ),
+    );
+    const check = localCheck(report);
+    expect(check.numerator.raw).toBe(2200);
+    expect(check.isCompliant).toBe(false);
+  });
+
+  it('flags a subcontractor with no city and counts it in the base', async () => {
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses }, ledger2025),
+    );
+    const check = localCheck(report);
+    expect(check.unknownAreaCount).toBe(1);
+    const supplierC = check.base.find((line: { counterpartyId: string }) => line.counterpartyId === 'biz-c');
+    expect(supplierC).toMatchObject({ developmentArea: 'UNKNOWN', inBase: true });
+    expect(supplierC.developmentAreaNote).toMatch(/No city/);
+  });
+
+  it('lets a development area set on the business override its city', async () => {
+    const overrides = new Map([
+      ['biz-b', { business_id: 'biz-b', development_area: 'AREA_A', note: 'Located in an area A industrial zone' }],
+    ]);
+    const [report] = await runReport(
+      [2025],
+      injector({ regimes: [regime], conditions: [condition({})], businesses, overrides }, ledger2025),
+    );
+    const check = localCheck(report);
+    expect(check.numerator.raw).toBe(400);
+    const supplierB = check.base.find((line: { counterpartyId: string }) => line.counterpartyId === 'biz-b');
+    expect(supplierB).toMatchObject({ developmentArea: 'AREA_A', developmentAreaSource: 'OVERRIDE', inBase: false });
+  });
+
+  it('falls back to the default conditions in a year the setup does not cover', async () => {
+    const reports = await runReport(
+      [2025, 2026],
+      injector(
+        { regimes: [regime], conditions: [condition({ from_year: 2026 })], businesses },
+        ledger2025,
+      ),
+    );
+    const [report2025, report2026] = reports;
+    expect(report2025.usesDefaultConditions).toBe(true);
+    expect(report2025.conditions.map((entry: { kind: string; thresholdPercent: number }) => [entry.kind, entry.thresholdPercent])).toEqual([
+      ['RND_SHARE_OF_INCOME', 7],
+      ['LOCAL_SUBCONTRACTING_SHARE_OF_RND', 10],
+      ['FOREIGN_SUBCONTRACTING_SHARE_OF_RND', 10],
+    ]);
+    expect(report2025.conditions.every((entry: { rule: string }) => entry.rule.endsWith('(default)'))).toBe(true);
+    // 12% is not under the default 10%
+    expect(localCheck(report2025).isCompliant).toBe(false);
+    // R&D 10,000 of income 100,000 = 10%, at least 7%
+    expect(report2025.rndRelativeToIncome.isCompliant).toBe(true);
+    expect(report2026.usesDefaultConditions).toBe(false);
+    // no figures in 2026: the ratio is undefined, not a pass
+    expect(localCheck(report2026).ratio).toBeNull();
+    expect(localCheck(report2026).isCompliant).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import { GraphQLError } from 'graphql';
+import type { Injector } from 'graphql-modules';
 import type {
   CorporateTaxRule,
   CorporateTaxRulingComplianceReportDifferences,
@@ -14,7 +15,6 @@ import {
   endOfTimelessYear,
   formatFinancialAmount,
   getTimelessDateYear,
-  hashStringToInt,
   startOfTimelessYear,
 } from '../../../../shared/helpers/index.js';
 import type {
@@ -25,11 +25,29 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import type { AdminContext } from '../../../admin-context/types.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
+import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { ledgerGenerationByCharge } from '../../../ledger/helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import {
+  extractRndLines,
+  type RndLedgerRecord,
+} from '../../../report-973/helpers/report-973-rnd-lines.helper.js';
+import type { DevelopmentAreaOverride } from '../../../tax-incentives/helpers/development-area/development-area.helper.js';
+import { mapTaxIncentiveRegimeRow } from '../../../tax-incentives/helpers/tax-incentive-regime-row.helper.js';
+import {
+  mapTaxRulingConditionRow,
+  taxRulingConditionsForYear,
+} from '../../../tax-incentives/helpers/tax-ruling-condition-input.helper.js';
+import { TaxIncentivesProvider } from '../../../tax-incentives/providers/tax-incentives.provider.js';
+import { TaxRulingConditionsProvider } from '../../../tax-incentives/providers/tax-ruling-conditions.provider.js';
 import { RndExpenseType, rndTaxCategoryType } from '../../helpers/rnd-classification.helper.js';
+import {
+  checkTaxRulingConditions,
+  type ConditionCounterparty,
+  type TaxRulingConditionsCheckResult,
+} from '../../helpers/tax-ruling-conditions-check.helper.js';
 
 type ReportYearlyInfo = {
   totalIncome: number;
@@ -82,48 +100,96 @@ function handleLedgerSingleSide(
   }
 }
 
-function validateCorporateTaxRule(
-  ruleDescription: string,
-  percentage: number,
-  validationFunc: (input: number) => boolean,
-): CorporateTaxRule {
+/** What the conditions of every year read, loaded once per request. */
+interface ConditionsContext {
+  regimes: ReturnType<typeof mapTaxIncentiveRegimeRow>[];
+  conditions: ReturnType<typeof mapTaxRulingConditionRow>[];
+  overrides: Map<string, DevelopmentAreaOverride>;
+}
+
+async function loadConditionsContext(
+  injector: Injector,
+  ownerId: string,
+): Promise<ConditionsContext> {
+  const owner = ownerId.toLowerCase();
+  const [regimeRows, conditionRows, overrideRows] = await Promise.all([
+    injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(owner),
+    injector.get(TaxRulingConditionsProvider).getConditionsByOwnerIdLoader.load(owner),
+    injector.get(TaxRulingConditionsProvider).getDevelopmentAreasByOwnerIdLoader.load(owner),
+  ]);
+  const overrides = new Map<string, DevelopmentAreaOverride>();
+  for (const [businessId, row] of overrideRows) {
+    if (row.development_area === 'AREA_A' || row.development_area === 'OTHER') {
+      overrides.set(businessId, { area: row.development_area, note: row.note });
+    }
+  }
   return {
-    id: `corporate-tax-rule-${hashStringToInt(ruleDescription)}`,
-    rule: ruleDescription,
-    isCompliant: validationFunc(percentage),
-    percentage: {
-      value: percentage,
-      formatted: `${(percentage * 100).toFixed(2)}%`,
-    },
+    regimes: regimeRows.map(mapTaxIncentiveRegimeRow),
+    conditions: conditionRows.map(mapTaxRulingConditionRow),
+    overrides,
   };
 }
 
-function validateForeignDevelopmentOfRnd(
-  percentage: number,
-  isSuggestion = false,
-): CorporateTaxRule {
-  return validateCorporateTaxRule(
-    'Foreign development expenses should be less than 10% of R&D expenses' +
-      (isSuggestion ? ' (suggestion)' : ''),
-    percentage,
-    value => value * 100 < 10,
-  );
+/** The names and addresses of the counterparties of R&D lines: businesses, or other entities. */
+async function loadCounterparties(
+  injector: Injector,
+  counterpartyIds: Iterable<string>,
+  financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
+): Promise<Map<string, ConditionCounterparty>> {
+  const ids = [...new Set(counterpartyIds)];
+  const businesses = await injector.get(BusinessesProvider).getBusinessByIdLoader.loadMany(ids);
+  const counterparties = new Map<string, ConditionCounterparty>();
+  ids.forEach((id, index) => {
+    const business = businesses[index];
+    if (business instanceof Error) {
+      throw business;
+    }
+    counterparties.set(id, {
+      name: business?.name ?? financialEntitiesDict.get(id)?.name ?? id,
+      business: business ? { country: business.country, city: business.city } : null,
+    });
+  });
+  return counterparties;
 }
 
-function validateLocalDevelopmentOfRnd(percentage: number, isSuggestion = false): CorporateTaxRule {
-  return validateCorporateTaxRule(
-    'Local development expenses should be less than 10% of R&D expenses' +
-      (isSuggestion ? ' (suggestion)' : ''),
-    percentage,
-    value => value * 100 < 10,
+/** The year's conditions checked against its amounts and R&D lines. */
+function checkYear(
+  year: number,
+  reportAmounts: ReportYearlyInfo,
+  records: readonly RndLedgerRecord[],
+  financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
+  counterparties: Map<string, ConditionCounterparty>,
+  conditionsContext: ConditionsContext,
+  { defaultLocalCurrency, general }: AdminContext,
+): TaxRulingConditionsCheckResult & { usesDefaultConditions: boolean } {
+  const { conditions, usesDefaults } = taxRulingConditionsForYear(
+    conditionsContext.regimes,
+    conditionsContext.conditions,
+    year,
   );
+  const result = checkTaxRulingConditions({
+    year,
+    totalIncome: reportAmounts.totalIncome,
+    researchAndDevelopmentExpenses: reportAmounts.researchAndDevelopmentExpenses,
+    lines: extractRndLines(records, financialEntitiesDict),
+    localDevelopmentTaxCategoryId: general.taxCategories.developmentLocalTaxCategoryId,
+    foreignDevelopmentTaxCategoryId: general.taxCategories.developmentForeignTaxCategoryId,
+    conditions,
+    usesDefaults,
+    counterparties,
+    overrides: conditionsContext.overrides,
+    currency: defaultLocalCurrency,
+  });
+  return { ...result, usesDefaultConditions: usesDefaults };
 }
 
-function validateRndOfIncome(percentage: number, isSuggestion = false): CorporateTaxRule {
-  return validateCorporateTaxRule(
-    'R&D expenses should be at least 7% of total incomes' + (isSuggestion ? ' (suggestion)' : ''),
-    percentage,
-    value => value * 100 >= 7,
+/** The counterparties of every R&D line of the records. */
+function counterpartyIdsOf(
+  records: readonly RndLedgerRecord[],
+  financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
+): string[] {
+  return extractRndLines(records, financialEntitiesDict).flatMap(line =>
+    line.counterpartyId ? [line.counterpartyId] : [],
   );
 }
 
@@ -166,6 +232,8 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
     ]),
   );
 
+  const recordsByYear = new Map<number, RndLedgerRecord[]>(years.map(year => [year, []]));
+
   ledgerRecords.map(record => {
     const year = getTimelessDateYear(record.invoice_date);
     const reportAmounts = reportAmountsByYear.get(year);
@@ -175,6 +243,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
     }
 
     reportAmounts.chargeIds.add(record.charge_id);
+    recordsByYear.get(year)!.push(record);
 
     if (record.credit_entity1) {
       const amount = Number(record.credit_local_amount1);
@@ -221,10 +290,30 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
     }
   });
 
-  const { defaultLocalCurrency } = adminContext;
+  // the report reads one business: the request's primary one, whose admin context gives its tax
+  // categories and currency; its regimes and ruling conditions belong to the same business
+  const { defaultLocalCurrency, ownerId: reportOwnerId } = adminContext;
+
+  const [conditionsContext, counterparties] = await Promise.all([
+    loadConditionsContext(injector, reportOwnerId),
+    loadCounterparties(
+      injector,
+      counterpartyIdsOf([...recordsByYear.values()].flat(), financialEntitiesDict),
+      financialEntitiesDict,
+    ),
+  ]);
 
   const yearlyReports: CorporateTaxRulingComplianceReportProto[] = [];
   for (const [year, reportAmounts] of reportAmountsByYear) {
+    const checked = checkYear(
+      year,
+      reportAmounts,
+      recordsByYear.get(year) ?? [],
+      financialEntitiesDict,
+      counterparties,
+      conditionsContext,
+      adminContext,
+    );
     yearlyReports.push({
       id: `corporate-tax-ruling-compliant-report-${year}`,
       year,
@@ -237,23 +326,19 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
         reportAmounts.foreignDevelopmentExpenses,
         defaultLocalCurrency,
       ),
-      foreignDevelopmentRelativeToRnd: validateForeignDevelopmentOfRnd(
-        reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
-      ),
+      foreignDevelopmentRelativeToRnd: checked.foreignDevelopmentRelativeToRnd,
       localDevelopmentExpenses: formatFinancialAmount(
         reportAmounts.localDevelopmentExpenses,
         defaultLocalCurrency,
       ),
-      localDevelopmentRelativeToRnd: validateLocalDevelopmentOfRnd(
-        reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
-      ),
+      localDevelopmentRelativeToRnd: checked.localDevelopmentRelativeToRnd,
       researchAndDevelopmentExpenses: formatFinancialAmount(
         reportAmounts.researchAndDevelopmentExpenses,
         defaultLocalCurrency,
       ),
-      rndRelativeToIncome: validateRndOfIncome(
-        reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome,
-      ),
+      rndRelativeToIncome: checked.rndRelativeToIncome,
+      usesDefaultConditions: checked.usesDefaultConditions,
+      conditions: checked.checks,
       chargeIds: reportAmounts.chargeIds,
     });
   }
@@ -386,7 +471,27 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
     }
   });
 
-  const { defaultLocalCurrency } = adminContext;
+  // the report reads one business: the request's primary one, whose admin context gives its tax
+  // categories and currency; its regimes and ruling conditions belong to the same business
+  const { defaultLocalCurrency, ownerId: reportOwnerId } = adminContext;
+
+  const [conditionsContext, counterparties] = await Promise.all([
+    loadConditionsContext(injector, reportOwnerId),
+    loadCounterparties(
+      injector,
+      counterpartyIdsOf(ledgerRecords, financialEntitiesDict),
+      financialEntitiesDict,
+    ),
+  ]);
+  const checked = checkYear(
+    year,
+    reportAmounts,
+    ledgerRecords,
+    financialEntitiesDict,
+    counterparties,
+    conditionsContext,
+    adminContext,
+  );
 
   const yearlyReport: CorporateTaxRulingComplianceReportDifferences = {
     id: `corporate-tax-ruling-compliant-report-suggestions-${year}`,
@@ -419,20 +524,13 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
       : formatFinancialAmount(reportAmounts.researchAndDevelopmentExpenses, defaultLocalCurrency),
     foreignDevelopmentRelativeToRnd: ruleDifferences(
       foreignDevelopmentRelativeToRnd,
-      validateForeignDevelopmentOfRnd(
-        reportAmounts.foreignDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
-      ),
+      checked.foreignDevelopmentRelativeToRnd,
     ),
     localDevelopmentRelativeToRnd: ruleDifferences(
       localDevelopmentRelativeToRnd,
-      validateLocalDevelopmentOfRnd(
-        reportAmounts.localDevelopmentExpenses / reportAmounts.researchAndDevelopmentExpenses,
-      ),
+      checked.localDevelopmentRelativeToRnd,
     ),
-    rndRelativeToIncome: ruleDifferences(
-      rndRelativeToIncome,
-      validateRndOfIncome(reportAmounts.researchAndDevelopmentExpenses / reportAmounts.totalIncome),
-    ),
+    rndRelativeToIncome: ruleDifferences(rndRelativeToIncome, checked.rndRelativeToIncome),
   };
 
   return yearlyReport;
