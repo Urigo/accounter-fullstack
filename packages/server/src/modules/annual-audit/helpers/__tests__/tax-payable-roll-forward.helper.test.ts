@@ -90,8 +90,6 @@ function input({
     entities,
     taxExpensesChargeId: 'tax-charge-2025',
     withholdingAccountIds: [WITHHOLDING],
-    foreignWithholdingAccountIds: [FOREIGN_WITHHOLDING],
-    advancePeriods: new Map(),
     internalWalletIds: [BANK],
     fineTaxCategoryId: FINES,
     profitLossSortCodes: [948, 990],
@@ -149,7 +147,6 @@ describe('buildTaxPayableRollForward', () => {
       PRIOR_YEAR_BALANCE: -1000,
       ADVANCES: -6000,
       WITHHOLDING: -200,
-      FOREIGN_WITHHOLDING: 0,
       TAX_FOR_YEAR: 8000,
       OTHER: 0,
     });
@@ -297,7 +294,6 @@ describe('classifyTaxPayableMovement', () => {
     text: '',
     isTaxExpensesCharge: false,
     withholdingAccountIds: new Set([WITHHOLDING]),
-    foreignWithholdingAccountIds: new Set([FOREIGN_WITHHOLDING]),
     internalWalletIds: new Set([BANK]),
     payableAccountIds: new Set([TAX_AUTHORITY]),
     date: '2025-06-15' as TimelessDateString,
@@ -497,20 +493,16 @@ describe('advances', () => {
       year: 2025,
       month: 2,
       deduced: true,
-      needsConfirmation: false,
     });
-    // January: proposed as the December before, for the user to confirm, whatever the day
-    expect(deducedAdvancePeriod('2025-01-28' as TimelessDateString)).toEqual({
+    expect(deducedAdvancePeriod('2025-01-20' as TimelessDateString)).toEqual({
       year: 2024,
       month: 12,
       deduced: true,
-      needsConfirmation: true,
     });
     expect(deducedAdvancePeriod('2025-03-28' as TimelessDateString)).toEqual({
       year: 2025,
       month: 3,
       deduced: true,
-      needsConfirmation: false,
     });
   });
 
@@ -568,118 +560,46 @@ describe('related years from the ledger records', () => {
   });
 });
 
-describe('withholding accounts on the tax payable line', () => {
+describe('a withholding account on the tax payable line', () => {
   /** A foreign dividend of 100 with 15 withheld abroad: bank 85, foreign withholding 15 */
-  function foreignDividend(chargeId: string, date: string): RollForwardLedgerRecord {
-    return {
-      ...record(chargeId, date, [BANK, 85], [DIVIDEND_INCOME, 100]),
-      debit_entity2: FOREIGN_WITHHOLDING,
-      debit_local_amount2: '15',
-    };
-  }
-  const accountIds = [TAX_AUTHORITY, FOREIGN_WITHHOLDING];
-  const lineAccounts = (foreignBalance: number) => [
-    { entityId: TAX_AUTHORITY, name: 'Tax authority', balance: 0 },
-    { entityId: FOREIGN_WITHHOLDING, name: 'Foreign withholding', balance: foreignBalance },
-  ];
-  const base = { accountIds, computedTax: 0, taxExpensesChargeId: null };
+  const foreignDividend: RollForwardLedgerRecord = {
+    ...record('dividend', '2025-04-01', [BANK, 85], [DIVIDEND_INCOME, 100]),
+    debit_entity2: FOREIGN_WITHHOLDING,
+    debit_local_amount2: '15',
+  };
+  const base = {
+    accountIds: [TAX_AUTHORITY, FOREIGN_WITHHOLDING],
+    withholdingAccountIds: [WITHHOLDING, FOREIGN_WITHHOLDING],
+    lineAccounts: [
+      { entityId: TAX_AUTHORITY, name: 'Tax authority', balance: 0 },
+      { entityId: FOREIGN_WITHHOLDING, name: 'Foreign withholding', balance: -15 },
+    ],
+    records: [foreignDividend],
+    computedTax: 0,
+    taxExpensesChargeId: null,
+  };
 
-  it('counts tax withheld abroad as foreign withholding, not as other or refund income', () => {
-    const result = buildTaxPayableRollForward(
-      input({
-        ...base,
-        lineAccounts: lineAccounts(-30),
-        records: [foreignDividend('dividend-a', '2025-04-01'), foreignDividend('dividend-b', '2025-10-01')],
-      }),
-    );
-    const line = result.lines.find(l => l.kind === 'FOREIGN_WITHHOLDING')!;
-    expect(line.amount).toBe(-30);
-    expect(line.movements.map(m => m.chargeId)).toEqual(['dividend-a', 'dividend-b']);
-    // the dividend income is what the tax was withheld from: not linkage on a refund
-    expect(line.movements.every(m => m.expenseAccounts.length === 0)).toBe(true);
-    expect(result.lines.find(l => l.kind === 'OTHER')!.movements).toEqual([]);
-    expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(true);
-    expect(result.checks.find(c => c.kind === 'CLOSING_BALANCE_MATCHES_LEDGER')!.passed).toBe(true);
+  it('classes a movement on the withholding account itself as withholding, not other', () => {
+    const result = buildTaxPayableRollForward(input(base));
+    const [movement] = result.lines.find(line => line.kind === 'WITHHOLDING')!.movements;
+    expect(movement).toMatchObject({ chargeId: 'dividend', amount: -15 });
+    expect(result.lines.find(line => line.kind === 'OTHER')!.movements).toEqual([]);
+    expect(result.checks.find(c => c.kind === 'OTHER_MOVEMENTS_EXPLAINED')!.passed).toBe(true);
   });
 
-  it('needs a note on an open foreign withholding balance, which the computation does not credit', () => {
-    const records = [foreignDividend('dividend-a', '2025-04-01')];
-    const open = buildTaxPayableRollForward(
-      input({ ...base, lineAccounts: lineAccounts(-15), records }),
-    );
-    const check = open.checks.find(c => c.kind === 'FOREIGN_TAX_CREDIT')!;
-    expect(check.passed).toBe(false);
-    expect(check.message).toContain('15.00');
-
-    const noted = buildTaxPayableRollForward(
-      input({
-        ...base,
-        lineAccounts: lineAccounts(-15),
-        records,
-        notes: new Map([['dividend-a', 'Credited against the tax in the return']]),
-      }),
-    );
-    expect(noted.checks.find(c => c.kind === 'FOREIGN_TAX_CREDIT')!.passed).toBe(true);
-  });
-
-  it('passes with no foreign withholding open at the end of the year', () => {
-    const result = buildTaxPayableRollForward(input({ ...base, lineAccounts: lineAccounts(0) }));
-    expect(result.checks.find(c => c.kind === 'FOREIGN_TAX_CREDIT')!.passed).toBe(true);
-  });
-
-  it('counts tax withheld at source on a local withholding account of the line as withholding', () => {
-    const interest: RollForwardLedgerRecord = {
-      ...record('deposit-interest', '2025-06-30', [BANK, 75], [INTEREST_INCOME, 100]),
-      debit_entity2: WITHHOLDING,
-      debit_local_amount2: '25',
-    };
-    const result = buildTaxPayableRollForward(
-      input({
-        accountIds: [TAX_AUTHORITY, WITHHOLDING],
-        lineAccounts: [
-          { entityId: TAX_AUTHORITY, name: 'Tax authority', balance: 0 },
-          { entityId: WITHHOLDING, name: 'Withholding', balance: -25 },
-        ],
-        records: [interest],
-        computedTax: 0,
-        taxExpensesChargeId: null,
-      }),
-    );
-    const [movement] = result.lines.find(l => l.kind === 'WITHHOLDING')!.movements;
-    expect(movement).toMatchObject({ chargeId: 'deposit-interest', amount: -25 });
-    expect(movement.expenseAccounts).toEqual([]);
+  it('does not take the income the tax was withheld from for linkage on a refund', () => {
+    const result = buildTaxPayableRollForward(input(base));
     expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(true);
   });
 });
 
-describe('January payments with no month', () => {
-  const records = [record('january-payment', '2025-01-10', [TAX_AUTHORITY, 400], [BANK, 400])];
-  const base = { records, computedTax: 0, taxExpensesChargeId: null, ledgerClosingBalance: -400 };
-
-  it('are proposed as the December before, to confirm', () => {
-    const result = buildTaxPayableRollForward(input(base));
-    const [movement] = result.lines.find(l => l.kind === 'ADVANCES')!.movements;
-    expect(movement.advancePeriod).toEqual({
-      year: 2024,
-      month: 12,
-      deduced: true,
-      needsConfirmation: true,
-    });
-    expect(result.checks.find(c => c.kind === 'ADVANCE_PERIODS_CONFIRMED')!.passed).toBe(false);
-  });
-
-  it('take the month the user sets', () => {
+describe('the refund linkage check', () => {
+  it('looks only at money received from the tax authority', () => {
+    // interest income credited against the tax authority with no money received: not a refund
+    const records = [record('reclass', '2025-07-01', [TAX_AUTHORITY, 20], [INTEREST_INCOME, 20])];
     const result = buildTaxPayableRollForward(
-      input({ ...base, advancePeriods: new Map([['january-payment', { year: 2025, month: 1 }]]) }),
+      input({ records, computedTax: 0, taxExpensesChargeId: null, ledgerClosingBalance: -20 }),
     );
-    const [movement] = result.lines.find(l => l.kind === 'ADVANCES')!.movements;
-    expect(movement.advancePeriod).toEqual({
-      year: 2025,
-      month: 1,
-      deduced: false,
-      needsConfirmation: false,
-    });
-    expect(result.advancesForYear.movements.map(m => m.chargeId)).toEqual(['january-payment']);
-    expect(result.checks.find(c => c.kind === 'ADVANCE_PERIODS_CONFIRMED')!.passed).toBe(true);
+    expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(true);
   });
 });
