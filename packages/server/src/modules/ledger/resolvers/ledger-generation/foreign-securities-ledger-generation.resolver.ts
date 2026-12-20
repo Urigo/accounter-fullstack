@@ -13,7 +13,10 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
-import { cancelledTradeType } from '../../../foreign-securities/helpers/security-cancellations.helper.js';
+import {
+  cancelledTradeType,
+  pairCancellations,
+} from '../../../foreign-securities/helpers/security-cancellations.helper.js';
 import {
   calculateFifoCostBasis,
   classifyUnitRemoval,
@@ -267,8 +270,9 @@ function bankProfitLossProblems(params: {
 /**
  * The trade types whose cash movement is priced at the execution's event date
  * (`securityExecutionEventDate`) rather than at its debit date: the purchases, disposals and income
- * the securities account books. A cancellation is left at its own debit date, except the reversal
- * of a payment, which is priced at the payment's (`priceAtCancelledPaymentRate`).
+ * the securities account books. A cancellation is priced at the event date of what it cancels, so
+ * the two net out: a cancelled buy here (`eventDatePricedExecution`), the reversal of a payment by
+ * `priceAtCancelledPaymentRate`. A cancelled sale or redemption is not booked.
  */
 const PRICED_AT_EVENT_DATE: ReadonlySet<SecurityTradeType> = new Set([
   SecurityTradeType.Buy,
@@ -284,28 +288,58 @@ function isPricedAtEventDate(execution: SecurityExecutionRow): boolean {
 }
 
 /**
- * A cash movement's base entry priced at the representative rate of its execution's event date, as
- * the capital gain prices it: the whole entry, the bank's leg included, so it stays balanced with
- * no exchange-difference line between the event date and the debit date (see
- * `security-event-date.helper.ts`). Unchanged for a movement in the local currency, and for an
- * execution that is not priced at its event date (`isPricedAtEventDate`).
+ * The execution whose event date a cash movement is priced at: its own (`isPricedAtEventDate`), or,
+ * for a cancelled buy, the buy it cancels (`pairCancellations` over the owner's history), so the
+ * buy and its cancellation net out in the local currency. Null when the movement keeps its debit
+ * date: any other cancellation (a payment's reversal is priced by `priceAtCancelledPaymentRate`),
+ * a cancelled buy whose buy is not found, and the trade types not priced at an event date.
+ */
+async function eventDatePricedExecution(
+  injector: Injector,
+  ownerId: string,
+  execution: SecurityExecutionRow,
+): Promise<SecurityExecutionRow | null> {
+  if (isPricedAtEventDate(execution)) {
+    return execution;
+  }
+  if (
+    !isCancelledExecution(execution) ||
+    tryToSecurityTradeType(cancelledTradeType(execution)) !== SecurityTradeType.Buy
+  ) {
+    return null;
+  }
+  const history = await injector
+    .get(ForeignSecuritiesProvider)
+    .getSecurityOwnerHistory(execution, ownerId);
+  return (
+    pairCancellations(history).pairs.find(({ cancellation }) => cancellation.id === execution.id)
+      ?.original ?? null
+  );
+}
+
+/**
+ * A cash movement's base entry priced at the representative rate of an event date, as the capital
+ * gain prices it (`eventDatePricedExecution`): the whole entry, the bank's leg included, so it
+ * stays balanced with no exchange-difference line between the event date and the debit date (see
+ * `security-event-date.helper.ts`). Unchanged for a movement in the local currency, and for one
+ * that keeps its debit date.
  */
 async function priceAtEventDate(params: {
   injector: Injector;
+  ownerId: string;
   defaultLocalCurrency: Currency;
   baseEntry: StrictLedgerProto;
   execution: SecurityExecutionRow | undefined;
 }): Promise<StrictLedgerProto> {
   const { injector, defaultLocalCurrency, baseEntry, execution } = params;
-  if (
-    !execution ||
-    baseEntry.currency === defaultLocalCurrency ||
-    !isPricedAtEventDate(execution) ||
-    baseEntry.debitAmount1 == null
-  ) {
+  if (!execution || baseEntry.currency === defaultLocalCurrency || baseEntry.debitAmount1 == null) {
     return baseEntry;
   }
-  const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(execution);
+  const priced = await eventDatePricedExecution(injector, params.ownerId, execution);
+  if (!priced) {
+    return baseEntry;
+  }
+  const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(priced);
   const rate = await injector
     .get(ExchangeProvider)
     .getExchangeRates(baseEntry.currency, defaultLocalCurrency, date);
@@ -358,15 +392,10 @@ async function saleRevaluationEntry(params: {
             `the acquisition of ${lot.units} units on ${lot.tradeDate} was not found, so the rate they were bought at is unknown`,
           );
         }
-        const eventDate = await injector.get(SecurityEventDatesProvider).getEventDate(acquisition);
-        if (eventDate.source === 'OVERRIDE') {
-          params.errors.add(
-            `${disposal[0]!.toUpperCase()}${disposal.slice(1)} measures ${lot.units} units bought on ${lot.tradeDate} from a corrected event date entered by hand, ${eventDate.date}: ${eventDate.note}`,
-          );
-        }
+        const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(acquisition);
         return injector
           .get(ExchangeProvider)
-          .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, eventDate.date);
+          .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, date);
       }),
     );
 
@@ -1097,6 +1126,7 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         }
         baseEntry = await priceAtEventDate({
           injector,
+          ownerId: charge.owner_id,
           defaultLocalCurrency,
           baseEntry,
           execution,

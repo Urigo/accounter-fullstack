@@ -7,7 +7,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Correct the event date of one of the active business's securities executions, with a note saying why: the ledger and the capital gain price the execution at it instead of the date read from the bank's row, and the ledger reports that it did. Kept apart from the scraped row, so a re-scrape does not overwrite it. Regenerate the ledger of the charges that book the execution, and of later sales of its units, to apply it "
+    " Correct the event date of one of the active business's securities executions, with a note saying why: the ledger and the capital gain price the execution at it instead of the date read from the bank's row, and the ledger stops flagging the execution's dates for review. Set it to the date read from the bank to confirm a flagged date that is right. Kept apart from the scraped row, so a re-scrape does not overwrite it. Regenerate the ledger of the charges that book the execution, and of later sales of its units, to apply it "
     setSecurityExecutionEventDate(
       " The execution to correct "
       executionId: UUID!

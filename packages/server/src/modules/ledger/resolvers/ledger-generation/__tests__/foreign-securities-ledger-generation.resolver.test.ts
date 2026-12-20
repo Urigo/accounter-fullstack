@@ -618,6 +618,32 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(errors).toEqual([]);
       expect(records.map(summarize)).toEqual([baseCashInRecord(1000)]);
     });
+
+    it('prices a cancelled buy at the trade date of the buy it cancels, so the two net out', async () => {
+      // the buy traded on 11 Mar at 3.45; its cash and its cancellation were both debited on DAY
+      const TRADED_ON: TimelessDateString = '2025-03-11';
+      const buyTransaction = buildTransaction({ id: 'transaction-buy', amount: '-1000' });
+      const cancellationTransaction = buildTransaction({
+        id: 'transaction-cancellation',
+        amount: '1000',
+      });
+      const buy = buyExecution('execution-buy', TRADED_ON, 10, 1000);
+      const cancellation = saleExecution(10, 1000, {
+        id: 'execution-cancellation',
+        is_cancel_transaction: 'כן',
+      });
+
+      const { records, errors } = await generate({
+        transactions: [buyTransaction, cancellationTransaction],
+        executions: { [buyTransaction.id]: buy, [cancellationTransaction.id]: cancellation },
+        history: [buy, cancellation],
+        rates: [...RATES, [Currency.Usd, TRADED_ON, 3.45]],
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(record => round(record.debit_local_amount1))).toEqual([3450, 3450]);
+      expect(netByEntity(records, 'local').get(SECURITIES_USD) ?? 0).toBeCloseTo(0, 6);
+    });
   });
 
   describe('sales', () => {
@@ -731,7 +757,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       );
     });
 
-    it("measures a lot from a corrected event date entered by hand, and says so", async () => {
+    it('measures a lot from a corrected event date entered by hand', async () => {
       const transaction = buildTransaction({ id: 'transaction-sale', amount: '1100' });
       const sale = saleExecution(10, 1100);
 
@@ -749,9 +775,8 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         // 1,000 × (3.50 − 3.60)
         localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 100),
       );
-      expect(errors).toEqual([
-        'The sale of MOCK (US0000000001) on 2025-03-12 measures 10 units bought on 2025-01-15 from a corrected event date entered by hand, 2025-01-14: the bank dated the buy a day late',
-      ]);
+      // the override is the accountant's review: it leaves the ledger valid
+      expect(errors).toEqual([]);
     });
 
     describe('a trade and its debit on either side of a year-end', () => {
@@ -1119,7 +1144,12 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         expect(net.get(SECURITIES_USD)).toBeCloseTo(0, 6);
         expect(net.get(BANK_USD)).toBeCloseTo(0, 6);
       }
-      expect(foreignSecuritiesProvider.getSecurityOwnerHistory).not.toHaveBeenCalled();
+      // the history is read only to find the buy the refund cancels, never to cost it from FIFO
+      expect(foreignSecuritiesProvider.getSecurityOwnerHistory).toHaveBeenCalledTimes(1);
+      expect(foreignSecuritiesProvider.getSecurityOwnerHistory).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'execution-sale', is_cancel_transaction: 'כן' }),
+        OWNER_ID,
+      );
     });
 
     it('flags a sale the bank cancelled as a buy rather than booking it as one', async () => {
@@ -2695,7 +2725,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(gain?.exchangeRateGain).toBeCloseTo(-50, 6);
     });
 
-    it('prices a sale at a corrected event date entered by hand, and says so', async () => {
+    it('prices a sale at a corrected event date entered by hand', async () => {
       const transaction = buildTransaction({ id: 'transaction-sale', amount: '1000' });
       const sale = saleExecution(10, 1000);
       const scenario = {
@@ -2714,9 +2744,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(records.map(summarize)[1]).toEqual(
         localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
       );
-      expect(errors).toEqual([
-        `The execution of MOCK (US0000000001) on ${EVENT_DAY} is priced at a corrected event date entered by hand, ${EVENT_DAY} (the bank reports a trade date of ${DAY}): traded the evening before, per the broker`,
-      ]);
+      expect(errors).toEqual([]);
       const gain = await getSecurityCapitalGain(injector, sale);
       expect(gain?.saleRate).toBe(3.45);
     });
@@ -2739,7 +2767,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
         expect(records).toHaveLength(1);
         expect(errors).toEqual([
-          `The dates of the execution of MOCK (US0000000001) on ${DAY} are out of order: its trade date, ${DAY}, is after its settlement date (${EVENT_DAY}). Check its event date, and correct it by hand if it is wrong.`,
+          `The dates of the execution of MOCK (US0000000001) on ${DAY} are out of order: its trade date, ${DAY}, is after its settlement date (${EVENT_DAY}). Check its event date, and set it by hand: to the right date if it is wrong, or to the same date to confirm it.`,
         ]);
       });
 
@@ -2784,8 +2812,22 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         });
 
         expect(errors).toEqual([
-          `The execution of MOCK (US0000000001) on ${DAY} traded at 150 USD, 50% above the security's day-end price of 100 USD on that day. The trade date may be wrong: check its event date, and correct it by hand if it is.`,
+          `The execution of MOCK (US0000000001) on ${DAY} traded at 150 USD, 50% above the security's day-end price of 100 USD on that day. Check its event date, and set it by hand: to the right date if it is wrong, or to the same date to confirm it.`,
         ]);
+      });
+
+      it('stops flagging an execution once its event date is set by hand, even to the same date', async () => {
+        const transaction = buyTransaction();
+        const buy = buyWith({ trade_price: '150', settlement_date: EVENT_DAY });
+
+        const { errors } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: buy },
+          dayEndPrices: { [buy.id]: { date: DAY, close: 100, currency: 'USD' } },
+          eventDateOverrides: { [buy.id]: { eventDate: DAY, note: 'checked with the broker' } },
+        });
+
+        expect(errors).toEqual([]);
       });
 
       it('accepts a trade price near the day-end price, or one quoted in another unit', async () => {

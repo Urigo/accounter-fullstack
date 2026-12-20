@@ -268,10 +268,10 @@ export type SecurityCapitalGainLotProto = {
   realGain: number;
 };
 
-/** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */
 /** An execution's event date, the date it is priced at, with the execution it belongs to */
 export type SecurityEventDateProto = SecurityEventDate & { executionId: string };
 
+/** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */
 export type SecurityCapitalGainProto = {
   /** The disposal's execution id */
   id: string;

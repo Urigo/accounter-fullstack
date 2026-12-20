@@ -140,6 +140,10 @@ function describe(execution: EventDateCheckExecution, eventDate: SecurityEventDa
   return `the execution of ${security} on ${eventDate.date}`;
 }
 
+/** How the accountant clears a flag, as every check's message ends */
+const REVIEW_HINT =
+  'Check its event date, and set it by hand: to the right date if it is wrong, or to the same date to confirm it.';
+
 const isTrade = (execution: EventDateExecution) => {
   const tradeType = tryToSecurityTradeType(execution.trade_type);
   return tradeType === SecurityTradeType.Buy || tradeType === SecurityTradeType.Sell;
@@ -153,22 +157,21 @@ const isTrade = (execution: EventDateExecution) => {
  * - a buy or a sale traded at a price more than `MAX_PRICE_DEVIATION` away from the security's
  *   external day-end price on the trade date, when one is known in the same unit.
  *
- * An override is reported too, so the charges priced at a corrected date can be found. The other
- * checks still run on the scraped dates: an override does not change them.
+ * Nothing for an execution whose event date was set by hand: the accountant has reviewed it, and
+ * setting it, even to the date read from the bank, is how a flag is dismissed. Each message says so.
+ * The override is not reported either: `SecurityExecution.eventDate` (source OVERRIDE) shows it,
+ * and reporting it would leave the charge's ledger invalid for good.
  */
 export function securityEventDateProblems(
   execution: EventDateCheckExecution,
   eventDate: SecurityEventDate,
   dayEndPrice?: ExternalDayEndPrice | null,
 ): string[] {
+  if (eventDate.source === 'OVERRIDE') {
+    return [];
+  }
   const problems: string[] = [];
   const subject = describe(execution, eventDate);
-
-  if (eventDate.source === 'OVERRIDE') {
-    problems.push(
-      `${capitalize(subject)} is priced at a corrected event date entered by hand, ${eventDate.date} (the bank reports a trade date of ${execution.trade_date}): ${eventDate.note}`,
-    );
-  }
 
   const later: Array<[string, TimelessDateString]> = [];
   for (const [label, date] of [
@@ -181,7 +184,7 @@ export function securityEventDateProblems(
   }
   if (later.length > 0) {
     problems.push(
-      `The dates of ${subject} are out of order: its trade date, ${execution.trade_date}, is after its ${later.map(([label, date]) => `${label} (${date})`).join(' and ')}. Check its event date, and correct it by hand if it is wrong.`,
+      `The dates of ${subject} are out of order: its trade date, ${execution.trade_date}, is after its ${later.map(([label, date]) => `${label} (${date})`).join(' and ')}. ${REVIEW_HINT}`,
     );
   }
 
@@ -191,7 +194,7 @@ export function securityEventDateProblems(
       const gap = businessDaysBetween(execution.trade_date, settled);
       if (gap > MAX_SETTLEMENT_BUSINESS_DAYS) {
         problems.push(
-          `${capitalize(subject)} settled ${gap} business days after its trade date (traded ${execution.trade_date}, settled ${settled}), more than the usual ${MAX_SETTLEMENT_BUSINESS_DAYS}. Check its event date, and correct it by hand if it is wrong.`,
+          `${capitalize(subject)} settled ${gap} business days after its trade date (traded ${execution.trade_date}, settled ${settled}), more than the usual ${MAX_SETTLEMENT_BUSINESS_DAYS}. ${REVIEW_HINT}`,
         );
       }
     }
@@ -229,7 +232,7 @@ function tradePriceProblem(
     dayEndPrice.date === execution.trade_date
       ? 'that day'
       : `${dayEndPrice.date}, the last trading day before it`;
-  return `traded at ${price} ${tradeCurrency}, ${Math.round(Math.abs(deviation) * 100)}% ${deviation > 0 ? 'above' : 'below'} the security's day-end price of ${dayEndPrice.close} ${tradeCurrency} on ${closeDay}. The trade date may be wrong: check its event date, and correct it by hand if it is.`;
+  return `traded at ${price} ${tradeCurrency}, ${Math.round(Math.abs(deviation) * 100)}% ${deviation > 0 ? 'above' : 'below'} the security's day-end price of ${dayEndPrice.close} ${tradeCurrency} on ${closeDay}. ${REVIEW_HINT}`;
 }
 
 function capitalize(text: string): string {

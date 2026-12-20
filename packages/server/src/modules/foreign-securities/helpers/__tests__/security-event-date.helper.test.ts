@@ -125,7 +125,7 @@ describe('securityEventDateProblems', () => {
 
   it('flags a trade date after the settlement or the value date', () => {
     expect(check({ settlement_date: '2025-03-07', value_date: '2025-03-06' })).toEqual([
-      'The dates of the execution of MOCK (US0000000001) on 2025-03-10 are out of order: its trade date, 2025-03-10, is after its settlement date (2025-03-07) and value date (2025-03-06). Check its event date, and correct it by hand if it is wrong.',
+      'The dates of the execution of MOCK (US0000000001) on 2025-03-10 are out of order: its trade date, 2025-03-10, is after its settlement date (2025-03-07) and value date (2025-03-06). Check its event date, and set it by hand: to the right date if it is wrong, or to the same date to confirm it.',
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('securityEventDateProblems', () => {
   it('flags a trade price far from the day-end price, against the last close before a holiday', () => {
     expect(check({ trade_price: '70' }, { date: '2025-03-07', close: 100, currency: 'usd' })).toEqual(
       [
-        "The execution of MOCK (US0000000001) on 2025-03-10 traded at 70 USD, 30% below the security's day-end price of 100 USD on 2025-03-07, the last trading day before it. The trade date may be wrong: check its event date, and correct it by hand if it is.",
+        "The execution of MOCK (US0000000001) on 2025-03-10 traded at 70 USD, 30% below the security's day-end price of 100 USD on 2025-03-07, the last trading day before it. Check its event date, and set it by hand: to the right date if it is wrong, or to the same date to confirm it.",
       ],
     );
   });
@@ -158,15 +158,14 @@ describe('securityEventDateProblems', () => {
     expect(check({ trade_price: null }, { date: TRADE, close: 100, currency: 'USD' })).toEqual([]);
   });
 
-  it('reports a corrected date entered by hand', () => {
-    const row = execution({});
+  it('reports nothing once the date is set by hand, whatever the scraped dates and price', () => {
+    const row = execution({ trade_price: '70', settlement_date: '2025-03-07' });
     expect(
       securityEventDateProblems(
         row,
-        securityExecutionEventDate(row, { eventDate: '2025-03-11', note: 'per the broker' }),
+        securityExecutionEventDate(row, { eventDate: TRADE, note: 'confirmed with the broker' }),
+        { date: TRADE, close: 100, currency: 'USD' },
       ),
-    ).toEqual([
-      'The execution of MOCK (US0000000001) on 2025-03-11 is priced at a corrected event date entered by hand, 2025-03-11 (the bank reports a trade date of 2025-03-10): per the broker',
-    ]);
+    ).toEqual([]);
   });
 });
