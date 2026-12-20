@@ -316,7 +316,9 @@ const BANK_CODES = ['277', '278', '280'] as const;
 /**
  * The bankAccount of the codes 277/278/280 (SPEC §7.4): present when any of them is; 278 is bank
  * (2 digits) then branch (3 digits), 277 the account padded to 9 digits. A code written as absent
- * (0) reads as zeros.
+ * (0) reads as zeros. When 280 is absent the account is given without a change request, so
+ * `changed: false` is recorded to regenerate codes 277/278 without adding 280. A 280 present alone
+ * reads as an all-zero account (280 = 1 with 277/278 absent); that behaviour is kept and tested.
  */
 function bankAccount(codes: ReadonlyMap<string, number>): BankAccount | undefined {
   if (!BANK_CODES.some(code => codes.has(code))) {
@@ -327,6 +329,7 @@ function bankAccount(codes: ReadonlyMap<string, number>): BankAccount | undefine
     bank: bankBranch.slice(0, 2),
     branch: bankBranch.slice(2),
     account: String(codes.get('277') ?? 0).padStart(BANK_ACCOUNT_DIGITS, '0'),
+    ...(codes.has('280') ? {} : { changed: false }),
   };
 }
 
