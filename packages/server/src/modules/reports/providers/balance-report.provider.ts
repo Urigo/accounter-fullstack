@@ -23,23 +23,20 @@ with transactions AS (SELECT
     CASE
         WHEN t.currency = 'USD' THEN t.amount
         WHEN t.currency = 'ILS' THEN t.amount / lr.usd -- Convert ILS => USD
-        WHEN t.currency = 'AUD' THEN t.amount * (lr.aud / lr.usd) -- Convert AUD => ILS => USD
-        WHEN t.currency = 'CAD' THEN t.amount * (lr.cad / lr.usd) -- Convert CAD => ILS => USD
-        WHEN t.currency = 'EUR' THEN t.amount * (lr.eur / lr.usd) -- Convert EUR => ILS => USD
-        WHEN t.currency = 'GBP' THEN t.amount * (lr.gbp / lr.usd) -- Convert GBP => ILS => USD
-        WHEN t.currency = 'JPY' THEN t.amount * (lr.jpy / lr.usd) -- Convert JPY => ILS => USD
-        WHEN t.currency = 'SEK' THEN t.amount * (lr.sek / lr.usd) -- Convert SEK => ILS => USD
         WHEN t.currency = 'USDC' OR t.currency = 'GRT' OR t.currency = 'ETH' THEN t.amount * lr2.value -- Convert Crypto => USD
-        ELSE NULL
+        ELSE t.amount * (lr.rate / lr.usd) -- Convert fiat => ILS => USD
     END AS amount_usd
 FROM accounter_schema.transactions t
 LEFT JOIN LATERAL (
-    SELECT er.usd, er.eur, er.gbp, er.cad, er.jpy, er.aud, er.sek
-    FROM accounter_schema.exchange_rates er
-    WHERE er.exchange_date <= coalesce(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)
-    ORDER BY er.exchange_date DESC
-    LIMIT 1
-) lr ON t.currency = 'ILS' OR t.currency = 'EUR' OR t.currency ='GBP' OR t.currency = 'CAD' OR t.currency = 'JPY' OR t.currency = 'AUD' OR t.currency = 'SEK'
+    SELECT
+        max(fer.rate) FILTER (WHERE fer.currency = 'USD') AS usd,
+        max(fer.rate) FILTER (WHERE fer.currency = t.currency::TEXT) AS rate
+    FROM accounter_schema.fiat_exchange_rates fer
+    WHERE fer.exchange_date = (
+        SELECT max(latest.exchange_date) FROM accounter_schema.fiat_exchange_rates latest
+        WHERE latest.exchange_date <= coalesce(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)
+    )
+) lr ON t.currency NOT IN ('USD', 'USDC', 'GRT', 'ETH')
 LEFT JOIN LATERAL (
     SELECT cer.value
     FROM accounter_schema.crypto_exchange_rates cer

@@ -39,6 +39,9 @@ const TAG = randomUUID();
 const FUND_ALPHA = randomUUID(); // a traded security
 const FUND_BETA = randomUUID(); // another one
 
+/** Far after any other suite's rates, so the latest rate on or before it is this suite's own */
+const FOREIGN_RATE_DATE = '2031-01-01';
+
 const { Counterparty, Description, Documents, Tags, TaxCategory, Transactions, Vat } =
   MissingChargeInfo;
 
@@ -50,6 +53,8 @@ type DocumentSpec = {
   serial?: string;
   creditorId?: string;
   allocationNumber?: string;
+  /** ILS when not given */
+  currency?: string;
 };
 
 type ChargeSpec = {
@@ -153,6 +158,21 @@ const CHARGES = {
   allocationAboveBar: complete({
     expected: [Documents],
     documents: [invoice({ date: '2026-07-01', total: 5850, vat: 850 })],
+  }),
+  // foreign currency: the amount before VAT is converted at the latest stored rate on or before
+  // the document date (USD 4.5 and JPY 0.03 on FOREIGN_RATE_DATE), against the 5,000 bar
+  allocationForeignBelowBar: complete({
+    documents: [invoice({ date: FOREIGN_RATE_DATE, total: 1170, vat: 170, currency: 'USD' })],
+  }),
+  allocationForeignAboveBar: complete({
+    expected: [Documents],
+    documents: [invoice({ date: FOREIGN_RATE_DATE, total: 1404, vat: 204, currency: 'USD' })],
+  }),
+  allocationPerHundredQuoteAboveBar: complete({
+    expected: [Documents],
+    documents: [
+      invoice({ date: FOREIGN_RATE_DATE, total: 234_000, vat: 34_000, currency: 'JPY' }),
+    ],
   }),
   noInvoicesRequired: complete({
     transactions: [{ businessId: NO_INVOICES }],
@@ -372,6 +392,18 @@ async function insertEntity(id: string, name: string, type: 'business' | 'tax_ca
 }
 
 async function seed() {
+  for (const [currency, rate] of [
+    ['USD', '4.5'],
+    ['JPY', '0.03'],
+  ]) {
+    await pool.query(
+      `INSERT INTO accounter_schema.fiat_exchange_rates (exchange_date, currency, rate, source)
+       VALUES ($1, $2, $3, 'LEGACY')
+       ON CONFLICT (exchange_date, currency) DO UPDATE SET rate = EXCLUDED.rate`,
+      [FOREIGN_RATE_DATE, currency, rate],
+    );
+  }
+
   await insertEntity(OWNER, 'missing-info owner', 'business');
   await pool.query('INSERT INTO accounter_schema.businesses (id, owner_id) VALUES ($1, $1)', [
     OWNER,
@@ -521,7 +553,7 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
             doc.date,
             doc.total,
             doc.vat,
-            'ILS',
+            doc.currency ?? 'ILS',
             doc.creditorId,
             OWNER,
             doc.serial,
@@ -577,6 +609,13 @@ async function seedCharge(chargeId: string, spec: ChargeSpec) {
 }
 
 async function cleanUp() {
+  await pool.query('DELETE FROM accounter_schema.fiat_exchange_rates WHERE exchange_date = $1', [
+    FOREIGN_RATE_DATE,
+  ]);
+  await pool.query(
+    'DELETE FROM accounter_schema.fiat_exchange_rate_revisions WHERE exchange_date = $1',
+    [FOREIGN_RATE_DATE],
+  );
   for (const table of [
     'charge_tags',
     'charges_securities_executions',

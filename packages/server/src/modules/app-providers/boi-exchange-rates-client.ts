@@ -29,10 +29,35 @@ const BoiRowSchema = zod.object({
 
 export type BoiExchangeRate = {
   date: TimelessDateString;
-  currency: BoiCurrency;
-  /** ILS per one unit of `currency` (per-100 quotes are already divided) */
-  rate: number;
+  /** ISO 4217-style code of the currency, e.g. `USD` */
+  currency: string;
+  /** ILS per one unit of `currency`, as an exact decimal string (per-10^n quotes already divided) */
+  rate: string;
+  /** The BOI series code, e.g. `RER_JPY_ILS` */
+  series: string;
+  /** The published UNIT_MULT: the quote was per 10^unitMult units */
+  unitMult: number;
 };
+
+/** Drops redundant zeros of a non-negative decimal string: `004.5600` -> `4.56`, `3.000` -> `3` */
+export function normalizeDecimal(value: string): string {
+  const [integerPart, fractionPart = ''] = value.split('.');
+  const integer = integerPart.replace(/^0+(?=\d)/, '') || '0';
+  const fraction = fractionPart.replace(/0+$/, '');
+  return fraction ? `${integer}.${fraction}` : integer;
+}
+
+/** Divides a non-negative decimal string by 10^exponent exactly, by moving its decimal point */
+export function divideByPowerOfTen(value: string, exponent: number): string {
+  const [integerPart, fractionPart = ''] = value.split('.');
+  const digits = integerPart + fractionPart;
+  const point = integerPart.length - exponent;
+  const shifted =
+    point > 0
+      ? `${digits.slice(0, point)}.${digits.slice(point)}`
+      : `0.${'0'.repeat(-point)}${digits}`;
+  return normalizeDecimal(shifted);
+}
 
 /** Splits CSV text into rows of fields, honouring RFC 4180 quoting */
 function parseCsv(text: string): string[][] {
@@ -109,10 +134,13 @@ export function parseBoiExchangeRatesCsv(csv: string): BoiExchangeRate[] {
     if (!OBS_VALUE || !(BOI_CURRENCIES as readonly string[]).includes(BASE_CURRENCY)) {
       continue;
     }
+    const unitMult = Number(UNIT_MULT || 0);
     rates.push({
       date: TIME_PERIOD as TimelessDateString,
-      currency: BASE_CURRENCY as BoiCurrency,
-      rate: Number(OBS_VALUE) / 10 ** Number(UNIT_MULT || 0),
+      currency: BASE_CURRENCY,
+      rate: divideByPowerOfTen(OBS_VALUE, unitMult),
+      series: `RER_${BASE_CURRENCY}_ILS`,
+      unitMult,
     });
   }
   return rates;
