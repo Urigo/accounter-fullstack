@@ -14,6 +14,7 @@ import {
 } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
+import { findAnnualFinancialCharge } from '../helpers/annual-financial-charges.helper.js';
 import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeLedgerMeta } from '../helpers/common.helper.js';
 import { generateAndTagCharge } from '../helpers/financial-charge.helper.js';
@@ -58,81 +59,53 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         targetAdminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       }
 
-      const charges = await injector.get(ChargesProvider).getChargesByFilters({
-        ownerIds: [targetAdminContext.ownerId],
-        type: 'FINANCIAL',
-        fromAnyDate: year,
-        toAnyDate: year,
-      });
+      const yearNumber = Number(year.substring(0, 4));
+      const [charges, allFinancialCharges] = await Promise.all([
+        injector.get(ChargesProvider).getChargesByFilters({
+          ownerIds: [targetAdminContext.ownerId],
+          type: 'FINANCIAL',
+          fromAnyDate: year,
+          toAnyDate: year,
+        }),
+        injector.get(ChargesProvider).getChargesByFilters({
+          ownerIds: [targetAdminContext.ownerId],
+          type: 'FINANCIAL',
+        }),
+      ]);
+
+      // Find every charge by the tax category its generator tagged it with, falling back to
+      // ledger-less charges matched by their description's year (see the helper).
+      const findCharge = (taxCategoryId?: string | null) =>
+        findAnnualFinancialCharge({
+          datedCharges: charges,
+          allFinancialCharges,
+          taxCategoryId,
+          year: yearNumber,
+        });
 
       const { taxExpensesTaxCategoryId } = targetAdminContext.authorities;
-      let taxExpensesCharge = charges.find(c =>
-        c.business_array?.includes(taxExpensesTaxCategoryId),
-      );
-      if (!taxExpensesCharge) {
-        // A loss-year tax charge has no ledger (current tax is 0), hence no dates, so the
-        // year-filtered query misses it. Look it up by the description it is generated with.
-        const undatedCharges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: [targetAdminContext.ownerId],
-          type: 'FINANCIAL',
-          freeText: `Tax expenses charge for ${year.substring(0, 4)}`,
-        });
-        taxExpensesCharge = undatedCharges.find(
-          c => c.tax_category_id === taxExpensesTaxCategoryId,
-        );
-      }
+      const taxExpensesCharge = findCharge(taxExpensesTaxCategoryId);
 
-      // Found by its tax category; one that booked nothing (nothing held) has no dates, so the
-      // year-filtered query misses it, and it is looked up by the description it is generated with.
       const securitiesFairValueAdjustmentId =
         targetAdminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT;
-      let securitiesFairValueCharge = securitiesFairValueAdjustmentId
-        ? charges.find(c => c.tax_category_id === securitiesFairValueAdjustmentId)
-        : undefined;
-      if (securitiesFairValueAdjustmentId && !securitiesFairValueCharge) {
-        const undatedCharges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: [targetAdminContext.ownerId],
-          type: 'FINANCIAL',
-          freeText: fairValueChargeDescription(Number(year.substring(0, 4))),
-        });
-        securitiesFairValueCharge = undatedCharges.find(
-          c => c.tax_category_id === securitiesFairValueAdjustmentId,
-        );
-      }
+      const securitiesFairValueCharge = findCharge(securitiesFairValueAdjustmentId);
 
       return {
         id: `${year}-financial-charges`,
         securitiesFairValueCharge,
         securitiesFairValueChargeRequired: !!securitiesFairValueAdjustmentId,
-        revaluationCharge: charges.find(c =>
-          c.business_array?.includes(
-            targetAdminContext.general.taxCategories.exchangeRevaluationTaxCategoryId,
-          ),
+        revaluationCharge: findCharge(
+          targetAdminContext.general.taxCategories.exchangeRevaluationTaxCategoryId,
         ),
         taxExpensesCharge,
-        depreciationCharge: targetAdminContext.depreciation.accumulatedDepreciationTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(
-                targetAdminContext.depreciation.accumulatedDepreciationTaxCategoryId!,
-              ),
-            )
-          : null,
-        recoveryReserveCharge: targetAdminContext.salaries.recoveryReserveTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.salaries.recoveryReserveTaxCategoryId!),
-            )
-          : null,
-        vacationReserveCharge: targetAdminContext.salaries.vacationReserveTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.salaries.vacationReserveTaxCategoryId!),
-            )
-          : null,
-        bankDepositsRevaluationCharge: targetAdminContext.bankDeposits
-          .bankDepositInterestIncomeTaxCategoryId
-          ? charges.find(c =>
-              c.business_array?.includes(targetAdminContext.bankDeposits.bankDepositBusinessId!),
-            )
-          : null,
+        depreciationCharge: findCharge(
+          targetAdminContext.depreciation.accumulatedDepreciationTaxCategoryId,
+        ),
+        recoveryReserveCharge: findCharge(targetAdminContext.salaries.recoveryReserveTaxCategoryId),
+        vacationReserveCharge: findCharge(targetAdminContext.salaries.vacationReserveTaxCategoryId),
+        bankDepositsRevaluationCharge: findCharge(
+          targetAdminContext.bankDeposits.bankDepositInterestIncomeTaxCategoryId,
+        ),
       };
     },
   },
