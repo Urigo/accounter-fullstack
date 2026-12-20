@@ -1,6 +1,8 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { formatCurrency, resolveWriteTargetBusinessId } from '../../../shared/helpers/index.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
@@ -21,6 +23,7 @@ import type {
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
   IGetAdminContextWithSecurityBusinessesQuery,
+  IGetLedgerLockForShareQuery,
   IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
   IGetSecurityBusinessIdsQuery,
@@ -411,6 +414,19 @@ const getLedgerLockForUpdate = sql<IGetLedgerLockForUpdateQuery>`
   FOR UPDATE;
 `;
 
+/**
+ * Read inside a ledger write's transaction. FOR SHARE lets ledger writes of the same owner run
+ * side by side while a concurrent lock/unlock (FOR UPDATE on the same row) waits for them to
+ * finish, and a write waits for a lock that is already in flight and reads the lock date it left.
+ */
+const getLedgerLockForShare = sql<IGetLedgerLockForShareQuery>`
+  SELECT ledger_lock
+  FROM accounter_schema.businesses_admin
+  WHERE id = $ownerId!
+    AND default_tax_category_id IS NOT NULL
+  FOR SHARE;
+`;
+
 const updateLedgerLock = sql<IUpdateLedgerLockQuery>`
   UPDATE accounter_schema.businesses_admin
   SET ledger_lock = $ledgerLock!
@@ -783,6 +799,21 @@ export class AdminContextProvider {
       return normalizedContext;
     }
     return null;
+  }
+
+  /**
+   * Locks the owner's admin-context row for the rest of `client`'s transaction (FOR SHARE) and
+   * returns the stored ledger lock date, not the request's cached one. A ledger write calls this
+   * first, before locking any ledger or charge row, so it cannot interleave with `moveLedgerLock`
+   * (which locks the same row FOR UPDATE): either the write commits first and the lock then flags
+   * the records it inserted, or the lock commits first and the write sees the new date and refuses.
+   */
+  public async lockLedgerLockForWrite(
+    ownerId: string,
+    client: PoolClient,
+  ): Promise<TimelessDateString | undefined> {
+    const [row] = await getLedgerLockForShare.run({ ownerId }, client);
+    return row?.ledger_lock ?? undefined;
   }
 
   /**

@@ -22,6 +22,9 @@ describe('AdminContextProvider.moveLedgerLock', () => {
   beforeEach(() => {
     storedLock = '2025-12-31';
     clientQuery = vi.fn(async (text: string, values: unknown[]) => {
+      if (text.includes('FOR SHARE')) {
+        return { rows: [{ ledger_lock: storedLock }], rowCount: 1 };
+      }
       if (text.includes('FOR UPDATE')) {
         return { rows: [{ ledger_lock: storedLock }], rowCount: 1 };
       }
@@ -49,6 +52,13 @@ describe('AdminContextProvider.moveLedgerLock', () => {
       { log: auditLog } as unknown as AuditLogsProvider,
       { lockRecordsUpTo } as unknown as LedgerRecordsLockProvider,
     );
+  });
+
+  it('reads the stored lock under a share lock for a ledger write', async () => {
+    const lock = await provider.lockLedgerLockForWrite(OWNER_ID, { query: clientQuery } as never);
+
+    expect(lock).toBe('2025-12-31');
+    expect(clientQuery).toHaveBeenCalledWith(expect.stringContaining('FOR SHARE'), expect.anything());
   });
 
   it('moves the lock forward and logs it in the same transaction', async () => {

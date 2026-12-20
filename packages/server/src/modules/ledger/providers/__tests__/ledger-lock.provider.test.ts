@@ -38,23 +38,34 @@ function makeRecord(overrides: Partial<LedgerRecordInput> = {}): LedgerRecordInp
 
 describe('LedgerProvider — ledger lock', () => {
   let query: ReturnType<typeof vi.fn>;
+  let transaction: ReturnType<typeof vi.fn>;
+  let lockLedgerLockForWrite: ReturnType<typeof vi.fn>;
+  let getVerifiedAdminContext: ReturnType<typeof vi.fn>;
   let provider: LedgerProvider;
   let ledgerLocks: Record<string, string | undefined>;
 
   beforeEach(() => {
     query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
     ledgerLocks = { [OWNER_ID]: '2025-12-31', [OTHER_OWNER_ID]: undefined };
+    getVerifiedAdminContext = vi.fn(async () => ({
+      ownerId: OWNER_ID,
+      defaultLocalCurrency: 'ILS',
+      ledgerLock: ledgerLocks[OWNER_ID],
+    }));
+    lockLedgerLockForWrite = vi.fn(async (ownerId: string) => ledgerLocks[ownerId]);
     const adminContextProvider = {
-      getVerifiedAdminContext: vi.fn(async () => ({
-        ownerId: OWNER_ID,
-        defaultLocalCurrency: 'ILS',
-        ledgerLock: ledgerLocks[OWNER_ID],
-      })),
+      getVerifiedAdminContext,
+      lockLedgerLockForWrite,
       adminContextByOwnerIdLoader: {
         load: vi.fn(async (ownerId: string) => ({ ownerId, ledgerLock: ledgerLocks[ownerId] })),
       },
     } as unknown as AdminContextProvider;
-    provider = new LedgerProvider({ query } as unknown as TenantAwareDBClient, adminContextProvider);
+    const client = { query } as never;
+    transaction = vi.fn(async (fn: (c: never) => Promise<unknown>) => fn(client));
+    provider = new LedgerProvider(
+      { query, transaction } as unknown as TenantAwareDBClient,
+      adminContextProvider,
+    );
   });
 
   it('rejects inserting a record with an invoice date on the lock date', async () => {
@@ -97,6 +108,89 @@ describe('LedgerProvider — ledger lock', () => {
     ledgerLocks[OWNER_ID] = '2025-11-30';
     await provider.insertLedgerRecords({ ledgerRecords: [record] });
     expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the stored lock inside the write transaction, not the request cache', async () => {
+    // The request context was loaded before the lock was applied and still says unlocked.
+    getVerifiedAdminContext.mockResolvedValue({
+      ownerId: OWNER_ID,
+      defaultLocalCurrency: 'ILS',
+      ledgerLock: undefined,
+    });
+    lockLedgerLockForWrite.mockResolvedValue('2025-12-31');
+
+    await expect(
+      provider.insertLedgerRecords({
+        ledgerRecords: [makeRecord({ invoiceDate: '2025-12-31' as TimelessDateString })],
+      }),
+    ).rejects.toBeInstanceOf(LedgerLockError);
+    expect(lockLedgerLockForWrite).toHaveBeenCalledWith(OWNER_ID, expect.anything());
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('locks the admin row before the insert, so a concurrent lock waits for it', async () => {
+    const order: string[] = [];
+    lockLedgerLockForWrite.mockImplementation(async (ownerId: string) => {
+      order.push('lock-row');
+      return ledgerLocks[ownerId];
+    });
+    query.mockImplementation(async (text: string) => {
+      order.push(String(text).includes('INSERT INTO') ? 'insert' : 'other');
+      return { rows: [], rowCount: 0 };
+    });
+
+    await provider.insertLedgerRecords({ ledgerRecords: [makeRecord()] });
+
+    expect(order).toEqual(['lock-row', 'insert']);
+  });
+
+  describe('insertInitialLedgerRecords', () => {
+    const CHARGE_ID = '00000000-0000-0000-0000-0000000000c1';
+
+    it('refuses the initial store when the lock was committed after the request read', async () => {
+      getVerifiedAdminContext.mockResolvedValue({
+        ownerId: OWNER_ID,
+        defaultLocalCurrency: 'ILS',
+        ledgerLock: undefined,
+      });
+      lockLedgerLockForWrite.mockResolvedValue('2025-12-31');
+
+      await expect(
+        provider.insertInitialLedgerRecords(CHARGE_ID, [
+          makeRecord({ invoiceDate: '2025-12-31' as TimelessDateString }),
+        ]),
+      ).rejects.toBeInstanceOf(LedgerLockError);
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it('locks the admin row, then the charge and its records, then inserts', async () => {
+      ledgerLocks[OWNER_ID] = undefined;
+      const order: string[] = [];
+      lockLedgerLockForWrite.mockImplementation(async () => {
+        order.push('lock-row');
+        return undefined;
+      });
+      query.mockImplementation(async (text: string) => {
+        const sql = String(text);
+        if (sql.includes('FOR NO KEY UPDATE')) {
+          order.push('charge');
+          return { rows: [{ id: CHARGE_ID }], rowCount: 1 };
+        }
+        if (sql.includes('FOR UPDATE')) {
+          order.push('records');
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes('INSERT INTO')) {
+          order.push('insert');
+        }
+        return { rows: [], rowCount: 0 };
+      });
+
+      await provider.insertInitialLedgerRecords(CHARGE_ID, [makeRecord()]);
+
+      expect(order).toEqual(['lock-row', 'lock-row', 'charge', 'records', 'insert']);
+      expect(transaction).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('updateLedgerRecord', () => {
@@ -183,6 +277,21 @@ describe('LedgerProvider — ledger lock', () => {
       });
       expect(updateCalls()).toHaveLength(1);
     });
+
+    it('rejects an update when the stored lock was committed after the request read', async () => {
+      getVerifiedAdminContext.mockResolvedValue({
+        ownerId: OWNER_ID,
+        defaultLocalCurrency: 'ILS',
+        ledgerLock: undefined,
+      });
+      lockLedgerLockForWrite.mockResolvedValue('2025-12-31');
+      storedRecord = { invoice_date: '2025-12-31', value_date: '2025-12-31', locked: false };
+
+      await expect(
+        provider.updateLedgerRecord({ ledgerId: LEDGER_ID, description: 'x' }),
+      ).rejects.toBeInstanceOf(LedgerLockError);
+      expect(updateCalls()).toHaveLength(0);
+    });
   });
 
   describe('deleteLedgerRecordsByChargeIds', () => {
@@ -231,6 +340,53 @@ describe('LedgerProvider — ledger lock', () => {
       });
       await provider.deleteLedgerRecordsByChargeIds([CHARGE_ID], client);
       expect(deletes()).toHaveLength(1);
+    });
+
+    it('rejects the delete against the stored lock even when the request cache says unlocked', async () => {
+      getVerifiedAdminContext.mockResolvedValue({
+        ownerId: OWNER_ID,
+        defaultLocalCurrency: 'ILS',
+        ledgerLock: undefined,
+      });
+      lockLedgerLockForWrite.mockResolvedValue('2025-12-31');
+      const { client, deletes } = clientReturning({
+        locked: false,
+        invoice_date: '2025-12-15',
+        value_date: '2025-12-15',
+      });
+
+      await expect(
+        provider.deleteLedgerRecordsByChargeIds([CHARGE_ID], client),
+      ).rejects.toBeInstanceOf(LedgerLockError);
+      expect(deletes()).toHaveLength(0);
+    });
+  });
+
+  describe('lockChargeLedger', () => {
+    const CHARGE_ID = '00000000-0000-0000-0000-0000000000c1';
+
+    it('locks the admin row before the charge and its records', async () => {
+      const order: string[] = [];
+      lockLedgerLockForWrite.mockImplementation(async () => {
+        order.push('lock-row');
+        return undefined;
+      });
+      const clientQuery = vi.fn(async (text: string) => {
+        const sql = String(text);
+        if (sql.includes('FOR NO KEY UPDATE')) {
+          order.push('charge');
+          return { rows: [{ id: CHARGE_ID }], rowCount: 1 };
+        }
+        if (sql.includes('FOR UPDATE')) {
+          order.push('records');
+          return { rows: [], rowCount: 0 };
+        }
+        return { rows: [], rowCount: 0 };
+      });
+
+      await provider.lockChargeLedger(CHARGE_ID, { query: clientQuery } as never);
+
+      expect(order).toEqual(['lock-row', 'charge', 'records']);
     });
   });
 });

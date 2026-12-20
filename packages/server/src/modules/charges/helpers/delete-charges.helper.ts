@@ -47,13 +47,16 @@ export async function deleteCharges(chargeIds: string[], injector: Injector): Pr
   // written, and load the admin context the steps read, so that no statement inside the scope
   // waits on a read that started outside it.
   await chargesProvider.assertCanDeleteCharges(ids);
-  await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   try {
     // One statement per kind of record, for all the charges at once. They share one connection,
     // so they run one after the other: a failure stops the remaining steps instead of leaving them
     // in flight against a transaction about to roll back.
     await injector.get(TenantAwareDBClient).transaction(async (client: PoolClient) => {
+      // Lock the admin row before any ledger row, the same order a ledger write and a ledger lock
+      // use, so a concurrent lock cannot deadlock with, or race past, this deletion.
+      await injector.get(AdminContextProvider).lockLedgerLockForWrite(ownerId, client);
       await step(`Failed to clear tags`, () =>
         injector.get(ChargeTagsProvider).clearAllChargeTags(ids, client),
       );
