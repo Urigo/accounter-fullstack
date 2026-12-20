@@ -60,26 +60,61 @@ const SUPPLIER = {
   name: 'Supplier A',
   kind: AnnualAuditSortCodeEntityKind.Business,
   sortCode: null,
+  yearBalance: 1000,
+  blocking: true,
 };
 const CATEGORY = {
   id: 'category-a',
   name: 'Example expenses',
   kind: AnnualAuditSortCodeEntityKind.TaxCategory,
   sortCode: null,
+  yearBalance: -250.5,
+  blocking: true,
 };
 const NO_IRS = {
   id: 'supplier-b',
   name: 'Supplier B',
   kind: AnnualAuditSortCodeEntityKind.Business,
   sortCode: 100,
+  yearBalance: 0,
+  blocking: false,
+};
+const DEFAULT_CATEGORY = {
+  taxCategoryId: 'default-category',
+  name: 'Not categorised',
+  ledgerRecordCount: 3,
+  chargeIds: ['charge-1', 'charge-2'],
+  yearBalance: 500,
+  blocking: true,
+};
+
+type Checks = {
+  status?: AnnualAuditStepStatus;
+  missingSortCode: unknown[];
+  missingIrsCode: unknown[];
+  defaultTaxCategory?: unknown;
 };
 
 async function render(
-  checks: { missingSortCode: unknown[]; missingIrsCode: unknown[] },
+  { status, defaultTaxCategory = null, ...lists }: Checks,
   manualData: { stepId: string; status: AnnualAuditStepStatus; notes: string | null }[] = [],
 ) {
   useQueryMock.mockReturnValue([
-    { data: { annualAuditSortCodeChecks: { id: 'owner:2025', ...checks } }, fetching: false },
+    {
+      data: {
+        annualAuditSortCodeChecks: {
+          id: 'owner:2025',
+          status:
+            status ??
+            (lists.missingSortCode.length > 0
+              ? AnnualAuditStepStatus.Pending
+              : AnnualAuditStepStatus.Completed),
+          defaultTaxCategory,
+          ...lists,
+        },
+      },
+      fetching: false,
+    },
     refetchMock,
   ]);
   const onStatusChange = vi.fn<(id: string, status: StepStatus) => void>();
@@ -105,19 +140,22 @@ const lastStatus = (onStatusChange: ReturnType<typeof vi.fn>) =>
   onStatusChange.mock.calls.at(-1)?.[1];
 
 describe('deriveSortCodeStepStatus', () => {
-  it('is completed only when no account lacks a sort code', () => {
+  it('follows the status the server derives', () => {
     const base = { adminBusinessId: 'owner', fetching: false, failed: false };
-    expect(deriveSortCodeStepStatus({ ...base, missingSortCodeCount: 0 })).toBe('completed');
-    expect(deriveSortCodeStepStatus({ ...base, missingSortCodeCount: 2 })).toBe('pending');
-    expect(deriveSortCodeStepStatus({ ...base, missingSortCodeCount: undefined })).toBe('blocked');
+    const completed = AnnualAuditStepStatus.Completed;
+    expect(deriveSortCodeStepStatus({ ...base, serverStatus: completed })).toBe('completed');
     expect(
-      deriveSortCodeStepStatus({ ...base, fetching: true, missingSortCodeCount: undefined }),
-    ).toBe('loading');
-    expect(deriveSortCodeStepStatus({ ...base, failed: true, missingSortCodeCount: 0 })).toBe(
+      deriveSortCodeStepStatus({ ...base, serverStatus: AnnualAuditStepStatus.Pending }),
+    ).toBe('pending');
+    expect(deriveSortCodeStepStatus({ ...base, serverStatus: undefined })).toBe('blocked');
+    expect(deriveSortCodeStepStatus({ ...base, fetching: true, serverStatus: undefined })).toBe(
+      'loading',
+    );
+    expect(deriveSortCodeStepStatus({ ...base, failed: true, serverStatus: completed })).toBe(
       'blocked',
     );
     expect(
-      deriveSortCodeStepStatus({ ...base, adminBusinessId: undefined, missingSortCodeCount: 0 }),
+      deriveSortCodeStepStatus({ ...base, adminBusinessId: undefined, serverStatus: completed }),
     ).toBe('blocked');
   });
 });
@@ -145,6 +183,9 @@ describe('Step05aValidateCodes', () => {
       '/tax-categories/category-a',
       '/businesses/supplier-a',
     ]);
+    // each with its year balance
+    expect(rows[0].textContent).toContain('-250.50');
+    expect(rows[1].textContent).toContain('1,000.00');
   });
 
   it('sets a sort code inline, on the right kind of entity, and refetches the check', async () => {
@@ -172,6 +213,53 @@ describe('Step05aValidateCodes', () => {
     expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
+  it('marks a missing IRS code with a year balance as blocking', async () => {
+    const { container, onStatusChange } = await render({
+      status: AnnualAuditStepStatus.Pending,
+      missingSortCode: [],
+      missingIrsCode: [{ ...NO_IRS, yearBalance: 300, blocking: true }],
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('pending');
+    const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
+    expect(irsSection.textContent).toContain('300.00');
+    expect(irsSection.textContent).toContain('Blocks');
+  });
+
+  it('reports the default category apart, with links to its charges and no sort code picker', async () => {
+    const { container, onStatusChange } = await render({
+      status: AnnualAuditStepStatus.Pending,
+      missingSortCode: [],
+      missingIrsCode: [],
+      defaultTaxCategory: DEFAULT_CATEGORY,
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('pending');
+    const section = container.querySelector('section[aria-label="Default tax category"]')!;
+    expect(section.textContent).toContain('3 ledger records post to the default category');
+    expect(section.textContent).toContain('Blocks');
+    expect(section.textContent).toContain('500.00');
+    expect(Array.from(section.querySelectorAll('a')).map(a => a.getAttribute('href'))).toEqual([
+      '/charges/charge-1',
+      '/charges/charge-2',
+      '/tax-categories/default-category/ledger',
+    ]);
+    expect(section.querySelector('[data-testid="pick-sort-code"]')).toBeNull();
+  });
+
+  it('only warns about the default category when its postings net to zero', async () => {
+    const { container, onStatusChange } = await render({
+      missingSortCode: [],
+      missingIrsCode: [],
+      defaultTaxCategory: { ...DEFAULT_CATEGORY, yearBalance: 0, blocking: false },
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('completed');
+    const section = container.querySelector('section[aria-label="Default tax category"]')!;
+    expect(section.textContent).toContain('Warning');
+    expect(section.textContent).toContain('net to zero');
+  });
+
   it('is completed when every account has a sort code, and lists missing IRS codes without blocking', async () => {
     const { container, onStatusChange } = await render({
       missingSortCode: [],
@@ -182,6 +270,7 @@ describe('Step05aValidateCodes', () => {
     const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
     expect(irsSection.textContent).toContain('Supplier B');
     expect(irsSection.textContent).toContain('sort code 100');
+    expect(irsSection.textContent).toContain('Warning');
     expect(container.querySelectorAll('[data-testid="pick-sort-code"]')).toHaveLength(0);
   });
 

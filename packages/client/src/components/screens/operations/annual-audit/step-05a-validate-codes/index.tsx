@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import { SortCodeSelect } from '@/components/common/inputs/sort-code-select.js';
+import { formatStringifyAmount } from '@/helpers/numbers.js';
 import { useClassifyEntities } from '@/hooks/use-classify-entities.js';
 import {
   AnnualAuditSortCodeChecksDocument,
@@ -25,17 +26,30 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
   query AnnualAuditSortCodeChecks($ownerId: UUID!, $year: Int!) {
     annualAuditSortCodeChecks(ownerId: $ownerId, year: $year) {
       id
+      status
       missingSortCode {
         id
         name
         kind
         sortCode
+        yearBalance
+        blocking
       }
       missingIrsCode {
         id
         name
         kind
         sortCode
+        yearBalance
+        blocking
+      }
+      defaultTaxCategory {
+        taxCategoryId
+        name
+        ledgerRecordCount
+        chargeIds
+        yearBalance
+        blocking
       }
     }
   }
@@ -59,32 +73,60 @@ function kindLabel(entity: CheckedEntity): string {
   return entity.kind === AnnualAuditSortCodeEntityKind.TaxCategory ? 'Tax category' : 'Business';
 }
 
+/** How many of the default category's charges are linked one by one; its ledger page has all */
+const DEFAULT_CATEGORY_CHARGE_LINKS = 20;
+
 /**
- * The status the data implies: done once every business and tax category in the year's ledger has
- * a sort code. A missing IRS code is reported but does not hold the step back.
+ * The status the data implies, as the server decides it (`annualAuditSortCodeChecks.status`): done
+ * when nothing blocks.
  */
 export function deriveSortCodeStepStatus({
   adminBusinessId,
   fetching,
   failed,
-  missingSortCodeCount,
+  serverStatus,
 }: {
   adminBusinessId?: string;
   fetching: boolean;
   failed: boolean;
-  missingSortCodeCount: number | undefined;
+  serverStatus: AnnualAuditStepStatus | undefined;
 }): StepStatus {
   if (!adminBusinessId) return 'blocked';
-  if (fetching && missingSortCodeCount === undefined) return 'loading';
-  if (failed || missingSortCodeCount === undefined) return 'blocked';
-  return missingSortCodeCount === 0 ? 'completed' : 'pending';
+  if (fetching && serverStatus === undefined) return 'loading';
+  if (failed || serverStatus === undefined) return 'blocked';
+  return serverStatus === AnnualAuditStepStatus.Completed ? 'completed' : 'pending';
+}
+
+function YearBalance({ amount }: { amount: number }): ReactElement {
+  return (
+    <span className="text-xs tabular-nums text-muted-foreground" title="Debits minus credits">
+      {formatStringifyAmount(amount)}
+    </span>
+  );
+}
+
+function BlockingBadge({ blocking }: { blocking: boolean }): ReactElement {
+  return blocking ? (
+    <Badge variant="destructive" className="text-xs">
+      Blocks
+    </Badge>
+  ) : (
+    <Badge variant="outline" className="text-xs">
+      Warning
+    </Badge>
+  );
 }
 
 /**
  * The reports group the books by sort code and IRS code, so every tax category and business in
- * the audited year's ledger has to carry them before they are generated. The step lists the ones
- * with no sort code, each with a sort code picker and a link to its page, and is done when none is
- * left. The ones with a sort code but no IRS code are listed too, without holding the step back.
+ * the audited year's ledger has to carry them before they are generated. The step lists:
+ *
+ * - the accounts with no sort code, each with a sort code picker and a link to its page (blocking);
+ * - the accounts with a sort code but no IRS code the 6111 report can resolve (blocking when they
+ *   have a year balance);
+ * - the postings to the default ("not categorised") tax category, which is never offered a sort
+ *   code: its charges need a real category (blocking when it has a year balance).
+ *
  * An accountant can still set the status by hand, with a note.
  */
 export function Step05aValidateCodes({
@@ -107,12 +149,13 @@ export function Step05aValidateCodes({
   const checks = data?.annualAuditSortCodeChecks;
   const missingSortCode = checks?.missingSortCode;
   const missingIrsCode = checks?.missingIrsCode ?? [];
+  const defaultTaxCategory = checks?.defaultTaxCategory;
 
   const status = deriveSortCodeStepStatus({
     adminBusinessId,
     fetching,
     failed: !!error,
-    missingSortCodeCount: missingSortCode?.length,
+    serverStatus: checks?.status,
   });
 
   const persistedStepRecord = useMemo(() => {
@@ -196,9 +239,9 @@ export function Step05aValidateCodes({
           <CollapsibleContent>
             <CardContent className="pt-0 border-t space-y-4">
               <p className="mt-3 text-xs text-muted-foreground">
-                The businesses and tax categories that are an account of a ledger record of {year}.
-                The annual reports group the books by sort code, so every one of them needs a sort
-                code; the step is done when this list is empty.
+                The businesses and tax categories that are an account of a ledger record of {year},
+                with their balance for the year (debits minus credits). The annual reports group the
+                books by sort code and IRS code; the step is done when nothing below blocks.
               </p>
 
               {error && (
@@ -237,6 +280,7 @@ export function Step05aValidateCodes({
                             <Badge variant="secondary" className="text-xs">
                               {kindLabel(entity)}
                             </Badge>
+                            <YearBalance amount={entity.yearBalance} />
                           </div>
                           <div className="flex items-center gap-2">
                             {savingIds.has(entity.id) && <Spinner />}
@@ -256,19 +300,68 @@ export function Step05aValidateCodes({
                 </section>
               )}
 
+              {defaultTaxCategory && (
+                <section aria-label="Default tax category" className="space-y-2">
+                  <h4 className="flex items-center gap-2 text-sm font-medium">
+                    {defaultTaxCategory.ledgerRecordCount} ledger{' '}
+                    {defaultTaxCategory.ledgerRecordCount === 1 ? 'record posts' : 'records post'}{' '}
+                    to the default category
+                    <BlockingBadge blocking={defaultTaxCategory.blocking} />
+                  </h4>
+                  <p className="text-xs text-muted-foreground">
+                    {defaultTaxCategory.name} is where a charge lands when it has no category, so it
+                    gets no sort code: give these charges their real tax category instead.{' '}
+                    {defaultTaxCategory.blocking
+                      ? 'Its balance for the year is not zero, so the step is not done.'
+                      : 'Its postings net to zero for the year; accept it only if it is a deliberate clearing account.'}{' '}
+                    Year balance: <YearBalance amount={defaultTaxCategory.yearBalance} />
+                  </p>
+                  <div className="flex flex-wrap gap-2 text-xs">
+                    {defaultTaxCategory.chargeIds
+                      .slice(0, DEFAULT_CATEGORY_CHARGE_LINKS)
+                      .map((chargeId, index) => (
+                        <a
+                          key={chargeId}
+                          href={ROUTES.CHARGES.DETAIL(chargeId)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="hover:underline"
+                        >
+                          Charge {index + 1}
+                        </a>
+                      ))}
+                    <a
+                      href={ROUTES.TAX_CATEGORIES.DETAIL_LEDGER(defaultTaxCategory.taxCategoryId)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium hover:underline"
+                    >
+                      {defaultTaxCategory.chargeIds.length > DEFAULT_CATEGORY_CHARGE_LINKS
+                        ? `All ${defaultTaxCategory.chargeIds.length} charges in its ledger`
+                        : 'Its ledger'}
+                    </a>
+                  </div>
+                </section>
+              )}
+
               {missingIrsCode.length > 0 && (
                 <section aria-label="Missing IRS codes" className="space-y-2">
                   <h4 className="text-sm font-medium">
                     With a sort code but no IRS code ({missingIrsCode.length})
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    Neither the account nor its sort code has an IRS code, so the annual reports
-                    leave its balance out. This does not hold the step back. Set a default IRS code
-                    on the sort code, or an IRS code on the account itself.
+                    Neither the account nor its sort code has an IRS code, so form 6111 leaves its
+                    balance out. An account with a balance for the year holds the step back; one
+                    whose year nets to zero is a warning. Set a default IRS code on the sort code,
+                    or an IRS code on the account itself.
                   </p>
                   <ul className="space-y-1">
                     {missingIrsCode.map(entity => (
-                      <li key={entity.id} data-entity-id={entity.id} className="text-sm">
+                      <li
+                        key={entity.id}
+                        data-entity-id={entity.id}
+                        className="flex flex-wrap items-center gap-2 text-sm"
+                      >
                         <a
                           href={entityHref(entity)}
                           target="_blank"
@@ -280,6 +373,8 @@ export function Step05aValidateCodes({
                         <span className="text-xs text-muted-foreground">
                           ({kindLabel(entity)}, sort code {entity.sortCode})
                         </span>
+                        <YearBalance amount={entity.yearBalance} />
+                        <BlockingBadge blocking={entity.blocking} />
                       </li>
                     ))}
                   </ul>

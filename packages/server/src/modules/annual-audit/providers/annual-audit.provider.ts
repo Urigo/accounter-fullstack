@@ -17,8 +17,6 @@ import type {
   AnnualAuditStepStatus,
   AnnualAuditStepStatusResult,
   IGetBalanceChargeQuery,
-  IGetSortCodeGapsQuery,
-  IGetSortCodeGapsResult,
   IGetStepStatusesQuery,
   IGetStepStatusQuery,
   IRemoveWorkingTemplateQuery,
@@ -194,31 +192,6 @@ const getBalanceCharge = sql<IGetBalanceChargeQuery>`
     AND l.max_value_date >= make_date($year, 12, 31)
     AND user_description ILIKE '%balance%'`;
 
-// The accounts of the owner ledger records whose invoice date falls in the year (the date the yearly
-// reports go by) that have no sort code, or no IRS code of their own and none on their sort code.
-// The IRS code fallback is the one the reports use: the entity code, else its sort code default.
-const getSortCodeGaps = sql<IGetSortCodeGapsQuery>`
-  WITH used AS (
-    SELECT DISTINCT entity.id
-    FROM accounter_schema.ledger_records lr
-    CROSS JOIN LATERAL (
-      VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
-    ) AS entity(id)
-    WHERE lr.owner_id = $ownerId
-      AND lr.invoice_date >= make_date($year::INTEGER, 1, 1)
-      AND lr.invoice_date < make_date($year::INTEGER + 1, 1, 1)
-      AND entity.id IS NOT NULL
-  )
-  SELECT fe.id, fe.name, fe.type, fe.sort_code, COALESCE(fe.irs_code, sc.default_irs_code) AS irs_code
-  FROM used
-  INNER JOIN accounter_schema.financial_entities fe
-    ON fe.id = used.id
-  LEFT JOIN accounter_schema.sort_codes sc
-    ON sc.key = fe.sort_code AND sc.owner_id = fe.owner_id
-  WHERE fe.sort_code IS NULL
-    OR COALESCE(fe.irs_code, sc.default_irs_code) IS NULL
-  ORDER BY lower(fe.name), fe.id;`;
-
 /** Step 05 evidence keys holding each report's working template. */
 const WORKING_TEMPLATE_KEYS: ReadonlyArray<{ reportType: AnnualAuditReportType; key: string }> = [
   { reportType: 'BALANCE_SHEET', key: 'balanceSheetTemplateName' },
@@ -329,16 +302,6 @@ export class AnnualAuditProvider {
   private async checkBalanceChargeExists(ownerId: string, year: number): Promise<string | null> {
     const result = await getBalanceCharge.run({ ownerId, year }, this.db);
     return result[0]?.id || null;
-  }
-
-  // ─── Step 5a: sort codes ─────────────────────────────────────────────────
-
-  /**
-   * The accounts of the owner's ledger in `year` that lack a sort code, or an IRS code (their own or
-   * their sort code's default). Split them with `splitSortCodeGaps`.
-   */
-  public getSortCodeGaps(ownerId: string, year: number): Promise<IGetSortCodeGapsResult[]> {
-    return getSortCodeGaps.run({ ownerId, year }, this.db);
   }
 
   // ─── Persistence: manual step statuses ───────────────────────────────────

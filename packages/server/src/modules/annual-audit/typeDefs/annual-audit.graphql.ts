@@ -32,7 +32,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
 
-    " The sort code check of the annual audit (step 5a): the businesses and tax categories that are a debit or credit account of a ledger record of the business whose invoice date falls in the audited year, and have no sort code, or have a sort code but no IRS code. The annual reports group the books by sort code and IRS code, so an account missing one is left out of them. Derived on each call, nothing is saved "
+    " The sort code check of the annual audit (step 5a), over the ledger records of the business whose invoice date falls in the audited year: the accounts (businesses and tax categories) with no sort code, those whose IRS code the 6111 report cannot resolve, and the postings to the default (not categorised) tax category, each with its year balance. The annual reports group the books by sort code and IRS code, so an account missing one is left out of them or misplaced. Derived on each call, nothing is saved "
     annualAuditSortCodeChecks(
       " the business whose ledger is checked; an explicit one must be within your read scope, with you as its owner or accountant "
       ownerId: UUID!
@@ -220,6 +220,27 @@ export default gql`
     kind: AnnualAuditSortCodeEntityKind!
     " the key of its sort code; null when it has none "
     sortCode: Int
+    " debits minus credits of its ledger records in the audited year, in the local currency "
+    yearBalance: Float!
+    " true when this account keeps the step from being completed: always for a missing sort code; for a missing IRS code, when the year balance reaches the 6111 report (half a shekel or more) "
+    blocking: Boolean!
+  }
+
+  " Ledger records of the audited year posted to the admin context's default tax category, the placeholder a charge falls back to when it has no category of its own "
+  type AnnualAuditDefaultTaxCategoryCheck {
+    " the owner ID, the year and the default tax category ID, joined with colons "
+    id: ID!
+    " the default tax category "
+    taxCategoryId: UUID!
+    name: String!
+    " ledger records of the year with the default category as a debit or credit account "
+    ledgerRecordCount: Int!
+    " the charges of those records, each once "
+    chargeIds: [UUID!]!
+    " debits minus credits of those records, in the local currency "
+    yearBalance: Float!
+    " true when the year balance reaches the 6111 report (half a shekel or more): the step is then not completed. Postings that net to zero only warn "
+    blocking: Boolean!
   }
 
   " The result of the sort code check (step 5a) of the annual audit "
@@ -229,10 +250,14 @@ export default gql`
     ownerId: UUID!
     " the audited tax year "
     year: Int!
-    " the accounts in the year's ledger with no sort code, by name. The step is done when this is empty "
+    " COMPLETED when nothing blocks: no account without a sort code, no account with a year balance and no IRS code, and no year balance on the default tax category. PENDING otherwise "
+    status: AnnualAuditStepStatus!
+    " the accounts in the year's ledger with no sort code, by name. The default tax category is never listed: it is reported in defaultTaxCategory "
     missingSortCode: [AnnualAuditSortCodeEntity!]!
-    " the accounts in the year's ledger with a sort code but no IRS code: none of their own and no default IRS code on their sort code, by name. They do not hold the step back, but the reports leave them out "
+    " the accounts in the year's ledger with a sort code for which the 6111 report resolves no IRS code (none of their own, no default on their sort code, and not the dividend category), by name. The report leaves them out "
     missingIrsCode: [AnnualAuditSortCodeEntity!]!
+    " the year's postings to the admin context's default tax category; null when there are none or the business has no default category "
+    defaultTaxCategory: AnnualAuditDefaultTaxCategoryCheck
   }
 
   " Persisted manual status for a single annual audit step "

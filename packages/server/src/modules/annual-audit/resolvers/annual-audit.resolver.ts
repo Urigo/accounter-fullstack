@@ -1,9 +1,15 @@
 import { errorSimplifier } from '../../../shared/errors.js';
+import { endOfTimelessYear, startOfTimelessYear } from '../../../shared/helpers/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
 import { assertValidUsedInYear } from '../../financial-entities/helpers/used-in-year.helper.js';
+import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
+import { resolveReportIrsCodes } from '../../reports/helpers/shaam6111.helper.js';
+import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
-import { splitSortCodeGaps } from '../helpers/sort-code-checks.helper.js';
+import { buildSortCodeChecks } from '../helpers/sort-code-checks.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditModule } from '../types.js';
 
@@ -48,8 +54,36 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
           allowedRoles: ANNUAL_AUDIT_ROLES,
           subject: 'annual audit',
         });
-        const rows = await injector.get(AnnualAuditProvider).getSortCodeGaps(ownerId, year);
-        return { id: `${ownerId}:${year}`, ownerId, year, ...splitSortCodeGaps(rows) };
+        // the year's ledger by invoice date, and the accounts and sort codes the 6111 report reads
+        const [ledgerRecords, accounts, sortCodes, adminContext] = await Promise.all([
+          injector.get(LedgerProvider).getLedgerRecordsByDates({
+            ownerId,
+            fromDate: startOfTimelessYear(year),
+            toDate: endOfTimelessYear(year),
+          }),
+          injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+          injector.get(SortCodesProvider).getAllSortCodes(),
+          injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
+        ]);
+        const checks = buildSortCodeChecks({
+          ledgerRecords,
+          accountsById: new Map(accounts.map(account => [account.id, account])),
+          irsCodeByEntity: resolveReportIrsCodes(accounts, sortCodes, {
+            dividendTaxCategoryId: adminContext?.dividends.dividendTaxCategoryId ?? null,
+          }),
+          defaultTaxCategoryId: adminContext?.defaultTaxCategoryId ?? null,
+        });
+        const { defaultTaxCategory } = checks;
+        return {
+          id: `${ownerId}:${year}`,
+          ownerId,
+          year,
+          ...checks,
+          defaultTaxCategory: defaultTaxCategory && {
+            ...defaultTaxCategory,
+            id: `${ownerId}:${year}:${defaultTaxCategory.taxCategoryId}`,
+          },
+        };
       } catch (error) {
         throw errorSimplifier(
           `Failed to get the annual audit sort code checks for owner ${requestedOwnerId}, year ${year}`,

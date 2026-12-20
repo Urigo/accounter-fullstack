@@ -45,7 +45,7 @@ import { taxRateConsistencyIssues } from './shaam6111-tax-rate.helper.js';
 export const SHAAM_6111_FILE_NAME = 'DKASPI.DAT';
 
 /** Balance sheet line of retained earnings (רווח (הפסד) שנצבר). */
-const RETAINED_EARNINGS_CODE = 9980;
+export const RETAINED_EARNINGS_CODE = 9980;
 
 /** The header's business description (תאור העסק) holds up to 50 characters. */
 const BUSINESS_DESCRIPTION_MAX_LENGTH = 50;
@@ -76,6 +76,41 @@ export function irsCodesByEntity(
   return irsCodes;
 }
 
+/**
+ * The 6111 code of every financial entity, as the report places it: `irsCodesByEntity` over the
+ * owners' sort code defaults, and the admin context's dividend category, when it has no IRS code
+ * of its own, as an appropriation of retained earnings (9980), never left out of the report.
+ * Anything that checks the books before the report (the annual audit) must resolve codes here.
+ */
+export function resolveReportIrsCodes(
+  financialEntities: readonly Pick<
+    IGetAllFinancialEntitiesResult,
+    'id' | 'irs_code' | 'sort_code' | 'owner_id'
+  >[],
+  sortCodes: readonly { owner_id: string; key: number; default_irs_code: number | null }[],
+  { dividendTaxCategoryId }: { dividendTaxCategoryId?: string | null } = {},
+): Map<string, number> {
+  const defaultIrsCodeBySortCode = new Map<string, number>();
+  for (const sortCode of sortCodes) {
+    if (sortCode.default_irs_code != null) {
+      defaultIrsCodeBySortCode.set(
+        `${sortCode.owner_id}:${sortCode.key}`,
+        sortCode.default_irs_code,
+      );
+    }
+  }
+  const irsCodes = irsCodesByEntity(financialEntities, defaultIrsCodeBySortCode);
+  if (dividendTaxCategoryId && !irsCodes.has(dividendTaxCategoryId)) {
+    irsCodes.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
+  }
+  return irsCodes;
+}
+
+/** Whether a balance reaches the report: it is filed in whole shekels, so less than half is none. */
+export function hasReportBalance(amount: number): boolean {
+  return Math.round(amount) !== 0;
+}
+
 const formatAmount = (amount: number) =>
   Math.round(amount).toLocaleString('en-US', { maximumFractionDigits: 0 });
 
@@ -93,7 +128,7 @@ function mappingIssues(
   const unmappedBySortCode = new Map<number | null, { total: number; names: string[] }>();
   const invalidCodes: string[] = [];
   for (const [entityId, amount] of cumulativeNetByEntity) {
-    if (Math.round(amount) === 0) {
+    if (!hasReportBalance(amount)) {
       continue;
     }
     const entity = financialEntitiesById.get(entityId);
@@ -181,29 +216,20 @@ export async function getShaam6111Data(
     taxAmounts,
   } = await loadAnnualTaxData(injector, financialEntityId, year);
 
-  const defaultIrsCodeBySortCode = new Map<string, number>();
   const sortCodeNames = new Map<number, string>();
   for (const sortCode of sortCodes) {
     if (sortCode.owner_id === financialEntityId || !sortCodeNames.has(sortCode.key)) {
       sortCodeNames.set(sortCode.key, sortCode.name);
     }
-    if (sortCode.default_irs_code != null) {
-      defaultIrsCodeBySortCode.set(
-        `${sortCode.owner_id}:${sortCode.key}`,
-        sortCode.default_irs_code,
-      );
-    }
   }
-  const irsCodeByEntity = irsCodesByEntity(financialEntities, defaultIrsCodeBySortCode);
+  // Declared dividends are debited to the admin context's dividend category, which the resolver
+  // places in retained earnings when it has no IRS code of its own
+  const dividendTaxCategoryId = ownerAdminContext?.dividends.dividendTaxCategoryId ?? null;
+  const irsCodeByEntity = resolveReportIrsCodes(financialEntities, sortCodes, {
+    dividendTaxCategoryId,
+  });
 
   const issues: Shaam6111Issue[] = [];
-
-  // Declared dividends are debited to the admin context's dividend category: without an IRS code
-  // of its own it is an appropriation of retained earnings (9980), never left out of the report
-  const dividendTaxCategoryId = ownerAdminContext?.dividends.dividendTaxCategoryId ?? null;
-  if (dividendTaxCategoryId && !irsCodeByEntity.has(dividendTaxCategoryId)) {
-    irsCodeByEntity.set(dividendTaxCategoryId, RETAINED_EARNINGS_CODE);
-  }
 
   // P&L for the tax year, and retained earnings from the P&L of every year up to it
   const yearNetByEntity = netAmountsByFinancialEntity(ledgerByYear.get(year) ?? []);
