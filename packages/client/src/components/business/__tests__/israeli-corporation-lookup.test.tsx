@@ -23,6 +23,7 @@ type QueryArgs = { variables: { corporationNumber: string }; pause: boolean };
 
 const guild: NonNullable<IsraeliCorporationLookupQuery['israeliCorporation']> = {
   id: '516232675',
+  kind: 'COMPANY',
   name: 'הגילדה למוצרי תוכנה בע"מ',
   englishName: 'SOFTWARE PRODUCTS GUILDA LTD',
   status: 'פעילה',
@@ -141,16 +142,40 @@ describe('IsraeliCorporationLookup', () => {
     expect(container.textContent).not.toContain('Fill empty fields');
   });
 
+  it('shows the kind and registry for a non-profit lookup', () => {
+    const nonProfit: NonNullable<IsraeliCorporationLookupQuery['israeliCorporation']> = {
+      ...guild,
+      id: '580000016',
+      kind: 'NON_PROFIT',
+      name: 'עמותת חסד (ע"ר)',
+      englishName: null,
+      status: 'רשומה',
+      corporationType: 'חינוך',
+      contactType: 'עמותה',
+      limitType: null,
+      registrationDate: '2010-03-15',
+      lastAnnualReport: 2024,
+    };
+    useQueryMock.mockReturnValue(queryResult({ data: { israeliCorporation: nonProfit } }));
+    render('580000016');
+
+    const text = container.textContent;
+    expect(text).toContain('עמותת חסד (ע"ר)');
+    expect(text).toContain('Non-profit');
+    expect(text).toContain('Israeli Non-Profits Registry');
+    expect(text).toContain('15/03/2010');
+  });
+
   it('says so when the registry does not list the number', () => {
     useQueryMock.mockReturnValue(queryResult({ data: { israeliCorporation: null } }));
     render('516232675');
-    expect(container.textContent).toContain('No company with this number');
+    expect(container.textContent).toContain('No matching company, partnership or non-profit');
   });
 
   it('says so when the registry could not be reached', () => {
     useQueryMock.mockReturnValue(queryResult({ error: new Error('upstream down') }));
     render('516232675');
-    expect(container.textContent).toContain("Couldn't reach the Israeli Corporations Registry");
+    expect(container.textContent).toContain("Couldn't reach the Israeli registry");
   });
 
   it('debounces a changed number and hides the previous result meanwhile', () => {
@@ -161,7 +186,7 @@ describe('IsraeliCorporationLookup', () => {
     // urql keeps the previous data while the next lookup is pending
     render('520018078');
     expect(lastQueryArgs().pause).toBe(true);
-    expect(container.textContent).toContain('Checking the Israeli Corporations Registry');
+    expect(container.textContent).toContain('Checking the Israeli registries');
     expect(container.textContent).not.toContain('הגילדה');
 
     act(() => {
