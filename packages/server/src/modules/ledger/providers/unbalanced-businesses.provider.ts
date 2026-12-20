@@ -77,14 +77,8 @@ export class UnbalancedBusinessesProvider {
   );
 
   public async insertChargeUnbalancedBusinesses(params: IInsertChargeUnbalancedBusinessesParams) {
-    if (params.unbalancedBusinesses.length) {
-      params.unbalancedBusinesses.map(({ chargeId }) => {
-        if (chargeId) this.invalidateByChargeId(chargeId);
-      });
-    }
-
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertChargeUnbalancedBusinesses.run(
+    const result = await insertChargeUnbalancedBusinesses.run(
       {
         unbalancedBusinesses: params.unbalancedBusinesses.map(business => ({
           ...business,
@@ -93,13 +87,18 @@ export class UnbalancedBusinessesProvider {
       },
       this.db,
     );
+    for (const { chargeId } of params.unbalancedBusinesses) {
+      if (chargeId) this.invalidateByChargeId(chargeId);
+    }
+    return result;
   }
 
-  public deleteChargeUnbalancedBusinesses(params: IDeleteChargeUnbalancedBusinessesParams) {
+  public async deleteChargeUnbalancedBusinesses(params: IDeleteChargeUnbalancedBusinessesParams) {
+    const result = await deleteChargeUnbalancedBusinesses.run(params, this.db);
     if (params.chargeId) {
       this.invalidateByChargeId(params.chargeId);
     }
-    return deleteChargeUnbalancedBusinesses.run(params, this.db);
+    return result;
   }
 
   /** Removes the unbalanced businesses of the given charges. */
@@ -110,19 +109,22 @@ export class UnbalancedBusinessesProvider {
     if (chargeIds.length === 0) {
       return;
     }
-    chargeIds.map(chargeId => this.invalidateByChargeId(chargeId));
     await deleteChargeUnbalancedBusinessesByChargeIds.run({ chargeIds }, client ?? this.db);
+    chargeIds.map(chargeId => this.invalidateByChargeId(chargeId));
   }
 
-  public deleteChargeUnbalancedBusinessesByBusinessId(businessId: string) {
-    return deleteChargeUnbalancedBusinessesByBusinessId.run({ businessId }, this.db);
+  public async deleteChargeUnbalancedBusinessesByBusinessId(businessId: string) {
+    const result = await deleteChargeUnbalancedBusinessesByBusinessId.run({ businessId }, this.db);
+    this.clearCache();
+    return result;
   }
 
-  public updateChargeUnbalancedBusiness(params: IUpdateChargeUnbalancedBusinessParams) {
+  public async updateChargeUnbalancedBusiness(params: IUpdateChargeUnbalancedBusinessParams) {
+    const result = await updateChargeUnbalancedBusiness.run(params, this.db);
     if (params.chargeId) {
       this.invalidateByChargeId(params.chargeId);
     }
-    return updateChargeUnbalancedBusiness.run(params, this.db);
+    return result;
   }
 
   public async invalidateByChargeId(chargeId: string) {

@@ -92,19 +92,22 @@ export class DepreciationCategoriesProvider {
     },
   );
 
-  public updateDepreciationCategory(params: IUpdateDepreciationCategoryParams) {
+  public async updateDepreciationCategory(params: IUpdateDepreciationCategoryParams) {
+    const result = await updateDepreciationCategory.run(params, this.dbProvider);
     this.clearCache();
-    return updateDepreciationCategory.run(params, this.dbProvider);
+    return result;
   }
 
-  public insertDepreciationCategory(params: IInsertDepreciationCategoryParams) {
+  public async insertDepreciationCategory(params: IInsertDepreciationCategoryParams) {
+    const result = await insertDepreciationCategory.run(params, this.dbProvider);
     this.clearCache();
-    return insertDepreciationCategory.run(params, this.dbProvider);
+    return result;
   }
 
-  public deleteDepreciationCategory(params: IDeleteDepreciationCategoryParams) {
-    this.cache.clear();
-    return deleteDepreciationCategory.run(params, this.dbProvider);
+  public async deleteDepreciationCategory(params: IDeleteDepreciationCategoryParams) {
+    const result = await deleteDepreciationCategory.run(params, this.dbProvider);
+    this.clearCache();
+    return result;
   }
 
   public clearCache() {

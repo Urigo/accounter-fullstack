@@ -261,10 +261,11 @@ export class IssuedDocumentsProvider {
   }
 
   public async updateIssuedDocument(params: IUpdateIssuedDocumentParams) {
+    const result = await updateIssuedDocument.run(params, this.db);
     if (params.documentId) {
       this.invalidateById(params.documentId);
     }
-    return updateIssuedDocument.run(params, this.db);
+    return result;
   }
 
   public async updateIssuedDocumentByExternalId(params: IUpdateIssuedDocumentByExternalIdParams) {
@@ -277,19 +278,29 @@ export class IssuedDocumentsProvider {
   }
 
   public async deleteIssuedDocument(params: IDeleteIssuedDocumentParams) {
+    const result = await deleteIssuedDocument.run(params, this.db);
     if (params.documentId) {
       this.invalidateById(params.documentId);
     }
-    return deleteIssuedDocument.run(params, this.db);
+    return result;
   }
 
   public async insertIssuedDocuments(params: IInsertIssuedDocumentsParams) {
-    this.allIssuedDocumentsCache = null;
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const issuedDocumentsWithOwnerId = params.issuedDocuments.map(doc =>
       reassureOwnerIdExists(doc, ownerId),
     );
-    return insertIssuedDocuments.run({ issuedDocuments: issuedDocumentsWithOwnerId }, this.db);
+    const result = await insertIssuedDocuments.run(
+      { issuedDocuments: issuedDocumentsWithOwnerId },
+      this.db,
+    );
+    this.allIssuedDocumentsCache = null;
+    for (const doc of result) {
+      if (doc.id) {
+        this.invalidateById(doc.id);
+      }
+    }
+    return result;
   }
 
   public async invalidateById(id: string) {

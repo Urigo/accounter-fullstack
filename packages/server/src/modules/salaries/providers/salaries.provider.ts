@@ -490,7 +490,6 @@ export class SalariesProvider {
    * point, so the check passes, and it is marked FINALIZED only afterwards).
    */
   public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const salaryRecords = params.salaryRecords.map(record => ({
       ...record,
@@ -500,17 +499,20 @@ export class SalariesProvider {
       await this.assertMonthsNotFinalized(salaryRecords, scope);
       return insertSalaryRecords.run({ salaryRecords }, scope);
     };
-    return client ? write(client) : this.db.transaction(write);
+    const result = client ? await write(client) : await this.db.transaction(write);
+    this.clearCache();
+    return result;
   }
 
   /** Updates a salary record, refusing a month whose payroll run is finalized. */
   public async updateSalaryRecord(params: IUpdateSalaryRecordParams) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return this.db.transaction(async client => {
+    const result = await this.db.transaction(async client => {
       await this.assertMonthsNotFinalized([{ ownerId, month: params.month }], client);
       return updateSalaryRecord.run(params, client);
     });
+    this.clearCache();
+    return result;
   }
 
   public clearCache() {

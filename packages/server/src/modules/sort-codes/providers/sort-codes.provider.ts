@@ -119,19 +119,21 @@ export class SortCodesProvider {
   );
 
   public async addSortCode(params: IInsertSortCodeParams) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertSortCode.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await insertSortCode.run(reassureOwnerIdExists(params, ownerId), this.db);
+    this.clearCache();
+    return result;
   }
 
   public async addSortCodes(params: IInsertSortCodesParams, client?: PoolClient) {
-    this.clearCache();
     const hasMissingOwnerId = params.sortCodes.some(sortCode => !sortCode.ownerId);
     const ownerId = hasMissingOwnerId
       ? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId
       : '';
     params.sortCodes = params.sortCodes.map(sortCode => reassureOwnerIdExists(sortCode, ownerId));
-    return insertSortCodes.run(params, client ?? this.db);
+    const result = await insertSortCodes.run(params, client ?? this.db);
+    this.clearCache();
+    return result;
   }
 
   public async updateSortCode(params: IUpdateSortCodeParams) {

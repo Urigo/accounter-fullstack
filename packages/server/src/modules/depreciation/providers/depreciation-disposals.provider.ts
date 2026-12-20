@@ -140,27 +140,34 @@ export class DepreciationDisposalsProvider {
   }
 
   public async insertDisposal(params: IInsertDepreciationDisposalParams) {
-    this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertDepreciationDisposal.run(reassureOwnerIdExists(params, ownerId), this.db);
-  }
-
-  public updateDisposal(params: IUpdateDepreciationDisposalParams) {
+    const result = await insertDepreciationDisposal.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
     this.clearCache();
-    return updateDepreciationDisposal.run(params, this.db);
+    return result;
   }
 
-  public deleteDisposal(params: IDeleteDepreciationDisposalParams) {
+  public async updateDisposal(params: IUpdateDepreciationDisposalParams) {
+    const result = await updateDepreciationDisposal.run(params, this.db);
     this.clearCache();
-    return deleteDepreciationDisposal.run(params, this.db);
+    return result;
   }
 
-  public replaceDisposalsChargeId(
+  public async deleteDisposal(params: IDeleteDepreciationDisposalParams) {
+    const result = await deleteDepreciationDisposal.run(params, this.db);
+    this.clearCache();
+    return result;
+  }
+
+  public async replaceDisposalsChargeId(
     params: IReplaceDepreciationDisposalsChargeIdParams,
     client?: PoolClient,
   ) {
+    const result = await replaceDepreciationDisposalsChargeId.run(params, client ?? this.db);
     this.clearCache();
-    return replaceDepreciationDisposalsChargeId.run(params, client ?? this.db);
+    return result;
   }
 
   public clearCache() {
