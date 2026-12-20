@@ -1,6 +1,10 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
-import { narrowReadScope, readScopeFromMemberships } from '../../../shared/helpers/auth-scope.js';
+import {
+  narrowReadScope,
+  readScopeFromMemberships,
+  resolveWriteTargetBusinessId,
+} from '../../../shared/helpers/auth-scope.js';
 import type { AuthContext } from '../../../shared/types/auth.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
@@ -25,14 +29,59 @@ export class ScopeProvider {
     private adminContextProvider: AdminContextProvider,
   ) {}
 
-  private async requireAuthContext(): Promise<AuthContext> {
-    const authContext = await this.authContextProvider.getAuthContext();
-    if (!authContext) {
-      throw new GraphQLError('Authentication required', {
-        extensions: { code: 'UNAUTHENTICATED' },
+  private requireAuthContext(): Promise<AuthContext> {
+    return this.authContextProvider.requireAuthContext();
+  }
+
+  /**
+   * The request's active business: the one row-level security binds every write to. Derived
+   * with the same `resolveWriteTargetBusinessId` helper as `TenantAwareDBClient`, so the two
+   * cannot drift. Throws `FORBIDDEN` when there is no active business.
+   */
+  public async getActiveBusinessId(): Promise<string> {
+    const authContext = await this.requireAuthContext();
+    const writeTarget = resolveWriteTargetBusinessId(
+      authContext.tenant.businessId,
+      authContext.activeReadScope,
+    );
+    if (!writeTarget) {
+      throw new GraphQLError('No active business for the authenticated user', {
+        extensions: { code: 'FORBIDDEN' },
       });
     }
-    return authContext;
+    return writeTarget.toLowerCase();
+  }
+
+  /** Whether `businessId` is the request's active business (case-insensitive). */
+  public async isActiveBusiness(businessId: string): Promise<boolean> {
+    return (await this.getActiveBusinessId()) === businessId.toLowerCase();
+  }
+
+  /**
+   * Throws `FORBIDDEN` unless the caller's membership in `businessId` carries one of
+   * `allowedRoles` (case-insensitive business ids). The `@requiresAnyRole` directive only checks
+   * the caller's primary membership; this checks a specific business the caller may be acting on.
+   */
+  public async assertRoleInBusiness(
+    businessId: string,
+    allowedRoles: readonly string[],
+    subject?: string,
+  ): Promise<void> {
+    const authContext = await this.requireAuthContext();
+    const normalizedBusinessId = businessId.toLowerCase();
+    const hasRole = (authContext.memberships ?? []).some(
+      membership =>
+        membership.businessId.toLowerCase() === normalizedBusinessId &&
+        allowedRoles.includes(membership.roleId),
+    );
+    if (!hasRole) {
+      throw new GraphQLError(
+        subject
+          ? `Your role in business ${normalizedBusinessId} does not allow access to its ${subject}`
+          : `Your role in business ${normalizedBusinessId} does not allow this action`,
+        { extensions: { code: 'FORBIDDEN' } },
+      );
+    }
   }
 
   /**
@@ -75,8 +124,9 @@ export class ScopeProvider {
       });
     }
 
+    const normalizedRequestedId = requestedBusinessId.toLowerCase();
     const isMember = (authContext.memberships ?? []).some(
-      membership => membership.businessId === requestedBusinessId,
+      membership => membership.businessId.toLowerCase() === normalizedRequestedId,
     );
     if (!isMember) {
       throw new GraphQLError('Not authorized to write to the requested business', {
@@ -84,7 +134,7 @@ export class ScopeProvider {
       });
     }
 
-    return requestedBusinessId;
+    return normalizedRequestedId;
   }
 
   /**
@@ -98,14 +148,15 @@ export class ScopeProvider {
     key: K,
   ): Promise<AdminContext[K] | null> {
     const scope = await this.getReadScope();
-    if (!scope.includes(businessId)) {
+    const scopedBusinessId = scope.find(id => id.toLowerCase() === businessId.toLowerCase());
+    if (!scopedBusinessId) {
       throw new GraphQLError('Business is outside the authorized read scope', {
         extensions: { code: 'FORBIDDEN' },
       });
     }
 
     const adminContext =
-      await this.adminContextProvider.adminContextByOwnerIdLoader.load(businessId);
+      await this.adminContextProvider.adminContextByOwnerIdLoader.load(scopedBusinessId);
     return adminContext ? adminContext[key] : null;
   }
 }

@@ -1,14 +1,14 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
-import type { AuthContext } from '../../../shared/types/auth.js';
-import { AuthContextProvider } from '../providers/auth-context.provider.js';
 import { ScopeProvider } from '../providers/scope.provider.js';
 
 /**
  * Owner (business) resolution and role checks shared by the annual reports (form 1214, form 901א,
  * the annual revenue report). Report-agnostic: each report passes the roles it allows and a short
  * description of its data for error messages.
+ *
+ * The auth primitives live on `AuthContextProvider` / `ScopeProvider`; this module only applies the
+ * report policy (which roles are allowed, and that writes target the request's active business).
  */
 
 export type ReportOwnerAccess = 'read' | 'write';
@@ -24,41 +24,13 @@ export interface ReportOwnerOptions {
   subject: string;
 }
 
-async function requireAuthContext(injector: Injector): Promise<AuthContext> {
-  const authContext = await injector.get(AuthContextProvider).getAuthContext();
-  if (!authContext) {
-    throw new GraphQLError('Authentication required', {
-      extensions: { code: 'UNAUTHENTICATED' },
-    });
-  }
-  return authContext;
-}
-
-/**
- * The request's active business: the one row-level security binds every write to. Derived exactly
- * as `TenantAwareDBClient` derives `app.current_business_id`, so the two cannot drift.
- */
-async function getActiveWriteTarget(injector: Injector): Promise<string> {
-  const authContext = await requireAuthContext(injector);
-  const writeTarget = resolveWriteTargetBusinessId(
-    authContext.tenant.businessId,
-    authContext.activeReadScope,
-  );
-  if (!writeTarget) {
-    throw new GraphQLError('No active business for the authenticated user', {
-      extensions: { code: 'FORBIDDEN' },
-    });
-  }
-  return writeTarget;
-}
-
 /**
  * Whether `ownerId` is the request's active business (the session's write target). Reads that
  * depend on session-wide settings (e.g. the tax computation, which reads the session's admin
  * context) are only consistent for that owner.
  */
 export async function isActiveReportOwner(injector: Injector, ownerId: string): Promise<boolean> {
-  return (await getActiveWriteTarget(injector)).toLowerCase() === ownerId.toLowerCase();
+  return injector.get(ScopeProvider).isActiveBusiness(ownerId);
 }
 
 /**
@@ -72,13 +44,17 @@ export async function hasReportOwnerRole(
   ownerId: string,
   options: Pick<ReportOwnerOptions, 'allowedRoles'>,
 ): Promise<boolean> {
-  const authContext = await requireAuthContext(injector);
-  const normalizedOwnerId = ownerId.toLowerCase();
-  return (authContext.memberships ?? []).some(
-    member =>
-      member.businessId.toLowerCase() === normalizedOwnerId &&
-      options.allowedRoles.includes(member.roleId),
-  );
+  try {
+    await injector
+      .get(ScopeProvider)
+      .assertRoleInBusiness(ownerId, options.allowedRoles, options.subject);
+    return true;
+  } catch (error) {
+    if (error instanceof GraphQLError && error.extensions?.code === 'FORBIDDEN') {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -93,14 +69,9 @@ export async function assertReportOwnerRole(
   ownerId: string,
   options: ReportOwnerOptions,
 ): Promise<void> {
-  if (!(await hasReportOwnerRole(injector, ownerId, options))) {
-    throw new GraphQLError(
-      `Your role in business ${ownerId.toLowerCase()} does not allow access to its ${options.subject}`,
-      {
-        extensions: { code: 'FORBIDDEN' },
-      },
-    );
-  }
+  await injector
+    .get(ScopeProvider)
+    .assertRoleInBusiness(ownerId, options.allowedRoles, options.subject);
 }
 
 /**
@@ -130,23 +101,23 @@ export async function resolveReportOwner(
   access: ReportOwnerAccess,
   options: ReportOwnerOptions,
 ): Promise<string> {
+  const scopeProvider = injector.get(ScopeProvider);
   const ownerId = requestedOwnerId?.toLowerCase();
   if (!ownerId) {
-    const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
-    await assertReportOwnerRole(injector, activeOwnerId, options);
+    const activeOwnerId = (await scopeProvider.getActiveBusinessId()).toLowerCase();
+    await scopeProvider.assertRoleInBusiness(activeOwnerId, options.allowedRoles, options.subject);
     return activeOwnerId;
   }
 
-  const scopeProvider = injector.get(ScopeProvider);
   if (access === 'read') {
     await scopeProvider.getReadScope([ownerId]);
-    await assertReportOwnerRole(injector, ownerId, options);
+    await scopeProvider.assertRoleInBusiness(ownerId, options.allowedRoles, options.subject);
     return ownerId;
   }
 
   await scopeProvider.resolveWriteTarget(ownerId);
-  await assertReportOwnerRole(injector, ownerId, options);
-  const activeOwnerId = (await getActiveWriteTarget(injector)).toLowerCase();
+  await scopeProvider.assertRoleInBusiness(ownerId, options.allowedRoles, options.subject);
+  const activeOwnerId = (await scopeProvider.getActiveBusinessId()).toLowerCase();
   if (activeOwnerId !== ownerId) {
     throw new GraphQLError(
       `Switch the active business to ${ownerId} to edit its ${options.subject} (the active business is ${activeOwnerId})`,
