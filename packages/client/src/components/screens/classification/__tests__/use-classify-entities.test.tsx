@@ -25,7 +25,7 @@ describe('useClassifyEntities', () => {
   let classify: ReturnType<typeof useClassifyEntities>['classify'];
 
   function Harness(): ReactElement {
-    // eslint-disable-next-line react-hooks/globals -- the test reads what the hook returned
+    // oxlint-disable-next-line react-hooks/globals -- the test reads what the hook returned
     classify = useClassifyEntities().classify;
     return <div />;
   }

@@ -1,6 +1,7 @@
 import type { LoaderFunctionArgs } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { businessQuery } from '../../../components/screens/businesses/business.js';
+import { REMEMBERED_USER_CONTEXT_KEY } from '../../../helpers/remembered-user-context.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { businessLoader } from '../business-loader.js';
 
@@ -72,6 +73,57 @@ describe('businessLoader', () => {
     landingMock.mockReturnValue(null);
     readContextMock.mockReset();
     readContextMock.mockResolvedValue(USER_CONTEXT);
+    localStorage.clear();
+  });
+
+  const remember = (context: unknown, scope = '') =>
+    localStorage.setItem(REMEMBERED_USER_CONTEXT_KEY, JSON.stringify({ scope, context }));
+
+  it('starts the tab prefetch with the remembered user context, without waiting for a new one', async () => {
+    const remembered = { activeReadScope: ['owner-2'], adminBusinessId: 'owner-2' };
+    remember(remembered);
+    // The user context is still on its way.
+    readContextMock.mockReturnValue(new Promise(() => {}));
+    fetchMock.mockReturnValue(new Promise(() => {}));
+
+    void runLoader({ businessId: 'business-1' }, '/businesses/x?tab=ledger');
+    await settle();
+
+    expect(landingMock).toHaveBeenCalledOnce();
+    expect(landingMock.mock.calls[0][2]).toEqual(remembered);
+    expect(readContextMock).not.toHaveBeenCalled();
+  });
+
+  it('waits for the user context when the remembered one was read in another business scope', async () => {
+    remember({ activeReadScope: ['owner-2'], adminBusinessId: 'owner-2' }, 'owner-2');
+    fetchMock.mockReturnValue(new Promise(() => {}));
+
+    void runLoader({ businessId: 'business-1' }, '/businesses/x?tab=ledger');
+    await settle();
+
+    expect(landingMock).toHaveBeenCalledOnce();
+    expect(landingMock.mock.calls[0][2]).toBe(USER_CONTEXT);
+  });
+
+  it('starts no tab prefetch from a remembered context when a request cannot carry credentials', async () => {
+    remember(USER_CONTEXT);
+    canSendMock.mockResolvedValue(false);
+    fetchMock.mockResolvedValue(DATA);
+
+    await runLoader({ businessId: 'business-1' }, '/businesses/x?tab=ledger');
+    await settle();
+
+    expect(landingMock).not.toHaveBeenCalled();
+  });
+
+  it('ignores a remembered context it cannot read', async () => {
+    localStorage.setItem(REMEMBERED_USER_CONTEXT_KEY, '{not json');
+    fetchMock.mockReturnValue(new Promise(() => {}));
+
+    void runLoader({ businessId: 'business-1' }, '/businesses/x?tab=ledger');
+    await settle();
+
+    expect(landingMock.mock.calls[0][2]).toBe(USER_CONTEXT);
   });
 
   it('starts the prefetch of the tab in the URL beside the page query, with the user context', async () => {

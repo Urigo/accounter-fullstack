@@ -1,7 +1,7 @@
 /**
  * Names, slots, ports and arguments for `yarn stack` (`./cli.ts`).
  *
- * Kept free of side effects (no dotenv, no `pg`, no processes), so the unit test exercises it
+ * Kept free of side effects (no .env loading, no `pg`, no processes), so the unit test exercises it
  * without a database or a shell.
  */
 import { homedir } from 'node:os';
@@ -301,7 +301,7 @@ function refuseExtra(args: readonly string[], allowed: number, command: string):
 
 /**
  * Settings that must reach neither the server nor the client from the caller's shell or a `.env`
- * file: dotenv never overrides a variable that is set, even to an empty string, so setting these
+ * file: the env loader never overrides a variable that is set, even to an empty string, so setting these
  * to `''` shuts out whatever a `.env` would have said.
  */
 export const ISOLATED_ENV: Readonly<Record<string, string>> = {

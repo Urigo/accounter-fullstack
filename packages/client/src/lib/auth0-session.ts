@@ -1,3 +1,5 @@
+import { REMEMBERED_USER_CONTEXT_KEY } from '../helpers/remembered-user-context.js';
+
 const AUTH0_SCOPE = 'openid profile email offline_access';
 
 function buildAuth0CachePrefix(clientId: string, audience: string): string {
@@ -75,7 +77,8 @@ export function hasStoredAuth0Session(): boolean {
 export function clearStoredAuth0Session(): void {
   try {
     const auth0KeyPrefixes = ['@@auth0spajs@@', 'a0.spajs.txs'];
-    const exactKeys = ['auth0.is.authenticated'];
+    // The user context is the signed-in user's: the next one must not start from it.
+    const exactKeys = ['auth0.is.authenticated', REMEMBERED_USER_CONTEXT_KEY];
     Object.keys(localStorage)
       .filter(
         key => exactKeys.includes(key) || auth0KeyPrefixes.some(prefix => key.startsWith(prefix)),

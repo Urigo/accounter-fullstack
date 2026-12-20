@@ -10,16 +10,18 @@
 // LEUMI_OUTPUT_DIR  write every response as JSON into this folder. Without it only counts
 //                   and validation results are printed — never account data.
 // LEUMI_MONTHS      how many months back to read (default 36).
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addDays, addMonths, format, startOfMonth, subMonths } from 'date-fns';
-import dotenv from 'dotenv';
 import { chromium } from 'playwright';
 import { init } from '../index.js';
 import { leumi } from '../scrapers/leumi/index.js';
 import type { LeumiResult } from '../scrapers/leumi/index.js';
 
-dotenv.config({ path: [`.env`, `../../.env`] });
+// Either file may be missing; neither overrides a variable that is already set, so the first wins.
+for (const file of ['.env', '../../.env']) {
+  if (existsSync(file)) process.loadEnvFile(file);
+}
 
 const outputDir = process.env['LEUMI_OUTPUT_DIR'];
 const months = Number(process.env['LEUMI_MONTHS'] ?? 36);

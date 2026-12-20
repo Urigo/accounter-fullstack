@@ -263,6 +263,7 @@ const config: CodegenConfig = {
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
           Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
+          Suggestions: '../modules/financial-entities/types.js#SuggestionsProto',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',

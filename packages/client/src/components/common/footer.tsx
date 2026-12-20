@@ -6,7 +6,7 @@ type FooterProps = {
 
 export const Footer = ({ children }: FooterProps): ReactElement => {
   if (!children) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
   return (

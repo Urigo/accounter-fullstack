@@ -9,7 +9,7 @@ import {
 } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { getPcn874String } from '../helpers/pcn.helper.js';
+import { getPcn874String, isSamePcn874Content } from '../helpers/pcn.helper.js';
 import { VatReportProvider } from '../providers/vat-report.provider.js';
 import type { ReportsModule } from '../types.js';
 
@@ -28,7 +28,7 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
           .get(VatReportProvider)
           .getReportByBusinessIdAndMonthDateLoader.load([financialEntityId, monthDate]);
         if (!existingContent && reportContent.split('\n').length > 2) {
-          if (validatePcn874(reportContent)) {
+          if (!validatePcn874(reportContent)) {
             throw new GraphQLError('Invalid PCN874 content');
           }
           // insert the report
@@ -78,7 +78,9 @@ export const pcn874Resolvers: ReportsModule.Resolvers = {
                   date: monthDate,
                   business: financialEntity,
                   content: generatedReport,
-                  diffContent: savedReport === generatedReport ? undefined : savedReport,
+                  diffContent: isSamePcn874Content(savedReport, generatedReport)
+                    ? undefined
+                    : savedReport,
                 });
               } else {
                 if (generatedReport.split('\n').length > 2) {

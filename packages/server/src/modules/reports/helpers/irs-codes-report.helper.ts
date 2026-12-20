@@ -53,16 +53,12 @@ export function groupLedgerRecordsByIrsCode(
         null;
       const amount = Number(record[slot.amount] ?? 0) * slot.sign;
 
-      let group = groups.get(irsCode);
-      if (!group) {
-        group = new Map();
-        groups.set(irsCode, group);
-      }
-      let accumulator = group.get(entityId);
-      if (!accumulator) {
-        accumulator = { name: entity?.name ?? entityId, amount: 0, ledgerRecords: new Map() };
-        group.set(entityId, accumulator);
-      }
+      const group = groups.getOrInsertComputed(irsCode, () => new Map());
+      const accumulator = group.getOrInsertComputed(entityId, () => ({
+        name: entity?.name ?? entityId,
+        amount: 0,
+        ledgerRecords: new Map(),
+      }));
       accumulator.amount += amount;
       accumulator.ledgerRecords.set(record.id, record);
     }

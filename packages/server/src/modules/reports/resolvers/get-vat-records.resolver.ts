@@ -37,6 +37,12 @@ export type GetVatRecordsOptions = {
    * read only `income`/`expenses`, so they pass `false` to skip it entirely.
    */
   includeChargeBuckets?: boolean;
+  /**
+   * Whether to tax-adjust the documents into `income`/`expenses`. A request for the charge lists
+   * alone (the VAT report screen's lazy sections) passes `false`: the documents are still sorted
+   * into income and expense, so the lists come out the same, but no record is computed.
+   */
+  includeRecords?: boolean;
 };
 
 /**
@@ -50,7 +56,7 @@ export const getVatRecords = async (
   injector: Injector,
   options: GetVatRecordsOptions = {},
 ): Promise<VatReportRecords> => {
-  const { includeChargeBuckets = true } = options;
+  const { includeChargeBuckets = true, includeRecords = true } = options;
   const {
     authorities: { vatReportExcludedBusinessNames },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -235,7 +241,7 @@ export const getVatRecords = async (
     const completeIncomeRecords = incomeRecords.filter(isComplete);
     const completeExpenseRecords = expenseRecords.filter(isComplete);
 
-    if (completeIncomeRecords.length + completeExpenseRecords.length > 0) {
+    if (includeRecords && completeIncomeRecords.length + completeExpenseRecords.length > 0) {
       // TODO: what if no exchange dates found?
       await allSettledOrThrow([
         ...completeIncomeRecords.map(async rawRecord =>
@@ -293,8 +299,12 @@ export const getVatRecords = async (
 
     const documentDay = (record: RawVatReportRecord) =>
       record.documentDate ? getTimelessDateDay(record.documentDate) : 0;
-    response.income = response.income.sort((a, b) => documentDay(b) - documentDay(a));
-    response.expenses = response.expenses.sort((a, b) => documentDay(b) - documentDay(a));
+    // Newest day first; within a day by document id, so the order never depends on which tax
+    // adjustment happened to finish first.
+    const byDayThenDocument = (a: RawVatReportRecord, b: RawVatReportRecord) =>
+      documentDay(b) - documentDay(a) || a.documentId.localeCompare(b.documentId);
+    response.income = response.income.sort(byDayThenDocument);
+    response.expenses = response.expenses.sort(byDayThenDocument);
 
     return response;
   } catch (e) {

@@ -23,7 +23,7 @@ import { Button } from '../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
 import { SalariesMonthTable, sumFigures, type SalaryRecord } from './salaries-month-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SalaryScreenRecords(
     $fromDate: TimelessDate!

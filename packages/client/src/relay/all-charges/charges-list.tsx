@@ -173,24 +173,7 @@ export function ChargesList({
     [discussionParts],
   );
 
-  // Reads a charge again from the server after an edit: its row, and its details as well when
-  // they are open. The store takes the answer, and whatever shows the charge follows the store.
-  const refreshCharge = useCallback(
-    (chargeId: string, withDetails: boolean) => {
-      if (!withDetails) {
-        // Details the store has from before the edit (a prefetch as the pointer went to the row's
-        // controls) are out of date now: opening the row must ask again, not show them as fresh.
-        forgetSent(chargeExpansionQuery, { id: chargeId });
-      }
-      fetchQuery<ChargeRowsRefetchQuery>(
-        environment,
-        chargeRowRefetchQuery,
-        { id: chargeId, withDetails },
-        { fetchPolicy: 'network-only' },
-      ).subscribe({});
-    },
-    [environment],
-  );
+  const refreshCharge = useRefreshCharge();
 
   const connectionId = connection.__id;
   const removeRow = useCallback(
@@ -462,7 +445,31 @@ export function ChargesList({
  * renders that row again and leaves the others alone. The row object stays the same while its
  * charge does, so what its cells read from the table's state comes in as props of its own.
  */
-const ChargesListRow = memo(function ChargesListRow({
+/**
+ * Reads a charge again from the server after an edit: its row, and its details as well when they
+ * are open. The store takes the answer, and whatever shows the charge follows the store.
+ */
+export function useRefreshCharge(): (chargeId: string, withDetails: boolean) => void {
+  const environment = useRelayEnvironment();
+  return useCallback(
+    (chargeId: string, withDetails: boolean) => {
+      if (!withDetails) {
+        // Details the store has from before the edit (a prefetch as the pointer went to the row's
+        // controls) are out of date now: opening the row must ask again, not show them as fresh.
+        forgetSent(chargeExpansionQuery, { id: chargeId });
+      }
+      fetchQuery<ChargeRowsRefetchQuery>(
+        environment,
+        chargeRowRefetchQuery,
+        { id: chargeId, withDetails },
+        { fetchPolicy: 'network-only' },
+      ).subscribe({});
+    },
+    [environment],
+  );
+}
+
+export const ChargesListRow = memo(function ChargesListRow({
   row,
   expanded,
   selected,

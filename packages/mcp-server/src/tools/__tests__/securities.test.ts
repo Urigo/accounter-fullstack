@@ -43,7 +43,7 @@ function clientReturning(data: unknown, capture?: (init: RequestInit) => void) {
   });
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const runTool = (tool: ToolDefinition<any>, client: UpstreamGraphQLClient, rawArgs: unknown, auth = authContext()) =>
   executeRegisteredTool({
     tool,

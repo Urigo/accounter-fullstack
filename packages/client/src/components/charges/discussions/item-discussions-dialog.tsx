@@ -21,7 +21,7 @@ import { DiscussionTabs, type DiscussionsTab, type TabbedDiscussion } from './di
 import { documentItemLabel, transactionItemLabel } from './discussion-view.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DocumentDiscussions($documentId: UUID!) {
     documentById(documentId: $documentId) {
@@ -45,7 +45,7 @@ import { useDiscussionActions } from './use-discussion-actions.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TransactionDiscussions($transactionIds: [UUID!]!) {
     transactionsByIDs(transactionIDs: $transactionIds) {

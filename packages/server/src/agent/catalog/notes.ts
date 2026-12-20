@@ -153,8 +153,8 @@ export const notes: readonly Note[] = [
       'where the business is the creditor; expenses is input VAT, where it is the debtor, and ' +
       'only documents with a VAT amount appear there. summary holds the totals as filed; ' +
       'totalVat is positive to pay and negative to receive. missingInfo lists charges of the ' +
-      'month that fail validation, differentMonthDoc valid charges that gave no row. Never pass ' +
-      'chargesType: it works inverted. See vatReport and vatReportSummary.',
+      'month that fail validation, otherCharges valid charges that gave no row. See vatReport ' +
+      'and vatReportSummary.',
   },
   {
     id: 'uploads',

@@ -20,7 +20,7 @@ import {
  *
  * Nothing in this file can reach a database:
  * - `pg` is replaced, so `new pg.Client()` returns a recorder with no socket behind it;
- * - `dotenv` is replaced, so no `.env` on the machine running the suite is read, and a test
+ * - the env-file loaders are replaced, so no `.env` on the machine running the suite is read, and a test
  *   decides what "the file" holds;
  * - the seeding steps are replaced, so nothing else runs SQL;
  * - and should the `pg` mock ever stop applying, remote hosts here use the reserved `.invalid`
@@ -47,7 +47,7 @@ const pgState = vi.hoisted(() => ({
   serverDatabase: null as string | null,
 }));
 
-/** What dotenv reports as the contents of the env file(s). Nothing is copied to process.env. */
+/** What the loaders report as the contents of the env file(s). Nothing is copied to process.env. */
 const envFile = vi.hoisted(() => ({ parsed: {} as Record<string, string> }));
 
 const steps = vi.hoisted(() => ({
@@ -94,7 +94,14 @@ vi.mock('pg', async importOriginal => {
   return { ...actual, default: { ...actual.default, Client }, Client };
 });
 
-vi.mock('dotenv', () => ({ config: vi.fn(() => ({ parsed: envFile.parsed })) }));
+// The seed loads `.env` through the migrations loader, and test-db-config (which it imports via
+// fixture-loader) through the server's copy: both report the same file contents.
+vi.mock('../../packages/migrations/src/env-files.js', () => ({
+  loadEnvFiles: vi.fn(() => envFile.parsed),
+}));
+vi.mock('../../packages/server/src/shared/helpers/env-files.js', () => ({
+  loadEnvFiles: vi.fn(() => envFile.parsed),
+}));
 
 vi.mock('../../packages/server/scripts/seed-admin-context.js', () => ({
   seedAdminCore: steps.seedAdminCore,

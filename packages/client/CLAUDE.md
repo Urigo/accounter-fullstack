@@ -1,8 +1,8 @@
 # Client Package
 
 React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
-page and the tax category page read through Relay instead of urql: see
-[Relay](#relay-all-charges-business-and-tax-category-pages) below.
+page, the tax category page and the VAT monthly report read through Relay instead of urql: see
+[Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
 
 ## Directory Structure
 
@@ -39,11 +39,11 @@ page and the tax category page read through Relay instead of urql: see
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
-## Relay (All Charges, business and tax category pages)
+## Relay (All Charges, business, tax category and VAT report pages)
 
-- All Charges (`src/relay/all-charges`), the business page and the tax category page read the server
-  through Relay. Every other screen uses urql as described above. `src/relay/README.md` has the
-  rules; read it before touching any of them.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page and the VAT
+  monthly report read the server through Relay. Every other screen uses urql as described above.
+  `src/relay/README.md` has the rules; read it before touching any of them.
 - A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
   it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
   its own (`useSectionQuery`). The Relay compiler reads all of `src`.
@@ -64,11 +64,15 @@ page and the tax category page read through Relay instead of urql: see
   `shared-fragments.test.ts` fails.
 - Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
   plain data (`src/relay/testing.ts`).
-- The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
-  row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
-  `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge
-  again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should pass the charge it
-  gets back to `onSaved`.
+- The VAT report saves through Relay too: shared cells take their mutation hooks from
+  `useChargeHooks()` (`src/components/charges/charge-hooks.ts`), and the report provides the Relay
+  versions (`src/relay/mutations/`). A new edit in a shared cell needs both versions; see "Edits
+  through Relay" in `src/relay/README.md`.
+- Elsewhere, the cells and their mutation hooks are the shared urql ones. An edit whose mutation
+  hands back the row (tags) or the new accountant status is written into Relay's store
+  (`writeSavedCharge`, `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row
+  reads its charge again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should
+  pass the charge it gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 

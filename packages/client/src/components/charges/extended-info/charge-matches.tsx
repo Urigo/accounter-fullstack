@@ -5,7 +5,7 @@ import { ChargeMatchesDocument } from '../../../gql/graphql.js';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '../../ui/accordion.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeMatches($chargeId: UUID!) {
     findChargeMatches(chargeId: $chargeId) {
