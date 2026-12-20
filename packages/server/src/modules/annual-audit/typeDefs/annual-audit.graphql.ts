@@ -328,7 +328,7 @@ export default gql`
     OTHER_MOVEMENTS_EXPLAINED
     " linkage, interest and fines paid on tax and booked against the tax payable are on accounts the tax computation adds back (the fines tax category, or a tax-excluded account on sort code 990), or explained with a note "
     NON_DEDUCTIBLE_ADDED_BACK
-    " linkage and interest received on a tax refund (money received from the tax authority) and booked against the tax payable are on an account the tax computation leaves out of taxable income (a tax-excluded account on sort code 990), or explained with a note "
+    " linkage and interest received on tax (on a refund, an assessment or a year-end correction, with or without money received) and booked against the tax authority side of the tax payable, not a withholding account, are on an account the tax computation leaves out of taxable income (a tax-excluded account on sort code 990), or explained with a note "
     REFUND_LINKAGE_EXCLUDED
     " the closing balance equals the ledger balance of the tax authority's sort code (the balance-sheet line), no account of that line with a balance is missing from the tax payable accounts, and none of them is outside it "
     CLOSING_BALANCE_MATCHES_LEDGER

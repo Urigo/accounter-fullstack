@@ -150,8 +150,6 @@ export interface TaxPayableMovement {
   reason: string;
   /** For an advance, the month it pays for */
   advancePeriod: TaxPayableAdvancePeriod | null;
-  /** Money received from the tax authority: a credit to the accounts against the business's own accounts */
-  moneyReceived: boolean;
   /**
    * Linkage, interest and fines booked to the profit and loss against the tax payable, in this
    * charge. In Israel these are not deductible, so each must be an add-back of the tax computation.
@@ -552,7 +550,6 @@ function buildMovements(
       relatedYear,
       reason,
       advancePeriod,
-      moneyReceived: amount > 0 && [...counterAccountIds].some(id => internalWalletIds.has(id)),
       expenseAccounts,
       note: input.notes.get(chargeId)?.trim() || null,
       recordIds: records.map(record => record.id),
@@ -669,10 +666,10 @@ export function buildTaxPayableRollForward(
         ? 'Linkage, interest and fines paid on tax are booked to accounts the tax computation adds back'
         : `${notAddedBack.length} movements book an expense against the tax payable to an account the tax computation does not add back (neither the fines tax category nor a tax-excluded account on sort code 990)`,
   });
-  // only money received from the tax authority (a refund) can carry linkage and interest on it
-  const refundIncomeTaxed = flagged(account => account.amount < 0 && !account.addedBack).filter(
-    movement => movement.moneyReceived,
-  );
+  // income on the tax authority side, whether or not money moved with it (a year-end correction, an
+  // assessment), is linkage or interest on tax; income against a withholding account is left out
+  // when the movements are built
+  const refundIncomeTaxed = flagged(account => account.amount < 0 && !account.addedBack);
   checks.push({
     kind: 'REFUND_LINKAGE_EXCLUDED',
     passed: refundIncomeTaxed.length === 0,
