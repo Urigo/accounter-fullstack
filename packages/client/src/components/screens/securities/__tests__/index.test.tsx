@@ -94,6 +94,10 @@ function holding(index: number, overrides: Record<string, unknown> = {}) {
       averageCost: { raw: 100 + index, formatted: `$${100 + index}` },
       totalBought: { raw: 1000 + index, formatted: `$${1000 + index}` },
       totalSold: { raw: 0, formatted: '$0' },
+      costBasis: {
+        id: `security-${index}`,
+        amount: { raw: 1200 + index, formatted: `$${1200 + index}.50` },
+      },
       historyStartDate: '2024-01-05',
       lastExecutionDate: '2024-03-10',
     },
@@ -308,6 +312,7 @@ describe('Securities screen', () => {
           averageCost: null,
           totalBought: null,
           totalSold: null,
+          costBasis: null,
           historyStartDate: null,
           lastExecutionDate: null,
         },
@@ -318,6 +323,14 @@ describe('Securities screen', () => {
       act(() => root.render(<Harness />));
     }).not.toThrow();
     expect(container.textContent).toContain('—');
+  });
+
+  it('shows the cost of what is held next to the paid-for figures', () => {
+    mockHoldings([holding(3)]);
+    act(() => root.render(<Harness />));
+
+    expect(container.textContent).toContain('Cost of holding');
+    expect(container.textContent).toContain('$1203.50');
   });
 
   it('links each security to its own page', () => {
