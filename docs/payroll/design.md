@@ -67,9 +67,11 @@ of them.
 The balance before a month is walked forward from the latest known one: a row with a balance, an
 opening balance (which wins a tie), or the start of work when the records reach back to it. Each
 later row adds its accrual (the recorded one, or the statutory one for the seniority year, job share
-and work days a week) and subtracts what was taken and redeemed. Days are full working days of the
-employee's week: a part-timer accrues by job share and takes full days. When no balance can be
-reached, the balance is unknown, never 0. The payroll engine and the vacation reserve
+and work days a week) and subtracts what was taken and redeemed. A monthly employee's start month
+earns only the part of the month they were employed in, rounded to the half day, as payslips do; an
+hourly month is not prorated, since its hours already count only the days worked. Days are full
+working days of the employee's week: a part-timer accrues by job share and takes full days. When no
+balance can be reached, the balance is unknown, never 0. The payroll engine and the vacation reserve
 (`vacationReserveSchedule`) share this walk (`salaries/helpers/leave-balance.helper.ts`); the
 reserve values the year-end balance at a full-time day's wage checked against the December salary
 record (hourly staff: the higher of the 3-month and 12-month average hourly pay) and adds the

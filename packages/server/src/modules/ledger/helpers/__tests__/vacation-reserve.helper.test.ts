@@ -321,7 +321,7 @@ describe('calculateVacationReserveAmount', () => {
     ]);
   });
 
-  it('reserves an employee hired during the year for the months worked', async () => {
+  it('reserves an employee hired during the year for the months worked, the start month in part', async () => {
     const schedule = await buildVacationReserveSchedule(
       makeInjector({
         employees: [{ business_id: 'employee', start_work_date: '2024-07-15' }],
@@ -329,7 +329,8 @@ describe('calculateVacationReserveAmount', () => {
       }),
       2024,
     );
-    expect(schedule.lines[0].days).toBeCloseTo(6, 2);
+    // July from the 15th is 17 of 31 days, half a day, then five full months
+    expect(schedule.lines[0].days).toBeCloseTo(5.5, 2);
   });
 
   it('leaves out an employee who left during the year, so the change releases their reserve', async () => {

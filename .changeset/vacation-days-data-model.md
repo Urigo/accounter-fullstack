@@ -16,8 +16,9 @@ Vacation and sick days get one meaning per column, and the vacation reserve is r
   `deleteEmployeeLeaveBalance`), entered on the worker page's new Leave balances tab.
 - The payroll engine and the vacation reserve walk the balance forward from the latest known one
   (a recorded balance, an opening balance or the start of work), with the statutory accrual for the
-  employee's seniority, job share and week. An imported month with no leave no longer reads as a
-  balance of 0.
+  employee's seniority, job share and week. A monthly employee's start month accrues only its
+  employed part, to the half day. An imported month with no leave no longer reads as a balance
+  of 0.
 - The reserve values each employee's balance at a full-time day's wage, checked against their
   December salary record (an active employee without one stops the reserve). Monthly staff are
   valued at their regular pay (the employment terms when December is prorated or unpaid), over

@@ -8,7 +8,6 @@ import {
   daysInMonth,
   employedDaysInMonth,
   emptyYtd,
-  monthlyLeaveAccrual,
   monthsBetween,
   PayrollInputError,
   PayrollRulesError,
@@ -29,7 +28,7 @@ import {
   type RecordedPayslip,
   type TaxCoordination,
 } from '@accounter/israeli-payroll';
-import { seniorityYear } from '../../salaries/helpers/leave-balance.helper.js';
+import { statutoryVacationAccrual } from '../../salaries/helpers/leave-balance.helper.js';
 import type { YearMonth } from './month.helper.js';
 
 /**
@@ -719,12 +718,14 @@ export function mapPayslipResult(params: {
     ytdBefore.lastMonth === null &&
     worker.startDate.slice(0, 7) >= month;
   const jobShare = worker.terms.jobPercentage / 100;
+  // the start month earns only its employed part, as the leave walk reads it back
   const vacationAccrued = employed
-    ? monthlyLeaveAccrual({
-        seniorityYear: seniorityYear(worker.startDate, month),
-        workDaysPerWeek: worker.terms.workDaysPerWeek >= 6 ? 6 : 5,
-        jobPercentage: worker.terms.jobPercentage,
-        year: Number(month.slice(0, 4)),
+    ? statutoryVacationAccrual({
+        startDate: worker.startDate,
+        month,
+        workDaysPerWeek: worker.terms.workDaysPerWeek,
+        jobShare,
+        hourly: worker.terms.payBasis === 'HOURLY',
       })
     : 0;
   const previousVacation = ytdBefore.vacationBalance ?? (noHistory ? 0 : null);

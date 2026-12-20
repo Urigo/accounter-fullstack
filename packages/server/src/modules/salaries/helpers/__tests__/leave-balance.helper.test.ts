@@ -3,6 +3,7 @@ import { monthlyLeaveAccrual } from '@accounter/israeli-payroll';
 import {
   rowJobShare,
   seniorityYear,
+  startMonthShare,
   statutoryVacationAccrual,
   walkLeaveBalance,
   type LeaveSalaryRow,
@@ -72,6 +73,47 @@ describe('statutory accrual', () => {
     // a 6-day week earns more working days
     expect(accrual(9, 6) * 12).toBeCloseTo(monthlyLeaveAccrual({ seniorityYear: 9, workDaysPerWeek: 6, year: 2018 }) * 12, 2);
     expect(accrual(9, 6)).toBeGreaterThan(accrual(9));
+  });
+});
+
+describe('start month', () => {
+  it('is the employed part of the start month, and 1 for any other month', () => {
+    expect(startMonthShare('2021-03-15', '2021-03')).toBeCloseTo(17 / 31, 6);
+    expect(startMonthShare('2021-03-01', '2021-03')).toBe(1);
+    expect(startMonthShare('2024-02-29', '2024-02')).toBeCloseTo(1 / 29, 6);
+    expect(startMonthShare('2021-03-15', '2021-04')).toBe(1);
+  });
+
+  it('accrues the employed part of the start month for a monthly employee, to the half day', () => {
+    const accrual = (startDate: string, month: string, hourly = false) =>
+      statutoryVacationAccrual({ startDate, month, workDaysPerWeek: 5, jobShare: 1, hourly });
+    // 12 days a year: one day a month
+    expect(accrual('2021-03-15', '2021-03')).toBe(0.5);
+    expect(accrual('2021-03-05', '2021-03')).toBe(1);
+    expect(accrual('2021-03-28', '2021-03')).toBe(0);
+    expect(accrual('2021-03-01', '2021-03')).toBeCloseTo(1, 4);
+    expect(accrual('2021-03-15', '2021-04')).toBeCloseTo(1, 4);
+    // an hourly month already counts only the hours worked
+    expect(accrual('2021-03-15', '2021-03', true)).toBeCloseTo(1, 4);
+  });
+
+  it('walks a mid-month hire from half a day', () => {
+    const walk = walkLeaveBalance('VACATION', {
+      throughMonth: '2021-12',
+      startDate: '2021-03-15',
+      rows: months('2021-03', 10),
+    });
+    expect(walk.problems).toEqual([]);
+    expect(walk.balance).toBeCloseTo(9.5, 4);
+  });
+
+  it('does not prorate an hourly start month', () => {
+    const walk = walkLeaveBalance('VACATION', {
+      throughMonth: '2021-03',
+      startDate: '2021-03-15',
+      rows: [row('2021-03', { job_percentage: '0', hours: '91' })],
+    });
+    expect(walk.balance).toBeCloseTo(0.5, 4);
   });
 });
 

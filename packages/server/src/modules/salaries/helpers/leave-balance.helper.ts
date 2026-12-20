@@ -1,6 +1,7 @@
 import {
   accrueSickDays,
   addMonths,
+  daysInMonth,
   monthlyLeaveAccrual,
   monthsBetween,
   SICK_DAYS_PER_MONTH,
@@ -24,7 +25,8 @@ import { AVERAGE_MONTHLY_WORK_HOURS } from '../../../shared/constants.js';
  * shorter days; a part-timer who works every day for fewer hours is outside this convention.
  *
  * Simplifications, as in the payroll engine: seniority runs continuously from the start date, and a
- * month with a salary record accrues in full. A month with no salary record accrues nothing and is
+ * month with a salary record accrues in full, apart from the start month, which accrues its
+ * employed part (see statutoryVacationAccrual). A month with no salary record accrues nothing and is
  * reported as a gap (unpaid leave accrues nothing; maternity leave and some reserve-duty months
  * have no record but do accrue, so a gap needs a look).
  */
@@ -133,22 +135,46 @@ export function seniorityYear(startDate: string, month: string): number {
   );
 }
 
-/** The statutory vacation days a month earns (Annual Leave Law), by seniority and job share. */
+/**
+ * The part of the start month an employee was employed in: the calendar days from the start date
+ * to the month end over the days in the month. 1 for any other month.
+ */
+export function startMonthShare(startDate: string, month: string): number {
+  if (startDate.slice(0, 7) !== month) {
+    return 1;
+  }
+  const days = daysInMonth(month as YearMonth);
+  const startDay = Number(startDate.slice(8, 10)) || 1;
+  return Math.max(0, days - startDay + 1) / days;
+}
+
+const roundHalfDay = (value: number) => Math.round(value * 2) / 2;
+
+/**
+ * The statutory vacation days a month earns (Annual Leave Law), by seniority and job share. In the
+ * start month a monthly employee earns only the part of the month they were employed in, rounded
+ * to the half day as payslips keep vacation balances. An hourly month is not prorated: its hours
+ * already count only the days worked.
+ */
 export function statutoryVacationAccrual(params: {
   startDate: string;
   month: string;
   workDaysPerWeek: number;
   jobShare: number;
+  /** the job share comes from the hours worked (an hourly month), not a job percentage */
+  hourly?: boolean;
 }): number {
   if (params.jobShare <= 0) {
     return 0;
   }
-  return monthlyLeaveAccrual({
+  const accrual = monthlyLeaveAccrual({
     seniorityYear: seniorityYear(params.startDate, params.month),
     workDaysPerWeek: params.workDaysPerWeek >= 6 ? 6 : 5,
     jobPercentage: params.jobShare * 100,
     year: Number(params.month.slice(0, 4)),
   });
+  const share = params.hourly ? 1 : startMonthShare(params.startDate, params.month);
+  return share < 1 ? roundHalfDay(accrual * share) : accrual;
 }
 
 /**
@@ -199,6 +225,7 @@ const COLUMNS: Record<LeaveKind, KindColumns> = {
           month: row.month,
           workDaysPerWeek: input.workDaysPerWeekOf?.(row.month) ?? 5,
           jobShare: rowJobShare(row),
+          hourly: (num(row.job_percentage) ?? 0) <= 0,
         });
       return { next: round4(running + accrued - taken - redeemed), accrued };
     },
