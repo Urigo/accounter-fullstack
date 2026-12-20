@@ -5,7 +5,13 @@ import { prefetchDocumentsSection } from '@/components/business/documents-sectio
 import Business from '@/components/business/index.js';
 import { prefetchTransactionsSection } from '@/components/business/transactions-section.js';
 import { entityTabPrefetches } from '@/components/financial-entity/use-entity-tab-prefetches.js';
+import { prefetchAll } from '@/components/financial-entity/use-prefetch-tabs.js';
+import { prefetchAllCountries } from '@/hooks/use-get-countries.js';
+import { prefetchSortCodes } from '@/hooks/use-get-sort-codes.js';
+import { prefetchTags } from '@/hooks/use-get-tags.js';
+import { prefetchTaxCategories } from '@/hooks/use-get-tax-categories.js';
 import type { UserInfo } from '@/providers/user-provider.js';
+import { BUSINESS_DEFAULT_TAB } from '@/router/routes.js';
 import type { BusinessQuery } from '../../../relay/__generated__/BusinessQuery.graphql.js';
 import { RelayProvider } from '../../../relay/environment.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -46,8 +52,8 @@ export type BusinessScreenData = BusinessQuery['response'];
  * the page query, so a page opened on a tab doesn't wait for the page to render first. The same
  * prefetches, with the same variables, as pointing at the tab (`components/business/index.tsx`), so
  * the tab finds its data in the store. Only the tabs every business has: the others depend on
- * roles that the page query reads. Null for any other tab, and for the default one, which reads
- * the page query.
+ * roles that the page query reads. Contact (the default) and Config read the page query and some
+ * lookup lists; those lists are fetched here. Null for any other tab.
  */
 export function prefetchBusinessLandingTab(
   businessId: string,
@@ -55,7 +61,20 @@ export function prefetchBusinessLandingTab(
   context: UserInfo['context'],
 ): Promise<unknown> | null {
   const shared = entityTabPrefetches(businessId, 'all', searchParams, context);
-  switch (searchParams.get('tab')) {
+  switch (searchParams.get('tab') ?? BUSINESS_DEFAULT_TAB) {
+    // Contact and Config read only lookup lists besides the page query, which the screen's
+    // components would ask for only once the page has rendered.
+    case 'contact':
+      return prefetchAllCountries();
+    case 'config':
+      // The sort codes are the business owner's, which only the page query returns. In a
+      // single-business read scope every business the user can open is that business's, so it is
+      // the owner; in a wider one the owner is not known yet, and the tab asks for them itself.
+      return prefetchAll(
+        prefetchTags(),
+        prefetchTaxCategories(),
+        context.activeReadScope.length === 1 ? prefetchSortCodes(context.activeReadScope[0]) : null,
+      );
     case 'charges':
       return shared.charges();
     case 'ledger':

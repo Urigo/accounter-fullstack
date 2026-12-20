@@ -30,6 +30,29 @@ vi.mock('../../business/documents-section.js', async importOriginal => ({
   prefetchDocumentsSection: documentsMock,
 }));
 
+const lookups = vi.hoisted(() => ({
+  countries: vi.fn(() => Promise.resolve('countries')),
+  tags: vi.fn(() => Promise.resolve('tags')),
+  taxCategories: vi.fn(() => Promise.resolve('tax categories')),
+  sortCodes: vi.fn((_ownerId: string) => Promise.resolve('sort codes')),
+}));
+vi.mock('../../../hooks/use-get-countries.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../hooks/use-get-countries.js')>()),
+  prefetchAllCountries: lookups.countries,
+}));
+vi.mock('../../../hooks/use-get-tags.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../hooks/use-get-tags.js')>()),
+  prefetchTags: lookups.tags,
+}));
+vi.mock('../../../hooks/use-get-tax-categories.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../hooks/use-get-tax-categories.js')>()),
+  prefetchTaxCategories: lookups.taxCategories,
+}));
+vi.mock('../../../hooks/use-get-sort-codes.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../hooks/use-get-sort-codes.js')>()),
+  prefetchSortCodes: lookups.sortCodes,
+}));
+
 const CONTEXT = { activeReadScope: ['owner-1'], adminBusinessId: 'owner-1' } as UserInfo['context'];
 const params = (query: string) => new URLSearchParams(query);
 
@@ -59,12 +82,45 @@ describe('prefetchBusinessLandingTab', () => {
     expect(documentsMock).toHaveBeenCalledExactlyOnceWith('business-1');
   });
 
-  // The default tab reads the page query; the others depend on roles the page query reads.
-  it.each(['', 'tab=contact', 'tab=security', 'tab=admin-config', 'tab=unknown'])(
+  // Contact is the default tab: it reads the page query and the countries list.
+  it.each(['', 'tab=contact'])('fetches the countries for the contact tab ("%s")', async query => {
+    await prefetchBusinessLandingTab('business-1', params(query), CONTEXT);
+
+    expect(lookups.countries).toHaveBeenCalledOnce();
+    expect(lookups.tags).not.toHaveBeenCalled();
+    expect(Object.values(shared).some(fn => fn.mock.calls.length)).toBe(false);
+  });
+
+  it('fetches the tags, tax categories and the owner sort codes for the config tab', async () => {
+    await prefetchBusinessLandingTab('business-1', params('tab=config'), CONTEXT);
+
+    expect(lookups.tags).toHaveBeenCalledOnce();
+    expect(lookups.taxCategories).toHaveBeenCalledOnce();
+    expect(lookups.sortCodes).toHaveBeenCalledExactlyOnceWith('owner-1');
+    expect(lookups.countries).not.toHaveBeenCalled();
+  });
+
+  // In a wider scope the business's owner is known only once the page query answers.
+  it.each([[[]], [['owner-1', 'owner-2']]])(
+    'skips the sort codes for the config tab in the read scope %j',
+    async activeReadScope => {
+      await prefetchBusinessLandingTab('business-1', params('tab=config'), {
+        ...CONTEXT,
+        activeReadScope,
+      });
+
+      expect(lookups.sortCodes).not.toHaveBeenCalled();
+      expect(lookups.tags).toHaveBeenCalledOnce();
+    },
+  );
+
+  // The others depend on roles the page query reads.
+  it.each(['tab=security', 'tab=admin-config', 'tab=unknown'])(
     'fetches nothing for "%s"',
     query => {
       expect(prefetchBusinessLandingTab('business-1', params(query), CONTEXT)).toBeNull();
       expect(Object.values(shared).some(fn => fn.mock.calls.length)).toBe(false);
+      expect(Object.values(lookups).some(fn => fn.mock.calls.length)).toBe(false);
       expect(transactionsMock).not.toHaveBeenCalled();
       expect(documentsMock).not.toHaveBeenCalled();
     },

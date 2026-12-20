@@ -57,7 +57,7 @@ import { BoxOption, NBSP, Value } from './sheet-cells.js';
 
 // The fields of Parts B, C and D that the sheet reads besides their cells. A fragment of its own,
 // spread into `Form973Sheet`, so the layout of these parts changes in one place.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form973PartsBcd on Report973 {
     id

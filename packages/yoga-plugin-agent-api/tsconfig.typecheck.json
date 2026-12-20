@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "lib": ["es2024"],
     "noEmit": true,
     "rootDir": ".",
     "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/yoga-plugin-agent-api.tsbuildinfo"

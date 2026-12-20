@@ -14,7 +14,7 @@ import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
 import { NumberInput } from '../../inputs/number-input.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query UncategorizedTransactionsByBusinessTrip($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {

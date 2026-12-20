@@ -8,7 +8,7 @@ import {
   executionAmountInCurrency,
   type MatchableExecution,
 } from './match-security-executions.helper.js';
-import { pairCancellations } from './security-cancellations.helper.js';
+import { pairCancellations, pairSameDayReversals } from './security-cancellations.helper.js';
 import {
   currencyOfSecurityLabel,
   isCancelledExecution,
@@ -36,7 +36,10 @@ import {
  * the rate of its acquisition date.
  *
  * A cancelled execution never happened: the bank reports the cancellation as a row of its own and
- * leaves the original as it was, so both are dropped from the replay (`pairCancellations`).
+ * leaves the original as it was, so both are dropped from the replay (`pairCancellations`). A sale
+ * the bank does not flag, but that undoes a buy of the same day (same units, same amount), is paired
+ * with that buy the same way (`pairSameDayReversals`): the pair leaves the other lots alone, and the
+ * sale's own cost is the buy it undoes, so it gains nothing.
  *
  * Only the ingested history is known. Units bought before it starts, or that arrived with no cash
  * leg (a deposit transfer, a stock distribution other than a dividend in kind), have no known cost
@@ -117,6 +120,34 @@ export type FifoCostBasis = {
   openingPositionUnknown: boolean;
   /** The lots with a known cost the units were drawn from, oldest first; they add up to `costForeign` */
   lots: FifoLot[];
+  /**
+   * Why some of the units of unknown cost may have a cost after all, for the accountant to review:
+   * a transfer in that looks like a fund series exchange, but that could not be paired with
+   * certainty (see `security-series-exchange.helper.ts`)
+   */
+  reviewNotes?: string[];
+};
+
+/**
+ * The lots a transfer out handed over to another security, in a fund series exchange: the old
+ * series' lots, in FIFO order, with their cost and acquisition (`fifoLotsLeftByTransferOut`)
+ */
+export type CarriedLots = {
+  lots: { units: number; unitCost: number | null; source: LotSource | null }[];
+  /** Whether the old series' history started mid-position by then, so these lots may not be all */
+  fromOpeningUnknown: boolean;
+};
+
+/** What a replay knows from outside the security's own history */
+export type CostBasisOptions = {
+  /**
+   * Lots a transfer in brings from another security, by the transfer in's id: a fund series
+   * exchange. Taken only when the transfer in is not a move between the owner's accounts nor a
+   * split.
+   */
+  carriedLots?: ReadonlyMap<string, CarriedLots>;
+  /** Why a transfer in's units may have a cost after all, by its id, when nothing carried them */
+  reviewNotes?: ReadonlyMap<string, string>;
 };
 
 /**
@@ -180,13 +211,20 @@ const SAME_DAY_RANK: Record<LotEffect, number> = {
   NONE: 4,
 };
 
-type LotSource = Omit<FifoLot, 'units' | 'costForeign'>;
+export type LotSource = Omit<FifoLot, 'units' | 'costForeign'>;
 
 /**
  * `order` is the place in line: the acquisition's position in the replay, kept across transfers so
  * a moved lot takes its purchase-order place among the receiving account's own lots
  */
-type Lot = { units: number; unitCost: number | null; order: number; source: LotSource | null };
+type Lot = {
+  units: number;
+  unitCost: number | null;
+  order: number;
+  source: LotSource | null;
+  /** On a lot of unknown cost: why it may have one after all (`CostBasisOptions.reviewNotes`) */
+  reviewNote?: string;
+};
 
 /** Lots that left one of the owner's accounts, until a transfer in to another takes them in */
 type PendingTransfer = {
@@ -266,6 +304,26 @@ function compareExecutions(a: CostBasisExecution, b: CostBasisExecution): number
 
 function lotSourceOf(execution: CostBasisExecution): LotSource {
   return { executionId: execution.id, tradeDate: execution.trade_date };
+}
+
+/** The lot a buy adds: its units at what was paid for them, when paid in `currency` */
+function buyLot(execution: CostBasisExecution, units: number, order: number, currency: Currency) {
+  const paid = Math.abs(Number(executionAmountInCurrency(execution, currency) ?? Number.NaN));
+  return {
+    units,
+    unitCost: Number.isFinite(paid) ? paid / units : null,
+    order,
+    source: lotSourceOf(execution),
+  } satisfies Lot;
+}
+
+/**
+ * The executions that stand: without a cancellation and what it cancels, or a same-day reversing
+ * sale and the buy it undoes
+ */
+function liveExecutions(history: readonly CostBasisExecution[]) {
+  const { live } = pairCancellations(history);
+  return pairSameDayReversals(live);
 }
 
 const sumUnits = (lots: readonly Lot[]) => lots.reduce((sum, lot) => sum + lot.units, 0);
@@ -360,7 +418,49 @@ type ReplayState = {
   lotsByAccount: Map<AccountKey, Lot[]>;
   /** Accounts whose history starts mid-position, by their own shortfall or lots moved in from one */
   openingUnknownAccounts: Set<AccountKey>;
+  /** Transfers out the replay explained, by execution id; one missing here left the owner */
+  explainedTransfersOut: Map<string, ExplainedTransferOut>;
+  /** Transfers out no transfer in took in: units that left the owner, or went to another security */
+  unpairedTransfersOut: PendingTransfer[];
 };
+
+/** How the replay explained a transfer out that did not take units out of the owner's hands */
+type ExplainedTransferOut = 'UNIT_RESTATEMENT' | 'MOVED_BETWEEN_ACCOUNTS';
+
+/**
+ * Places carried lots among the receiving replay's own by their acquisition date, keeping their
+ * own order: each lot's `order` falls just before the first replayed execution traded on or after
+ * it was acquired. A lot of unknown acquisition keeps the place of the lot before it.
+ */
+function placeCarriedLots(
+  carried: CarriedLots,
+  replayed: readonly CostBasisExecution[],
+  arrival: CostBasisExecution,
+): Lot[] {
+  let anchor: TimelessDateString | null = null;
+  const anchors = carried.lots.map(lot => {
+    const date = lot.source?.tradeDate ?? anchor;
+    anchor =
+      date == null || (anchor != null && compareTimelessDates(date, anchor) < 0) ? anchor : date;
+    return anchor;
+  });
+  const firstAnchor = anchors.find(date => date != null) ?? arrival.trade_date;
+  return carried.lots.map((lot, index) => {
+    const date = anchors[index] ?? firstAnchor;
+    let base = replayed.findIndex(
+      execution => compareTimelessDates(execution.trade_date, date) >= 0,
+    );
+    if (base === -1) {
+      base = replayed.length;
+    }
+    return {
+      units: lot.units,
+      unitCost: lot.unitCost,
+      source: lot.source,
+      order: base - 1 + (index + 1) / (carried.lots.length + 1),
+    };
+  });
+}
 
 /**
  * Replays the live (uncancelled) executions `include` keeps, in FIFO order, into the lots each of
@@ -370,22 +470,20 @@ function replayLots(
   history: readonly CostBasisExecution[],
   include: (execution: CostBasisExecution) => boolean,
   currency: Currency,
+  options: CostBasisOptions = {},
 ): ReplayState {
-  // a cancellation and the execution it cancels both drop out
-  const { live } = pairCancellations(history);
+  // a cancellation and the execution it cancels both drop out, as do a reversed buy and its sale
+  const { live } = liveExecutions(history);
 
   const lotsByAccount = new Map<AccountKey, Lot[]>();
   const lotsOf = (execution: CostBasisExecution): Lot[] => {
     const key = accountKeyOf(execution);
-    let lots = lotsByAccount.get(key);
-    if (!lots) {
-      lots = [];
-      lotsByAccount.set(key, lots);
-    }
+    const lots = lotsByAccount.getOrInsertComputed(key, () => []);
     return lots;
   };
   const openingUnknownAccounts = new Set<AccountKey>();
   const pendingTransfers: PendingTransfer[] = [];
+  const explainedTransfersOut = new Map<string, ExplainedTransferOut>();
 
   const replayed = live.filter(include).sort(compareExecutions);
   for (const [order, execution] of replayed.entries()) {
@@ -397,16 +495,9 @@ function replayLots(
     const lots = lotsOf(execution);
 
     switch (lotEffectOf(execution, tradeType)) {
-      case 'BUY': {
-        const paid = Math.abs(Number(executionAmountInCurrency(execution, currency) ?? Number.NaN));
-        lots.push({
-          units,
-          unitCost: Number.isFinite(paid) ? paid / units : null,
-          order,
-          source: lotSourceOf(execution),
-        });
+      case 'BUY':
+        lots.push(buyLot(execution, units, order, currency));
         break;
-      }
       case 'ADD_AT_GROSS_VALUE':
         lots.push({
           units,
@@ -428,6 +519,7 @@ function replayLots(
         );
         if (reverseSplit != null) {
           restateLots(lots, reverseSplit);
+          explainedTransfersOut.set(execution.id, 'UNIT_RESTATEMENT');
           break;
         }
         const taken = takeUnits(lots, units);
@@ -459,18 +551,39 @@ function replayLots(
             lots,
             openingUnknownAccounts.has(accountKeyOf(execution)),
           );
-          if (split == null) {
-            // from outside the owner's accounts
-            lots.push({ units, unitCost: null, order, source: null });
-          } else {
+          const carried = split == null ? options.carriedLots?.get(execution.id) : undefined;
+          if (split != null) {
             // a split or bonus issue: the same holding in more units, at the same total cost
             restateLots(lots, split);
+          } else if (carried) {
+            // a fund series exchange: the old series' lots, at their purchase-order place
+            const placed = placeCarriedLots(carried, replayed, execution);
+            const uncovered = units - sumUnits(placed);
+            lots.push(...placed);
+            if (uncovered > UNITS_EPSILON) {
+              lots.push({ units: uncovered, unitCost: null, order, source: null });
+            }
+            lots.sort((a, b) => a.order - b.order);
+            if (carried.fromOpeningUnknown) {
+              openingUnknownAccounts.add(accountKeyOf(execution));
+            }
+          } else {
+            // from outside the owner's accounts
+            lots.push({
+              units,
+              unitCost: null,
+              order,
+              source: null,
+              reviewNote: options.reviewNotes?.get(execution.id),
+            });
           }
           break;
         }
         // into this account at their purchase-order place; units the transfer out had no lot for
         // stay unknown
-        const [{ lots: moved, fromOpeningUnknown }] = pendingTransfers.splice(arrival, 1);
+        const [{ lots: moved, fromOpeningUnknown, execution: transferOut }] =
+          pendingTransfers.splice(arrival, 1);
+        explainedTransfersOut.set(transferOut.id, 'MOVED_BETWEEN_ACCOUNTS');
         const uncovered = units - sumUnits(moved);
         lots.push(...moved);
         if (uncovered > UNITS_EPSILON) {
@@ -497,18 +610,48 @@ function replayLots(
     }
   }
 
-  return { lotsByAccount, openingUnknownAccounts };
+  return {
+    lotsByAccount,
+    openingUnknownAccounts,
+    explainedTransfersOut,
+    unpairedTransfersOut: pendingTransfers,
+  };
+}
+
+/**
+ * The lots a transfer out took out of the owner's holding, replaying the security's whole history,
+ * when no transfer in of the same security took them in: neither a move between the owner's
+ * accounts nor a reverse split. These are what a fund series exchange hands over to the new
+ * series. Null when the transfer out is not in the history or something else explained it.
+ */
+export function fifoLotsLeftByTransferOut(
+  history: readonly CostBasisExecution[],
+  transferOutId: string,
+  currency: Currency,
+  options: CostBasisOptions = {},
+): CarriedLots | null {
+  const { unpairedTransfersOut } = replayLots(history, () => true, currency, options);
+  const transfer = unpairedTransfersOut.find(pending => pending.execution.id === transferOutId);
+  if (!transfer) {
+    return null;
+  }
+  return {
+    lots: transfer.lots.map(({ units, unitCost, source }) => ({ units, unitCost, source })),
+    fromOpeningUnknown: transfer.fromOpeningUnknown,
+  };
 }
 
 export function calculateFifoCostBasis(
   history: readonly CostBasisExecution[],
   redemption: CostBasisExecution,
   currency: Currency,
+  options: CostBasisOptions = {},
 ): FifoCostBasis {
   const { lotsByAccount, openingUnknownAccounts } = replayLots(
     history,
     execution => execution.id !== redemption.id && compareExecutions(execution, redemption) < 0,
     currency,
+    options,
   );
   const lotsOf = (execution: CostBasisExecution): Lot[] =>
     lotsByAccount.get(accountKeyOf(execution)) ?? [];
@@ -516,14 +659,25 @@ export function calculateFifoCostBasis(
 
   // a cancelled execution takes nothing out
   const redeemedUnits = isCancelledExecution(redemption) ? 0 : toUnits(redemption.nv);
+  // a sale that undoes a buy of the same day takes back that buy, whatever FIFO would draw
+  const reversedBuy = liveExecutions(history).pairs.find(
+    ({ sale }) => sale.id === redemption.id,
+  )?.buy;
+  const sourceLots = reversedBuy
+    ? [buyLot(reversedBuy, toUnits(reversedBuy.nv), -1, currency)]
+    : lotsOf(redemption);
   let costForeign = 0;
   let coveredUnits = 0;
   let unknownCostUnits = 0;
   const costedLots: FifoLot[] = [];
-  const taken = takeUnits(lotsOf(redemption), redeemedUnits);
+  const taken = takeUnits(sourceLots, redeemedUnits);
+  const reviewNotes = new Set<string>();
   for (const lot of taken) {
     if (lot.unitCost == null || !lot.source) {
       unknownCostUnits += lot.units;
+      if (lot.reviewNote) {
+        reviewNotes.add(lot.reviewNote);
+      }
     } else {
       coveredUnits += lot.units;
       costForeign += lot.units * lot.unitCost;
@@ -564,6 +718,7 @@ export function calculateFifoCostBasis(
     historyStartDate,
     openingPositionUnknown: openingUnknownAccounts.has(accountKeyOf(redemption)),
     lots: costedLots,
+    reviewNotes: [...reviewNotes],
   };
 }
 
@@ -590,16 +745,22 @@ export type FifoHolding = {
  * The lots the owner still holds of one security at the end of `date` (every execution traded on
  * or before it), first in, first out — the cost of what a year-end valuation measures. A transfer
  * out that no transfer in of the owner's took in by then has left the holding.
+ *
+ * `inAccount` narrows the holding to the accounts it keeps, still replaying the whole history, so
+ * lots moved in from another of the owner's accounts keep their cost.
  */
 export function calculateFifoHolding(
   history: readonly CostBasisExecution[],
   date: TimelessDateString,
   currency: Currency,
+  options: CostBasisOptions = {},
+  inAccount?: (execution: CostBasisExecution) => boolean,
 ): FifoHolding {
   const { lotsByAccount, openingUnknownAccounts } = replayLots(
     history,
     execution => compareTimelessDates(execution.trade_date, date) <= 0,
     currency,
+    options,
   );
 
   const holding: FifoHolding = {
@@ -610,10 +771,11 @@ export function calculateFifoHolding(
     openingPositionUnknown: false,
     lots: [],
   };
+  const keptAccounts = inAccount && new Set(history.filter(inAccount).map(accountKeyOf));
   const heldLots: Lot[] = [];
   for (const [account, lots] of lotsByAccount) {
     const accountUnits = sumUnits(lots);
-    if (accountUnits <= UNITS_EPSILON) {
+    if (accountUnits <= UNITS_EPSILON || (keptAccounts && !keptAccounts.has(account))) {
       continue;
     }
     if (openingUnknownAccounts.has(account)) {
@@ -636,4 +798,45 @@ export function calculateFifoHolding(
     }
   }
   return holding;
+}
+
+/**
+ * What a transfer out of units did, by the same replay the cost basis is worked out from:
+ * - `CANCELLED`: it is a cancellation, or the bank cancelled it (`pairCancellations`);
+ * - `UNIT_RESTATEMENT`: a reverse split restating the holding in place (`unitRestatementRatio`);
+ * - `MOVED_BETWEEN_ACCOUNTS`: a transfer in to another of the owner's accounts took its units in;
+ * - `AWAITING_TRANSFER_IN`: nothing took its units in yet, but one still may: `asOf` is within
+ *   `TRANSFER_PAIRING_WINDOW_DAYS` of it;
+ * - `LEFT_OWNER`: the units left the owner's hands. The cost basis consumes their lots, so a
+ *   removal with no cash leg has to book that cost out of the securities account itself.
+ *
+ * Null for an execution that is not a transfer out.
+ */
+export type UnitRemovalKind =
+  'CANCELLED' | ExplainedTransferOut | 'AWAITING_TRANSFER_IN' | 'LEFT_OWNER';
+
+export function classifyUnitRemoval(
+  history: readonly CostBasisExecution[],
+  removal: CostBasisExecution,
+  asOf: TimelessDateString,
+): UnitRemovalKind | null {
+  const tradeType = tryToSecurityTradeType(removal.trade_type);
+  if (tradeType == null || LOT_EFFECT[tradeType] !== 'TRANSFER_OUT') {
+    return null;
+  }
+  const all = [...history.filter(execution => execution.id !== removal.id), removal];
+  if (
+    isCancelledExecution(removal) ||
+    !pairCancellations(all).live.some(execution => execution.id === removal.id)
+  ) {
+    return 'CANCELLED';
+  }
+  // the lots' costs play no part in how a transfer is explained, so any currency does
+  const { explainedTransfersOut } = replayLots(all, () => true, Currency.Usd);
+  const explained = explainedTransfersOut.get(removal.id);
+  if (explained) {
+    return explained;
+  }
+  const windowEnd = addDaysToTimelessDate(removal.trade_date, TRANSFER_PAIRING_WINDOW_DAYS);
+  return compareTimelessDates(asOf, windowEnd) <= 0 ? 'AWAITING_TRANSFER_IN' : 'LEFT_OWNER';
 }

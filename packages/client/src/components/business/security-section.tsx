@@ -16,6 +16,7 @@ import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
+  formatCostOfHolding,
   formatSecurityDate,
   formatSecurityDecimal,
   SecurityExecutionsTable,
@@ -70,6 +71,14 @@ const securitySectionQuery = graphql`
         }
         totalSold {
           formatted
+        }
+        costBasis {
+          id
+          amount {
+            formatted
+          }
+          coveredQuantity
+          unknownCostQuantity
         }
         historyStartDate
         lastExecutionDate
@@ -179,6 +188,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <Stat label="Average cost" value={position.averageCost?.formatted ?? '—'} />
             <Stat label="Total bought" value={position.totalBought?.formatted ?? '—'} />
             <Stat label="Total sold" value={position.totalSold?.formatted ?? '—'} />
+            <Stat label="Cost of holding" value={formatCostOfHolding(position.costBasis)} />
           </div>
           <div className="text-xs text-gray-400">
             {accountName && `In ${accountName} only. `}

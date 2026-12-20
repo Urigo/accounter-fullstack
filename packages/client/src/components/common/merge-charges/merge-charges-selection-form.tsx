@@ -1,50 +1,16 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { CheckSquare, XSquare } from 'lucide-react';
 import { toast } from 'sonner';
-import { useQuery } from 'urql';
 import {
   getChargeTypeIcon,
   getChargeTypeInputValue,
   getChargeTypeName,
   type ChargeType,
 } from '@/helpers/index.js';
-import {
-  FetchMultipleChargesDocument,
-  type FetchMultipleChargesQuery,
-  type UpdateChargeInput,
-} from '../../../gql/graphql.js';
-import { useMergeCharges } from '../../../hooks/use-merge-charges.js';
+import type { FetchMultipleChargesQuery, UpdateChargeInput } from '../../../gql/graphql.js';
+import { useChargeHooks } from '../../charges/charge-hooks.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader, ListCapsule, Tooltip } from '../index.js';
-
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query FetchMultipleCharges($chargeIds: [UUID!]!) {
-    chargesByIDs(chargeIDs: $chargeIds) {
-      id
-      __typename
-      metadata {
-        transactionsCount
-        invoicesCount
-      }
-      owner {
-        id
-        name
-      }
-      tags {
-        id
-        name
-        namePath
-      }
-      decreasedVAT
-      property
-      isInvoicePaymentDifferentCurrency
-      userDescription
-      optionalVAT
-      optionalDocuments
-    }
-  }
-`;
 
 interface Props {
   chargeIds: string[];
@@ -57,12 +23,12 @@ export function MergeChargesSelectionForm({
   onDone,
   resetMergeList,
 }: Props): ReactElement {
+  // The screen decides how the form reads and saves: through urql, or through Relay on a screen
+  // that keeps its charges in Relay's store (see `charge-hooks.ts`).
+  const { useMergeCharges, useFetchMultipleCharges } = useChargeHooks();
   const { mergeCharges, fetching: merging } = useMergeCharges();
   const distinctChargeIDs = Array.from(new Set(chargeIds));
-  const [{ data, fetching }] = useQuery({
-    query: FetchMultipleChargesDocument,
-    variables: { chargeIds: distinctChargeIDs },
-  });
+  const { data, fetching } = useFetchMultipleCharges(distinctChargeIDs);
 
   const [mainCharge, setMainCharge] = useState<
     FetchMultipleChargesQuery['chargesByIDs'][number] | undefined

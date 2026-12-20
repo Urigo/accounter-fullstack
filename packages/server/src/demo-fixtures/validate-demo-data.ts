@@ -20,16 +20,14 @@
  * - 0: All validations passed
  * - 1: Validation errors found or database connection failed
  */
-import { config } from 'dotenv';
 import pg from 'pg';
+import { loadEnvFiles } from '../shared/helpers/env-files.js';
 import { makeUUID } from './helpers/deterministic-uuid.js';
 import { getAllUseCases } from './use-cases/index.js';
 import { validateLedgerRecords } from './validators/ledger-validators.js';
 import type { LedgerRecord, ValidationContext } from './validators/types.js';
 
-config({
-  path: [`.env`, `../../.env`],
-});
+loadEnvFiles(['.env', '../../.env']);
 
 const DEFAULT_CURRENCY = 'ILS';
 const BALANCE_TOLERANCE = 0.005;

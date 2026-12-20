@@ -147,11 +147,7 @@ export function reduceResult(data: unknown, spec: ReduceSpec): Reduced {
     for (const row of matched) {
       const key = (spec.groupBy ?? []).map(path => groupValue(valueAt(row, path)));
       const id = JSON.stringify(key);
-      let group = groups.get(id);
-      if (!group) {
-        group = { key, rows: [] };
-        groups.set(id, group);
-      }
+      const group = groups.getOrInsertComputed(id, () => ({ key, rows: [] }));
       group.rows.push(row);
     }
     if (!spec.groupBy?.length && !groups.size) {

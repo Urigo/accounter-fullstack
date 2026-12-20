@@ -131,11 +131,13 @@ function isUnreachableBody(data: unknown): boolean {
 /** One call on a mytrade session, from the tab that holds it. */
 type MytradeCall = <TResult>(url: string, method: 'GET' | 'POST') => Promise<TResult | null>;
 
-// eslint-disable-next-line @typescript-eslint/no-namespace
-declare namespace window {
-  const bnhpApp: {
-    restContext?: string[] | string;
-  };
+declare global {
+  interface Window {
+    /** Published by the bank's app on its pages; read only inside `page.evaluate`. */
+    bnhpApp?: {
+      restContext?: string[] | string;
+    };
+  }
 }
 
 /**

@@ -4,7 +4,7 @@ import { ChargeDepreciationDisposalsDocument } from '../../../gql/graphql.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { DepreciationDisposalsList } from './depreciation-disposals-list.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeDepreciationDisposals($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

@@ -145,7 +145,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, ChargeRow>[] = [
     accessorKey: 'description.value',
     header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
     cell: ({ row }) => (
-      <Description {...row.original.description} onChange={row.original.onChange} />
+      <Description {...row.original.description} onChange={row.original.onSaved} />
     ),
   },
   {

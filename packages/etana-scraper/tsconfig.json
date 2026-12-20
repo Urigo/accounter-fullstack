@@ -1,18 +1,16 @@
 {
   "compilerOptions": {
+    "erasableSyntaxOnly": true,
     "incremental": true,
     "tsBuildInfoFile": "../../node_modules/.cache/tsbuildinfo/etana-scraper.tsbuildinfo",
     "rootDir": "src",
     "outDir": "dist",
-    "lib": ["es2020"],
-    "module": "ES2020",
+    "target": "ES2025",
+    "lib": ["es2025"],
+    "module": "ESNext",
     "moduleResolution": "bundler",
-    "strict": true,
     "sourceMap": true,
     "types": ["node"],
-    // Needed for CommonJS modules
-    "allowSyntheticDefaultImports": true, // (C)
-    //
     "declaration": true,
     "skipLibCheck": true
   },

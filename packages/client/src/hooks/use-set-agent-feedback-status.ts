@@ -7,7 +7,7 @@ import { operationContextForBusiness } from '../providers/urql.js';
 import { notifyAgentFeedbackChanged } from './use-agent-feedback.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SetAgentFeedbackStatus($id: UUID!, $status: AgentFeedbackStatus!) {
     setAgentFeedbackStatus(id: $id, status: $status) {

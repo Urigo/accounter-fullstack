@@ -12,6 +12,11 @@ export {
   shouldRevalidateAllCharges,
 } from './all-charges-loader.js';
 
+export {
+  shouldRevalidateVatMonthlyReport,
+  vatMonthlyReportLoader,
+} from './vat-monthly-report-loader.js';
+
 export { shouldRevalidateEntityScreen } from './should-revalidate-entity-screen.js';
 
 // TODO: Add more loaders as they are implemented

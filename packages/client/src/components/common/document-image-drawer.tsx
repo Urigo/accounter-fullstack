@@ -312,7 +312,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
   }, []);
 
   return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
     <div
       ref={panelRef}
       role="complementary"

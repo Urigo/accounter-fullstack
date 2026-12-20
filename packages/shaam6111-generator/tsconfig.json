@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["es2023"],
     "forceConsistentCasingInFileNames": true,
     "rootDir": "src",
     "outDir": "dist"

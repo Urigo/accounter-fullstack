@@ -181,6 +181,39 @@ export function isUnitRestatementCandidate(execution: {
 }
 
 /**
+ * Whether an execution is the bank removing units with no cash: a one-sided transfer out filed
+ * under `תשלומים ואירועי חברה` with payment type `פקיעה` (expiration), whose net values are all
+ * zero or missing. It reports a price and a gross value, but nothing was paid for the units.
+ *
+ * The row alone does not show that the units left the owner — a cancellation, a restatement or a
+ * move between accounts does not take them out of the owner's hands. `classifyUnitRemoval` decides
+ * that from the history. Other unexplained removals are not booked yet: only expirations have
+ * been seen.
+ *
+ * `getUnlinkedCashlessRemovals` in `security-execution-charges.provider.ts` applies the same
+ * rule in SQL.
+ */
+export function isCashlessUnitExpiration(execution: {
+  trade_type: string;
+  transaction_type: string;
+  payment_type: string | null;
+  net_value_trade_currency: string | null;
+  net_value_settlement_currency: string | null;
+  net_value_nis: string | null;
+}): boolean {
+  const isZero = (value: string | null) => value == null || Number(value) === 0;
+  return (
+    tryToSecurityTradeType(execution.trade_type) === SecurityTradeType.TransferOut &&
+    execution.transaction_type ===
+      transactionTypeToRaw[SecurityTransactionType.PaymentsAndCorporateActions] &&
+    execution.payment_type === paymentTypeToRaw[SecurityPaymentType.Expiration] &&
+    isZero(execution.net_value_trade_currency) &&
+    isZero(execution.net_value_settlement_currency) &&
+    isZero(execution.net_value_nis)
+  );
+}
+
+/**
  * The currency of one of the feed's (Hebrew) currency labels, or null when there is none.
  * `formatCurrency` reads a missing label as the local currency, which would make an unreported
  * currency look like shekels.

@@ -3,7 +3,7 @@ import { TransactionsTableDescriptionFieldsFragmentDoc } from '../../../gql/grap
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { TableCell } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TransactionsTableDescriptionFields on Transaction {
     id

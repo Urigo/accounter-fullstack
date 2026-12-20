@@ -27,7 +27,7 @@ import { PayslipList } from '../payslip-list.js';
 import { YearStepper } from '../period-pickers.js';
 import { InputsStatusBadge } from '../status-badges.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MyPayroll {
     myPayroll {
