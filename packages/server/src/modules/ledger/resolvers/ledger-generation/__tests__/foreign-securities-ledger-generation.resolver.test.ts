@@ -289,8 +289,6 @@ type Scenario = {
   taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   /** Executions with no cash leg that the charge books directly */
   distributions?: SecurityExecutionRow[];
-  /** Fields of the charge itself, such as its accountant status */
-  charge?: Partial<IGetChargesByIdsResult>;
   /** The charge's misc expenses */
   miscExpenses?: unknown[];
   /**
@@ -443,7 +441,7 @@ function makeInjector(scenario: Scenario) {
 async function generate(scenario: Scenario) {
   const { injector, foreignSecuritiesProvider } = makeInjector(scenario);
   const result = await generateLedgerRecordsForForeignSecurities(
-    { ...charge, ...scenario.charge } as never,
+    charge as never,
     { insertLedgerRecordsIfNotExists: false },
     { injector } as never,
     {} as never,
@@ -2524,7 +2522,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       vi.mocked(getChargeBusinesses).mockResolvedValue({ mainBusinessId: null } as never);
     });
 
-    it('books the misc expense, and asks for review until the charge is approved', async () => {
+    it('books the misc expense, and reports nothing more', async () => {
       const removal = removalExecution();
       const { records, errors } = await generate({
         transactions: [],
@@ -2532,23 +2530,6 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         history: [...history, removal],
         miscExpenses: [miscExpense()],
         rates,
-      });
-
-      expect(records.map(summarize)).toEqual([removalRecord]);
-      expect(errors).toEqual([
-        `Review ${removalOn}: the bank reported no cash for the units, so the charge's misc expense books their purchase cost of 500.00 USD to foreign securities fees. Approve the charge once it is reviewed.`,
-      ]);
-    });
-
-    it('stops asking for review once the accountant approved the charge', async () => {
-      const removal = removalExecution();
-      const { records, errors } = await generate({
-        transactions: [],
-        distributions: [removal],
-        history: [...history, removal],
-        miscExpenses: [miscExpense()],
-        rates,
-        charge: { accountant_status: 'APPROVED' },
       });
 
       expect(records.map(summarize)).toEqual([removalRecord]);
@@ -2563,7 +2544,6 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         history: [...history, removal],
         miscExpenses: [miscExpense(400)],
         rates,
-        charge: { accountant_status: 'APPROVED' },
       });
 
       expect(errors).toEqual([

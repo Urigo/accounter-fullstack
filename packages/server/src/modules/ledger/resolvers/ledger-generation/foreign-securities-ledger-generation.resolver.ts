@@ -768,15 +768,15 @@ const REMOVAL_COST_TOLERANCE = 0.01;
  * like any other; this only records what needs the user's attention:
  * - the history shows the units did not leave the owner after all;
  * - the charge has no misc expense for the removal, with the reason when its cost is unknown;
- * - the misc expenses book another amount than the units' FIFO cost now comes to;
- * - until the accountant approves the charge, the removal itself, for review.
+ * - the misc expenses book another amount than the units' FIFO cost now comes to.
+ *
+ * A removal that is booked as it should be reports nothing: its misc expense shows on the charge,
+ * and the charge awaits the accountant's approval like any other.
  */
 async function checkCashlessRemoval(params: {
   injector: Injector;
   ownerId: string;
   chargeId: string;
-  /** Whether the accountant approved the charge */
-  isApproved: boolean;
   execution: SecurityExecutionRow;
   errors: Set<string>;
 }): Promise<void> {
@@ -817,11 +817,6 @@ async function checkCashlessRemoval(params: {
     } else if (Math.abs(booked - costBasis.costForeign) >= REMOVAL_COST_TOLERANCE) {
       errors.add(
         `The misc expenses of ${removal} book ${formatStringifyAmount(booked)} ${currency}, but the FIFO cost of the units comes to ${formatStringifyAmount(costBasis.costForeign)} ${currency}`,
-      );
-    }
-    if (!params.isApproved) {
-      errors.add(
-        `Review ${removal}: the bank reported no cash for the units, so the charge's misc expense books their purchase cost of ${formatStringifyAmount(booked)} ${currency} to foreign securities fees. Approve the charge once it is reviewed.`,
       );
     }
   } catch (e) {
@@ -1140,7 +1135,6 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         injector,
         ownerId: charge.owner_id,
         chargeId,
-        isApproved: charge.accountant_status === 'APPROVED',
         execution,
         errors,
       }),
