@@ -16,6 +16,7 @@ import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditStepStatus,
   AnnualFinancialChargesDocument,
+  YearEndFinancialChargeKind,
   type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
@@ -60,6 +61,14 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         id
       }
       securitiesFairValueChargeRequired
+      ambiguousCharges {
+        id
+        kind
+        charges {
+          id
+          userDescription
+        }
+      }
     }
   }
 `;
@@ -70,6 +79,19 @@ interface Step04Props extends BaseStepProps {
 }
 
 type ChargeKey = ExplainedChargeKey;
+
+/** The slot each kind fills, to place the slots the server found more than one charge for */
+const SLOT_OF_KIND: Record<YearEndFinancialChargeKind, ChargeKey> = {
+  [YearEndFinancialChargeKind.Revaluation]: 'revaluationCharge',
+  [YearEndFinancialChargeKind.BankDepositsRevaluation]: 'bankDepositsRevaluationCharge',
+  [YearEndFinancialChargeKind.TaxExpenses]: 'taxExpensesCharge',
+  [YearEndFinancialChargeKind.Depreciation]: 'depreciationCharge',
+  [YearEndFinancialChargeKind.RecoveryReserve]: 'recoveryReserveCharge',
+  [YearEndFinancialChargeKind.VacationReserve]: 'vacationReserveCharge',
+  [YearEndFinancialChargeKind.SecuritiesFairValue]: 'securitiesFairValueCharge',
+};
+
+type ChargeState = { exists: boolean; required: boolean; duplicates: readonly unknown[] };
 
 interface ChargeItem {
   key: ChargeKey;
@@ -199,12 +221,16 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     return CHARGE_ITEMS.map(item => {
       const chargeId = result?.[item.key]?.id;
+      // more than one charge fits the slot: the server fills it with none of them
+      const duplicates =
+        result?.ambiguousCharges.find(slot => SLOT_OF_KIND[slot.kind] === item.key)?.charges ?? [];
       return {
         ...item,
         required:
           typeof item.required === 'function' ? !!result && item.required(result) : item.required,
         chargeId,
         exists: !!chargeId,
+        duplicates,
       };
     });
   }, [data]);
@@ -227,10 +253,12 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     const requiredRows = chargeRows.filter(item => item.required);
     const requiredCompleted = requiredRows.filter(item => item.exists).length;
+    // a slot with more than one charge is not done, required or not, until one is kept
+    const hasDuplicates = chargeRows.some(item => item.duplicates.length > 0);
 
-    if (requiredCompleted === requiredRows.length) {
+    if (requiredCompleted === requiredRows.length && !hasDuplicates) {
       setStatus('completed');
-    } else if (requiredCompleted > 0) {
+    } else if (requiredCompleted > 0 || hasDuplicates) {
       setStatus('in-progress');
     } else {
       setStatus('pending');
@@ -257,7 +285,10 @@ export function Step04FinancialCharges(props: Step04Props) {
     [adminBusinessId, generateFinancialCharge, refetchFinancialCharges, yearEndDate],
   );
 
-  const getChargeStatusIcon = (item: { exists: boolean; required: boolean }) => {
+  const getChargeStatusIcon = (item: ChargeState) => {
+    if (item.duplicates.length > 0) {
+      return <AlertCircle className="h-4 w-4 text-orange-600" />;
+    }
     if (item.exists) {
       return <CheckCircle2 className="h-4 w-4 text-green-600" />;
     }
@@ -267,7 +298,10 @@ export function Step04FinancialCharges(props: Step04Props) {
     return <AlertCircle className="h-4 w-4 text-gray-400" />;
   };
 
-  const getChargeBadge = (item: { exists: boolean; required: boolean }) => {
+  const getChargeBadge = (item: ChargeState) => {
+    if (item.duplicates.length > 0) {
+      return <Badge variant="outline">More than one</Badge>;
+    }
     if (item.exists) {
       return <Badge variant="default">Exists</Badge>;
     }
@@ -332,7 +366,20 @@ export function Step04FinancialCharges(props: Step04Props) {
                           </button>
                         </CollapsibleTrigger>
 
-                        {item.exists && item.chargeId ? (
+                        {item.duplicates.length > 0 ? (
+                          <div className="flex flex-wrap justify-end gap-1">
+                            {item.duplicates.map((charge, index) => (
+                              <Button key={charge.id} variant="outline" size="sm" asChild>
+                                <a
+                                  href={ROUTES.CHARGES.DETAIL(charge.id)}
+                                  title={charge.userDescription ?? undefined}
+                                >
+                                  View {index + 1}
+                                </a>
+                              </Button>
+                            ))}
+                          </div>
+                        ) : item.exists && item.chargeId ? (
                           <Button variant="outline" size="sm" asChild>
                             <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
                           </Button>
@@ -348,6 +395,13 @@ export function Step04FinancialCharges(props: Step04Props) {
                           </Button>
                         )}
                       </div>
+
+                      {item.duplicates.length > 0 && (
+                        <p className="pt-2 pl-6 text-xs text-orange-700">
+                          {item.duplicates.length} charges were generated for this year. Keep one,
+                          and delete the others or change their description.
+                        </p>
+                      )}
 
                       <CollapsibleContent>
                         {explanationContext && (

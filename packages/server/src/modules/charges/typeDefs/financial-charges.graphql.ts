@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. Each is found among the business's FINANCIAL charges dated on the given date by the tax category it books to, or, when it has no ledger, by the tax category and the description it was generated with. The generate...Charge mutations refuse a charge this query would find. A slot is null when that charge was not generated yet, or when its tax category is not set in the admin context. Create a missing one with the matching generate...Charge mutation. "
+    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. A charge fills a slot when it was generated for it: a FINANCIAL charge of the business created with that slot's tax category, whose description names the period (the year, or the date for an exchange revaluation). Its ledger and dates do not count, so a manual charge with lines on December 31 fills no slot, and a generated charge without a ledger still does. A slot is null when that charge was not generated yet, when its tax category is not set in the admin context, or when more than one charge fits it; those are listed in ambiguousCharges. The generate...Charge mutations refuse a charge this query would find. Create a missing one with the matching generate...Charge mutation. "
     annualFinancialCharges(
       " The business. Omitted: the request's primary business "
       ownerId: UUID
@@ -149,5 +149,28 @@ export default gql`
     securitiesFairValueCharge: FinancialCharge
     " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
     securitiesFairValueChargeRequired: Boolean!
+    " The slots more than one charge fits, each with those charges. Such a slot is null: keep one of the charges and delete or re-describe the others "
+    ambiguousCharges: [AmbiguousFinancialCharges!]!
+  }
+
+  " The kinds of year-end FINANCIAL charge, one per slot of FinancialChargesGenerationResult "
+  enum YearEndFinancialChargeKind {
+    REVALUATION
+    BANK_DEPOSITS_REVALUATION
+    TAX_EXPENSES
+    DEPRECIATION
+    RECOVERY_RESERVE
+    VACATION_RESERVE
+    SECURITIES_FAIR_VALUE
+  }
+
+  " A year-end slot that more than one charge fits: each was created with the slot's tax category and names the same period "
+  type AmbiguousFinancialCharges {
+    " synthetic id built from the requested date and the slot; not a charge id "
+    id: ID!
+    " the slot "
+    kind: YearEndFinancialChargeKind!
+    " every charge that fits it "
+    charges: [FinancialCharge!]!
   }
 `;

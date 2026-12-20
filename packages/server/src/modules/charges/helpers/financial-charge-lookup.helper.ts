@@ -2,7 +2,6 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { AdminContext } from '../../admin-context/types.js';
-import { fairValueChargeDescription } from '../../ledger/helpers/securities-fair-value-ledger.helper.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { IGetChargesByFiltersResult } from '../types.js';
 
@@ -38,96 +37,54 @@ const FINANCIAL_CHARGE_LABELS: Record<FinancialChargeKind, string> = {
   securitiesFairValue: 'Securities fair value charge',
 };
 
-type FinancialChargeSpec = {
-  /**
-   * The tax category the charge is generated with, or `null` when the business has not set it, in
-   * which case it has no such charge
-   */
-  taxCategoryId: string | null;
-  /**
-   * Whether a FINANCIAL charge dated in the period is this kind. Matched by the ledger
-   * counterparties, which is how the year-end charges have always been found.
-   */
-  matchesDated: (charge: ExistingFinancialCharge) => boolean;
-  /**
-   * The start of the description the charge is generated with for the period. It carries the
-   * period, and is read back when its ledger is generated.
-   */
-  descriptionPrefix: (date: TimelessDateString) => string;
-};
+/**
+ * The tax category each kind of charge is generated with, or `null` when the business has not set
+ * it, in which case it has no such charge. Every kind has a category of its own: the bank deposits
+ * revaluation books against the exchange revaluation category too, but it is created with the bank
+ * deposit interest income category.
+ */
+function financialChargeTaxCategories(
+  adminContext: AdminContext,
+): Record<FinancialChargeKind, string | null> {
+  return {
+    revaluation: adminContext.general.taxCategories.exchangeRevaluationTaxCategoryId ?? null,
+    bankDepositsRevaluation:
+      adminContext.bankDeposits.bankDepositInterestIncomeTaxCategoryId ?? null,
+    taxExpenses: adminContext.authorities.taxExpensesTaxCategoryId ?? null,
+    depreciation: adminContext.depreciation.accumulatedDepreciationTaxCategoryId ?? null,
+    recoveryReserve: adminContext.salaries.recoveryReserveTaxCategoryId ?? null,
+    vacationReserve: adminContext.salaries.vacationReserveTaxCategoryId ?? null,
+    securitiesFairValue:
+      adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT ?? null,
+  };
+}
 
 function yearOf(date: TimelessDateString): string {
   return date.substring(0, 4);
 }
 
-function includesCounterparty(charge: ExistingFinancialCharge, id: string | null | undefined) {
-  return !!id && !!charge.business_array?.includes(id);
-}
-
-function financialChargeSpecs(
-  adminContext: AdminContext,
-): Record<FinancialChargeKind, FinancialChargeSpec> {
-  const { exchangeRevaluationTaxCategoryId } = adminContext.general.taxCategories;
-  const { taxExpensesTaxCategoryId } = adminContext.authorities;
-  const { bankDepositBusinessId, bankDepositInterestIncomeTaxCategoryId } =
-    adminContext.bankDeposits;
-  const { accumulatedDepreciationTaxCategoryId } = adminContext.depreciation;
-  const { recoveryReserveTaxCategoryId, vacationReserveTaxCategoryId } = adminContext.salaries;
-  const fairValueAdjustmentId =
-    adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT ?? null;
-
-  return {
-    revaluation: {
-      taxCategoryId: exchangeRevaluationTaxCategoryId,
-      // The bank deposits revaluation books against the exchange revaluation tax category too, so
-      // that counterparty alone does not tell the two apart: the tax category the charge was
-      // created with does
-      matchesDated: charge =>
-        includesCounterparty(charge, exchangeRevaluationTaxCategoryId) &&
-        (!bankDepositInterestIncomeTaxCategoryId ||
-          charge.tax_category_id !== bankDepositInterestIncomeTaxCategoryId),
-      descriptionPrefix: date => `Revaluation charge for ${date}`,
-    },
-    bankDepositsRevaluation: {
-      taxCategoryId: bankDepositInterestIncomeTaxCategoryId,
-      matchesDated: charge =>
-        !!bankDepositInterestIncomeTaxCategoryId &&
-        includesCounterparty(charge, bankDepositBusinessId),
-      descriptionPrefix: date => `Bank deposits revaluation charge for ${yearOf(date)}`,
-    },
-    taxExpenses: {
-      taxCategoryId: taxExpensesTaxCategoryId,
-      matchesDated: charge => includesCounterparty(charge, taxExpensesTaxCategoryId),
-      descriptionPrefix: date => `Tax expenses charge for ${yearOf(date)}`,
-    },
-    depreciation: {
-      taxCategoryId: accumulatedDepreciationTaxCategoryId ?? null,
-      matchesDated: charge => includesCounterparty(charge, accumulatedDepreciationTaxCategoryId),
-      descriptionPrefix: date => `Depreciation charge for ${yearOf(date)}`,
-    },
-    recoveryReserve: {
-      taxCategoryId: recoveryReserveTaxCategoryId ?? null,
-      matchesDated: charge => includesCounterparty(charge, recoveryReserveTaxCategoryId),
-      descriptionPrefix: date => `Recovery reserve charge for ${yearOf(date)}`,
-    },
-    vacationReserve: {
-      taxCategoryId: vacationReserveTaxCategoryId ?? null,
-      matchesDated: charge => includesCounterparty(charge, vacationReserveTaxCategoryId),
-      descriptionPrefix: date => `Vacation reserves charge for ${yearOf(date)}`,
-    },
-    securitiesFairValue: {
-      taxCategoryId: fairValueAdjustmentId,
-      matchesDated: charge =>
-        !!fairValueAdjustmentId && charge.tax_category_id === fairValueAdjustmentId,
-      descriptionPrefix: date => fairValueChargeDescription(Number(yearOf(date))),
-    },
-  };
+/**
+ * The period a charge's description names, read as its ledger generation reads it: the first
+ * yyyy-mm-dd date for an exchange revaluation, the first four-digit year for every other kind.
+ * `null` when the description names none, as a charge whose ledger cannot be generated.
+ */
+export function financialChargePeriodOfDescription(
+  kind: FinancialChargeKind,
+  description: string | null | undefined,
+): string | null {
+  if (!description) {
+    return null;
+  }
+  const match =
+    kind === 'revaluation'
+      ? description.match(/\b\d{4}-\d{2}-\d{2}\b/)
+      : description.match(/\b\d{4}\b/);
+  return match?.[0] ?? null;
 }
 
 /**
  * The period a kind of financial charge is generated once for, as a date: the revaluation date for
- * an exchange revaluation, and December 31 of the date's year for every other kind. It is the date
- * the charge's ledger is booked on, so the charge is found by it.
+ * an exchange revaluation, and December 31 of the date's year for every other kind.
  */
 export function financialChargePeriodDate(
   kind: FinancialChargeKind,
@@ -141,18 +98,31 @@ export function financialChargeName(kind: FinancialChargeKind, date: TimelessDat
   return `${FINANCIAL_CHARGE_LABELS[kind]} for ${kind === 'revaluation' ? date : yearOf(date)}`;
 }
 
+/** Every charge found for each kind, in a stable order. A kind with none is left out. */
+export type FinancialChargeCandidates = Partial<
+  Record<FinancialChargeKind, ExistingFinancialCharge[]>
+>;
+
 /**
- * Finds the year-end financial charges a business already has for a period, one per kind: the ones
- * dated on the period's date (`date`), found by their ledger, and the ones without a ledger (a
- * loss-year tax charge, a fair value charge that booked nothing, a charge whose ledger failed or is
- * not generated yet), found by the tax category and the description they were generated with.
+ * Finds the year-end financial charges a business already has for a period, every one of them per
+ * kind. A charge counts for a kind when it was generated for it and for that period:
+ * - it is a FINANCIAL charge of the business created with the kind's tax category (the category
+ *   stored on the charge, which every generate mutation sets), and
+ * - the period its description names is the requested one: the revaluation date for an exchange
+ *   revaluation, the year of `date` for every other kind. That is the period its ledger is
+ *   generated for.
+ *
+ * Neither its ledger nor its dates count: a manual charge with lines on December 31 of the year is
+ * not that year's charge, and a generated charge without a ledger (a loss-year tax charge, a ledger
+ * that failed or is not generated yet) still is.
+ *
+ * A kind can have more than one charge (generated twice before duplicates were refused, or copied
+ * by hand); the caller decides what to do with them. A charge counts for one kind only, as each
+ * kind has a tax category of its own. Should two kinds share one, the description's label decides.
  *
  * `ownerId` is the business, resolved through the ScopeProvider, and `adminContext` its own admin
- * context, whose tax categories the charges are recognized by.
- *
- * Every kind but the exchange revaluation is found by the year of `date`, so pass December 31 of
- * the year for them (see {@link financialChargePeriodDate}). Shared by `annualFinancialCharges`
- * and the generate mutations, so a charge the report shows is one they refuse to create again.
+ * context. Shared by `annualFinancialCharges` and the generate mutations, so a charge the report
+ * shows is one they refuse to create again.
  */
 export async function findExistingFinancialCharges(
   injector: Injector,
@@ -160,53 +130,87 @@ export async function findExistingFinancialCharges(
   adminContext: AdminContext,
   date: TimelessDateString,
   kinds: readonly FinancialChargeKind[] = FINANCIAL_CHARGE_KINDS,
-): Promise<Partial<Record<FinancialChargeKind, ExistingFinancialCharge>>> {
-  const specs = financialChargeSpecs(adminContext);
-  const applicableKinds = kinds.filter(kind => specs[kind].taxCategoryId);
-  const found: Partial<Record<FinancialChargeKind, ExistingFinancialCharge>> = {};
+): Promise<FinancialChargeCandidates> {
+  const taxCategories = financialChargeTaxCategories(adminContext);
+  const applicableKinds = kinds.filter(kind => taxCategories[kind]);
+  const found: FinancialChargeCandidates = {};
   if (applicableKinds.length === 0) {
     return found;
   }
 
   const chargesProvider = injector.get(ChargesProvider);
-  const datedCharges = await chargesProvider.getChargesByFilters({
-    ownerIds: [ownerId],
-    type: 'FINANCIAL',
-    fromAnyDate: date,
-    toAnyDate: date,
+  // every kind, not only the requested ones, so a charge is never counted for two kinds
+  const allCategories = FINANCIAL_CHARGE_KINDS.map(kind => taxCategories[kind]).filter(
+    (id): id is string => !!id,
+  );
+  const rows = await chargesProvider.getFinancialChargesByTaxCategories({
+    ownerId,
+    taxCategoryIds: [...new Set(allCategories)],
   });
-  for (const kind of applicableKinds) {
-    const charge = datedCharges.find(specs[kind].matchesDated);
-    if (charge) {
-      found[kind] = charge;
+
+  const matchedIds = new Map<FinancialChargeKind, string[]>();
+  for (const row of rows) {
+    let matchingKinds = FINANCIAL_CHARGE_KINDS.filter(
+      kind =>
+        taxCategories[kind] === row.tax_category_id &&
+        financialChargePeriodOfDescription(kind, row.user_description) ===
+          (kind === 'revaluation' ? date : yearOf(date)),
+    );
+    if (matchingKinds.length > 1) {
+      const description = row.user_description?.trim().toLowerCase() ?? '';
+      const labelled = matchingKinds.filter(kind =>
+        description.startsWith(FINANCIAL_CHARGE_LABELS[kind].toLowerCase()),
+      );
+      // one kind only: by its label when it names one, else the first of them
+      matchingKinds = labelled.length > 0 ? labelled.slice(0, 1) : matchingKinds.slice(0, 1);
+    }
+    const [kind] = matchingKinds;
+    if (kind && applicableKinds.includes(kind)) {
+      matchedIds.set(kind, [...(matchedIds.get(kind) ?? []), row.id]);
     }
   }
-
-  const missingKinds = applicableKinds.filter(kind => !found[kind]);
-  if (missingKinds.length === 0) {
+  if (matchedIds.size === 0) {
     return found;
   }
 
-  // Every generated description ends with "charge for <year>" or "charge for <date>"
-  const undatedCharges = await chargesProvider.getChargesByFilters({
+  const charges = await chargesProvider.getChargesByFilters({
+    IDs: [...matchedIds.values()].flat(),
     ownerIds: [ownerId],
-    type: 'FINANCIAL',
-    freeText: `charge for ${yearOf(date)}`,
   });
-  for (const kind of missingKinds) {
-    const { taxCategoryId, descriptionPrefix } = specs[kind];
-    const prefix = descriptionPrefix(date).toLowerCase();
-    const charge = undatedCharges.find(
-      c =>
-        c.tax_category_id === taxCategoryId &&
-        !!c.user_description?.trim().toLowerCase().startsWith(prefix),
-    );
-    if (charge) {
-      found[kind] = charge;
+  for (const [kind, ids] of matchedIds) {
+    const kindCharges = charges
+      .filter(charge => ids.includes(charge.id))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    if (kindCharges.length > 0) {
+      found[kind] = kindCharges;
     }
   }
 
   return found;
+}
+
+/**
+ * The charge of each kind when there is exactly one, and the kinds with more than one: a slot is
+ * filled only by a charge it can be sure of.
+ */
+export function splitFinancialChargeCandidates(candidates: FinancialChargeCandidates): {
+  single: Partial<Record<FinancialChargeKind, ExistingFinancialCharge>>;
+  ambiguous: { kind: FinancialChargeKind; charges: ExistingFinancialCharge[] }[];
+} {
+  const single: Partial<Record<FinancialChargeKind, ExistingFinancialCharge>> = {};
+  const ambiguous: { kind: FinancialChargeKind; charges: ExistingFinancialCharge[] }[] = [];
+  for (const kind of FINANCIAL_CHARGE_KINDS) {
+    const charges = candidates[kind];
+    if (!charges?.length) {
+      continue;
+    }
+    if (charges.length === 1) {
+      single[kind] = charges[0];
+    } else {
+      ambiguous.push({ kind, charges });
+    }
+  }
+  return { single, ambiguous };
 }
 
 /** The error for generating a financial charge that the business already has for the period */

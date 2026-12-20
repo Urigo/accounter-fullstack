@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
 import {
   YearEndChargesContextDocument,
+  YearEndFinancialChargeKind,
   YearEndRevaluedTaxCategoriesDocument,
 } from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
@@ -47,7 +48,13 @@ type Charges = {
   revaluationCharge?: { id: string } | null;
   taxExpensesCharge?: { id: string } | null;
   securitiesFairValueCharge?: { id: string } | null;
+  depreciationCharge?: { id: string } | null;
   securitiesFairValueChargeRequired: boolean;
+  ambiguousCharges?: {
+    id: string;
+    kind: YearEndFinancialChargeKind;
+    charges: { id: string; userDescription: string | null }[];
+  }[];
 };
 
 /** The admin context the explanations read: only what a test sets, the rest unset */
@@ -94,6 +101,7 @@ function render(charges: Charges, context?: ExplanationsContext) {
           vacationReserveCharge: null,
           bankDepositsRevaluationCharge: null,
           securitiesFairValueCharge: null,
+          ambiguousCharges: [],
           ...charges,
         },
       },
@@ -340,5 +348,65 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     expect(row.textContent).toContain('Supplier credits');
     expect(row.textContent).not.toContain('Office rent');
     expect(row.textContent).not.toContain('Other credits');
+  });
+});
+
+describe('Step04FinancialCharges, a slot with more than one charge', () => {
+  const TWO_TAX_CHARGES = {
+    id: '2024-12-31-financial-charges-taxExpenses',
+    kind: YearEndFinancialChargeKind.TaxExpenses,
+    charges: [
+      { id: 'tax-1', userDescription: 'Tax expenses charge for 2024' },
+      { id: 'tax-2', userDescription: 'Tax expenses charge for 2024' },
+    ],
+  };
+
+  it('says so and links each charge, instead of offering to generate one', () => {
+    render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      ambiguousCharges: [TWO_TAX_CHARGES],
+    });
+    expand();
+
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('More than one');
+    expect(row.textContent).toContain('2 charges were generated for this year');
+    const links = [...row.querySelectorAll('a')].map(link => link.getAttribute('href'));
+    expect(links).toEqual(['/charges/tax-1', '/charges/tax-2']);
+    expect(
+      [...row.querySelectorAll('button')].some(button => button.textContent?.includes('Generate')),
+    ).toBe(false);
+  });
+
+  it('does not count a required slot with more than one charge as done', () => {
+    const { lastStatus } = render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      ambiguousCharges: [TWO_TAX_CHARGES],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
+  });
+
+  it('does not complete the step while an optional slot has more than one charge', () => {
+    const { lastStatus } = render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      ambiguousCharges: [
+        {
+          id: '2024-12-31-financial-charges-depreciation',
+          kind: YearEndFinancialChargeKind.Depreciation,
+          charges: [
+            { id: 'dep-1', userDescription: 'Depreciation charge for 2024' },
+            { id: 'dep-2', userDescription: 'Depreciation charge for 2024' },
+          ],
+        },
+      ],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(rowOf('Depreciation Charge').textContent).toContain('More than one');
   });
 });

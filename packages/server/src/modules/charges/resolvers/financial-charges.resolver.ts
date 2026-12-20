@@ -1,9 +1,11 @@
 import { GraphQLError } from 'graphql';
+import type { YearEndFinancialChargeKind } from '../../../__generated__/types.js';
 import { ChargeTypeEnum } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
 import { instantToTimelessDate } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { getMinDate } from '../../ledger/helpers/ledger-lock.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
@@ -13,6 +15,7 @@ import { getChargeLedgerMeta } from '../helpers/common.helper.js';
 import {
   FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
   findExistingFinancialCharges,
+  splitFinancialChargeCandidates,
   type ExistingFinancialCharge,
   type FinancialChargeKind,
 } from '../helpers/financial-charge-lookup.helper.js';
@@ -25,6 +28,51 @@ import {
 } from '../helpers/generate-financial-charge.helper.js';
 import type { ChargesModule, IGetChargesByIdsResult } from '../types.js';
 import { commonChargeFields } from './common.js';
+
+/** The schema's name of each kind, as the ambiguous slots report it */
+const KIND_ENUM_VALUES: Record<FinancialChargeKind, YearEndFinancialChargeKind> = {
+  revaluation: 'REVALUATION',
+  bankDepositsRevaluation: 'BANK_DEPOSITS_REVALUATION',
+  taxExpenses: 'TAX_EXPENSES',
+  depreciation: 'DEPRECIATION',
+  recoveryReserve: 'RECOVERY_RESERVE',
+  vacationReserve: 'VACATION_RESERVE',
+  securitiesFairValue: 'SECURITIES_FAIR_VALUE',
+};
+
+/**
+ * The FinancialChargesGenerationResult of a year: each slot filled when exactly one charge fits it,
+ * and the slots more than one charge fits, listed and left empty.
+ */
+function financialChargesResult(
+  id: string,
+  adminContext: AdminContext,
+  {
+    single,
+    ambiguous,
+  }: {
+    single: Partial<Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>>;
+    ambiguous: { kind: FinancialChargeKind; charges: ExistingFinancialCharge[] }[];
+  },
+) {
+  return {
+    id,
+    securitiesFairValueCharge: single.securitiesFairValue ?? null,
+    securitiesFairValueChargeRequired:
+      !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
+    revaluationCharge: single.revaluation ?? null,
+    taxExpensesCharge: single.taxExpenses ?? null,
+    depreciationCharge: single.depreciation ?? null,
+    recoveryReserveCharge: single.recoveryReserve ?? null,
+    vacationReserveCharge: single.vacationReserve ?? null,
+    bankDepositsRevaluationCharge: single.bankDepositsRevaluation ?? null,
+    ambiguousCharges: ambiguous.map(({ kind, charges }) => ({
+      id: `${id}-${kind}`,
+      kind: KIND_ENUM_VALUES[kind],
+      charges,
+    })),
+  };
+}
 
 export const financialChargesResolvers: ChargesModule.Resolvers = {
   Query: {
@@ -59,19 +107,11 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         year,
       );
 
-      return {
-        id: `${year}-financial-charges`,
-        securitiesFairValueCharge: existing.securitiesFairValue,
-        securitiesFairValueChargeRequired:
-          !!targetAdminContext.foreignSecurities.taxCategories
-            .FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
-        revaluationCharge: existing.revaluation,
-        taxExpensesCharge: existing.taxExpenses,
-        depreciationCharge: existing.depreciation ?? null,
-        recoveryReserveCharge: existing.recoveryReserve ?? null,
-        vacationReserveCharge: existing.vacationReserve ?? null,
-        bankDepositsRevaluationCharge: existing.bankDepositsRevaluation ?? null,
-      };
+      return financialChargesResult(
+        `${year}-financial-charges`,
+        targetAdminContext,
+        splitFinancialChargeCandidates(existing),
+      );
     },
   },
   Mutation: {
@@ -105,11 +145,12 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         adminContext,
         yearEnd,
       );
+      const { single, ambiguous } = splitFinancialChargeCandidates(existing);
       const result: Partial<
         Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>
-      > = { ...existing };
+      > = { ...single };
       for (const kind of BULK_FINANCIAL_CHARGE_KINDS) {
-        if (result[kind] || !isFinancialChargeKindConfigured(kind, targetId, adminContext)) {
+        if (existing[kind] || !isFinancialChargeKindConfigured(kind, targetId, adminContext)) {
           continue;
         }
         try {
@@ -132,25 +173,22 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
               yearEnd,
               [kind],
             );
-            result[kind] = found[kind];
+            const charges = found[kind] ?? [];
+            if (charges.length > 1) {
+              ambiguous.push({ kind, charges });
+            } else {
+              result[kind] = charges[0];
+            }
             continue;
           }
           throw e;
         }
       }
 
-      return {
-        id: `${yearEnd}-financial-charges`,
-        securitiesFairValueCharge: result.securitiesFairValue,
-        securitiesFairValueChargeRequired:
-          !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
-        revaluationCharge: result.revaluation,
-        taxExpensesCharge: result.taxExpenses,
-        depreciationCharge: result.depreciation ?? null,
-        recoveryReserveCharge: result.recoveryReserve ?? null,
-        vacationReserveCharge: result.vacationReserve ?? null,
-        bankDepositsRevaluationCharge: result.bankDepositsRevaluation ?? null,
-      };
+      return financialChargesResult(`${yearEnd}-financial-charges`, adminContext, {
+        single: result,
+        ambiguous,
+      });
     },
     generateBalanceCharge: async (_, { description, balanceRecords }, context, info) => {
       const { injector } = context;

@@ -24,6 +24,7 @@ import type {
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
   IGetChargesMissingInfoQuery,
+  IGetFinancialChargesByTaxCategoriesQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
   ILockFinancialChargeGenerationQuery,
@@ -227,6 +228,18 @@ const generateCharge = sql<IGenerateChargeQuery>`
  */
 const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
   SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
+
+/**
+ * The FINANCIAL charges of a business created with one of the given tax categories, as stored on
+ * the charge itself (not the default category of a counterparty). The year-end financial charges
+ * are recognized by it, and by the period in their description.
+ */
+const getFinancialChargesByTaxCategories = sql<IGetFinancialChargesByTaxCategoriesQuery>`
+  SELECT id, tax_category_id, user_description
+  FROM accounter_schema.charges
+  WHERE owner_id = $ownerId
+    AND type = 'FINANCIAL'
+    AND tax_category_id = ANY ($taxCategoryIds::UUID[]);`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -1301,6 +1314,20 @@ export class ChargesProvider {
     client: PoolClient,
   ) {
     await lockFinancialChargeGeneration.run(params, client);
+  }
+
+  /**
+   * The FINANCIAL charges of a business created with one of `taxCategoryIds`: id, stored tax
+   * category and description only. Load the charges themselves with `getChargesByFilters({ IDs })`.
+   */
+  public getFinancialChargesByTaxCategories(params: {
+    ownerId: string;
+    taxCategoryIds: readonly string[];
+  }) {
+    return getFinancialChargesByTaxCategories.run(
+      { ownerId: params.ownerId, taxCategoryIds: [...params.taxCategoryIds] },
+      this.db,
+    );
   }
 
   public getChargesByFilters(filters: ChargesListFilters) {

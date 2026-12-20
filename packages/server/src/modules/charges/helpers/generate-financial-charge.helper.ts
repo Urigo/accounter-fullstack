@@ -178,7 +178,8 @@ export async function generateFinancialChargeOfKind(
         periodDate,
         [kind],
       );
-      const existingCharge = existing[kind];
+      // a period with several charges of the kind (from before duplicates were refused) is refused too
+      const existingCharge = existing[kind]?.[0];
       if (existingCharge) {
         throw financialChargeAlreadyExistsError(kind, date, existingCharge.id);
       }
