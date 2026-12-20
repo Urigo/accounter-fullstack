@@ -168,14 +168,15 @@ export async function* runManualAutomations(
     ['MERGE_SWIFT_CHARGES', mergeSwiftCharges],
     // after the merge by reference, which takes the fees that share their transfer's reference
     ['MERGE_TRANSFER_FEE_CHARGES', mergeTransferFeeCharges],
-    // after the merge by reference, which may already have put parts of a correction together
-    ['MERGE_DIVIDEND_CORRECTION_CHARGES', mergeDividendCorrectionCharges],
     ['ASSIGN_TRANSFER_ORDER_COUNTERPARTIES', assignTransferOrderCounterparties],
     // after the assignment, so the invoices are checked against the counterparty it set
     ['MERGE_TRANSFER_ORDER_DOCUMENTS', mergeTransferOrderDocuments],
     // after the assignment, so the businesses it just matched get their details too
     ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
+    // after the merge by reference, which may already have put parts of a correction together.
+    // Placed after the general fix-ups, so a failure in this securities-only step never skips them
+    ['MERGE_DIVIDEND_CORRECTION_CHARGES', mergeDividendCorrectionCharges],
     // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
     // contract) never blocks them
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],

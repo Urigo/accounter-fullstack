@@ -123,6 +123,10 @@ describe('groupAutomationEvents', () => {
     expect(view.transferFeeMerges).toEqual([feeMerge]);
     expect(view.mergedCharges).toEqual([]);
     expect(view.swiftMerges).toEqual([]);
+    expect(summarizeAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+    ]).description).toMatch(/^2 charges merged/);
   });
 
   it('keeps the securities withholding corrections apart from the other merges, and counts them', () => {

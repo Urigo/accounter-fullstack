@@ -22,14 +22,17 @@ amount and the same posting (trade) date, the cancellation flagged as one (`is_c
 
 ## What does it
 
-- **Manual automations**, step `MERGE_DIVIDEND_CORRECTION_CHARGES`, after the merge by reference.
-  For each correction posted after the ledger lock, it finds the bank transactions of the
-  cancellation and the re-payment (the same pairing the ledger uses) and the commission movements
-  the bank keys to the security on that day, and merges their charges into the re-payment's
+- **Manual automations**, step `MERGE_DIVIDEND_CORRECTION_CHARGES`, after the merge by reference and
+  the other fix-ups (so a failure in it skips only the Deel steps). For each correction posted after
+  the ledger lock, it finds the bank transactions of the cancellation and the re-payment (the same
+  pairing the ledger uses) and the commission movements the bank keys to the security on that day,
+  and merges their charges into the re-payment's
   (`packages/server/src/modules/manual-automations/helpers/merge-dividend-correction-charges.helper.ts`).
-- **Ledger generation** books the cancellation in such a charge at the posting date's rate, with no
-  error. A cancellation with no re-payment beside it still reports that the dividend it cancels is
-  not in the charge.
+- **Ledger generation** needs no change for it: it prices a cancellation at the rate of the latest
+  payment of the same dividend on or before it (`findCancelledPayment`), and in such a charge that
+  is the re-payment. The income reversal and the re-payment's income share one rate and cancel out,
+  with no error. A cancellation with no payment of its dividend beside it still reports that the
+  dividend it cancels is not in the charge.
 - **Commission validation** counts the refund and the new commission together, so the charge
   validates.
 

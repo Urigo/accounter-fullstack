@@ -1822,7 +1822,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         trade_commission_value_nis: '10',
       });
 
-      it('books the pair at the posting date, leaving the withholding refund and the cash', async () => {
+      it('books the pair at the re-payment rate, leaving the withholding refund and the cash', async () => {
         const { records, errors } = await generate({
           transactions: [
             cancellationTransaction,
@@ -1838,7 +1838,8 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
         expect(errors).toEqual([]);
 
-        // the reversal is priced at the posting date's rate, as the re-payment is
+        // the re-payment is the latest payment of the dividend on or before the cancellation
+        // (`findCancelledPayment`), so the reversal is priced at its rate and the income nets out
         const reversal = records.find(
           record => record.debit_entity1 === TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
         )!;

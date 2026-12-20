@@ -8,8 +8,7 @@ the payment and pays it again on one posting date) is now gathered into one char
 automation step, `MERGE_DIVIDEND_CORRECTION_CHARGES`, merges the cancellation, the re-payment and
 the commission movements of both (the refund and the new commission) into the re-payment's charge,
 and reports, without merging, a correction whose charges hold anything else. In such a charge the
-ledger books the cancellation at the posting date's rate with no error, so the income cancels out
-and what is left is the change in the tax withheld; a cancellation with no re-payment beside it
-still reports that its dividend is not in the charge. The manual automations page shows the new
-step. See `docs/operations/securities-withholding-corrections.md` for splitting older charges
+ledger prices the cancellation at the re-payment's rate with no error, so the income cancels out
+and what is left is the change in the tax withheld. The manual automations page shows the new
+step, and its "charges merged" summary now also counts the bank transfer fee merges. See `docs/operations/securities-withholding-corrections.md` for splitting older charges
 where a correction was merged into the original dividend's.

@@ -47,8 +47,6 @@ export default gql`
     MERGE_SWIFT_CHARGES
     " merge each charge that holds only a Poalim ILS transfer fee (TRANS/DEP FEE) with its own reference into the charge of a same-day transfer on the same account. The transfer is picked by its kind (to another account, to another bank; voucher payments carry no such fee), from what each kind cost in the fees already matched; a day is merged only when its fees and transfers pair up one to one "
     MERGE_TRANSFER_FEE_CHARGES
-    " put each correction of the tax withheld on a securities dividend or interest payment (the bank cancels the payment and pays it again on one posting date) into one charge, with the refunded and the new commission. A correction whose charges hold anything else is reported, not merged "
-    MERGE_DIVIDEND_CORRECTION_CHARGES
     " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
     ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
     " merge the charges of the invoices a bank transfer names in its reference or payment details into the charge of the transfer, when they add up to the amount sent "
@@ -57,6 +55,8 @@ export default gql`
     FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS
     " fill the missing debit date of ILS credit card transactions with the date of the card's next debit in the bank account, within 40 days after the purchase "
     FILL_CREDITCARD_DEBIT_DATES
+    " put each correction of the tax withheld on a securities dividend or interest payment (the bank cancels the payment and pays it again on one posting date) into one charge, with the refunded and the new commission. A correction whose charges hold anything else is reported, not merged "
+    MERGE_DIVIDEND_CORRECTION_CHARGES
     " pull the business's Deel invoices into charges, creating a charge where needed. Calls the Deel API "
     FETCH_DEEL_DOCUMENTS
     " merge each charge that holds a Deel payment receipt with the charge of the bank transfer that paid it "
