@@ -16,7 +16,7 @@ import {
   parseWorkingTemplates,
 } from '../template-slots.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Step09SaveTemplateStatus($ownerId: UUID!, $year: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {

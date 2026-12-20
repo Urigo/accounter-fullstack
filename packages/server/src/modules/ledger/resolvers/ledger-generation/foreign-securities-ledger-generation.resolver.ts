@@ -1012,13 +1012,11 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         execution.branch_number,
         execution.account_number,
       ].join(':');
-      let history = historyBySecurityAccount.get(key);
-      if (!history) {
-        history = injector
+      const history = historyBySecurityAccount.getOrInsertComputed(key, () =>
+        injector
           .get(ForeignSecuritiesProvider)
-          .getSecurityAccountHistory(execution, charge.owner_id);
-        historyBySecurityAccount.set(key, history);
-      }
+          .getSecurityAccountHistory(execution, charge.owner_id),
+      );
       return history;
     };
     const distributionsPromises = distributions.map(async execution => {

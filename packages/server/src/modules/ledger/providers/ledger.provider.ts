@@ -1,6 +1,6 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { LedgerLockError } from '../../../shared/errors.js';
@@ -662,11 +662,9 @@ export class LedgerProvider {
    * generation instead of running its own.
    */
   public generateInitialLedgerOnce(chargeId: string, generate: () => Promise<void>): Promise<void> {
-    let generation = this.initialLedgerGenerations.get(chargeId);
-    if (!generation) {
-      generation = generate();
-      this.initialLedgerGenerations.set(chargeId, generation);
-    }
+    const generation = this.initialLedgerGenerations.getOrInsertComputed(chargeId, () =>
+      generate(),
+    );
     return generation;
   }
 

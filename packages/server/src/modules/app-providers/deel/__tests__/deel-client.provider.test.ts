@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Environment } from '../../../../shared/types/index.js';
 import type { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   DEEL_API_VERSIONS,
@@ -90,7 +89,7 @@ function buildClient() {
   const credentials = {
     getDeelCredentials: async () => ({ apiToken: 'test-token' }),
   } as unknown as ProviderCredentialsProvider;
-  return new DeelClientProvider({} as Environment, credentials);
+  return new DeelClientProvider(credentials);
 }
 
 function requestedUrl(fetchMock: ReturnType<typeof vi.fn>, call: number): URL {

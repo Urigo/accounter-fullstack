@@ -110,12 +110,10 @@ development. The package reads only its own `.env`, never the repo root one.
 | `GATEWAY_SERVER_URL`          | `http://localhost:4000` | Base URL of the Accounter GraphQL server (`/graphql` is appended).                              |
 | `GATEWAY_CP_TOKEN`            | `''`                    | Shared secret sent as `X-Gateway-CP-Token` to authenticate as the `gateway_control_plane` role. |
 | `NODE_ENV`                    | _(none)_                | `production` makes `CF_WEBHOOK_SECRET` mandatory; `test` keeps the server from listening.       |
-| `DOTENV_DEBUG`                | _(none)_                | `1` shows dotenv's own load diagnostics (off by default).                                       |
 | `TEST_ENV_FILE`               | _(none)_                | Load this file instead of `.env` (shell or test harness only).                                  |
 
-> dotenv's diagnostics are off by default because the deployed container takes its environment from
-> the platform and has no `.env`, so the "failed to load … ENOENT" line was pure noise at the top of
-> every boot.
+> Loading `.env` prints nothing, and a missing file is skipped: the deployed container takes its
+> environment from the platform and has no `.env`.
 
 ### Cloudflare Worker env (`.dev.vars` / Wrangler secrets)
 

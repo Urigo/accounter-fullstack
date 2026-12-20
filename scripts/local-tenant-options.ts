@@ -1,7 +1,7 @@
 /**
  * Argument and connection handling for `yarn local:tenant` (`scripts/local-tenant.ts`).
  *
- * Kept apart from the script and free of side effects (no dotenv, no `pg`, no server imports),
+ * Kept apart from the script and free of side effects (no .env loading, no `pg`, no server imports),
  * so the unit test can exercise it without anything that reads `.env` or opens a connection.
  */
 import { parseArgs } from 'node:util';

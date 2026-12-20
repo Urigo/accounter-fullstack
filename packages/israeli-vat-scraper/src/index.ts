@@ -1,11 +1,8 @@
 import { createRequire } from 'node:module';
-import { config } from 'dotenv';
 import { getEnvCredentials, updateCredentials } from './handlers/login-handler.js';
 import { homePageHandler } from './handlers/main-page-handler.js';
 import { validateSchema } from './utils/schema-validator.js';
 import type { Config, Report, UserCredentials } from './utils/types.js';
-
-config({ path: [`.env`, `../../.env`] });
 
 const defaultConfig: Config = {
   visibleBrowser: false,

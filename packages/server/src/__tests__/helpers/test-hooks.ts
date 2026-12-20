@@ -33,7 +33,7 @@ export function setupDbHooks(options: { seedAdminInEachTest?: boolean } = {}) {
       process.env.TEST_ENV_FILE = envPath;
     }
     // Always log path for acceptance visibility
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.log(`[test-hooks] Using TEST_ENV_FILE: ${process.env.TEST_ENV_FILE}`);
     pool = await connectTestDb();
   });
@@ -49,7 +49,7 @@ export function setupDbHooks(options: { seedAdminInEachTest?: boolean } = {}) {
         );
         await seedAdminCore(client); // idempotent seeding inside transaction
       } catch (err) {
-        // eslint-disable-next-line no-console
+        // oxlint-disable-next-line no-console
         console.error('Failed seeding admin core inside test transaction', err);
         throw err;
       }

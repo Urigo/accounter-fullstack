@@ -5,7 +5,7 @@ import { IngestReasonCode } from '../contracts.js';
 import { createWebhookHandler, statusForOrchestrationFailure } from '../webhook.js';
 import type { AuthenticityVerdict, CloudflareAuthenticityVerifier } from '../verifier.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 

@@ -17,7 +17,7 @@ import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../
 import { TableCell, TableHead } from '../../../ui/table.js';
 import { ComboBox, CurrencyInput, DatePickerInput } from '../../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCoreExpenseRowFields on BusinessTripExpense {
     id

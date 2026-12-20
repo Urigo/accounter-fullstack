@@ -13,7 +13,7 @@ import { AddTravelAndSubsistenceExpense } from '../buttons/add-travel-and-subsis
 import { CoreExpenseHeader } from './core-expense-row.js';
 import { TravelAndSubsistenceRow } from './travel-and-subsistence-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportTravelAndSubsistenceFields on BusinessTrip {
     id

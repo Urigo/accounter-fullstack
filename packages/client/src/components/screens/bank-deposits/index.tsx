@@ -23,7 +23,7 @@ import { AllDepositsDocument } from '@/gql/graphql.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllDeposits {
     allDeposits {

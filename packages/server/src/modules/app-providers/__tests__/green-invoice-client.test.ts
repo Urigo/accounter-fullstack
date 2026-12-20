@@ -1,6 +1,5 @@
 import { GraphQLError } from 'graphql';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Environment } from '../../../shared/types/index.js';
 import type { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 
@@ -32,7 +31,6 @@ describe('GreenInvoiceClientProvider', () => {
 
     const provider = new GreenInvoiceClientProvider(
       {} as AdminContextProvider,
-      {} as Environment,
       credentialsProvider,
       tokenCache,
     );
@@ -116,7 +114,6 @@ describe('GreenInvoiceClientProvider failures', () => {
     } as never);
     const provider = new GreenInvoiceClientProvider(
       {} as AdminContextProvider,
-      {} as Environment,
       {
         getGreenInvoiceCredentials: vi.fn(async () => ({ id: 'gi-id', secret: 'gi-secret' })),
       } as unknown as ProviderCredentialsProvider,
@@ -151,7 +148,6 @@ describe('GreenInvoiceClientProvider failures', () => {
     createGreenInvoiceSdkMock.mockReturnValue(sdk as never);
     return new GreenInvoiceClientProvider(
       {} as AdminContextProvider,
-      {} as Environment,
       {
         getGreenInvoiceCredentials: vi.fn(async () => credentials),
       } as unknown as ProviderCredentialsProvider,
@@ -246,7 +242,6 @@ describe('GreenInvoiceClientProvider documentLoader', () => {
     } as never);
     return new GreenInvoiceClientProvider(
       {} as AdminContextProvider,
-      {} as Environment,
       {
         getGreenInvoiceCredentials: vi.fn(async () => ({ id: 'gi-id', secret: 's' })),
       } as unknown as ProviderCredentialsProvider,

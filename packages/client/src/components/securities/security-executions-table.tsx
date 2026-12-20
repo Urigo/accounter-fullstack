@@ -9,7 +9,7 @@ import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.j
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecurityExecutionFields on SecurityExecution {
     id

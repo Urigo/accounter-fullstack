@@ -230,7 +230,7 @@ export function TemplateManager({
           },
         }),
       ]),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [onLoad, onRename, onDuplicate, onDelete, onOpenChange, editingId, editingName],
   );
 

@@ -204,7 +204,7 @@ describe('parseEnv — OpenTelemetry configuration', () => {
 });
 
 describe('loadEnv — fail-fast startup', () => {
-  // Point dotenv at a nonexistent file so no real .env leaks into the source.
+  // Point the loader at a nonexistent file so no real .env leaks into the source.
   const missingEnvFile = resolve(tmpdir(), 'accounter-mcp-nonexistent.env');
   const originalTestEnvFile = process.env.TEST_ENV_FILE;
 

@@ -58,11 +58,9 @@ export async function calculateYearTax(
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
 ) {
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
-  let profitAndLoss = profitLossByYear.get(year);
-  if (!profitAndLoss) {
-    profitAndLoss = getProfitLossReportAmounts(decoratedLedgerRecords);
-    profitLossByYear.set(year, profitAndLoss);
-  }
+  const profitAndLoss = profitLossByYear.getOrInsertComputed(year, () =>
+    getProfitLossReportAmounts(decoratedLedgerRecords),
+  );
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,

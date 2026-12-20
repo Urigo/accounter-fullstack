@@ -351,11 +351,7 @@ function replayLots(
   const lotsByAccount = new Map<AccountKey, Lot[]>();
   const lotsOf = (execution: CostBasisExecution): Lot[] => {
     const key = accountKeyOf(execution);
-    let lots = lotsByAccount.get(key);
-    if (!lots) {
-      lots = [];
-      lotsByAccount.set(key, lots);
-    }
+    const lots = lotsByAccount.getOrInsertComputed(key, () => []);
     return lots;
   };
   const openingUnknownAccounts = new Set<AccountKey>();

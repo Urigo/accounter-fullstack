@@ -15,7 +15,7 @@ import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
 import { DiscussionView } from './discussion-view.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DiscussionsPage($filter: DiscussionFilter!, $first: Int!, $after: String) {
     discussions(filter: $filter, first: $first, after: $after) {

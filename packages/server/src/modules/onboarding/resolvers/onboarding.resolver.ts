@@ -1,4 +1,3 @@
-import iconv from 'iconv-lite';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { AdminOnboardingProvider } from '../providers/admin-onboarding.provider.js';
 import { AdminTenantsProvider } from '../providers/admin-tenants.provider.js';
@@ -6,8 +5,7 @@ import { ShaamImportProvider } from '../providers/shaam-import.provider.js';
 import type { IListAdminTenantsResult, OnboardingModule } from '../types.js';
 
 async function decodeWindows1255(file: File | Blob): Promise<string> {
-  const buffer = Buffer.from(await file.arrayBuffer());
-  return iconv.decode(buffer, 'windows-1255');
+  return new TextDecoder('windows-1255').decode(await file.arrayBuffer());
 }
 
 type InvitationStatus = 'PENDING' | 'ACCEPTED' | 'EXPIRED';

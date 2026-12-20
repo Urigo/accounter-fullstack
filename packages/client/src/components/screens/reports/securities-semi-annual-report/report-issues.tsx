@@ -7,7 +7,7 @@ import { ROUTES } from '../../../../router/routes.js';
 import { SecuritiesTaxCategoryDialog } from '../../../charges/securities-tax-category-dialog.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecuritiesSemiAnnualIssues on SecuritiesSemiAnnualReport {
     id

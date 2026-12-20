@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import {
   useTable,
   type ColumnDef,
@@ -97,7 +97,7 @@ function useDocumentsTableCore({
         }
         return merged as TableDocumentsRowFieldsFragment;
       });
-      return equal(prev, next) ? prev : next;
+      return dequal(prev, next) ? prev : next;
     });
   }, [incomingDocuments]);
 

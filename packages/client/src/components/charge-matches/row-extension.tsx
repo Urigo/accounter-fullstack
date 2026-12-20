@@ -9,7 +9,7 @@ import { TransactionsTable } from '../transactions-table/index.js';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordion.js';
 import type { ChargeMatchRow } from './index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeExtendedInfoForChargeMatches($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

@@ -52,7 +52,7 @@ import { columns } from './columns.js';
 import { DownloadChargesCsv } from './download-charges-csv.js';
 import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableSuggestionsFields on Charge {
     id
@@ -77,7 +77,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 
 // The fields the accountant-status control in the select column shows. The other columns' fields
 // are in a fragment next to each cell (`cells/`).
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableApprovalFields on Charge {
     id
@@ -87,7 +87,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 
 // What a row shows as soon as the charge loads: one fragment per cell. A charge mutation returns
 // exactly this (`ChargeMutationResultFields`, hooks/charge-mutation-result.graphql.ts).
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableRowFields on Charge {
     id
@@ -109,7 +109,7 @@ import { shouldHaveCounterparty, shouldHaveTaxCategory, shouldHaveVat } from './
 // The row's fields, plus the two parts that are slow to compute and arrive later (`@defer`): the
 // ledger validation and the suggestions. Those are not in mutation results, so that a save does
 // not wait for them.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeForChargesTableFields on Charge {
     id

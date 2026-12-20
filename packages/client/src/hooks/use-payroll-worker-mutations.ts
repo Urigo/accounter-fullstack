@@ -17,7 +17,7 @@ import {
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation CreateWorker($input: CreateWorkerInput!) {
     createWorker(input: $input) {
@@ -27,7 +27,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateWorker($id: UUID!, $input: UpdateWorkerInput!) {
     updateWorker(id: $id, input: $input) {
@@ -37,7 +37,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation AddEmployeeTerms($workerId: UUID!, $input: EmployeeTermsInput!) {
     addEmployeeTerms(workerId: $workerId, input: $input) {
@@ -47,7 +47,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation AddEmployeeFundAccount($workerId: UUID!, $input: EmployeeFundAccountInput!) {
     addEmployeeFundAccount(workerId: $workerId, input: $input) {
@@ -57,7 +57,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation AddEmployeeTaxProfile($workerId: UUID!, $input: EmployeeTaxProfileInput!) {
     addEmployeeTaxProfile(workerId: $workerId, input: $input) {
@@ -68,7 +68,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RecordPayslipConsent(
     $workerId: UUID!
@@ -85,7 +85,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SetUpWorkerSelfService($workerId: UUID!, $email: String!) {
     setUpWorkerSelfService(workerId: $workerId, email: $email) {

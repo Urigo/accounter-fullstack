@@ -3,7 +3,7 @@ import { useQuery } from 'urql';
 import { AnnualAuditStepStatus, AnnualAuditStepStatusDocument } from '../gql/graphql.js';
 import { useSetAnnualAuditStepStatus } from './use-set-annual-audit-step-status.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditStepStatus($ownerId: UUID!, $year: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {
