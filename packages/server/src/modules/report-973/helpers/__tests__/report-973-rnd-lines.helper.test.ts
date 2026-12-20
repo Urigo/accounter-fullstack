@@ -139,7 +139,9 @@ describe('extractRndLines with a year-end accrual', () => {
       ...over,
     });
   const accountIds = new Set(['expenses-to-pay']);
-  const passThrough = (shares: { counterpartyId: string; reference: string | null; weight: number }[]) => ({
+  const passThrough = (
+    shares: { counterpartyId: string; reference: string | null; weight: number; feeOnly?: boolean }[],
+  ) => ({
     accountIds,
     chargeCounterparties: new Map([['charge-accrual', shares]]),
   });
@@ -174,6 +176,24 @@ describe('extractRndLines with a year-end accrual', () => {
       ['worker-a', 1500],
       ['worker-b', 500],
     ]);
+  });
+
+  it("leaves the platform's fee document out of a line that names no document", () => {
+    const shares = [
+      { counterpartyId: 'worker-a', reference: 'INV-1', weight: 1900 },
+      { counterpartyId: 'platform', reference: 'FEE-1', weight: 100, feeOnly: true },
+    ];
+    expect(
+      extractRndLines([accrual()], accrualEntities, passThrough(shares)).map(line => [
+        line.counterpartyId,
+        line.amount,
+      ]),
+    ).toEqual([['worker-a', 2000]]);
+    // a line of the fee document itself stays on it
+    expect(
+      extractRndLines([accrual({ reference1: 'FEE-1' })], accrualEntities, passThrough(shares))[0]
+        .counterpartyId,
+    ).toBe('platform');
   });
 
   it('keeps the account when the charge has no counterparty, and without the accounts', () => {

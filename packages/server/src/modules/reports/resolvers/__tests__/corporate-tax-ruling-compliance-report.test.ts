@@ -172,6 +172,7 @@ function injector(setup: Setup = {}, ledger: Record<string, unknown>[] = records
         getEmployeeIdByDocumentIdLoader: {
           load: async (documentId: string) => setup.workers?.[documentId] ?? null,
         },
+        isFeeDocumentLoader: { load: async () => false },
       },
     ],
     [

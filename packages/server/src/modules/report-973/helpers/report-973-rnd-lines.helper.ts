@@ -54,6 +54,11 @@ export interface RndCounterpartyShare {
   reference: string | null;
   /** The size of the share against the others of the charge (a document's amount). */
   weight: number;
+  /**
+   * A platform's own fee document: it takes the lines that reference it, but no part of a line of
+   * the charge that names no document.
+   */
+  feeOnly?: boolean;
 }
 
 /**
@@ -67,7 +72,8 @@ function splitByShares(
   shares: readonly RndCounterpartyShare[],
 ): { counterpartyId: string; amount: number }[] {
   const ofDocument = reference ? shares.filter(share => share.reference === reference) : [];
-  const chosen = ofDocument.length > 0 ? ofDocument : shares;
+  const withoutFees = shares.filter(share => !share.feeOnly);
+  const chosen = ofDocument.length > 0 ? ofDocument : withoutFees.length > 0 ? withoutFees : shares;
   const weights = new Map<string, number>();
   for (const share of chosen) {
     weights.set(
