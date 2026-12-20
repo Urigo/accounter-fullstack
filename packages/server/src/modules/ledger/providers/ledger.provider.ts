@@ -734,12 +734,37 @@ export class LedgerProvider {
     await (client ? run(client) : this.db.transaction(run));
   }
 
-  public replaceLedgerRecordsChargeId(
+  /**
+   * Moves the ledger records of `replaceChargeID` to `assertChargeID` (charge merge), refusing
+   * with `LedgerLockError` when any moved record is flagged locked or dated on or before its
+   * owner's ledger lock. Mirrors `deleteLedgerRecordsByChargeIds`: the rows are locked and
+   * checked inside the write's transaction, and the cache is cleared after the write.
+   */
+  public async replaceLedgerRecordsChargeId(
     params: IReplaceLedgerRecordsChargeIdParams,
     client?: PoolClient,
   ) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+
+    const run = async (db: PoolClient) => {
+      const records = await lockLedgerRecordsOfCharges.run(
+        { chargeIds: [params.replaceChargeID], ownerId },
+        db,
+      );
+      this.assertNotFlagged(records);
+      await this.assertNotLocked(
+        records.map(record => ({
+          ownerId: record.owner_id,
+          invoiceDate: record.invoice_date,
+          valueDate: record.value_date,
+        })),
+      );
+      return replaceLedgerRecordsChargeId.run(params, db);
+    };
+
+    const result = await (client ? run(client) : this.db.transaction(run));
     this.clearCache();
-    return replaceLedgerRecordsChargeId.run(params, client ?? this.db);
+    return result;
   }
 
   public clearCache() {
