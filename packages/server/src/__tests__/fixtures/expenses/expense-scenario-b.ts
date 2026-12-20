@@ -184,7 +184,8 @@ export const expenseScenarioB: Fixture = {
       {
         chargeId: makeUUID('charge', 'charge-consulting-services'),
         recordCount: 2, // Document + transaction entries
-        debitEntities: [makeUUID('tax-category', 'expense-consulting'), makeUUID('tax-category', 'usd-account-tax-category')],
+        // Invoice: debit expense, credit supplier. Payment: debit supplier, credit the USD account.
+        debitEntities: [makeUUID('tax-category', 'expense-consulting'), makeUUID('business', 'supplier-us-vendor-llc')],
         creditEntities: [makeUUID('tax-category', 'usd-account-tax-category'), makeUUID('business', 'supplier-us-vendor-llc')],
         // Ledger processes document (700 ILS) + transaction (700 ILS) = 1400 ILS total
         // With exchange rate of 3.5 ILS/USD: 200 USD × 3.5 = 700 ILS per entry
