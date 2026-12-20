@@ -122,6 +122,8 @@ export default gql`
     capitalLossOffsetAgainstIncome: FinancialIntAmount!
     " The rule that chose the dividends and interest the capital loss could offset; see incomeItems for what it offset in each "
     capitalLossOffsetRule: SecuritiesCapitalLossOffsetRule!
+    " For the second half: what the first half's capital loss offset against the first half's own dividends and interest under this selection. The selection is the year's, so this must match the first half's report as filed; otherwise the second half carries a different loss than the first half left. Null in the first half "
+    firstHalfCapitalLossOffsetAgainstOwnIncome: FinancialIntAmount
     " Of the capital loss offset against the dividends and interest, the part from the first half's loss, carried into the second (the older loss is used first); the rest is the half's own "
     firstHalfCapitalLossOffsetAgainstIncome: FinancialIntAmount!
 
@@ -167,6 +169,8 @@ export default gql`
     sales: [SecuritiesSemiAnnualSale!]!
     " The half's dividend and interest ledger records "
     incomeItems: [SecuritiesSemiAnnualIncomeItem!]!
+    " For the second half: the first half's dividend and interest ledger records, with what the year's capital loss offset selection lets the first half's loss offset in each. Null in the first half "
+    firstHalfIncomeItems: [SecuritiesSemiAnnualIncomeItem!]
     " What the report could not work out, or may have missed "
     issues: [SecuritiesSemiAnnualIssue!]!
   }

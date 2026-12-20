@@ -192,6 +192,8 @@ export type SemiAnnualIncomeSummary = {
   foreignTaxCredit: number | null;
 };
 
+export type IncomeItemOffset = { eligible: boolean; capitalLossOffset: number };
+
 export type SemiAnnualDeclaration = SemiAnnualSalesSummary & {
   priorYearsLosses: number;
   /** For the second half: the first half's net real gain, which it carries losses from */
@@ -211,7 +213,15 @@ export type SemiAnnualDeclaration = SemiAnnualSalesSummary & {
    * The half's income records, in the order given: whether the selection let the capital loss
    * offset each one, and how much of it it offset (not rounded)
    */
-  incomeItemOffsets: { eligible: boolean; capitalLossOffset: number }[];
+  incomeItemOffsets: IncomeItemOffset[];
+  /**
+   * For the second half: what the first half's capital loss offset against the first half's own
+   * income under this selection. The selection is the year's, so this must match the first half's
+   * report as filed, or the second half carries a different loss than the first half left.
+   */
+  firstHalfCapitalLossOffsetAgainstOwnIncome: number | null;
+  /** For the second half: the first half's income records, as `incomeItemOffsets` */
+  firstHalfIncomeItemOffsets: IncomeItemOffset[] | null;
   /**
    * Of that, the part from the first half's loss, carried into the second; the rest is the half's
    * own loss. The older loss is used first.
@@ -452,19 +462,30 @@ export function computeSemiAnnualDeclaration(
   const securitiesExpenses = shekels(params.expenses);
 
   let firstHalfNetRealCapitalGain: number | null = null;
+  let firstHalfCapitalLossOffsetAgainstOwnIncome: number | null = null;
+  let firstHalfIncomeItemOffsets: SemiAnnualDeclaration['firstHalfIncomeItemOffsets'] = null;
   let carried = { priorYearsLosses, yearLoss: 0 };
   if (params.half === 'H2') {
     firstHalfNetRealCapitalGain = summarizeSemiAnnualSales(
       params.firstHalf.sales,
     ).netRealCapitalGain;
     // the first half's expenses take nothing from the losses, so they are not needed here
-    carried = settleHalf({
+    const firstHalf = settleHalf({
       netRealCapitalGain: firstHalfNetRealCapitalGain,
       buckets: summarizeIncome(params.firstHalf.income, selection),
       expenses: 0,
       priorYearsLosses,
       yearLoss: 0,
-    }).remaining;
+    });
+    carried = firstHalf.remaining;
+    // the selection re-settles the first half: these show what it offset there, to compare with
+    // the first half's report as filed
+    firstHalfCapitalLossOffsetAgainstOwnIncome = sum(firstHalf.lossOffset);
+    firstHalfIncomeItemOffsets = spreadOffsetOverRecords(
+      params.firstHalf.income,
+      selection,
+      firstHalf.lossOffset,
+    );
   }
   const lossesCarriedForward = carried.priorYearsLosses + carried.yearLoss;
   const netRealCapitalGainAfterLosses = salesSummary.netRealCapitalGain - lossesCarriedForward;
@@ -515,6 +536,8 @@ export function computeSemiAnnualDeclaration(
     ...salesSummary,
     priorYearsLosses,
     firstHalfNetRealCapitalGain,
+    firstHalfCapitalLossOffsetAgainstOwnIncome,
+    firstHalfIncomeItemOffsets,
     lossesCarriedForward,
     netRealCapitalGainAfterLosses,
     dividendIncome,

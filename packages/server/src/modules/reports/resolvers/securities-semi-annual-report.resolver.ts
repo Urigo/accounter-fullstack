@@ -11,12 +11,15 @@ import {
   collectHalfDisposals,
   collectHalfSecuritiesExpenses,
   collectHalfSecuritiesIncome,
+  type SemiAnnualIncomeItem,
   type SemiAnnualIssue,
 } from '../helpers/securities-semi-annual-report-data.helper.js';
 import {
   computeSemiAnnualDeclaration,
   getSemiAnnualPeriod,
+  isTaxableIncome,
   type CapitalLossOffsetSelection,
+  type IncomeItemOffset,
 } from '../helpers/securities-semi-annual-report.helper.js';
 import type { ReportsModule } from '../types.js';
 
@@ -140,6 +143,16 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           message: `No corporate tax rate is set for ${period.fromDate}, so no tax or advance is worked out`,
         });
       }
+      if (
+        declaration.firstHalfNetRealCapitalGain != null &&
+        declaration.firstHalfNetRealCapitalGain < 0 &&
+        firstHalfIncome?.income.some(item => isTaxableIncome(item.kind, item.locality))
+      ) {
+        // the selection re-settles the first half, which may have been filed with another one
+        issues.push({
+          message: `The first half's capital loss is carried into this one after offsetting ${formatFinancialIntAmount(declaration.firstHalfCapitalLossOffsetAgainstOwnIncome ?? 0, localCurrency).formatted} of the first half's own dividends and interest, under the capital loss offset selection now set (see the first half's records in Appendix B). Check that this matches the first half's report as filed, or select the same income`,
+        });
+      }
       issues.push(
         ...securitiesExpenses.issues,
         ...disposals.issues,
@@ -163,6 +176,25 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
       const intOrNull = (amount: number | null) => (amount == null ? null : int(amount));
       const amount = (value: number, currency: Currency = localCurrency) =>
         formatFinancialAmount(value, currency);
+      const incomeItems = (
+        items: readonly SemiAnnualIncomeItem[],
+        offsets: readonly IncomeItemOffset[],
+      ) =>
+        items.map((item, index) => ({
+          id: item.id,
+          kind: item.kind,
+          locality: item.locality,
+          chargeId: item.chargeId,
+          executionId: item.executionId,
+          date: item.date,
+          security: item.security,
+          description: item.description,
+          gross: amount(item.gross),
+          foreignTaxWithheld: amount(item.foreignTaxWithheld),
+          israeliTaxWithheld: amount(item.israeliTaxWithheld),
+          capitalLossOffsetEligible: offsets[index]?.eligible ?? false,
+          capitalLossOffset: amount(offsets[index]?.capitalLossOffset ?? 0),
+        }));
 
       return {
         id,
@@ -241,21 +273,14 @@ export const securitiesSemiAnnualReportResolvers: ReportsModule.Resolvers = {
           israeliTaxWithheld: amount(sale.israeliTaxWithheld),
           error: sale.error,
         })),
-        incomeItems: securitiesIncome.income.map((item, index) => ({
-          id: item.id,
-          kind: item.kind,
-          locality: item.locality,
-          chargeId: item.chargeId,
-          executionId: item.executionId,
-          date: item.date,
-          security: item.security,
-          description: item.description,
-          gross: amount(item.gross),
-          foreignTaxWithheld: amount(item.foreignTaxWithheld),
-          israeliTaxWithheld: amount(item.israeliTaxWithheld),
-          capitalLossOffsetEligible: declaration.incomeItemOffsets[index]?.eligible ?? false,
-          capitalLossOffset: amount(declaration.incomeItemOffsets[index]?.capitalLossOffset ?? 0),
-        })),
+        incomeItems: incomeItems(securitiesIncome.income, declaration.incomeItemOffsets),
+        firstHalfCapitalLossOffsetAgainstOwnIncome: intOrNull(
+          declaration.firstHalfCapitalLossOffsetAgainstOwnIncome,
+        ),
+        firstHalfIncomeItems:
+          firstHalfIncome && declaration.firstHalfIncomeItemOffsets
+            ? incomeItems(firstHalfIncome.income, declaration.firstHalfIncomeItemOffsets)
+            : null,
         issues: issues.map((issue, index) => ({
           id: `${id}:issue:${index}`,
           message: issue.message,
