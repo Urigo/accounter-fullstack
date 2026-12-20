@@ -876,7 +876,14 @@ async function checkCashlessRemoval(params: {
       );
     }
 
-    const costBasis = calculateFifoCostBasis(history, execution, currency);
+    // the same cost the removal's misc expense was created at: lots a fund series exchange
+    // brought over from an old series included
+    const seriesExchanges = await resolveSeriesExchanges(
+      history,
+      currency,
+      ownerSeriesExchangeSource(injector, ownerId),
+    );
+    const costBasis = calculateFifoCostBasis(history, execution, currency, seriesExchanges);
     const problem = costBasisProblem(execution, costBasis);
     if (expenses.length === 0) {
       throw new LedgerError(

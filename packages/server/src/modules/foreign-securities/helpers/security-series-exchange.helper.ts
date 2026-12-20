@@ -289,7 +289,14 @@ export function ownerSeriesExchangeSource(
   injector: Injector,
   ownerId: string,
 ): SeriesExchangeSource<SecurityExecutionRow> {
-  const provider = injector.get(ForeignSecuritiesProvider);
+  return providerSeriesExchangeSource(injector.get(ForeignSecuritiesProvider), ownerId);
+}
+
+/** The same, from a provider directly: for another provider, which has no injector */
+export function providerSeriesExchangeSource(
+  provider: ForeignSecuritiesProvider,
+  ownerId: string,
+): SeriesExchangeSource<SecurityExecutionRow> {
   const byDate = new Map<TimelessDateString, Promise<SecurityExecutionRow[]>>();
   return {
     executionsOnTradeDateOf(execution) {

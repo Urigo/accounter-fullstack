@@ -6,6 +6,7 @@ import {
   calculateFifoHolding,
 } from '../security-cost-basis.helper.js';
 import { costBasisProblem } from '../security-disposal.helper.js';
+import { calculatePositionCostBasis } from '../security-position.helper.js';
 import {
   isSeriesExchangeLeg,
   loadedSeriesExchangeSource,
@@ -415,6 +416,16 @@ describe('a fund series exchange in the cost basis', () => {
       coveredUnits: 100,
       unknownCostUnits: 0,
       costForeign: 250_000,
+    });
+    // the security page's cost of holding: the old series' purchase, not units of unknown cost
+    expect(calculatePositionCostBasis(history, USD_LABEL, undefined, exchanges)).toMatchObject({
+      amount: 250_000,
+      coveredQuantity: 100,
+      unknownCostQuantity: 0,
+    });
+    expect(calculatePositionCostBasis(history, USD_LABEL)).toMatchObject({
+      amount: 0,
+      unknownCostQuantity: 100,
     });
     // the old series no longer holds anything
     expect(calculateFifoHolding(histories.get(SERIES_A)!, '2026-12-31', Currency.Usd).units).toBe(

@@ -13,6 +13,7 @@ import {
   type OwnedAccountedExecution,
 } from '../helpers/security-account.helper.js';
 import {
+  currencyOfSecurityLabel,
   tradeTypeToRaw,
   transactionTypeToRaw,
 } from '../helpers/security-execution-enums.helper.js';
@@ -21,6 +22,10 @@ import {
   calculateSecurityPosition,
   isOpenPosition,
 } from '../helpers/security-position.helper.js';
+import {
+  ownerSeriesExchangeSource,
+  resolveSeriesExchanges,
+} from '../helpers/security-series-exchange.helper.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
@@ -320,13 +325,28 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     totalSold: position => positionAmount(position.totalSold, position.currency),
     historyStartDate: position => position.historyStartDate,
     lastExecutionDate: position => position.lastExecutionDate,
-    costBasis: position => {
-      const costBasis = calculatePositionCostBasis(position.history, position.currency, execution =>
-        position.includesAccount({
-          bankNumber: execution.bank_number,
-          branchNumber: execution.branch_number,
-          accountNumber: execution.account_number,
-        }),
+    costBasis: async (position, _, { injector }) => {
+      // units that came from a fund series exchange carry the old series' lots
+      const currency = currencyOfSecurityLabel(position.currency);
+      const ownerId = position.history[0]?.owner_id;
+      const seriesExchanges =
+        currency && ownerId
+          ? await resolveSeriesExchanges(
+              position.history,
+              currency,
+              ownerSeriesExchangeSource(injector, ownerId),
+            )
+          : undefined;
+      const costBasis = calculatePositionCostBasis(
+        position.history,
+        position.currency,
+        execution =>
+          position.includesAccount({
+            bankNumber: execution.bank_number,
+            branchNumber: execution.branch_number,
+            accountNumber: execution.account_number,
+          }),
+        seriesExchanges,
       );
       return (
         costBasis && {

@@ -1,6 +1,10 @@
 import { SecurityTradeType, type Currency } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
-import { calculateFifoHolding, type CostBasisExecution } from './security-cost-basis.helper.js';
+import {
+  calculateFifoHolding,
+  type CostBasisExecution,
+  type CostBasisOptions,
+} from './security-cost-basis.helper.js';
 import { currencyOfSecurityLabel, toSecurityTradeType } from './security-execution-enums.helper.js';
 
 /**
@@ -157,6 +161,7 @@ export function calculatePositionCostBasis(
   history: readonly CostBasisExecution[],
   currencyLabel: string | null,
   inAccount?: (execution: CostBasisExecution) => boolean,
+  options: CostBasisOptions = {},
 ): PositionCostBasis | null {
   const currency = currencyOfSecurityLabel(currencyLabel);
   if (!currency || history.length === 0) {
@@ -166,7 +171,7 @@ export function calculatePositionCostBasis(
     (latest, execution) => (execution.trade_date > latest ? execution.trade_date : latest),
     history[0].trade_date,
   );
-  const holding = calculateFifoHolding(history, lastDate, currency, {}, inAccount);
+  const holding = calculateFifoHolding(history, lastDate, currency, options, inAccount);
   return {
     currency,
     amount: holding.costForeign,
