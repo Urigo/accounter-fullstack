@@ -14,7 +14,11 @@ const { useQueryMock, openMock } = vi.hoisted(() => ({
   openMock: vi.fn<(account?: FinancialAccount, prefill?: AccountPrefill) => void>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
+}));
 
 // The dialog's own behaviour is covered with it; here only how the section opens it matters.
 vi.mock('../../../financial-accounts/modify-financial-account-dialog.js', () => ({

@@ -21,7 +21,7 @@ import { ComboBox } from '../inputs/combo-box.js';
 import { PopUpModal } from '../modals/modal.js';
 import { depreciationCategoryLabel } from './depreciation-category-label.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DepreciationDisposalPicker($activeOn: TimelessDate!) {
     depreciationRecords(activeOn: $activeOn) {
@@ -48,7 +48,7 @@ import { depreciationCategoryLabel } from './depreciation-category-label.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DepreciationDisposalPreview($input: InsertDepreciationDisposalInput!) {
     previewDepreciationDisposal(input: $input) {

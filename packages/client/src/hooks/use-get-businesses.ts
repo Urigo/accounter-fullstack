@@ -3,7 +3,7 @@ import { useQuery } from 'urql';
 import { AllBusinessesDocument, type AllBusinessesQuery } from '../gql/graphql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllBusinesses {
     allBusinesses {
@@ -25,9 +25,10 @@ type UseGetBusinesses = {
   selectableBusinesses: Array<{ value: string; label: string }>;
 };
 
-export const useGetBusinesses = (): UseGetBusinesses => {
+export const useGetBusinesses = ({ pause = false }: { pause?: boolean } = {}): UseGetBusinesses => {
   const [{ data, fetching, error }, fetch] = useQuery({
     query: AllBusinessesDocument,
+    pause,
   });
 
   useQueryErrorToast(error, 'businesses');
@@ -45,7 +46,8 @@ export const useGetBusinesses = (): UseGetBusinesses => {
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     businesses,
     selectableBusinesses,
   };

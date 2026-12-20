@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Info, Plus, Save, X } from 'lucide-react';
 import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -31,14 +32,7 @@ import {
 import { Separator } from '@/components/ui/separator.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
-import {
-  BusinessConfigurationSectionFragmentDoc,
-  EmailAttachmentType,
-  Pcn874RecordType,
-  type BusinessConfigurationSectionFragment,
-  type UpdateBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { EmailAttachmentType, Pcn874RecordType, type UpdateBusinessInput } from '@/gql/graphql.js';
 import {
   dirtyFieldMarker,
   pcn874RecordEnum,
@@ -56,6 +50,10 @@ import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { UserContext } from '@/providers/user-provider.js';
+import type {
+  ConfigurationsSection_business$data,
+  ConfigurationsSection_business$key,
+} from '../../relay/__generated__/ConfigurationsSection_business.graphql.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
   IrsCodeSelect,
@@ -67,9 +65,8 @@ import {
   type SortCode as SortCodeOption,
 } from '../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessConfigurationSection on Business {
+const businessFragment = graphql`
+  fragment ConfigurationsSection_business on Business {
     __typename
     id
     pcn874RecordType
@@ -132,7 +129,7 @@ interface ConfigurationFormValues {
 const availableAttachmentTypes = Object.values(EmailAttachmentType);
 
 function ConfigurationsSectionFragmentToFormValues(
-  business?: BusinessConfigurationSectionFragment,
+  business?: ConfigurationsSection_business$data,
 ): Partial<ConfigurationFormValues> {
   if (!business || business.__typename !== 'LtdFinancialEntity') {
     return {} as ConfigurationFormValues;
@@ -151,10 +148,10 @@ function ConfigurationsSectionFragmentToFormValues(
     irsCode: business?.irsCode ?? undefined,
     description: business.suggestions?.description ?? undefined,
     tags: business.suggestions?.tags?.map(tag => tag.id) ?? [],
-    phrases: business.suggestions?.phrases ?? [],
-    emails: business.suggestions?.emails ?? [],
-    internalLinks: business.suggestions?.emailListener?.internalEmailLinks ?? [],
-    attachmentTypes: business.suggestions?.emailListener?.attachments ?? [],
+    phrases: [...(business.suggestions?.phrases ?? [])],
+    emails: [...(business.suggestions?.emails ?? [])],
+    internalLinks: [...(business.suggestions?.emailListener?.internalEmailLinks ?? [])],
+    attachmentTypes: [...(business.suggestions?.emailListener?.attachments ?? [])],
     useMessageBody: business.suggestions?.emailListener?.emailBody ?? undefined,
   };
 }
@@ -201,12 +198,12 @@ function convertFormDataToUpdateBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessConfigurationSectionFragmentDoc>;
+  business: ConfigurationsSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function ConfigurationsSection({ data, refetchBusiness }: Props) {
-  const business = getFragmentData(BusinessConfigurationSectionFragmentDoc, data);
+export function ConfigurationsSection({ business: businessKey, refetchBusiness }: Props) {
+  const business = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     ConfigurationsSectionFragmentToFormValues(business),
   );
@@ -476,7 +473,7 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
 function DefaultSettingsSubSection({
   form,
   business,
-}: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
+}: SubSectionProps & { business: ConfigurationsSection_business$data }) {
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
   // The select fetches the same sort codes: urql sends one request for both.

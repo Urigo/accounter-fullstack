@@ -273,11 +273,7 @@ function buildTable(path: string, items: Json[], numbering: Map<string, Numberin
 
   const flatten = (value: Json, column: string, row: number, cells: Map<string, Json>) => {
     if (Array.isArray(value)) {
-      let entries = lists.get(column);
-      if (!entries) {
-        entries = [];
-        lists.set(column, entries);
-      }
+      const entries = lists.getOrInsertComputed(column, () => []);
       entries.push({ row, items: value });
       // Keeps the column's place among the others; the value is filled in below.
       cells.set(column, null);

@@ -77,7 +77,7 @@ function stampedSnapshotWrite(
   const outsideTree = (submitted ?? []).filter(({ entityId }) => !leafIds.has(entityId));
   if (outsideTree.length > 0) {
     // Only a stale client can send these, so they are dropped rather than failing the save.
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.warn(
       `Dynamic report "${templateName}": dropping ${outsideTree.length} approval(s) for entities that are not leaves of the submitted tree`,
       { ownerId, entityIds: outsideTree.map(({ entityId }) => entityId) },

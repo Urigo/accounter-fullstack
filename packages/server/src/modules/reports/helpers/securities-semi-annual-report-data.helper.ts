@@ -10,6 +10,7 @@ import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-ca
 import {
   cancelledTradeType,
   pairCancellations,
+  pairSameDayReversals,
 } from '../../foreign-securities/helpers/security-cancellations.helper.js';
 import {
   getSecurityCapitalGain,
@@ -145,7 +146,8 @@ const isDataError = (error: unknown): error is Error =>
  * The half's sales and redemptions, each priced from its FIFO lots by `getSecurityCapitalGain`.
  *
  * A cancelled sale is dropped with its cancellation; cancellations are looked for a few days past
- * the half, so a sale cancelled just after it still drops. Buys are read too, because the bank may
+ * the half, so a sale cancelled just after it still drops. So is a sale the bank does not flag but
+ * that undoes a buy of the same day (`pairSameDayReversals`), with the buy it undoes. Buys are read too, because the bank may
  * report a cancellation as the opposite trade (`cancelledTradeType`): a cancelled buy then reads as
  * a sale, and is dropped with its buy rather than flagged. A sale whose gain cannot be worked out
  * still counts in the turnover, at its proceeds and the trade date's rate — or the bank's own
@@ -165,7 +167,9 @@ export async function collectHalfDisposals(
     tradeTypes: [SecurityTradeType.Buy, SecurityTradeType.Sell, SecurityTradeType.Redemption],
   });
   const inPeriod = (execution: SecurityExecutionRow) => execution.trade_date <= period.toDate;
-  const { live, orphanCancellations } = pairCancellations(rows);
+  const { live: uncancelled, orphanCancellations } = pairCancellations(rows);
+  // an unflagged sale that undoes a buy of the same day is no disposal either
+  const { live } = pairSameDayReversals(uncancelled);
 
   for (const cancellation of orphanCancellations.filter(inPeriod)) {
     // a cancelled buy from an earlier half is no sale of this one

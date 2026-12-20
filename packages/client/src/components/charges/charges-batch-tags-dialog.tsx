@@ -1,5 +1,4 @@
 import { useState, type ReactElement } from 'react';
-import { useBatchUpdateChargesTags } from '../../hooks/use-batch-update-charges-tags.js';
 import { useGetTags } from '../../hooks/use-get-tags.js';
 import { MultiSelect } from '../common/index.js';
 import { Button } from '../ui/button.js';
@@ -13,6 +12,7 @@ import {
 } from '../ui/dialog.js';
 import { Label } from '../ui/label.js';
 import { Tabs, TabsList, TabsTrigger } from '../ui/tabs.js';
+import { useChargeHooks } from './charge-hooks.js';
 
 type Mode = 'add' | 'remove';
 
@@ -38,6 +38,7 @@ export function ChargesBatchTagsDialog({
 }: Props): ReactElement {
   // The dialog stays mounted with the table, closed: load the tags once it is opened.
   const { selectableTags, fetching: fetchingTags } = useGetTags({ pause: !open });
+  const { useBatchUpdateChargesTags } = useChargeHooks();
   const { fetching, batchUpdateChargesTags } = useBatchUpdateChargesTags();
   const [mode, setMode] = useState<Mode>('add');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);

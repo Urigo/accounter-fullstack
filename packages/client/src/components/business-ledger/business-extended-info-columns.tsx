@@ -1,5 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { Currency } from '../../gql/graphql.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { DataTableColumnHeader } from '../common/index.js';
@@ -20,7 +21,9 @@ export const getBaseColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extend
     accessorKey: 'business.name',
     id: 'businessName',
     header: 'Business Name',
-    cell: ({ row }) => <BusinessNameCell business={row.original.business} />,
+    cell: ({ row }) => (
+      <BusinessNameCell business={row.original.business as NamedFinancialEntityRef} />
+    ),
     enableSorting: false,
     enableHiding: false,
   },
@@ -124,7 +127,11 @@ export const getEndColumns = (): ColumnDef<PaginatedTableFeaturesConfig, Extende
     accessorKey: 'counterAccount.name',
     id: 'counterAccount',
     header: 'Counter Account',
-    cell: ({ row }) => <CounterAccountCell counterAccount={row.original.counterAccount} />,
+    cell: ({ row }) => (
+      <CounterAccountCell
+        counterAccount={row.original.counterAccount as NamedFinancialEntityRef | null | undefined}
+      />
+    ),
     enableSorting: false,
   },
 ];

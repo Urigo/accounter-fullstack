@@ -57,7 +57,8 @@ const january = calculateWorkerMonth(
       vacationDays: 1,
     },
   }),
-  emptyYtdState(2026),
+  // known opening balances of 0, so the payslip shows its balances
+  { ...emptyYtdState(2026), vacationBalance: 0, sickBalance: 0 },
 );
 
 describe('payslipFormData', () => {

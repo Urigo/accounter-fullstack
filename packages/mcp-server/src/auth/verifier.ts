@@ -13,11 +13,7 @@ import { verifyAccessTokenWithKey, type AuthPrincipal } from './token.js';
 const jwksCache = new Map<string, JWTVerifyGetKey>();
 
 function getRemoteJwks(jwksUrl: string): JWTVerifyGetKey {
-  let jwks = jwksCache.get(jwksUrl);
-  if (!jwks) {
-    jwks = createRemoteJWKSet(new URL(jwksUrl));
-    jwksCache.set(jwksUrl, jwks);
-  }
+  const jwks = jwksCache.getOrInsertComputed(jwksUrl, () => createRemoteJWKSet(new URL(jwksUrl)));
   return jwks;
 }
 

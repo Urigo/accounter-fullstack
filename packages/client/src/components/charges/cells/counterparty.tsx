@@ -2,14 +2,14 @@ import { useCallback, useState, type ReactElement } from 'react';
 import { Layers, Plus } from 'lucide-react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import type { ChargeType } from '../../../helpers/index.js';
-import { useUpdateTransactions } from '../../../hooks/use-update-transactions.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { ConfirmMiniButton, EditChargeModal } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
+import { useChargeHooks } from '../charge-hooks.js';
 import { shouldHaveCounterparty } from '../utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableCounterpartyFields on Charge {
     id
@@ -152,6 +152,7 @@ const AcceptSuggestionButton = ({
   suggestion: CounterpartySuggestion;
   onChange?: () => void;
 }): ReactElement => {
+  const { useUpdateTransactions } = useChargeHooks();
   const { updateTransactions, fetching } = useUpdateTransactions();
   const accept = useCallback(async () => {
     const updated = await updateTransactions({

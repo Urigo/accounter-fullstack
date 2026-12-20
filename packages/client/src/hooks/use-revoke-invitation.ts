@@ -3,7 +3,7 @@ import type { CombinedError } from 'urql';
 import { RevokeInvitationDocument, type RevokeInvitationMutation } from '../gql/graphql.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RevokeInvitation($id: ID!) {
     revokeInvitation(id: $id)

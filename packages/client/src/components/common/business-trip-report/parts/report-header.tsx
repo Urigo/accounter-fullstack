@@ -8,7 +8,7 @@ import { CopyToClipboardButton } from '../../index.js';
 import { AccountantApproval } from '../buttons/accountant-approval.js';
 import { BusinessTripToggleMenu } from './business-trip-toggle-menu.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportHeaderFields on BusinessTrip {
     id

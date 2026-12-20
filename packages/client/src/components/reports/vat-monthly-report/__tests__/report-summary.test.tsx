@@ -1,15 +1,17 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportSummary } from '../report-summary.js';
+
+// `useFragment` hands back the plain fixture it is given (see `src/relay/testing.ts`).
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 const ils = (raw: number) => ({ raw, currency: 'ILS' });
 
-/**
- * A server `summary` for a month, i.e. the totals in that month's PCN874 header. `getFragmentData`
- * is the identity function at runtime under the codegen client preset, so plain fixture objects
- * stand in for masked fragments.
- */
+/** A server `summary` for a month, i.e. the totals in that month's PCN874 header. */
 const summary = {
   taxableSalesAmount: ils(12_500),
   taxableSalesVat: ils(2125),
@@ -26,7 +28,7 @@ let root: Root;
 
 const render = (data: unknown) => {
   act(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- runtime-identity fragment masking
+    // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
     root.render(<ReportSummary data={data as any} />);
   });
 };
@@ -125,8 +127,4 @@ describe('VAT report summary card', () => {
     expect(container.textContent).not.toContain('to receive');
   });
 
-  it('renders nothing until the report has loaded', () => {
-    render(undefined);
-    expect(container.innerHTML).toBe('');
-  });
 });

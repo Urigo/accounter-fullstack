@@ -127,14 +127,14 @@ describe('resolveDemoSeedTestEnv', () => {
       );
     });
 
-    it('lets the environment win over .env, as dotenv does', () => {
+    it('lets the environment win over .env, as the seed loader does', () => {
       const root = workspace(`POSTGRES_HOST=${REMOTE_HOST}\nPOSTGRES_DB=accounter_prod_db\n`);
       const env = { ...OPTED_IN, POSTGRES_HOST: 'localhost', POSTGRES_DB: 'accounter_test' };
 
       expect(resolveDemoSeedTestEnv(root, env)).toEqual(env);
     });
 
-    it('hands the child the server .env supplied, so its own dotenv load changes nothing', () => {
+    it('hands the child the server .env supplied, so its own env-file load changes nothing', () => {
       const root = workspace(
         'POSTGRES_HOST=localhost\nPOSTGRES_PORT=5433\nPOSTGRES_DB=accounter\n',
       );

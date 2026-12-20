@@ -17,8 +17,6 @@ import {
   type LogFields,
 } from '../../observability/log.js';
 import { todayTimelessDate } from '../../shared/helpers/index.js';
-import { ENVIRONMENT } from '../../shared/tokens.js';
-import type { Environment } from '../../shared/types/index.js';
 import { AdminContextProvider } from '../admin-context/providers/admin-context.provider.js';
 import { ProviderCredentialsProvider } from '../provider-credentials/providers/provider-credentials.provider.js';
 import {
@@ -50,7 +48,6 @@ export class GreenInvoiceClientProvider {
 
   constructor(
     private adminContextProvider: AdminContextProvider,
-    @Inject(ENVIRONMENT) private env: Environment,
     private credentialsProvider: ProviderCredentialsProvider,
     private tokenCache: GreenInvoiceTokenCacheProvider,
     // Optional: absent when the provider is built directly (tests, scripts).

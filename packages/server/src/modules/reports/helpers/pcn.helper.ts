@@ -232,10 +232,37 @@ export function getTotalVAT(t: RawVatReportRecord): number {
   return Math.round(Math.abs(Number(t.roundedVATToAdd ?? 0)));
 }
 
+/**
+ * The order of a month's PCN874 records: by invoice date, then by what the line itself shows (entry
+ * type, VAT id, reference, amounts) and last by the document's id. Every key is part of the
+ * record, so the same documents always give the same file. A date alone left documents of one day
+ * in the order their tax adjustments happened to finish, which differs from one server to another,
+ * and a saved file then read as changed.
+ */
+const comparePcnRecords = (
+  a: { transaction: ExtendedPCNTransaction; documentId: string | null | undefined },
+  b: { transaction: ExtendedPCNTransaction; documentId: string | null | undefined },
+): number => {
+  const x = a.transaction;
+  const y = b.transaction;
+  return (
+    x.invoiceDate.localeCompare(y.invoiceDate) ||
+    x.entryType.localeCompare(y.entryType) ||
+    (x.vatId ?? '').localeCompare(y.vatId ?? '') ||
+    (x.refNumber ?? '').localeCompare(y.refNumber ?? '') ||
+    x.invoiceSum - y.invoiceSum ||
+    x.totalVat - y.totalVat ||
+    (a.documentId ?? '').localeCompare(b.documentId ?? '')
+  );
+};
+
 export const transactionsFromVatReportRecords = (
   vatRecords: RawVatReportRecord[],
 ): ExtendedPCNTransaction[] => {
-  const transactions: ExtendedPCNTransaction[] = [];
+  const transactions: Array<{
+    transaction: ExtendedPCNTransaction;
+    documentId: string | null | undefined;
+  }> = [];
   for (const t of vatRecords) {
     if (!t.documentDate) {
       console.debug(`Document ${t.documentId} has no tax_invoice_date. Skipping it.`);
@@ -254,9 +281,28 @@ export const transactionsFromVatReportRecords = (
       isProperty: t.isProperty,
       allocationNumber: t.allocationNumber ?? undefined,
     };
-    transactions.push(transaction);
+    transactions.push({ transaction, documentId: t.documentId });
   }
-  return transactions.sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate));
+  return transactions.sort(comparePcnRecords).map(({ transaction }) => transaction);
+};
+
+/**
+ * Whether two PCN874 files report the same thing: the same header and the same record lines, in
+ * any order. A file saved before the record order was fixed can list one day's documents in
+ * another order; that alone is not a change.
+ */
+export const isSamePcn874Content = (a: string, b: string): boolean => {
+  if (a === b) {
+    return true;
+  }
+  const lines = (content: string) => content.replace(/\r\n/g, '\n').split('\n');
+  const [headerA, ...recordsA] = lines(a);
+  const [headerB, ...recordsB] = lines(b);
+  if (headerA !== headerB || recordsA.length !== recordsB.length) {
+    return false;
+  }
+  const sortedB = [...recordsB].sort();
+  return [...recordsA].sort().every((line, index) => line === sortedB[index]);
 };
 
 /**

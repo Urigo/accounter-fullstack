@@ -215,6 +215,7 @@ export const WORKER_TABS = [
   'funds',
   'tax',
   'inputs',
+  'leave',
   'payslips',
   'pension',
 ] as const;
@@ -226,6 +227,7 @@ export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
   funds: 'Funds',
   tax: 'Tax profile',
   inputs: 'Monthly inputs',
+  leave: 'Leave balances',
   payslips: 'Payslips',
   pension: 'Pension',
 };
@@ -323,6 +325,9 @@ export const ROUTES = {
     ALL: '/documents',
     ISSUE_DOCUMENT: '/documents/issue-document',
     ISSUE_DOCUMENTS: '/documents/issue-documents',
+    /** The income waiting for a receipt, oldest first; `openNext` opens the first one's preview */
+    RECEIPTS_TO_ISSUE: (openNext?: boolean) =>
+      openNext ? '/documents/receipts-to-issue?open=next' : '/documents/receipts-to-issue',
   },
 
   REPORTS: {
@@ -332,6 +337,8 @@ export const ROUTES = {
     DYNAMIC_REPORT: (filter?: DynamicReportFiltersType | null) =>
       `/reports/dynamic-report${getDynamicReportParams(filter)}`,
     VAT_MONTHLY: '/reports/vat-monthly',
+    /** The VAT report of one month, `yyyy-MM` */
+    VAT_MONTHLY_MONTH: (month: string) => `/reports/vat-monthly/${month}`,
     PROFIT_AND_LOSS: (year?: number, referenceYears?: readonly number[]) =>
       getReportYearsHref('/reports/profit-and-loss', year, referenceYears),
     TAX: (year?: number, referenceYears?: readonly number[]) =>

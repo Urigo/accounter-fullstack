@@ -30,7 +30,7 @@ import { YearStepper } from '../period-pickers.js';
 import { Cell, ListEditor } from './list-editor.js';
 import type { TaxProfileVersion } from './types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorkerCreditPoints($id: UUID!, $year: Int!) {
     worker(id: $id) {

@@ -1,7 +1,7 @@
-import { config } from 'dotenv';
 import pg from 'pg';
+import { loadEnvFiles } from '../src/shared/helpers/env-files.js';
 
-config({ path: ['.env', '../../.env'] });
+loadEnvFiles(['.env', '../../.env']);
 
 const { Client } = pg;
 

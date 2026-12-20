@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Prevent dotenv from loading a real .env file and overriding our manual env manipulation
-vi.mock('dotenv', () => ({
-  config: vi.fn(),
-}));
+// Prevent the env-file loader from reading a real .env file and overriding our manual env manipulation
+vi.mock('../shared/helpers/env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 describe('OTEL Environment Configuration', () => {
   const originalEnv = { ...process.env };

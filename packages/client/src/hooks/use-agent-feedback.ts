@@ -8,7 +8,7 @@ import {
 } from '../gql/graphql.js';
 import { UNSCOPED_OPERATION_CONTEXT } from '../providers/urql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AgentFeedback($status: AgentFeedbackStatus, $limit: Int) {
     agentFeedback(status: $status, limit: $limit) {
@@ -25,7 +25,7 @@ import { UNSCOPED_OPERATION_CONTEXT } from '../providers/urql.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query NewAgentFeedbackCount {
     agentFeedback(status: NEW, limit: 200) {

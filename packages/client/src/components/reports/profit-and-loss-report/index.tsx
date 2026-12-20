@@ -26,7 +26,7 @@ import { ProfitAndLossReportFilter } from './profit-and-loss-report-filters.js';
 // document on each render just to arrive at the same operation key.
 const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ProfitAndLossReport($reportYear: Int!, $referenceYears: [Int!]!) {
     profitAndLossReport(reportYear: $reportYear, referenceYears: $referenceYears) {

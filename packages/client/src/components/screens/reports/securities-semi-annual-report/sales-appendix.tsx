@@ -9,7 +9,7 @@ import { ROUTES } from '../../../../router/routes.js';
 import { Amount, BilingualLabel, SectionHeading } from './declaration-line.js';
 import { formatShekels, formatShortDate } from './helpers.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecuritiesSemiAnnualSales on SecuritiesSemiAnnualReport {
     id

@@ -9,7 +9,7 @@ import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.j
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecurityExecutionFields on SecurityExecution {
     id
@@ -64,6 +64,30 @@ const securityDecimalFormat = new Intl.NumberFormat('en-US', {
  */
 export const formatSecurityDecimal = (value: number | null | undefined): string =>
   value == null ? '' : securityDecimalFormat.format(value);
+
+/**
+ * The FIFO cost of a holding, as a security's summary and the holdings table show it. Units with
+ * no known cost are said out loud: shown as a plain amount they would read as costing nothing.
+ */
+export function formatCostOfHolding(
+  costBasis:
+    | {
+        amount: { formatted: string };
+        coveredQuantity: number;
+        unknownCostQuantity: number;
+      }
+    | null
+    | undefined,
+): string {
+  if (!costBasis) {
+    return '—';
+  }
+  if (costBasis.unknownCostQuantity <= 0) {
+    return costBasis.amount.formatted;
+  }
+  const unknown = `${formatSecurityDecimal(costBasis.unknownCostQuantity)} units at unknown cost`;
+  return costBasis.coveredQuantity > 0 ? `${costBasis.amount.formatted} + ${unknown}` : unknown;
+}
 
 /** `YYYY-MM-DD` and nothing else, as a `TimelessDate` field hands it over. */
 const timelessDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;

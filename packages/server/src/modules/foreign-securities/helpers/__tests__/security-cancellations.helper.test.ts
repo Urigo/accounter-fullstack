@@ -3,6 +3,7 @@ import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   cancelledTradeType,
   pairCancellations,
+  pairSameDayReversals,
   type CancellableExecution,
 } from '../security-cancellations.helper.js';
 
@@ -269,5 +270,82 @@ describe('cancelledTradeType', () => {
     expect(
       cancelledTradeType(execution('c1', '2025-01-01', { net_value_trade_currency: null })),
     ).toBe(SELL);
+  });
+});
+
+describe('pairSameDayReversals', () => {
+  const DAY = '2025-04-01' as TimelessDateString;
+  const buyOf = (id: string, units: number, amount: number, overrides = {}) =>
+    execution(id, DAY, {
+      trade_type: BUY,
+      nv: String(units),
+      trade_gross_value_trade_currency: null,
+      net_value_trade_currency: String(-amount),
+      ...overrides,
+    });
+  const saleOf = (id: string, units: number, amount: number, overrides = {}) =>
+    execution(id, DAY, {
+      trade_type: SELL,
+      nv: String(units),
+      trade_gross_value_trade_currency: null,
+      net_value_trade_currency: String(amount),
+      ...overrides,
+    });
+
+  it('pairs an unflagged sale with the buy of the same day, units and amount it reverses', () => {
+    const reversed = buyOf('b1', 100, 10_000);
+    const kept = buyOf('b2', 98, 10_000);
+    const sale = saleOf('s1', 100, 10_000);
+
+    const result = pairSameDayReversals([reversed, kept, sale]);
+
+    expect(result.pairs).toEqual([{ buy: reversed, sale }]);
+    expect(result.live.map(e => e.id)).toEqual(['b2']);
+  });
+
+  it('leaves a round trip whose net amounts differ, as commissions make them', () => {
+    const result = pairSameDayReversals([buyOf('b1', 10, 1010), saleOf('s1', 10, 990)]);
+
+    expect(result.pairs).toEqual([]);
+  });
+
+  it('leaves a sale whose gross differs from the buy, even at the same net', () => {
+    const result = pairSameDayReversals([
+      buyOf('b1', 10, 1000, { trade_gross_value_trade_currency: '990' }),
+      saleOf('s1', 10, 1000, { trade_gross_value_trade_currency: '1010' }),
+    ]);
+
+    expect(result.pairs).toEqual([]);
+  });
+
+  it('pairs only on the same day, in the same account and for the same units', () => {
+    const result = pairSameDayReversals([
+      buyOf('b1', 10, 1000),
+      saleOf('s-later', 10, 1000, { trade_date: '2025-04-02' }),
+      saleOf('s-other-account', 10, 1000, { account_number: 222222 }),
+      saleOf('s-other-units', 9, 1000),
+    ]);
+
+    expect(result.pairs).toEqual([]);
+  });
+
+  it('leaves an ambiguous match for FIFO: two buys a sale could reverse, or two sales of one buy', () => {
+    expect(
+      pairSameDayReversals([buyOf('b1', 10, 1000), buyOf('b2', 10, 1000), saleOf('s1', 10, 1000)])
+        .pairs,
+    ).toEqual([]);
+    expect(
+      pairSameDayReversals([buyOf('b1', 10, 1000), saleOf('s1', 10, 1000), saleOf('s2', 10, 1000)])
+        .pairs,
+    ).toEqual([]);
+  });
+
+  it('leaves flagged cancellations to pairCancellations', () => {
+    const result = pairSameDayReversals([
+      buyOf('b1', 10, 1000),
+      saleOf('s1', 10, 1000, { is_cancel_transaction: 'כן' }),
+    ]);
+
+    expect(result.pairs).toEqual([]);
   });
 });

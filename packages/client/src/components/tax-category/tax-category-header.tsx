@@ -1,8 +1,8 @@
 import type { ReactElement } from 'react';
 import { ArrowDown01 } from 'lucide-react';
-import { TaxCategoryHeaderFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { graphql, useFragment } from 'react-relay';
 import { getIrsCodeSource } from '../../helpers/irs-codes.js';
+import type { TaxCategoryHeader_taxCategory$key } from '../../relay/__generated__/TaxCategoryHeader_taxCategory.graphql.js';
 import {
   activeStatusBadge,
   EntityPageHeader,
@@ -10,9 +10,8 @@ import {
   type EntityPageHeaderBadge,
 } from '../financial-entity/entity-page-header.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment TaxCategoryHeader on TaxCategory {
+const taxCategoryFragment = graphql`
+  fragment TaxCategoryHeader_taxCategory on TaxCategory {
     id
     name
     createdAt
@@ -84,11 +83,11 @@ function IrsCodeValue({
 }
 
 interface Props {
-  data: FragmentType<typeof TaxCategoryHeaderFragmentDoc>;
+  taxCategory: TaxCategoryHeader_taxCategory$key;
 }
 
-export function TaxCategoryHeader({ data }: Props): ReactElement {
-  const taxCategory = getFragmentData(TaxCategoryHeaderFragmentDoc, data);
+export function TaxCategoryHeader({ taxCategory: taxCategoryKey }: Props): ReactElement {
+  const taxCategory = useFragment(taxCategoryFragment, taxCategoryKey);
 
   const badges: EntityPageHeaderBadge[] = [
     { label: 'Tax category', variant: 'outline' },

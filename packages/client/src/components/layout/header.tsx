@@ -10,6 +10,7 @@ import { FollowUpsInbox } from './follow-ups-inbox.js';
 import { MobileSidebar } from './mobile-sidebar.js';
 import { NextDeadline } from './next-deadline.js';
 import { OpenIssuesBadge } from './open-issues-badge.js';
+import { ReceiptsToIssueBadge } from './receipts-to-issue-badge.js';
 import { SyncStatus } from './sync-status.js';
 import { UserNav } from './user-nav.js';
 
@@ -46,6 +47,7 @@ export function Header(): JSX.Element {
           <SyncStatus />
           <AttentionBadge />
           <OpenIssuesBadge />
+          <ReceiptsToIssueBadge />
           <FollowUpsInbox />
           <UserNav />
         </div>

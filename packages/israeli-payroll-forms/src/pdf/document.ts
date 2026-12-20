@@ -109,17 +109,17 @@ export class FormPdf {
   /** Whether fontkit lays out a Hebrew string in reverse (it does: it shapes RTL runs). */
   private readonly layoutReversesRtl: boolean;
   private continuationTitle = '';
+  readonly pdf: PDFDocument;
+  private readonly fonts: {
+    hebrew: PDFFont;
+    hebrewBold: PDFFont;
+    latin: PDFFont;
+    latinBold: PDFFont;
+  };
 
-  private constructor(
-    readonly pdf: PDFDocument,
-    private readonly fonts: {
-      hebrew: PDFFont;
-      hebrewBold: PDFFont;
-      latin: PDFFont;
-      latinBold: PDFFont;
-    },
-    hebrewBytes: Uint8Array,
-  ) {
+  private constructor(pdf: PDFDocument, fonts: FormPdf['fonts'], hebrewBytes: Uint8Array) {
+    this.pdf = pdf;
+    this.fonts = fonts;
     const face = fontkit.create(hebrewBytes as Buffer) as unknown as {
       hasGlyphForCodePoint(cp: number): boolean;
       glyphForCodePoint(cp: number): { id: number };

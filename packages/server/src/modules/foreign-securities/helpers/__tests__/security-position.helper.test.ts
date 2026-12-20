@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { Currency } from '../../../../shared/enums.js';
+import type { TimelessDateString } from '../../../../shared/types/index.js';
+import { calculateFifoHolding, type CostBasisExecution } from '../security-cost-basis.helper.js';
 import {
+  calculatePositionCostBasis,
   calculateSecurityPosition,
   isOpenPosition,
   type PositionExecution,
@@ -144,5 +148,161 @@ describe('isOpenPosition', () => {
 
   it('reads a negative holding as open, since it means the history starts mid-life', () => {
     expect(isOpenPosition({ quantity: -5 })).toBe(true);
+  });
+});
+
+describe('calculatePositionCostBasis', () => {
+  const USD_LABEL = 'דולר ארה"ב';
+  const EUR_LABEL = 'אירו';
+  const MAIN = 111111;
+  const OTHER = 222222;
+
+  function row(
+    overrides: Partial<CostBasisExecution> & Pick<CostBasisExecution, 'id'>,
+  ): CostBasisExecution {
+    return {
+      trade_date: '2024-01-10',
+      trade_type: 'קניה',
+      security: '1111111',
+      nv: '10',
+      trade_currency: USD_LABEL,
+      settlement_currency: USD_LABEL,
+      net_value_trade_currency: '-1000.00',
+      net_value_settlement_currency: '-1000.00',
+      net_value_nis: '-3700.00',
+      transaction_type: 'קניה',
+      trade_price: '100',
+      is_cancel_transaction: 'לא',
+      payment_type: null,
+      trade_gross_value_trade_currency: null,
+      bank_number: 12,
+      branch_number: 600,
+      account_number: MAIN,
+      ...overrides,
+    };
+  }
+  const buy = (id: string, date: TimelessDateString, units: number, cost: number) =>
+    row({
+      id,
+      trade_date: date,
+      nv: String(units),
+      net_value_trade_currency: String(-cost),
+      net_value_settlement_currency: String(-cost),
+    });
+  const sell = (id: string, date: TimelessDateString, units: number, proceeds: number) =>
+    row({
+      id,
+      trade_date: date,
+      trade_type: 'מכירה',
+      nv: String(units),
+      net_value_trade_currency: String(proceeds),
+      net_value_settlement_currency: String(proceeds),
+    });
+  const dividendInKind = (
+    id: string,
+    date: TimelessDateString,
+    units: number,
+    gross: number,
+    currencyLabel = USD_LABEL,
+  ) =>
+    row({
+      id,
+      trade_date: date,
+      trade_type: 'הטבה חלוקת מניות',
+      transaction_type: 'תשלומים ואירועי חברה',
+      payment_type: 'דיבידנד בעין',
+      nv: String(units),
+      trade_price: '100',
+      trade_gross_value_trade_currency: String(gross),
+      net_value_trade_currency: '0',
+      net_value_settlement_currency: '0',
+      trade_currency: currencyLabel,
+      settlement_currency: currencyLabel,
+    });
+
+  it('adds a dividend in kind at its gross value, which the paid-for figures leave out', () => {
+    const history = [buy('b1', '2024-01-10', 10, 1000), dividendInKind('d1', '2024-06-10', 2, 240)];
+
+    const costBasis = calculatePositionCostBasis(history, USD_LABEL);
+    const position = calculateSecurityPosition(history);
+
+    expect(costBasis?.currency).toBe(Currency.Usd);
+    expect(costBasis?.amount).toBeCloseTo(1240, 6);
+    expect(costBasis?.coveredQuantity).toBe(12);
+    expect(costBasis?.unknownCostQuantity).toBe(0);
+    expect(position.totalBought).toBe(1000);
+    expect(position.quantity).toBe(12);
+  });
+
+  it('leaves a dividend in kind in another currency without cost, as the FIFO does', () => {
+    const costBasis = calculatePositionCostBasis(
+      [buy('b1', '2024-01-10', 10, 1000), dividendInKind('d1', '2024-06-10', 2, 240, EUR_LABEL)],
+      USD_LABEL,
+    );
+
+    expect(costBasis?.amount).toBeCloseTo(1000, 6);
+    expect(costBasis?.coveredQuantity).toBe(10);
+    expect(costBasis?.unknownCostQuantity).toBe(2);
+  });
+
+  it('is null without a known currency or a history', () => {
+    expect(calculatePositionCostBasis([buy('b1', '2024-01-10', 10, 1000)], null)).toBeNull();
+    expect(calculatePositionCostBasis([], USD_LABEL)).toBeNull();
+  });
+
+  it("equals the FIFO's remaining cost over buys, sales and a dividend in kind", () => {
+    const history = [
+      buy('b1', '2024-01-10', 10, 1000),
+      buy('b2', '2024-02-10', 10, 1200),
+      sell('s1', '2024-03-10', 12, 1500),
+      dividendInKind('d1', '2024-06-10', 3, 390),
+      buy('b3', '2024-09-10', 5, 650),
+      sell('s2', '2024-11-10', 4, 560),
+    ];
+
+    const costBasis = calculatePositionCostBasis(history, USD_LABEL);
+    const fifo = calculateFifoHolding(history, '2024-12-31', Currency.Usd);
+
+    // s1 uses b1 and 2 units of b2; s2 the next 4 of b2: left are 4 of b2, d1 and b3
+    expect(costBasis?.amount).toBeCloseTo(4 * 120 + 390 + 650, 6);
+    expect(costBasis?.amount).toBeCloseTo(fifo.costForeign, 6);
+    expect(costBasis?.coveredQuantity).toBe(fifo.coveredUnits);
+    expect(costBasis?.coveredQuantity).toBe(calculateSecurityPosition(history).quantity);
+  });
+
+  it("narrows to one account's lots, keeping the cost of lots moved in from another", () => {
+    const transfer = (id: string, units: number, direction: 'in' | 'out', account: number) =>
+      row({
+        id,
+        trade_date: '2024-05-01',
+        trade_type: direction === 'in' ? 'העברה לזכות הפקדון' : 'העברה לחובת הפקדון',
+        nv: String(units),
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+        account_number: account,
+      });
+    const history = [
+      buy('b1', '2024-01-10', 10, 1000),
+      row({ ...buy('b2', '2024-02-10', 5, 700), account_number: OTHER }),
+      transfer('t-out', 10, 'out', MAIN),
+      transfer('t-in', 10, 'in', OTHER),
+      buy('b3', '2024-06-10', 4, 480),
+    ];
+
+    const other = calculatePositionCostBasis(
+      history,
+      USD_LABEL,
+      execution => execution.account_number === OTHER,
+    );
+    const main = calculatePositionCostBasis(
+      history,
+      USD_LABEL,
+      execution => execution.account_number === MAIN,
+    );
+
+    expect(other?.amount).toBeCloseTo(1700, 6);
+    expect(other?.coveredQuantity).toBe(15);
+    expect(main?.amount).toBeCloseTo(480, 6);
+    expect(main?.coveredQuantity).toBe(4);
   });
 });

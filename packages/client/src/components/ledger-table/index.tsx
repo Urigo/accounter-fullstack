@@ -19,7 +19,7 @@ import { EMPTY_UUID } from '@/helpers/consts.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { columns } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment LedgerRecordsTableFields on LedgerRecord {
     id
@@ -85,7 +85,7 @@ import { columns } from './columns.js';
 // What generating the ledger again would write: the same fields, for a record that is not stored
 // and so has no id. `replacesRecordId` names the stored record it would take the place of.
 // `ledger-table.test.ts` keeps the two field lists the same.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ProposedLedgerRecordFields on ProposedLedgerRecord {
     replacesRecordId

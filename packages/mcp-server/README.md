@@ -959,7 +959,7 @@ startup. The template documents every variable; the table below is the summary.
 ```bash
 yarn workspace @accounter/mcp-server build       # tsc → dist/
 yarn workspace @accounter/mcp-server dev         # run entrypoint with tsx (watch)
-yarn workspace @accounter/mcp-server lint        # eslint
+yarn workspace @accounter/mcp-server lint        # oxlint
 yarn workspace @accounter/mcp-server test        # vitest (package-scoped)
 yarn workspace @accounter/mcp-server typecheck   # tsc --noEmit
 yarn workspace @accounter/mcp-server benchmark   # perf/timeout suite → bench/summary.md

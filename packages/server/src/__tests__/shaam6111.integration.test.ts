@@ -3,7 +3,6 @@ import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decode } from 'iconv-lite';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
@@ -489,7 +488,7 @@ describe('SHAAM 6111 report', () => {
     const bytes = Buffer.from(encodedContent, 'base64');
     expect(bytes).toHaveLength(8612 + 3);
     expect([...bytes.subarray(-3)]).toEqual([0x0d, 0x0a, 0x1a]);
-    expect(decode(bytes.subarray(0, 8612), 'windows-1255')).toBe(reportContent);
+    expect(new TextDecoder('windows-1255').decode(bytes.subarray(0, 8612))).toBe(reportContent);
     expect(reportContent.slice(0, 9)).toBe(COMPANY_NUMBER);
     expect(reportContent.slice(9, 13)).toBe('2025');
   });

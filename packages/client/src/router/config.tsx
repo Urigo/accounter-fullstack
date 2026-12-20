@@ -2,7 +2,7 @@ import { Suspense, type ComponentType, type ReactElement } from 'react';
 import { Navigate, type Params, type RouteObject } from 'react-router-dom';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
-import type { TaxCategoryScreenQuery } from '../gql/graphql.js';
+import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';
 import { parseYearSearchParam } from '../helpers/search-params.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from './entity-tab-breadcrumbs.js';
 import { LandingRoute, ProtectedRoute, PublicOnlyGuard } from './guards/auth-guards.js';
@@ -14,9 +14,15 @@ import {
   businessLoader,
   chargeLoader,
   loadAllChargesScreen,
+  loadBusinessScreen,
+  loadTaxCategoryScreen,
+  rootLoader,
   shouldRevalidateAllCharges,
   shouldRevalidateEntityScreen,
+  shouldRevalidateRoot,
+  shouldRevalidateVatMonthlyReport,
   taxCategoryLoader,
+  vatMonthlyReportLoader,
 } from './loaders/index.js';
 import { REPORT_YEAR_PARAM, ROUTES } from './routes.js';
 import type { BreadcrumbContext } from './types.js';
@@ -60,7 +66,7 @@ const Businesses = lazyScreen(() =>
   import('../components/businesses/index.js').then(m => ({ default: m.Businesses })),
 );
 const BusinessScreen = lazyScreen(() =>
-  import('../components/screens/businesses/business.js').then(m => ({ default: m.BusinessScreen })),
+  loadBusinessScreen().then(m => ({ default: m.BusinessScreen })),
 );
 const BusinessLedgerRecordsSummary = lazyScreen(() =>
   import('../components/business-ledger/index.js').then(m => ({
@@ -132,6 +138,11 @@ const IssueDocumentScreen = lazyScreen(() =>
 const IssueDocuments = lazyScreen(() =>
   import('../components/screens/documents/issue-documents/index.js').then(m => ({
     default: m.IssueDocuments,
+  })),
+);
+const ReceiptsToIssue = lazyScreen(() =>
+  import('../components/screens/documents/receipts-to-issue.js').then(m => ({
+    default: m.ReceiptsToIssuePage,
   })),
 );
 
@@ -286,9 +297,7 @@ const TaxCategories = lazyScreen(() =>
   import('../components/tax-categories/index.js').then(m => ({ default: m.TaxCategories })),
 );
 const TaxCategoryScreen = lazyScreen(() =>
-  import('../components/screens/tax-categories/tax-category.js').then(m => ({
-    default: m.TaxCategoryScreen,
-  })),
+  loadTaxCategoryScreen().then(m => ({ default: m.TaxCategoryScreen })),
 );
 const TaxCategoryLedger = lazyScreen(() =>
   import('../components/screens/tax-categories/tax-category-ledger.js').then(m => ({
@@ -356,6 +365,8 @@ function withSuspense(Component: ComponentType, fallback?: ReactElement) {
 export const routes: RouteObject[] = [
   {
     path: '/',
+    loader: rootLoader,
+    shouldRevalidate: shouldRevalidateRoot,
     element: <RootLayout />,
     errorElement: <ErrorBoundary />,
     children: [
@@ -615,6 +626,14 @@ export const routes: RouteObject[] = [
                       breadcrumb: 'Issue Monthly Documents',
                     },
                   },
+                  {
+                    path: 'receipts-to-issue',
+                    element: withSuspense(ReceiptsToIssue, <PageSkeleton />),
+                    handle: {
+                      title: 'Receipts to Issue',
+                      breadcrumb: 'Receipts to Issue',
+                    },
+                  },
                 ],
               },
 
@@ -652,7 +671,12 @@ export const routes: RouteObject[] = [
                     ],
                   },
                   {
-                    path: 'vat-monthly',
+                    // The month is in the path: /reports/vat-monthly/2026-10. Without it, the
+                    // previous month.
+                    path: 'vat-monthly/:month?',
+                    // Starts the report's query without waiting for the screen; see the loader.
+                    loader: vatMonthlyReportLoader,
+                    shouldRevalidate: shouldRevalidateVatMonthlyReport,
                     element: withSuspense(VatMonthlyReport, <ReportSkeleton />),
                     handle: {
                       title: 'VAT Monthly Report',
@@ -966,7 +990,7 @@ export const routes: RouteObject[] = [
                     element: withSuspense(TaxCategoryScreen),
                     handle: {
                       // `data` is undefined when the loader threw: the failed match is still listed.
-                      title: (data?: TaxCategoryScreenQuery) =>
+                      title: (data?: TaxCategoryScreenData) =>
                         data?.financialEntity?.name ?? 'Tax Category',
                       breadcrumb: taxCategoryTabBreadcrumb,
                     },

@@ -135,6 +135,12 @@ export const sidelinks: SideLink[] = [
         href: ROUTES.DOCUMENTS.ISSUE_DOCUMENTS,
         icon: <FileStack size={18} />,
       },
+      {
+        title: 'Receipts to Issue',
+        label: '',
+        href: ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(),
+        icon: <ReceiptText size={18} />,
+      },
     ],
   },
   {

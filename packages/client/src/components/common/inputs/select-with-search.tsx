@@ -42,6 +42,8 @@ function SelectWithSearch({
         <PopoverTrigger asChild>
           <Button
             variant="outline"
+            // Radix's PopoverTrigger adds aria-controls (the popover's id) at runtime.
+            // oxlint-disable-next-line jsx-a11y/role-has-required-aria-props
             role="combobox"
             aria-expanded={open}
             className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 dark:bg-gray-950 dark:hover:bg-gray-950 dark:focus-visible:border-gray-300"

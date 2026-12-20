@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { ChevronLeft } from 'lucide-react';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSidebar } from '../../hooks/use-sidebar.js';
@@ -24,7 +25,10 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { isMinimized, toggle } = useSidebar();
   const { viewer } = useSessionViewer();
   const { role } = usePayrollRole();
-  const newAgentFeedback = useNewAgentFeedbackCount({ pause: viewer?.isSuperAdmin !== true });
+  const pageLoaded = useAfterPageLoad();
+  const newAgentFeedback = useNewAgentFeedbackCount({
+    pause: viewer?.isSuperAdmin !== true || !pageLoaded,
+  });
   const [status, setStatus] = useState(false);
   const [uniformFormatModalOpen, setUniformFormatModalOpen] = useState(false);
 

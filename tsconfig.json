@@ -3,12 +3,23 @@
     "outDir": "dist",
     "types": ["vitest/globals", "node"],
 
-    "target": "ES2022",
+    "target": "ES2025",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["esnext", "dom"],
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
+    // What Node.js 26 provides: ES2025, plus the parts of ES2026 it ships. `esnext.*` names, not
+    // `es2026.*`: TypeScript 7 has no `es2026` name for `disposable`, and TypeScript 6 (still
+    // installed as the compiler API) has no `es2026.*` libs at all. Leaving out `esnext.math`
+    // keeps `Math.sumPrecise` out: Node 26 does not have it. Browser code (the client) and
+    // published libraries set their own `lib`.
+    "lib": [
+      "es2025",
+      "esnext.array",
+      "esnext.collection",
+      "esnext.disposable",
+      "esnext.error",
+      "esnext.iterator",
+      "esnext.typedarrays"
+    ],
     "importHelpers": true,
     "resolveJsonModule": true,
     "sourceMap": true,
@@ -22,9 +33,6 @@
     // (per-outDir) location is the only correct one there.
     "incremental": true,
 
-    "noImplicitAny": true,
-    "noImplicitThis": true,
-    "alwaysStrict": true,
     "noImplicitReturns": true,
     "noUnusedLocals": false,
     "isolatedModules": true,
@@ -37,7 +45,6 @@
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
 
-    "strict": true,
     "jsx": "preserve",
 
     "paths": {

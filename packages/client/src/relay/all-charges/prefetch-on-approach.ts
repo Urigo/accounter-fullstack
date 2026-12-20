@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, type FocusEvent, type PointerEvent } fr
 import { fetchQuery, useRelayEnvironment } from 'react-relay';
 import { createOperationDescriptor, getRequest } from 'relay-runtime';
 import type { ChargeExpansionQuery } from '../__generated__/ChargeExpansionQuery.graphql.js';
+import { aimOf, REST_MS, type PointerSample } from '../../helpers/pointer-aim.js';
 import { QUIET_REQUEST, wasSentRecently } from '../network.js';
 import { chargeExpansionQuery } from './charge-expansion.js';
 import { notePrefetch } from './prefetch-stats.js';
+
+export { aimOf, type PointerSample };
 
 /**
  * Fetching a charge's details before its row is opened.
@@ -15,51 +18,11 @@ import { notePrefetch } from './prefetch-stats.js';
  * details go into the store, and the row reads them from there when it opens.
  */
 
-/** How far ahead of the pointer to look: where it will be if it keeps moving as it does now. */
-const LOOK_AHEAD_MS = 150;
-
-/**
- * Above this speed (px per ms) the pointer is crossing the list, not heading for a row in it. A
- * sweep from the top of the table to the bottom would otherwise ask for every row on the way.
- */
-const TOO_FAST = 1.2;
-
-/** A pointer that has not moved for this long is taken to rest where it is. */
-const REST_MS = 80;
-
-/** A gap between two samples longer than this means the pointer paused in between. */
-const PAUSE_MS = 120;
-
 /** How many prefetches may be waiting for their first part at once. */
 const MAX_PENDING = 2;
 
 /** How long a prefetched charge is kept in the store for a row that has not been opened. */
 const HOLD_MS = 60_000;
-
-export type PointerSample = { x: number; y: number; time: number };
-
-/**
- * The point the pointer is heading for, given its last two positions. Null when there is no
- * telling: it is moving too fast to be heading anywhere in the list, or this is the first that is
- * known of its motion (it has just entered the list, or moved after a pause). A pointer that then
- * stays where it is counts as resting there, which `usePrefetchOnApproach` handles.
- */
-export function aimOf(
-  previous: PointerSample | null,
-  current: PointerSample,
-): { x: number; y: number } | null {
-  const elapsed = previous ? current.time - previous.time : 0;
-  if (!previous || elapsed <= 0 || elapsed > PAUSE_MS) {
-    return null;
-  }
-  const velocityX = (current.x - previous.x) / elapsed;
-  const velocityY = (current.y - previous.y) / elapsed;
-  if (Math.hypot(velocityX, velocityY) > TOO_FAST) {
-    return null;
-  }
-  // Rows are stacked, so only the vertical motion changes which row is ahead.
-  return { x: current.x, y: current.y + velocityY * LOOK_AHEAD_MS };
-}
 
 /** The charge whose row is at a point of the viewport, if there is one. */
 function chargeAt(point: { x: number; y: number }): string | null {
@@ -147,7 +110,7 @@ export function usePrefetchChargeDetails(): (chargeId: string) => void {
       if (
         pending.current.has(chargeId) ||
         pending.current.size >= MAX_PENDING ||
-        wasSentRecently(request.params.name, variables)
+        wasSentRecently(chargeExpansionQuery, variables)
       ) {
         return;
       }

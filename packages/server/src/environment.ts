@@ -1,15 +1,13 @@
-import { config as dotenv } from 'dotenv';
 import zod from 'zod';
 import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
+import { loadEnvFiles } from './shared/helpers/env-files.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
-dotenv({
-  path:
-    process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
-      ? process.env.TEST_ENV_FILE
-      : ['.env', '../../.env'],
-  debug: process.env.RELEASE ? false : true,
-});
+loadEnvFiles(
+  process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
+    ? process.env.TEST_ENV_FILE
+    : ['.env', '../../.env'],
+);
 
 const isNumberString = (input: unknown) => zod.string().regex(/^\d+$/).safeParse(input).success;
 
