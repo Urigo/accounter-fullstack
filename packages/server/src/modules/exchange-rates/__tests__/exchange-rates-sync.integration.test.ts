@@ -79,11 +79,11 @@ beforeEach(clearTestRows);
 afterAll(clearTestRows);
 
 describe('ExchangeRatesSyncProvider', () => {
-  it('backfills the fetched rates, then is a no-op on re-run', async () => {
+  it('backfills every currency, then is a no-op on re-run', async () => {
     const { client, sync } = createSync(() => HISTORY);
 
     const first = await sync.sync({ full: true, now: NOW });
-    expect(client.fetchRates).toHaveBeenCalledWith('2010-01-01');
+    expect(client.fetchRates).toHaveBeenCalledWith('1948-01-01');
     expect(first).toMatchObject({ inserted: 5, confirmed: 0, revisions: [], skipped: false });
     expect(await testRows()).toEqual([
       { exchange_date: FIRST, currency: 'CHF', rate: '4.105', source: 'BOI' },
@@ -193,10 +193,10 @@ describe('ExchangeRatesSyncProvider', () => {
     const result = await sync.sync({ now: NOW });
 
     const [startPeriod] = client.fetchRates.mock.calls[0] as unknown as [string];
-    if (latest && latest > '2010-01-08') {
+    if (latest && latest > '1948-01-08') {
       expect(startPeriod < latest).toBe(true);
     } else {
-      expect(startPeriod).toBe('2010-01-01');
+      expect(startPeriod).toBe('1948-01-01');
     }
     expect(result).toMatchObject({ fromDate: startPeriod, inserted: 0, skipped: false });
   });

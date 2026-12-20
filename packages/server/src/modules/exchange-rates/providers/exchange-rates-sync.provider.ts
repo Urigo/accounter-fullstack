@@ -101,7 +101,7 @@ export class ExchangeRatesSyncProvider {
   ) {}
 
   /**
-   * @param options.full - re-fetch from the backfill start (2010), to fill gaps in older history
+   * @param options.full - re-fetch the whole history (from 1948), to fill gaps in older dates
    * @param options.now - the current instant, for tests
    */
   public async sync(
