@@ -31,6 +31,16 @@ export default gql`
     ): AnnualAuditSetupChecks!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+
+    " The sort code check of the annual audit (step 5a): the businesses and tax categories that are a debit or credit account of a ledger record of the business whose invoice date falls in the audited year, and have no sort code, or have a sort code but no IRS code. The annual reports group the books by sort code and IRS code, so an account missing one is left out of them. Derived on each call, nothing is saved "
+    annualAuditSortCodeChecks(
+      " the business whose ledger is checked; an explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID!
+      " the audited tax year "
+      year: Int!
+    ): AnnualAuditSortCodeChecks!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
@@ -193,6 +203,36 @@ export default gql`
     status: AnnualAuditStepStatus!
     " the checks, errors first, then warnings, then information "
     items: [AnnualAuditSetupCheck!]!
+  }
+
+  " Whether an account checked by annualAuditSortCodeChecks is a business (a real party) or a tax category (a bookkeeping account) "
+  enum AnnualAuditSortCodeEntityKind {
+    BUSINESS
+    TAX_CATEGORY
+  }
+
+  " A business or tax category in the audited year's ledger that lacks a sort code or an IRS code "
+  type AnnualAuditSortCodeEntity {
+    " the id of the business or tax category "
+    id: ID!
+    name: String!
+    " a business or a tax category; each is edited on its own page "
+    kind: AnnualAuditSortCodeEntityKind!
+    " the key of its sort code; null when it has none "
+    sortCode: Int
+  }
+
+  " The result of the sort code check (step 5a) of the annual audit "
+  type AnnualAuditSortCodeChecks {
+    " the owner ID and the year "
+    id: ID!
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " the accounts in the year's ledger with no sort code, by name. The step is done when this is empty "
+    missingSortCode: [AnnualAuditSortCodeEntity!]!
+    " the accounts in the year's ledger with a sort code but no IRS code: none of their own and no default IRS code on their sort code, by name. They do not hold the step back, but the reports leave them out "
+    missingIrsCode: [AnnualAuditSortCodeEntity!]!
   }
 
   " Persisted manual status for a single annual audit step "

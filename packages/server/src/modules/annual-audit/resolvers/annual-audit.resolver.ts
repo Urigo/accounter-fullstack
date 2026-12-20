@@ -1,7 +1,9 @@
 import { errorSimplifier } from '../../../shared/errors.js';
 import { resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
+import { assertValidUsedInYear } from '../../financial-entities/helpers/used-in-year.helper.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
+import { splitSortCodeGaps } from '../helpers/sort-code-checks.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditModule } from '../types.js';
 
@@ -35,6 +37,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       } catch (error) {
         throw errorSimplifier(
           `Failed to get the annual audit setup checks for owner ${requestedOwnerId}, year ${year}`,
+          error,
+        );
+      }
+    },
+    annualAuditSortCodeChecks: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
+      assertValidUsedInYear(year);
+      try {
+        const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        const rows = await injector.get(AnnualAuditProvider).getSortCodeGaps(ownerId, year);
+        return { id: `${ownerId}:${year}`, ownerId, year, ...splitSortCodeGaps(rows) };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to get the annual audit sort code checks for owner ${requestedOwnerId}, year ${year}`,
           error,
         );
       }
