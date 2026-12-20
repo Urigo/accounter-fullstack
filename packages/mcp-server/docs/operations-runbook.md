@@ -97,6 +97,9 @@ Useful queries (adapt to your log backend):
   `request completed` where `uptimeSeconds` is small, or `request started` with a large
   `msSinceLastRequest`.
 - **Client-side disconnects**: `request completed` where `aborted == true`.
+- **Tool call arguments**: every `tool call` line carries `argumentShape` — sorted object keys,
+  value types and array lengths, never values — so validation failures from clients sending the
+  wrong fields can be diagnosed without logging request payloads.
 - **Upstream failures**: `message` starting `span end` with `name == "upstream:graphql"` and a
   non-zero error, or tool results logged with `code` in (`UPSTREAM_ERROR`, `TIMEOUT_ERROR`).
 - **Slow requests**: completion logs where `latencyMs` exceeds your target.

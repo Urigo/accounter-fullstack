@@ -145,6 +145,46 @@ function auditFields(input: unknown): Record<string, unknown> {
   return fields;
 }
 
+/**
+ * Shape-only summary of the raw tool arguments for the `tool call` log line: sorted object keys,
+ * value types and array lengths, never values or string contents. Validation failures often come
+ * from a client sending the wrong field name or type, and this makes them diagnosable without
+ * recording the caller's data (document bytes, descriptions, tokens).
+ */
+export function argumentShape(value: unknown, depth = 0): unknown {
+  if (value === null) {
+    return 'null';
+  }
+  if (Array.isArray(value)) {
+    if (depth >= 3) {
+      return { type: 'array', length: value.length };
+    }
+    const seen = new Map<string, unknown>();
+    for (const item of value.slice(0, 20)) {
+      const shape = argumentShape(item, depth + 1);
+      const key = JSON.stringify(shape);
+      if (!seen.has(key)) {
+        seen.set(key, shape);
+      }
+    }
+    const items = [...seen.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, shape]) => shape);
+    return { type: 'array', length: value.length, items };
+  }
+  if (typeof value === 'object') {
+    if (depth >= 3) {
+      return 'object';
+    }
+    const keys: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+      keys[key] = argumentShape((value as Record<string, unknown>)[key], depth + 1);
+    }
+    return { type: 'object', keys };
+  }
+  return typeof value;
+}
+
 export interface ExecuteToolParams {
   tool: ToolDefinition;
   rawArgs: unknown;
@@ -221,6 +261,7 @@ export async function executeRegisteredTool(params: ExecuteToolParams): Promise<
     tool: tool.name,
     outcome,
     latencyMs,
+    argumentShape: argumentShape(params.rawArgs),
     userId: params.auth.userId,
     correlationId: params.correlationId,
     businessScopeSize: readScope?.memberBusinessIds.length,
