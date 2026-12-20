@@ -8,6 +8,7 @@ import {
   startOfTimelessYear,
 } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import { resolveTaxPayableAccounts } from '../../admin-context/helpers/tax-payable-accounts.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { isActiveReportOwner, resolveReportOwner } from '../../auth/helpers/report-owner.helper.js';
@@ -30,6 +31,7 @@ import {
   buildTaxPayableRollForward,
   type RollForwardChargeInfo,
   type RollForwardEntityInfo,
+  type TaxPayableMovement,
 } from '../helpers/tax-payable-roll-forward.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 
@@ -91,15 +93,20 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     throw new GraphQLError('Invalid year');
   }
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-  const accountIds = adminContext.authorities.taxPayableAccountIds;
+  const taxPayableAccounts = await resolveTaxPayableAccounts(injector, adminContext);
+  const { accountIds } = taxPayableAccounts;
   const yearEnd = endOfTimelessYear(year);
   const nextYearStart = startOfTimelessYear(year + 1);
+  // the advance for December is paid in January of the year after, sometimes a little later
+  const nextYear = year + 1;
+  const isLeapYear = nextYear % 4 === 0 && (nextYear % 100 !== 0 || nextYear % 400 === 0);
+  const advancesWindowEnd = `${nextYear}-02-${isLeapYear ? 29 : 28}` as TimelessDateString;
 
   const [records, taxCategories, existingCharges, balances, notes, computed] = await Promise.all([
     injector.get(LedgerProvider).getLedgerRecordsByEntities({
       ownerIds: [ownerId],
       entityIds: accountIds,
-      toDate: yearEnd,
+      toDate: advancesWindowEnd,
     }),
     injector.get(TaxCategoriesProvider).getAllTaxCategories(),
     findExistingFinancialCharges(injector, ownerId, adminContext, yearEnd, ['taxExpenses']),
@@ -117,7 +124,7 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
   const chargeIds = [
     ...new Set(
       records
-        .filter(record => getTimelessDateYear(record.invoice_date) === year)
+        .filter(record => getTimelessDateYear(record.invoice_date) >= year)
         .map(record => record.charge_id),
     ),
   ];
@@ -158,14 +165,27 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     ]),
   );
 
-  const accountSet = new Set(accountIds);
-  const ledgerClosingBalance = balances
-    .filter(balance => balance.entity_id && accountSet.has(balance.entity_id))
-    .reduce((sum, balance) => sum + Number(balance.sum ?? 0), 0);
+  // the balance-sheet line, read on its own: the ledger balance of each of its accounts
+  const balanceByEntity = new Map(
+    balances
+      .filter(balance => balance.entity_id)
+      .map(balance => [balance.entity_id!, Number(balance.sum ?? 0)]),
+  );
+  const namesById = new Map(financialEntities.map(entity => [entity.id, entity.name]));
+  const lineAccounts = (
+    taxPayableAccounts.sortCode == null ? accountIds : taxPayableAccounts.lineAccountIds
+  ).map(entityId => ({
+    entityId,
+    name: namesById.get(entityId) ?? entityId,
+    balance: balanceByEntity.get(entityId) ?? 0,
+  }));
 
   const result = buildTaxPayableRollForward({
     year,
     accountIds,
+    accountsSource: taxPayableAccounts.source,
+    sortCode: taxPayableAccounts.sortCode,
+    lineAccounts,
     records,
     charges,
     entities,
@@ -175,7 +195,6 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     fineTaxCategoryId: adminContext.general.taxCategories.fineTaxCategoryId,
     profitLossSortCodes: PROFIT_LOSS_SORT_CODES,
     computedTax: computed.tax,
-    ledgerClosingBalance,
     notes,
   });
 
@@ -219,38 +238,51 @@ export async function taxPayableRollForwardResponse(
     return charge;
   };
 
+  const movementResponse = async (movement: TaxPayableMovement) => ({
+    id: `${ownerId}:${year}:tax-payable:${movement.chargeId}`,
+    charge: await chargeById(movement.chargeId),
+    amount: amount(movement.amount),
+    date: movement.date,
+    description: movement.description,
+    relatedYear: movement.relatedYear,
+    reason: movement.reason,
+    advancePeriod: movement.advancePeriod
+      ? `${movement.advancePeriod.year}-${String(movement.advancePeriod.month).padStart(2, '0')}`
+      : null,
+    advancePeriodDeduced: movement.advancePeriod?.deduced ?? false,
+    expenseAccounts: await Promise.all(
+      movement.expenseAccounts.map(async account => ({
+        id: `${ownerId}:${year}:tax-payable:${movement.chargeId}:${account.entityId}`,
+        account: await entityById(account.entityId),
+        amount: amount(account.amount),
+        addedBack: account.addedBack,
+      })),
+    ),
+    note: movement.note,
+  });
+
   return {
     id: `${ownerId}:${year}:tax-payable`,
     year,
     accounts: await Promise.all(result.accountIds.map(entityById)),
+    accountsSource: result.accountsSource,
+    sortCode: result.sortCode,
+    missingAccounts: await Promise.all(result.missingAccountIds.map(entityById)),
+    outsideLineAccounts: await Promise.all(result.outsideLineAccountIds.map(entityById)),
     openingBalance: amount(result.openingBalance),
     lines: await Promise.all(
       result.lines.map(async line => ({
         id: `${ownerId}:${year}:tax-payable:${line.kind}`,
         kind: line.kind,
         amount: amount(line.amount),
-        movements: await Promise.all(
-          line.movements.map(async movement => ({
-            id: `${ownerId}:${year}:tax-payable:${movement.chargeId}`,
-            charge: await chargeById(movement.chargeId),
-            amount: amount(movement.amount),
-            date: movement.date,
-            description: movement.description,
-            relatedYear: movement.relatedYear,
-            reason: movement.reason,
-            expenseAccounts: await Promise.all(
-              movement.expenseAccounts.map(async account => ({
-                id: `${ownerId}:${year}:tax-payable:${movement.chargeId}:${account.entityId}`,
-                account: await entityById(account.entityId),
-                amount: amount(account.amount),
-                addedBack: account.addedBack,
-              })),
-            ),
-            note: movement.note,
-          })),
-        ),
+        movements: await Promise.all(line.movements.map(movementResponse)),
       })),
     ),
+    advancesForYear: {
+      id: `${ownerId}:${year}:tax-payable:advances-for-year`,
+      amount: amount(result.advancesForYear.amount),
+      movements: await Promise.all(result.advancesForYear.movements.map(movementResponse)),
+    },
     closingBalance: amount(result.closingBalance),
     ledgerClosingBalance: amount(result.ledgerClosingBalance),
     closingBalanceMeaning: result.closingBalanceMeaning,

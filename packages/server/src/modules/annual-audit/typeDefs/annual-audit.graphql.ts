@@ -34,7 +34,7 @@ export default gql`
   }
 
   extend type Query {
-    " The corporate tax payable roll-forward of a tax year, for the tax report step (step 13) of the annual audit: the balance of the tax payable accounts (set in the admin context as taxPayableAccounts; the tax authority by default) at the end of the year before, each movement of the year in its line (prior-year balance paid, advances, withholding credited, the year's tax as booked, other), and the balance at the end of the year, with the checks the step needs. Movements are classified from what the data says: the year's tax-expense charge, the counter-account, the charge's years of relevance, description and tags. Derived on each call; only the notes on movements are saved. Must be the request's active business: the tax computation reads its admin context "
+    " The corporate tax payable roll-forward of a tax year, for the tax report step (step 13) of the annual audit: the balance of the tax payable accounts (every account on the tax authority's sort code, or the admin context's taxPayableAccounts when set) at the end of the year before, each movement of the year in its line (prior-year balance paid, advances, withholding credited, the year's tax as booked, other), and the balance at the end of the year, with the checks the step needs. Movements are classified from what the data says: the year's tax-expense charge, the counter-account, the charge's years of relevance, description and tags. Derived on each call; only the notes on movements are saved. Must be the request's active business: the tax computation reads its admin context "
     annualAuditTaxPayableRollForward(
       " the business; must be the request's active business "
       ownerId: UUID!
@@ -300,7 +300,7 @@ export default gql`
   enum AnnualAuditTaxPayableLineKind {
     " payments in the year of an earlier year's balance, with its linkage and interest: charges tied to an earlier year by their years of relevance, description or tags "
     PRIOR_YEAR_BALANCE
-    " advances (מקדמות) paid for the year: payments to the tax payable accounts not tied to an earlier year "
+    " advances (מקדמות) paid in the year: payments named as an advance or naming the month they pay (MM/YYYY), and payments not tied to an earlier year. Includes the January payment of the previous December's advance; advancesForYear has the advances for the year's own months "
     ADVANCES
     " tax withheld at source credited against the tax: movements against a withholding tax account, or whose description or tags name withholding "
     WITHHOLDING
@@ -326,10 +326,20 @@ export default gql`
     TAX_FOR_YEAR_MATCHES
     " every other movement is explained with a note "
     OTHER_MOVEMENTS_EXPLAINED
-    " linkage, interest and fines booked against the tax payable are on accounts the tax computation adds back (the fines tax category, or a tax-excluded account on sort code 990), or explained with a note "
+    " linkage, interest and fines paid on tax and booked against the tax payable are on accounts the tax computation adds back (the fines tax category, or a tax-excluded account on sort code 990), or explained with a note "
     NON_DEDUCTIBLE_ADDED_BACK
-    " the closing balance equals the ledger balance of the tax payable accounts "
+    " linkage and interest received on a tax refund and booked against the tax payable are on an account the tax computation leaves out of taxable income (a tax-excluded account on sort code 990), or explained with a note "
+    REFUND_LINKAGE_EXCLUDED
+    " the closing balance equals the ledger balance of the tax authority's sort code (the balance-sheet line), no account of that line with a balance is missing from the tax payable accounts, and none of them is outside it "
     CLOSING_BALANCE_MATCHES_LEDGER
+  }
+
+  " where the tax payable accounts come from "
+  enum AnnualAuditTaxPayableAccountsSource {
+    " every account on the tax authority's sort code, other authorities left out (the default) "
+    SORT_CODE
+    " the admin context's taxPayableAccounts list "
+    ADMIN_CONTEXT
   }
 
   " the corporate tax payable roll-forward of a tax year. Amounts are in local currency and signed as their effect on the payable: positive raises it (tax booked, a refund received), negative lowers it (a payment, withholding credited) "
@@ -337,16 +347,25 @@ export default gql`
     " the owner ID and the year "
     id: ID!
     year: Int!
-    " the tax payable accounts netted, from the admin context "
+    " the tax payable accounts netted "
     accounts: [FinancialEntity!]!
+    accountsSource: AnnualAuditTaxPayableAccountsSource!
+    " the tax authority's sort code: the balance-sheet line the closing balance is checked against; null when the tax authority has none "
+    sortCode: Int
+    " accounts on that sort code with a balance at the end of the year that are not tax payable accounts; empty when the check passes "
+    missingAccounts: [FinancialEntity!]!
+    " tax payable accounts that are not on that sort code "
+    outsideLineAccounts: [FinancialEntity!]!
     " the balance of the accounts at the end of the year before; positive is payable "
     openingBalance: FinancialAmount!
     " the movements of the year, one line per kind, always all five in a fixed order "
     lines: [AnnualAuditTaxPayableLine!]!
     " the opening balance plus every line "
     closingBalance: FinancialAmount!
-    " the ledger balance of the accounts at the end of the year, read on its own "
+    " the ledger balance of the balance-sheet line (every account on the tax authority's sort code, other authorities left out) at the end of the year, read on its own "
     ledgerClosingBalance: FinancialAmount!
+    " the advances paid for the year's own months, as form 1214 reports them: February to December paid in the year, and December paid in January or February of the year after "
+    advancesForYear: AnnualAuditTaxPayableAdvancesForYear!
     closingBalanceMeaning: AnnualAuditTaxPayableBalanceMeaning!
     " the current tax computed for the year in the tax report; null when it could not be computed (see computedTaxError) "
     computedTax: FinancialAmount
@@ -382,7 +401,11 @@ export default gql`
     relatedYear: Int
     " why it is counted in its line "
     reason: String!
-    " expenses (linkage, interest, fines) booked to the profit and loss against the tax payable in this charge "
+    " for an advance, the month it pays for, as YYYY-MM: named in its description as MM/YYYY, or else deduced from the payment date (a payment up to the 23rd of a month pays the month before) "
+    advancePeriod: String
+    " true when advancePeriod was deduced from the payment date "
+    advancePeriodDeduced: Boolean!
+    " linkage, interest and fines booked to the profit and loss against the tax payable in this charge: paid (an expense) or received on a refund (income) "
     expenseAccounts: [AnnualAuditTaxPayableExpenseAccount!]!
     " the accountant's note, when saved "
     note: String
@@ -393,10 +416,20 @@ export default gql`
     " the owner, the year, the charge and the account "
     id: ID!
     account: FinancialEntity!
-    " positive for an expense "
+    " positive for an expense, negative for income "
     amount: FinancialAmount!
-    " whether the tax computation adds it back: the fines tax category, or a tax-excluded account on sort code 990 "
+    " whether the tax computation treats it as it must: an expense is added back (the fines tax category, or a tax-excluded account on sort code 990), income is left out of taxable income (a tax-excluded account on sort code 990) "
     addedBack: Boolean!
+  }
+
+  " the advances paid for the months of a tax year "
+  type AnnualAuditTaxPayableAdvancesForYear {
+    " the owner and the year "
+    id: ID!
+    " what was paid, positive "
+    amount: FinancialAmount!
+    " the payments, each with the month it pays for "
+    movements: [AnnualAuditTaxPayableMovement!]!
   }
 
   " a check of the tax payable roll-forward, and what it found "

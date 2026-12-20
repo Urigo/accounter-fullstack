@@ -8,7 +8,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * accounts, such as a tax category for return balances, fines or linkage. The tax payable
  * roll-forward of the annual audit (step 13) nets these accounts.
  *
- * - null (the default): the tax authority alone (`tax_business_id`).
+ * - null (the default): every account on the tax authority's sort code, the balance-sheet line.
  * - otherwise: exactly the listed businesses and tax categories.
  *
  * Can run twice. The migrator runs forward only. To roll back by hand:
@@ -17,12 +17,12 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * ```
  */
 export default {
-  name: '2026-12-22T10-00-00.tax-payable-accounts.sql',
+  name: '2026-12-22T16-30-00.tax-payable-accounts.sql',
   run: ({ sql }) => sql`
     ALTER TABLE accounter_schema.businesses_admin
       ADD COLUMN IF NOT EXISTS tax_payable_account_ids uuid[];
 
     COMMENT ON COLUMN accounter_schema.businesses_admin.tax_payable_account_ids IS
-      'The businesses and tax categories that together make up the corporate tax payable. Null: the tax authority (tax_business_id) alone.';
+      'The businesses and tax categories that together make up the corporate tax payable, when not every account on the sort code of the tax authority. Null: that sort code.';
   `,
 } satisfies MigrationExecutor;

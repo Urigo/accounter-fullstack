@@ -469,16 +469,12 @@ type AdminContextRow = Omit<IGetAdminContextsResult, RequiredAdminContextColumn>
   [K in RequiredAdminContextColumn]: NonNullable<IGetAdminContextsResult[K]>;
 };
 
-/**
- * The accounts that make up the tax payable: the stored list, deduplicated, or the tax authority
- * alone when none is stored.
- */
+/** The stored tax payable accounts, deduplicated, or null when none are set */
 export function taxPayableAccountIds(
   stored: readonly (string | null)[] | null | undefined,
-  taxBusinessId: string,
-): string[] {
+): string[] | null {
   const ids = [...new Set((stored ?? []).filter((id): id is string => !!id))];
-  return ids.length > 0 ? ids : [taxBusinessId];
+  return ids.length > 0 ? ids : null;
 }
 
 function toAdminContextRow(row: IGetAdminContextsResult): AdminContextRow {
@@ -553,10 +549,7 @@ export class AdminContextProvider {
         propertyOutputVatTaxCategoryId: rawContext.property_output_vat_tax_category_id,
         taxBusinessId: rawContext.tax_business_id,
         taxExpensesTaxCategoryId: rawContext.tax_expenses_tax_category_id,
-        taxPayableAccountIds: taxPayableAccountIds(
-          rawContext.tax_payable_account_ids,
-          rawContext.tax_business_id,
-        ),
+        taxPayableAccountIds: taxPayableAccountIds(rawContext.tax_payable_account_ids),
         deferredTaxAssetTaxCategoryId: rawContext.deferred_tax_asset_tax_category_id,
         deferredTaxExpensesTaxCategoryId: rawContext.deferred_tax_expenses_tax_category_id,
         socialSecurityBusinessId: rawContext.social_security_business_id,

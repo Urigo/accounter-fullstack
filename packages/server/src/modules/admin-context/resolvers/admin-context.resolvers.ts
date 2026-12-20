@@ -14,6 +14,7 @@ import {
   SECURITIES_TAX_CATEGORY_KEYS,
   type SecuritiesContextPatch,
 } from '../helpers/securities-context.helper.js';
+import { resolveTaxPayableAccounts } from '../helpers/tax-payable-accounts.helper.js';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
 import type { AdminContext, AdminContextModule, SecuritiesContextProto } from '../types.js';
 
@@ -187,9 +188,11 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       ),
     taxBusiness: async (dbAdminContext, _, { injector }) =>
       fetchBusiness(injector, 'taxBusiness', dbAdminContext.authorities.taxBusinessId),
+    taxPayableAccountsOverridden: dbAdminContext =>
+      !!dbAdminContext.authorities.taxPayableAccountIds,
     taxPayableAccounts: async (dbAdminContext, _, { injector }) =>
       Promise.all(
-        dbAdminContext.authorities.taxPayableAccountIds.map(async id => {
+        (await resolveTaxPayableAccounts(injector, dbAdminContext)).accountIds.map(async id => {
           const entity = await injector
             .get(FinancialEntitiesProvider)
             .getFinancialEntityByIdLoader.load(id);
