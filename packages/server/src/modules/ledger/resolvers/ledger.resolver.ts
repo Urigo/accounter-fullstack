@@ -31,6 +31,7 @@ import {
   type ExchangeRateGapProto,
 } from '../helpers/exchange-rate-gap.helper.js';
 import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
+import { assertChargesReadyToLock } from '../helpers/ledger-lock-preconditions.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
   convertLedgerRecordToInput,
@@ -547,8 +548,18 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       }
       return results;
     },
-    lockLedgerRecords: async (_, { date }, { injector }) => {
-      await injector.get(AdminContextProvider).moveLedgerLock({
+    lockLedgerRecords: async (_, { date }, context, info) => {
+      const { injector } = context;
+      const adminContextProvider = injector.get(AdminContextProvider);
+      const { ownerId, ledgerLock } = await adminContextProvider.getVerifiedAdminContext();
+
+      // A no-op (same date) or a backward move (refused by moveLedgerLock) changes nothing, so
+      // only a lock that moves forward needs the period's charges checked first.
+      if (!ledgerLock || compareTimelessDates(date, ledgerLock) > 0) {
+        await assertChargesReadyToLock({ date, ownerId, ledgerLock, context, info });
+      }
+
+      await adminContextProvider.moveLedgerLock({
         action: 'LOCK',
         date,
         userId: await getActingUserId(injector),
