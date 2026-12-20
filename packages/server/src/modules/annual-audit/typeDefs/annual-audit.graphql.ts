@@ -33,7 +33,26 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
+  extend type Query {
+    " The corporate tax payable roll-forward of a tax year, for the tax report step (step 13) of the annual audit: the balance of the tax payable accounts (set in the admin context as taxPayableAccounts; the tax authority by default) at the end of the year before, each movement of the year in its line (prior-year balance paid, advances, withholding credited, the year's tax as booked, other), and the balance at the end of the year, with the checks the step needs. Movements are classified from what the data says: the year's tax-expense charge, the counter-account, the charge's years of relevance, description and tags. Derived on each call; only the notes on movements are saved. Must be the request's active business: the tax computation reads its admin context "
+    annualAuditTaxPayableRollForward(
+      " the business; must be the request's active business "
+      ownerId: UUID!
+      " the audited tax year, from 2000 up to the current year "
+      year: Int!
+    ): AnnualAuditTaxPayableRollForward!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+  }
+
   extend type Mutation {
+    " Saves, or with an empty note removes, the accountant's note explaining one movement of the tax payable roll-forward (step 13), keyed by the charge that made it. The step's status and notes are not changed. A note is what clears an unclassified movement or an expense against the tax payable that is not added back "
+    setAnnualAuditTaxPayableNote(
+      input: SetAnnualAuditTaxPayableNoteInput!
+    ): AnnualAuditStepStatusInfo!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
     " Saves the manual status and notes of the opening balance step (step 03) of a business's annual audit, creating the row when needed. The same as setAnnualAuditStepStatus with stepId 3 "
     setAnnualAuditStep03Status(input: SetAnnualAuditStep03StatusInput!): AnnualAuditStepStatusInfo!
       @requiresAuth
@@ -263,5 +282,129 @@ export default gql`
     status: AnnualAuditStepStatus!
     " notes to save with the status; omitted or null erases the stored notes "
     notes: String
+  }
+
+  " a note on one tax payable movement "
+  input SetAnnualAuditTaxPayableNoteInput {
+    " the business; must be the request's active business "
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " the charge whose movement the note explains "
+    chargeId: UUID!
+    " the explanation; empty or null removes the note "
+    note: String
+  }
+
+  " the line of the tax payable roll-forward a movement is counted in "
+  enum AnnualAuditTaxPayableLineKind {
+    " payments in the year of an earlier year's balance, with its linkage and interest: charges tied to an earlier year by their years of relevance, description or tags "
+    PRIOR_YEAR_BALANCE
+    " advances (מקדמות) paid for the year: payments to the tax payable accounts not tied to an earlier year "
+    ADVANCES
+    " tax withheld at source credited against the tax: movements against a withholding tax account, or whose description or tags name withholding "
+    WITHHOLDING
+    " the year's tax as booked by its tax-expense charge (step 4) "
+    TAX_FOR_YEAR
+    " anything else; each needs a note "
+    OTHER
+  }
+
+  " what a tax payable balance means "
+  enum AnnualAuditTaxPayableBalanceMeaning {
+    " a credit balance: still payable to the tax authority "
+    PAYABLE
+    " a debit balance: due back from the tax authority "
+    REFUNDABLE
+    " nil "
+    SETTLED
+  }
+
+  " a check of the tax payable roll-forward "
+  enum AnnualAuditTaxPayableCheckKind {
+    " the tax for the year as booked equals the tax computed in the tax report "
+    TAX_FOR_YEAR_MATCHES
+    " every other movement is explained with a note "
+    OTHER_MOVEMENTS_EXPLAINED
+    " linkage, interest and fines booked against the tax payable are on accounts the tax computation adds back (the fines tax category, or a tax-excluded account on sort code 990), or explained with a note "
+    NON_DEDUCTIBLE_ADDED_BACK
+    " the closing balance equals the ledger balance of the tax payable accounts "
+    CLOSING_BALANCE_MATCHES_LEDGER
+  }
+
+  " the corporate tax payable roll-forward of a tax year. Amounts are in local currency and signed as their effect on the payable: positive raises it (tax booked, a refund received), negative lowers it (a payment, withholding credited) "
+  type AnnualAuditTaxPayableRollForward {
+    " the owner ID and the year "
+    id: ID!
+    year: Int!
+    " the tax payable accounts netted, from the admin context "
+    accounts: [FinancialEntity!]!
+    " the balance of the accounts at the end of the year before; positive is payable "
+    openingBalance: FinancialAmount!
+    " the movements of the year, one line per kind, always all five in a fixed order "
+    lines: [AnnualAuditTaxPayableLine!]!
+    " the opening balance plus every line "
+    closingBalance: FinancialAmount!
+    " the ledger balance of the accounts at the end of the year, read on its own "
+    ledgerClosingBalance: FinancialAmount!
+    closingBalanceMeaning: AnnualAuditTaxPayableBalanceMeaning!
+    " the current tax computed for the year in the tax report; null when it could not be computed (see computedTaxError) "
+    computedTax: FinancialAmount
+    " why the tax could not be computed "
+    computedTaxError: String
+    " the tax for the year as booked less the tax computed; null without a computed tax "
+    taxForYearDifference: FinancialAmount
+    checks: [AnnualAuditTaxPayableCheck!]!
+    " every check passed: the step is done without an override "
+    checksPassed: Boolean!
+  }
+
+  " a line of the tax payable roll-forward "
+  type AnnualAuditTaxPayableLine {
+    " the owner, the year and the kind "
+    id: ID!
+    kind: AnnualAuditTaxPayableLineKind!
+    " the sum of its movements "
+    amount: FinancialAmount!
+    movements: [AnnualAuditTaxPayableMovement!]!
+  }
+
+  " what one charge moved the tax payable accounts by in the year "
+  type AnnualAuditTaxPayableMovement {
+    " the owner, the year and the charge "
+    id: ID!
+    charge: Charge!
+    amount: FinancialAmount!
+    " the latest invoice date of the charge's records in the year "
+    date: TimelessDate!
+    description: String
+    " the tax year the data ties the charge to, when it does "
+    relatedYear: Int
+    " why it is counted in its line "
+    reason: String!
+    " expenses (linkage, interest, fines) booked to the profit and loss against the tax payable in this charge "
+    expenseAccounts: [AnnualAuditTaxPayableExpenseAccount!]!
+    " the accountant's note, when saved "
+    note: String
+  }
+
+  " an expense booked against the tax payable "
+  type AnnualAuditTaxPayableExpenseAccount {
+    " the owner, the year, the charge and the account "
+    id: ID!
+    account: FinancialEntity!
+    " positive for an expense "
+    amount: FinancialAmount!
+    " whether the tax computation adds it back: the fines tax category, or a tax-excluded account on sort code 990 "
+    addedBack: Boolean!
+  }
+
+  " a check of the tax payable roll-forward, and what it found "
+  type AnnualAuditTaxPayableCheck {
+    " the owner, the year and the kind "
+    id: ID!
+    kind: AnnualAuditTaxPayableCheckKind!
+    passed: Boolean!
+    message: String!
   }
 `;

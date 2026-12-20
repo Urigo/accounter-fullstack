@@ -108,6 +108,8 @@ export default gql`
     propertyOutputVatTaxCategoryId: UUID
     taxBusinessId: UUID
     taxExpensesTaxCategoryId: UUID
+    " the businesses and tax categories that together make up the corporate tax payable, netted by the tax payable roll-forward of the annual audit. Replaces the whole list; an empty list goes back to the default, the tax authority (taxBusiness) alone "
+    taxPayableAccountIds: [UUID!]
     " deferred taxes receivable (deferred tax asset): the balance sheet tax category, under the debtors sort code, that a tax-loss year's deferred tax is debited to "
     deferredTaxAssetTaxCategoryId: UUID
     " deferred tax expenses: the tax category, on the same sort code as the tax expenses, that a tax-loss year's deferred tax is credited to "
@@ -217,6 +219,8 @@ export default gql`
     taxBusiness: Business!
     " tax expenses are booked to this tax category "
     taxExpensesTaxCategory: TaxCategory!
+    " the businesses and tax categories that together make up the corporate tax payable (the tax authority and, for example, a tax category for return balances, fines or linkage). The tax payable roll-forward of the annual audit nets them. Defaults to taxBusiness alone "
+    taxPayableAccounts: [FinancialEntity!]!
     " deferred taxes receivable (deferred tax asset), a balance sheet tax category under the debtors sort code. The year-end tax expenses charge debits it with the negative tax of a tax-loss year, and credits it in a later profitable year as the carried loss is used. Null when not configured; a loss year then fails with an error naming it "
     deferredTaxAssetTaxCategory: TaxCategory
     " deferred tax expenses, on the same sort code as the tax expenses: the profit and loss side of the deferred tax asset booked by the year-end tax expenses charge. Null when not configured "

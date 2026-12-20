@@ -4,6 +4,10 @@ import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditModule } from '../types.js';
+import {
+  resolveTaxPayableOwner,
+  taxPayableRollForwardResponse,
+} from './tax-payable-roll-forward.resolver.js';
 
 /**
  * The roles that may read the annual audit setup checks. The typeDefs' `@requiresAnyRole`
@@ -35,6 +39,21 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       } catch (error) {
         throw errorSimplifier(
           `Failed to get the annual audit setup checks for owner ${requestedOwnerId}, year ${year}`,
+          error,
+        );
+      }
+    },
+    annualAuditTaxPayableRollForward: async (
+      _,
+      { ownerId: requestedOwnerId, year },
+      { injector },
+    ) => {
+      try {
+        const ownerId = await resolveTaxPayableOwner(injector, requestedOwnerId, 'read');
+        return await taxPayableRollForwardResponse(injector, ownerId, year);
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to get the tax payable roll-forward for owner ${requestedOwnerId}, year ${year}`,
           error,
         );
       }
@@ -94,6 +113,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
       } catch (error) {
         throw errorSimplifier(
           `Failed to set annual audit step ${input.stepId} status for owner ${input.ownerId}, year ${input.year}`,
+          error,
+        );
+      }
+    },
+    setAnnualAuditTaxPayableNote: async (_, { input }, { injector }) => {
+      try {
+        const ownerId = await resolveTaxPayableOwner(injector, input.ownerId, 'write');
+        return await injector.get(AnnualAuditProvider).setTaxPayableNote({
+          ownerId,
+          year: input.year,
+          chargeId: input.chargeId,
+          note: input.note,
+        });
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to save the tax payable note for owner ${input.ownerId}, year ${input.year}`,
           error,
         );
       }

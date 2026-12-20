@@ -22,6 +22,11 @@ export type AdminContext = {
     propertyOutputVatTaxCategoryId: string | null;
     taxBusinessId: string;
     taxExpensesTaxCategoryId: string;
+    /**
+     * The businesses and tax categories that together make up the corporate tax payable. Never
+     * empty: the tax authority (`taxBusinessId`) alone when none is set.
+     */
+    taxPayableAccountIds: string[];
     /** deferred taxes receivable: the balance sheet side of the deferred tax asset of a tax loss */
     deferredTaxAssetTaxCategoryId: string | null;
     /** deferred tax expenses: the profit and loss side, on the sort code of the tax expenses */

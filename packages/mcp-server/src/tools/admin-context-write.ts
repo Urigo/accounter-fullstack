@@ -32,6 +32,9 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   favour of `updateSecuritiesContext`, which the securities settings own.
  * - `ledgerLock`: upstream refuses it here. The lock date moves only through `lockLedgerRecords`
  *   and `unlockLedger`, which check the direction and write an audit log entry.
+ * - `taxPayableAccountIds`: a list, which replaces the whole stored list and goes back to the
+ *   default with an empty one. This tool takes single ids it never clears, so the list is left to
+ *   the native `accounter_mutate` tool.
  *
  * Facts read off `updateAdminContext` that shape it:
  *
@@ -138,6 +141,7 @@ export const ADMIN_CONTEXT_OMITTED_FIELDS = [
   'foreignSecuritiesBusinessId',
   'foreignSecuritiesFeesCategoryId',
   'ledgerLock',
+  'taxPayableAccountIds',
 ] as const;
 
 type EntityField =

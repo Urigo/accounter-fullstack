@@ -41,6 +41,7 @@ export function ApprovalControl({
   initialStatus,
   initialNotes,
   onSaved,
+  notesRequiredForCompleted = false,
 }: {
   ownerId: string;
   stepId: string;
@@ -48,6 +49,8 @@ export function ApprovalControl({
   initialStatus?: AnnualAuditStepStatus;
   initialNotes?: string | null;
   onSaved: (status: StepStatus) => void;
+  /** The step's checks did not pass: marking it completed overrides them and needs a note */
+  notesRequiredForCompleted?: boolean;
 }) {
   const [selectedStatus, setSelectedStatus] = useState<AnnualAuditStepStatus>(
     initialStatus ?? AnnualAuditStepStatus.Pending,
@@ -59,6 +62,10 @@ export function ApprovalControl({
     notes: initialNotes ?? '',
   });
   const { fetching, setStepStatus } = useSetAnnualAuditStepStatus();
+  const missingOverrideNote =
+    notesRequiredForCompleted &&
+    selectedStatus === AnnualAuditStepStatus.Completed &&
+    !notes.trim();
   useUnsavedChangesGuard(
     selectedStatus !== saved.status || notes !== saved.notes,
     'You have an unsaved accountant approval. Discard it and leave?',
@@ -110,7 +117,11 @@ export function ApprovalControl({
           </Select>
         </div>
         <div className="space-y-1">
-          <Label className="text-xs text-muted-foreground">Notes (optional)</Label>
+          <Label className="text-xs text-muted-foreground">
+            {notesRequiredForCompleted
+              ? 'Notes (required to override the checks)'
+              : 'Notes (optional)'}
+          </Label>
           <Textarea
             value={notes}
             onChange={e => setNotes(e.target.value)}
@@ -119,7 +130,18 @@ export function ApprovalControl({
             placeholder="Add any review notes..."
           />
         </div>
-        <Button size="sm" className="w-fit" disabled={fetching} onClick={handleSave}>
+        {missingOverrideNote && (
+          <p className="text-xs text-destructive">
+            The checks have not passed: explain the override in the notes to mark the step
+            completed.
+          </p>
+        )}
+        <Button
+          size="sm"
+          className="w-fit"
+          disabled={fetching || missingOverrideNote}
+          onClick={handleSave}
+        >
           {fetching ? 'Saving...' : 'Save Approval'}
         </Button>
       </CardContent>

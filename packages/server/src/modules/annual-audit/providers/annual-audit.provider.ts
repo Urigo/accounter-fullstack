@@ -25,6 +25,7 @@ import type {
   IUpsertStep05EvidenceQuery,
   IUpsertStep09StatusQuery,
   IUpsertStepStatusQuery,
+  IUpsertTaxPayableNoteQuery,
   SetAnnualAuditStep09StatusInput,
   SetAnnualAuditStepStatusInput,
   SetAnnualAuditWorkingTemplateInput,
@@ -191,6 +192,37 @@ const getBalanceCharge = sql<IGetBalanceChargeQuery>`
     AND l.min_value_date <= make_date($year, 12, 31)
     AND l.max_value_date >= make_date($year, 12, 31)
     AND user_description ILIKE '%balance%'`;
+
+/**
+ * Sets, or with a null note drops, the accountant's note on one tax payable movement in the step 13
+ * evidence, in one statement: the other notes, the other evidence keys, the status and the step
+ * notes are left as they are, and two notes saved at once cannot overwrite each other.
+ */
+const upsertTaxPayableNote = sql<IUpsertTaxPayableNoteQuery>`
+  INSERT INTO accounter_schema.annual_audit_step_status
+    (owner_id, year, step_id, status, evidence_json)
+  VALUES (
+    $ownerId!, $year!, '13', 'PENDING',
+    CASE WHEN $note::text IS NULL THEN '{}'::jsonb
+      ELSE jsonb_build_object('taxPayableNotes', jsonb_build_object($chargeId!::text, $note::text))
+    END
+  )
+  ON CONFLICT (owner_id, year, step_id) DO UPDATE
+    SET evidence_json = jsonb_set(
+      COALESCE(annual_audit_step_status.evidence_json, '{}'::jsonb),
+      '{taxPayableNotes}',
+      CASE WHEN $note::text IS NULL
+        THEN COALESCE(annual_audit_step_status.evidence_json->'taxPayableNotes', '{}'::jsonb)
+          - $chargeId!::text
+        ELSE COALESCE(annual_audit_step_status.evidence_json->'taxPayableNotes', '{}'::jsonb)
+          || jsonb_build_object($chargeId!::text, $note::text)
+      END
+    )
+  RETURNING owner_id, year, step_id, status, notes, evidence_json, updated_at, completed_at;
+`;
+
+/** The step 13 evidence key holding the notes on tax payable movements, by charge ID */
+const TAX_PAYABLE_NOTES_KEY = 'taxPayableNotes';
 
 /** Step 05 evidence keys holding each report's working template. */
 const WORKING_TEMPLATE_KEYS: ReadonlyArray<{ reportType: AnnualAuditReportType; key: string }> = [
@@ -436,6 +468,32 @@ export class AnnualAuditProvider {
     await removeWorkingTemplate.run({ ownerId, templateName }, this.db);
   }
 
+  // ─── Step 13: notes on tax payable movements ─────────────────────────────
+
+  /** The accountant's notes on the tax payable movements of a year, by charge ID */
+  public async getTaxPayableNotes(ownerId: string, year: number): Promise<Map<string, string>> {
+    const [row] = await getStepStatus.run({ ownerId, year, stepId: '13' }, this.db);
+    return readTaxPayableNotes(row?.evidence_json);
+  }
+
+  /** Saves, or with an empty note removes, the note on one tax payable movement of a year */
+  public async setTaxPayableNote(input: {
+    ownerId: string;
+    year: number;
+    chargeId: string;
+    note?: string | null;
+  }): Promise<AnnualAuditStepStatusResult> {
+    const note = input.note?.trim() || null;
+    const [row] = await upsertTaxPayableNote.run(
+      { ownerId: input.ownerId, year: input.year, chargeId: input.chargeId, note },
+      this.db,
+    );
+    if (!row) {
+      throw new Error('Failed to save the tax payable movement note');
+    }
+    return this.mapStepStatusRow(row);
+  }
+
   private mapStepStatusRow(r: {
     owner_id: string;
     year: number;
@@ -458,4 +516,22 @@ export class AnnualAuditProvider {
       completedAt: r.completed_at ?? null,
     };
   }
+}
+
+/** Reads the notes on tax payable movements out of step 13 evidence, ignoring anything malformed */
+export function readTaxPayableNotes(evidence: unknown): Map<string, string> {
+  const notes = new Map<string, string>();
+  if (!evidence || typeof evidence !== 'object') {
+    return notes;
+  }
+  const stored = (evidence as Record<string, unknown>)[TAX_PAYABLE_NOTES_KEY];
+  if (!stored || typeof stored !== 'object') {
+    return notes;
+  }
+  for (const [chargeId, note] of Object.entries(stored)) {
+    if (typeof note === 'string' && note.trim()) {
+      notes.set(chargeId, note.trim());
+    }
+  }
+  return notes;
 }

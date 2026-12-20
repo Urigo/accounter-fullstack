@@ -64,6 +64,9 @@ export async function buildAdminContextFromDb(
       propertyOutputVatTaxCategoryId: dbContext.property_output_vat_tax_category_id,
       taxBusinessId: dbContext.tax_business_id,
       taxExpensesTaxCategoryId: dbContext.tax_expenses_tax_category_id,
+      taxPayableAccountIds: dbContext.tax_payable_account_ids?.length
+        ? dbContext.tax_payable_account_ids
+        : [dbContext.tax_business_id],
       deferredTaxAssetTaxCategoryId: dbContext.deferred_tax_asset_tax_category_id ?? null,
       deferredTaxExpensesTaxCategoryId: dbContext.deferred_tax_expenses_tax_category_id ?? null,
       socialSecurityBusinessId: dbContext.social_security_business_id,
