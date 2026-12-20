@@ -28,7 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Textarea } from '../../ui/textarea.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorkerLeaveBalances($employeeId: UUID!) {
     employeeLeaveBalances(employeeId: $employeeId) {
