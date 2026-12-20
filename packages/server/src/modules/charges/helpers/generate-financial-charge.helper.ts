@@ -16,9 +16,14 @@ import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/
 import { ChargesProvider } from '../providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../types.js';
 import {
+  FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
+  FINANCIAL_CHARGE_KIND_VALUES,
   financialChargeAlreadyExistsError,
+  financialChargeName,
   financialChargePeriodDate,
-  findExistingFinancialCharges,
+  financialChargePeriodOfDescription,
+  financialChargeTaxCategories,
+  findYearEndFinancialCharges,
   type FinancialChargeKind,
 } from './financial-charge-lookup.helper.js';
 import {
@@ -140,14 +145,15 @@ function assertNotLocked(
 }
 
 /**
- * Creates one year-end financial charge of a business, unless the business already has that kind
- * of charge for the period, and generates its ledger.
+ * Creates one year-end financial charge of a business, registers it for its slot in
+ * `year_end_financial_charges`, and generates its ledger.
  *
  * The period is the revaluation date for an exchange revaluation and the year of `date` for every
- * other kind. An existing charge is refused with {@link financialChargeAlreadyExistsError} and
- * nothing is created. The lookup and the insert run in one transaction under an advisory lock on
- * (owner, kind, period), so two concurrent requests cannot both create the charge: the second one
- * waits for the first to commit, then finds its charge.
+ * other kind. A slot that already has a charge is refused with
+ * {@link financialChargeAlreadyExistsError}, and so is one with charges waiting to be assigned to
+ * it; nothing is created then. The lookup, the insert and the registration run in one transaction
+ * under an advisory lock on (owner, kind, period), and the table's unique slot constraint backs
+ * it: two concurrent requests cannot both create the charge.
  *
  * The ledger is generated after the charge is committed, as before: a ledger generation failure
  * is not reported, and the charge is still returned.
@@ -171,23 +177,48 @@ export async function generateFinancialChargeOfKind(
       await injector
         .get(ChargesProvider)
         .lockFinancialChargeGeneration({ ownerId: targetId, kind, period: periodDate }, client);
-      const existing = await findExistingFinancialCharges(
+      const existing = await findYearEndFinancialCharges(
         injector,
         targetId,
         adminContext,
         periodDate,
         [kind],
       );
-      // a period with several charges of the kind (from before duplicates were refused) is refused too
-      const existingCharge = existing[kind]?.[0];
-      if (existingCharge) {
-        throw financialChargeAlreadyExistsError(kind, date, existingCharge.id);
+      const registered = existing.registered[kind];
+      if (registered) {
+        throw financialChargeAlreadyExistsError(kind, date, [registered.id]);
       }
-      return insertTaggedFinancialCharge(
+      // a charge that looks like this one but is not registered: assign it, do not add another
+      const unassigned = existing.unassigned[kind];
+      if (unassigned?.length) {
+        throw financialChargeAlreadyExistsError(
+          kind,
+          date,
+          unassigned.map(charge => charge.id),
+          true,
+        );
+      }
+      const newChargeId = await insertTaggedFinancialCharge(
         injector,
         { ownerId: targetId, taxCategoryId, description, tagId },
         client,
       );
+      const slotTaken = !(await injector.get(ChargesProvider).insertYearEndFinancialCharge(
+        {
+          chargeId: newChargeId,
+          ownerId: targetId,
+          kind: FINANCIAL_CHARGE_KIND_VALUES[kind],
+          period: periodDate,
+        },
+        client,
+      ));
+      if (slotTaken) {
+        // registered meanwhile without the lock (it cannot be through this function): roll back
+        throw new GraphQLError(`${financialChargeName(kind, date)} already exists`, {
+          extensions: { code: FINANCIAL_CHARGE_ALREADY_EXISTS_CODE, kind },
+        });
+      }
+      return newChargeId;
     });
 
     const charge = await loadGeneratedCharge(injector, chargeId);
@@ -234,4 +265,79 @@ export function isFinancialChargeKindConfigured(
   } catch {
     return false;
   }
+}
+
+/**
+ * Registers an existing charge as a business's year-end financial charge of a kind and period, for
+ * a slot that has none: a charge from before slots were registered, or one of several candidates.
+ *
+ * The charge must be a FINANCIAL charge created with the kind's tax category, and its description
+ * must name the period, since its ledger is generated from both. Refused when the slot already has
+ * a charge, or the charge fills another slot. The caller must be allowed to write to the charge's
+ * business.
+ */
+export async function assignYearEndFinancialCharge(
+  injector: Injector,
+  {
+    chargeId,
+    kind,
+    date,
+  }: { chargeId: string; kind: FinancialChargeKind; date: TimelessDateString },
+): Promise<IGetChargesByIdsResult> {
+  const chargesProvider = injector.get(ChargesProvider);
+  const charge = await chargesProvider.getChargeByIdLoader.load(chargeId);
+  if (!charge) {
+    throw new GraphQLError(`Charge ID="${chargeId}" not found`, {
+      extensions: { code: 'NOT_FOUND' },
+    });
+  }
+  const { ownerId, adminContext } = await getWriteTargetAdminContext(injector, charge.owner_id);
+  const periodDate = financialChargePeriodDate(kind, date);
+  const name = financialChargeName(kind, date);
+
+  const taxCategoryId = financialChargeTaxCategories(adminContext)[kind];
+  if (!taxCategoryId) {
+    throw new GraphQLError(`The business has no tax category set for the ${ERROR_NAMES[kind]}`);
+  }
+  // the charge's own stored category and description, not a counterparty's default category
+  const stored = (
+    await chargesProvider.getFinancialChargesByTaxCategories({
+      ownerId,
+      taxCategoryIds: [taxCategoryId],
+    })
+  ).find(row => row.id === chargeId);
+  if (!stored) {
+    throw new GraphQLError(
+      `Charge ID="${chargeId}" cannot be the ${name}: it must be a FINANCIAL charge created with the ${ERROR_NAMES[kind]} tax category`,
+    );
+  }
+  if (financialChargePeriodOfDescription(kind, stored.user_description) !== periodDate) {
+    throw new GraphQLError(
+      `Charge ID="${chargeId}" cannot be the ${name}: its description must name ${kind === 'revaluation' ? periodDate : periodDate.substring(0, 4)}, which its ledger is generated for`,
+    );
+  }
+
+  await injector.get(TenantAwareDBClient).transaction(async client => {
+    await chargesProvider.lockFinancialChargeGeneration(
+      { ownerId, kind, period: periodDate },
+      client,
+    );
+    const [registered] = await chargesProvider.getYearEndFinancialChargesByChargeIds([chargeId]);
+    if (registered) {
+      throw new GraphQLError(
+        `Charge ID="${chargeId}" already fills the ${registered.kind} slot of ${registered.period}`,
+      );
+    }
+    const inserted = await chargesProvider.insertYearEndFinancialCharge(
+      { chargeId, ownerId, kind: FINANCIAL_CHARGE_KIND_VALUES[kind], period: periodDate },
+      client,
+    );
+    if (!inserted) {
+      throw new GraphQLError(`${name} is already assigned to another charge`, {
+        extensions: { code: FINANCIAL_CHARGE_ALREADY_EXISTS_CODE, kind },
+      });
+    }
+  });
+
+  return charge;
 }

@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. A charge fills a slot when it was generated for it: a FINANCIAL charge of the business created with that slot's tax category, whose description names the period (the year, or the date for an exchange revaluation). Its ledger and dates do not count, so a manual charge with lines on December 31 fills no slot, and a generated charge without a ledger still does. A slot is null when that charge was not generated yet, when its tax category is not set in the admin context, or when more than one charge fits it; those are listed in ambiguousCharges. The generate...Charge mutations refuse a charge this query would find. Create a missing one with the matching generate...Charge mutation. "
+    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. Each slot holds the charge registered for that kind and period, which the generate...Charge mutations and assignYearEndFinancialCharge do; a charge's ledger and dates do not count, and a slot holds one charge at most. A slot is null when no charge is registered for it, or when its tax category is not set in the admin context. For a slot without a charge, unassignedCharges lists the charges that look like its charge (created with its tax category, their description naming the period) but are not registered: assign one with assignYearEndFinancialCharge rather than generating another. Create a missing one with the matching generate...Charge mutation. "
     annualFinancialCharges(
       " The business. Omitted: the request's primary business "
       ownerId: UUID
@@ -13,7 +13,7 @@ export default gql`
       @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
   extend type Mutation {
-    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date; nothing is created then. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. A ledger generation failure is not reported: the charge is still created and returned, so check its ledger. "
+    " Creates the exchange revaluation charge: a FINANCIAL charge, tagged financial, whose ledger revalues the business's foreign-currency accounts as of the given date, and every tax category marked revalueAtYearEnd in each foreign currency it holds. Its ledger records are generated and stored. Refused when the date is on or before the ledger lock. Refused with extensions.code FINANCIAL_CHARGE_ALREADY_EXISTS (and the existing charge's id in extensions.chargeId) when the business already has a revaluation charge for the same date, or has charges that look like one waiting to be assigned (extensions.unassigned, their ids in extensions.chargeIds; see assignYearEndFinancialCharge); nothing is created then. The new charge is registered for its slot, as annualFinancialCharges reads it. The date is kept in the generated description and read from it whenever the ledger is regenerated, so do not edit that description. A ledger generation failure is not reported: the charge is still created and returned, so check its ledger. "
     generateRevaluationCharge(
       " The business to create the charge for; the caller must be allowed to write to it "
       ownerId: UUID!
@@ -83,6 +83,15 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Registers an existing charge as a business's year-end financial charge of a kind and period, for a slot that has none: a charge from before charges were registered, or the one to keep of several (annualFinancialCharges lists them in unassignedCharges). The charge must be a FINANCIAL charge created with the kind's tax category, and its description must name the period, since its ledger is generated from both. Refused when the slot already has a charge, or when the charge fills another slot. Changes no ledger. "
+    assignYearEndFinancialCharge(
+      " The charge to register; the caller must be allowed to write to its business "
+      chargeId: UUID!
+      " The slot "
+      kind: YearEndFinancialChargeKind!
+      " The period: the revaluation date for REVALUATION, any date in the year for every other kind "
+      date: TimelessDate!
+    ): FinancialCharge! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
     " Creates a manual journal entry: a FINANCIAL charge on the request's primary business, tagged financial, with each balance record inserted as a misc expense of the charge and its ledger generated from them and stored. Needs a default tax category in the admin context and at least one record. Refused when the earliest invoice or value date of the records is on or before the ledger lock. Not one transaction: a failure part way leaves the charge and the records inserted so far. "
     generateBalanceCharge(
       " User description of the new charge "
@@ -93,7 +102,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Creates the year-end FINANCIAL charges a business is missing for the year of the date, as the single generate...Charge mutations do: revaluation (dated December 31), bank deposits revaluation, depreciation, recovery reserve, vacation reserve, securities fair value and, last, tax expenses. A charge that already exists is skipped, and so is a kind whose tax categories are not set in the admin context. Returns every charge of the year, existing and new. Each charge is committed on its own, so a failure part way keeps the charges created before it. "
+    " Creates the year-end FINANCIAL charges a business is missing for the year of the date, as the single generate...Charge mutations do: revaluation (dated December 31), bank deposits revaluation, depreciation, recovery reserve, vacation reserve, securities fair value and, last, tax expenses. A slot that has a charge, or charges waiting to be assigned to it, is skipped, and so is a kind whose tax categories are not set in the admin context. Returns every charge of the year, existing and new. Each charge is committed on its own, so a failure part way keeps the charges created before it. "
     generateFinancialCharges(
       " Any date in the year, normally its end (YYYY-12-31); only the year is used "
       date: TimelessDate!
@@ -149,8 +158,8 @@ export default gql`
     securitiesFairValueCharge: FinancialCharge
     " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
     securitiesFairValueChargeRequired: Boolean!
-    " The slots more than one charge fits, each with those charges. Such a slot is null: keep one of the charges and delete or re-describe the others "
-    ambiguousCharges: [AmbiguousFinancialCharges!]!
+    " The slots with no registered charge that have charges which look like their charge, each with those charges: from before charges were registered, or made by hand. Assign the one to keep with assignYearEndFinancialCharge "
+    unassignedCharges: [UnassignedYearEndFinancialCharges!]!
   }
 
   " The kinds of year-end FINANCIAL charge, one per slot of FinancialChargesGenerationResult "
@@ -164,13 +173,13 @@ export default gql`
     SECURITIES_FAIR_VALUE
   }
 
-  " A year-end slot that more than one charge fits: each was created with the slot's tax category and names the same period "
-  type AmbiguousFinancialCharges {
+  " A year-end slot with no registered charge, and the charges that could be assigned to it: each was created with the slot's tax category and its description names the slot's period "
+  type UnassignedYearEndFinancialCharges {
     " synthetic id built from the requested date and the slot; not a charge id "
     id: ID!
     " the slot "
     kind: YearEndFinancialChargeKind!
-    " every charge that fits it "
+    " the charges that could fill it, none of which fills another slot "
     charges: [FinancialCharge!]!
   }
 `;

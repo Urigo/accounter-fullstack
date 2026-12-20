@@ -8,6 +8,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { useQuery } from 'urql';
+import { useAssignYearEndFinancialCharge } from '@/hooks/use-assign-year-end-financial-charge.js';
 import {
   FinancialChargeEnum,
   useGenerateFinancialCharge,
@@ -61,7 +62,7 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         id
       }
       securitiesFairValueChargeRequired
-      ambiguousCharges {
+      unassignedCharges {
         id
         kind
         charges {
@@ -80,7 +81,7 @@ interface Step04Props extends BaseStepProps {
 
 type ChargeKey = ExplainedChargeKey;
 
-/** The slot each kind fills, to place the slots the server found more than one charge for */
+/** The slot each kind fills, to place the charges waiting to be assigned to it */
 const SLOT_OF_KIND: Record<YearEndFinancialChargeKind, ChargeKey> = {
   [YearEndFinancialChargeKind.Revaluation]: 'revaluationCharge',
   [YearEndFinancialChargeKind.BankDepositsRevaluation]: 'bankDepositsRevaluationCharge',
@@ -91,7 +92,12 @@ const SLOT_OF_KIND: Record<YearEndFinancialChargeKind, ChargeKey> = {
   [YearEndFinancialChargeKind.SecuritiesFairValue]: 'securitiesFairValueCharge',
 };
 
-type ChargeState = { exists: boolean; required: boolean; duplicates: readonly unknown[] };
+type ChargeState = { exists: boolean; required: boolean; unassigned: readonly unknown[] };
+
+/** Each slot's kind, as `assignYearEndFinancialCharge` names it */
+const KIND_OF_SLOT = Object.fromEntries(
+  Object.entries(SLOT_OF_KIND).map(([kind, slot]) => [slot, kind]),
+) as Record<ChargeKey, YearEndFinancialChargeKind>;
 
 interface ChargeItem {
   key: ChargeKey;
@@ -156,6 +162,8 @@ export function Step04FinancialCharges(props: Step04Props) {
   const { adminBusinessId, id, onStatusChange, year } = props;
   const yearEndDate = `${year}-12-31` as TimelessDateString;
   const { fetching: generatingCharge, generateFinancialCharge } = useGenerateFinancialCharge();
+  const { fetching: assigningCharge, assignYearEndFinancialCharge } =
+    useAssignYearEndFinancialCharge();
 
   const [{ data, fetching, error }, refetchFinancialCharges] = useQuery({
     query: AnnualFinancialChargesDocument,
@@ -221,16 +229,16 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     return CHARGE_ITEMS.map(item => {
       const chargeId = result?.[item.key]?.id;
-      // more than one charge fits the slot: the server fills it with none of them
-      const duplicates =
-        result?.ambiguousCharges.find(slot => SLOT_OF_KIND[slot.kind] === item.key)?.charges ?? [];
+      // charges that look like the slot's charge but are not assigned to it: the slot is empty
+      const unassigned =
+        result?.unassignedCharges.find(slot => SLOT_OF_KIND[slot.kind] === item.key)?.charges ?? [];
       return {
         ...item,
         required:
           typeof item.required === 'function' ? !!result && item.required(result) : item.required,
         chargeId,
         exists: !!chargeId,
-        duplicates,
+        unassigned,
       };
     });
   }, [data]);
@@ -241,7 +249,7 @@ export function Step04FinancialCharges(props: Step04Props) {
       return;
     }
 
-    if (fetching || generatingCharge) {
+    if (fetching || generatingCharge || assigningCharge) {
       setStatus('loading');
       return;
     }
@@ -253,17 +261,17 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     const requiredRows = chargeRows.filter(item => item.required);
     const requiredCompleted = requiredRows.filter(item => item.exists).length;
-    // a slot with more than one charge is not done, required or not, until one is kept
-    const hasDuplicates = chargeRows.some(item => item.duplicates.length > 0);
+    // a charge waiting to be assigned leaves the step open, required slot or not
+    const hasUnassigned = chargeRows.some(item => item.unassigned.length > 0);
 
-    if (requiredCompleted === requiredRows.length && !hasDuplicates) {
+    if (requiredCompleted === requiredRows.length && !hasUnassigned) {
       setStatus('completed');
-    } else if (requiredCompleted > 0 || hasDuplicates) {
+    } else if (requiredCompleted > 0 || hasUnassigned) {
       setStatus('in-progress');
     } else {
       setStatus('pending');
     }
-  }, [adminBusinessId, chargeRows, data, error, fetching, generatingCharge]);
+  }, [adminBusinessId, assigningCharge, chargeRows, data, error, fetching, generatingCharge]);
 
   const onGenerateClicked = useCallback(
     async (type: FinancialChargeEnum) => {
@@ -285,8 +293,22 @@ export function Step04FinancialCharges(props: Step04Props) {
     [adminBusinessId, generateFinancialCharge, refetchFinancialCharges, yearEndDate],
   );
 
+  const onAssignClicked = useCallback(
+    async (key: ChargeKey, chargeId: string) => {
+      const assigned = await assignYearEndFinancialCharge({
+        chargeId,
+        kind: KIND_OF_SLOT[key],
+        date: yearEndDate,
+      });
+      if (assigned) {
+        await refetchFinancialCharges();
+      }
+    },
+    [assignYearEndFinancialCharge, refetchFinancialCharges, yearEndDate],
+  );
+
   const getChargeStatusIcon = (item: ChargeState) => {
-    if (item.duplicates.length > 0) {
+    if (item.unassigned.length > 0) {
       return <AlertCircle className="h-4 w-4 text-orange-600" />;
     }
     if (item.exists) {
@@ -299,8 +321,8 @@ export function Step04FinancialCharges(props: Step04Props) {
   };
 
   const getChargeBadge = (item: ChargeState) => {
-    if (item.duplicates.length > 0) {
-      return <Badge variant="outline">More than one</Badge>;
+    if (item.unassigned.length > 0) {
+      return <Badge variant="outline">Not assigned</Badge>;
     }
     if (item.exists) {
       return <Badge variant="default">Exists</Badge>;
@@ -366,20 +388,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                           </button>
                         </CollapsibleTrigger>
 
-                        {item.duplicates.length > 0 ? (
-                          <div className="flex flex-wrap justify-end gap-1">
-                            {item.duplicates.map((charge, index) => (
-                              <Button key={charge.id} variant="outline" size="sm" asChild>
-                                <a
-                                  href={ROUTES.CHARGES.DETAIL(charge.id)}
-                                  title={charge.userDescription ?? undefined}
-                                >
-                                  View {index + 1}
-                                </a>
-                              </Button>
-                            ))}
-                          </div>
-                        ) : item.exists && item.chargeId ? (
+                        {item.unassigned.length > 0 ? null : item.exists && item.chargeId ? (
                           <Button variant="outline" size="sm" asChild>
                             <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
                           </Button>
@@ -396,11 +405,37 @@ export function Step04FinancialCharges(props: Step04Props) {
                         )}
                       </div>
 
-                      {item.duplicates.length > 0 && (
-                        <p className="pt-2 pl-6 text-xs text-orange-700">
-                          {item.duplicates.length} charges were generated for this year. Keep one,
-                          and delete the others or change their description.
-                        </p>
+                      {item.unassigned.length > 0 && (
+                        <div className="pt-2 pl-6 space-y-1">
+                          <p className="text-xs text-orange-700">
+                            {item.unassigned.length === 1
+                              ? "This charge looks like the year's charge, but is not assigned to the slot. Assign it to complete the slot."
+                              : `${item.unassigned.length} charges look like the year's charge. Assign the one to keep, and delete the others.`}
+                          </p>
+                          {item.unassigned.map(charge => (
+                            <div
+                              key={charge.id}
+                              className="flex items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="truncate">
+                                {charge.userDescription ?? charge.id}
+                              </span>
+                              <div className="flex shrink-0 gap-1">
+                                <Button variant="outline" size="sm" asChild>
+                                  <a href={ROUTES.CHARGES.DETAIL(charge.id)}>View</a>
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => onAssignClicked(item.key, charge.id)}
+                                  disabled={assigningCharge || status === 'loading'}
+                                >
+                                  Assign
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       )}
 
                       <CollapsibleContent>

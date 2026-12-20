@@ -1,13 +1,18 @@
 ---
+'@accounter-helper/migrations': minor
 '@accounter/server': minor
 '@accounter/client': patch
 ---
 
-**Annual audit step 4 shows the charge generated for each slot and year.** `annualFinancialCharges`
-and the generate mutations now find a year-end charge by the tax category it was created with and
-the period its description names (the year, or the date for an exchange revaluation), not by its
-ledger. A manual charge with ledger lines on December 31 of a year no longer fills that year's slot,
-and a revaluation that also revalues the bank deposits no longer fills the bank deposits slot. A
-slot that more than one charge fits is left empty and listed in the new
-`FinancialChargesGenerationResult.ambiguousCharges`; step 4 marks it "More than one", links each
-charge, and does not complete the step until one is kept.
+**Year-end financial charges have a registry: one charge per slot and period.** A new table,
+`year_end_financial_charges`, records which charge is a business's year-end charge of each kind
+(revaluation, bank deposits revaluation, tax expenses, depreciation, recovery reserve, vacation
+reserve, securities fair value) and period, with a unique constraint per slot.
+`annualFinancialCharges` reads its slots from it, so a charge's ledger and dates no longer decide
+which slot it fills, and the generate mutations register the charge they create in the same
+transaction. The migration registers every existing charge that is the only one fitting its slot
+(created with the slot's tax category, its description naming the period). A slot with no registered
+charge lists its look-alikes in the new `FinancialChargesGenerationResult.unassignedCharges`, the
+generate mutations refuse to add another, and the new `assignYearEndFinancialCharge` mutation
+registers the one to keep. Annual audit step 4 shows such a slot as "Not assigned", with a View and
+an Assign button for each charge.
