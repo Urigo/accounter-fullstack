@@ -4,8 +4,13 @@ import {
   monthsCountedInTaxYear,
   startTaxYear,
 } from '@accounter/israeli-payroll';
+import {
+  walkLeaveBalance,
+  type LeaveOpeningBalance,
+  type LeaveSalaryRow,
+} from '../../salaries/helpers/leave-balance.helper.js';
 import type { YearMonth } from './month.helper.js';
-import { yearOf } from './month.helper.js';
+import { previousMonth, yearOf } from './month.helper.js';
 import { emptyYtdState, trimBlMonths, type YtdState } from './payroll-engine.js';
 
 type Numeric = string | number | null | undefined;
@@ -35,7 +40,14 @@ export interface SalaryHistoryRow {
   training_fund_employer_amount: Numeric;
   training_fund_employer_percentage?: Numeric;
   zkufot: Numeric;
+  job_percentage?: Numeric;
+  hours?: Numeric;
+  vacation_days_taken?: Numeric;
+  vacation_days_accrued?: Numeric;
+  vacation_days_redeemed?: Numeric;
   vacation_days_balance: Numeric;
+  sickness_days_taken?: Numeric;
+  sickness_days_accrued?: Numeric;
   sickness_days_balance: Numeric;
 }
 
@@ -54,6 +66,16 @@ export interface HistoryContext {
    * the points the worker was entitled to, so the first calculated month does not catch them up.
    */
   creditPointsOfMonth?: (month: YearMonth) => number;
+  /**
+   * The vacation and sick day history: every salary record of the worker (the year-to-date rows
+   * cover 11 months, and a balance is walked from the start of work or the latest known balance),
+   * the worker's opening balances, and the work days a week of a month.
+   */
+  leave?: {
+    rows: readonly LeaveSalaryRow[];
+    openings: readonly LeaveOpeningBalance[];
+    workDaysPerWeekOf?: (month: string) => number;
+  };
 }
 
 const num = (value: Numeric): number => {
@@ -84,19 +106,6 @@ function depositWage(amount: number, rate: Numeric, fallback: number): number {
   }
   const pct = num(rate);
   return pct > 0 ? round2((amount * 100) / pct) : fallback;
-}
-
-/**
- * The balances a salary record carries. The spreadsheet import stores days taken as negative
- * numbers, so only a non-negative figure is read as a balance.
- */
-function balancesOf(state: YtdState, row: SalaryHistoryRow) {
-  const vacation = row.vacation_days_balance == null ? null : num(row.vacation_days_balance);
-  const sick = row.sickness_days_balance == null ? null : num(row.sickness_days_balance);
-  return {
-    vacationBalance: vacation !== null && vacation >= 0 ? vacation : state.vacationBalance,
-    sickBalance: sick !== null && sick >= 0 ? sick : state.sickBalance,
-  };
 }
 
 /**
@@ -203,7 +212,6 @@ export function addSalaryRowToYtd(
       { month, insurableIncome: income },
     ],
     imputedIncome: round2(state.imputedIncome + imputed),
-    ...balancesOf(state, row),
     source: state.source === 'PAYSLIPS' || state.source === 'MIXED' ? 'MIXED' : 'SALARY_RECORDS',
   };
 }
@@ -273,8 +281,58 @@ export function buildYtdState(params: {
         ...state.blRecentMonths.filter(record => record.month !== row.month),
         { month: row.month as YearMonth, insurableIncome: income },
       ],
-      ...balancesOf(state, row),
     };
   }
-  return { ...state, blRecentMonths: trimBlMonths(state.blRecentMonths, month) };
+  return {
+    ...state,
+    blRecentMonths: trimBlMonths(state.blRecentMonths, month),
+    ...leaveBalancesBefore(month, latest, params.salaryRows, params.context),
+  };
+}
+
+const toLeaveRow = (row: SalaryHistoryRow): LeaveSalaryRow => ({
+  ...row,
+  vacation_days_taken: row.vacation_days_taken,
+  vacation_days_accrued: row.vacation_days_accrued,
+  vacation_days_redeemed: row.vacation_days_redeemed,
+  sickness_days_taken: row.sickness_days_taken,
+  sickness_days_accrued: row.sickness_days_accrued,
+});
+
+/**
+ * The vacation and sick balances a worker starts `month` with, from the shared leave model
+ * (`walkLeaveBalance`): the latest known balance (a salary record with one, an opening balance, the
+ * latest stored payslip, or the start of work), then each month's accrual less days taken.
+ * Unknown (null) when no balance can be established: an imported month with no leave taken is
+ * never read as a balance of 0.
+ */
+function leaveBalancesBefore(
+  month: YearMonth,
+  latestPayslip: StoredPayslipYtd | null,
+  salaryRows: readonly SalaryHistoryRow[],
+  context: HistoryContext = {},
+): { vacationBalance: number | null; sickBalance: number | null } {
+  const rows = context.leave?.rows ?? salaryRows.map(toLeaveRow);
+  const openings: LeaveOpeningBalance[] = [...(context.leave?.openings ?? [])];
+  if (latestPayslip) {
+    openings.push({
+      as_of_month: latestPayslip.month,
+      vacation_days: latestPayslip.ytd.vacationBalance,
+      sickness_days: latestPayslip.ytd.sickBalance,
+    });
+  }
+  // Without the worker's start date the walk cannot start from the start of work, only from a
+  // known balance: a start date long before any record makes sure of that.
+  const startDate = context.startDate ?? '1900-01-01';
+  const input = {
+    startDate,
+    throughMonth: previousMonth(month),
+    rows: rows.filter(row => row.month < month),
+    openings,
+    workDaysPerWeekOf: context.leave?.workDaysPerWeekOf,
+  };
+  return {
+    vacationBalance: walkLeaveBalance('VACATION', input).balance,
+    sickBalance: walkLeaveBalance('SICK', input).balance,
+  };
 }

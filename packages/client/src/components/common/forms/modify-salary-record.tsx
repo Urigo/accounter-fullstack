@@ -784,9 +784,9 @@ export const ModifySalaryRecord = ({
               )}
             /> */}
               <Controller
-                name="addedVacationDays"
+                name="vacationDaysAccrued"
                 control={control}
-                defaultValue={defaultValues?.addedVacationDays}
+                defaultValue={defaultValues?.vacationDaysAccrued}
                 render={({ field: { value, ...field }, fieldState }): ReactElement => (
                   <NumberInput
                     {...field}
@@ -794,7 +794,37 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Added Vacation Days"
+                    label="Vacation Days Accrued"
+                  />
+                )}
+              />
+              <Controller
+                name="vacationDaysTaken"
+                control={control}
+                defaultValue={defaultValues?.vacationDaysTaken}
+                render={({ field: { value, ...field }, fieldState }): ReactElement => (
+                  <NumberInput
+                    {...field}
+                    hideControls
+                    decimalScale={2}
+                    value={value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Vacation Days Taken"
+                  />
+                )}
+              />
+              <Controller
+                name="vacationDaysRedeemed"
+                control={control}
+                defaultValue={defaultValues?.vacationDaysRedeemed}
+                render={({ field: { value, ...field }, fieldState }): ReactElement => (
+                  <NumberInput
+                    {...field}
+                    hideControls
+                    decimalScale={2}
+                    value={value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Vacation Days Redeemed"
                   />
                 )}
               />
@@ -809,7 +839,37 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Vacation Days Balance"
+                    label="Vacation Balance (Month End)"
+                  />
+                )}
+              />
+              <Controller
+                name="sicknessDaysAccrued"
+                control={control}
+                defaultValue={defaultValues?.sicknessDaysAccrued}
+                render={({ field: { value, ...field }, fieldState }): ReactElement => (
+                  <NumberInput
+                    {...field}
+                    hideControls
+                    decimalScale={2}
+                    value={value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Sick Days Accrued"
+                  />
+                )}
+              />
+              <Controller
+                name="sicknessDaysTaken"
+                control={control}
+                defaultValue={defaultValues?.sicknessDaysTaken}
+                render={({ field: { value, ...field }, fieldState }): ReactElement => (
+                  <NumberInput
+                    {...field}
+                    hideControls
+                    decimalScale={2}
+                    value={value ?? undefined}
+                    error={fieldState.error?.message}
+                    label="Sick Days Taken"
                   />
                 )}
               />
@@ -824,7 +884,7 @@ export const ModifySalaryRecord = ({
                     decimalScale={2}
                     value={value ?? undefined}
                     error={fieldState.error?.message}
-                    label="Sickness Days Balance"
+                    label="Sick Balance (Month End)"
                   />
                 )}
               />

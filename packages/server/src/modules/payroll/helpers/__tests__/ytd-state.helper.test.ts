@@ -52,15 +52,86 @@ describe('addSalaryRowToYtd', () => {
     expect(state.blRecentMonths).toEqual([{ month: '2026-01', insurableIncome: 10_550 }]);
     expect(state.lastMonth).toBe('2026-01');
     expect(state.source).toBe('SALARY_RECORDS');
-    expect(state.vacationBalance).toBe(12);
+  });
+});
+
+describe('buildYtdState leave balances', () => {
+  /** An imported month: days taken, no balance. */
+  const imported = (month: string, taken: string) =>
+    salaryRow(month, {
+      vacation_days_balance: null,
+      sickness_days_balance: null,
+      vacation_days_taken: taken,
+      sickness_days_taken: '0',
+      job_percentage: '100',
+    });
+
+  it('does not read an imported month with no leave taken as a balance of 0', () => {
+    const rows = [imported('2026-01', '0'), imported('2026-02', '0')];
+    const state = buildYtdState({
+      month: '2026-03',
+      payslips: [],
+      salaryRows: rows,
+      context: {
+        startDate: '2020-01-01',
+        leave: {
+          rows,
+          openings: [{ as_of_month: '2025-12', vacation_days: '10', sickness_days: '30' }],
+        },
+      },
+    });
+    // 10 + two months of the seventh seniority year (15 working days a year), none taken
+    expect(state.vacationBalance).toBeCloseTo(12.5, 4);
+    expect(state.sickBalance).toBe(33);
   });
 
-  it('ignores negative balances, which the spreadsheet import uses for days taken', () => {
-    const state = addSalaryRowToYtd(
-      { ...emptyYtdState(2026), vacationBalance: 7 },
-      salaryRow('2026-02', { vacation_days_balance: '-2' }),
-    );
-    expect(state.vacationBalance).toBe(7);
+  it('leaves the balance unknown when imported history does not reach the start of work', () => {
+    const rows = [imported('2026-01', '0')];
+    const state = buildYtdState({
+      month: '2026-02',
+      payslips: [],
+      salaryRows: rows,
+      context: { startDate: '2020-01-01', leave: { rows, openings: [] } },
+    });
+    expect(state.vacationBalance).toBeNull();
+    expect(state.sickBalance).toBeNull();
+  });
+
+  it('walks the whole history from the start of work, beyond the 11 months of the tax state', () => {
+    const rows = [
+      ...Array.from({ length: 12 }, (_, i) =>
+        imported(`2024-${String(i + 1).padStart(2, '0')}`, i === 5 ? '2' : '0'),
+      ),
+      imported('2025-01', '0'),
+    ];
+    const state = buildYtdState({
+      month: '2025-02',
+      payslips: [],
+      salaryRows: rows.slice(-11),
+      context: { startDate: '2024-01-01', leave: { rows, openings: [] } },
+    });
+    expect(state.vacationBalance).toBeCloseTo(13 - 2, 2);
+    expect(state.sickBalance).toBe(19.5);
+  });
+
+  it('continues from a payroll-engine month into later imported months', () => {
+    const rows = [
+      salaryRow('2026-01', {
+        vacation_days_balance: '7',
+        vacation_days_accrued: '1',
+        vacation_days_taken: '0',
+        sickness_days_balance: '18',
+      }),
+      imported('2026-02', '1'),
+    ];
+    const state = buildYtdState({
+      month: '2026-03',
+      payslips: [],
+      salaryRows: rows,
+      context: { startDate: '2024-01-01', leave: { rows, openings: [] } },
+    });
+    expect(state.vacationBalance).toBeCloseTo(7 + 1 - 1, 2);
+    expect(state.sickBalance).toBe(19.5);
   });
 });
 
