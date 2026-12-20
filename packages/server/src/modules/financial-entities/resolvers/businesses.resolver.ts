@@ -3,9 +3,11 @@ import type { Resolvers } from '../../../__generated__/types.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { loadSuggestionTags } from '../../tags/helpers/suggestion-tags.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { paginateBusinesses } from '../helpers/all-businesses.helper.js';
+import { assertEntitiesMergeUnlocked } from '../helpers/business-merge-lock.helper.js';
 import {
   normalizeSuggestionListData,
   SuggestionData,
@@ -220,6 +222,14 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         if (!targetBusiness || targetBusiness instanceof Error) {
           throw new GraphQLError(`Target business not found`);
         }
+
+        // Refuse before touching anything: merging rewrites the debit/credit entities on every
+        // ledger record naming these businesses, which would change a locked year.
+        const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+        const ledgerRecords = await injector
+          .get(LedgerProvider)
+          .getLedgerRecordsByEntities({ entityIds: [targetBusinessId, ...businessIdsToMerge] });
+        assertEntitiesMergeUnlocked(ledgerLock, ledgerRecords);
 
         const mergeBusinessPromises = businessIdsToMerge.map(businessIdToMerge =>
           injector
