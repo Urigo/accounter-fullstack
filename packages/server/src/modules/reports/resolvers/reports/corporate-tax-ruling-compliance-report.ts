@@ -31,7 +31,10 @@ import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities
 import { ledgerGenerationByCharge } from '../../../ledger/helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { PartDLine } from '../../../report-973/domain/index.js';
-import { loadRndLines } from '../../../report-973/helpers/report-973-rnd-counterparties.helper.js';
+import {
+  loadPaymentPlatformIds,
+  loadRndLines,
+} from '../../../report-973/helpers/report-973-rnd-counterparties.helper.js';
 import type { RndLedgerRecord } from '../../../report-973/helpers/report-973-rnd-lines.helper.js';
 import {
   areaAListForYear,
@@ -142,6 +145,7 @@ async function loadCounterparties(
   injector: Injector,
   counterpartyIds: Iterable<string>,
   financialEntitiesDict: Map<string, IGetAllFinancialEntitiesResult>,
+  paymentPlatformIds: ReadonlySet<string>,
 ): Promise<Map<string, ConditionCounterparty>> {
   const ids = [...new Set(counterpartyIds)];
   const businesses = await injector.get(BusinessesProvider).getBusinessByIdLoader.loadMany(ids);
@@ -154,6 +158,7 @@ async function loadCounterparties(
     counterparties.set(id, {
       name: business?.name ?? financialEntitiesDict.get(id)?.name ?? id,
       business: business ? { country: business.country, city: business.city } : null,
+      isPaymentPlatform: paymentPlatformIds.has(id),
     });
   });
   return counterparties;
@@ -301,12 +306,23 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
   // categories and currency; its regimes and ruling conditions belong to the same business
   const { defaultLocalCurrency, ownerId: reportOwnerId, crossYear } = adminContext;
 
-  // an accrual line takes its supplier from the charge, as in form 973 Part D
+  // an accrual line takes its supplier from the charge (the worker, for a payment platform), as in
+  // form 973 Part D
+  const paymentPlatformIds = await loadPaymentPlatformIds(injector);
   const linesByYear = new Map<number, PartDLine[]>(
     await Promise.all(
       [...recordsByYear].map(
         async ([year, records]) =>
-          [year, await loadRndLines(injector, records, financialEntitiesDict, crossYear)] as const,
+          [
+            year,
+            await loadRndLines(
+              injector,
+              records,
+              financialEntitiesDict,
+              crossYear,
+              paymentPlatformIds,
+            ),
+          ] as const,
       ),
     ),
   );
@@ -316,6 +332,7 @@ export const corporateTaxRulingComplianceReport: ResolverFn<
       injector,
       counterpartyIdsOf([...linesByYear.values()].flat()),
       financialEntitiesDict,
+      paymentPlatformIds,
     ),
   ]);
 
@@ -491,10 +508,22 @@ export const corporateTaxRulingComplianceReportDifferences: ResolverFn<
   // categories and currency; its regimes and ruling conditions belong to the same business
   const { defaultLocalCurrency, ownerId: reportOwnerId, crossYear } = adminContext;
 
-  const lines = await loadRndLines(injector, ledgerRecords, financialEntitiesDict, crossYear);
+  const paymentPlatformIds = await loadPaymentPlatformIds(injector);
+  const lines = await loadRndLines(
+    injector,
+    ledgerRecords,
+    financialEntitiesDict,
+    crossYear,
+    paymentPlatformIds,
+  );
   const [conditionsContext, counterparties] = await Promise.all([
     loadConditionsContext(injector, reportOwnerId),
-    loadCounterparties(injector, counterpartyIdsOf(lines), financialEntitiesDict),
+    loadCounterparties(
+      injector,
+      counterpartyIdsOf(lines),
+      financialEntitiesDict,
+      paymentPlatformIds,
+    ),
   ]);
   const checked = checkYear(
     year,

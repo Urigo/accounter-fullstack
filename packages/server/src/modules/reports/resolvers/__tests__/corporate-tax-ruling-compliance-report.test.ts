@@ -1,6 +1,8 @@
 import type { Injector } from 'graphql-modules';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { DeelContractsProvider } from '../../../deel/providers/deel-contracts.provider.js';
+import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
@@ -21,6 +23,13 @@ vi.mock('../../../charges/helpers/common.helper.js', () => ({
   getChargeBusinesses: async (chargeId: string) => ({
     mainBusinessId: chargeMainBusiness.get(chargeId) ?? null,
   }),
+}));
+// the payment platform of the tenant (its Deel integration), an invented business
+const PLATFORM = 'platform';
+vi.mock('../../../deel/helpers/deel.helper.js', () => ({
+  getDeelBusinessId: async () => 'platform',
+  isDeelDocument: (document: { creditor_id: string | null }, platformId: string) =>
+    document.creditor_id === platformId,
 }));
 
 const LOCAL = 'tc-local';
@@ -85,7 +94,11 @@ interface Setup {
   regimes?: { id: string; from_year: number; to_year: number | null }[];
   conditions?: Record<string, unknown>[];
   businesses?: Record<string, { name: string; country: string; city: string | null }>;
-  overrides?: Map<string, { business_id: string; development_area: string; note: string }>;
+  overrides?: Map<string, Record<string, unknown>>;
+  /** Documents by charge, for a charge paid through the platform */
+  documents?: Record<string, Record<string, unknown>[]>;
+  /** The worker linked to each platform document */
+  workers?: Record<string, string>;
 }
 
 const loader = <T>(value: T) => ({ load: async () => value });
@@ -146,6 +159,22 @@ function injector(setup: Setup = {}, ledger: Record<string, unknown>[] = records
       },
     ],
     [
+      DocumentsProvider,
+      {
+        getDocumentsByChargeIdLoader: {
+          load: async (chargeId: string) => setup.documents?.[chargeId] ?? [],
+        },
+      },
+    ],
+    [
+      DeelContractsProvider,
+      {
+        getEmployeeIdByDocumentIdLoader: {
+          load: async (documentId: string) => setup.workers?.[documentId] ?? null,
+        },
+      },
+    ],
+    [
       BusinessesProvider,
       {
         getBusinessByIdLoader: {
@@ -193,7 +222,15 @@ describe('corporateTaxRulingComplianceReport', () => {
  * Supplier C with no city (400); the rest is R&D salaries (7,800).
  */
 describe('corporateTaxRulingComplianceReport conditions', () => {
-  const conditionEntities = ['biz-a', 'biz-b', 'biz-c', 'biz-d', 'expenses-to-pay'].map(id =>
+  const conditionEntities = [
+    'biz-a',
+    'biz-b',
+    'biz-c',
+    'biz-d',
+    'worker-e',
+    PLATFORM,
+    'expenses-to-pay',
+  ].map(id =>
     entity(id, null),
   );
   entities.push(...conditionEntities);
@@ -211,6 +248,8 @@ describe('corporateTaxRulingComplianceReport conditions', () => {
     'biz-b': { name: 'Supplier B', country: 'ISR', city: 'Tel Aviv' },
     'biz-c': { name: 'Supplier C', country: 'ISR', city: null },
     'biz-d': { name: 'Supplier D Inc', country: 'USA', city: 'Example City' },
+    'worker-e': { name: 'Worker E', country: 'ISR', city: 'Tel Aviv' },
+    [PLATFORM]: { name: 'Example Payroll Platform Inc', country: 'USA', city: 'Example City' },
   };
   const regime = { id: 'regime-1', from_year: 2024, to_year: null };
   const condition = (overrides: Record<string, unknown>) => ({
@@ -375,39 +414,80 @@ describe('corporateTaxRulingComplianceReport conditions', () => {
   });
 
   describe('a year-end accrual on the local development category', () => {
-    // 500 accrued against "expenses to pay"; the charge's supplier is a company abroad
+    // 500 accrued against "expenses to pay", from invoice INV-1 of its charge
     const accrual = record({
       charge_id: 'accrual-1',
       invoice_date: '2025-12-31',
+      reference1: 'INV-1',
       debit_entity1: LOCAL,
       debit_local_amount1: '500',
       credit_entity1: 'expenses-to-pay',
       credit_local_amount1: '500',
     });
-
-    it('is attributed to the supplier of its charge and flagged as booked to the wrong category', async () => {
-      chargeMainBusiness.set('accrual-1', 'biz-d');
-      const [report] = await runReport(
+    const platformInvoice = {
+      id: 'doc-1',
+      creditor_id: PLATFORM,
+      debtor_id: 'owner',
+      type: 'INVOICE',
+      serial_number: 'INV-1',
+      total_amount: 500,
+    };
+    const run = (setup: Partial<Setup>) =>
+      runReport(
         [2025],
         injector(
-          { regimes: [regime], conditions: [condition({})], businesses },
+          { regimes: [regime], conditions: [condition({})], businesses, ...setup },
           [...ledger2025, accrual],
         ),
-      );
+      ).then(([report]) => report);
+    const lineOf = (check: { base: { counterpartyId: string }[] }, id: string) =>
+      check.base.find(entry => entry.counterpartyId === id) as Record<string, unknown> | undefined;
+
+    it('paid through a payment platform, is attributed to the worker of its document', async () => {
+      chargeMainBusiness.set('accrual-1', PLATFORM);
+      const report = await run({
+        documents: { 'accrual-1': [platformInvoice] },
+        workers: { 'doc-1': 'worker-e' },
+      });
       const check = localCheck(report);
-      const line = check.base.find(
-        (entry: { counterpartyId: string }) => entry.counterpartyId === 'biz-d',
-      );
-      expect(line).toMatchObject({
+      expect(lineOf(check, 'worker-e')).toMatchObject({
+        counterpartyName: 'Worker E',
+        developmentArea: 'OUTSIDE_AREA_A',
+        misclassification: null,
+        inBase: true,
+      });
+      expect(lineOf(check, PLATFORM)).toBeUndefined();
+      expect(lineOf(check, 'expenses-to-pay')).toBeUndefined();
+      expect(check.misclassifiedCount).toBe(0);
+      // a result, not an undecided check: 1,700 of 10,500 (16.19%) is not under 15%
+      expect(check.ratio.formatted).toBe('16.19%');
+      expect(check.isCompliant).toBe(false);
+    });
+
+    it('with no worker linked, stays on the platform as UNKNOWN, not as a foreign supplier', async () => {
+      chargeMainBusiness.set('accrual-1', PLATFORM);
+      const report = await run({ documents: { 'accrual-1': [platformInvoice] } });
+      const check = localCheck(report);
+      const line = lineOf(check, PLATFORM);
+      expect(line).toMatchObject({ developmentArea: 'UNKNOWN', misclassification: null, inBase: true });
+      expect(line?.developmentAreaNote).toMatch(/payment platform: link the worker/);
+      expect(check.misclassifiedCount).toBe(0);
+      expect(check.unknownAreaAmount.raw).toBe(400 + 500);
+    });
+
+    it('from a supplier abroad (no platform), is flagged as booked to the wrong category', async () => {
+      chargeMainBusiness.set('accrual-1', 'biz-d');
+      const report = await run({});
+      const check = localCheck(report);
+      expect(lineOf(check, 'biz-d')).toMatchObject({
         counterpartyName: 'Supplier D Inc',
         developmentArea: 'ABROAD',
         misclassification: 'MOVE_TO_FOREIGN',
         inBase: true,
       });
-      expect(check.base.some((entry: { counterpartyId: string }) => entry.counterpartyId === 'expenses-to-pay')).toBe(false);
       expect(check.misclassifiedCount).toBe(1);
       expect(check.misclassifiedAmount.raw).toBe(500);
-      // 1,700 of 10,500 is under 15%, but not a pass while a line is on the wrong category
+      // no result while a line is on the wrong category
       expect(check.isCompliant).toBeNull();
       expect(check.undecidedReason).toMatch(/foreign development category/);
       expect(report.localDevelopmentRelativeToRnd.isCompliant).toBe(false);

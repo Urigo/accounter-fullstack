@@ -125,58 +125,100 @@ describe('extractRndLines with a year-end accrual', () => {
     ...entities,
     ['expenses-to-pay', { name: 'Expenses to pay', sort_code: 1900 }],
     ['supplier-abroad', { name: 'Supplier Abroad Inc', sort_code: 1100 }],
+    ['worker-a', { name: 'Worker A', sort_code: 1100 }],
+    ['worker-b', { name: 'Worker B', sort_code: 1100 }],
   ]);
-  const accrual = record({
-    charge_id: 'charge-accrual',
-    invoice_date: '2023-12-31',
-    debit_entity1: 'dev',
-    debit_local_amount1: '2000',
-    credit_entity1: 'expenses-to-pay',
-    credit_local_amount1: '2000',
+  const accrual = (over: Partial<RndLedgerRecord> = {}) =>
+    record({
+      charge_id: 'charge-accrual',
+      invoice_date: '2023-12-31',
+      debit_entity1: 'dev',
+      debit_local_amount1: '2000',
+      credit_entity1: 'expenses-to-pay',
+      credit_local_amount1: '2000',
+      ...over,
+    });
+  const accountIds = new Set(['expenses-to-pay']);
+  const passThrough = (shares: { counterpartyId: string; reference: string | null; weight: number }[]) => ({
+    accountIds,
+    chargeCounterparties: new Map([['charge-accrual', shares]]),
   });
-  const passThrough = {
-    accountIds: new Set(['expenses-to-pay']),
-    chargeCounterparties: new Map([['charge-accrual', 'supplier-abroad']]),
-  };
 
   it('takes the counterparty from the charge, not from the accrual account', () => {
-    expect(extractRndLines([accrual], accrualEntities, passThrough)).toEqual([
-      expect.objectContaining({ counterpartyId: 'supplier-abroad', amount: 2000 }),
+    expect(
+      extractRndLines(
+        [accrual()],
+        accrualEntities,
+        passThrough([{ counterpartyId: 'supplier-abroad', reference: null, weight: 1 }]),
+      ),
+    ).toEqual([expect.objectContaining({ counterpartyId: 'supplier-abroad', amount: 2000 })]);
+  });
+
+  it("takes the worker of the line's document", () => {
+    const shares = [
+      { counterpartyId: 'worker-a', reference: 'INV-1', weight: 1500 },
+      { counterpartyId: 'worker-b', reference: 'INV-2', weight: 500 },
+    ];
+    expect(
+      extractRndLines([accrual({ reference1: 'INV-2' })], accrualEntities, passThrough(shares)),
+    ).toEqual([expect.objectContaining({ counterpartyId: 'worker-b', amount: 2000 })]);
+  });
+
+  it('splits a line of a batch charge between its workers by their documents', () => {
+    const shares = [
+      { counterpartyId: 'worker-a', reference: 'INV-1', weight: 1500 },
+      { counterpartyId: 'worker-b', reference: 'INV-2', weight: 500 },
+    ];
+    const lines = extractRndLines([accrual()], accrualEntities, passThrough(shares));
+    expect(lines.map(line => [line.counterpartyId, line.amount])).toEqual([
+      ['worker-a', 1500],
+      ['worker-b', 500],
     ]);
   });
 
-  it('keeps the account when the charge has no main business, and without the accounts', () => {
-    expect(
-      extractRndLines([accrual], accrualEntities, {
-        ...passThrough,
-        chargeCounterparties: new Map([['charge-accrual', null]]),
-      })[0].counterpartyId,
-    ).toBe('expenses-to-pay');
-    expect(extractRndLines([accrual], accrualEntities)[0].counterpartyId).toBe('expenses-to-pay');
-  });
-
-  it('lists the charges that need their main business', () => {
-    expect(
-      chargesWithPassThroughRndLines(
-        [accrual, record({ debit_entity1: 'dev', debit_local_amount1: '1', credit_entity1: 'acme' })],
-        accrualEntities,
-        passThrough.accountIds,
-      ),
-    ).toEqual(['charge-accrual']);
-    expect(crossYearAccountIds({ a: 'expenses-to-pay', b: null })).toEqual(
-      new Set(['expenses-to-pay']),
+  it('keeps the account when the charge has no counterparty, and without the accounts', () => {
+    expect(extractRndLines([accrual()], accrualEntities, passThrough([]))[0].counterpartyId).toBe(
+      'expenses-to-pay',
+    );
+    expect(extractRndLines([accrual()], accrualEntities)[0].counterpartyId).toBe(
+      'expenses-to-pay',
     );
   });
 
-  it('classifies the accrual in Part D by the supplier: a subcontractor abroad', () => {
-    const lines = extractRndLines([accrual], accrualEntities, passThrough);
-    const result = buildPartD(
+  it('lists the charges that need their counterparties', () => {
+    expect(
+      chargesWithPassThroughRndLines(
+        [accrual(), record({ debit_entity1: 'dev', debit_local_amount1: '1', credit_entity1: 'acme' })],
+        accrualEntities,
+        accountIds,
+      ),
+    ).toEqual(['charge-accrual']);
+    expect(crossYearAccountIds({ a: 'expenses-to-pay', b: null })).toEqual(accountIds);
+  });
+
+  it('classifies the accrual in Part D by its counterparty', () => {
+    const abroad = buildPartD(
       partDInput({
-        lines,
+        lines: extractRndLines(
+          [accrual()],
+          accrualEntities,
+          passThrough([{ counterpartyId: 'supplier-abroad', reference: null, weight: 1 }]),
+        ),
         counterparties: [counterparty({ id: 'supplier-abroad', country: 'USA' })],
       }),
     );
-    expect(result.cells.find(cell => cell.id === 'D.r23.abroadQualifying')?.value).toBe(2000);
-    expect(result.classification[0]).toMatchObject({ location: 'ABROAD', source: 'BUSINESS' });
+    expect(abroad.cells.find(cell => cell.id === 'D.r23.abroadQualifying')?.value).toBe(2000);
+    // the Israeli worker paid through a platform is attributed to Israel, not to the platform
+    const worker = buildPartD(
+      partDInput({
+        lines: extractRndLines(
+          [accrual()],
+          accrualEntities,
+          passThrough([{ counterpartyId: 'worker-a', reference: 'INV-1', weight: 2000 }]),
+        ),
+        counterparties: [counterparty({ id: 'worker-a', country: 'ISR' })],
+      }),
+    );
+    expect(worker.classification[0]).toMatchObject({ location: 'ISRAEL' });
   });
 });

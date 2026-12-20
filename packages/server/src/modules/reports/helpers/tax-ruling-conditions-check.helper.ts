@@ -22,6 +22,11 @@ export interface ConditionCounterparty {
   name: string;
   /** `null` for an entity that is not a business (a tax category on the other side). */
   business: { country: string | null; city: string | null } | null;
+  /**
+   * A payment platform (Deel): the work is done by the worker paid through it, so the platform's
+   * own country and city say nothing of where the work is done.
+   */
+  isPaymentPlatform?: boolean;
 }
 
 /** A counterparty behind the figure of a condition (GraphQL `CorporateTaxRulingBaseLine`). */
@@ -227,8 +232,15 @@ export function checkTaxRulingConditions(
         ? (input.overrides.get(group.counterpartyId) ?? null)
         : null;
       if (withArea) {
-        area =
-          business === null
+        area = counterparty?.isPaymentPlatform
+          ? {
+              area: 'UNKNOWN',
+              source: 'NONE',
+              matchedLocality: null,
+              explanation:
+                'Paid through a payment platform: link the worker (its platform contract) so the amount is attributed to them.',
+            }
+          : business === null
             ? {
                 area: 'UNKNOWN',
                 source: 'NONE',

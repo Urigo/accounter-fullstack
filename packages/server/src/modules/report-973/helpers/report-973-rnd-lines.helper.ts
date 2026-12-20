@@ -14,6 +14,8 @@ export interface RndLedgerRecord {
   debit_entity2: string | null;
   debit_local_amount1: string | null;
   debit_local_amount2: string | null;
+  /** The reference of the record: for a line from a document, the document's serial number. */
+  reference1?: string | null;
 }
 
 /** What the extraction reads of a financial entity. */
@@ -37,8 +39,57 @@ interface Side {
  */
 export interface RndPassThroughAccounts {
   accountIds: ReadonlySet<string>;
-  /** The main business of each charge with such a line; `null` when the charge has none. */
-  chargeCounterparties: ReadonlyMap<string, string | null>;
+  /**
+   * Who each charge with such a line was paid to, by document: a charge paid through a payment
+   * platform for several workers has a share per worker. A charge missing here, or with no shares,
+   * keeps the account as the counterparty.
+   */
+  chargeCounterparties: ReadonlyMap<string, readonly RndCounterpartyShare[]>;
+}
+
+/** A part of a charge paid to one counterparty. */
+export interface RndCounterpartyShare {
+  counterpartyId: string;
+  /** The serial number of the document the share comes from; `null` for the whole charge. */
+  reference: string | null;
+  /** The size of the share against the others of the charge (a document's amount). */
+  weight: number;
+}
+
+/**
+ * The counterparties a line of a charge goes to, with the part of its amount: the shares of the
+ * document the line comes from (its reference), or else of the whole charge, in proportion to their
+ * weights; one counterparty with several shares gets their sum.
+ */
+function splitByShares(
+  amount: number,
+  reference: string | null | undefined,
+  shares: readonly RndCounterpartyShare[],
+): { counterpartyId: string; amount: number }[] {
+  const ofDocument = reference ? shares.filter(share => share.reference === reference) : [];
+  const chosen = ofDocument.length > 0 ? ofDocument : shares;
+  const weights = new Map<string, number>();
+  for (const share of chosen) {
+    weights.set(
+      share.counterpartyId,
+      (weights.get(share.counterpartyId) ?? 0) + Math.abs(share.weight),
+    );
+  }
+  const total = [...weights.values()].reduce((sum, weight) => sum + weight, 0);
+  const entries = [...weights.entries()];
+  if (entries.length === 1 || total === 0) {
+    return [{ counterpartyId: entries[0][0], amount }];
+  }
+  // the last share takes the rounding remainder, so the parts add up to the line
+  let assigned = 0;
+  return entries.map(([counterpartyId, weight], index) => {
+    const part =
+      index === entries.length - 1
+        ? amount - assigned
+        : Math.round(((amount * weight) / total) * 100) / 100;
+    assigned += part;
+    return { counterpartyId, amount: part };
+  });
 }
 
 const isRnd = (entity: RndEntity | undefined): boolean =>
@@ -67,8 +118,9 @@ function sidesOf(record: RndLedgerRecord): Side[] {
  * of the record: of the other side's entities that are not R&D categories themselves, the one with
  * the largest amount (a VAT category sits on the expense's own side, so it is not in the way);
  * `null` when the record has none (a reclassification between R&D categories, say). When that
- * entity is one of `passThrough.accountIds` (an accrual), the counterparty is the charge's main
- * business instead, where `passThrough.chargeCounterparties` knows it.
+ * entity is one of `passThrough.accountIds` (an accrual), the counterparty comes from the charge
+ * instead (`passThrough.chargeCounterparties`): the worker of the line's document for a charge paid
+ * through a payment platform (several workers split the line), else its main business.
  *
  * Pure: the same records and entities always give the same lines, in record order.
  */
@@ -88,19 +140,27 @@ export function extractRndLines(
       const counterparty = sides
         .filter(other => other.debit !== side.debit && !isRnd(entities.get(other.entityId)))
         .toSorted((a, b) => b.amount - a.amount)[0];
-      let counterpartyId = counterparty?.entityId ?? null;
-      if (counterpartyId && passThrough?.accountIds.has(counterpartyId)) {
-        counterpartyId = passThrough.chargeCounterparties.get(record.charge_id) ?? counterpartyId;
+      const counterpartyId = counterparty?.entityId ?? null;
+      const amount = side.debit ? side.amount : -side.amount;
+      const shares =
+        counterpartyId && passThrough?.accountIds.has(counterpartyId)
+          ? passThrough.chargeCounterparties.get(record.charge_id)
+          : undefined;
+      const parts =
+        shares && shares.length > 0
+          ? splitByShares(amount, record.reference1, shares)
+          : [{ counterpartyId, amount }];
+      for (const part of parts) {
+        lines.push({
+          chargeId: record.charge_id,
+          taxCategoryId: side.entityId,
+          taxCategoryName: entity.name,
+          sortCode: entity.sort_code!,
+          counterpartyId: part.counterpartyId,
+          date: record.invoice_date,
+          amount: part.amount,
+        });
       }
-      lines.push({
-        chargeId: record.charge_id,
-        taxCategoryId: side.entityId,
-        taxCategoryName: entity.name,
-        sortCode: entity.sort_code!,
-        counterpartyId,
-        date: record.invoice_date,
-        amount: side.debit ? side.amount : -side.amount,
-      });
     }
   }
   return lines;
