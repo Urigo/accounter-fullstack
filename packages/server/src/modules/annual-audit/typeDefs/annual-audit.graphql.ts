@@ -314,6 +314,8 @@ export default gql`
     AFTER_YEAR_END
     " a document states a numeric date range that reads both day first and month first, and the two readings put a different share in the audited year: the user picks the reading "
     AMBIGUOUS_PERIOD
+    " a document states something shaped like a date range that reads as no valid range either way round: it blocks, whatever its amount, until accrued or dismissed "
+    UNREADABLE_PERIOD
     " a document states no period (or one before the audited year), so the documents alone do not tell "
     NO_PERIOD
   }
@@ -371,6 +373,8 @@ export default gql`
     periods: [AnnualAuditStatedPeriod!]!
     " the numeric ranges that read both day first and month first, each with both readings "
     ambiguousPeriods: [AnnualAuditAmbiguousPeriod!]!
+    " the phrases shaped like a date range that read as no valid range, as written "
+    unreadablePeriods: [String!]!
     " the audited year's share of the net amount: by days for a single period, the whole amount when every period falls in the year; null when no period touches the year or the share is for the user to give "
     closingYearShare: FinancialAmount
     " how the share was worked out, for example 14/31 days of 2000-12-18 to 2001-01-17 x 1,000.00 = 451.61; null without a share "
@@ -387,6 +391,8 @@ export default gql`
     SEVERAL
     " a numeric range reads both day first and month first "
     AMBIGUOUS
+    " something shaped like a date range reads as no valid range "
+    UNREADABLE
   }
 
   " What the text before a period calls it "

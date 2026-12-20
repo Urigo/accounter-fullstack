@@ -42,6 +42,11 @@ export interface StatedPeriods {
   periods: ServicePeriod[];
   /** the ranges whose date order could not be decided */
   ambiguous: AmbiguousPeriod[];
+  /**
+   * the phrases that look like a date range but read as none (an impossible date, an end before
+   * its start, either way round): never dropped silently, so the bill can block on them
+   */
+  unreadable: string[];
 }
 
 const ENGLISH_MONTHS: Record<string, number> = {
@@ -310,11 +315,13 @@ type Reader = (
 const asPeriod = (found: Span | null, order: NumericOrder | null = null): Found | null =>
   found ? { kind: 'period', ...found, order } : null;
 
-const NUMERIC = String.raw`(?<![\d/.-])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})${TIME}(?![\d/.])`;
+const NUMERIC = String.raw`(?<![\d/]|\d[./-])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})${TIME}(?![\d/]|[./-]\d)`;
 const ISO = String.raw`(\d{4})-(\d{2})-(\d{2})${TIME}`;
 
-const READERS: readonly { pattern: RegExp; read: Reader }[] = [
+/** `range`: the reader reads a range of dates, so a match it cannot read is reported as unreadable. */
+const READERS: readonly { pattern: RegExp; read: Reader; range: boolean }[] = [
   {
+    range: true,
     // 2030-12-01 to 2030-12-31
     pattern: new RegExp(`${ISO}${SEP}${ISO}`, 'gi'),
     read: match => {
@@ -325,6 +332,7 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: true,
     // 01/12/2030 - 31/12/2030, 12/04/2030 - 01/03/2031, 1/1/2031 to 1/31/2031, with times
     pattern: new RegExp(`${NUMERIC}${SEP}${NUMERIC}`, 'gi'),
     read: (match, documentDate, context) => {
@@ -341,9 +349,10 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: true,
     // 12/27 - 01/26, written without years
     pattern: new RegExp(
-      String.raw`(?<![\d/.-])(\d{1,2})([./])(\d{1,2})(?![\d/.])${SEP}(?<![\d/.-])(\d{1,2})\2(\d{1,2})(?![\d/.])`,
+      String.raw`(?<![\d/]|\d[./-])(\d{1,2})([./])(\d{1,2})(?![\d/]|[./-]\d)${SEP}(?<![\d/]|\d[./-])(\d{1,2})\2(\d{1,2})(?![\d/]|[./-]\d)`,
       'gi',
     ),
     read: (match, documentDate, context) => {
@@ -355,6 +364,7 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: true,
     // December 1 to December 31, Dec 18 - Jan 17, Dec 6, 2030 – Jan 5, 2031, December 1 - 31
     pattern: new RegExp(
       String.raw`(${MONTH})\s*${DAY},?\s*${YEAR}?${SEP}(${MONTH})?\s*${DAY},?\s*${YEAR}?`,
@@ -377,6 +387,7 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: true,
     // 1 December - 31 December 2030, 25 Dec 2030 to 24 Jan 2031
     pattern: new RegExp(
       String.raw`\b${DAY}\s+(${MONTH})\s*${YEAR}?${SEP}${DAY}\s+(${MONTH})\s*${YEAR}?`,
@@ -399,9 +410,10 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: true,
     // Sep 2030 - Aug 2031, September - August, 09/2030 - 08/2031
     pattern: new RegExp(
-      String.raw`(?:(${MONTH})\s*${YEAR}?|(?<![\d/.])(\d{1,2})[./](\d{4}))${SEP}(?:(${MONTH})\s*${YEAR}?|(\d{1,2})[./](\d{4}))(?![\d/.])`,
+      String.raw`(?:(${MONTH})\s*${YEAR}?|(?<![\d/]|\d[./-])(\d{1,2})[./](\d{4}))${SEP}(?:(${MONTH})\s*${YEAR}?|(\d{1,2})[./](\d{4}))(?![\d/]|[./-]\d)`,
       'gi',
     ),
     read: (match, documentDate) => {
@@ -419,6 +431,7 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: false,
     // a whole year: for Tax Year 2030, fiscal year 2030, שנת המס 2030
     pattern: /(?:\b(?:tax|fiscal|financial)\s+year\s*:?\s*|שנת\s+(?:ה)?מס\s*)(\d{4})/gi,
     read: match => {
@@ -427,9 +440,10 @@ const READERS: readonly { pattern: RegExp; read: Reader }[] = [
     },
   },
   {
+    range: false,
     // a single month: December 2030, for December, period 12/2030, חודש דצמבר
     pattern: new RegExp(
-      String.raw`(?:(?:for|period|month of|חודש|לחודש)\s*:?\s*(?:the\s+month\s+of\s+)?(${MONTH})\s*${YEAR}?|(${MONTH})\s+${YEAR}|(?<![\d/.])(\d{1,2})[./](\d{4})(?![\d/.]))`,
+      String.raw`(?:(?:for|period|month of|חודש|לחודש)\s*:?\s*(?:the\s+month\s+of\s+)?(${MONTH})\s*${YEAR}?|(${MONTH})\s+${YEAR}|(?<![\d/]|\d[./-])(\d{1,2})[./](\d{4})(?![\d/]|[./-]\d))`,
       'gi',
     ),
     read: (match, documentDate) => {
@@ -462,19 +476,24 @@ export function readServicePeriods(
   ...texts: readonly (string | null | undefined)[]
 ): StatedPeriods {
   const items: Item[] = [];
+  const unreadable: string[] = [];
   let offset = 0;
   for (const text of texts) {
     if (!text) continue;
     // the spans already read: a later, looser reader must not read inside them again
     const taken: [number, number][] = [];
-    for (const { pattern, read } of READERS) {
+    const failed: { from: number; to: number; phrase: string }[] = [];
+    for (const { pattern, read, range: isRange } of READERS) {
       pattern.lastIndex = 0;
       for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
         const from = match.index;
         const to = from + match[0].length;
         if (taken.some(([a, b]) => from < b && to > a)) continue;
         const result = read(match, documentDate, text.slice(Math.max(0, from - 40), to));
-        if (!result) continue;
+        if (!result) {
+          if (isRange) failed.push({ from, to, phrase: match[0].trim().replace(/\s+/g, ' ') });
+          continue;
+        }
         taken.push([from, to]);
         const phrase = match[0].trim().replace(/\s+/g, ' ');
         const label = labelBefore(text, from);
@@ -504,6 +523,9 @@ export function readServicePeriods(
         }
       }
     }
+    for (const miss of failed) {
+      if (!taken.some(([a, b]) => miss.from < b && miss.to > a)) unreadable.push(miss.phrase);
+    }
     offset += text.length + 1;
   }
   items.sort((a, b) => a.index - b.index);
@@ -520,7 +542,7 @@ export function readServicePeriods(
       unique.set(`${item.entry.start}:${item.entry.end}`, item.entry);
     }
   }
-  return { periods: [...unique.values()], ambiguous };
+  return { periods: [...unique.values()], ambiguous, unreadable: [...new Set(unreadable)] };
 }
 
 /**
@@ -531,6 +553,6 @@ export function parseServicePeriod(
   documentDate: TimelessDateString,
   ...texts: readonly (string | null | undefined)[]
 ): ServicePeriod | null {
-  const { periods, ambiguous } = readServicePeriods(documentDate, ...texts);
-  return periods.length === 1 && !ambiguous.length ? periods[0] : null;
+  const { periods, ambiguous, unreadable } = readServicePeriods(documentDate, ...texts);
+  return periods.length === 1 && !ambiguous.length && !unreadable.length ? periods[0] : null;
 }

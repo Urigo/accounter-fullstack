@@ -378,12 +378,17 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     description: doc => doc.document.description,
     remarks: doc => doc.document.remarks,
     servicePeriodHint: doc => {
-      const texts = [...doc.periods.map(p => p.text), ...doc.ambiguous.map(a => a.text)];
+      const texts = [
+        ...doc.periods.map(p => p.text),
+        ...doc.ambiguous.map(a => a.text),
+        ...doc.unreadable,
+      ];
       return texts.length ? [...new Set(texts)].join('; ') : null;
     },
     periodState: doc => doc.periodState,
     periods: doc => doc.periods.map(period => ({ ...period, year: doc.year })),
     ambiguousPeriods: doc => doc.ambiguous.map(period => ({ ...period, year: doc.year })),
+    unreadablePeriods: doc => doc.unreadable,
     closingYearShare: doc =>
       doc.closingYearShare === null
         ? null

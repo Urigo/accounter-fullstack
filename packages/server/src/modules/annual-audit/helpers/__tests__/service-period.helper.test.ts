@@ -131,3 +131,29 @@ describe('readServicePeriods', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('a range at the end of a sentence', () => {
+  const MID_JAN = d('2031-01-19');
+
+  it.each([
+    ['07/12/2030 - 12/01/2031', '2030-12-07', '2031-01-12'],
+    ['07/12/2030 - 12/01/2031,', '2030-12-07', '2031-01-12'],
+    ['07/12/2030 - 12/01/2031.', '2030-12-07', '2031-01-12'],
+    ['07/12/2030 - 12/01/2031. Subscription ID: x', '2030-12-07', '2031-01-12'],
+    ['1/1/2031 to 1/31/2031.', '2031-01-01', '2031-01-31'],
+    ['Usage 12/27 - 01/26.', '2030-12-27', '2031-01-26'],
+    ['Licence 09/2030 - 08/2031.', '2030-09-01', '2031-08-31'],
+    ['period 12/2030.', '2030-12-01', '2030-12-31'],
+    ['Period 05.12.2030 - 04.01.2031.', '2030-12-05', '2031-01-04'],
+  ])('reads %s', (text, start, end) => {
+    expect(parseServicePeriod(MID_JAN, text)).toMatchObject({ start, end });
+  });
+
+  it('reports a range it cannot read instead of dropping it', () => {
+    expect(readServicePeriods(MID_JAN, 'Usage from 31/02/2030 - 31/03/2030.')).toEqual({
+      periods: [],
+      ambiguous: [],
+      unreadable: ['31/02/2030 - 31/03/2030'],
+    });
+  });
+});

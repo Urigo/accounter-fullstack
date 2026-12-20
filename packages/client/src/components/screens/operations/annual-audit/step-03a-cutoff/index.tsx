@@ -127,6 +127,7 @@ import { ReviewNoteDialog } from './review-note-dialog.js';
             closingYearDays
             periodDays
           }
+          unreadablePeriods
           ambiguousPeriods {
             text
             readings {

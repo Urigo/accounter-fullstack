@@ -72,7 +72,9 @@ export function AccrueBillDialog({
   const refusal = bill ? accrualRefusal(bill, year, ledgerLock) : null;
   const otherYears = bill?.spreadYears.filter(date => !date.startsWith(`${year}-`)) ?? [];
   const stating =
-    bill?.documents.filter(doc => doc.periods.length || doc.ambiguousPeriods.length) ?? [];
+    bill?.documents.filter(
+      doc => doc.periods.length || doc.ambiguousPeriods.length || doc.unreadablePeriods.length,
+    ) ?? [];
 
   const chosenShare = (index: number) => {
     const picked = choices[index];

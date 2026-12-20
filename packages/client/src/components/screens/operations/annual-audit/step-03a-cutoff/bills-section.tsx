@@ -19,6 +19,8 @@ const CLASS_TITLES: Record<AnnualAuditCutoffBillClass, (year: number) => string>
     `Likely belongs to ${year}: the documents state a period in ${year}`,
   [AnnualAuditCutoffBillClass.AmbiguousPeriod]: year =>
     `Pick the reading: the dates read day first or month first, with a different ${year} share`,
+  [AnnualAuditCutoffBillClass.UnreadablePeriod]: () =>
+    'Needs a look: a date range could not be read',
   [AnnualAuditCutoffBillClass.NoPeriod]: () => 'Needs a look: no period stated',
   [AnnualAuditCutoffBillClass.AfterYearEnd]: () =>
     'After year end: every document states a later period, nothing to do',
@@ -27,6 +29,7 @@ const CLASS_TITLES: Record<AnnualAuditCutoffBillClass, (year: number) => string>
 const CLASS_ORDER = [
   AnnualAuditCutoffBillClass.ClosingYear,
   AnnualAuditCutoffBillClass.AmbiguousPeriod,
+  AnnualAuditCutoffBillClass.UnreadablePeriod,
   AnnualAuditCutoffBillClass.NoPeriod,
   AnnualAuditCutoffBillClass.AfterYearEnd,
 ];

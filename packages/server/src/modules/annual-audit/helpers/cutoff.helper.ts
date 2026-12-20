@@ -228,10 +228,13 @@ export interface CutoffDocument {
  * - AFTER_YEAR_END: every document states a period entirely after year end. Nothing to do.
  * - AMBIGUOUS_PERIOD: a document states a numeric range whose day-month order could not be decided,
  *   and the two readings place a different share in the closing year. The user picks the reading.
+ * - UNREADABLE_PERIOD: a document states something shaped like a date range that reads as no
+ *   valid range either way round. It blocks, whatever its amount, until accrued or dismissed.
  * - NO_PERIOD: some document states no period (or one entirely before the closing year), so the
  *   documents alone do not tell. It needs a look when it is material.
  */
-export type CutoffBillClass = 'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'AMBIGUOUS_PERIOD' | 'NO_PERIOD';
+export type CutoffBillClass =
+  'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'AMBIGUOUS_PERIOD' | 'UNREADABLE_PERIOD' | 'NO_PERIOD';
 
 /**
  * - NONE: no period stated.
@@ -239,8 +242,9 @@ export type CutoffBillClass = 'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'AMBIGUOUS_PER
  * - SEVERAL: several different periods (usage in arrears and a subscription in advance): the
  *   closing-year amount is for the user to confirm, unless every period falls on one side of year end.
  * - AMBIGUOUS: a numeric range could be read day first or month first.
+ * - UNREADABLE: something shaped like a date range reads as no valid range.
  */
-export type CutoffPeriodState = 'NONE' | 'SINGLE' | 'SEVERAL' | 'AMBIGUOUS';
+export type CutoffPeriodState = 'NONE' | 'SINGLE' | 'SEVERAL' | 'AMBIGUOUS' | 'UNREADABLE';
 
 export interface CutoffBillDocument {
   document: CutoffDocument;
@@ -250,6 +254,8 @@ export interface CutoffBillDocument {
   periods: ServicePeriod[];
   /** the ranges whose date order could not be decided, with both readings */
   ambiguous: AmbiguousPeriod[];
+  /** the phrases shaped like a date range that read as none */
+  unreadable: string[];
   periodState: CutoffPeriodState;
   /** the one period of a SINGLE document; null otherwise */
   period: ServicePeriod | null;
@@ -428,7 +434,7 @@ function describeBillDocument(
 ): CutoffBillDocument {
   const netAmount = round2(Number(document.total_amount ?? 0) - Number(document.vat_amount ?? 0));
   let stated = readServicePeriods(document.date!, document.description, document.remarks);
-  if (!stated.periods.length && !stated.ambiguous.length) {
+  if (!stated.periods.length && !stated.ambiguous.length && !stated.unreadable.length) {
     // a document that states nothing takes what the charge's other documents (its receipts) state
     const others = otherDocuments.map(doc =>
       readServicePeriods(doc.date ?? document.date!, doc.description, doc.remarks),
@@ -437,7 +443,11 @@ function describeBillDocument(
     for (const found of others) {
       for (const p of found.periods) unique.set(`${p.start}:${p.end}`, p);
     }
-    stated = { periods: [...unique.values()], ambiguous: others.flatMap(o => o.ambiguous) };
+    stated = {
+      periods: [...unique.values()],
+      ambiguous: others.flatMap(o => o.ambiguous),
+      unreadable: others.flatMap(o => o.unreadable),
+    };
   }
   const yearEnd = `${year}-12-31`;
   // an ambiguous range whose readings all fall after year end does not change anything
@@ -454,6 +464,7 @@ function describeBillDocument(
     netAmount,
     periods,
     ambiguous,
+    unreadable: stated.unreadable,
     period: null,
     closingYearDays: null,
     periodDays: null,
@@ -466,6 +477,13 @@ function describeBillDocument(
     return {
       ...base,
       periodState: 'AMBIGUOUS',
+      touchesClosingYear: touching.length ? true : null,
+    };
+  }
+  if (stated.unreadable.length) {
+    return {
+      ...base,
+      periodState: 'UNREADABLE',
       touchesClosingYear: touching.length ? true : null,
     };
   }
@@ -498,6 +516,7 @@ function describeBillDocument(
 
 function classify(documents: readonly CutoffBillDocument[], year: number): CutoffBillClass {
   if (documents.some(doc => doc.periodState === 'AMBIGUOUS')) return 'AMBIGUOUS_PERIOD';
+  if (documents.some(doc => doc.periodState === 'UNREADABLE')) return 'UNREADABLE_PERIOD';
   if (documents.some(doc => doc.touchesClosingYear)) return 'CLOSING_YEAR';
   const yearEnd = `${year}-12-31`;
   if (
@@ -655,6 +674,8 @@ export function selectCutoffBills(params: {
       const net = localNet(documents);
       belowMateriality = net !== null && net <= materialityAmount;
     }
+    // a range that could not be read is never let through on its amount
+    if (billClass === 'UNREADABLE_PERIOD') belowMateriality = false;
     const blocking = !accrued && billClass !== 'AFTER_YEAR_END' && !belowMateriality;
 
     const totalAmount = Number(document.total_amount ?? 0);

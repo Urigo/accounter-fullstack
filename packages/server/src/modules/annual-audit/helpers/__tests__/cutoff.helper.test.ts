@@ -395,6 +395,41 @@ describe('selectCutoffBills', () => {
     expect(bill.proposal).toMatchObject({ closingYearShare: 6000, wholeCharge: true });
   });
 
+  it('blocks on a date range it cannot read, whatever the amount', () => {
+    const [bill] = select({
+      bad: [
+        doc({
+          id: 'bad',
+          charge_id: 'bad',
+          total_amount: 100,
+          vat_amount: 0,
+          description: 'Usage from 31/02/2030 - 31/03/2030.',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('UNREADABLE_PERIOD');
+    expect(bill.documents[0].unreadable).toEqual(['31/02/2030 - 31/03/2030']);
+    expect(bill.belowMateriality).toBe(false);
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('reads a European range that ends a sentence', () => {
+    const [bill] = select({
+      eu: [
+        doc({
+          id: 'eu',
+          charge_id: 'eu',
+          date: '2031-01-19',
+          total_amount: 37_000,
+          vat_amount: 0,
+          description: 'Cloud services 07/12/2030 - 12/01/2031. Subscription ID: x',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.proposal?.closingYearShare).toBe(25_000);
+  });
+
   it('needs no action for a bill entirely after year end', () => {
     const [bill] = select({
       later: [doc({ id: 'l', charge_id: 'later', description: 'Licence, period 01/2031' })],
