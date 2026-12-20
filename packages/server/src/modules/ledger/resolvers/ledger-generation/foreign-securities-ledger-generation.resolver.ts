@@ -64,6 +64,7 @@ import {
   calculateDisposalGain,
   classifySecurityExecution,
   currencyOfLabel,
+  displayDate,
   findCancelledPayment,
   findDistributionCancellation,
   getBankRateMismatch,
@@ -72,9 +73,11 @@ import {
   INCOME_TAX_CATEGORY_KEYS,
   isDividendInKindDistribution,
   priceEntryAtRate,
+  rateDateNote,
   toAmount,
   validateSecurityCommissions,
   WITHHOLDING_TAX_CATEGORY_KEYS,
+  withRateDateNote,
 } from '../../helpers/foreign-securities-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -350,6 +353,23 @@ async function priceAtEventDate(params: {
 }
 
 /**
+ * The days a sale revaluation's two rates were taken from: the disposal's rate, and the rate of
+ * each lot sold, so a reader can check the exchange difference against the representative rates.
+ */
+function revaluationRatesNote(
+  disposalEntry: StrictLedgerProto,
+  purchaseDates: readonly string[],
+): string {
+  const saleDate = disposalEntry.exchangeRateDate ?? disposalEntry.valueDate;
+  const costDates = [...new Set(purchaseDates)].sort();
+  if (!costDates.length) {
+    return '';
+  }
+  const costNote = costDates.map(displayDate).join(', ');
+  return ` (sale ${rateDateNote(saleDate)}; cost ${costDates.length > 1 ? 'rates' : 'rate'} of ${costNote})`;
+}
+
+/**
  * The sale revaluation entry of a foreign-currency disposal (`buildSaleRevaluationEntry`): each
  * lot's cost × (the cash leg's rate − the rate the lot was booked at), so the charge shows the
  * disposal's whole rate PnL, from purchase to sale. Both rates are of event dates
@@ -384,8 +404,9 @@ async function saleRevaluationEntry(params: {
 
   try {
     const historyById = new Map(params.history.map(row => [row.id, row]));
+    const purchaseDates: string[] = [];
     const purchaseRates = await Promise.all(
-      costBasis.lots.map(async lot => {
+      costBasis.lots.map(async (lot, index) => {
         const acquisition = historyById.get(lot.executionId);
         if (!acquisition) {
           throw new LedgerError(
@@ -393,6 +414,7 @@ async function saleRevaluationEntry(params: {
           );
         }
         const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(acquisition);
+        purchaseDates[index] = date;
         return injector
           .get(ExchangeProvider)
           .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, date);
@@ -427,7 +449,7 @@ async function saleRevaluationEntry(params: {
       exchangeGainTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
       exchangeLossTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
       localCurrency: defaultLocalCurrency,
-      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}`,
+      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}${revaluationRatesNote(disposalEntry, purchaseDates)}`,
     });
   } catch (e) {
     params.errors.add(
@@ -858,7 +880,7 @@ async function distributionLedgerEntry(params: {
       );
     }
 
-    return {
+    return withRateDateNote({
       ...buildDistributionEntry({
         execution,
         securitiesTaxCategoryId,
@@ -870,7 +892,7 @@ async function distributionLedgerEntry(params: {
         chargeId: params.chargeId,
       }),
       exchangeRateDate: eventDate.date,
-    };
+    });
   } catch (e) {
     errors.add(
       e instanceof LedgerError

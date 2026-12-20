@@ -12,6 +12,9 @@ ledger and in the capital gain alike, so the books and the semi-annual report ag
   so a disposal's exchange-rate entry equals the capital gain's `exchangeRateGain`. A cancelled buy
   is priced at the date of the buy it cancels, so the two net out.
 - A new `SecurityExecution.eventDate` field shows the date and where it came from.
+- A ledger record keeps the bank's value date, so when its rate was taken from another day, its
+  details end with that day (`rate of DD/MM/YYYY`). A sale or redemption revaluation names the
+  sale's rate day and each sold lot's.
 - `setSecurityExecutionEventDate` and `clearSecurityExecutionEventDate` correct an execution's
   event date by hand, with a note. The correction is stored apart from the scraped row, so a
   re-scrape keeps it.

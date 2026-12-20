@@ -257,6 +257,12 @@ export const securityExecutionFields = graphql`
       raw
       formatted
     }
+    eventDate {
+      id
+      date
+      source
+      note
+    }
   }
 `;
 

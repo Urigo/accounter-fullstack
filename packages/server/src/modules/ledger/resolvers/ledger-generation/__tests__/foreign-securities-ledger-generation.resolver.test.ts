@@ -2697,6 +2697,9 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
         creditLocal1: 3450,
       });
+      // its record is still booked on the debit date, so its details name the rate's day
+      expect(records[0]!.value_date).toEqual(DAY);
+      expect(records[0]!.description).toMatch(/\(rate of 11\/03\/2025\)$/);
     });
 
     it('prices a redemption at its redemption date', async () => {
@@ -2720,6 +2723,12 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       // the lot was bought at 3.50: 1,000 × (3.45 − 3.50)
       expect(records.map(summarize)[1]).toEqual(
         localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
+      );
+      expect(records[0]!.description).toMatch(/\(rate of 11\/03\/2025\)$/);
+      // the revaluation names both rates' days: the redemption's, and the lot's purchase
+      const [year, month, day] = FLAT_RATE_PURCHASE_DAYS[0]!.split('-');
+      expect(records[1]!.description).toContain(
+        `(sale rate of 11/03/2025; cost rate of ${day}/${month}/${year})`,
       );
       const gain = await getSecurityCapitalGain(injector, redemption);
       expect(gain?.exchangeRateGain).toBeCloseTo(-50, 6);
