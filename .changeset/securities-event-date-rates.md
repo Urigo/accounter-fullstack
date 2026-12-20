@@ -1,0 +1,22 @@
+---
+'@accounter/server': patch
+---
+
+Securities are priced at the representative rate of the date each action happened on, in the
+ledger and in the capital gain alike, so the books and the semi-annual report agree:
+
+- A buy, sale or series exchange is priced at its trade date, a redemption at its redemption date,
+  a dividend or interest payment at its payment date, and a dividend in kind at its distribution
+  date. The ledger used the date the cash was debited. The whole entry is priced at that date, the
+  bank's leg included, and each lot's exchange-rate PnL is measured from its acquisition's date,
+  so a disposal's exchange-rate entry equals the capital gain's `exchangeRateGain`.
+- A new `SecurityExecution.eventDate` field shows the date and where it came from.
+- `setSecurityExecutionEventDate` and `clearSecurityExecutionEventDate` correct an execution's
+  event date by hand, with a note. The correction is stored apart from the scraped row, so a
+  re-scrape keeps it, and the ledger reports that it used it.
+- The ledger flags an execution for review when its dates are out of order, when a trade settled
+  more than five business days after it traded, or when its price is more than 25% away from the
+  security's EODHD day-end price on the trade date.
+
+Existing ledgers are not changed until they are regenerated; the regenerated ones will differ on
+every foreign-currency trade whose cash settled on another day.
