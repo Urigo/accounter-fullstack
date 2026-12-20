@@ -79,7 +79,13 @@ function financialChargeSpecs(
   return {
     revaluation: {
       taxCategoryId: exchangeRevaluationTaxCategoryId,
-      matchesDated: charge => includesCounterparty(charge, exchangeRevaluationTaxCategoryId),
+      // The bank deposits revaluation books against the exchange revaluation tax category too, so
+      // that counterparty alone does not tell the two apart: the tax category the charge was
+      // created with does
+      matchesDated: charge =>
+        includesCounterparty(charge, exchangeRevaluationTaxCategoryId) &&
+        (!bankDepositInterestIncomeTaxCategoryId ||
+          charge.tax_category_id !== bankDepositInterestIncomeTaxCategoryId),
       descriptionPrefix: date => `Revaluation charge for ${date}`,
     },
     bankDepositsRevaluation: {
@@ -141,12 +147,16 @@ export function financialChargeName(kind: FinancialChargeKind, date: TimelessDat
  * loss-year tax charge, a fair value charge that booked nothing, a charge whose ledger failed or is
  * not generated yet), found by the tax category and the description they were generated with.
  *
+ * `ownerId` is the business, resolved through the ScopeProvider, and `adminContext` its own admin
+ * context, whose tax categories the charges are recognized by.
+ *
  * Every kind but the exchange revaluation is found by the year of `date`, so pass December 31 of
  * the year for them (see {@link financialChargePeriodDate}). Shared by `annualFinancialCharges`
  * and the generate mutations, so a charge the report shows is one they refuse to create again.
  */
 export async function findExistingFinancialCharges(
   injector: Injector,
+  ownerId: string,
   adminContext: AdminContext,
   date: TimelessDateString,
   kinds: readonly FinancialChargeKind[] = FINANCIAL_CHARGE_KINDS,
@@ -160,7 +170,7 @@ export async function findExistingFinancialCharges(
 
   const chargesProvider = injector.get(ChargesProvider);
   const datedCharges = await chargesProvider.getChargesByFilters({
-    ownerIds: [adminContext.ownerId],
+    ownerIds: [ownerId],
     type: 'FINANCIAL',
     fromAnyDate: date,
     toAnyDate: date,
@@ -179,7 +189,7 @@ export async function findExistingFinancialCharges(
 
   // Every generated description ends with "charge for <year>" or "charge for <date>"
   const undatedCharges = await chargesProvider.getChargesByFilters({
-    ownerIds: [adminContext.ownerId],
+    ownerIds: [ownerId],
     type: 'FINANCIAL',
     freeText: `charge for ${yearOf(date)}`,
   });

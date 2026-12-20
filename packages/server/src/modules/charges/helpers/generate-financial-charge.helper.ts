@@ -35,7 +35,7 @@ import {
 export async function getWriteTargetAdminContext(
   injector: Injector,
   ownerId: string,
-): Promise<AdminContext> {
+): Promise<{ ownerId: string; adminContext: AdminContext }> {
   const target = await injector.get(ScopeProvider).resolveWriteTarget(ownerId);
   const targetAdminContext = await injector
     .get(AdminContextProvider)
@@ -45,7 +45,7 @@ export async function getWriteTargetAdminContext(
       extensions: { code: 'NOT_FOUND' },
     });
   }
-  return targetAdminContext;
+  return { ownerId: target, adminContext: targetAdminContext };
 }
 
 /** Lower-case name of a kind for error messages, as they read before the kinds were shared */
@@ -159,9 +159,9 @@ export async function generateFinancialChargeOfKind(
   info: GraphQLResolveInfo,
 ): Promise<IGetChargesByIdsResult> {
   const { injector } = context;
-  const adminContext = await getWriteTargetAdminContext(injector, ownerId);
+  const { ownerId: targetId, adminContext } = await getWriteTargetAdminContext(injector, ownerId);
   assertNotLocked(kind, date, adminContext.ledgerLock);
-  const { taxCategoryId, description } = chargeSettings(kind, date, ownerId, adminContext);
+  const { taxCategoryId, description } = chargeSettings(kind, date, targetId, adminContext);
   const periodDate = financialChargePeriodDate(kind, date);
 
   try {
@@ -170,20 +170,21 @@ export async function generateFinancialChargeOfKind(
     const chargeId = await injector.get(TenantAwareDBClient).transaction(async client => {
       await injector
         .get(ChargesProvider)
-        .lockFinancialChargeGeneration(
-          { ownerId: adminContext.ownerId, kind, period: periodDate },
-          client,
-        );
-      const existing = await findExistingFinancialCharges(injector, adminContext, periodDate, [
-        kind,
-      ]);
+        .lockFinancialChargeGeneration({ ownerId: targetId, kind, period: periodDate }, client);
+      const existing = await findExistingFinancialCharges(
+        injector,
+        targetId,
+        adminContext,
+        periodDate,
+        [kind],
+      );
       const existingCharge = existing[kind];
       if (existingCharge) {
         throw financialChargeAlreadyExistsError(kind, date, existingCharge.id);
       }
       return insertTaggedFinancialCharge(
         injector,
-        { ownerId: adminContext.ownerId, taxCategoryId, description, tagId },
+        { ownerId: targetId, taxCategoryId, description, tagId },
         client,
       );
     });

@@ -81,15 +81,18 @@ type StoredCharge = {
   ledgerDate: string | null;
 };
 
-/** What each kind's ledger books to, so the dated lookup recognizes it */
-const LEDGER_COUNTERPARTY: Record<FinancialChargeKind, string> = {
-  revaluation: TAX_CATEGORIES.revaluation,
-  bankDepositsRevaluation: TAX_CATEGORIES.bankDepositBusiness,
-  taxExpenses: TAX_CATEGORIES.taxExpenses,
-  depreciation: TAX_CATEGORIES.depreciation,
-  recoveryReserve: TAX_CATEGORIES.recoveryReserve,
-  vacationReserve: TAX_CATEGORIES.vacationReserve,
-  securitiesFairValue: TAX_CATEGORIES.fairValueAdjustment,
+/**
+ * What each kind's ledger books to, so the dated lookup recognizes it. The bank deposits
+ * revaluation books against the exchange revaluation tax category as well, as its real ledger does.
+ */
+const LEDGER_COUNTERPARTIES: Record<FinancialChargeKind, string[]> = {
+  revaluation: [TAX_CATEGORIES.revaluation],
+  bankDepositsRevaluation: [TAX_CATEGORIES.bankDepositBusiness, TAX_CATEGORIES.revaluation],
+  taxExpenses: [TAX_CATEGORIES.taxExpenses],
+  depreciation: [TAX_CATEGORIES.depreciation],
+  recoveryReserve: [TAX_CATEGORIES.recoveryReserve],
+  vacationReserve: [TAX_CATEGORIES.vacationReserve],
+  securitiesFairValue: [TAX_CATEGORIES.fairValueAdjustment],
 };
 
 const CREATED_WITH: Record<FinancialChargeKind, string> = {
@@ -130,7 +133,7 @@ function storeCharge(
     type: 'FINANCIAL',
     tax_category_id: CREATED_WITH[kind],
     user_description: description,
-    business_array: ledgerDate ? [LEDGER_COUNTERPARTY[kind]] : null,
+    business_array: ledgerDate ? LEDGER_COUNTERPARTIES[kind] : null,
     ledgerDate,
   };
   charges.push(charge);
@@ -279,7 +282,7 @@ beforeEach(() => {
   vi.mocked(generateLedgerRecordsForFinancialCharge).mockImplementation(async charge => {
     const stored = charges.find(c => c.id === (charge as { id: string }).id)!;
     const kind = kindOfDescription(stored.user_description);
-    stored.business_array = [LEDGER_COUNTERPARTY[kind]];
+    stored.business_array = LEDGER_COUNTERPARTIES[kind];
     stored.ledgerDate =
       kind === 'revaluation'
         ? stored.user_description.slice(-10)
@@ -416,6 +419,57 @@ describe('generateRevaluationCharge', () => {
     );
 
     expect(charges).toHaveLength(2);
+  });
+});
+
+describe('the exchange revaluation and the bank deposits revaluation of one year end', () => {
+  it('generates the exchange revaluation after the bank deposits revaluation', async () => {
+    const bankDeposits = (await mutations.generateBankDepositsRevaluationCharge!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    )) as StoredCharge;
+    // its ledger books against the exchange revaluation tax category too
+    expect(bankDeposits.business_array).toContain(TAX_CATEGORIES.revaluation);
+
+    const revaluation = (await mutations.generateRevaluationCharge!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    )) as StoredCharge;
+
+    expect(revaluation.id).not.toBe(bankDeposits.id);
+    expect(charges).toHaveLength(2);
+
+    const result = (await queries.annualFinancialCharges!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    )) as Record<string, StoredCharge | null | undefined>;
+    expect(result.revaluationCharge?.id).toBe(revaluation.id);
+    expect(result.bankDepositsRevaluationCharge?.id).toBe(bankDeposits.id);
+  });
+
+  it('creates the exchange revaluation in bulk when only the bank deposits one exists', async () => {
+    storeCharge(
+      'bankDepositsRevaluation',
+      'Bank deposits revaluation charge for 2025-12-31',
+      '2025-12-31',
+    );
+
+    await mutations.generateFinancialCharges!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    );
+
+    expect(
+      generateCharge.mock.calls.map(([params]) => (params as { userDescription: string }).userDescription),
+    ).toContain('Revaluation charge for 2025-12-31');
   });
 });
 

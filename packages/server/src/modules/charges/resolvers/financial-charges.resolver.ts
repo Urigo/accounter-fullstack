@@ -33,6 +33,7 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       // business is requested explicitly, validate it is within the read scope
       // and use its admin context; otherwise default to the request's primary.
       let targetAdminContext;
+      let reportOwnerId: string;
       if (ownerId) {
         const [scopedId] = await injector.get(ScopeProvider).getReadScope([ownerId]);
         targetAdminContext = await injector
@@ -43,12 +44,20 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
             extensions: { code: 'NOT_FOUND' },
           });
         }
+        reportOwnerId = scopedId!;
       } else {
         targetAdminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+        // the request's primary business, whose admin context this is
+        reportOwnerId = targetAdminContext.ownerId;
       }
 
       // the same lookup the generate mutations refuse a duplicate by
-      const existing = await findExistingFinancialCharges(injector, targetAdminContext, year);
+      const existing = await findExistingFinancialCharges(
+        injector,
+        reportOwnerId,
+        targetAdminContext,
+        year,
+      );
 
       return {
         id: `${year}-financial-charges`,
@@ -82,23 +91,31 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       generateFinancialChargeOfKind('securitiesFairValue', { ownerId, date: year }, context, info),
     generateFinancialCharges: async (_, { date, ownerId }, context, info) => {
       const { injector } = context;
-      const adminContext = await getWriteTargetAdminContext(injector, ownerId);
+      const { ownerId: targetId, adminContext } = await getWriteTargetAdminContext(
+        injector,
+        ownerId,
+      );
       const yearEnd = `${date.substring(0, 4)}-12-31` as TimelessDateString;
 
       // Only the missing ones: each generation also checks again under its own lock, so a charge
       // created meanwhile is skipped rather than duplicated.
-      const existing = await findExistingFinancialCharges(injector, adminContext, yearEnd);
+      const existing = await findExistingFinancialCharges(
+        injector,
+        targetId,
+        adminContext,
+        yearEnd,
+      );
       const result: Partial<
         Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>
       > = { ...existing };
       for (const kind of BULK_FINANCIAL_CHARGE_KINDS) {
-        if (result[kind] || !isFinancialChargeKindConfigured(kind, ownerId, adminContext)) {
+        if (result[kind] || !isFinancialChargeKindConfigured(kind, targetId, adminContext)) {
           continue;
         }
         try {
           result[kind] = await generateFinancialChargeOfKind(
             kind,
-            { ownerId, date: yearEnd },
+            { ownerId: targetId, date: yearEnd },
             context,
             info,
           );
@@ -108,9 +125,13 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
             e.extensions?.code === FINANCIAL_CHARGE_ALREADY_EXISTS_CODE
           ) {
             // created by a concurrent request after the lookup above: report it, create nothing
-            const found = await findExistingFinancialCharges(injector, adminContext, yearEnd, [
-              kind,
-            ]);
+            const found = await findExistingFinancialCharges(
+              injector,
+              targetId,
+              adminContext,
+              yearEnd,
+              [kind],
+            );
             result[kind] = found[kind];
             continue;
           }
