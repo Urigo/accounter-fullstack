@@ -192,14 +192,14 @@ describe('depreciationReport with cost refunds', () => {
     });
 
     expect(report.summary).toMatchObject({
-      originalCost: 1_554_000,
-      reportYearRefundedCost: 355_200,
-      totalDepreciableCosts: 1_198_800,
+      originalCost: 1_702_000,
+      reportYearRefundedCost: 370_000,
+      totalDepreciableCosts: 1_332_000,
       pastYearsAccumulatedDepreciation: 113_830,
       reportYearDepreciationCorrection: 18_718,
       reportYearClaimedDepreciation: 259_074,
       totalDepreciation: 354_186,
-      netValue: 844_614,
+      netValue: 977_814,
     });
   });
 
@@ -215,18 +215,38 @@ describe('depreciationReport with cost refunds', () => {
     expect(report.summary.reportYearDisposedDepreciation).toBe(0);
   });
 
-  it('leaves assets in a 0% category out of the rows and the totals', async () => {
+  it('includes assets in a 0% category with their cost and zero depreciation', async () => {
     for (const year of [2023, 2024]) {
       const report = await runReport(year);
-      expect(report.categories.map(category => category.category.id)).not.toContain(
+      expect(report.categories.map(category => category.category.id)).toContain(
         'category-trademarks',
       );
-      expect(recordById(report, 'trademarks')).toBeUndefined();
+      expect(recordById(report, 'trademarks')).toMatchObject({
+        statutoryDepreciationRate: 0,
+        reportYearClaimedDepreciation: 0,
+        pastYearsAccumulatedDepreciation: 0,
+        totalDepreciation: 0,
+      });
     }
 
     const report2023 = await runReport(2023);
-    // the additions are the three depreciated assets only: 592,000 + 740,000 + 222,000
-    expect(report2023.summary.reportYearDelta).toBe(1_554_000);
+    expect(recordById(report2023, 'trademarks')).toMatchObject({
+      originalCost: 0,
+      reportYearDelta: 148_000,
+      totalDepreciableCosts: 148_000,
+      netValue: 148_000,
+    });
+    // the additions are all four assets: 592,000 + 740,000 + 222,000 + 148,000
+    expect(report2023.summary.reportYearDelta).toBe(1_702_000);
+
+    const report2024 = await runReport(2024);
+    expect(recordById(report2024, 'trademarks')).toMatchObject({
+      originalCost: 148_000,
+      reportYearRefundedCost: 14_800,
+      totalDepreciableCosts: 133_200,
+      totalDepreciation: 0,
+      netValue: 133_200,
+    });
   });
 
   it('leaves an asset fully refunded in an earlier year off the later years', async () => {
@@ -248,9 +268,9 @@ describe('depreciationReport with cost refunds', () => {
     );
     expect(goodwill2025?.records).toEqual([]);
     expect(goodwill2025?.summary).toMatchObject({ originalCost: 0, totalDepreciableCosts: 0 });
-    // software and customer relationships only, at their 2024 closing figures
+    // software, customer relationships and trademarks at their 2024 closing figures
     expect(report2025.summary).toMatchObject({
-      originalCost: 1_198_800,
+      originalCost: 1_332_000,
       reportYearRefundedCost: 0,
       pastYearsAccumulatedDepreciation: 354_186,
       reportYearDepreciationCorrection: 0,

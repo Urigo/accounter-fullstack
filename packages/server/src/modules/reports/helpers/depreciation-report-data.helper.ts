@@ -327,11 +327,6 @@ function isClosedBeforeYear(
   );
 }
 
-/** A category with a 0% rate holds assets that are not depreciated, such as trademarks */
-function isDepreciated(category: Pick<IGetAllDepreciationCategoriesResult, 'percentage'>) {
-  return Number(category.percentage) > 0;
-}
-
 /** Locale-independent string order, so the report order does not depend on the server's locale */
 function compareStrings(a: string, b: string) {
   if (a < b) {
@@ -391,20 +386,12 @@ async function computeDepreciationReport(
     depreciationCategoriesPromise,
   ]);
 
-  // Assets in categories that are not depreciated (0%) stay off the report: no rows, no totals
-  const notDepreciatedCategoryIds = new Set(
-    depreciationCategories
-      .filter(category => !isDepreciated(category))
-      .map(category => category.id),
-  );
+  // Categories with a 0% rate (assets that are not depreciated, such as trademarks) are shown
+  // with their cost and zero depreciation, so their net value equals their cost.
   const categoryMap = new Map<
     string,
     { category: IGetAllDepreciationCategoriesResult; assets: DepreciationReportAssetRecord[] }
-  >(
-    depreciationCategories
-      .filter(category => isDepreciated(category))
-      .map(category => [category.id, { category, assets: [] }]),
-  );
+  >(depreciationCategories.map(category => [category.id, { category, assets: [] }]));
 
   // Another business's assets stay off the report. Filtered before any per-asset loading, so
   // their charges, transactions and disposals are not loaded either.
@@ -412,9 +399,6 @@ async function computeDepreciationReport(
 
   await Promise.all(
     ownerRecords.map(async record => {
-      if (notDepreciatedCategoryIds.has(record.category)) {
-        return;
-      }
       const depreciationCategory = categoryMap.get(record.category);
       if (!depreciationCategory) {
         console.error('No depreciation category for depreciation record', record);

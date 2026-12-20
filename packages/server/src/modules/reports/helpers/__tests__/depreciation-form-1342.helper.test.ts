@@ -391,6 +391,34 @@ describe('buildForm1342', () => {
       ]);
     });
 
+    it('leaves assets in a 0% category off the form and out of the grand total', () => {
+      const trademarks = report([
+        { id: 'computers', name: 'מחשבים', percentage: '33', records: [fullYear] },
+        {
+          id: 'trademarks',
+          name: 'סימני מסחר',
+          percentage: '0',
+          records: [
+            asset({
+              id: 'trademark',
+              activationDate: '2024-01-01',
+              rate: 0,
+              originalCost: 148_000,
+              yearDepreciation: 0,
+              pastDepreciation: 0,
+            }),
+          ],
+        },
+      ]);
+
+      const result = buildForm1342(trademarks, BUSINESS, GENERATED_AT);
+
+      expect(result.rows.some(row => row.description === 'trademark')).toBe(false);
+      expect(result.rows.some(row => row.label?.includes('סימני מסחר'))).toBe(false);
+      expect(result.rows.at(-1)!.totalDepreciableCost).toBe(11_367);
+      expect(result.totalYearDepreciation).toBe(3751);
+    });
+
     it('numbers the categories from 1 and gives the heading only its statutory rate', () => {
       const headers = result.rows.filter(r => r.kind === 'CATEGORY_HEADER');
       expect(headers.map(r => [r.categoryNumber, r.statutoryRate])).toEqual([

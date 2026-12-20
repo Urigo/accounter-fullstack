@@ -337,6 +337,7 @@ describe('getDepreciationReport ordering', () => {
         'category-computers',
         'category-appliances',
         'category-furniture',
+        'category-trademarks',
       ]);
       expect(report.categories[0].records.map(record => record.id)).toEqual([
         'computer-feb',
