@@ -594,12 +594,19 @@ describe('a withholding account on the tax payable line', () => {
 });
 
 describe('the refund linkage check', () => {
-  it('looks only at money received from the tax authority', () => {
-    // interest income credited against the tax authority with no money received: not a refund
-    const records = [record('reclass', '2025-07-01', [TAX_AUTHORITY, 20], [INTEREST_INCOME, 20])];
-    const result = buildTaxPayableRollForward(
-      input({ records, computedTax: 0, taxExpensesChargeId: null, ledgerClosingBalance: -20 }),
-    );
+  /** Interest credited against the tax authority with no money moving: a year-end correction */
+  const correction = (incomeAccount: string) => [
+    record('correction', '2025-12-31', [TAX_AUTHORITY, 20], [incomeAccount, 20]),
+  ];
+  const base = { computedTax: 0, taxExpensesChargeId: null, ledgerClosingBalance: -20 };
+
+  it('checks income against the tax authority with no money received, and fails it when taxable', () => {
+    const result = buildTaxPayableRollForward(input({ ...base, records: correction(INTEREST_INCOME) }));
+    expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(false);
+  });
+
+  it('passes it on a tax-excluded account on sort code 990', () => {
+    const result = buildTaxPayableRollForward(input({ ...base, records: correction(LINKAGE_EXCLUDED) }));
     expect(result.checks.find(c => c.kind === 'REFUND_LINKAGE_EXCLUDED')!.passed).toBe(true);
   });
 });
