@@ -32,6 +32,7 @@ import {
 import { getChargeLedgerValidationStatus } from '../helpers/ledger-validation-status.helper.js';
 import { mergeChargesExecutor } from '../helpers/merge-charges.helper.js';
 import { loadNode } from '../helpers/node.helper.js';
+import { refuseSpreadChangeIntoLockedYear } from '../helpers/spread-lock.helper.js';
 import { ChargeDiscussionsProvider } from '../providers/charge-discussions.provider.js';
 import { ChargeSpreadProvider } from '../providers/charge-spread.provider.js';
 import { ChargesProvider } from '../providers/charges.provider.js';
@@ -237,6 +238,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeId,
       };
       try {
+        if (fields?.yearsOfRelevance?.length) {
+          await refuseSpreadChangeIntoLockedYear(injector, [chargeId], fields.yearsOfRelevance);
+        }
         const updatedCharge = await injector
           .get(ChargesProvider)
           .updateCharge({ ...adjustedFields })
@@ -381,6 +385,9 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeIds,
       };
       try {
+        if (fields?.yearsOfRelevance?.length) {
+          await refuseSpreadChangeIntoLockedYear(injector, chargeIds, fields.yearsOfRelevance);
+        }
         const res = await injector
           .get(ChargesProvider)
           .batchUpdateCharges({ ...adjustedFields })

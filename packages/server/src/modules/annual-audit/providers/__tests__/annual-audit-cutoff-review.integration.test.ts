@@ -18,7 +18,7 @@ import { AnnualAuditProvider } from '../annual-audit.provider.js';
 
 let pool: Pool;
 const OWNER = randomUUID();
-const YEAR = 2025;
+const YEAR = 2030;
 
 function authContextProvider(): AuthContextProvider {
   return {
@@ -66,6 +66,10 @@ afterAll(async () => {
   await pool.query('DELETE FROM accounter_schema.annual_audit_step_status WHERE owner_id = $1', [
     OWNER,
   ]);
+  await pool.query(
+    'DELETE FROM accounter_schema.annual_audit_cutoff_settings WHERE owner_id = $1',
+    [OWNER],
+  );
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = $1', [OWNER]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = $1', [OWNER]);
 });
@@ -128,7 +132,54 @@ describe('AnnualAuditProvider cut-off reviews', () => {
     });
   });
 
+  it('keeps the one note of the minor bills in its own section', async () => {
+    const provider = createProvider();
+    const row = await provider.setCutoffReview({
+      ownerId: OWNER,
+      year: YEAR + 1,
+      stepId: CUTOFF_STEP_ID,
+      section: 'minorBills',
+      key: 'all',
+      value: { note: 'small items', chargeIds: ['m1'], at: 'then' },
+    });
+    expect(JSON.parse(row.evidence!)).toEqual({
+      minorBills: { all: { note: 'small items', chargeIds: ['m1'], at: 'then' } },
+    });
+  });
+
   it('has no evidence for a year with no row', async () => {
     expect(await createProvider().getStepEvidence(OWNER, 1999, CUTOFF_STEP_ID)).toBeUndefined();
+  });
+});
+
+describe('AnnualAuditProvider cut-off settings', () => {
+  it('gives the defaults until set, then keeps what is not given again', async () => {
+    const provider = createProvider();
+    expect(await provider.getCutoffSettings(OWNER)).toEqual({
+      swingRatio: 0.5,
+      swingMinimumAmount: 10_000,
+      monthsAfterYearEnd: 2,
+      materialityAmount: 5000,
+    });
+
+    expect(await provider.setCutoffSettings(OWNER, { materialityAmount: 2500 })).toEqual({
+      swingRatio: 0.5,
+      swingMinimumAmount: 10_000,
+      monthsAfterYearEnd: 2,
+      materialityAmount: 2500,
+    });
+    await provider.setCutoffSettings(OWNER, { swingRatio: 0.25, monthsAfterYearEnd: 3 });
+    expect(await provider.getCutoffSettings(OWNER)).toEqual({
+      swingRatio: 0.25,
+      swingMinimumAmount: 10_000,
+      monthsAfterYearEnd: 3,
+      materialityAmount: 2500,
+    });
+  });
+
+  it('refuses months out of range at the database too', async () => {
+    await expect(
+      createProvider().setCutoffSettings(OWNER, { monthsAfterYearEnd: 13 }),
+    ).rejects.toThrow();
   });
 });

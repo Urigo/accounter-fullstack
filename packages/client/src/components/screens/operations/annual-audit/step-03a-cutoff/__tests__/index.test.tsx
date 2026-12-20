@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AnnualAuditAccrualAccount,
+  AnnualAuditCutoffBillClass,
   AnnualAuditCutoffBillDirection,
   AnnualAuditCutoffReviewKind,
   AnnualAuditStepStatus,
@@ -24,6 +25,9 @@ vi.mock('@/hooks/use-update-charge.js', () => ({
 }));
 vi.mock('@/hooks/use-regenerate-ledger-records.js', () => ({
   useRegenerateLedgerRecords: () => ({ fetching: false, regenerateLedgerRecords: regenerateMock }),
+}));
+vi.mock('@/hooks/use-set-annual-audit-cutoff-settings.js', () => ({
+  useSetAnnualAuditCutoffSettings: () => ({ fetching: false, setCutoffSettings: vi.fn() }),
 }));
 vi.mock('@/hooks/use-set-annual-audit-cutoff-review.js', () => ({
   useSetAnnualAuditCutoffReview: () => ({ fetching: false, setCutoffReview: setCutoffReviewMock }),
@@ -57,7 +61,7 @@ function account(
   flagged = false,
 ) {
   return {
-    id: `owner:2025:${kind}`,
+    id: `owner:2030:${kind}`,
     account: kind,
     taxCategory: { id: `tc-${kind}`, name: `Category ${kind}` },
     closingBalance: amount(closing),
@@ -68,7 +72,7 @@ function account(
     acknowledgement: null,
     charges: [
       {
-        id: `owner:2025:${kind}:charge-x`,
+        id: `owner:2030:${kind}:charge-x`,
         chargeId: 'charge-x',
         charge: { id: 'charge-x', userDescription: 'Example hosting' },
         closingAmount: amount(closing),
@@ -78,31 +82,113 @@ function account(
   };
 }
 
-const BILL = {
-  id: 'owner:2025:charge-1',
-  chargeId: 'charge-1',
-  documentType: DocumentType.Invoice,
-  documentDate: '2026-01-10',
-  direction: AnnualAuditCutoffBillDirection.Expense,
-  counterparty: { id: 'supplier-a', name: 'Supplier A' },
-  totalAmount: amount(1180),
-  netAmount: amount(1000),
-  description: 'Hosting',
-  servicePeriodHint: 'billing period December 1 to December 31',
-  spreadYears: [],
-  accrued: false,
-  dismissal: null,
-};
+function bill(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'owner:2030:charge-1',
+    chargeId: 'charge-1',
+    documentType: DocumentType.Invoice,
+    documentDate: '2031-01-01',
+    direction: AnnualAuditCutoffBillDirection.Expense,
+    counterparty: { id: 'supplier-a', name: 'Supplier A' },
+    totalAmount: amount(11_800),
+    netAmount: amount(10_000),
+    description: 'Cloud usage',
+    documents: [
+      {
+        documentId: 'doc-1',
+        documentDate: '2031-01-01',
+        netAmount: amount(10_000),
+        servicePeriodHint: 'billing period December 1 - December 31',
+        periodStart: '2030-12-01',
+        periodEnd: '2030-12-31',
+        closingYearShare: amount(10_000),
+        calculation: 'the whole period 2030-12-01 to 2030-12-31 falls in the year: ₪ 10,000',
+      },
+    ],
+    billClass: AnnualAuditCutoffBillClass.ClosingYear,
+    spreadYears: [],
+    accrued: false,
+    proposal: {
+      closingYearShare: amount(10_000),
+      localShare: amount(10_000),
+      wholeCharge: true,
+      refusal: null,
+    },
+    belowMateriality: false,
+    blocking: true,
+    dismissal: null,
+    ...overrides,
+  };
+}
 
-function render(status: AnnualAuditStepStatus = AnnualAuditStepStatus.Pending) {
+const CROSSING = bill({
+  id: 'owner:2030:charge-2',
+  chargeId: 'charge-2',
+  counterparty: { id: 'supplier-b', name: 'Supplier B' },
+  documents: [
+    {
+      documentId: 'doc-2',
+      documentDate: '2031-01-10',
+      netAmount: amount(31_000),
+      servicePeriodHint: 'Dec 18 - Jan 17',
+      periodStart: '2030-12-18',
+      periodEnd: '2031-01-17',
+      closingYearShare: amount(14_000),
+      calculation: '14/31 days of 2030-12-18 to 2031-01-17 × ₪ 31,000 = ₪ 14,000',
+    },
+  ],
+  proposal: {
+    closingYearShare: amount(14_000),
+    localShare: amount(14_000),
+    wholeCharge: false,
+    refusal: null,
+  },
+});
+
+const MINOR = bill({
+  id: 'owner:2030:charge-3',
+  chargeId: 'charge-3',
+  counterparty: { id: 'supplier-c', name: 'Supplier C' },
+  documents: [
+    {
+      documentId: 'doc-3',
+      documentDate: '2031-01-20',
+      netAmount: amount(1000),
+      servicePeriodHint: null,
+      periodStart: null,
+      periodEnd: null,
+      closingYearShare: null,
+      calculation: null,
+    },
+  ],
+  billClass: AnnualAuditCutoffBillClass.NoPeriod,
+  proposal: null,
+  belowMateriality: true,
+  blocking: false,
+});
+
+function render(
+  status: AnnualAuditStepStatus = AnnualAuditStepStatus.Pending,
+  bills: unknown[] = [bill()],
+  extra: Record<string, unknown> = {},
+) {
   const refetch = vi.fn();
   useQueryMock.mockReturnValue([
     {
       data: {
         annualAuditCutoff: {
-          id: 'owner:2025',
-          monthsAfterYearEnd: 2,
-          windowEnd: '2026-02-28',
+          id: 'owner:2030',
+          settings: {
+            id: 'owner',
+            swingRatio: 0.5,
+            swingMinimumAmount: 10_000,
+            monthsAfterYearEnd: 2,
+            materialityAmount: 5000,
+          },
+          windowEnd: '2031-02-28',
+          ledgerLock: null,
+          closingYearLocked: false,
+          ...extra,
           status,
           accounts: [
             account(AnnualAuditAccrualAccount.ExpensesToPay, 100_000, 20_000, true),
@@ -110,7 +196,7 @@ function render(status: AnnualAuditStepStatus = AnnualAuditStepStatus.Pending) {
             account(AnnualAuditAccrualAccount.IncomeToCollect, 0, 0),
             account(AnnualAuditAccrualAccount.IncomeInAdvance, 0, 0),
           ],
-          bills: [BILL],
+          bills,
         },
       },
       fetching: false,
@@ -127,7 +213,7 @@ function render(status: AnnualAuditStepStatus = AnnualAuditStepStatus.Pending) {
       <Step03aCutoff
         id="3a"
         title="Cut-off and Accruals"
-        year={2025}
+        year={2030}
         adminBusinessId="owner"
         manualData={undefined}
         onStatusChange={(_, value) => statuses.push(value)}
@@ -155,7 +241,8 @@ describe('Step03aCutoff', () => {
     expect(text).toContain('₪ 20,000');
     expect(text).toContain('80%');
     expect(text).toContain('Supplier A');
-    expect(text).toContain('billing period December 1 to December 31');
+    expect(text).toContain('billing period December 1 - December 31');
+    expect(text).toContain('Likely belongs to 2030');
     expect(buttonWithText('Acknowledge')).toBeDefined();
   });
 
@@ -169,19 +256,19 @@ describe('Step03aCutoff', () => {
     expect(document.body.textContent).toContain('Example hosting');
   });
 
-  it('proposes the spread, and changes nothing until the user confirms', async () => {
+  it('proposes the whole charge, and changes nothing until the user confirms', async () => {
     updateChargeMock.mockResolvedValue({ id: 'charge-1' });
     regenerateMock.mockResolvedValue([]);
     const { refetch } = render();
 
-    act(() => buttonWithText('Accrue in 2025')!.click());
+    act(() => buttonWithText('Accrue in 2030')!.click());
     expect(document.body.textContent).toContain('expenses to pay');
     expect(updateChargeMock).not.toHaveBeenCalled();
 
     await act(async () => buttonWithText('Confirm and regenerate ledger')!.click());
     expect(updateChargeMock).toHaveBeenCalledWith({
       chargeId: 'charge-1',
-      fields: { yearsOfRelevance: [{ year: '2025-12-31' }] },
+      fields: { yearsOfRelevance: [{ year: '2030-12-31' }] },
     });
     expect(regenerateMock).toHaveBeenCalledWith(['charge-1']);
     expect(refetch).toHaveBeenCalled();
@@ -190,7 +277,7 @@ describe('Step03aCutoff', () => {
   it('does not regenerate the ledger when the charge update fails', async () => {
     updateChargeMock.mockResolvedValue(undefined);
     render();
-    act(() => buttonWithText('Accrue in 2025')!.click());
+    act(() => buttonWithText('Accrue in 2030')!.click());
     await act(async () => buttonWithText('Confirm and regenerate ledger')!.click());
     expect(regenerateMock).not.toHaveBeenCalled();
   });
@@ -216,10 +303,75 @@ describe('Step03aCutoff', () => {
     expect(setCutoffReviewMock).toHaveBeenCalledWith({
       input: {
         ownerId: 'owner',
-        year: 2025,
+        year: 2030,
         kind: AnnualAuditCutoffReviewKind.Bill,
         key: 'charge-1',
         note: 'A service of next year',
+        clear: false,
+      },
+    });
+  });
+  it('proposes the share of a period that crosses year end, by days', async () => {
+    updateChargeMock.mockResolvedValue({ id: 'charge-2' });
+    regenerateMock.mockResolvedValue([]);
+    render(AnnualAuditStepStatus.Pending, [CROSSING]);
+
+    act(() => buttonWithText('Accrue in 2030')!.click());
+    expect(document.body.textContent).toContain('14/31 days of 2030-12-18 to 2031-01-17');
+    await act(async () => buttonWithText('Confirm and regenerate ledger')!.click());
+    expect(updateChargeMock).toHaveBeenCalledWith({
+      chargeId: 'charge-2',
+      fields: { yearsOfRelevance: [{ year: '2030-12-31', amount: 14_000 }] },
+    });
+  });
+
+  it('shows a refusal instead of the confirm button', () => {
+    render(AnnualAuditStepStatus.Pending, [
+      bill({
+        proposal: {
+          closingYearShare: amount(8000),
+          localShare: amount(8000),
+          wholeCharge: false,
+          refusal: 'The ledger cannot split a charge of several documents across years.',
+        },
+      }),
+    ]);
+    act(() => buttonWithText('Accrue in 2030')!.click());
+    expect(document.body.textContent).toContain('cannot split');
+    expect(buttonWithText('Confirm and regenerate ledger')).toBeUndefined();
+  });
+
+  it('refuses a bill with no period in a locked year', () => {
+    render(
+      AnnualAuditStepStatus.Pending,
+      [bill({ billClass: AnnualAuditCutoffBillClass.NoPeriod, proposal: null })],
+      { ledgerLock: '2030-12-31', closingYearLocked: true },
+    );
+    expect(document.body.textContent).toContain('The ledger is locked through 2030');
+    act(() => buttonWithText('Accrue in 2030')!.click());
+    expect(document.body.textContent).toContain('prior-period correction');
+    expect(buttonWithText('Confirm and regenerate ledger')).toBeUndefined();
+  });
+
+  it('dismisses the minor bills with one note', async () => {
+    setCutoffReviewMock.mockResolvedValue({ id: 'row' });
+    render(AnnualAuditStepStatus.Pending, [MINOR]);
+    expect(document.body.textContent).toContain('Below materiality');
+    act(() => buttonWithText('Dismiss 1 minor bills with one note')!.click());
+    const textarea = document.querySelector('#cutoff-review-note') as HTMLTextAreaElement;
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+      setter.call(textarea, 'Small items');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => buttonWithText('Dismiss all')!.click());
+    expect(setCutoffReviewMock).toHaveBeenCalledWith({
+      input: {
+        ownerId: 'owner',
+        year: 2030,
+        kind: AnnualAuditCutoffReviewKind.MinorBills,
+        key: null,
+        note: 'Small items',
         clear: false,
       },
     });

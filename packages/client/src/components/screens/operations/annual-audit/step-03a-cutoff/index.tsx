@@ -7,6 +7,7 @@ import { useUpdateCharge } from '@/hooks/use-update-charge.js';
 import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditAccrualAccount,
+  AnnualAuditCutoffBillClass,
   AnnualAuditCutoffDocument,
   AnnualAuditCutoffReviewKind,
   AnnualAuditStepStatus,
@@ -17,14 +18,6 @@ import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { CardContent } from '../../../../ui/card.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
-import { Label } from '../../../../ui/label.js';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../../../../ui/select.js';
 import {
   Table,
   TableBody,
@@ -36,16 +29,26 @@ import {
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { AccrueBillDialog, type CutoffBill } from './accrue-bill-dialog.js';
+import { BillsSection } from './bills-section.js';
 import { proposedSpread } from './cutoff-proposal.js';
+import { CutoffSettingsForm } from './cutoff-settings-form.js';
 import { ReviewNoteDialog } from './review-note-dialog.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
-  query AnnualAuditCutoff($ownerId: UUID!, $year: Int!, $monthsAfterYearEnd: Int) {
-    annualAuditCutoff(ownerId: $ownerId, year: $year, monthsAfterYearEnd: $monthsAfterYearEnd) {
+  query AnnualAuditCutoff($ownerId: UUID!, $year: Int!) {
+    annualAuditCutoff(ownerId: $ownerId, year: $year) {
       id
-      monthsAfterYearEnd
+      settings {
+        id
+        swingRatio
+        swingMinimumAmount
+        monthsAfterYearEnd
+        materialityAmount
+      }
       windowEnd
+      ledgerLock
+      closingYearLocked
       status
       accounts {
         id
@@ -107,11 +110,42 @@ import { ReviewNoteDialog } from './review-note-dialog.js';
           formatted
         }
         description
-        servicePeriodHint
+        documents {
+          documentId
+          documentDate
+          netAmount {
+            raw
+            formatted
+          }
+          servicePeriodHint
+          periodStart
+          periodEnd
+          closingYearShare {
+            raw
+            formatted
+          }
+          calculation
+        }
+        billClass
         spreadYears
         accrued
+        proposal {
+          closingYearShare {
+            raw
+            formatted
+          }
+          localShare {
+            raw
+            formatted
+          }
+          wholeCharge
+          refusal
+        }
+        belowMateriality
+        blocking
         dismissal {
           note
+          bulk
         }
       }
     }
@@ -122,8 +156,6 @@ type CutoffAccount = AnnualAuditCutoffQuery['annualAuditCutoff']['accounts'][num
 
 /** The cut-off step's id: a letter id between the opening balance (3) and financial charges (4) */
 export const CUTOFF_STEP_ID = '3a';
-
-const MONTH_OPTIONS = [1, 2, 3, 4, 6];
 
 export const ACCRUAL_ACCOUNT_LABELS: Record<AnnualAuditAccrualAccount, string> = {
   [AnnualAuditAccrualAccount.ExpensesToPay]: 'Expenses to pay (accrued expenses)',
@@ -175,16 +207,16 @@ interface Step03aProps extends BaseStepProps {
 export function Step03aCutoff(props: Step03aProps): ReactElement {
   const { adminBusinessId, id, onStatusChange, year, manualData } = props;
   const [isExpanded, setIsExpanded] = useState(false);
-  const [months, setMonths] = useState(2);
   const [overriddenStatus, setOverriddenStatus] = useState<StepStatus | undefined>(undefined);
   const [openAccounts, setOpenAccounts] = useState<ReadonlySet<string>>(() => new Set());
   const [accruing, setAccruing] = useState<CutoffBill | null>(null);
   const [dismissing, setDismissing] = useState<CutoffBill | null>(null);
   const [acknowledging, setAcknowledging] = useState<CutoffAccount | null>(null);
+  const [dismissingMinor, setDismissingMinor] = useState(false);
 
   const [{ data, fetching, error }, refetch] = useQuery({
     query: AnnualAuditCutoffDocument,
-    variables: { ownerId: adminBusinessId!, year, monthsAfterYearEnd: months },
+    variables: { ownerId: adminBusinessId!, year },
     pause: !adminBusinessId,
   });
   const refetchCutoff = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
@@ -216,7 +248,16 @@ export function Step03aCutoff(props: Step03aProps): ReactElement {
     onStatusChange?.(id, finalStatus);
   }, [finalStatus, onStatusChange, id]);
 
-  const openBills = cutoff?.bills.filter(bill => !bill.accrued && !bill.dismissal).length ?? 0;
+  const openBills =
+    cutoff?.bills.filter(bill => bill.blocking && !bill.accrued && !bill.dismissal).length ?? 0;
+  const minorBills =
+    cutoff?.bills.filter(
+      bill =>
+        !bill.blocking &&
+        !bill.accrued &&
+        !bill.dismissal &&
+        bill.billClass !== AnnualAuditCutoffBillClass.AfterYearEnd,
+    ) ?? [];
   const openSwings =
     cutoff?.accounts.filter(account => account.flagged && !account.acknowledgement).length ?? 0;
 
@@ -244,7 +285,7 @@ export function Step03aCutoff(props: Step03aProps): ReactElement {
   );
 
   const saveReview = useCallback(
-    async (kind: AnnualAuditCutoffReviewKind, key: string, note: string | null) => {
+    async (kind: AnnualAuditCutoffReviewKind, key: string | null, note: string | null) => {
       if (!adminBusinessId) return false;
       const result = await setCutoffReview({
         input: { ownerId: adminBusinessId, year, kind, key, note, clear: note === null },
@@ -420,115 +461,53 @@ export function Step03aCutoff(props: Step03aProps): ReactElement {
                   <h4 className="text-sm font-semibold">
                     Bills dated after year end (to {cutoff?.windowEnd ?? '...'})
                   </h4>
-                  <div className="flex items-center gap-2">
-                    <Label className="text-xs text-muted-foreground">Months after year end</Label>
-                    <Select
-                      value={String(months)}
-                      onValueChange={value => setMonths(Number(value))}
+                  {minorBills.length > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setDismissingMinor(true)}
                     >
-                      <SelectTrigger className="h-8 w-20 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {MONTH_OPTIONS.map(option => (
-                          <SelectItem key={option} value={String(option)} className="text-xs">
-                            {option}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                      Dismiss {minorBills.length} minor bills with one note
+                    </Button>
+                  )}
                 </div>
+                {cutoff?.closingYearLocked && (
+                  <Alert>
+                    <AlertTitle>The ledger is locked through {year}</AlertTitle>
+                    <AlertDescription>
+                      Nothing can be accrued into {year} any more (locked up to {cutoff.ledgerLock}
+                      ). Book a missed accrual in the next open year as a prior-period correction,
+                      and dismiss the bill here with a note saying so.
+                    </AlertDescription>
+                  </Alert>
+                )}
                 {cutoff && cutoff.bills.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
                     No expense or income documents dated in the window.
                   </p>
                 ) : (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Date</TableHead>
-                        <TableHead>Counterparty</TableHead>
-                        <TableHead className="text-right">Amount</TableHead>
-                        <TableHead>Service period / description</TableHead>
-                        <TableHead>Review</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {cutoff?.bills.map(bill => (
-                        <TableRow key={bill.id}>
-                          <TableCell className="whitespace-nowrap">
-                            <a
-                              className="underline"
-                              href={ROUTES.CHARGES.DETAIL(bill.chargeId)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {bill.documentDate}
-                            </a>
-                            <span className="block text-xs text-muted-foreground">
-                              {bill.direction === 'EXPENSE' ? 'Expense' : 'Income'}
-                            </span>
-                          </TableCell>
-                          <TableCell>{bill.counterparty?.name ?? '-'}</TableCell>
-                          <TableCell className="text-right whitespace-nowrap">
-                            {bill.totalAmount.formatted}
-                            <span className="block text-xs text-muted-foreground">
-                              net {bill.netAmount.formatted}
-                            </span>
-                          </TableCell>
-                          <TableCell className="text-xs">
-                            {bill.servicePeriodHint && (
-                              <Badge variant="secondary" className="mb-1">
-                                {bill.servicePeriodHint}
-                              </Badge>
-                            )}
-                            <span className="block text-muted-foreground">{bill.description}</span>
-                          </TableCell>
-                          <TableCell>
-                            {bill.accrued ? (
-                              <div className="flex items-center gap-1 text-xs">
-                                <CheckCircle2 className="h-4 w-4 text-green-600" />
-                                Accrued in {year}
-                              </div>
-                            ) : bill.dismissal ? (
-                              <div className="flex items-start gap-2 text-xs">
-                                <span>Dismissed: {bill.dismissal.note}</span>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    saveReview(
-                                      AnnualAuditCutoffReviewKind.Bill,
-                                      bill.chargeId,
-                                      null,
-                                    )
-                                  }
-                                >
-                                  Reopen
-                                </Button>
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap gap-2">
-                                <Button size="sm" disabled={busy} onClick={() => setAccruing(bill)}>
-                                  Accrue in {year}
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() => setDismissing(bill)}
-                                >
-                                  Dismiss
-                                </Button>
-                              </div>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                  <BillsSection
+                    bills={cutoff?.bills ?? []}
+                    year={year}
+                    busy={busy}
+                    onAccrue={setAccruing}
+                    onDismiss={setDismissing}
+                    onReopen={bill =>
+                      saveReview(AnnualAuditCutoffReviewKind.Bill, bill.chargeId, null)
+                    }
+                  />
+                )}
+              </section>
+
+              <section className="space-y-2">
+                <h4 className="text-sm font-semibold">Settings of this business</h4>
+                {cutoff && (
+                  <CutoffSettingsForm
+                    ownerId={adminBusinessId}
+                    settings={cutoff.settings}
+                    onSaved={refetchCutoff}
+                  />
                 )}
               </section>
             </CardContent>
@@ -550,9 +529,23 @@ export function Step03aCutoff(props: Step03aProps): ReactElement {
       <AccrueBillDialog
         bill={accruing}
         year={year}
+        ledgerLock={cutoff?.ledgerLock ?? null}
         saving={updatingCharge || regenerating}
         onOpenChange={open => !open && setAccruing(null)}
         onConfirm={onAccrue}
+      />
+      <ReviewNoteDialog
+        open={dismissingMinor}
+        onOpenChange={setDismissingMinor}
+        title="Dismiss the minor bills"
+        description={`${minorBills.length} bills are below the materiality amount (${cutoff?.settings.materialityAmount ?? ''} in the local currency). One note dismisses them all; a bill that becomes material later needs its own.`}
+        confirmLabel="Dismiss all"
+        saving={savingReview}
+        onConfirm={async note => {
+          if (await saveReview(AnnualAuditCutoffReviewKind.MinorBills, null, note)) {
+            setDismissingMinor(false);
+          }
+        }}
       />
       <ReviewNoteDialog
         open={!!dismissing}

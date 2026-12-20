@@ -1,4 +1,12 @@
+import { GraphQLError } from 'graphql';
+import { formatFinancialAmount } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
+import {
+  daysBetween,
+  daysInYear,
+  parseServicePeriod,
+  type ServicePeriod,
+} from './service-period.helper.js';
 
 /**
  * The cut-off and accruals step of the annual audit (step 3a): the four balance-sheet accounts that
@@ -164,6 +172,24 @@ export function isSwingFlagged(
 
 // ─── Bills after year end ────────────────────────────────────────────────
 
+/** A bill with no stated period, or a closing-year share, below it does not hold the step back. */
+export const DEFAULT_MATERIALITY_AMOUNT = 5000;
+
+/** The stored thresholds of the step, per business; each has the default above when unset. */
+export interface CutoffSettings {
+  swingRatio: number;
+  swingMinimumAmount: number;
+  monthsAfterYearEnd: number;
+  materialityAmount: number;
+}
+
+export const DEFAULT_CUTOFF_SETTINGS: CutoffSettings = {
+  swingRatio: DEFAULT_SWING_RATIO,
+  swingMinimumAmount: DEFAULT_SWING_MINIMUM_AMOUNT,
+  monthsAfterYearEnd: DEFAULT_CUTOFF_MONTHS_AFTER_YEAR_END,
+  materialityAmount: DEFAULT_MATERIALITY_AMOUNT,
+};
+
 /** Document types that book an income or an expense, as the ledger reads them. */
 export const CUTOFF_DOCUMENT_TYPES = [
   'INVOICE',
@@ -173,7 +199,7 @@ export const CUTOFF_DOCUMENT_TYPES = [
 ] as const;
 export type CutoffDocumentType = (typeof CUTOFF_DOCUMENT_TYPES)[number];
 
-/** The invoice-like types: when a charge has one, its receipts do not date the charge. */
+/** The invoice-like types: when a charge has one, its receipts do not book it. */
 const INVOICE_TYPES: ReadonlySet<string> = new Set([
   'INVOICE',
   'INVOICE_RECEIPT',
@@ -195,23 +221,115 @@ export interface CutoffDocument {
   remarks: string | null;
 }
 
+/**
+ * - CLOSING_YEAR: a document of the charge states a period inside the closing year or overlapping
+ *   it. Under the accrual basis that share belongs to the closing year.
+ * - AFTER_YEAR_END: every document states a period entirely after year end. Nothing to do.
+ * - NO_PERIOD: some document states no period (or one entirely before the closing year), so the
+ *   documents alone do not tell. It needs a look when it is material.
+ */
+export type CutoffBillClass = 'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'NO_PERIOD';
+
+export interface CutoffBillDocument {
+  document: CutoffDocument;
+  /** the total less VAT, in the document currency: what the ledger spreads across years */
+  netAmount: number;
+  period: ServicePeriod | null;
+  /** days of the period inside the closing year; null without a period */
+  closingYearDays: number | null;
+  periodDays: number | null;
+  /** the net amount's closing-year share by days; null when the period does not touch the year */
+  closingYearShare: number | null;
+  /** the document currency in the local currency, at the document date; null when unknown */
+  localRate: number | null;
+}
+
+export interface CutoffProposal {
+  /** the closing-year share, net of VAT, in the document currency */
+  closingYearShare: number;
+  /** true when the share is the whole charge: the spread then carries no amount */
+  wholeCharge: boolean;
+  /** the share in the local currency; null when a rate is missing */
+  localShare: number | null;
+  /** why the proposal cannot be accepted here; null when it can */
+  refusal: string | null;
+}
+
 export interface CutoffBill {
   chargeId: string;
   /** the document that dates the charge: its earliest invoice, or its earliest receipt */
   document: CutoffDocument;
+  /** the documents the ledger books the charge from: its invoices, or its receipts if none */
+  documents: CutoffBillDocument[];
   /** EXPENSE when the business is the debtor of the document, INCOME when it is the creditor */
   direction: 'EXPENSE' | 'INCOME';
   counterpartyId: string | null;
-  /** the document's total, VAT included */
+  /** the dating document's total, VAT included */
   totalAmount: number;
-  /** the total less VAT: the share the ledger spreads across years */
+  /** the dating document's total less VAT */
   netAmount: number;
-  /** a service or billing period the description or remarks state, when any */
-  servicePeriodHint: string | null;
+  billClass: CutoffBillClass;
   /** the charge's years of relevance as stored, YYYY-MM-DD */
   spreadYears: TimelessDateString[];
   /** true when the charge's spread already books a share in the closing year */
   accrued: boolean;
+  /** the spread proposed for a CLOSING_YEAR bill; null otherwise */
+  proposal: CutoffProposal | null;
+  /** below the materiality amount: listed, but not holding the step back */
+  belowMateriality: boolean;
+  /** true when the step is not done until the bill is accrued or dismissed with its own note */
+  blocking: boolean;
+}
+
+/**
+ * Checks a change to the stored settings: each given value in its range. Throws a GraphQLError
+ * that names the first value out of range.
+ */
+export function validateCutoffSettings(input: {
+  swingRatio?: number | null;
+  swingMinimumAmount?: number | null;
+  monthsAfterYearEnd?: number | null;
+  materialityAmount?: number | null;
+}): Partial<CutoffSettings> {
+  const patch: Partial<CutoffSettings> = {};
+  const nonNegative = (name: string, value: number) => {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new GraphQLError(`${name} must be a number of 0 or more`);
+    }
+    return value;
+  };
+  if (input.swingRatio != null) patch.swingRatio = nonNegative('swingRatio', input.swingRatio);
+  if (input.swingMinimumAmount != null) {
+    patch.swingMinimumAmount = nonNegative('swingMinimumAmount', input.swingMinimumAmount);
+  }
+  if (input.materialityAmount != null) {
+    patch.materialityAmount = nonNegative('materialityAmount', input.materialityAmount);
+  }
+  if (input.monthsAfterYearEnd != null) {
+    const months = input.monthsAfterYearEnd;
+    if (!Number.isInteger(months) || months < 1 || months > 12) {
+      throw new GraphQLError('monthsAfterYearEnd must be a whole number from 1 to 12');
+    }
+    patch.monthsAfterYearEnd = months;
+  }
+  return patch;
+}
+
+/** How a document's closing-year share was worked out, in words and figures. */
+export function shareCalculation(
+  doc: Pick<
+    CutoffBillDocument,
+    'period' | 'closingYearDays' | 'periodDays' | 'closingYearShare' | 'netAmount'
+  > & { document: Pick<CutoffDocument, 'currency_code'> },
+): string | null {
+  if (!doc.period || doc.closingYearShare === null) return null;
+  const currency = doc.document.currency_code;
+  const net = formatFinancialAmount(doc.netAmount, currency).formatted;
+  const share = formatFinancialAmount(doc.closingYearShare, currency).formatted;
+  if (doc.closingYearDays === doc.periodDays) {
+    return `the whole period ${doc.period.start} to ${doc.period.end} falls in the year: ${net}`;
+  }
+  return `${doc.closingYearDays}/${doc.periodDays} days of ${doc.period.start} to ${doc.period.end} × ${net} = ${share}`;
 }
 
 /** The last day of the `months`-th month after the end of `year`. */
@@ -225,46 +343,125 @@ export function cutoffWindowStart(year: number): TimelessDateString {
   return `${year + 1}-01-01`;
 }
 
-/** The accepted range of the months argument, and a value clamped into it. */
+/** The months searched, clamped to 1..12; the default when unset. */
 export function clampCutoffMonths(months?: number | null): number {
   if (months == null || !Number.isFinite(months)) return DEFAULT_CUTOFF_MONTHS_AFTER_YEAR_END;
   return Math.min(12, Math.max(1, Math.trunc(months)));
 }
 
-function datingDocument(documents: readonly CutoffDocument[]): CutoffDocument | null {
+function byDate(a: CutoffDocument, b: CutoffDocument) {
+  return (a.date ?? '').localeCompare(b.date ?? '') || a.id.localeCompare(b.id);
+}
+
+/** The documents the ledger books a charge from: its invoices, or its receipts when it has none. */
+export function bookingDocuments(documents: readonly CutoffDocument[]): CutoffDocument[] {
   const dated = documents.filter(
     doc => !!doc.date && (CUTOFF_DOCUMENT_TYPES as readonly string[]).includes(doc.type),
   );
   const invoices = dated.filter(doc => INVOICE_TYPES.has(doc.type));
-  const candidates = invoices.length ? invoices : dated;
-  if (!candidates.length) return null;
-  return [...candidates].sort(
-    (a, b) => a.date!.localeCompare(b.date!) || a.id.localeCompare(b.id),
-  )[0];
+  return [...(invoices.length ? invoices : dated)].sort(byDate);
+}
+
+function describeBillDocument(
+  document: CutoffDocument,
+  year: number,
+  localRate: number | null,
+): CutoffBillDocument {
+  const netAmount = round2(Number(document.total_amount ?? 0) - Number(document.vat_amount ?? 0));
+  const period = parseServicePeriod(document.date!, document.description, document.remarks);
+  if (!period) {
+    return {
+      document,
+      netAmount,
+      period: null,
+      closingYearDays: null,
+      periodDays: null,
+      closingYearShare: null,
+      localRate,
+    };
+  }
+  const periodDays = daysBetween(period.start, period.end);
+  const closingYearDays = daysInYear(period, year);
+  return {
+    document,
+    netAmount,
+    period,
+    closingYearDays,
+    periodDays,
+    closingYearShare:
+      closingYearDays > 0 ? round2((netAmount * closingYearDays) / periodDays) : null,
+    localRate,
+  };
+}
+
+function classify(documents: readonly CutoffBillDocument[], year: number): CutoffBillClass {
+  if (documents.some(doc => doc.closingYearShare !== null)) return 'CLOSING_YEAR';
+  const afterYearEnd = `${year}-12-31`;
+  if (documents.length && documents.every(doc => doc.period && doc.period.start > afterYearEnd)) {
+    return 'AFTER_YEAR_END';
+  }
+  return 'NO_PERIOD';
+}
+
+const LOCKED_REFUSAL = (year: number, ledgerLock: string) =>
+  `The ledger is locked up to ${ledgerLock}, so ${year} cannot take this share. Book it in the next open year as a prior-period correction.`;
+const BATCH_REFUSAL = (year: number, count: number) =>
+  `This charge holds ${count} documents and only part of it belongs to ${year}. The ledger cannot split a charge of several documents across years: move the ${year} documents to a charge of their own, then accrue that charge.`;
+
+function proposalFor(
+  documents: readonly CutoffBillDocument[],
+  year: number,
+  ledgerLock: TimelessDateString | null,
+): CutoffProposal {
+  const touching = documents.filter(doc => doc.closingYearShare !== null);
+  const closingYearShare = round2(touching.reduce((sum, doc) => sum + doc.closingYearShare!, 0));
+  const wholeCharge =
+    touching.length === documents.length &&
+    touching.every(doc => doc.closingYearDays === doc.periodDays);
+  const localShare = touching.every(doc => doc.localRate !== null)
+    ? round2(touching.reduce((sum, doc) => sum + doc.closingYearShare! * doc.localRate!, 0))
+    : null;
+
+  let refusal: string | null = null;
+  if (ledgerLock && `${year}-12-31` <= ledgerLock) {
+    refusal = LOCKED_REFUSAL(year, ledgerLock);
+  } else if (documents.length > 1 && !wholeCharge) {
+    refusal = BATCH_REFUSAL(year, documents.length);
+  }
+  return { closingYearShare, wholeCharge, localShare, refusal };
 }
 
 /**
- * The charges dated in the first months after year end: one bill per charge whose dating document
+ * The charges dated in the first months after year end, one bill per charge whose dating document
  * (its earliest invoice, or its earliest receipt when it has no invoice) falls inside the window. A
  * charge with an invoice dated in the year or earlier is already booked in the year and is left out,
  * as is one whose documents do not name the business on either side.
+ *
+ * Each bill is classed by the periods its documents state, every document of the charge read, and
+ * blocks the step only where it matters: a closing-year share at or above the materiality amount, or
+ * a bill with no stated period above it. A missing rate counts as material.
  */
 export function selectCutoffBills(params: {
   ownerId: string;
   year: number;
   months: number;
+  materialityAmount: number;
+  ledgerLock?: TimelessDateString | null;
   /** every document of each candidate charge, by charge id */
   documentsByCharge: ReadonlyMap<string, readonly CutoffDocument[]>;
   /** each candidate charge's stored years of relevance */
   spreadByCharge: ReadonlyMap<string, readonly TimelessDateString[]>;
+  /** the local-currency rate of each document, by document id; 1 for the local currency */
+  localRateByDocument: ReadonlyMap<string, number | null>;
 }): CutoffBill[] {
-  const { ownerId, year, months, documentsByCharge, spreadByCharge } = params;
+  const { ownerId, year, months, materialityAmount, documentsByCharge, spreadByCharge } = params;
   const windowStart = cutoffWindowStart(year);
   const windowEnd = cutoffWindowEnd(year, months);
 
   const bills: CutoffBill[] = [];
-  for (const [chargeId, documents] of documentsByCharge) {
-    const document = datingDocument(documents);
+  for (const [chargeId, chargeDocuments] of documentsByCharge) {
+    const booking = bookingDocuments(chargeDocuments);
+    const document = booking[0];
     if (!document?.date || document.date < windowStart || document.date > windowEnd) continue;
 
     let direction: CutoffBill['direction'];
@@ -279,19 +476,41 @@ export function selectCutoffBills(params: {
       continue;
     }
 
+    const documents = booking.map(doc =>
+      describeBillDocument(doc, year, params.localRateByDocument.get(doc.id) ?? null),
+    );
+    const billClass = classify(documents, year);
     const spreadYears = [...(spreadByCharge.get(chargeId) ?? [])];
+    const accrued = spreadYears.some(date => date.startsWith(`${year}-`));
+    const proposal =
+      billClass === 'CLOSING_YEAR' ? proposalFor(documents, year, params.ledgerLock ?? null) : null;
+
+    let belowMateriality = false;
+    if (proposal) {
+      belowMateriality = proposal.localShare !== null && proposal.localShare < materialityAmount;
+    } else if (billClass === 'NO_PERIOD') {
+      const localNet = documents.every(doc => doc.localRate !== null)
+        ? documents.reduce((sum, doc) => sum + Math.abs(doc.netAmount) * doc.localRate!, 0)
+        : null;
+      belowMateriality = localNet !== null && localNet <= materialityAmount;
+    }
+    const blocking = !accrued && billClass !== 'AFTER_YEAR_END' && !belowMateriality;
+
     const totalAmount = Number(document.total_amount ?? 0);
-    const vatAmount = Number(document.vat_amount ?? 0);
     bills.push({
       chargeId,
       document,
+      documents,
       direction,
       counterpartyId,
       totalAmount,
-      netAmount: round2(totalAmount - vatAmount),
-      servicePeriodHint: extractServicePeriodHint(document.description, document.remarks),
+      netAmount: round2(totalAmount - Number(document.vat_amount ?? 0)),
+      billClass,
       spreadYears,
-      accrued: spreadYears.some(date => date.startsWith(`${year}-`)),
+      accrued,
+      proposal,
+      belowMateriality,
+      blocking,
     });
   }
 
@@ -299,50 +518,6 @@ export function selectCutoffBills(params: {
     (a, b) =>
       a.document.date!.localeCompare(b.document.date!) || a.chargeId.localeCompare(b.chargeId),
   );
-}
-
-const MONTH_NAMES =
-  'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
-const DATE = String.raw`\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{2}-\d{2}`;
-
-const PERIOD_PATTERNS: readonly RegExp[] = [
-  // "billing period December 1 to December 31", "service period: 01/12/2025 - 31/12/2025"
-  /(?:billing|service|subscription|invoice|usage)\s+period[^\n.;]*/i,
-  // "period: 12/2025", "for the period ..."
-  /\bperiod\b[^\n.;]*/i,
-  // Hebrew: "תקופת החיוב", "עבור חודש"
-  /(?:תקופ[הת]|עבור\s+חודש|לחודש|חודש)[^\n.;]*/,
-  // a date range: "01/12/2025 - 31/12/2025", "2025-12-01 to 2025-12-31"
-  new RegExp(String.raw`(?:${DATE})\s*(?:-|–|to|until|עד)\s*(?:${DATE})`, 'i'),
-  // a month range or "for December 2025"
-  new RegExp(
-    String.raw`\b(?:${MONTH_NAMES})\b\.?\s*\d{0,2},?\s*(?:\d{4})?\s*(?:-|–|to|until)\s*\b(?:${MONTH_NAMES})\b[^\n.;]*`,
-    'i',
-  ),
-  new RegExp(String.raw`\bfor\s+(?:the\s+month\s+of\s+)?(?:${MONTH_NAMES})\b\.?\s*\d{4}`, 'i'),
-];
-
-const MAX_HINT_LENGTH = 120;
-
-/**
- * A service or billing period stated in a document's description or remarks, as written: the first
- * phrase that names a period, a date range or a month. Null when neither text states one. Reads only
- * what is stored; it does not run OCR.
- */
-export function extractServicePeriodHint(
-  ...texts: readonly (string | null | undefined)[]
-): string | null {
-  for (const text of texts) {
-    if (!text) continue;
-    for (const pattern of PERIOD_PATTERNS) {
-      const match = text.match(pattern);
-      if (match) {
-        const hint = match[0].trim().replace(/\s+/g, ' ');
-        return hint.length > MAX_HINT_LENGTH ? `${hint.slice(0, MAX_HINT_LENGTH - 1)}…` : hint;
-      }
-    }
-  }
-  return null;
 }
 
 // ─── Review decisions (step evidence) ────────────────────────────────────
@@ -361,17 +536,28 @@ export interface CutoffSwingReview {
   at: string;
 }
 
+/** One note that dismisses every minor bill listed when it was saved. */
+export interface CutoffMinorBillsReview {
+  note: string;
+  chargeIds: string[];
+  at: string;
+}
+
 export interface CutoffEvidence {
   bills: Record<string, CutoffBillReview>;
   swings: Partial<Record<AccrualAccountRole, CutoffSwingReview>>;
+  minorBills: CutoffMinorBillsReview | null;
 }
+
+/** The evidence key of the one note that dismisses the minor bills. */
+export const MINOR_BILLS_KEY = 'all';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** Reads the step's evidence, dropping whatever does not have the expected shape. */
 export function readCutoffEvidence(evidence: unknown): CutoffEvidence {
-  const result: CutoffEvidence = { bills: {}, swings: {} };
+  const result: CutoffEvidence = { bills: {}, swings: {}, minorBills: null };
   if (!isRecord(evidence)) return result;
 
   if (isRecord(evidence.bills)) {
@@ -403,7 +589,38 @@ export function readCutoffEvidence(evidence: unknown): CutoffEvidence {
       }
     }
   }
+  const minor = isRecord(evidence.minorBills) ? evidence.minorBills[MINOR_BILLS_KEY] : undefined;
+  if (
+    isRecord(minor) &&
+    typeof minor.note === 'string' &&
+    Array.isArray(minor.chargeIds) &&
+    minor.chargeIds.every(id => typeof id === 'string')
+  ) {
+    result.minorBills = {
+      note: minor.note,
+      chargeIds: minor.chargeIds as string[],
+      at: typeof minor.at === 'string' ? minor.at : '',
+    };
+  }
   return result;
+}
+
+/**
+ * The dismissal that covers a bill: its own note, or the one note of the minor bills when the bill
+ * was minor and listed when that note was saved. A bill that has become material since needs its
+ * own note.
+ */
+export function billDismissal(
+  bill: Pick<CutoffBill, 'chargeId' | 'blocking'>,
+  evidence: CutoffEvidence,
+): { note: string; at: string; bulk: boolean } | null {
+  const own = evidence.bills[bill.chargeId];
+  if (own) return { note: own.note, at: own.at, bulk: false };
+  const minor = evidence.minorBills;
+  if (minor && !bill.blocking && minor.chargeIds.includes(bill.chargeId)) {
+    return { note: minor.note, at: minor.at, bulk: true };
+  }
+  return null;
 }
 
 /** Whether a stored acknowledgement still covers the balances as they are now. */
@@ -421,18 +638,19 @@ export function isSwingAcknowledged(
 export type CutoffStatus = 'COMPLETED' | 'IN_PROGRESS' | 'PENDING' | 'BLOCKED';
 
 /**
- * COMPLETED when every bill is accrued or dismissed and every flagged swing is acknowledged;
- * IN_PROGRESS when some of them are; PENDING when none is; BLOCKED when an accrual account is not
- * set in the admin context (the ledger cannot accrue without it).
+ * COMPLETED when every blocking bill is accrued or dismissed with its own note and every flagged
+ * swing is acknowledged; IN_PROGRESS when some of them are; PENDING when none is; BLOCKED when an
+ * accrual account is not set in the admin context (the ledger cannot accrue without it). Bills that
+ * do not block (after year end, or below the materiality amount) never hold the step back.
  */
 export function deriveCutoffStatus(params: {
   accountsConfigured: boolean;
-  bills: readonly { accrued: boolean; dismissed: boolean }[];
+  bills: readonly { blocking: boolean; accrued: boolean; dismissed: boolean }[];
   swings: readonly { flagged: boolean; acknowledged: boolean }[];
 }): CutoffStatus {
   if (!params.accountsConfigured) return 'BLOCKED';
   const open = [
-    ...params.bills.map(bill => bill.accrued || bill.dismissed),
+    ...params.bills.filter(bill => bill.blocking).map(bill => bill.accrued || bill.dismissed),
     ...params.swings.filter(swing => swing.flagged).map(swing => swing.acknowledged),
   ];
   const resolved = open.filter(Boolean).length;

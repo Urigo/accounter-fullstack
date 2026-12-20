@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { accrualAccountLabel, parseClosingYearShare, proposedSpread } from '../cutoff-proposal.js';
+import {
+  accrualAccountLabel,
+  accrualRefusal,
+  parseClosingYearShare,
+  proposedSpread,
+} from '../cutoff-proposal.js';
 
 describe('proposedSpread', () => {
   it('names the closing year, with no amount for the whole bill', () => {
-    expect(proposedSpread(2025)).toEqual([{ year: '2025-12-31' }]);
-    expect(proposedSpread(2025, null)).toEqual([{ year: '2025-12-31' }]);
+    expect(proposedSpread(2030)).toEqual([{ year: '2030-12-31' }]);
+    expect(proposedSpread(2030, null)).toEqual([{ year: '2030-12-31' }]);
   });
 
   it('carries a partial closing-year share', () => {
-    expect(proposedSpread(2025, 400)).toEqual([{ year: '2025-12-31', amount: 400 }]);
+    expect(proposedSpread(2030, 400)).toEqual([{ year: '2030-12-31', amount: 400 }]);
   });
 });
 
@@ -33,5 +38,17 @@ describe('accrualAccountLabel', () => {
   it('accrues an expense to expenses to pay and an income to income to collect', () => {
     expect(accrualAccountLabel('EXPENSE')).toBe('expenses to pay');
     expect(accrualAccountLabel('INCOME')).toBe('income to collect');
+  });
+});
+
+describe('accrualRefusal', () => {
+  it('passes on the refusal of the proposal', () => {
+    expect(accrualRefusal({ proposal: { refusal: 'no' } }, 2030, null)).toBe('no');
+  });
+
+  it('refuses a locked year for a bill with no proposal', () => {
+    expect(accrualRefusal({ proposal: null }, 2030, '2030-12-31')).toContain('locked up to');
+    expect(accrualRefusal({ proposal: null }, 2030, '2030-06-30')).toBeNull();
+    expect(accrualRefusal({ proposal: null }, 2030, null)).toBeNull();
   });
 });

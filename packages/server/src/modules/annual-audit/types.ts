@@ -3,7 +3,8 @@ import type { TimelessDateString } from '../../shared/types/index.js';
 import type {
   AccrualAccountBalance,
   CutoffBill,
-  CutoffBillReview,
+  CutoffBillDocument,
+  CutoffSettings,
   CutoffStatus,
   CutoffSwingReview,
 } from './helpers/cutoff.helper.js';
@@ -86,15 +87,21 @@ export type AnnualAuditAccrualAccountProto = AccrualAccountBalance & {
 export type AnnualAuditCutoffBillProto = CutoffBill & {
   ownerId: string;
   year: number;
-  dismissal: CutoffBillReview | null;
+  localCurrency: Currency;
+  dismissal: { note: string; at: string; bulk: boolean } | null;
 };
+
+/** GraphQL `AnnualAuditCutoffBillDocument` parent. */
+export type AnnualAuditCutoffBillDocumentProto = CutoffBillDocument & { year: number };
 
 /** GraphQL `AnnualAuditCutoff` parent. */
 export interface AnnualAuditCutoffProto {
   ownerId: string;
   year: number;
-  monthsAfterYearEnd: number;
+  settings: AnnualAuditCutoffSettingsProto;
   windowEnd: TimelessDateString;
+  ledgerLock: TimelessDateString | null;
+  closingYearLocked: boolean;
   status: CutoffStatus;
   localCurrency: Currency;
   accounts: AnnualAuditAccrualAccountProto[];
@@ -111,3 +118,6 @@ export interface AnnualAuditAccrualChargeProto {
   priorAmount: number;
   localCurrency: Currency;
 }
+
+/** GraphQL `AnnualAuditCutoffSettings` parent. */
+export type AnnualAuditCutoffSettingsProto = CutoffSettings & { ownerId: string };

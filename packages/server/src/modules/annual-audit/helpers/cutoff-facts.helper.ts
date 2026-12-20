@@ -1,22 +1,24 @@
 import type { Injector } from 'graphql-modules';
-import { DocumentType } from '../../../shared/enums.js';
+import { Currency, DocumentType } from '../../../shared/enums.js';
+import { formatCurrency } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargeSpreadProvider } from '../../charges/providers/charge-spread.provider.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
+import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
 import type { AnnualAuditCutoffProto } from '../types.js';
 import {
   ACCRUAL_ACCOUNT_ROLES,
+  billDismissal,
+  bookingDocuments,
   clampCutoffMonths,
   computeAccrualBalances,
   CUTOFF_DOCUMENT_TYPES,
   CUTOFF_STEP_ID,
   cutoffWindowEnd,
   cutoffWindowStart,
-  DEFAULT_SWING_MINIMUM_AMOUNT,
-  DEFAULT_SWING_RATIO,
   deriveCutoffStatus,
   isSwingAcknowledged,
   isSwingFlagged,
@@ -30,31 +32,27 @@ import {
 /**
  * Everything the cut-off and accruals step shows for one business and year: the four accrual
  * accounts from the ledger, the bills after year end from the documents and the charges' spreads,
- * and the review decisions saved in the step's evidence.
+ * and the review decisions saved in the step's evidence. Every threshold comes from the business's
+ * stored settings, so the step's status follows one rule whoever asks.
  */
 export async function loadAnnualAuditCutoff(
   injector: Injector,
-  params: {
-    ownerId: string;
-    year: number;
-    monthsAfterYearEnd?: number | null;
-    swingRatio?: number | null;
-    swingMinimumAmount?: number | null;
-  },
+  params: { ownerId: string; year: number },
 ): Promise<AnnualAuditCutoffProto> {
   const { ownerId, year } = params;
-  const months = clampCutoffMonths(params.monthsAfterYearEnd);
-  const ratio = params.swingRatio ?? DEFAULT_SWING_RATIO;
-  const minimumAmount = params.swingMinimumAmount ?? DEFAULT_SWING_MINIMUM_AMOUNT;
-  const windowStart = cutoffWindowStart(year);
-  const windowEnd = cutoffWindowEnd(year, months);
 
-  const adminContext = await injector
-    .get(AdminContextProvider)
-    .adminContextByOwnerIdLoader.load(ownerId);
+  const [adminContext, settings] = await Promise.all([
+    injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load(ownerId),
+    injector.get(AnnualAuditProvider).getCutoffSettings(ownerId),
+  ]);
   if (!adminContext) {
     throw new Error(`No admin context for business ${ownerId}`);
   }
+  const months = clampCutoffMonths(settings.monthsAfterYearEnd);
+  const windowStart = cutoffWindowStart(year);
+  const windowEnd = cutoffWindowEnd(year, months);
+  const ledgerLock = adminContext.ledgerLock ?? null;
+
   const { crossYear, defaultLocalCurrency } = adminContext;
   const accountIds: Record<AccrualAccountRole, string | null> = {
     EXPENSES_TO_PAY: crossYear.expensesToPayTaxCategoryId ?? null,
@@ -106,14 +104,20 @@ export async function loadAnnualAuditCutoff(
     );
   });
 
+  const localRateByDocument = await loadLocalRates(
+    injector,
+    [...documentsByCharge.values()].flatMap(docs => bookingDocuments(docs)),
+    defaultLocalCurrency,
+  );
+
   const reviews = readCutoffEvidence(evidence);
 
   const balances = computeAccrualBalances(records, accounts, year).map(account => {
     const flagged = isSwingFlagged(
       account.priorBalance,
       account.closingBalance,
-      ratio,
-      minimumAmount,
+      settings.swingRatio,
+      settings.swingMinimumAmount,
     );
     const review = reviews.swings[account.role];
     const acknowledged = isSwingAcknowledged(review, account);
@@ -132,13 +136,26 @@ export async function loadAnnualAuditCutoff(
     ownerId,
     year,
     months,
+    materialityAmount: settings.materialityAmount,
+    ledgerLock,
     documentsByCharge,
     spreadByCharge,
-  }).map(bill => ({ ...bill, ownerId, year, dismissal: reviews.bills[bill.chargeId] ?? null }));
+    localRateByDocument,
+  }).map(bill => ({
+    ...bill,
+    ownerId,
+    year,
+    localCurrency: defaultLocalCurrency,
+    dismissal: billDismissal(bill, reviews),
+  }));
 
   const status = deriveCutoffStatus({
     accountsConfigured: configuredIds.length === accounts.length,
-    bills: bills.map(bill => ({ accrued: bill.accrued, dismissed: !!bill.dismissal })),
+    bills: bills.map(bill => ({
+      blocking: bill.blocking,
+      accrued: bill.accrued,
+      dismissed: !!bill.dismissal && !bill.dismissal.bulk,
+    })),
     swings: balances.map(account => ({
       flagged: account.flagged,
       acknowledged: !!account.acknowledgement,
@@ -148,11 +165,47 @@ export async function loadAnnualAuditCutoff(
   return {
     ownerId,
     year,
-    monthsAfterYearEnd: months,
+    settings: { ...settings, ownerId, monthsAfterYearEnd: months },
     windowEnd,
+    ledgerLock,
+    closingYearLocked: !!ledgerLock && `${year}-12-31` <= ledgerLock,
     status,
     localCurrency: defaultLocalCurrency,
     accounts: balances,
     bills,
   };
+}
+
+/**
+ * The local-currency rate of each document at its date: 1 for the local currency, null when no
+ * rate is found (the bill then counts as material).
+ */
+async function loadLocalRates(
+  injector: Injector,
+  documents: readonly CutoffDocument[],
+  localCurrency: Currency,
+): Promise<Map<string, number | null>> {
+  const rates = new Map<string, number | null>();
+  await Promise.all(
+    documents.map(async document => {
+      const currency = formatCurrency(document.currency_code ?? localCurrency, true);
+      if (!currency) {
+        rates.set(document.id, null);
+        return;
+      }
+      if (currency === localCurrency) {
+        rates.set(document.id, 1);
+        return;
+      }
+      try {
+        const rate = await injector
+          .get(ExchangeProvider)
+          .getExchangeRates(currency, localCurrency, document.date!);
+        rates.set(document.id, Number.isFinite(rate) && rate > 0 ? rate : null);
+      } catch {
+        rates.set(document.id, null);
+      }
+    }),
+  );
+  return rates;
 }

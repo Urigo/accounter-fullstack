@@ -31,23 +31,31 @@ export default gql`
     ): AnnualAuditSetupChecks!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
-    " The cut-off and accruals step (step 3a) of the annual audit. Two parts: the four accrual accounts of the admin context (expenses to pay, expenses in advance, income to collect, income in advance) at the end of the audited year against the end of the year before, from the ledger, with a flag on a large swing and the charges behind each balance; and the bills dated in the first months after year end (expense and income invoices and receipts), which may belong to it under the accrual basis, each with whether its charge already spreads a share into the audited year. Derived on each call from the ledger, the documents, the charges' years of relevance and the step's saved review notes "
+    " The cut-off and accruals step (step 3a) of the annual audit. Two parts: the four accrual accounts of the admin context (expenses to pay, expenses in advance, income to collect, income in advance) at the end of the audited year against the end of the year before, from the ledger, with a flag on a large swing and the charges behind each balance; and the bills dated in the first months after year end (expense and income invoices and receipts), each classed by the service period its documents state, with the closing-year share proposed by days. Thresholds come from the business's stored cut-off settings (annualAuditCutoffSettings), never from the caller. Derived on each call from the ledger, the documents, the charges' years of relevance and the step's saved review notes "
     annualAuditCutoff(
       " the business; an explicit one must be within your read scope, with you as its owner or accountant "
       ownerId: UUID!
       " the audited tax year "
       year: Int!
-      " how many months after year end are searched for bills, 1 to 12; default 2 "
-      monthsAfterYearEnd: Int
-      " a balance change of more than this share of last year's balance is a swing, 0.5 meaning 50%; default 0.5 "
-      swingRatio: Float
-      " ...when the change is also more than this amount in the local currency; default 10000 "
-      swingMinimumAmount: Float
     ): AnnualAuditCutoff! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " A business's stored thresholds for the cut-off and accruals step (step 3a) of the annual audit, or the defaults when none are stored "
+    annualAuditCutoffSettings(
+      " the business; an explicit one must be within your read scope, with you as its owner or accountant "
+      ownerId: UUID!
+    ): AnnualAuditCutoffSettings!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   extend type Mutation {
-    " Saves, or clears, a review decision of the cut-off and accruals step (step 3a) in the step's evidence: a bill after year end dismissed with a note (it does not belong to the audited year), or a large swing of an accrual account acknowledged with a note. A swing acknowledgement holds the balances it was given for and lapses when either changes. The step's status and notes are not changed. To accrue a bill instead, set the charge's yearsOfRelevance with updateCharge and regenerate its ledger "
+    " Stores a business's thresholds for the cut-off and accruals step (step 3a). An omitted field keeps its stored value, or its default: swing ratio 0.5, swing minimum 10000, 2 months after year end, materiality 5000 "
+    setAnnualAuditCutoffSettings(
+      input: SetAnnualAuditCutoffSettingsInput!
+    ): AnnualAuditCutoffSettings!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Saves, or clears, a review decision of the cut-off and accruals step (step 3a) in the step's evidence: a bill after year end dismissed with a note (it does not belong to the audited year), one note that dismisses every minor bill listed now (MINOR_BILLS), or a large swing of an accrual account acknowledged with a note. A swing acknowledgement holds the balances it was given for and lapses when either changes. The step's status and notes are not changed. To accrue a bill instead, set the charge's yearsOfRelevance with updateCharge and regenerate its ledger "
     setAnnualAuditCutoffReview(input: SetAnnualAuditCutoffReviewInput!): AnnualAuditStepStatusInfo!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -240,11 +248,15 @@ export default gql`
     ownerId: UUID!
     " the audited tax year "
     year: Int!
-    " how many months after year end were searched for bills "
-    monthsAfterYearEnd: Int!
+    " the thresholds the step was derived with: the business's stored settings "
+    settings: AnnualAuditCutoffSettings!
     " the last date searched for bills "
     windowEnd: TimelessDate!
-    " COMPLETED when every bill is accrued or dismissed and every flagged swing acknowledged; IN_PROGRESS when some are; PENDING when none is; BLOCKED when an accrual account is not set in the admin context "
+    " the business's ledger lock date; null when the ledger is not locked "
+    ledgerLock: TimelessDate
+    " true when the ledger is locked through 31 December of the audited year: no share can be accrued into it, and a correction goes through the next year as a prior-period correction "
+    closingYearLocked: Boolean!
+    " COMPLETED when every blocking bill is accrued or dismissed with its own note and every flagged swing acknowledged; IN_PROGRESS when some are; PENDING when none is; BLOCKED when an accrual account is not set in the admin context. Bills that do not block never hold it back "
     status: AnnualAuditStepStatus!
     " the four accrual accounts, in the order expenses to pay, expenses in advance, income to collect, income in advance "
     accounts: [AnnualAuditAccrualAccountBalance!]!
@@ -267,7 +279,7 @@ export default gql`
     change: FinancialAmount!
     " the change as a share of priorBalance, 0.5 meaning 50%; null when priorBalance is zero "
     changeRatio: Float
-    " true when the change is a large swing by the query's rule "
+    " true when the change is a large swing by the stored settings "
     flagged: Boolean!
     " the saved acknowledgement of the swing, when it still matches both balances "
     acknowledgement: AnnualAuditCutoffSwingAcknowledgement
@@ -294,31 +306,85 @@ export default gql`
     acknowledgedAt: DateTime
   }
 
-  " A bill dated after year end, which may belong to the audited year: the charge and the document that dates it (its earliest invoice, or its earliest receipt when it has none) "
+  " How the documents of a bill after year end place it, by the service period they state "
+  enum AnnualAuditCutoffBillClass {
+    " a document states a period inside the audited year or overlapping it: that share belongs to the year "
+    CLOSING_YEAR
+    " every document states a period entirely after year end: nothing to do "
+    AFTER_YEAR_END
+    " a document states no period (or one before the audited year), so the documents alone do not tell "
+    NO_PERIOD
+  }
+
+  " A bill dated after year end, which may belong to the audited year: a charge whose earliest invoice (or earliest receipt, when it has none) is dated in the window "
   type AnnualAuditCutoffBill {
     " the owner ID, the year and the charge ID, joined with colons "
     id: ID!
     chargeId: UUID!
     charge: Charge
+    " the type of the document that dates the charge "
     documentType: DocumentType!
+    " the date of the document that dates the charge "
     documentDate: TimelessDate!
     direction: AnnualAuditCutoffBillDirection!
-    " the other side of the document; null when it is not set "
+    " the other side of the dating document; null when it is not set "
     counterparty: FinancialEntity
-    " the document total, VAT included, in the document currency "
+    " the dating document's total, VAT included, in its currency "
     totalAmount: FinancialAmount!
-    " the total less VAT, in the document currency: the share the ledger spreads across years "
+    " the dating document's total less VAT, in its currency "
     netAmount: FinancialAmount!
+    " the dating document's description "
     description: String
-    remarks: String
-    " a service or billing period the description or remarks state, as written; null when they state none "
-    servicePeriodHint: String
+    " the documents the ledger books the charge from (its invoices, or its receipts when it has none), each with the period it states "
+    documents: [AnnualAuditCutoffBillDocument!]!
+    billClass: AnnualAuditCutoffBillClass!
     " the charge's years of relevance as stored "
     spreadYears: [TimelessDate!]!
     " true when the charge's spread already books a share in the audited year "
     accrued: Boolean!
-    " the note the bill was dismissed with; null when it was not dismissed "
+    " the spread proposed for a CLOSING_YEAR bill; null for the other classes "
+    proposal: AnnualAuditCutoffProposal
+    " true when the closing-year share, or for a NO_PERIOD bill the net amount, is below the stored materiality amount: listed, but not holding the step back "
+    belowMateriality: Boolean!
+    " true when the step is not done until the bill is accrued or dismissed with its own note "
+    blocking: Boolean!
+    " the note the bill was dismissed with, its own or the one note of the minor bills; null when it was not dismissed "
     dismissal: AnnualAuditCutoffDismissal
+  }
+
+  " One document of a bill after year end and the service period it states "
+  type AnnualAuditCutoffBillDocument {
+    documentId: UUID!
+    documentType: DocumentType!
+    documentDate: TimelessDate!
+    " the total less VAT, in the document currency "
+    netAmount: FinancialAmount!
+    description: String
+    remarks: String
+    " the phrase of the description or remarks the period was read from, as written; null when none states a period "
+    servicePeriodHint: String
+    periodStart: TimelessDate
+    periodEnd: TimelessDate
+    " days of the period, both ends included "
+    periodDays: Int
+    " days of the period inside the audited year "
+    closingYearDays: Int
+    " the net amount times closingYearDays over periodDays; null when the period does not touch the audited year "
+    closingYearShare: FinancialAmount
+    " how the share was worked out, for example 14/31 days of 2000-12-18 to 2001-01-17 x 1,000.00 = 451.61; null without a share "
+    calculation: String
+  }
+
+  " The spread proposed for a bill whose documents state a period in the audited year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its bill, which carries the id
+  type AnnualAuditCutoffProposal {
+    " the share of the audited year, net of VAT, in the document currency: the sum of the documents' closingYearShare "
+    closingYearShare: FinancialAmount!
+    " the share in the local currency; null when a rate is missing "
+    localShare: FinancialAmount
+    " true when the share is the whole charge: the spread then names the audited year with no amount "
+    wholeCharge: Boolean!
+    " why the proposal cannot be accepted here (a locked year, or a charge of several documents only part of which belongs to the year); null when it can "
+    refusal: String
   }
 
   " A bill after year end dismissed as not belonging to the audited year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its bill, which carries the id
@@ -326,6 +392,36 @@ export default gql`
     note: String!
     " when it was saved "
     dismissedAt: DateTime
+    " true when it is the one note that dismissed the minor bills together "
+    bulk: Boolean!
+  }
+
+  " A business's thresholds for the cut-off and accruals step "
+  type AnnualAuditCutoffSettings {
+    " the owner ID "
+    id: ID!
+    " a balance change of more than this share of last year's balance is a swing, 0.5 meaning 50% "
+    swingRatio: Float!
+    " ...when the change is also more than this amount, in the local currency "
+    swingMinimumAmount: Float!
+    " how many months after year end are searched for bills, 1 to 12 "
+    monthsAfterYearEnd: Int!
+    " in the local currency: a bill with no stated period, or a closing-year share, below it does not hold the step back "
+    materialityAmount: Float!
+  }
+
+  " Input for setAnnualAuditCutoffSettings; an omitted field keeps its value "
+  input SetAnnualAuditCutoffSettingsInput {
+    " the business; it must be the request's active business for the write to go through "
+    ownerId: UUID!
+    " 0 or more, 0.5 meaning 50% "
+    swingRatio: Float
+    " 0 or more, in the local currency "
+    swingMinimumAmount: Float
+    " 1 to 12 "
+    monthsAfterYearEnd: Int
+    " 0 or more, in the local currency "
+    materialityAmount: Float
   }
 
   " What a cut-off review decision is about "
@@ -334,6 +430,8 @@ export default gql`
     BILL
     " a swing of an accrual account, keyed by the AnnualAuditAccrualAccount value "
     SWING
+    " one note for every bill listed now that does not block (below materiality); no key "
+    MINOR_BILLS
   }
 
   " Input for setAnnualAuditCutoffReview "
@@ -343,8 +441,8 @@ export default gql`
     " the audited tax year "
     year: Int!
     kind: AnnualAuditCutoffReviewKind!
-    " the charge ID for a BILL, the account (such as EXPENSES_TO_PAY) for a SWING "
-    key: String!
+    " the charge ID for a BILL, the account (such as EXPENSES_TO_PAY) for a SWING; unused for MINOR_BILLS "
+    key: String
     " the reason; required unless clear is true "
     note: String
     " true removes the saved decision "
@@ -363,7 +461,7 @@ export default gql`
     status: AnnualAuditStepStatus!
     " free-text notes saved with the status "
     notes: String
-    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both. For step 3a an object with bills (dismissals by charge ID) and swings (acknowledgements by accrual account), written by setAnnualAuditCutoffReview "
+    " JSON-encoded evidence metadata (step-specific structure). For steps 5 and 9 an object with balanceSheetTemplateName and profitAndLossTemplateName, the dynamic report templates of each report; older step 9 rows may hold lockedTemplateName, one template for both. For step 3a an object with bills (dismissals by charge ID), swings (acknowledgements by accrual account) and minorBills (one note for the minor bills), written by setAnnualAuditCutoffReview "
     evidence: String
     " when the row was last changed "
     updatedAt: DateTime!

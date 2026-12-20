@@ -96,6 +96,10 @@ const config: CodegenConfig = {
           AnnualAuditAccrualChargeBalance:
             '../modules/annual-audit/types.js#AnnualAuditAccrualChargeProto',
           AnnualAuditCutoffBill: '../modules/annual-audit/types.js#AnnualAuditCutoffBillProto',
+          AnnualAuditCutoffBillDocument:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffBillDocumentProto',
+          AnnualAuditCutoffSettings:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffSettingsProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',

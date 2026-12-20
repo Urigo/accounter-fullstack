@@ -46,3 +46,19 @@ export function parseClosingYearShare(
 export function accrualAccountLabel(direction: 'EXPENSE' | 'INCOME'): string {
   return direction === 'EXPENSE' ? 'expenses to pay' : 'income to collect';
 }
+
+/**
+ * Why a bill cannot be accrued here: the server's refusal of its proposal, or, for a bill with no
+ * proposal, a ledger locked through the closing year. Null when it can.
+ */
+export function accrualRefusal(
+  bill: { proposal?: { refusal?: string | null } | null },
+  year: number,
+  ledgerLock: string | null,
+): string | null {
+  if (bill.proposal?.refusal) return bill.proposal.refusal;
+  if (ledgerLock && `${year}-12-31` <= ledgerLock) {
+    return `The ledger is locked up to ${ledgerLock}, so ${year} cannot take this share. Book it in the next open year as a prior-period correction.`;
+  }
+  return null;
+}

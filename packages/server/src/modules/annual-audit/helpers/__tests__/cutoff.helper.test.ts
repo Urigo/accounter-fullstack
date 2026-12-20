@@ -1,16 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
+  billDismissal,
   clampCutoffMonths,
   computeAccrualBalances,
   cutoffWindowEnd,
   deriveCutoffStatus,
-  extractServicePeriodHint,
   isSwingAcknowledged,
   isSwingFlagged,
   readCutoffEvidence,
   selectCutoffBills,
+  shareCalculation,
   swingRatio,
+  validateCutoffSettings,
   type CutoffDocument,
   type CutoffLedgerRecord,
 } from '../cutoff.helper.js';
@@ -51,17 +53,17 @@ describe('computeAccrualBalances', () => {
   it('shows each balance on its normal side, at both year ends, with the charges behind it', () => {
     const records = [
       // last year: an accrued expense of 1,000, released this year
-      record('charge-a', '2024-12-31', EXPENSE, TO_PAY, 1000),
-      record('charge-a', '2025-01-15', TO_PAY, 'supplier', 1000),
+      record('charge-a', '2029-12-31', EXPENSE, TO_PAY, 1000),
+      record('charge-a', '2030-01-15', TO_PAY, 'supplier', 1000),
       // this year: an accrued expense of 3,000
-      record('charge-b', '2025-12-31', EXPENSE, TO_PAY, 3000),
+      record('charge-b', '2030-12-31', EXPENSE, TO_PAY, 3000),
       // a prepaid expense of 500
-      record('charge-c', '2025-06-01', IN_ADVANCE, 'supplier', 500),
+      record('charge-c', '2030-06-01', IN_ADVANCE, 'supplier', 500),
       // after the year end: not in either balance
-      record('charge-d', '2026-01-10', EXPENSE, TO_PAY, 9000),
+      record('charge-d', '2031-01-10', EXPENSE, TO_PAY, 9000),
     ];
 
-    const [toPay, inAdvance, toCollect] = computeAccrualBalances(records, accounts, 2025);
+    const [toPay, inAdvance, toCollect] = computeAccrualBalances(records, accounts, 2030);
 
     expect(toPay).toEqual({
       role: 'EXPENSES_TO_PAY',
@@ -111,10 +113,10 @@ describe('swings', () => {
 
 describe('the bill window', () => {
   it('ends on the last day of the n-th month after year end', () => {
-    expect(cutoffWindowEnd(2025, 2)).toBe('2026-02-28');
-    expect(cutoffWindowEnd(2027, 2)).toBe('2028-02-29');
-    expect(cutoffWindowEnd(2025, 1)).toBe('2026-01-31');
-    expect(cutoffWindowEnd(2025, 12)).toBe('2026-12-31');
+    expect(cutoffWindowEnd(2030, 2)).toBe('2031-02-28');
+    expect(cutoffWindowEnd(2031, 2)).toBe('2032-02-29');
+    expect(cutoffWindowEnd(2030, 1)).toBe('2031-01-31');
+    expect(cutoffWindowEnd(2030, 12)).toBe('2031-12-31');
   });
 
   it('clamps the months to 1..12, defaulting to 2', () => {
@@ -130,7 +132,7 @@ function doc(overrides: Partial<CutoffDocument> & Pick<CutoffDocument, 'id'>): C
     charge_id: null,
     owner_id: OWNER,
     type: 'INVOICE',
-    date: '2026-01-10',
+    date: '2031-01-10',
     creditor_id: 'supplier-a',
     debtor_id: OWNER,
     total_amount: 1180,
@@ -143,165 +145,321 @@ function doc(overrides: Partial<CutoffDocument> & Pick<CutoffDocument, 'id'>): C
 }
 
 describe('selectCutoffBills', () => {
+  const MATERIALITY = 5000;
   const select = (
     documentsByCharge: Record<string, CutoffDocument[]>,
-    spreadByCharge: Record<string, TimelessDateString[]> = {},
-  ) =>
-    selectCutoffBills({
+    options: {
+      spreadByCharge?: Record<string, TimelessDateString[]>;
+      ledgerLock?: TimelessDateString;
+      rates?: Record<string, number | null>;
+    } = {},
+  ) => {
+    const rates = new Map<string, number | null>();
+    for (const docs of Object.values(documentsByCharge)) {
+      for (const d of docs) rates.set(d.id, options.rates && d.id in options.rates ? options.rates[d.id] : 1);
+    }
+    return selectCutoffBills({
       ownerId: OWNER,
-      year: 2025,
+      year: 2030,
       months: 2,
+      materialityAmount: MATERIALITY,
+      ledgerLock: options.ledgerLock ?? null,
       documentsByCharge: new Map(Object.entries(documentsByCharge)),
-      spreadByCharge: new Map(Object.entries(spreadByCharge)),
+      spreadByCharge: new Map(Object.entries(options.spreadByCharge ?? {})),
+      localRateByDocument: rates,
     });
+  };
 
-  it('lists expenses and incomes dated in the window, one per charge, oldest first', () => {
+  it('a bill dated 1 January for December belongs wholly to the closing year', () => {
+    const [bill] = select({
+      usage: [
+        doc({
+          id: 'jan-1',
+          charge_id: 'usage',
+          date: '2031-01-01',
+          total_amount: 11_800,
+          vat_amount: 1800,
+          description: 'Cloud usage, billing period December 1 - December 31',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.documents[0].period).toMatchObject({ start: '2030-12-01', end: '2030-12-31' });
+    expect(bill.proposal).toEqual({
+      closingYearShare: 10_000,
+      wholeCharge: true,
+      localShare: 10_000,
+      refusal: null,
+    });
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('proposes the share of a bill that crosses year end by its days', () => {
+    const [bill] = select({
+      crossing: [
+        doc({
+          id: 'x',
+          charge_id: 'crossing',
+          total_amount: 31_000,
+          vat_amount: 0,
+          description: 'Subscription Dec 18 – Jan 17',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    const [document] = bill.documents;
+    expect(document.period).toMatchObject({ start: '2030-12-18', end: '2031-01-17' });
+    expect([document.closingYearDays, document.periodDays]).toEqual([14, 31]);
+    expect(bill.proposal).toMatchObject({ closingYearShare: 14_000, wholeCharge: false });
+    expect(shareCalculation(document)).toBe(
+      '14/31 days of 2030-12-18 to 2031-01-17 × ₪ 31,000.00 = ₪ 14,000.00',
+    );
+  });
+
+  it('lets a crossing share below materiality stay in the next year', () => {
+    const [bill] = select({
+      small: [
+        doc({
+          id: 's',
+          charge_id: 'small',
+          total_amount: 3100,
+          vat_amount: 0,
+          description: 'Support Dec 18 - Jan 17',
+        }),
+      ],
+    });
+    expect(bill.proposal?.closingYearShare).toBe(1400);
+    expect(bill.belowMateriality).toBe(true);
+    expect(bill.blocking).toBe(false);
+  });
+
+  it('finds the one closing-year document of a batch, and refuses to accrue the whole batch', () => {
+    const batch = [
+      doc({
+        id: 'b1',
+        charge_id: 'batch',
+        date: '2031-02-05',
+        total_amount: 6000,
+        vat_amount: 0,
+        description: 'Contractor A, work for January',
+      }),
+      doc({
+        id: 'b2',
+        charge_id: 'batch',
+        date: '2031-02-05',
+        total_amount: 8000,
+        vat_amount: 0,
+        description: 'Contractor B, work for December',
+      }),
+      doc({
+        id: 'b3',
+        charge_id: 'batch',
+        date: '2031-02-05',
+        total_amount: 7000,
+        vat_amount: 0,
+        description: 'Contractor C, work for January',
+      }),
+    ];
+    const [bill] = select({ batch });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.documents.filter(d => d.closingYearShare !== null).map(d => d.document.id)).toEqual([
+      'b2',
+    ]);
+    expect(bill.proposal).toMatchObject({ closingYearShare: 8000, wholeCharge: false });
+    expect(bill.proposal?.refusal).toContain('cannot split a charge of several documents');
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('needs no action for a bill entirely after year end', () => {
+    const [bill] = select({
+      later: [doc({ id: 'l', charge_id: 'later', description: 'Licence, period 01/2031' })],
+    });
+    expect(bill.billClass).toBe('AFTER_YEAR_END');
+    expect(bill.proposal).toBeNull();
+    expect(bill.blocking).toBe(false);
+  });
+
+  it('blocks a bill with no period only above the materiality amount', () => {
+    const bills = select({
+      big: [doc({ id: 'big', charge_id: 'big', total_amount: 11_800, vat_amount: 1800 })],
+      small: [doc({ id: 'small', charge_id: 'small', total_amount: 1180, vat_amount: 180 })],
+      // a foreign bill with no rate counts as material
+      norate: [doc({ id: 'nr', charge_id: 'norate', total_amount: 100, vat_amount: 0, currency_code: 'USD' })],
+    }, { rates: { nr: null } });
+    expect(Object.fromEntries(bills.map(b => [b.chargeId, [b.billClass, b.blocking]]))).toEqual({
+      big: ['NO_PERIOD', true],
+      small: ['NO_PERIOD', false],
+      norate: ['NO_PERIOD', true],
+    });
+  });
+
+  it('compares a foreign share with materiality in the local currency', () => {
+    const [bill] = select(
+      {
+        usd: [
+          doc({
+            id: 'u',
+            charge_id: 'usd',
+            total_amount: 2000,
+            vat_amount: 0,
+            currency_code: 'USD',
+            description: 'for December',
+          }),
+        ],
+      },
+      { rates: { u: 3 } },
+    );
+    expect(bill.proposal?.localShare).toBe(6000);
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('refuses to accrue into a locked year', () => {
+    const [bill] = select(
+      { c: [doc({ id: 'd', charge_id: 'c', description: 'for December' })] },
+      { ledgerLock: '2030-12-31' },
+    );
+    expect(bill.proposal?.refusal).toContain('locked up to 2030-12-31');
+    expect(bill.proposal?.refusal).toContain('prior-period correction');
+  });
+
+  it('lists expenses and incomes in the window, one per charge, oldest first', () => {
     const bills = select({
       expense: [
-        doc({ id: 'inv', charge_id: 'expense', date: '2026-02-01', description: 'Hosting' }),
-        doc({ id: 'rcpt', charge_id: 'expense', type: 'RECEIPT', date: '2026-01-05' }),
+        doc({ id: 'inv', charge_id: 'expense', date: '2031-02-01' }),
+        doc({ id: 'rcpt', charge_id: 'expense', type: 'RECEIPT', date: '2031-01-05' }),
       ],
       income: [
         doc({
           id: 'sale',
           charge_id: 'income',
-          date: '2026-01-20',
+          date: '2031-01-20',
           creditor_id: OWNER,
           debtor_id: 'customer-a',
-          total_amount: 2000,
-          vat_amount: 0,
         }),
       ],
     });
-
     expect(bills.map(bill => [bill.chargeId, bill.direction, bill.counterpartyId])).toEqual([
       ['income', 'INCOME', 'customer-a'],
       ['expense', 'EXPENSE', 'supplier-a'],
     ]);
-    // the invoice dates the charge, not the earlier receipt
+    // the invoice dates and books the charge, not the earlier receipt
     expect(bills[1].document.id).toBe('inv');
-    expect(bills[1].netAmount).toBe(1000);
-    expect(bills[1].accrued).toBe(false);
+    expect(bills[1].documents.map(d => d.document.id)).toEqual(['inv']);
   });
 
-  it('leaves out charges already invoiced in the year, and ones dated after the window', () => {
+  it('leaves out charges already invoiced in the year, after the window, or not of the business', () => {
     const bills = select({
       invoicedInYear: [
-        doc({ id: 'dec', charge_id: 'invoicedInYear', date: '2025-12-20' }),
-        doc({ id: 'jan', charge_id: 'invoicedInYear', type: 'RECEIPT', date: '2026-01-05' }),
+        doc({ id: 'dec', charge_id: 'invoicedInYear', date: '2030-12-20' }),
+        doc({ id: 'jan', charge_id: 'invoicedInYear', type: 'RECEIPT', date: '2031-01-05' }),
       ],
-      late: [doc({ id: 'mar', charge_id: 'late', date: '2026-03-01' })],
+      late: [doc({ id: 'mar', charge_id: 'late', date: '2031-03-01' })],
       notOurs: [doc({ id: 'x', charge_id: 'notOurs', debtor_id: 'someone', creditor_id: 'else' })],
     });
     expect(bills).toEqual([]);
   });
 
-  it('uses a receipt when the charge has no invoice, and reads the spread', () => {
-    const bills = select(
-      { receiptOnly: [doc({ id: 'r', charge_id: 'receiptOnly', type: 'RECEIPT' })] },
-      { receiptOnly: ['2025-12-31'] },
-    );
-    expect(bills).toHaveLength(1);
-    expect(bills[0].accrued).toBe(true);
-    expect(bills[0].spreadYears).toEqual(['2025-12-31']);
-  });
-
-  it('is not accrued when the spread names only other years', () => {
+  it('reads an accrued spread, and no blocking once accrued', () => {
     const [bill] = select(
-      { c: [doc({ id: 'd', charge_id: 'c' })] },
-      { c: ['2026-01-01', '2027-01-01'] },
+      { c: [doc({ id: 'r', charge_id: 'c', type: 'RECEIPT', description: 'for December' })] },
+      { spreadByCharge: { c: ['2030-12-31'] } },
     );
-    expect(bill.accrued).toBe(false);
+    expect(bill.accrued).toBe(true);
+    expect(bill.blocking).toBe(false);
+    const [other] = select(
+      { c: [doc({ id: 'd', charge_id: 'c', total_amount: 11_800, vat_amount: 1800 })] },
+      { spreadByCharge: { c: ['2031-01-01', '2032-01-01'] } },
+    );
+    expect(other.accrued).toBe(false);
   });
 });
 
-describe('extractServicePeriodHint', () => {
-  it.each([
-    ['Hosting, billing period December 1 to December 31', 'billing period December 1 to December 31'],
-    ['Service period: 01/12/2025 - 31/12/2025', 'Service period: 01/12/2025 - 31/12/2025'],
-    ['Monthly fee 2025-12-01 to 2025-12-31', '2025-12-01 to 2025-12-31'],
-    ['Consulting for December 2025', 'for December 2025'],
-    ['Licence Sep - Aug', 'Sep - Aug'],
-    ['דמי מנוי עבור חודש דצמבר', 'עבור חודש דצמבר'],
-  ])('finds the period in %s', (text, expected) => {
-    expect(extractServicePeriodHint(text)).toBe(expected);
-  });
-
-  it('returns null when no text states a period', () => {
-    expect(extractServicePeriodHint('Office chairs', null, undefined)).toBeNull();
-  });
-
-  it('reads the remarks when the description states nothing', () => {
-    expect(extractServicePeriodHint('Invoice', 'usage period 11/2025')).toBe('usage period 11/2025');
-  });
-});
-
-describe('readCutoffEvidence', () => {
-  it('keeps well-formed decisions and drops the rest', () => {
-    expect(
-      readCutoffEvidence({
-        bills: {
-          a: { decision: 'DISMISSED', note: 'next year service', at: '2026-03-01T00:00:00Z' },
-          b: { decision: 'OTHER', note: 'x' },
-          c: { decision: 'DISMISSED' },
-        },
-        swings: {
-          EXPENSES_TO_PAY: { note: 'fewer suppliers', closingBalance: 1, priorBalance: 2 },
-          INCOME_TO_COLLECT: { note: 'missing balances' },
-          UNKNOWN: { note: 'x', closingBalance: 1, priorBalance: 2 },
-        },
-      }),
-    ).toEqual({
-      bills: { a: { decision: 'DISMISSED', note: 'next year service', at: '2026-03-01T00:00:00Z' } },
-      swings: {
-        EXPENSES_TO_PAY: { note: 'fewer suppliers', closingBalance: 1, priorBalance: 2, at: '' },
-      },
+describe('validateCutoffSettings', () => {
+  it('keeps the values given, in range', () => {
+    expect(validateCutoffSettings({ swingRatio: 0.3, monthsAfterYearEnd: 3 })).toEqual({
+      swingRatio: 0.3,
+      monthsAfterYearEnd: 3,
     });
-    expect(readCutoffEvidence(null)).toEqual({ bills: {}, swings: {} });
-    expect(readCutoffEvidence('text')).toEqual({ bills: {}, swings: {} });
+  });
+
+  it('refuses values out of range', () => {
+    expect(() => validateCutoffSettings({ monthsAfterYearEnd: 13 })).toThrow('1 to 12');
+    expect(() => validateCutoffSettings({ monthsAfterYearEnd: 1.5 })).toThrow('1 to 12');
+    expect(() => validateCutoffSettings({ materialityAmount: -1 })).toThrow('0 or more');
+  });
+});
+
+describe('readCutoffEvidence and billDismissal', () => {
+  const evidence = readCutoffEvidence({
+    bills: {
+      a: { decision: 'DISMISSED', note: 'a service of the next year', at: 't' },
+      b: { decision: 'OTHER', note: 'x' },
+    },
+    swings: {
+      EXPENSES_TO_PAY: { note: 'fewer open bills', closingBalance: 1, priorBalance: 2 },
+      INCOME_TO_COLLECT: { note: 'no balances' },
+    },
+    minorBills: { all: { note: 'small items', chargeIds: ['m1', 'm2'], at: 't' } },
+  });
+
+  it('keeps well-formed decisions and drops the rest', () => {
+    expect(evidence).toEqual({
+      bills: { a: { decision: 'DISMISSED', note: 'a service of the next year', at: 't' } },
+      swings: {
+        EXPENSES_TO_PAY: { note: 'fewer open bills', closingBalance: 1, priorBalance: 2, at: '' },
+      },
+      minorBills: { note: 'small items', chargeIds: ['m1', 'm2'], at: 't' },
+    });
+    expect(readCutoffEvidence(null)).toEqual({ bills: {}, swings: {}, minorBills: null });
+  });
+
+  it('covers a minor bill with the one note, but not one that has become material', () => {
+    expect(billDismissal({ chargeId: 'a', blocking: true }, evidence)).toEqual({
+      note: 'a service of the next year',
+      at: 't',
+      bulk: false,
+    });
+    expect(billDismissal({ chargeId: 'm1', blocking: false }, evidence)?.bulk).toBe(true);
+    expect(billDismissal({ chargeId: 'm1', blocking: true }, evidence)).toBeNull();
+    expect(billDismissal({ chargeId: 'new', blocking: false }, evidence)).toBeNull();
   });
 });
 
 describe('deriveCutoffStatus', () => {
+  const bill = (blocking: boolean, accrued = false, dismissed = false) => ({
+    blocking,
+    accrued,
+    dismissed,
+  });
+
   it('is blocked without the accrual accounts', () => {
     expect(deriveCutoffStatus({ accountsConfigured: false, bills: [], swings: [] })).toBe(
       'BLOCKED',
     );
   });
 
-  it('is completed with nothing to review', () => {
+  it('ignores bills that do not block', () => {
     expect(
       deriveCutoffStatus({
         accountsConfigured: true,
-        bills: [],
+        bills: [bill(false), bill(false)],
         swings: [{ flagged: false, acknowledged: false }],
       }),
     ).toBe('COMPLETED');
   });
 
-  it('counts accrued and dismissed bills and acknowledged swings as resolved', () => {
+  it('counts accrued and dismissed blocking bills and acknowledged swings as resolved', () => {
     const swings = [{ flagged: true, acknowledged: false }];
+    expect(deriveCutoffStatus({ accountsConfigured: true, bills: [bill(true)], swings })).toBe(
+      'PENDING',
+    );
     expect(
-      deriveCutoffStatus({
-        accountsConfigured: true,
-        bills: [{ accrued: false, dismissed: false }],
-        swings,
-      }),
-    ).toBe('PENDING');
-    expect(
-      deriveCutoffStatus({
-        accountsConfigured: true,
-        bills: [{ accrued: true, dismissed: false }],
-        swings,
-      }),
+      deriveCutoffStatus({ accountsConfigured: true, bills: [bill(true, true)], swings }),
     ).toBe('IN_PROGRESS');
     expect(
       deriveCutoffStatus({
         accountsConfigured: true,
-        bills: [
-          { accrued: true, dismissed: false },
-          { accrued: false, dismissed: true },
-        ],
+        bills: [bill(true, true), bill(true, false, true)],
         swings: [{ flagged: true, acknowledged: true }],
       }),
     ).toBe('COMPLETED');

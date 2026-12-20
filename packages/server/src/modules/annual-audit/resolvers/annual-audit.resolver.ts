@@ -9,6 +9,9 @@ import { loadAnnualAuditCutoff } from '../helpers/cutoff-facts.helper.js';
 import {
   ACCRUAL_ACCOUNT_ROLES,
   CUTOFF_STEP_ID,
+  MINOR_BILLS_KEY,
+  shareCalculation,
+  validateCutoffSettings,
   type AccrualAccountRole,
 } from '../helpers/cutoff.helper.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
@@ -50,26 +53,31 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
-    annualAuditCutoff: async (
-      _,
-      { ownerId: requestedOwnerId, year, monthsAfterYearEnd, swingRatio, swingMinimumAmount },
-      { injector },
-    ) => {
+    annualAuditCutoff: async (_, { ownerId: requestedOwnerId, year }, { injector }) => {
       try {
         const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
           allowedRoles: ANNUAL_AUDIT_ROLES,
           subject: 'annual audit',
         });
-        return await loadAnnualAuditCutoff(injector, {
-          ownerId,
-          year,
-          monthsAfterYearEnd,
-          swingRatio,
-          swingMinimumAmount,
-        });
+        return await loadAnnualAuditCutoff(injector, { ownerId, year });
       } catch (error) {
         throw errorSimplifier(
           `Failed to get the annual audit cut-off for owner ${requestedOwnerId}, year ${year}`,
+          error,
+        );
+      }
+    },
+    annualAuditCutoffSettings: async (_, { ownerId: requestedOwnerId }, { injector }) => {
+      try {
+        const ownerId = await resolveReportOwner(injector, requestedOwnerId, 'read', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        const settings = await injector.get(AnnualAuditProvider).getCutoffSettings(ownerId);
+        return { ...settings, ownerId };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to get the annual audit cut-off settings for owner ${requestedOwnerId}`,
           error,
         );
       }
@@ -117,6 +125,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
+    setAnnualAuditCutoffSettings: async (_, { input }, { injector }) => {
+      try {
+        const ownerId = await resolveReportOwner(injector, input.ownerId, 'write', {
+          allowedRoles: ANNUAL_AUDIT_ROLES,
+          subject: 'annual audit',
+        });
+        const patch = validateCutoffSettings(input);
+        const settings = await injector.get(AnnualAuditProvider).setCutoffSettings(ownerId, patch);
+        return { ...settings, ownerId };
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to save the annual audit cut-off settings for owner ${input.ownerId}`,
+          error,
+        );
+      }
+    },
     setAnnualAuditCutoffReview: async (_, { input }, { injector }) => {
       try {
         const ownerId = await resolveReportOwner(injector, input.ownerId, 'write', {
@@ -128,13 +152,31 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
           throw new GraphQLError('A note is required to dismiss a bill or acknowledge a swing');
         }
         const at = new Date().toISOString();
-        let section: 'bills' | 'swings';
+        let section: 'bills' | 'swings' | 'minorBills';
+        let key: string;
         let value: Record<string, unknown> | null = null;
-        if (input.kind === 'SWING') {
+        if (input.kind === 'MINOR_BILLS') {
+          section = 'minorBills';
+          key = MINOR_BILLS_KEY;
+          if (!input.clear) {
+            // the note covers the minor bills listed now; one that becomes material needs its own
+            const cutoff = await loadAnnualAuditCutoff(injector, { ownerId, year: input.year });
+            const chargeIds = cutoff.bills
+              .filter(
+                bill => !bill.blocking && !bill.accrued && bill.billClass !== 'AFTER_YEAR_END',
+              )
+              .map(bill => bill.chargeId);
+            if (!chargeIds.length) {
+              throw new GraphQLError('There are no minor bills to dismiss');
+            }
+            value = { note, chargeIds, at };
+          }
+        } else if (input.kind === 'SWING') {
           if (!ACCRUAL_ACCOUNT_ROLES.includes(input.key as AccrualAccountRole)) {
             throw new GraphQLError(`Unknown accrual account "${input.key}"`);
           }
           section = 'swings';
+          key = input.key!;
           if (!input.clear) {
             // the acknowledgement holds the balances it was given for, read now from the ledger
             const cutoff = await loadAnnualAuditCutoff(injector, { ownerId, year: input.year });
@@ -147,7 +189,11 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
             };
           }
         } else {
+          if (!input.key) {
+            throw new GraphQLError('A bill is named by its charge ID');
+          }
           section = 'bills';
+          key = input.key;
           if (!input.clear) {
             value = { decision: 'DISMISSED', note, at };
           }
@@ -157,7 +203,7 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
           year: input.year,
           stepId: CUTOFF_STEP_ID,
           section,
-          key: input.key,
+          key,
           value,
         });
       } catch (error) {
@@ -213,8 +259,10 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     id: cutoff => `${cutoff.ownerId}:${cutoff.year}`,
     ownerId: cutoff => cutoff.ownerId,
     year: cutoff => cutoff.year,
-    monthsAfterYearEnd: cutoff => cutoff.monthsAfterYearEnd,
+    settings: cutoff => cutoff.settings,
     windowEnd: cutoff => cutoff.windowEnd,
+    ledgerLock: cutoff => cutoff.ledgerLock,
+    closingYearLocked: cutoff => cutoff.closingYearLocked,
     status: cutoff => cutoff.status,
     accounts: cutoff => cutoff.accounts,
     bills: cutoff => cutoff.bills,
@@ -280,17 +328,60 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     totalAmount: bill => formatFinancialAmount(bill.totalAmount, bill.document.currency_code),
     netAmount: bill => formatFinancialAmount(bill.netAmount, bill.document.currency_code),
     description: bill => bill.document.description,
-    remarks: bill => bill.document.remarks,
-    servicePeriodHint: bill => bill.servicePeriodHint,
+    documents: bill => bill.documents.map(doc => ({ ...doc, year: bill.year })),
+    billClass: bill => bill.billClass,
     spreadYears: bill => bill.spreadYears,
     accrued: bill => bill.accrued,
+    proposal: bill =>
+      bill.proposal
+        ? {
+            closingYearShare: formatFinancialAmount(
+              bill.proposal.closingYearShare,
+              bill.document.currency_code,
+            ),
+            localShare:
+              bill.proposal.localShare === null
+                ? null
+                : formatFinancialAmount(bill.proposal.localShare, bill.localCurrency),
+            wholeCharge: bill.proposal.wholeCharge,
+            refusal: bill.proposal.refusal,
+          }
+        : null,
+    belowMateriality: bill => bill.belowMateriality,
+    blocking: bill => bill.blocking,
     dismissal: bill =>
       bill.dismissal
         ? {
             note: bill.dismissal.note,
             dismissedAt: bill.dismissal.at ? new Date(bill.dismissal.at) : null,
+            bulk: bill.dismissal.bulk,
           }
         : null,
+  },
+  AnnualAuditCutoffBillDocument: {
+    documentId: doc => doc.document.id,
+    documentType: doc => doc.document.type as never,
+    documentDate: doc => doc.document.date!,
+    netAmount: doc => formatFinancialAmount(doc.netAmount, doc.document.currency_code),
+    description: doc => doc.document.description,
+    remarks: doc => doc.document.remarks,
+    servicePeriodHint: doc => doc.period?.text ?? null,
+    periodStart: doc => doc.period?.start ?? null,
+    periodEnd: doc => doc.period?.end ?? null,
+    periodDays: doc => doc.periodDays,
+    closingYearDays: doc => doc.closingYearDays,
+    closingYearShare: doc =>
+      doc.closingYearShare === null
+        ? null
+        : formatFinancialAmount(doc.closingYearShare, doc.document.currency_code),
+    calculation: doc => shareCalculation(doc),
+  },
+  AnnualAuditCutoffSettings: {
+    id: settings => settings.ownerId,
+    swingRatio: settings => settings.swingRatio,
+    swingMinimumAmount: settings => settings.swingMinimumAmount,
+    monthsAfterYearEnd: settings => settings.monthsAfterYearEnd,
+    materialityAmount: settings => settings.materialityAmount,
   },
   AnnualAuditStepStatusInfo: {
     evidence: stepStatus => stepStatus.evidence ?? null,

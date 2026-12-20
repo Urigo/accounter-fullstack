@@ -30,7 +30,7 @@ const NOTIFICATION_ID = 'setAnnualAuditCutoffReview';
 export const useSetAnnualAuditCutoffReview = (): UseSetAnnualAuditCutoffReview => {
   const { fetching, execute } = useApiMutation({
     document: SetAnnualAuditCutoffReviewDocument,
-    notificationId: ({ input }) => `${NOTIFICATION_ID}-${input.kind}-${input.key}`,
+    notificationId: ({ input }) => `${NOTIFICATION_ID}-${input.kind}-${input.key ?? 'all'}`,
     loadingMessage: ({ input }) => (input.clear ? 'Reopening...' : 'Saving review...'),
     errorMessage: 'Error saving the cut-off review',
     select: data => data.setAnnualAuditCutoffReview,
