@@ -4,7 +4,9 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { Optional, TimelessDateString } from '../../../shared/types/index.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { assertSourceChangeUnlocked } from '../../ledger/helpers/source-data-lock.helper.js';
 import type {
   IGetSimilarTransactionsParams,
   IGetSimilarTransactionsQuery,
@@ -263,7 +265,10 @@ type IGetAdjustedTransactionsByExtendedFiltersParams = Optional<
   global: true,
 })
 export class TransactionsProvider {
-  constructor(private db: TenantAwareDBClient) {}
+  constructor(
+    private db: TenantAwareDBClient,
+    private adminContextProvider: AdminContextProvider,
+  ) {}
 
   private async batchTransactionsByIds(ids: readonly string[]) {
     const transactionIds = Array.from(new Set(ids));
@@ -404,6 +409,24 @@ export class TransactionsProvider {
   }
 
   public async updateTransactions(params: IUpdateTransactionsParams) {
+    const ids = (params.transactionIds ?? []).filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+    if (ids.length > 0) {
+      const existing = await getTransactionsByIds.run({ transactionIds: ids }, this.db);
+      for (const transaction of existing) {
+        await assertSourceChangeUnlocked({
+          adminContextProvider: this.adminContextProvider,
+          ownerId: transaction.owner_id,
+          dates: [
+            transaction.event_date,
+            transaction.debit_date_override ?? transaction.debit_date,
+            params.debitDate,
+          ],
+          description: `transaction "${transaction.id}"`,
+        });
+      }
+    }
     if (params.transactionIds) {
       await Promise.all(
         params.transactionIds.map(async id => {

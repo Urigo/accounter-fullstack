@@ -8,6 +8,7 @@ import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { assertSourceChangeUnlocked } from '../../ledger/helpers/source-data-lock.helper.js';
 import type {
   IDeleteDocumentParams,
   IDeleteDocumentQuery,
@@ -578,6 +579,19 @@ export class DocumentsProvider {
   public async updateDocument(params: IUpdateDocumentParams, dbConnection?: IDatabaseConnection) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
+      if (document) {
+        await assertSourceChangeUnlocked({
+          adminContextProvider: this.adminContextProvider,
+          ownerId: document.owner_id,
+          dates: [
+            document.date,
+            document.vat_report_date_override,
+            params.date,
+            params.vatReportDateOverride,
+          ],
+          description: `document "${document.serial_number ?? document.id}"`,
+        });
+      }
       if (document?.charge_id) {
         this.getDocumentsByChargeIdLoader.clear(document.charge_id);
       }
@@ -595,6 +609,14 @@ export class DocumentsProvider {
   public async fillDocumentFromOcr(params: IFillDocumentFromOcrParams) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
+      if (document) {
+        await assertSourceChangeUnlocked({
+          adminContextProvider: this.adminContextProvider,
+          ownerId: document.owner_id,
+          dates: [document.date, document.vat_report_date_override, params.date],
+          description: `document "${document.serial_number ?? document.id}"`,
+        });
+      }
       if (document?.charge_id) {
         this.getDocumentsByChargeIdLoader.clear(document.charge_id);
       }
@@ -615,6 +637,14 @@ export class DocumentsProvider {
   public async deleteDocument(params: IDeleteDocumentParams, client?: PoolClient) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
+      if (document) {
+        await assertSourceChangeUnlocked({
+          adminContextProvider: this.adminContextProvider,
+          ownerId: document.owner_id,
+          dates: [document.date, document.vat_report_date_override],
+          description: `document "${document.serial_number ?? document.id}"`,
+        });
+      }
       if (document?.charge_id) {
         this.getDocumentsByChargeIdLoader.clear(document.charge_id);
       }
