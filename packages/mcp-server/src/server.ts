@@ -139,10 +139,6 @@ export async function requestHandler(req: IncomingMessage, res: ServerResponse):
   // Echo the correlation id so callers can tie their logs to ours.
   res.setHeader('X-Correlation-Id', context.correlationId);
 
-  logger.info(
-    'request started',
-    msSinceLastRequest === undefined ? undefined : { msSinceLastRequest },
-  );
   // Log completion on `close` (not `finish`) so an aborted/prematurely-closed
   // connection still emits a completion log instead of a silent blind spot.
   // `aborted`/`responseCompleted` make that distinction explicit, and
@@ -171,11 +167,18 @@ export async function requestHandler(req: IncomingMessage, res: ServerResponse):
     // as absent (404) rather than being advertised/served.
     const isMcpRoute = route === MCP_ROUTE_PATH || route === PROTECTED_RESOURCE_METADATA_PATH;
     const handler = isMcpRoute && !env.server.enabled ? undefined : routes[context.method]?.[route];
-    if (handler) {
-      await handler(req, res);
-    } else {
+    if (!handler) {
+      // Unknown routes are common noise (probes, stale URLs); one low-level line is enough
+      // instead of the usual start+completion info pair. Enable with MCP_LOG_LEVEL=debug.
+      logger.debug('unknown route', { status: 404 });
       sendJson(res, 404, { error: 'Not found' });
+      return;
     }
+    logger.info(
+      'request started',
+      msSinceLastRequest === undefined ? undefined : { msSinceLastRequest },
+    );
+    await handler(req, res);
   } catch (error) {
     logger.error('request failed', {
       error: String(error),

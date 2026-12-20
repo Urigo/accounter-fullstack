@@ -97,6 +97,9 @@ Useful queries (adapt to your log backend):
   `request completed` where `uptimeSeconds` is small, or `request started` with a large
   `msSinceLastRequest`.
 - **Client-side disconnects**: `request completed` where `aborted == true`.
+- **Unknown routes**: with `MCP_LOG_LEVEL=debug`, requests to unknown paths/methods emit a single
+  `unknown route` line (with `status: 404`). At the default `info` level they are not logged
+  individually (only normal requests emit start+completion lines).
 - **Upstream failures**: `message` starting `span end` with `name == "upstream:graphql"` and a
   non-zero error, or tool results logged with `code` in (`UPSTREAM_ERROR`, `TIMEOUT_ERROR`).
 - **Slow requests**: completion logs where `latencyMs` exceeds your target.
