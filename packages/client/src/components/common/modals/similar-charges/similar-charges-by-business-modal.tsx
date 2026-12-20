@@ -8,7 +8,7 @@ import { Dialog, DialogContent } from '../../../ui/dialog.js';
 import { AccounterLoader } from '../../index.js';
 import { SimilarChargesTable } from './similar-charges-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SimilarChargesByBusiness(
     $businessId: UUID!

@@ -12,7 +12,7 @@ import {
   type SenderEvidence,
 } from '../mime-extractor.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 // ---------------------------------------------------------------------------
 // MIME helpers

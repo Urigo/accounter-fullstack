@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BusinessScreenQuery } from '../../gql/graphql.js';
+import type { BusinessScreenData } from '../../components/screens/businesses/business.js';
 import { businessTabBreadcrumb, taxCategoryTabBreadcrumb } from '../entity-tab-breadcrumbs.js';
 
 const context = (search: string, data?: unknown) => ({
@@ -7,7 +7,7 @@ const context = (search: string, data?: unknown) => ({
   searchParams: new URLSearchParams(search),
 });
 
-/** Loader data of a company with the given roles; the fragment fields are unmasked at runtime */
+/** Loader data of a company with the given roles; the roles are selected on the query itself */
 const company = (roles: { client?: boolean; admin?: boolean; security?: boolean } = {}) =>
   ({
     financialEntity: {
@@ -17,7 +17,7 @@ const company = (roles: { client?: boolean; admin?: boolean; security?: boolean 
       adminInfo: roles.admin ? { id: 'admin-1' } : null,
       securityInfo: roles.security ? { id: 'security-1' } : null,
     },
-  }) as unknown as BusinessScreenQuery;
+  }) as unknown as BusinessScreenData;
 
 describe('taxCategoryTabBreadcrumb', () => {
   it.each([
@@ -81,7 +81,7 @@ describe('businessTabBreadcrumb', () => {
   it('does not read roles off a tax category whose redirect is under way', () => {
     const data = {
       financialEntity: { __typename: 'TaxCategory', id: 'tax-category-1', name: 'X' },
-    } as unknown as BusinessScreenQuery;
+    } as unknown as BusinessScreenData;
     expect(businessTabBreadcrumb({}, context('?tab=balance', data))).toBe('Balance');
     expect(businessTabBreadcrumb({}, context('?tab=admin', data))).toBe('Contact');
   });

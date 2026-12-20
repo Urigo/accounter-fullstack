@@ -86,10 +86,7 @@ describe('formStateToInput', () => {
       'The qualifying R&D amount cannot exceed the total',
     ],
     [{ openingTotalRd: '5' }, 'Enter the year the opening balance is as of'],
-    [
-      { openingAsOfYear: '21' },
-      'Enter the opening balance year as four digits, or leave it empty',
-    ],
+    [{ openingAsOfYear: '21' }, 'Enter the opening balance year as four digits, or leave it empty'],
   ])('rejects %j', (change, error) => {
     expect(formStateToInput({ ...valid, ...change })).toEqual({ error });
   });
@@ -132,6 +129,8 @@ describe('assetToFormState', () => {
 describe('assetKindLabel', () => {
   it('names a kind in English and Hebrew', () => {
     expect(assetKindLabel('PATENT')).toBe('Patent (זכות לפי חוק הפטנטים)');
-    expect(assetKindLabel('PLANT_BREEDERS_RIGHT')).toBe("Plant breeder's right (זכות לפי חוק זכות מטפחים)");
+    expect(assetKindLabel('PLANT_BREEDERS_RIGHT')).toBe(
+      "Plant breeder's right (זכות לפי חוק זכות מטפחים)",
+    );
   });
 });

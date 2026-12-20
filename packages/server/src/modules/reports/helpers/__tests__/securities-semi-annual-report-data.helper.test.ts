@@ -286,6 +286,34 @@ describe('collectHalfDisposals', () => {
     expect(issues).toEqual([]);
   });
 
+  it('drops an unflagged sale that undoes a buy of the same day, with that buy', async () => {
+    // two buys of the day; the bank undoes one with a sale of its units for its amount
+    const kept = execution({ ...buy, id: 'kept', trade_date: SALE_DAY });
+    const undone = execution({
+      ...buy,
+      id: 'undone',
+      trade_date: SALE_DAY,
+      nv: '5',
+      trade_gross_value_trade_currency: '500',
+      net_value_trade_currency: '-500',
+      net_value_settlement_currency: '-500',
+    });
+    const reversal = sale('reversal', SALE_DAY, {
+      nv: '5',
+      trade_gross_value_trade_currency: '500',
+      net_value_trade_currency: '500',
+      net_value_settlement_currency: '500',
+    });
+
+    const { sales, issues } = await collectHalfDisposals(
+      makeInjector({ executions: [kept, undone, reversal], history: [kept, undone, reversal] }),
+      { ownerId: OWNER_ID, period: H1, localCurrency: Currency.Ils },
+    );
+
+    expect(sales).toEqual([]);
+    expect(issues).toEqual([]);
+  });
+
   it('still counts the consideration of a sale whose cost is unknown', async () => {
     const theSale = sale('sale', SALE_DAY);
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import {
   flexRender,
   useTable,
@@ -10,12 +10,9 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import {
-  BusinessLedgerInfoDocument,
-  Currency,
-  type BusinessLedgerInfoQuery,
-  type BusinessTransactionsFilter,
-} from '../../gql/graphql.js';
+import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -32,9 +29,8 @@ import { getAllColumns, getInitialColumnVisibility } from './business-extended-i
 import { BusinessExtendedInfoRow } from './business-extended-info-row.js';
 import { DownloadCSV } from './download-csv.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query BusinessLedgerInfo($filters: BusinessTransactionsFilter) {
+const businessExtendedInfoQuery = graphql`
+  query BusinessExtendedInfoQuery($filters: BusinessTransactionsFilter) {
     businessTransactionsFromLedgerRecords(filters: $filters) {
       ... on BusinessTransactionsFromLedgerRecordsSuccessfulResult {
         __typename
@@ -73,16 +69,38 @@ import { DownloadCSV } from './download-csv.js';
 `;
 
 export type ExtendedLedger = Extract<
-  BusinessLedgerInfoQuery['businessTransactionsFromLedgerRecords'],
+  BusinessExtendedInfoQuery['response']['businessTransactionsFromLedgerRecords'],
   { __typename?: 'BusinessTransactionsFromLedgerRecordsSuccessfulResult' }
 >['businessTransactions'][number] & {
   ilsBalance: number;
   [currencyBalance: string]: number;
 };
 
+type ExtendedInfoFilter = Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+
 interface Props {
   businessID: string;
-  filter?: Pick<BusinessTransactionsFilter, 'fromDate' | 'ownerIds' | 'toDate'>;
+  filter?: ExtendedInfoFilter;
+}
+
+/** The table's query variables. Its prefetch builds the same ones. */
+function businessExtendedInfoVariables(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): BusinessExtendedInfoQuery['variables'] {
+  const { fromDate, ownerIds, toDate } = filter ?? {};
+  return { filters: { fromDate, ownerIds, toDate, businessIDs: [businessID] } };
+}
+
+/** Fetches the table's ledger records before it is shown (see `prefetchSectionQuery`). */
+export function prefetchBusinessExtendedInfo(
+  businessID: string,
+  filter: ExtendedInfoFilter | undefined,
+): Promise<void> | null {
+  return prefetchSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
+    businessExtendedInfoVariables(businessID, filter),
+  );
 }
 
 const STORAGE_KEY_PREFIX = 'businessLedger';
@@ -117,28 +135,23 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
     }
   }, [sorting]);
 
-  const { fromDate, ownerIds, toDate } = filter ?? {};
-  const [{ data, fetching }] = useQuery({
-    query: BusinessLedgerInfoDocument,
-    variables: {
-      filters: {
-        fromDate,
-        ownerIds,
-        toDate,
-        businessIDs: [businessID],
-      },
-    },
-  });
+  // Another period keeps the table in place until its rows are in.
+  const [{ data, fetching }] = useSectionQuery<BusinessExtendedInfoQuery>(
+    businessExtendedInfoQuery,
+    businessExtendedInfoVariables(businessID, filter),
+    { keepPreviousData: true },
+  );
 
   const ledgerRecords = useMemo(
     () =>
-      data?.businessTransactionsFromLedgerRecords.__typename === 'CommonError'
-        ? []
-        : // Copy before sorting: the array belongs to urql's cache. Records sharing a date keep the
-          // server's order, so the running balances below are deterministic.
-          [...(data?.businessTransactionsFromLedgerRecords.businessTransactions ?? [])].sort(
-            (a, b) => a.invoiceDate.localeCompare(b.invoiceDate),
-          ),
+      data?.businessTransactionsFromLedgerRecords.__typename ===
+      'BusinessTransactionsFromLedgerRecordsSuccessfulResult'
+        ? // Copy before sorting: the array belongs to Relay's store. Records sharing a date keep
+          // the server's order, so the running balances below are deterministic.
+          [...data.businessTransactionsFromLedgerRecords.businessTransactions].sort((a, b) =>
+            a.invoiceDate.localeCompare(b.invoiceDate),
+          )
+        : [],
     [data],
   );
 

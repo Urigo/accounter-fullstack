@@ -16,7 +16,7 @@ import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { TabsContent } from '../../../ui/tabs.js';
 import { DataField } from './data-field.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111DataContentHeader on Shaam6111Data {
     id
@@ -49,7 +49,7 @@ import { DataField } from './data-field.js';
     }
   }
 `;
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111DataContentHeaderBusiness on Business {
     id

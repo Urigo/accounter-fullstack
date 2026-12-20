@@ -93,22 +93,41 @@ order, and reports the median of each metric:
 
 - first rows: the first row of charges is on screen;
 - settled: no GraphQL request has been in flight for a second (the deferred row fields and every
-  lookup the screen makes are in);
+  lookup the screen makes are in), timed by the screen's last answer. The header's and sidebar's own
+  reads (counts and badges), which the app sends only once the page has loaded, are counted as
+  requests but do not move it;
 - blocking time: main-thread time beyond 50 ms per task until then;
 - next window on scroll: scrolling to the end of the list until more rows show;
-- GraphQL requests, DOM nodes and JS heap, which are reported but do not fail a comparison.
+- GraphQL requests, DOM nodes and JS heap. The timings are compared statistically (below); the
+  request count fails a comparison only when every load of one build sent more requests than every
+  load of the other, since the same build sends the same requests.
 
 It reads the page only through what every version of the screen has (table rows and the "Showing N
 of M charges" line), so an older build can run against a newer server.
 
+`--path` loads another screen that shows a table, such as a tab of the business page. `{business}`
+in the path stands for the id of the seeded business `--business` names, and `--name` titles the
+table:
+
+```bash
+yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191 --target head=http://localhost:4192 --compare base,head --name 'Business page, Charges tab' --business 'Globex Media' --path '/businesses/{business}?tab=charges'
+```
+
 On every pull request that touches the client, `.github/workflows/client-bench.yml` builds the
 client from the pull request and from its base, serves both against one server and the e2e database,
-and runs 10 rounds with the CPU slowed 4×. The table lands in the job summary. The job fails when a
+and runs 10 rounds with the CPU slowed 4×: All Charges, then the business page landing on its
+Charges tab and on its Transactions tab. The table lands in the job summary. The job fails when a
 gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided Mann-Whitney
-test over every run says the difference is unlikely to be noise (p < 0.05). The base build runs
-against the pull request's server, so a pull request that removes a field the base client still
-queries fails the benchmark too; that is expected, and the job's other results still say whether the
-screen got slower.
+test over every run says the difference is unlikely to be noise (p < 0.05), or when the pull
+request's build sent more GraphQL requests on every load.
+
+It also compares the two builds' first download: what `index.html` loads before any screen (its
+module script, the modules it preloads and its stylesheets), gzipped (`e2e/bench/bundle-size.ts`).
+The job fails when the pull request's is larger by more than 10 KB and 3%. A static import in a
+layout or the router lands there, and every screen waits for it. The base build runs against the
+pull request's server, so a pull request that removes a field the base client still queries fails
+the benchmark too; that is expected, and the job's other results still say whether the screen got
+slower.
 
 The benchmark does not use `E2E_SERVER_PORT`: it takes the URLs of the previews you pass as targets,
 and the server port is whatever you inlined into each build with `GRAPHQL_URL`. To compare two

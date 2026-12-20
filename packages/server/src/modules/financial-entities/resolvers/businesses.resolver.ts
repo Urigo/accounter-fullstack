@@ -1,10 +1,9 @@
 import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
-import { UUID_REGEX } from '../../../shared/constants.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
-import { TagsProvider } from '../../tags/providers/tags.provider.js';
+import { loadSuggestionTags } from '../../tags/helpers/suggestion-tags.helper.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import { paginateBusinesses } from '../helpers/all-businesses.helper.js';
 import {
@@ -343,10 +342,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         }
         suggestionData.phrases.map(phrase => {
           const description = phrase.toLowerCase();
-          if (!businessIdsPerDescription.has(description)) {
-            businessIdsPerDescription.set(description, new Set());
-          }
-          businessIdsPerDescription.get(description)?.add(business.id);
+          businessIdsPerDescription
+            .getOrInsertComputed(description, () => new Set())
+            .add(business.id);
         });
       });
 
@@ -385,10 +383,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
             pair => pair[0] === t.source_description,
           );
           if (businessId) {
-            if (!businessTransactions.has(businessId[1])) {
-              businessTransactions.set(businessId[1], []);
-            }
-            businessTransactions.get(businessId[1])?.push(t.id);
+            businessTransactions.getOrInsertComputed(businessId[1], () => []).push(t.id);
           }
         }
       });
@@ -493,30 +488,14 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     exemptDealer: DbBusiness => DbBusiness.exempt_dealer,
     website: DbBusiness => DbBusiness.website,
     phoneNumber: DbBusiness => DbBusiness.phone_number,
-    suggestions: (DbBusiness, _, { injector }) => {
+    suggestions: DbBusiness => {
       const { data: suggestionData, success } = suggestionDataSchema.safeParse(
         DbBusiness.suggestion_data,
       );
       if (success) {
         return {
-          tags: suggestionData.tags
-            ? suggestionData.tags.map(suggestedTag =>
-                (UUID_REGEX.test(suggestedTag)
-                  ? injector.get(TagsProvider).getTagByIDLoader.load(suggestedTag)
-                  : injector.get(TagsProvider).getTagByNameLoader.load(suggestedTag)
-                )
-                  .then(tag => {
-                    if (!tag) {
-                      throw new GraphQLError(`Tag "${suggestedTag}" not found`);
-                    }
-                    return tag;
-                  })
-                  .catch(e => {
-                    console.error(e);
-                    throw new GraphQLError(`Failed to load tag "${suggestedTag}"`);
-                  }),
-              )
-            : [],
+          // Loaded by Suggestions.tags, only when a query asks for them.
+          tagReferences: suggestionData.tags ?? [],
           phrases: suggestionData.phrases ?? [],
           description: suggestionData.description ?? null,
           emails: suggestionData.emails ?? [],
@@ -545,6 +524,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     pcn874RecordType: DbBusiness => DbBusiness.pcn874_record_type_override,
     relatedPartyRelation: DbBusiness => DbBusiness.related_party_relation ?? 'UNRELATED',
     rndRole: DbBusiness => DbBusiness.rnd_role ?? 'DEFAULT',
+  },
+  Suggestions: {
+    tags: (suggestions, _, { injector }) => loadSuggestionTags(suggestions.tagReferences, injector),
   },
   UpdateBusinessResponse: {
     __resolveType: (obj, _context, _info) => {

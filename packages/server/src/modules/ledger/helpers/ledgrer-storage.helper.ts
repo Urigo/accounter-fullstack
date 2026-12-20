@@ -247,22 +247,26 @@ export function convertLedgerRecordToInput(
   };
 }
 
+/**
+ * Stores a charge's generated ledger when the charge has no stored records yet. Safe to call from
+ * several places at once: the provider checks and inserts under the charge's lock, so the records
+ * are stored once.
+ */
 export async function storeInitialGeneratedRecords(
   chargeId: string,
   records: LedgerProto[],
   injector: Injector,
 ) {
-  const ledgerRecords = await injector
-    .get(LedgerProvider)
-    .getLedgerRecordsByChargesIdLoader.load(chargeId);
-  if (ledgerRecords.length === 0) {
-    const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-    const ledgerRecords: IInsertLedgerRecordsParams['ledgerRecords'] = records.map(record =>
-      convertToStorageInputRecord(record, ownerId),
-    );
-    if (ledgerRecords.length) {
-      return injector.get(LedgerProvider).insertLedgerRecords({ ledgerRecords });
-    }
+  const ledgerProvider = injector.get(LedgerProvider);
+  // Fast path for a charge already known to have records. An empty answer may be stale (cached
+  // earlier in the request, or another request is storing right now): the provider checks again.
+  const ledgerRecords = await ledgerProvider.getLedgerRecordsByChargesIdLoader.load(chargeId);
+  if (ledgerRecords.length > 0 || records.length === 0) {
+    return void 0;
   }
-  return void 0;
+  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  return ledgerProvider.insertInitialLedgerRecords(
+    chargeId,
+    records.map(record => convertToStorageInputRecord(record, ownerId)),
+  );
 }

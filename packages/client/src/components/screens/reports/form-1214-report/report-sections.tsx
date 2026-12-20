@@ -9,7 +9,7 @@ import { Form1214RdInvestmentsSection } from './sections/rd-investments-section.
 import { Form1214RelatedCompaniesSection } from './sections/related-companies-section.js';
 import { Form1214ShareholdersSection } from './sections/shareholders-section.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214ReportSections on Report1214 {
     id

@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
-import { config as loadDotenv } from 'dotenv';
 import {
   ALLOW_REMOTE_DB_ENV,
   assertLocalDatabaseOnly,
   assertOptInsNotInEnvFile,
 } from '../../../../migrations/src/local-db-guard.js';
+import { loadEnvFiles } from '../../shared/helpers/env-files.js';
 import { TEST_DATABASE_NAME } from './test-db-config.js';
 
 /**
@@ -37,21 +37,17 @@ export function resolveDemoSeedTestEnv(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  // The seed script calls dotenv's `config()` from `workspaceRoot`, which fills in whatever the
+  // The seed script loads `.env` from `workspaceRoot`, which fills in whatever the
   // environment does not already set. Apply the same file the same way, into a copy, so the
   // host judged below is the one the child would resolve -- including when POSTGRES_HOST is
   // absent here and would only appear once the child reads `.env`.
   const childEnv: NodeJS.ProcessEnv = { ...env };
   const envFile = resolve(workspaceRoot, '.env');
-  const loaded = loadDotenv({
-    path: envFile,
-    processEnv: childEnv as Record<string, string>,
-    quiet: true,
-  });
+  const loaded = loadEnvFiles(envFile, childEnv);
 
   // An opt-in is typed for one command. One that sits in the file is refused, as the script
   // refuses it, instead of being handed to the children as if the caller had set it.
-  assertOptInsNotInEnvFile(loaded.parsed, envFile);
+  assertOptInsNotInEnvFile(loaded, envFile);
 
   // The database is not taken from the environment or the file. Set before the check below,
   // so a refusal names the target the children would really have reached.
@@ -73,7 +69,7 @@ export function resolveDemoSeedTestEnv(
   // The children never get the remote-database opt-in, whatever the caller exported.
   delete childEnv[ALLOW_REMOTE_DB_ENV];
 
-  // Pin the host that was just judged. dotenv never overrides a variable that is already set,
+  // Pin the host that was just judged. The seed's env loading never overrides a variable that is already set,
   // so no .env file the child loads on its own can move it to another host afterwards.
   childEnv['POSTGRES_HOST'] = host;
   return childEnv;

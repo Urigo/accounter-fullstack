@@ -7,7 +7,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111ValidationIssues on Shaam6111Validation {
     isValid

@@ -42,8 +42,9 @@ export default gql`
   }
 
   " A real party: a company, sole trader or individual. Your own businesses and every counterparty (supplier, customer) alike. The server always resolves it to LtdFinancialEntity "
-  interface Business implements FinancialEntity {
-    id: UUID!
+  interface Business implements FinancialEntity & Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this record belongs to "
     ownerId: UUID
     name: String!
@@ -71,8 +72,9 @@ export default gql`
   }
 
   " A business with its tax identifiers, contact details and the flags that drive charge validation. The only concrete type the server returns for Business "
-  type LtdFinancialEntity implements FinancialEntity & Business {
-    id: UUID!
+  type LtdFinancialEntity implements FinancialEntity & Business & Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this record belongs to "
     ownerId: UUID
     " country the business is located in. Compared with the owner's locality to decide whether VAT applies to its charges "
@@ -168,8 +170,9 @@ export default gql`
   }
 
   " A business that is a private person. Declared in the schema but not returned today: every business resolves to LtdFinancialEntity "
-  type PersonalFinancialEntity implements FinancialEntity & Business {
-    id: UUID!
+  type PersonalFinancialEntity implements FinancialEntity & Business & Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this record belongs to "
     ownerId: UUID
     name: String!

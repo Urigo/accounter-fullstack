@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   CircleSlash,
@@ -9,18 +9,16 @@ import {
   Settings,
   Unlink,
 } from 'lucide-react';
+import { graphql, useFragment } from 'react-relay';
 import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
-import {
-  ClientIntegrationsSectionFragmentDoc,
-  ClientIntegrationsSectionGreenInvoiceDocument,
-  type ClientIntegrationsInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import type { ClientIntegrationsInput } from '@/gql/graphql.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
+import type { IntegrationsSection_business$key } from '../../../relay/__generated__/IntegrationsSection_business.graphql.js';
+import type { IntegrationsSectionGreenInvoiceQuery } from '../../../relay/__generated__/IntegrationsSectionGreenInvoiceQuery.graphql.js';
+import { useSectionQuery } from '../../../relay/section-query.js';
 import {
   Accordion,
   AccordionContent,
@@ -39,9 +37,8 @@ import {
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment ClientIntegrationsSection on LtdFinancialEntity {
+const businessFragment = graphql`
+  fragment IntegrationsSection_business on LtdFinancialEntity {
     id
     clientInfo {
       id
@@ -61,9 +58,8 @@ import { Label } from '../../ui/label.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query ClientIntegrationsSectionGreenInvoice($clientId: UUID!) {
+const integrationsSectionGreenInvoiceQuery = graphql`
+  query IntegrationsSectionGreenInvoiceQuery($clientId: UUID!) {
     greenInvoiceClient(clientId: $clientId) {
       businessId
       greenInvoiceId
@@ -122,28 +118,29 @@ const generalIntegrations: Array<{
 ];
 
 interface Props {
-  data?: FragmentType<typeof ClientIntegrationsSectionFragmentDoc>;
+  business: IntegrationsSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function IntegrationsSection({ data, refetchBusiness }: Props) {
+export function IntegrationsSection({ business: businessKey, refetchBusiness }: Props) {
   const [openSections, setOpenSections] = useState<string[]>([]);
-  const business = useMemo(
-    () => getFragmentData(ClientIntegrationsSectionFragmentDoc, data),
-    [data],
-  );
+  const business = useFragment(businessFragment, businessKey);
   const integrations = business?.clientInfo?.integrations;
   const { updateClient } = useUpdateClient();
 
   const [{ data: greenInvoiceData, fetching: fetchingGreenInvoice }, fetchGreenInvoiceClient] =
-    useQuery({
-      query: ClientIntegrationsSectionGreenInvoiceDocument,
-      variables: {
+    useSectionQuery<IntegrationsSectionGreenInvoiceQuery>(
+      integrationsSectionGreenInvoiceQuery,
+      {
         clientId: business?.id ?? '',
       },
-      pause:
-        !integrations?.greenInvoiceInfo || !business?.id || !openSections.includes('green-invoice'),
-    });
+      {
+        pause:
+          !integrations?.greenInvoiceInfo ||
+          !business?.id ||
+          !openSections.includes('green-invoice'),
+      },
+    );
   const greenInvoiceClient = greenInvoiceData?.greenInvoiceClient;
   const hiveClient = integrations?.hiveId;
 

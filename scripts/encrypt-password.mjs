@@ -1,6 +1,6 @@
 /* eslint-disable no-undef */
 
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 import bcrypt from 'bcrypt';
 
 const saltRounds = 10;

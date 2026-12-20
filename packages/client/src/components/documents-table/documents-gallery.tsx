@@ -12,7 +12,7 @@ import {
   CarouselPrevious,
 } from '../ui/carousel.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment DocumentsGalleryFields on Charge {
     id

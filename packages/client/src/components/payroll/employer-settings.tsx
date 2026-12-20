@@ -24,7 +24,7 @@ import { Input } from '../ui/input.js';
 import { Label } from '../ui/label.js';
 import { PayrollErrorAlert } from './payroll-error.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment PayrollEmployerSettingsFields on PayrollEmployerSettings {
     id
@@ -43,7 +43,7 @@ import { PayrollErrorAlert } from './payroll-error.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollEmployerSettings {
     payrollEmployerSettings {

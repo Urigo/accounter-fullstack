@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ConfirmationModal, Tooltip } from '../index.js';
 import { DepreciationDisposalModal, REFUND_MODE_LABELS } from './depreciation-disposal-modal.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment DepreciationDisposalFields on DepreciationDisposal {
     id

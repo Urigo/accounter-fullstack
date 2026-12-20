@@ -1,9 +1,14 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { BusinessHeaderFragmentDoc } from '../../../gql/graphql.js';
-import { makeFragmentData } from '../../../gql/index.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BusinessHeader_business$key } from '../../../relay/__generated__/BusinessHeader_business.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
 import { BusinessHeader } from '../business-header.js';
+
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -15,21 +20,18 @@ type LtdOverrides = Partial<{
   createdAt: Date;
 }>;
 
-function ltd(overrides: LtdOverrides = {}) {
-  return makeFragmentData(
-    {
-      __typename: 'LtdFinancialEntity' as const,
-      id: 'business-1',
-      name: 'Acme Ltd',
-      createdAt: new Date(2023, 2, 15),
-      isActive: true,
-      governmentId: '515151515',
-      adminInfo: null,
-      clientInfo: null,
-      ...overrides,
-    },
-    BusinessHeaderFragmentDoc,
-  );
+function ltd(overrides: LtdOverrides = {}): BusinessHeader_business$key {
+  return fragmentKey<BusinessHeader_business$key>({
+    __typename: 'LtdFinancialEntity' as const,
+    id: 'business-1',
+    name: 'Acme Ltd',
+    createdAt: new Date(2023, 2, 15),
+    isActive: true,
+    governmentId: '515151515',
+    adminInfo: null,
+    clientInfo: null,
+    ...overrides,
+  });
 }
 
 describe('BusinessHeader', () => {
@@ -47,8 +49,8 @@ describe('BusinessHeader', () => {
     container.remove();
   });
 
-  const render = (data: Parameters<typeof BusinessHeader>[0]['data']): void =>
-    act(() => root.render(<BusinessHeader data={data} />));
+  const render = (business: BusinessHeader_business$key): void =>
+    act(() => root.render(<BusinessHeader business={business} />));
 
   /** The badge texts, in the order they appear next to the name */
   const badges = (): string[] =>
@@ -120,16 +122,13 @@ describe('BusinessHeader', () => {
 
   it('renders nothing visible for an entity that is not a Ltd', () => {
     render(
-      makeFragmentData(
-        {
-          __typename: 'PersonalFinancialEntity' as const,
-          id: 'person-1',
-          name: 'Jane Doe',
-          createdAt: new Date(2023, 2, 15),
-          isActive: true,
-        },
-        BusinessHeaderFragmentDoc,
-      ),
+      fragmentKey<BusinessHeader_business$key>({
+        __typename: 'PersonalFinancialEntity',
+        id: 'person-1',
+        name: 'Jane Doe',
+        createdAt: new Date(2023, 2, 15),
+        isActive: true,
+      }),
     );
 
     expect(container.querySelector('header')).toBeNull();

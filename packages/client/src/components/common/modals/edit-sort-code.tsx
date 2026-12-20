@@ -22,7 +22,7 @@ import {
 import { Form } from '../../ui/form.js';
 import { ModifySortCodeFields } from '../forms/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SortCodeToUpdate($key: Int!, $ownerId: String!) {
     sortCode(key: $key, ownerId: $ownerId) {

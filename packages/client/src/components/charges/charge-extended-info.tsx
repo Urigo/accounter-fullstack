@@ -64,7 +64,7 @@ import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
 import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query FetchCharge($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
@@ -74,7 +74,7 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeExpansionFields on Charge {
     id
@@ -119,7 +119,7 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TableDocumentsFields on Charge {
     id
@@ -134,11 +134,12 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeLedgerRecordsTableFields on Charge {
     id
-    ledger {
+    # A charge with no stored ledger has it generated and stored before its records are read.
+    ledger(generateIfMissing: true) {
       __typename
       records {
         id
@@ -322,7 +323,18 @@ export function ChargeExtendedInfoView({
 
   const chargeType = charge?.__typename;
 
-  const hasLedgerRecords = !!charge?.metadata?.ledgerCount;
+  const ledgerRecordsAreReady = isFragmentReady(
+    ChargeExpansionFieldsFragmentDoc,
+    ChargeLedgerRecordsTableFieldsFragmentDoc,
+    charge,
+  );
+  // The count comes with the charge's first part, read before a charge with no stored ledger has
+  // its ledger generated and stored (by the deferred ledger part, `ledger(generateIfMissing: true)`).
+  // So once the ledger part is in, its records decide: they are the stored result.
+  const hasLedgerRecords =
+    ledgerRecordsAreReady && charge
+      ? getFragmentData(ChargeLedgerRecordsTableFieldsFragmentDoc, charge).ledger.records.length > 0
+      : !!charge?.metadata?.ledgerCount;
   const hasTransactions = !!charge?.metadata?.transactionsCount;
   const hasDocs = !!charge?.metadata?.documentsCount;
   const hasReceipts = !!charge?.metadata?.receiptsCount;
@@ -457,12 +469,6 @@ export function ChargeExtendedInfoView({
       onOpen: showDiscussionsOfDocument,
     };
   }, [docsAreReady, charge, showDiscussionsOfDocument]);
-
-  const ledgerRecordsAreReady = isFragmentReady(
-    ChargeExpansionFieldsFragmentDoc,
-    ChargeLedgerRecordsTableFieldsFragmentDoc,
-    charge,
-  );
 
   const transactionsAreReady = isFragmentReady(
     ChargeExpansionFieldsFragmentDoc,

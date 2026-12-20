@@ -79,17 +79,13 @@ export function buildExchangeRateRows(
     if (date >= today) {
       continue;
     }
-    let row = rows.get(date);
-    if (!row) {
-      row = {
-        exchangeDate: date,
-        ...(Object.fromEntries(COLUMNS.map(column => [column, null])) as Record<
-          ExchangeRateColumn,
-          null
-        >),
-      };
-      rows.set(date, row);
-    }
+    const row = rows.getOrInsertComputed(date, () => ({
+      exchangeDate: date,
+      ...(Object.fromEntries(COLUMNS.map(column => [column, null])) as Record<
+        ExchangeRateColumn,
+        null
+      >),
+    }));
     const { column, scale } = EXCHANGE_RATE_COLUMNS[currency];
     row[column] = roundToScale(rate, scale);
   }

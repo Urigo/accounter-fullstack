@@ -15,7 +15,7 @@ import { useDeleteDynamicReportTemplate } from '../../../../hooks/use-delete-dyn
 import { type Template } from '../utils/types.js';
 
 // Only the ids: the count needs nothing else, so the server never resolves the messages.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DynamicReportThreadCount($templateName: String!) {
     dynamicReportThreads(templateName: $templateName) {

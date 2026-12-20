@@ -79,8 +79,9 @@ export default gql`
   }
 
   " A bookkeeping account (revenue, expense, VAT, reserves) used on the debit and credit sides of ledger records; never a real-world party "
-  type TaxCategory implements FinancialEntity {
-    id: UUID!
+  type TaxCategory implements FinancialEntity & Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this tax category belongs to "
     ownerId: UUID
     name: String!

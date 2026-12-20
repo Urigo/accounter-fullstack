@@ -1,29 +1,20 @@
-import { useCallback, useContext, useMemo, useState } from 'react';
+import { Suspense, useContext, useMemo, useState, type ReactElement } from 'react';
+import { ErrorBoundary } from 'react-error-boundary';
 import { Link } from 'react-router-dom';
-import { useQuery } from 'urql';
 import type { RowSelectionState } from '@tanstack/react-table';
+import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
-import { ChargeSortByField, FinancialEntityChargesSectionDocument } from '@/gql/graphql.js';
+import { ChargeSortByField, type ChargeFilter } from '@/gql/graphql.js';
 import { UserContext } from '@/providers/user-provider.js';
+import { RelayProvider } from '@/relay/environment.js';
 import { ROUTES } from '@/router/routes.js';
-import { ChargesTable } from '../../charges/charges-table.js';
-import { MergeChargesButton, Pagination } from '../../common/index.js';
-
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query FinancialEntityChargesSection($page: Int, $limit: Int, $filters: ChargeFilter) {
-    allCharges(page: $page, limit: $limit, filters: $filters) {
-      nodes {
-        id
-        ...ChargeForChargesTableFields
-      }
-      pageInfo {
-        totalPages
-      }
-    }
-  }
-`;
+import {
+  ExpandAllButton,
+  FilteredCharges,
+  ListError,
+  prefetchFilteredCharges,
+} from '../../../relay/all-charges/filtered-charges.js';
 
 interface Props {
   /** Any financial entity: a business or a tax category */
@@ -31,94 +22,84 @@ interface Props {
   description: string;
 }
 
-/** The charges that reference the entity (on the charge or in its ledger), newest first */
-export function EntityChargesSection({ entityId, description }: Props) {
+/** The filter of the tab, and of its "Open in All Charges" link. */
+export function entityChargesFilter(
+  entityId: string,
+  adminBusinessId: string | undefined,
+): ChargeFilter {
+  return {
+    byBusinesses: [entityId],
+    byOwners: adminBusinessId ? [adminBusinessId] : undefined,
+    sortBy: { field: ChargeSortByField.Date, asc: false },
+  };
+}
+
+/** Fetches the tab's first window of charges before it opens. */
+export function prefetchEntityChargesSection(
+  entityId: string,
+  adminBusinessId: string | undefined,
+): Promise<void> | null {
+  return prefetchFilteredCharges(entityChargesFilter(entityId, adminBusinessId));
+}
+
+/**
+ * The charges that reference the entity (on the charge or in its ledger), newest first. It is the
+ * All Charges list (`relay/all-charges`), filtered to the entity: it loads more as it is scrolled,
+ * its rows expand into the charge's details, and a selection can be merged or exported. The two
+ * share their query, so the link to All Charges opens on what the tab has loaded.
+ */
+export function EntityChargesSection({ entityId, description }: Props): ReactElement {
   const { userContext } = useContext(UserContext);
-  const [activePageIndex, setActivePageIndex] = useState(0);
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-
-  const onResetMerge = useCallback((): void => {
-    setRowSelection({});
-  }, []);
-
   const adminBusinessId = userContext?.context.adminBusinessId;
-  const filters = useMemo(
-    () => ({
-      byBusinesses: [entityId],
-      byOwners: adminBusinessId ? [adminBusinessId] : undefined,
-      sortBy: {
-        field: ChargeSortByField.Date,
-        asc: false,
-      },
-    }),
+  const filter = useMemo(
+    () => entityChargesFilter(entityId, adminBusinessId),
     [adminBusinessId, entityId],
   );
 
-  const [{ data, fetching }, refetchCharges] = useQuery({
-    query: FinancialEntityChargesSectionDocument,
-    variables: {
-      filters,
-      page: activePageIndex,
-      limit: 10,
-    },
-  });
-
-  // Derive the merge button's input from the row-selection map. Each selected charge gets an
-  // `onChange` that refetches the list, so the table refreshes once a merge completes.
-  const mergeSelectedCharges = useMemo(
-    () =>
-      Object.entries(rowSelection)
-        .filter(([, isSelected]) => isSelected)
-        .map(([id]) => ({
-          id,
-          onChange: (): void => {
-            refetchCharges({ requestPolicy: 'network-only' });
-          },
-        })),
-    [rowSelection, refetchCharges],
-  );
-
-  const totalPages = data?.allCharges?.pageInfo.totalPages ?? 1;
-  const charges = useMemo(() => data?.allCharges?.nodes ?? [], [data]);
-
-  if (fetching && !charges.length) {
-    return <div>Loading charges...</div>;
-  }
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [isAllOpened, setIsAllOpened] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [listActions, setListActions] = useState<HTMLElement | null>(null);
 
   return (
-    <Card>
-      <CardHeader className="flex w-full justify-between items-center">
-        <div className="flex items-center justify-between">
+    <RelayProvider>
+      <Card>
+        <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
           <div>
             <CardTitle>Charges</CardTitle>
             <CardDescription>{description}</CardDescription>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to={ROUTES.CHARGES.ALL(filters)}>Open in All Charges</Link>
-          </Button>
-          {totalPages > 1 && (
-            <Pagination
-              className="flex-fit w-fit mx-0"
-              currentPageIndex={activePageIndex}
-              onChange={setActivePageIndex}
-              totalPages={totalPages}
+          <div className="flex items-center gap-2">
+            {/* The list puts its charges count and CSV download here. */}
+            <div ref={setListActions} className="contents" />
+            <Button asChild variant="outline" size="sm">
+              <Link to={ROUTES.CHARGES.ALL(filter)}>Open in All Charges</Link>
+            </Button>
+            <ExpandAllButton
+              isAllOpened={isAllOpened}
+              onToggle={(): void => setIsAllOpened(opened => !opened)}
             />
-          )}
-
-          <MergeChargesButton selected={mergeSelectedCharges} resetMergeList={onResetMerge} />
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="rounded-md border">
-          <ChargesTable
-            data={charges}
-            rowSelection={rowSelection}
-            onRowSelectionChange={setRowSelection}
-          />
-        </div>
-      </CardContent>
-    </Card>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <ErrorBoundary
+            resetKeys={[filter]}
+            onReset={() => setAttempt(current => current + 1)}
+            fallbackRender={ListError}
+          >
+            <Suspense fallback={<AccounterBarSpinner className="self-center" />}>
+              <FilteredCharges
+                filter={filter}
+                attempt={attempt}
+                rowSelection={rowSelection}
+                onRowSelectionChange={setRowSelection}
+                isAllOpened={isAllOpened}
+                actionsContainer={listActions}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        </CardContent>
+      </Card>
+    </RelayProvider>
   );
 }

@@ -5,7 +5,7 @@ import { ChargesTable } from '@/components/charges/charges-table.js';
 import { ChargeScreenDocument, type ChargeScreenQuery } from '@/gql/graphql.js';
 import { AccounterLoader } from '../../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeScreen($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

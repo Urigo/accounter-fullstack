@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { z } from 'zod';
@@ -455,7 +455,7 @@ export function BalanceReportFilters({
   const onSetFilter = useCallback(
     (newFilter: BalanceReportFilter) => {
       // looks for actual changes before triggering update
-      if (!equal(newFilter, filter)) {
+      if (!dequal(newFilter, filter)) {
         setFilter(newFilter);
         setIsFiltered(!!newFilter);
       }

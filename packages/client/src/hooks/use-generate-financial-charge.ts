@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
+/* oxlint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMutation, type OperationResult } from 'urql';

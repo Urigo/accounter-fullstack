@@ -9,7 +9,7 @@ import { AccordionContent, AccordionItem, AccordionTrigger } from '../ui/accordi
 import { Indicator } from '../ui/indicator.js';
 import { EditableBusinessTrip } from './editable-business-trip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripsRowFields on BusinessTrip {
     id
@@ -18,7 +18,7 @@ import { EditableBusinessTrip } from './editable-business-trip.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessTripsRowValidation($id: UUID!) {
     businessTrip(id: $id) {

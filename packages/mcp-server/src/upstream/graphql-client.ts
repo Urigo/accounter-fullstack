@@ -16,6 +16,7 @@
  */
 
 import { withSpan } from '../observability/tracing.js';
+import type { BlobPart, FetchBody } from './fetch-types.js';
 
 export type UpstreamErrorCode = 'UPSTREAM_ERROR' | 'TIMEOUT_ERROR';
 
@@ -98,7 +99,7 @@ export interface UploadFile {
 /** The body of one wire attempt, plus the headers specific to its encoding. */
 interface WireBody {
   headers: Record<string, string>;
-  body: BodyInit;
+  body: FetchBody;
 }
 
 export interface UpstreamClientConfig {

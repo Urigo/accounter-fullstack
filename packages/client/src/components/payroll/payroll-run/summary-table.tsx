@@ -27,7 +27,7 @@ import {
 } from '../../ui/table.js';
 import { PayslipView } from '../payslip-view.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment PayrollMonthPayslipFields on Payslip {
     id

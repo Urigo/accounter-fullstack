@@ -1,6 +1,6 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { Optional, TimelessDateString } from '../../../shared/types/index.js';
@@ -330,7 +330,14 @@ export class TransactionsProvider {
       businessIDs: isBusinessIDs ? params.businessIDs! : [null],
       ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
     };
-    return getTransactionsByFilters.run(fullParams, this.db);
+    // The rows are whole transactions: prime the id loader, so a caller that
+    // resolves them field by field does not read them again.
+    return getTransactionsByFilters.run(fullParams, this.db).then(res =>
+      res.map(t => {
+        this.transactionByIdLoader.prime(t.id, t);
+        return t;
+      }),
+    );
   }
 
   public getTransactionsByExtendedFilters(params: IGetAdjustedTransactionsByExtendedFiltersParams) {

@@ -34,7 +34,7 @@ import { Ltr } from './ltr.js';
 import { ReportLangToggle } from './report-lang-toggle.js';
 import { useReportLang } from './use-report-lang.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment DepreciationReportRecordCore on DepreciationCoreRecord {
     id
@@ -54,7 +54,7 @@ import { useReportLang } from './use-report-lang.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DepreciationReportScreen($filters: DepreciationReportFilter!) {
     depreciationReport(filters: $filters) {

@@ -34,7 +34,7 @@ import { applyTreatment as realApplyTreatment, type TreatmentDeps } from '../tre
 import { CloudflareAuthenticityVerifier } from '../verifier.js';
 import { createWebhookHandler } from '../webhook.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 

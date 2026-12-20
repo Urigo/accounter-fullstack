@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import {
   IssueGreenInvoiceDocumentDocument,
   type IssueGreenInvoiceDocumentMutation,
@@ -5,8 +6,9 @@ import {
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { useApiMutation } from './use-api-mutation.js';
+import { notifyDocumentIssued } from './use-on-document-issued.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation IssueGreenInvoiceDocument(
     $input: DocumentIssueInput!
@@ -51,8 +53,19 @@ export const useIssueDocument = (): UseIssueDocument => {
     successToast: { description: 'Document issued successfully', duration: 3000 },
   });
 
+  const issueDocument = useCallback(
+    async (variables: IssueGreenInvoiceDocumentMutationVariables) => {
+      const issued = await execute(variables);
+      if (issued) {
+        notifyDocumentIssued();
+      }
+      return issued;
+    },
+    [execute],
+  );
+
   return {
     fetching,
-    issueDocument: execute,
+    issueDocument,
   };
 };

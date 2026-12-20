@@ -20,6 +20,7 @@ import type {
   AdminContext,
   IGetAdminContextsQuery,
   IGetAdminContextsResult,
+  IGetAdminContextWithSecurityBusinessesQuery,
   IGetLedgerLockForUpdateQuery,
   IGetSecuritiesContextForUpdateQuery,
   IGetSecurityBusinessIdsQuery,
@@ -53,9 +54,36 @@ const getSecurityBusinessIds = sql<IGetSecurityBusinessIdsQuery>`
 `;
 
 /**
+ * The request's own context row together with the ids of its owner's security businesses, in one
+ * statement: every request that reads the context pays one database round trip for it, not two.
+ */
+const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBusinessesQuery>`
+  SELECT
+    ba.*,
+    ARRAY(
+      SELECT bs.id
+      FROM accounter_schema.businesses_securities bs
+      WHERE bs.owner_id = ba.id
+    ) AS own_security_business_ids
+  FROM accounter_schema.businesses_admin ba
+  WHERE ba.id = $ownerId!
+    AND ba.default_tax_category_id IS NOT NULL;
+`;
+
+/** A nullable numeric column as a number. */
+function optionalNumber(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
  * The start date is the admin business's `registration_date`, the one date
  * `AdminBusiness.registrationDate` shows too.
  */
+
 const updateAdminContext = sql<IUpdateAdminContextQuery>`
   UPDATE accounter_schema.businesses_admin
   SET
@@ -266,6 +294,22 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
     vacation_reserve_tax_category_id = COALESCE(
       $vacationReserveTaxCategoryId,
       vacation_reserve_tax_category_id
+    ),
+    vacation_reserve_divisor_five_day_week = COALESCE(
+      $vacationReserveDivisorFiveDayWeek,
+      vacation_reserve_divisor_five_day_week
+    ),
+    vacation_reserve_divisor_six_day_week = COALESCE(
+      $vacationReserveDivisorSixDayWeek,
+      vacation_reserve_divisor_six_day_week
+    ),
+    vacation_reserve_employer_cost_rate = COALESCE(
+      $vacationReserveEmployerCostRate,
+      vacation_reserve_employer_cost_rate
+    ),
+    vacation_reserve_include_employer_costs = COALESCE(
+      $vacationReserveIncludeEmployerCosts,
+      vacation_reserve_include_employer_costs
     ),
     poalim_business_id = COALESCE(
       $poalimBusinessId,
@@ -577,6 +621,16 @@ export class AdminContextProvider {
         recoveryReserveTaxCategoryId: rawContext.recovery_reserve_tax_category_id,
         vacationReserveExpensesTaxCategoryId: rawContext.vacation_reserve_expenses_tax_category_id,
         vacationReserveTaxCategoryId: rawContext.vacation_reserve_tax_category_id,
+        vacationReserveDivisorFiveDayWeek: optionalNumber(
+          rawContext.vacation_reserve_divisor_five_day_week,
+        ),
+        vacationReserveDivisorSixDayWeek: optionalNumber(
+          rawContext.vacation_reserve_divisor_six_day_week,
+        ),
+        vacationReserveEmployerCostRate: optionalNumber(
+          rawContext.vacation_reserve_employer_cost_rate,
+        ),
+        vacationReserveIncludeEmployerCosts: rawContext.vacation_reserve_include_employer_costs,
       },
       crossYear: {
         expensesToPayTaxCategoryId: rawContext.expenses_to_pay_tax_category_id,
@@ -663,9 +717,12 @@ export class AdminContextProvider {
 
     const ownerId = await this.resolveOwnerIdForRequest();
 
-    const contexts = await getAdminContexts.run({ ownerIds: [ownerId] }, this.db);
-    const context = contexts[0]
-      ? await this.withOwnSecurityBusinesses(this.normalizeContext(contexts[0]), ownerId)
+    const [row] = await getAdminContextWithSecurityBusinesses.run({ ownerId }, this.db);
+    const context = row
+      ? this.withSecurityBusinesses(
+          this.normalizeContext(row),
+          (row.own_security_business_ids ?? []).filter((id): id is string => !!id),
+        )
       : null;
     this.cachedContext = context;
     return context;

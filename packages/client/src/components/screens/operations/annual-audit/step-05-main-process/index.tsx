@@ -18,7 +18,7 @@ import {
 import { selectableTemplateOptions, TemplateSelect } from '../template-select.js';
 import { findStepEvidence, parseFinalTemplates, parseWorkingTemplates } from '../template-slots.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Step05Templates($ownerId: UUID!, $prevYear: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $prevYear) {

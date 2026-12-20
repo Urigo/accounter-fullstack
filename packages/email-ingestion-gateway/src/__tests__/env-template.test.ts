@@ -3,9 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { WorkerEnv } from '../worker.js';
 
 // `environment.ts` loads `.env` on import; keep it from reading a developer's local file.
-vi.mock('dotenv', () => ({
-  config: vi.fn(),
-}));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 /**
  * Keeps the env reference files in sync with the code: `.env.template` and the README's gateway
@@ -16,7 +14,6 @@ vi.mock('dotenv', () => ({
 /** Read by the gateway service, but not declared in the zod schema. */
 const GATEWAY_EXTRAS: Record<string, string> = {
   NODE_ENV: '`production` makes CF_WEBHOOK_SECRET mandatory; `test` skips listen()',
-  DOTENV_DEBUG: 'read before the schema runs, to turn on dotenv diagnostics',
   TEST_ENV_FILE: 'read before any .env file is loaded, to choose which one',
 };
 
