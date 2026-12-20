@@ -2,6 +2,7 @@ import { createPool, sql, type DatabasePool } from 'slonik';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import z from 'zod';
 import salariesLeaveDays from '../actions/2026-12-21T12-00-00.salaries-leave-days.js';
+import employerCostsOptIn from '../actions/2026-12-21T12-30-00.vacation-reserve-employer-costs-opt-in.js';
 import { createConnectionString } from '../connection-string.js';
 import { env } from '../environment.js';
 import { assertLocalDatabase } from '../local-db-guard.js';
@@ -354,7 +355,30 @@ describe('salaries leave days migration', () => {
 
   it('can run again without changing anything', async () => {
     const before = await readRows();
-    await testPool.transaction(connection => salariesLeaveDays.run({ sql, connection }));
+    await testPool.transaction(connection => salariesLeaveDays.run({ sql: sql.unsafe, connection }));
     expect(await readRows()).toEqual(before);
+  });
+
+  it('then makes employer costs in the reserve opt-in: off for every business, and can run again', async () => {
+    await runMigrations({
+      slonik: testPool,
+      migrations: [...MIGRATIONS],
+      runTo: employerCostsOptIn.name,
+    });
+    // the migration returns its query, which the migrator runs: run it once more here
+    await testPool.transaction(async connection => {
+      const query = await employerCostsOptIn.run({ sql: sql.unsafe, connection });
+      if (query) {
+        await connection.query(query);
+      }
+    });
+    const settings = await asSuperuser(connection =>
+      connection.many(
+        sql.type(z.object({ vacation_reserve_include_employer_costs: z.boolean() }))`
+          SELECT vacation_reserve_include_employer_costs FROM accounter_schema.businesses_admin
+        `,
+      ),
+    );
+    expect(settings.every(row => row.vacation_reserve_include_employer_costs === false)).toBe(true);
   });
 });

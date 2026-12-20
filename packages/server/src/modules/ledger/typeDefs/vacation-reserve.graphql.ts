@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The vacation reserve (provision for unused vacation days) at the end of a year, employee by employee: the schedule behind the vacation reserve charge. Each line shows where the balance starts (a recorded month-end balance, an opening balance, or the start of work), the days accrued, taken and redeemed after it, the year-end days, the daily wage (checked against the December salary record), the vacation pay, the employer costs on it and the provision. Lines that cannot be calculated list their problems (the charge's ledger then fails with them); warnings need a look but do not stop it. Amounts are in the business's local currency. The divisor and the employer cost rate can be set in the admin context (vacationReserveDivisorFiveDayWeek, vacationReserveDivisorSixDayWeek, vacationReserveEmployerCostRate) "
+    " The vacation reserve (provision for unused vacation days) at the end of a year, employee by employee: the schedule behind the vacation reserve charge. Each line shows where the balance starts (a recorded month-end balance, an opening balance, or the start of work), the days accrued, taken and redeemed after it, the year-end days, the daily wage (checked against the December salary record), the vacation pay, the employer costs on it when the business includes them, and the provision. Lines that cannot be calculated list their problems (the charge's ledger then fails with them); warnings need a look but do not stop it. Amounts are in the business's local currency. The divisors and the employer costs are set in the admin context (vacationReserveDivisorFiveDayWeek, vacationReserveDivisorSixDayWeek; vacationReserveIncludeEmployerCosts turns employer costs on, vacationReserveEmployerCostRate sets a flat rate for them) "
     vacationReserveSchedule(
       " the calendar year whose end the reserve is at "
       year: Int!
@@ -69,7 +69,7 @@ export default gql`
     dailyWageBasis: String
     " days × daily wage, before employer costs; null when it cannot be calculated "
     vacationPay: Float
-    " the employer's costs on vacation pay, in percent: the business's flat rate, or the employee's own from the December salary record (Bituach Leumi, pension, severance under section 14, training fund) "
+    " the employer's costs on vacation pay, in percent: 0 unless the business includes them, then its flat rate or the employee's own from the December salary record (Bituach Leumi, pension, severance under section 14, training fund) "
     employerCostRate: Float
     " how the employer cost rate was set "
     employerCostBasis: String

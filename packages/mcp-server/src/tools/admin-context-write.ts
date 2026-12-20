@@ -129,6 +129,7 @@ export const ADMIN_CONTEXT_VALUE_FIELDS = [
   'vacationReserveDivisorFiveDayWeek',
   'vacationReserveDivisorSixDayWeek',
   'vacationReserveEmployerCostRate',
+  'vacationReserveIncludeEmployerCosts',
 ] as const;
 
 /** `AdminContextInput` fields the tool leaves out; see the module comment for why. */
@@ -211,7 +212,13 @@ const updateAdminContextInput = z.object({
     .max(100)
     .optional()
     .describe(
-      'Employer costs added to the vacation reserve, in percent of the vacation pay, for every employee; 0 leaves them out. When never set, each employee’s rate is derived from their December salary record.',
+      'A flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee’s rate is derived from their December salary record.',
+    ),
+  vacationReserveIncludeEmployerCosts: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve. Off by default: the reserve is the vacation pay only.',
     ),
 });
 type UpdateAdminContextInput = z.infer<typeof updateAdminContextInput>;
@@ -245,6 +252,7 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
       vacationReserveDivisorFiveDayWeek
       vacationReserveDivisorSixDayWeek
       vacationReserveEmployerCostRate
+      vacationReserveIncludeEmployerCosts
       vatBusiness {
         id
         name
@@ -585,7 +593,7 @@ export const updateAdminContextTool: ToolDefinition<typeof updateAdminContextInp
     '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, ' +
     '`dateEstablished`, `initialAccounterYear` and the vacation reserve settings ' +
     '(`vacationReserveDivisorFiveDayWeek`, `vacationReserveDivisorSixDayWeek`, ' +
-    '`vacationReserveEmployerCostRate`). Ids come from `accounter_list_businesses`, ' +
+    '`vacationReserveEmployerCostRate`, `vacationReserveIncludeEmployerCosts`). Ids come from `accounter_list_businesses`, ' +
     '`accounter_list_tax_categories` and `accounter_list_tags`. Only the fields you pass change; ' +
     'no field can be cleared through this tool. The ledger lock date is not set here. Requires the `business_owner` role. Resending the same call is ' +
     'safe. Each row under `fields` is `{ field, value }` for a field you set, read back after ' +

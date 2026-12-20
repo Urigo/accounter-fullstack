@@ -81,10 +81,10 @@ function makeInjector(params: {
   terms?: Record<string, Partial<Terms>[]>;
   funds?: Record<string, { effective_from: string; fund_kind: string; section_14: boolean }[]>;
   ledger?: Row[];
-  /** The business's settings; employer costs are left out unless a test sets them. */
+  /** The business's settings; employer costs are left out unless a test turns them on. */
   settings?: Partial<VacationReserveSettings>;
 }) {
-  const settings = { employerCostRate: 0, ...params.settings };
+  const settings = { includeEmployerCosts: false, employerCostRate: null, ...params.settings };
   const employees = (params.employees ?? [{ business_id: 'employee', start_work_date: '2024-01-01' }]).map(
     employee => ({ first_name: EMPLOYEE_NAME, end_work_date: null, ...employee }),
   );
@@ -100,6 +100,7 @@ function makeInjector(params: {
             vacationReserveDivisorFiveDayWeek: settings.divisorFiveDayWeek ?? null,
             vacationReserveDivisorSixDayWeek: settings.divisorSixDayWeek ?? null,
             vacationReserveEmployerCostRate: settings.employerCostRate,
+            vacationReserveIncludeEmployerCosts: settings.includeEmployerCosts,
           },
         }),
       },
@@ -485,7 +486,7 @@ describe('calculateVacationReserveAmount', () => {
       training_fund_employer_percentage: 7.5,
     })) as unknown as Row[];
     const schedule = await buildVacationReserveSchedule(
-      makeInjector({ salaries, settings: { employerCostRate: null } }),
+      makeInjector({ salaries, settings: { includeEmployerCosts: true } }),
       2024,
     );
     const [line] = schedule.lines;
@@ -497,7 +498,7 @@ describe('calculateVacationReserveAmount', () => {
     const noSection14 = await buildVacationReserveSchedule(
       makeInjector({
         salaries,
-        settings: { employerCostRate: null },
+        settings: { includeEmployerCosts: true },
         funds: {
           employee: [{ effective_from: '2024-01', fund_kind: 'PENSION', section_14: false }],
         },
@@ -508,9 +509,38 @@ describe('calculateVacationReserveAmount', () => {
     expect(noSection14.lines[0].employerCostBasis).toContain('severance not included');
   });
 
+  it('leaves employer costs out unless the business turns them on, and derives them for a rate of 0', async () => {
+    const salaries = year('employee', 2024).map(record => ({
+      ...record,
+      social_security_amount_employer: '760',
+      pension_employer_amount: '650',
+      pension_employer_percentage: 6.5,
+    })) as unknown as Row[];
+    const off = await buildVacationReserveSchedule(makeInjector({ salaries }), 2024);
+    expect(off.lines[0].employerCostRate).toBe(0);
+    expect(off.lines[0].employerCosts).toBe(0);
+    expect(off.lines[0].amount).toBe(off.lines[0].vacationPay);
+    expect(off.lines[0].employerCostBasis).toContain('not included');
+    expect(off.lines[0].warnings).toEqual([]);
+
+    // a flat rate alone does not turn them on
+    const rateOnly = await buildVacationReserveSchedule(
+      makeInjector({ salaries, settings: { employerCostRate: 15 } }),
+      2024,
+    );
+    expect(rateOnly.lines[0].employerCosts).toBe(0);
+
+    const derived = await buildVacationReserveSchedule(
+      makeInjector({ salaries, settings: { includeEmployerCosts: true, employerCostRate: 0 } }),
+      2024,
+    );
+    expect(derived.lines[0].employerCostRate).toBeGreaterThan(0);
+    expect(derived.lines[0].employerCostBasis).toContain('employer contributions of 2024-12');
+  });
+
   it('uses the business’s flat employer cost rate when it sets one', async () => {
     const schedule = await buildVacationReserveSchedule(
-      makeInjector({ salaries: year('employee', 2024), settings: { employerCostRate: 15 } }),
+      makeInjector({ salaries: year('employee', 2024), settings: { includeEmployerCosts: true, employerCostRate: 15 } }),
       2024,
     );
     expect(schedule.lines[0].amount).toBe(
@@ -520,7 +550,7 @@ describe('calculateVacationReserveAmount', () => {
 
   it('warns when the December record has no employer contributions to derive costs from', async () => {
     const schedule = await buildVacationReserveSchedule(
-      makeInjector({ salaries: year('employee', 2024), settings: { employerCostRate: null } }),
+      makeInjector({ salaries: year('employee', 2024), settings: { includeEmployerCosts: true } }),
       2024,
     );
     expect(schedule.lines[0].employerCosts).toBe(0);

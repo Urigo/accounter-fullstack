@@ -306,6 +306,10 @@ const updateAdminContext = sql<IUpdateAdminContextQuery>`
       $vacationReserveEmployerCostRate,
       vacation_reserve_employer_cost_rate
     ),
+    vacation_reserve_include_employer_costs = COALESCE(
+      $vacationReserveIncludeEmployerCosts,
+      vacation_reserve_include_employer_costs
+    ),
     poalim_business_id = COALESCE(
       $poalimBusinessId,
       poalim_business_id
@@ -625,6 +629,7 @@ export class AdminContextProvider {
         vacationReserveEmployerCostRate: optionalNumber(
           rawContext.vacation_reserve_employer_cost_rate,
         ),
+        vacationReserveIncludeEmployerCosts: rawContext.vacation_reserve_include_employer_costs,
       },
       crossYear: {
         expensesToPayTaxCategoryId: rawContext.expenses_to_pay_tax_category_id,

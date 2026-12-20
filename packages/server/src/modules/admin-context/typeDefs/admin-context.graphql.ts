@@ -157,8 +157,10 @@ export default gql`
     vacationReserveDivisorFiveDayWeek: Float
     " working days in a month that the vacation reserve divides a monthly wage by for an employee with a 6-day week, 1 to 31 (25 when never set) "
     vacationReserveDivisorSixDayWeek: Float
-    " employer costs (Bituach Leumi, pension, severance, training fund) added to the vacation reserve, in percent of the vacation pay, for every employee, 0 to 100; 0 leaves them out. When never set, each employee's rate is derived from their December salary record "
+    " a flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee, 0 to 100. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee's rate is derived from their December salary record "
     vacationReserveEmployerCostRate: Float
+    " add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve; off: the reserve is the vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean
     poalimBusinessId: UUID
     discountBusinessId: UUID
     otsarHahayalBusinessId: UUID
@@ -286,8 +288,10 @@ export default gql`
     vacationReserveDivisorFiveDayWeek: Float
     " working days in a month that the vacation reserve divides a monthly wage by, 6-day week; null: 25 "
     vacationReserveDivisorSixDayWeek: Float
-    " flat employer cost rate added to the vacation reserve, in percent; null: derived per employee from the December salary record "
+    " flat employer cost rate for the vacation reserve, in percent, used when vacationReserveIncludeEmployerCosts is on; null or 0: derived per employee from the December salary record "
     vacationReserveEmployerCostRate: Float
+    " whether the vacation reserve adds the employer costs on vacation pay; false (the default): vacation pay only "
+    vacationReserveIncludeEmployerCosts: Boolean!
     " the business that stands for Bank Hapoalim; one of the financial-accounts businesses (see UserContext.financialAccountsBusinessesIds) "
     poalimBusiness: Business
     " the business that stands for Discount Bank; one of the financial-accounts businesses "

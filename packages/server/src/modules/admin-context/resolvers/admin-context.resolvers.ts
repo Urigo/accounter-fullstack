@@ -514,6 +514,8 @@ export const adminContextResolvers: AdminContextModule.Resolvers = {
       dbAdminContext.salaries.vacationReserveDivisorSixDayWeek,
     vacationReserveEmployerCostRate: dbAdminContext =>
       dbAdminContext.salaries.vacationReserveEmployerCostRate,
+    vacationReserveIncludeEmployerCosts: dbAdminContext =>
+      dbAdminContext.salaries.vacationReserveIncludeEmployerCosts,
     poalimBusiness: async (dbAdminContext, _, { injector }) =>
       dbAdminContext.financialAccounts.poalimBusinessId
         ? fetchBusiness(

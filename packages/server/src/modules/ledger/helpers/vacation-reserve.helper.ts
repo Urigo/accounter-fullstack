@@ -35,9 +35,18 @@ export const FULL_TIME_WEEKLY_HOURS = 42;
 export interface VacationReserveSettings {
   divisorFiveDayWeek: number | null;
   divisorSixDayWeek: number | null;
-  /** Percent of the vacation pay, for every employee. Null: derived per employee. */
+  /** Add the employer costs on vacation pay. Off: the provision is the vacation pay alone. */
+  includeEmployerCosts: boolean;
+  /** Percent of the vacation pay, for every employee, when included. Null or 0: derived per employee. */
   employerCostRate: number | null;
 }
+
+/** What a line carries when the business has not turned employer costs on. */
+const EMPLOYER_COSTS_OFF = {
+  rate: 0,
+  basis: 'employer costs not included (turn on vacationReserveIncludeEmployerCosts to add them)',
+  warnings: [] as string[],
+};
 
 /**
  * Working days in a month that a monthly wage is divided by: the business's setting for the
@@ -240,8 +249,8 @@ export function vacationDailyWage(params: {
 }
 
 /**
- * The employer's costs on vacation pay, in percent: the business's flat rate when set, otherwise
- * the employee's own from the December salary record. Vacation pay is salary, so the employer
+ * The employer's costs on vacation pay, in percent, for a business that includes them: its flat
+ * rate when set above 0, otherwise the employee's own from the December salary record. Vacation pay is salary, so the employer
  * pays Bituach Leumi, pension, severance and training fund on it:
  * - Bituach Leumi: the employer's amount over the month's insurable pay (gross plus imputed
  *   income), an average of the reduced and full rates.
@@ -259,13 +268,10 @@ export function employerCostRate(params: {
   settings?: Pick<VacationReserveSettings, 'employerCostRate'>;
 }): { rate: number; basis: string; warnings: string[] } | null {
   const { decemberRow, pensionAccount, settings } = params;
-  if (settings?.employerCostRate != null) {
+  if (settings?.employerCostRate != null && settings.employerCostRate > 0) {
     return {
       rate: settings.employerCostRate,
-      basis:
-        settings.employerCostRate === 0
-          ? 'employer costs left out (business setting)'
-          : 'the business’s employer cost rate',
+      basis: 'the business’s employer cost rate',
       warnings: [],
     };
   }
@@ -322,7 +328,7 @@ export function employerCostRate(params: {
  * and the provision. Leavers are not in it: their reserve is released through the change.
  *
  * The provision is the balance times a full-time day's wage (see `vacationDailyWage`), plus the
- * employer's costs on that pay (see `employerCostRate`).
+ * employer's costs on that pay when the business includes them (see `employerCostRate`).
  */
 export async function buildVacationReserveSchedule(
   injector: Injector,
@@ -336,11 +342,13 @@ export async function buildVacationReserveSchedule(
       vacationReserveDivisorFiveDayWeek,
       vacationReserveDivisorSixDayWeek,
       vacationReserveEmployerCostRate,
+      vacationReserveIncludeEmployerCosts,
     },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const settings: VacationReserveSettings = {
     divisorFiveDayWeek: vacationReserveDivisorFiveDayWeek ?? null,
     divisorSixDayWeek: vacationReserveDivisorSixDayWeek ?? null,
+    includeEmployerCosts: vacationReserveIncludeEmployerCosts ?? false,
     employerCostRate: vacationReserveEmployerCostRate ?? null,
   };
   if (!vacationReserveTaxCategoryId) {
@@ -427,7 +435,9 @@ export async function buildVacationReserveSchedule(
       fundLists[index].filter(account => account.fund_kind === 'PENSION'),
       throughMonth,
     );
-    const costs = employerCostRate({ decemberRow, pensionAccount, settings });
+    const costs = settings.includeEmployerCosts
+      ? employerCostRate({ decemberRow, pensionAccount, settings })
+      : EMPLOYER_COSTS_OFF;
     if (costs) {
       warnings.push(...costs.warnings);
     }

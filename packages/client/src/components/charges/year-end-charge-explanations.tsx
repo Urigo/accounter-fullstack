@@ -443,7 +443,7 @@ export const CHARGE_EXPLANATIONS: Record<
       `Covers employees still employed after 31/12/${year}, from all their salary records up to December ${year}.`,
       'Walks each vacation balance forward to 31/12 from the latest known balance (a payslip balance, an opening balance or the start of work), adding the statutory accrual by seniority and job share and subtracting the days taken and redeemed.',
       `Values the days at a full-time day's wage, checked against the December ${year} salary record: the regular monthly pay (base salary and global overtime) over the job share and the month's working days (21.67 for a 5-day week, 25 for a 6-day week, unless set), or for hourly staff the higher of the 3-month and 12-month average hourly pay times a full day.`,
-      "Adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record unless a flat rate is set.",
+      "When the business turns them on in its admin context, adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record or a flat rate; otherwise the reserve is the vacation pay alone.",
       'Books only the change from the reserve already in the ledger before 31/12: an increase debits the vacation reserve expenses and credits the reserve, a decrease does the reverse.',
     ],
     accounts: [

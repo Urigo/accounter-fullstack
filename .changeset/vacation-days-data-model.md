@@ -23,11 +23,13 @@ Vacation and sick days get one meaning per column, and the vacation reserve is r
   December salary record (an active employee without one stops the reserve). Monthly staff are
   valued at their regular pay (the employment terms when December is prorated or unpaid), over
   21.67 working days a month for a 5-day week or 25 for a 6-day week; hourly staff at the higher of
-  their 3-month and 12-month average hourly pay, times a full day. The employer's costs on that pay
-  (Bituach Leumi, pension, severance under section 14, training fund) are added, from each
-  employee's December record. A business can set the two divisors and a flat employer cost rate
-  in its admin context (`vacationReserveDivisorFiveDayWeek`, `vacationReserveDivisorSixDayWeek`,
-  `vacationReserveEmployerCostRate`; 0 leaves employer costs out). A negative balance is floored
+  their 3-month and 12-month average hourly pay, times a full day. A business can set the two
+  divisors in its admin context (`vacationReserveDivisorFiveDayWeek`,
+  `vacationReserveDivisorSixDayWeek`), and can turn on the employer's costs on that pay (Bituach
+  Leumi, pension, severance under section 14, training fund) with
+  `vacationReserveIncludeEmployerCosts`: derived from each employee's December record, or a flat
+  `vacationReserveEmployerCostRate`. They are off by default, so the reserve stays the vacation pay
+  alone, as before. A negative balance is floored
   at 0, and one error names every employee whose provision cannot be calculated.
   `vacationReserveSchedule(year)` shows the calculation line by line.
 - The salary record form has separate fields for days accrued, taken, redeemed and the month-end

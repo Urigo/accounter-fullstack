@@ -74,8 +74,10 @@ working days of the employee's week: a part-timer accrues by job share and takes
 balance can be reached, the balance is unknown, never 0. The payroll engine and the vacation reserve
 (`vacationReserveSchedule`) share this walk (`salaries/helpers/leave-balance.helper.ts`); the
 reserve values the year-end balance at a full-time day's wage checked against the December salary
-record (hourly staff: the higher of the 3-month and 12-month average hourly pay) and adds the
-employer's costs on that pay, from the December record or a flat rate set in the admin context.
+record (hourly staff: the higher of the 3-month and 12-month average hourly pay). A business can
+turn on the employer's costs on that pay in its admin context
+(`vacationReserveIncludeEmployerCosts`), from the December record or a flat rate; they are off by
+default, so the reserve is the vacation pay alone, as before.
 
 ## Payroll run
 
