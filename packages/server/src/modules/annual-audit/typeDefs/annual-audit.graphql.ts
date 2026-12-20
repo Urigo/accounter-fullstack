@@ -53,6 +53,13 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
+    " Sets, or with an empty period removes, the month an advance payment of the tax payable roll-forward (step 13) pays for. Used to confirm the December proposed for a January payment that names no month, or to set it to January. Stored with the step 13 evidence of the year the payment was made in; the step's status and notes are not changed "
+    setAnnualAuditTaxPayableAdvancePeriod(
+      input: SetAnnualAuditTaxPayableAdvancePeriodInput!
+    ): AnnualAuditStepStatusInfo!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
     " Saves the manual status and notes of the opening balance step (step 03) of a business's annual audit, creating the row when needed. The same as setAnnualAuditStepStatus with stepId 3 "
     setAnnualAuditStep03Status(input: SetAnnualAuditStep03StatusInput!): AnnualAuditStepStatusInfo!
       @requiresAuth
@@ -296,6 +303,18 @@ export default gql`
     note: String
   }
 
+  " the month an advance payment pays for "
+  input SetAnnualAuditTaxPayableAdvancePeriodInput {
+    " the business; must be the request's active business "
+    ownerId: UUID!
+    " the year the payment was made in (the year of its date) "
+    paymentYear: Int!
+    " the charge of the payment "
+    chargeId: UUID!
+    " the month it pays for, as YYYY-MM; empty or null removes it "
+    period: String
+  }
+
   " the line of the tax payable roll-forward a movement is counted in "
   enum AnnualAuditTaxPayableLineKind {
     " payments in the year of an earlier year's balance, with its linkage and interest: charges tied to an earlier year by their years of relevance, description or tags "
@@ -304,6 +323,8 @@ export default gql`
     ADVANCES
     " tax withheld at source credited against the tax: movements against a withholding tax account, or whose description or tags name withholding "
     WITHHOLDING
+    " tax withheld abroad (foreign dividends and bonds), booked to a foreign withholding account on the tax payable line, or credited against it: a foreign tax credit, not an Israeli advance "
+    FOREIGN_WITHHOLDING
     " the year's tax as booked by its tax-expense charge (step 4) "
     TAX_FOR_YEAR
     " anything else; each needs a note "
@@ -328,8 +349,12 @@ export default gql`
     OTHER_MOVEMENTS_EXPLAINED
     " linkage, interest and fines paid on tax and booked against the tax payable are on accounts the tax computation adds back (the fines tax category, or a tax-excluded account on sort code 990), or explained with a note "
     NON_DEDUCTIBLE_ADDED_BACK
-    " linkage and interest received on a tax refund and booked against the tax payable are on an account the tax computation leaves out of taxable income (a tax-excluded account on sort code 990), or explained with a note "
+    " linkage and interest received on a tax refund and booked against the tax authority side of the tax payable (not a withholding account) are on an account the tax computation leaves out of taxable income (a tax-excluded account on sort code 990), or explained with a note "
     REFUND_LINKAGE_EXCLUDED
+    " no foreign tax withheld is open at the end of the year, or each foreign withholding movement is explained with a note: the tax computation gives no foreign tax credit yet "
+    FOREIGN_TAX_CREDIT
+    " every advance has the month it pays: a January payment that names no month is proposed as the December before, and the user confirms it or sets it to January "
+    ADVANCE_PERIODS_CONFIRMED
     " the closing balance equals the ledger balance of the tax authority's sort code (the balance-sheet line), no account of that line with a balance is missing from the tax payable accounts, and none of them is outside it "
     CLOSING_BALANCE_MATCHES_LEDGER
   }
@@ -401,10 +426,12 @@ export default gql`
     relatedYear: Int
     " why it is counted in its line "
     reason: String!
-    " for an advance, the month it pays for, as YYYY-MM: named in its description as MM/YYYY, or else deduced from the payment date (a payment up to the 23rd of a month pays the month before) "
+    " for an advance, the month it pays for, as YYYY-MM: named in its description as MM/YYYY, or set with setAnnualAuditTaxPayableAdvancePeriod, or else deduced from the payment date (a payment up to the 23rd of a month pays the month before; a January payment is proposed as the December before, to confirm) "
     advancePeriod: String
     " true when advancePeriod was deduced from the payment date "
     advancePeriodDeduced: Boolean!
+    " true for a January payment that names no month: advancePeriod is the proposed December before, to confirm with setAnnualAuditTaxPayableAdvancePeriod "
+    advancePeriodNeedsConfirmation: Boolean!
     " linkage, interest and fines booked to the profit and loss against the tax payable in this charge: paid (an expense) or received on a refund (income) "
     expenseAccounts: [AnnualAuditTaxPayableExpenseAccount!]!
     " the accountant's note, when saved "

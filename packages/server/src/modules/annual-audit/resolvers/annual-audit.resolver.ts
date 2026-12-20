@@ -133,6 +133,22 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
         );
       }
     },
+    setAnnualAuditTaxPayableAdvancePeriod: async (_, { input }, { injector }) => {
+      try {
+        const ownerId = await resolveTaxPayableOwner(injector, input.ownerId, 'write');
+        return await injector.get(AnnualAuditProvider).setTaxPayableAdvancePeriod({
+          ownerId,
+          paymentYear: input.paymentYear,
+          chargeId: input.chargeId,
+          period: input.period,
+        });
+      } catch (error) {
+        throw errorSimplifier(
+          `Failed to save the advance period for owner ${input.ownerId}, charge ${input.chargeId}`,
+          error,
+        );
+      }
+    },
     setAnnualAuditWorkingTemplate: async (_, { input }, { injector }) => {
       try {
         return await injector.get(AnnualAuditProvider).setWorkingTemplate({

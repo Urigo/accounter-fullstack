@@ -78,13 +78,22 @@ async function computeYearTax(injector: Injector, year: number): Promise<number>
   return currentTaxExpense;
 }
 
-/** The accounts withheld tax sits on before it is credited against the corporate tax */
+/** The accounts Israeli tax withheld at source sits on before it is credited against the tax */
 function withholdingAccountIds(adminContext: AdminContext): string[] {
   const securities = adminContext.foreignSecurities.taxCategories;
   return [
     adminContext.bankDeposits.bankDepositWithholdingTaxCategoryId,
     securities.LOCAL_DIVIDEND_WITHHOLDING_TAX,
     securities.LOCAL_BOND_WITHHOLDING_TAX,
+  ].filter((id): id is string => !!id);
+}
+
+/** The accounts tax withheld abroad sits on: a foreign tax credit */
+function foreignWithholdingAccountIds(adminContext: AdminContext): string[] {
+  const securities = adminContext.foreignSecurities.taxCategories;
+  return [
+    securities.FOREIGN_DIVIDEND_WITHHOLDING_TAX,
+    securities.FOREIGN_BOND_WITHHOLDING_TAX,
   ].filter((id): id is string => !!id);
 }
 
@@ -102,24 +111,26 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
   const isLeapYear = nextYear % 4 === 0 && (nextYear % 100 !== 0 || nextYear % 400 === 0);
   const advancesWindowEnd = `${nextYear}-02-${isLeapYear ? 29 : 28}` as TimelessDateString;
 
-  const [records, taxCategories, existingCharges, balances, notes, computed] = await Promise.all([
-    injector.get(LedgerProvider).getLedgerRecordsByEntities({
-      ownerIds: [ownerId],
-      entityIds: accountIds,
-      toDate: advancesWindowEnd,
-    }),
-    injector.get(TaxCategoriesProvider).getAllTaxCategories(),
-    findExistingFinancialCharges(injector, ownerId, adminContext, yearEnd, ['taxExpenses']),
-    injector.get(LedgerProvider).getLedgerBalanceToDate(nextYearStart),
-    injector.get(AnnualAuditProvider).getTaxPayableNotes(ownerId, year),
-    computeYearTax(injector, year).then(
-      tax => ({ tax, error: null }),
-      (error: unknown) => ({
-        tax: null,
-        error: error instanceof Error ? error.message : String(error),
+  const [records, taxCategories, existingCharges, balances, notes, advancePeriods, computed] =
+    await Promise.all([
+      injector.get(LedgerProvider).getLedgerRecordsByEntities({
+        ownerIds: [ownerId],
+        entityIds: accountIds,
+        toDate: advancesWindowEnd,
       }),
-    ),
-  ]);
+      injector.get(TaxCategoriesProvider).getAllTaxCategories(),
+      findExistingFinancialCharges(injector, ownerId, adminContext, yearEnd, ['taxExpenses']),
+      injector.get(LedgerProvider).getLedgerBalanceToDate(nextYearStart),
+      injector.get(AnnualAuditProvider).getTaxPayableNotes(ownerId, year),
+      injector.get(AnnualAuditProvider).getTaxPayableAdvancePeriods(ownerId, [year, year + 1]),
+      computeYearTax(injector, year).then(
+        tax => ({ tax, error: null }),
+        (error: unknown) => ({
+          tax: null,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    ]);
 
   const chargeIds = [
     ...new Set(
@@ -191,6 +202,8 @@ export async function loadTaxPayableRollForward(injector: Injector, ownerId: str
     entities,
     taxExpensesChargeId: existingCharges.taxExpenses?.id ?? null,
     withholdingAccountIds: withholdingAccountIds(adminContext),
+    foreignWithholdingAccountIds: foreignWithholdingAccountIds(adminContext),
+    advancePeriods,
     internalWalletIds: adminContext.financialAccounts.internalWalletsIds,
     fineTaxCategoryId: adminContext.general.taxCategories.fineTaxCategoryId,
     profitLossSortCodes: PROFIT_LOSS_SORT_CODES,
@@ -250,6 +263,7 @@ export async function taxPayableRollForwardResponse(
       ? `${movement.advancePeriod.year}-${String(movement.advancePeriod.month).padStart(2, '0')}`
       : null,
     advancePeriodDeduced: movement.advancePeriod?.deduced ?? false,
+    advancePeriodNeedsConfirmation: movement.advancePeriod?.needsConfirmation ?? false,
     expenseAccounts: await Promise.all(
       movement.expenseAccounts.map(async account => ({
         id: `${ownerId}:${year}:tax-payable:${movement.chargeId}:${account.entityId}`,
