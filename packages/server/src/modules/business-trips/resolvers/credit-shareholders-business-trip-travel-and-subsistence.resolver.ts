@@ -71,7 +71,7 @@ export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
 
     const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-    if (ledgerLock && toDate < ledgerLock) {
+    if (ledgerLock && toDate <= ledgerLock) {
       throw new GraphQLError(
         `Cannot credit shareholders for business trip ${businessTrip.name}, because ledger is locked`,
       );

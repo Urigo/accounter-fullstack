@@ -437,10 +437,10 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
         .get(AdminContextProvider)
         .getVerifiedAdminContext();
       if (adminContext.ledgerLock) {
-        if (fields.date && fields.date < adminContext.ledgerLock) {
+        if (fields.date && fields.date <= adminContext.ledgerLock) {
           throw new GraphQLError('Cannot add expense before ledger lock date');
         }
-        if (fields.valueDate && fields.valueDate < adminContext.ledgerLock) {
+        if (fields.valueDate && fields.valueDate <= adminContext.ledgerLock) {
           throw new GraphQLError('Cannot add expense before ledger lock date');
         }
       }
