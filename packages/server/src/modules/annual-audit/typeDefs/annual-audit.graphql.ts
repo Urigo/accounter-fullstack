@@ -312,6 +312,8 @@ export default gql`
     CLOSING_YEAR
     " every document states a period entirely after year end: nothing to do "
     AFTER_YEAR_END
+    " a document states a numeric date range that reads both day first and month first, and the two readings put a different share in the audited year: the user picks the reading "
+    AMBIGUOUS_PERIOD
     " a document states no period (or one before the audited year), so the documents alone do not tell "
     NO_PERIOD
   }
@@ -342,7 +344,7 @@ export default gql`
     spreadYears: [TimelessDate!]!
     " true when the charge's spread already books a share in the audited year "
     accrued: Boolean!
-    " the spread proposed for a CLOSING_YEAR bill; null for the other classes "
+    " the spread proposed for a CLOSING_YEAR or AMBIGUOUS_PERIOD bill; null for the other classes "
     proposal: AnnualAuditCutoffProposal
     " true when the closing-year share, or for a NO_PERIOD bill the net amount, is below the stored materiality amount: listed, but not holding the step back "
     belowMateriality: Boolean!
@@ -361,26 +363,93 @@ export default gql`
     netAmount: FinancialAmount!
     description: String
     remarks: String
-    " the phrase of the description or remarks the period was read from, as written; null when none states a period "
+    " the phrases of the description or remarks the periods were read from, as written, joined; null when none states a period "
     servicePeriodHint: String
-    periodStart: TimelessDate
-    periodEnd: TimelessDate
-    " days of the period, both ends included "
-    periodDays: Int
-    " days of the period inside the audited year "
-    closingYearDays: Int
-    " the net amount times closingYearDays over periodDays; null when the period does not touch the audited year "
+    " how many periods the document states, and whether their dates could be read with certainty "
+    periodState: AnnualAuditCutoffPeriodState!
+    " the periods stated with certainty: by the document or, when it states none, by the charge's other documents. A service, usage or work period wins over a billing period "
+    periods: [AnnualAuditStatedPeriod!]!
+    " the numeric ranges that read both day first and month first, each with both readings "
+    ambiguousPeriods: [AnnualAuditAmbiguousPeriod!]!
+    " the audited year's share of the net amount: by days for a single period, the whole amount when every period falls in the year; null when no period touches the year or the share is for the user to give "
     closingYearShare: FinancialAmount
     " how the share was worked out, for example 14/31 days of 2000-12-18 to 2001-01-17 x 1,000.00 = 451.61; null without a share "
     calculation: String
   }
 
+  " How many periods a document states "
+  enum AnnualAuditCutoffPeriodState {
+    " none "
+    NONE
+    " one: the audited year's share is prorated by its days "
+    SINGLE
+    " several different ones: the audited year's amount is for the user to confirm, unless every period falls on one side of year end "
+    SEVERAL
+    " a numeric range reads both day first and month first "
+    AMBIGUOUS
+  }
+
+  " What the text before a period calls it "
+  enum AnnualAuditServicePeriodLabel {
+    " a service, usage, work or subscription period: when the service was received "
+    SERVICE
+    " a billing, invoice or statement period "
+    BILLING
+    " not labelled "
+    OTHER
+  }
+
+  " The order a numeric date was read in "
+  enum AnnualAuditDateOrder {
+    " day, month, year (Israel, Europe) "
+    DAY_FIRST
+    " month, day, year (US) "
+    MONTH_FIRST
+  }
+
+  " A period a document states, read as dates " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its document, which carries the id
+  type AnnualAuditStatedPeriod {
+    start: TimelessDate!
+    " the last day, included; an end written at midnight is the day before "
+    end: TimelessDate!
+    " the phrase it was read from, as written "
+    text: String!
+    label: AnnualAuditServicePeriodLabel!
+    " for a numeric range, the order its dates were read in; null otherwise "
+    order: AnnualAuditDateOrder
+    " days of the period, both ends included "
+    periodDays: Int!
+    " days of the period inside the audited year "
+    closingYearDays: Int!
+  }
+
+  " A numeric range that reads both day first and month first, with both readings " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its document, which carries the id
+  type AnnualAuditAmbiguousPeriod {
+    " the phrase, as written "
+    text: String!
+    " the day-first and the month-first reading "
+    readings: [AnnualAuditStatedPeriod!]!
+  }
+
+  " One reading of an ambiguous range and the share it gives the audited year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its bill, which carries the id
+  type AnnualAuditCutoffShareChoice {
+    period: AnnualAuditStatedPeriod!
+    " the audited year's share of the net amount by this reading "
+    closingYearShare: FinancialAmount!
+    " how the share was worked out "
+    calculation: String!
+  }
+
   " The spread proposed for a bill whose documents state a period in the audited year " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- a value of its bill, which carries the id
   type AnnualAuditCutoffProposal {
-    " the share of the audited year, net of VAT, in the document currency: the sum of the documents' closingYearShare "
-    closingYearShare: FinancialAmount!
-    " the share in the local currency; null when a rate is missing "
+    " the share of the audited year, net of VAT, in the document currency: the sum of the documents' closingYearShare. Null when the user must give it (several periods) or pick it (choices) "
+    closingYearShare: FinancialAmount
+    " the share in the local currency; null when it or a rate is unknown "
     localShare: FinancialAmount
+    " true when the documents state several periods: the user confirms the audited year's amount "
+    needsAmount: Boolean!
+    " for an ambiguous date order, each reading with its share; the user picks one. Empty otherwise "
+    choices: [AnnualAuditCutoffShareChoice!]!
     " true when the share is the whole charge: the spread then names the audited year with no amount "
     wholeCharge: Boolean!
     " why the proposal cannot be accepted here (a locked year, or a charge of several documents only part of which belongs to the year); null when it can "

@@ -52,6 +52,7 @@ const CHARGES = {
   batch: makeUUID('charge', 'annual-audit-cutoff-batch'),
   later: makeUUID('charge', 'annual-audit-cutoff-later'),
   minor: makeUUID('charge', 'annual-audit-cutoff-minor'),
+  usBilling: makeUUID('charge', 'annual-audit-cutoff-us-billing'),
   swing: makeUUID('charge', 'annual-audit-cutoff-swing'),
 };
 
@@ -352,6 +353,15 @@ async function createOwner() {
       20_000,
       `Licence, period 01/${YEAR + 1}`,
     );
+    // a US vendor's month-first billing period: Dec 4 to Jan 3
+    await insertDocument(
+      client,
+      CHARGES.usBilling,
+      makeUUID('document', 'cutoff-us-billing'),
+      `${YEAR + 1}-01-05`,
+      31_000,
+      `US cloud vendor. Billing Period: 12/04/${YEAR} - 01/03/${YEAR + 1}`,
+    );
     // no period, below materiality
     await insertDocument(
       client,
@@ -425,6 +435,13 @@ describe('annualAuditCutoff', () => {
     expect(batch.proposal?.closingYearShare.raw).toBe(8000);
     expect(batch.proposal?.refusal).toContain('cannot split');
 
+    // read month first: 28 of its 31 days are in December
+    expect(bills.get(CHARGES.usBilling)).toMatchObject({
+      billClass: 'CLOSING_YEAR',
+      blocking: true,
+      proposal: { closingYearShare: { raw: 28_000 }, wholeCharge: false },
+    });
+
     expect(bills.get(CHARGES.later)).toMatchObject({
       billClass: 'AFTER_YEAR_END',
       blocking: false,
@@ -456,7 +473,7 @@ describe('annualAuditCutoff', () => {
         note: 'The suppliers billed on time this year',
       },
     });
-    for (const chargeId of [CHARGES.december, CHARGES.batch]) {
+    for (const chargeId of [CHARGES.december, CHARGES.batch, CHARGES.usBilling]) {
       await execute(REVIEW, {
         input: {
           ownerId: OWNER_ID,

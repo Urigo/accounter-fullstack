@@ -4,7 +4,8 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import {
   daysBetween,
   daysInYear,
-  parseServicePeriod,
+  readServicePeriods,
+  type AmbiguousPeriod,
   type ServicePeriod,
 } from './service-period.helper.js';
 
@@ -225,32 +226,66 @@ export interface CutoffDocument {
  * - CLOSING_YEAR: a document of the charge states a period inside the closing year or overlapping
  *   it. Under the accrual basis that share belongs to the closing year.
  * - AFTER_YEAR_END: every document states a period entirely after year end. Nothing to do.
+ * - AMBIGUOUS_PERIOD: a document states a numeric range whose day-month order could not be decided,
+ *   and the two readings place a different share in the closing year. The user picks the reading.
  * - NO_PERIOD: some document states no period (or one entirely before the closing year), so the
  *   documents alone do not tell. It needs a look when it is material.
  */
-export type CutoffBillClass = 'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'NO_PERIOD';
+export type CutoffBillClass = 'CLOSING_YEAR' | 'AFTER_YEAR_END' | 'AMBIGUOUS_PERIOD' | 'NO_PERIOD';
+
+/**
+ * - NONE: no period stated.
+ * - SINGLE: one period: the closing-year share is prorated by its days.
+ * - SEVERAL: several different periods (usage in arrears and a subscription in advance): the
+ *   closing-year amount is for the user to confirm, unless every period falls on one side of year end.
+ * - AMBIGUOUS: a numeric range could be read day first or month first.
+ */
+export type CutoffPeriodState = 'NONE' | 'SINGLE' | 'SEVERAL' | 'AMBIGUOUS';
 
 export interface CutoffBillDocument {
   document: CutoffDocument;
   /** the total less VAT, in the document currency: what the ledger spreads across years */
   netAmount: number;
+  /** the periods stated with certainty, by this document or, when it states none, by the charge's other documents */
+  periods: ServicePeriod[];
+  /** the ranges whose date order could not be decided, with both readings */
+  ambiguous: AmbiguousPeriod[];
+  periodState: CutoffPeriodState;
+  /** the one period of a SINGLE document; null otherwise */
   period: ServicePeriod | null;
-  /** days of the period inside the closing year; null without a period */
+  /** days of the single period inside the closing year; null without a single period */
   closingYearDays: number | null;
   periodDays: number | null;
-  /** the net amount's closing-year share by days; null when the period does not touch the year */
+  /**
+   * the net amount's closing-year share: by days for a single period, the whole net amount when
+   * every period falls in the year; null when no period touches the year or the share is not known
+   */
   closingYearShare: number | null;
+  /** true when a period touches the closing year; null when only an ambiguous reading would */
+  touchesClosingYear: boolean | null;
   /** the document currency in the local currency, at the document date; null when unknown */
   localRate: number | null;
 }
 
-export interface CutoffProposal {
-  /** the closing-year share, net of VAT, in the document currency */
+/** One reading of an ambiguous range, with the share it gives the closing year. */
+export interface CutoffShareChoice {
+  period: ServicePeriod;
+  closingYearDays: number;
+  periodDays: number;
   closingYearShare: number;
+}
+
+export interface CutoffProposal {
+  /** the closing-year share, net of VAT, in the document currency; null when the user must give it */
+  closingYearShare: number | null;
   /** true when the share is the whole charge: the spread then carries no amount */
   wholeCharge: boolean;
-  /** the share in the local currency; null when a rate is missing */
+  /** the share in the local currency; null when it or a rate is unknown */
   localShare: number | null;
+  /** true when the documents state several periods: the user confirms the closing-year amount */
+  needsAmount: boolean;
+  /** the readings of an ambiguous range, one of which the user picks; empty otherwise */
+  choices: CutoffShareChoice[];
   /** why the proposal cannot be accepted here; null when it can */
   refusal: string | null;
 }
@@ -273,7 +308,7 @@ export interface CutoffBill {
   spreadYears: TimelessDateString[];
   /** true when the charge's spread already books a share in the closing year */
   accrued: boolean;
-  /** the spread proposed for a CLOSING_YEAR bill; null otherwise */
+  /** the spread proposed for a CLOSING_YEAR or AMBIGUOUS_PERIOD bill; null otherwise */
   proposal: CutoffProposal | null;
   /** below the materiality amount: listed, but not holding the step back */
   belowMateriality: boolean;
@@ -315,21 +350,44 @@ export function validateCutoffSettings(input: {
   return patch;
 }
 
-/** How a document's closing-year share was worked out, in words and figures. */
+/** How a closing-year share of one period was worked out, in words and figures. */
+export function periodCalculation(
+  period: Pick<ServicePeriod, 'start' | 'end'>,
+  closingYearDays: number,
+  periodDays: number,
+  netAmount: number,
+  closingYearShare: number,
+  currency: string | null,
+): string {
+  const net = formatFinancialAmount(netAmount, currency).formatted;
+  const share = formatFinancialAmount(closingYearShare, currency).formatted;
+  if (closingYearDays === periodDays) {
+    return `the whole period ${period.start} to ${period.end} falls in the year: ${net}`;
+  }
+  return `${closingYearDays}/${periodDays} days of ${period.start} to ${period.end} × ${net} = ${share}`;
+}
+
+/** How a document's closing-year share was worked out; null when it has no known share. */
 export function shareCalculation(
   doc: Pick<
     CutoffBillDocument,
-    'period' | 'closingYearDays' | 'periodDays' | 'closingYearShare' | 'netAmount'
+    'period' | 'periodState' | 'closingYearDays' | 'periodDays' | 'closingYearShare' | 'netAmount'
   > & { document: Pick<CutoffDocument, 'currency_code'> },
 ): string | null {
-  if (!doc.period || doc.closingYearShare === null) return null;
+  if (doc.closingYearShare === null) return null;
   const currency = doc.document.currency_code;
-  const net = formatFinancialAmount(doc.netAmount, currency).formatted;
-  const share = formatFinancialAmount(doc.closingYearShare, currency).formatted;
-  if (doc.closingYearDays === doc.periodDays) {
-    return `the whole period ${doc.period.start} to ${doc.period.end} falls in the year: ${net}`;
+  if (doc.periodState === 'SEVERAL') {
+    return `every stated period falls in the year: ${formatFinancialAmount(doc.netAmount, currency).formatted}`;
   }
-  return `${doc.closingYearDays}/${doc.periodDays} days of ${doc.period.start} to ${doc.period.end} × ${net} = ${share}`;
+  if (!doc.period) return null;
+  return periodCalculation(
+    doc.period,
+    doc.closingYearDays!,
+    doc.periodDays!,
+    doc.netAmount,
+    doc.closingYearShare,
+    currency,
+  );
 }
 
 /** The last day of the `months`-th month after the end of `year`. */
@@ -364,40 +422,88 @@ export function bookingDocuments(documents: readonly CutoffDocument[]): CutoffDo
 
 function describeBillDocument(
   document: CutoffDocument,
+  otherDocuments: readonly CutoffDocument[],
   year: number,
   localRate: number | null,
 ): CutoffBillDocument {
   const netAmount = round2(Number(document.total_amount ?? 0) - Number(document.vat_amount ?? 0));
-  const period = parseServicePeriod(document.date!, document.description, document.remarks);
-  if (!period) {
+  let stated = readServicePeriods(document.date!, document.description, document.remarks);
+  if (!stated.periods.length && !stated.ambiguous.length) {
+    // a document that states nothing takes what the charge's other documents (its receipts) state
+    const others = otherDocuments.map(doc =>
+      readServicePeriods(doc.date ?? document.date!, doc.description, doc.remarks),
+    );
+    const unique = new Map<string, ServicePeriod>();
+    for (const found of others) {
+      for (const p of found.periods) unique.set(`${p.start}:${p.end}`, p);
+    }
+    stated = { periods: [...unique.values()], ambiguous: others.flatMap(o => o.ambiguous) };
+  }
+  const yearEnd = `${year}-12-31`;
+  // an ambiguous range whose readings all fall after year end does not change anything
+  const ambiguous = stated.ambiguous.filter(a =>
+    a.readings.some(reading => daysInYear(reading, year) > 0 || reading.start <= yearEnd),
+  );
+  const periods = [
+    ...stated.periods,
+    ...stated.ambiguous.filter(a => !ambiguous.includes(a)).map(a => a.readings[0]),
+  ];
+
+  const base = {
+    document,
+    netAmount,
+    periods,
+    ambiguous,
+    period: null,
+    closingYearDays: null,
+    periodDays: null,
+    closingYearShare: null,
+    localRate,
+  };
+  const touching = periods.filter(p => daysInYear(p, year) > 0);
+
+  if (ambiguous.length) {
     return {
-      document,
-      netAmount,
-      period: null,
-      closingYearDays: null,
-      periodDays: null,
-      closingYearShare: null,
-      localRate,
+      ...base,
+      periodState: 'AMBIGUOUS',
+      touchesClosingYear: touching.length ? true : null,
     };
   }
+  if (!periods.length) {
+    return { ...base, periodState: 'NONE', touchesClosingYear: false };
+  }
+  if (periods.length > 1) {
+    const allInYear = periods.every(p => daysInYear(p, year) === daysBetween(p.start, p.end));
+    return {
+      ...base,
+      periodState: 'SEVERAL',
+      touchesClosingYear: touching.length > 0,
+      closingYearShare: allInYear ? netAmount : null,
+    };
+  }
+  const [period] = periods;
   const periodDays = daysBetween(period.start, period.end);
   const closingYearDays = daysInYear(period, year);
   return {
-    document,
-    netAmount,
+    ...base,
+    periodState: 'SINGLE',
     period,
-    closingYearDays,
     periodDays,
+    closingYearDays,
     closingYearShare:
       closingYearDays > 0 ? round2((netAmount * closingYearDays) / periodDays) : null,
-    localRate,
+    touchesClosingYear: closingYearDays > 0,
   };
 }
 
 function classify(documents: readonly CutoffBillDocument[], year: number): CutoffBillClass {
-  if (documents.some(doc => doc.closingYearShare !== null)) return 'CLOSING_YEAR';
-  const afterYearEnd = `${year}-12-31`;
-  if (documents.length && documents.every(doc => doc.period && doc.period.start > afterYearEnd)) {
+  if (documents.some(doc => doc.periodState === 'AMBIGUOUS')) return 'AMBIGUOUS_PERIOD';
+  if (documents.some(doc => doc.touchesClosingYear)) return 'CLOSING_YEAR';
+  const yearEnd = `${year}-12-31`;
+  if (
+    documents.length &&
+    documents.every(doc => doc.periods.length && doc.periods.every(p => p.start > yearEnd))
+  ) {
     return 'AFTER_YEAR_END';
   }
   return 'NO_PERIOD';
@@ -408,27 +514,78 @@ const LOCKED_REFUSAL = (year: number, ledgerLock: string) =>
 const BATCH_REFUSAL = (year: number, count: number) =>
   `This charge holds ${count} documents and only part of it belongs to ${year}. The ledger cannot split a charge of several documents across years: move the ${year} documents to a charge of their own, then accrue that charge.`;
 
-function proposalFor(
+function refusalFor(
   documents: readonly CutoffBillDocument[],
   year: number,
   ledgerLock: TimelessDateString | null,
-): CutoffProposal {
-  const touching = documents.filter(doc => doc.closingYearShare !== null);
-  const closingYearShare = round2(touching.reduce((sum, doc) => sum + doc.closingYearShare!, 0));
-  const wholeCharge =
-    touching.length === documents.length &&
-    touching.every(doc => doc.closingYearDays === doc.periodDays);
-  const localShare = touching.every(doc => doc.localRate !== null)
-    ? round2(touching.reduce((sum, doc) => sum + doc.closingYearShare! * doc.localRate!, 0))
-    : null;
+  wholeCharge: boolean,
+): string | null {
+  if (ledgerLock && `${year}-12-31` <= ledgerLock) return LOCKED_REFUSAL(year, ledgerLock);
+  if (documents.length > 1 && !wholeCharge) return BATCH_REFUSAL(year, documents.length);
+  return null;
+}
 
-  let refusal: string | null = null;
-  if (ledgerLock && `${year}-12-31` <= ledgerLock) {
-    refusal = LOCKED_REFUSAL(year, ledgerLock);
-  } else if (documents.length > 1 && !wholeCharge) {
-    refusal = BATCH_REFUSAL(year, documents.length);
+function proposalFor(
+  billClass: CutoffBillClass,
+  documents: readonly CutoffBillDocument[],
+  year: number,
+  ledgerLock: TimelessDateString | null,
+): CutoffProposal | null {
+  if (billClass === 'AMBIGUOUS_PERIOD') {
+    // one reading to pick, for a charge of one document with one ambiguous range and nothing else
+    const [doc] = documents;
+    const choices: CutoffShareChoice[] =
+      documents.length === 1 && doc.ambiguous.length === 1 && !doc.periods.length
+        ? doc.ambiguous[0].readings.map(period => {
+            const periodDays = daysBetween(period.start, period.end);
+            const closingYearDays = daysInYear(period, year);
+            return {
+              period,
+              periodDays,
+              closingYearDays,
+              closingYearShare: round2((doc.netAmount * closingYearDays) / periodDays),
+            };
+          })
+        : [];
+    return {
+      closingYearShare: null,
+      wholeCharge: false,
+      localShare: null,
+      needsAmount: !choices.length,
+      choices,
+      refusal: refusalFor(documents, year, ledgerLock, false),
+    };
   }
-  return { closingYearShare, wholeCharge, localShare, refusal };
+  if (billClass !== 'CLOSING_YEAR') return null;
+
+  const touching = documents.filter(doc => doc.touchesClosingYear);
+  const needsAmount = touching.some(doc => doc.closingYearShare === null);
+  const closingYearShare = needsAmount
+    ? null
+    : round2(touching.reduce((sum, doc) => sum + doc.closingYearShare!, 0));
+  const wholeCharge =
+    !needsAmount &&
+    touching.length === documents.length &&
+    touching.every(doc => Math.abs(doc.closingYearShare! - doc.netAmount) < 0.005);
+  const localShare =
+    !needsAmount && touching.every(doc => doc.localRate !== null)
+      ? round2(touching.reduce((sum, doc) => sum + doc.closingYearShare! * doc.localRate!, 0))
+      : null;
+  return {
+    closingYearShare,
+    wholeCharge,
+    localShare,
+    needsAmount,
+    choices: [],
+    refusal: refusalFor(documents, year, ledgerLock, wholeCharge),
+  };
+}
+
+/** The net amount of the documents in the local currency; null when a rate is missing. */
+function localNet(documents: readonly CutoffBillDocument[]): number | null {
+  return documents.every(doc => doc.localRate !== null)
+    ? documents.reduce((sum, doc) => sum + Math.abs(doc.netAmount) * doc.localRate!, 0)
+    : null;
 }
 
 /**
@@ -438,8 +595,9 @@ function proposalFor(
  * as is one whose documents do not name the business on either side.
  *
  * Each bill is classed by the periods its documents state, every document of the charge read, and
- * blocks the step only where it matters: a closing-year share at or above the materiality amount, or
- * a bill with no stated period above it. A missing rate counts as material.
+ * blocks the step only where it matters: a known closing-year share at or above the materiality
+ * amount, or, when the share is not known (no period, several periods, an ambiguous date order),
+ * a net amount above it. A missing rate counts as material.
  */
 export function selectCutoffBills(params: {
   ownerId: string;
@@ -476,23 +634,26 @@ export function selectCutoffBills(params: {
       continue;
     }
 
+    const others = chargeDocuments.filter(doc => !booking.includes(doc));
     const documents = booking.map(doc =>
-      describeBillDocument(doc, year, params.localRateByDocument.get(doc.id) ?? null),
+      describeBillDocument(
+        doc,
+        booking.length === 1 ? others : [],
+        year,
+        params.localRateByDocument.get(doc.id) ?? null,
+      ),
     );
     const billClass = classify(documents, year);
     const spreadYears = [...(spreadByCharge.get(chargeId) ?? [])];
     const accrued = spreadYears.some(date => date.startsWith(`${year}-`));
-    const proposal =
-      billClass === 'CLOSING_YEAR' ? proposalFor(documents, year, params.ledgerLock ?? null) : null;
+    const proposal = proposalFor(billClass, documents, year, params.ledgerLock ?? null);
 
     let belowMateriality = false;
-    if (proposal) {
-      belowMateriality = proposal.localShare !== null && proposal.localShare < materialityAmount;
-    } else if (billClass === 'NO_PERIOD') {
-      const localNet = documents.every(doc => doc.localRate !== null)
-        ? documents.reduce((sum, doc) => sum + Math.abs(doc.netAmount) * doc.localRate!, 0)
-        : null;
-      belowMateriality = localNet !== null && localNet <= materialityAmount;
+    if (proposal?.localShare != null) {
+      belowMateriality = proposal.localShare < materialityAmount;
+    } else if (billClass !== 'AFTER_YEAR_END') {
+      const net = localNet(documents);
+      belowMateriality = net !== null && net <= materialityAmount;
     }
     const blocking = !accrued && billClass !== 'AFTER_YEAR_END' && !belowMateriality;
 

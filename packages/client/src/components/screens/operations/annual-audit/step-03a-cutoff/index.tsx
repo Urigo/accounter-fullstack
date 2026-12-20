@@ -118,8 +118,23 @@ import { ReviewNoteDialog } from './review-note-dialog.js';
             formatted
           }
           servicePeriodHint
-          periodStart
-          periodEnd
+          periodState
+          periods {
+            start
+            end
+            text
+            label
+            closingYearDays
+            periodDays
+          }
+          ambiguousPeriods {
+            text
+            readings {
+              start
+              end
+              order
+            }
+          }
           closingYearShare {
             raw
             formatted
@@ -139,6 +154,19 @@ import { ReviewNoteDialog } from './review-note-dialog.js';
             formatted
           }
           wholeCharge
+          needsAmount
+          choices {
+            period {
+              start
+              end
+              order
+            }
+            closingYearShare {
+              raw
+              formatted
+            }
+            calculation
+          }
           refusal
         }
         belowMateriality

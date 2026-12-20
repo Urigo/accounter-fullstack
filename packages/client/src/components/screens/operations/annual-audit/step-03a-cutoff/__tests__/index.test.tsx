@@ -99,8 +99,9 @@ function bill(overrides: Record<string, unknown> = {}) {
         documentDate: '2031-01-01',
         netAmount: amount(10_000),
         servicePeriodHint: 'billing period December 1 - December 31',
-        periodStart: '2030-12-01',
-        periodEnd: '2030-12-31',
+        periodState: 'SINGLE',
+        periods: [{ start: '2030-12-01', end: '2030-12-31', text: 'period', label: 'OTHER', closingYearDays: 1, periodDays: 1 }],
+        ambiguousPeriods: [],
         closingYearShare: amount(10_000),
         calculation: 'the whole period 2030-12-01 to 2030-12-31 falls in the year: ₪ 10,000',
       },
@@ -112,6 +113,8 @@ function bill(overrides: Record<string, unknown> = {}) {
       closingYearShare: amount(10_000),
       localShare: amount(10_000),
       wholeCharge: true,
+      needsAmount: false,
+      choices: [],
       refusal: null,
     },
     belowMateriality: false,
@@ -131,8 +134,9 @@ const CROSSING = bill({
       documentDate: '2031-01-10',
       netAmount: amount(31_000),
       servicePeriodHint: 'Dec 18 - Jan 17',
-      periodStart: '2030-12-18',
-      periodEnd: '2031-01-17',
+      periodState: 'SINGLE',
+      periods: [{ start: '2030-12-18', end: '2031-01-17', text: 'period', label: 'OTHER', closingYearDays: 14, periodDays: 31 }],
+      ambiguousPeriods: [],
       closingYearShare: amount(14_000),
       calculation: '14/31 days of 2030-12-18 to 2031-01-17 × ₪ 31,000 = ₪ 14,000',
     },
@@ -141,6 +145,8 @@ const CROSSING = bill({
     closingYearShare: amount(14_000),
     localShare: amount(14_000),
     wholeCharge: false,
+    needsAmount: false,
+    choices: [],
     refusal: null,
   },
 });
@@ -155,8 +161,9 @@ const MINOR = bill({
       documentDate: '2031-01-20',
       netAmount: amount(1000),
       servicePeriodHint: null,
-      periodStart: null,
-      periodEnd: null,
+      periodState: 'NONE',
+      periods: [],
+      ambiguousPeriods: [],
       closingYearShare: null,
       calculation: null,
     },
@@ -332,6 +339,8 @@ describe('Step03aCutoff', () => {
           closingYearShare: amount(8000),
           localShare: amount(8000),
           wholeCharge: false,
+          needsAmount: false,
+          choices: [],
           refusal: 'The ledger cannot split a charge of several documents across years.',
         },
       }),
@@ -375,5 +384,65 @@ describe('Step03aCutoff', () => {
         clear: false,
       },
     });
+  });
+  it('asks for a pick between the two readings of an ambiguous date range', async () => {
+    updateChargeMock.mockResolvedValue({ id: 'charge-4' });
+    regenerateMock.mockResolvedValue([]);
+    render(AnnualAuditStepStatus.Pending, [
+      bill({
+        id: 'owner:2030:charge-4',
+        chargeId: 'charge-4',
+        netAmount: amount(33_000),
+        billClass: AnnualAuditCutoffBillClass.AmbiguousPeriod,
+        proposal: {
+          closingYearShare: null,
+          localShare: null,
+          wholeCharge: false,
+          needsAmount: false,
+          choices: [
+            {
+              period: { start: '2030-01-12', end: '2031-02-01', order: 'DAY_FIRST' },
+              closingYearShare: amount(30_000),
+              calculation: 'day-first calculation',
+            },
+            {
+              period: { start: '2030-12-01', end: '2031-01-02', order: 'MONTH_FIRST' },
+              closingYearShare: amount(31_000),
+              calculation: 'month-first calculation',
+            },
+          ],
+          refusal: null,
+        },
+      }),
+    ]);
+    expect(document.body.textContent).toContain('Pick the reading');
+    act(() => buttonWithText('Accrue in 2030')!.click());
+    const confirm = buttonWithText('Confirm and regenerate ledger') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    const [, monthFirst] = [...document.querySelectorAll('input[type="radio"]')] as HTMLInputElement[];
+    act(() => monthFirst.click());
+    await act(async () => buttonWithText('Confirm and regenerate ledger')!.click());
+    expect(updateChargeMock).toHaveBeenCalledWith({
+      chargeId: 'charge-4',
+      fields: { yearsOfRelevance: [{ year: '2030-12-31', amount: 31_000 }] },
+    });
+  });
+
+  it('needs the amount typed for a bill with several periods', () => {
+    render(AnnualAuditStepStatus.Pending, [
+      bill({
+        proposal: {
+          closingYearShare: null,
+          localShare: null,
+          wholeCharge: false,
+          needsAmount: true,
+          choices: [],
+          refusal: null,
+        },
+      }),
+    ]);
+    expect(document.body.textContent).toContain('Several periods: confirm the 2030 amount');
+    act(() => buttonWithText('Accrue in 2030')!.click());
+    expect((buttonWithText('Confirm and regenerate ledger') as HTMLButtonElement).disabled).toBe(true);
   });
 });

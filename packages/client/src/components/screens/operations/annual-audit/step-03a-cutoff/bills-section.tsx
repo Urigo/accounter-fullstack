@@ -17,6 +17,8 @@ import type { CutoffBill } from './accrue-bill-dialog.js';
 const CLASS_TITLES: Record<AnnualAuditCutoffBillClass, (year: number) => string> = {
   [AnnualAuditCutoffBillClass.ClosingYear]: year =>
     `Likely belongs to ${year}: the documents state a period in ${year}`,
+  [AnnualAuditCutoffBillClass.AmbiguousPeriod]: year =>
+    `Pick the reading: the dates read day first or month first, with a different ${year} share`,
   [AnnualAuditCutoffBillClass.NoPeriod]: () => 'Needs a look: no period stated',
   [AnnualAuditCutoffBillClass.AfterYearEnd]: () =>
     'After year end: every document states a later period, nothing to do',
@@ -24,6 +26,7 @@ const CLASS_TITLES: Record<AnnualAuditCutoffBillClass, (year: number) => string>
 
 const CLASS_ORDER = [
   AnnualAuditCutoffBillClass.ClosingYear,
+  AnnualAuditCutoffBillClass.AmbiguousPeriod,
   AnnualAuditCutoffBillClass.NoPeriod,
   AnnualAuditCutoffBillClass.AfterYearEnd,
 ];
@@ -127,9 +130,14 @@ function BillRow(props: Omit<BillsSectionProps, 'bills'> & { bill: CutoffBill })
                   {doc.servicePeriodHint}
                 </Badge>
               ))}
-        {bill.proposal && (
+        {bill.proposal?.closingYearShare && (
           <span className="block font-medium">
             {props.year} share: {bill.proposal.closingYearShare.formatted}
+          </span>
+        )}
+        {bill.proposal?.needsAmount && (
+          <span className="block font-medium">
+            Several periods: confirm the {props.year} amount
           </span>
         )}
         <span className="block text-muted-foreground">{bill.description}</span>

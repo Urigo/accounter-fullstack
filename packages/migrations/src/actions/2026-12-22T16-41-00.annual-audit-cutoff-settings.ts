@@ -17,7 +17,7 @@ import { type MigrationExecutor } from '../pg-migrator.js';
  * request's business scope, writes are pinned to the single write-target business.
  */
 export default {
-  name: '2026-12-22T10-00-00.annual-audit-cutoff-settings.sql',
+  name: '2026-12-22T16-41-00.annual-audit-cutoff-settings.sql',
   run: async ({ connection }) => {
     await connection.query(sql.unsafe`
       CREATE TABLE IF NOT EXISTS accounter_schema.annual_audit_cutoff_settings

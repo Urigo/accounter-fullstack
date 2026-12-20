@@ -10,10 +10,12 @@ import {
   ACCRUAL_ACCOUNT_ROLES,
   CUTOFF_STEP_ID,
   MINOR_BILLS_KEY,
+  periodCalculation,
   shareCalculation,
   validateCutoffSettings,
   type AccrualAccountRole,
 } from '../helpers/cutoff.helper.js';
+import { daysBetween, daysInYear } from '../helpers/service-period.helper.js';
 import { buildAnnualAuditSetupChecks } from '../helpers/setup-checks.helper.js';
 import { loadAnnualAuditSetupFacts } from '../helpers/setup-facts.helper.js';
 import { AnnualAuditProvider } from '../providers/annual-audit.provider.js';
@@ -335,15 +337,25 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     proposal: bill =>
       bill.proposal
         ? {
-            closingYearShare: formatFinancialAmount(
-              bill.proposal.closingYearShare,
-              bill.document.currency_code,
-            ),
+            closingYearShare:
+              bill.proposal.closingYearShare === null
+                ? null
+                : formatFinancialAmount(
+                    bill.proposal.closingYearShare,
+                    bill.document.currency_code,
+                  ),
             localShare:
               bill.proposal.localShare === null
                 ? null
                 : formatFinancialAmount(bill.proposal.localShare, bill.localCurrency),
             wholeCharge: bill.proposal.wholeCharge,
+            needsAmount: bill.proposal.needsAmount,
+            choices: bill.proposal.choices.map(choice => ({
+              ...choice,
+              year: bill.year,
+              netAmount: bill.documents[0]?.netAmount ?? bill.netAmount,
+              currency: bill.document.currency_code,
+            })),
             refusal: bill.proposal.refusal,
           }
         : null,
@@ -365,16 +377,44 @@ export const annualAuditResolvers: AnnualAuditModule.Resolvers = {
     netAmount: doc => formatFinancialAmount(doc.netAmount, doc.document.currency_code),
     description: doc => doc.document.description,
     remarks: doc => doc.document.remarks,
-    servicePeriodHint: doc => doc.period?.text ?? null,
-    periodStart: doc => doc.period?.start ?? null,
-    periodEnd: doc => doc.period?.end ?? null,
-    periodDays: doc => doc.periodDays,
-    closingYearDays: doc => doc.closingYearDays,
+    servicePeriodHint: doc => {
+      const texts = [...doc.periods.map(p => p.text), ...doc.ambiguous.map(a => a.text)];
+      return texts.length ? [...new Set(texts)].join('; ') : null;
+    },
+    periodState: doc => doc.periodState,
+    periods: doc => doc.periods.map(period => ({ ...period, year: doc.year })),
+    ambiguousPeriods: doc => doc.ambiguous.map(period => ({ ...period, year: doc.year })),
     closingYearShare: doc =>
       doc.closingYearShare === null
         ? null
         : formatFinancialAmount(doc.closingYearShare, doc.document.currency_code),
     calculation: doc => shareCalculation(doc),
+  },
+  AnnualAuditStatedPeriod: {
+    start: period => period.start,
+    end: period => period.end,
+    text: period => period.text,
+    label: period => period.label,
+    order: period => period.order,
+    periodDays: period => daysBetween(period.start, period.end),
+    closingYearDays: period => daysInYear(period, period.year),
+  },
+  AnnualAuditAmbiguousPeriod: {
+    text: period => period.text,
+    readings: period => period.readings.map(reading => ({ ...reading, year: period.year })),
+  },
+  AnnualAuditCutoffShareChoice: {
+    period: choice => ({ ...choice.period, year: choice.year }),
+    closingYearShare: choice => formatFinancialAmount(choice.closingYearShare, choice.currency),
+    calculation: choice =>
+      periodCalculation(
+        choice.period,
+        choice.closingYearDays,
+        choice.periodDays,
+        choice.netAmount,
+        choice.closingYearShare,
+        choice.currency,
+      ),
   },
   AnnualAuditCutoffSettings: {
     id: settings => settings.ownerId,

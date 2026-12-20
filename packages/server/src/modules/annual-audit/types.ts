@@ -5,9 +5,11 @@ import type {
   CutoffBill,
   CutoffBillDocument,
   CutoffSettings,
+  CutoffShareChoice,
   CutoffStatus,
   CutoffSwingReview,
 } from './helpers/cutoff.helper.js';
+import type { AmbiguousPeriod, ServicePeriod } from './helpers/service-period.helper.js';
 import type { SetupCheckItem } from './helpers/setup-checks.helper.js';
 
 export type * from './__generated__/types.js';
@@ -121,3 +123,16 @@ export interface AnnualAuditAccrualChargeProto {
 
 /** GraphQL `AnnualAuditCutoffSettings` parent. */
 export type AnnualAuditCutoffSettingsProto = CutoffSettings & { ownerId: string };
+
+/** GraphQL `AnnualAuditStatedPeriod` parent. */
+export type AnnualAuditStatedPeriodProto = ServicePeriod & { year: number };
+
+/** GraphQL `AnnualAuditAmbiguousPeriod` parent. */
+export type AnnualAuditAmbiguousPeriodProto = AmbiguousPeriod & { year: number };
+
+/** GraphQL `AnnualAuditCutoffShareChoice` parent. */
+export type AnnualAuditCutoffShareChoiceProto = CutoffShareChoice & {
+  year: number;
+  netAmount: number;
+  currency: string | null;
+};

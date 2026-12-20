@@ -100,6 +100,11 @@ const config: CodegenConfig = {
             '../modules/annual-audit/types.js#AnnualAuditCutoffBillDocumentProto',
           AnnualAuditCutoffSettings:
             '../modules/annual-audit/types.js#AnnualAuditCutoffSettingsProto',
+          AnnualAuditCutoffShareChoice:
+            '../modules/annual-audit/types.js#AnnualAuditCutoffShareChoiceProto',
+          AnnualAuditStatedPeriod: '../modules/annual-audit/types.js#AnnualAuditStatedPeriodProto',
+          AnnualAuditAmbiguousPeriod:
+            '../modules/annual-audit/types.js#AnnualAuditAmbiguousPeriodProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',

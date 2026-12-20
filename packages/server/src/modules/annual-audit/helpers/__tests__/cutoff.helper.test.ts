@@ -189,6 +189,8 @@ describe('selectCutoffBills', () => {
       closingYearShare: 10_000,
       wholeCharge: true,
       localShare: 10_000,
+      needsAmount: false,
+      choices: [],
       refusal: null,
     });
     expect(bill.blocking).toBe(true);
@@ -268,6 +270,129 @@ describe('selectCutoffBills', () => {
     expect(bill.proposal).toMatchObject({ closingYearShare: 8000, wholeCharge: false });
     expect(bill.proposal?.refusal).toContain('cannot split a charge of several documents');
     expect(bill.blocking).toBe(true);
+  });
+
+  it('reads a US month-first billing period, and accrues only its December days', () => {
+    const [bill] = select({
+      us: [
+        doc({
+          id: 'us',
+          charge_id: 'us',
+          date: '2031-01-05',
+          total_amount: 31_000,
+          vat_amount: 0,
+          description: 'US cloud vendor. Billing Period: 12/04/2030 - 01/03/2031',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.documents[0].period).toMatchObject({
+      start: '2030-12-04',
+      end: '2031-01-03',
+      order: 'MONTH_FIRST',
+    });
+    expect(bill.proposal?.closingYearShare).toBe(28_000);
+  });
+
+  it('asks the user to pick a reading when the date order stays ambiguous', () => {
+    const [bill] = select({
+      amb: [
+        doc({
+          id: 'amb',
+          charge_id: 'amb',
+          total_amount: 33_000,
+          vat_amount: 0,
+          description: 'Usage 12/01/2030 - 01/02/2031',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('AMBIGUOUS_PERIOD');
+    expect(bill.documents[0].periodState).toBe('AMBIGUOUS');
+    expect(bill.proposal).toMatchObject({ closingYearShare: null, needsAmount: false });
+    expect(
+      bill.proposal?.choices.map(c => [c.period.order, c.period.start, c.period.end, c.closingYearShare]),
+    ).toEqual([
+      ['DAY_FIRST', '2030-01-12', '2031-02-01', 30_264.25],
+      ['MONTH_FIRST', '2030-12-01', '2031-01-02', 31_000],
+    ]);
+    // never prorated on a guess: blocks like a bill with no period, by its net amount
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('lets the user confirm the amount of a bill with several periods', () => {
+    const [bill] = select({
+      several: [
+        doc({
+          id: 'sev',
+          charge_id: 'several',
+          total_amount: 20_000,
+          vat_amount: 0,
+          description: 'Usage and subscription for the period Dec 6, 2030 – Jan 5, 2031 and Jan 6 – Feb 5, 2031',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.documents[0].periodState).toBe('SEVERAL');
+    expect(bill.documents[0].periods.map(p => [p.start, p.end])).toEqual([
+      ['2030-12-06', '2031-01-05'],
+      ['2031-01-06', '2031-02-05'],
+    ]);
+    expect(bill.proposal).toMatchObject({ closingYearShare: null, needsAmount: true });
+    expect(bill.blocking).toBe(true);
+  });
+
+  it('prefers the service period over the billing period', () => {
+    const [bill] = select({
+      both: [
+        doc({
+          id: 'both',
+          charge_id: 'both',
+          total_amount: 31_000,
+          vat_amount: 0,
+          description: 'Billing Period: 12/04 - 01/03. Service period: 12/27 - 01/26',
+        }),
+      ],
+    });
+    expect(bill.documents[0].period).toMatchObject({
+      start: '2030-12-27',
+      end: '2031-01-26',
+      label: 'SERVICE',
+    });
+    expect(bill.proposal?.closingYearShare).toBe(5000);
+  });
+
+  it('reads a period written at midnight as the closing-year month', () => {
+    const [bill] = select({
+      midnight: [
+        doc({
+          id: 'mid',
+          charge_id: 'midnight',
+          date: '2031-01-02',
+          total_amount: 9000,
+          vat_amount: 0,
+          description: 'Period: 12/01/2030 00:00 - 01/01/2031 00:00',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.proposal).toMatchObject({ closingYearShare: 9000, wholeCharge: true });
+  });
+
+  it('takes the period from the receipt when the invoice states none', () => {
+    const [bill] = select({
+      receipt: [
+        doc({ id: 'inv', charge_id: 'receipt', total_amount: 6000, vat_amount: 0 }),
+        doc({
+          id: 'rcpt',
+          charge_id: 'receipt',
+          type: 'RECEIPT',
+          date: '2031-01-12',
+          description: 'Paid for December',
+        }),
+      ],
+    });
+    expect(bill.billClass).toBe('CLOSING_YEAR');
+    expect(bill.proposal).toMatchObject({ closingYearShare: 6000, wholeCharge: true });
   });
 
   it('needs no action for a bill entirely after year end', () => {
