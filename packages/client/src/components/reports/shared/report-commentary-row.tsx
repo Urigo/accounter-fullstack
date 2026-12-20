@@ -5,7 +5,7 @@ import { ToggleExpansionButton } from '../../common/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ReportCommentaryTableFields on ReportCommentary {
     records {

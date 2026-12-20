@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import pg from 'pg';
@@ -19,6 +18,7 @@ import {
   createTransaction,
 } from './factories/index.js';
 import { TestDatabase } from './helpers/db-setup.js';
+import { clientQuery, extra, fewestStatements } from './helpers/statement-count.js';
 import { insertFixture } from './helpers/fixture-loader.js';
 import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
@@ -229,23 +229,6 @@ async function insertLedgerAndTags(client: pg.PoolClient): Promise<void> {
 
 // ── The client's documents ───────────────────────────────────────────────────
 
-const RELAY_ARTIFACTS = new URL('../../../client/src/relay/__generated__/', import.meta.url);
-
-/**
- * The text of one of the client's Relay queries, as its compiled artifact holds it. `@defer` is
- * taken out, so the whole response arrives at once; the deferred fields are still resolved and
- * counted.
- */
-function clientQuery(name: string): string {
-  const source = readFileSync(new URL(`${name}.graphql.ts`, RELAY_ARTIFACTS), 'utf8');
-  const match = source.match(/"text": ("(?:[^"\\]|\\.)*")/);
-  if (!match) {
-    throw new Error(`No query text in ${name}.graphql.ts; run yarn generate`);
-  }
-  const text = JSON.parse(match[1]) as string;
-  return text.replace(/@defer(\([^)]*\))?/g, '');
-}
-
 type PageQuery = {
   name: string;
   variables: (supplier: Supplier) => Record<string, unknown>;
@@ -281,58 +264,6 @@ const PAGE_QUERIES: PageQuery[] = [
 
 let db: TestDatabase;
 let yoga: { fetch: (url: string, init: RequestInit) => Response | Promise<Response> };
-
-/** The statements sent on any connection while `run` is in flight, each as its first words. */
-async function recordStatements(run: () => Promise<void>): Promise<string[]> {
-  const query = pg.Client.prototype.query;
-  const statements: string[] = [];
-  const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (
-    this: pg.Client,
-    ...args: unknown[]
-  ) {
-    const [first] = args;
-    const text = typeof first === 'string' ? first : (first as { text?: string } | null)?.text;
-    statements.push((text ?? '?').replace(/\s+/g, ' ').trim().slice(0, 100));
-    return (query as (...a: unknown[]) => unknown).apply(this, args);
-  } as typeof query);
-  try {
-    await run();
-  } finally {
-    spy.mockRestore();
-  }
-  return statements;
-}
-
-/**
- * The statements of the run that sent the fewest, out of three. How DataLoader splits a request's
- * reads into batches depends on when each resolver runs, so the same request can send a statement
- * or two more on one run than on the next. The fewest is what the code needs.
- */
-async function fewestStatements(run: () => Promise<unknown>): Promise<string[]> {
-  let fewest: string[] | undefined;
-  for (let i = 0; i < 3; i++) {
-    const statements = await recordStatements(async () => {
-      await run();
-    });
-    if (!fewest || statements.length < fewest.length) {
-      fewest = statements;
-    }
-  }
-  return fewest!;
-}
-
-/** The statements one list has more of than the other, for a failure message. */
-function extra(list: string[], than: string[]): string[] {
-  const left = [...than];
-  return list.filter(statement => {
-    const at = left.indexOf(statement);
-    if (at === -1) {
-      return true;
-    }
-    left.splice(at, 1);
-    return false;
-  });
-}
 
 async function execute(name: string, variables: Record<string, unknown>): Promise<unknown> {
   const response = await yoga.fetch('http://localhost/graphql', {
@@ -451,19 +382,23 @@ describe('business page statements per request', () => {
         execute(query.name, query.variables(supplier)),
       );
     }
-    const [fewer, more] = [sent[SMALL.name], sent[LARGE.name]];
+    const [small, large] = [sent[SMALL.name], sent[LARGE.name]];
 
+    // More rows may not cost more statements. The reverse is allowed: with two rows a loader's
+    // reads can still land in two batches on every run, which costs a statement or two and grows
+    // with nothing.
     expect(
-      more.length,
-      `${query.name}: a statement per row (${SMALL.charges} charges: ${fewer.length}, ` +
-        `${LARGE.charges} charges: ${more.length}). Only with ${LARGE.charges}:\n` +
-        extra(more, fewer).join('\n') +
+      large.length,
+      `${query.name}: a statement per row (${SMALL.charges} charges: ${small.length}, ` +
+        `${LARGE.charges} charges: ${large.length}). Only with ${LARGE.charges}:\n` +
+        extra(large, small).join('\n') +
         `\nOnly with ${SMALL.charges}:\n` +
-        extra(fewer, more).join('\n'),
-    ).toBe(fewer.length);
+        extra(small, large).join('\n'),
+    ).toBeLessThanOrEqual(small.length);
+    const cheapest = large.length < small.length ? large : small;
     expect(
-      fewer.length,
-      `${query.name}: statements per request\n${fewer.join('\n')}`,
+      cheapest.length,
+      `${query.name}: statements per request\n${cheapest.join('\n')}`,
     ).toBeLessThanOrEqual(query.budget);
   });
 });

@@ -4,6 +4,9 @@
 
 @plugin 'tailwindcss-animate';
 
+/* Honeycomb token utilities (`bg-hc-*`, `hc-voice-*`). See styles/honeycomb/README.md. */
+@import './styles/honeycomb/theme.css';
+
 /*
   shadcn/ui colour tokens.
 

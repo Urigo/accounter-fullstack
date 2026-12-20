@@ -99,7 +99,7 @@ export function GenerateDocument({
   // reset form data when initialFormData changes
   useEffect(() => {
     setFormData({ ...formDefaults, ...initialFormData });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFormDataString]); // using this to avoid deep comparison issues
 
   const handlePreview = useCallback(async () => {

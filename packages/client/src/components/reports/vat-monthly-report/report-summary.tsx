@@ -1,12 +1,12 @@
 import type { ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { Card } from '@/components/ui/card.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
-import { VatReportSummaryFieldsFragmentDoc, type Currency } from '../../../gql/graphql.js';
+import type { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import type { ReportSummary_report$key } from '../../../relay/__generated__/ReportSummary_report.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportSummaryFields on VatReportResult {
+const reportSummaryFragment = graphql`
+  fragment ReportSummary_report on VatReportResult {
     incompleteDocuments {
       documentId
       chargeId
@@ -45,12 +45,13 @@ import { formatAmountWithCurrency } from '../../../helpers/index.js';
 `;
 
 type Props = {
-  data?: FragmentType<typeof VatReportSummaryFieldsFragmentDoc>;
+  data: ReportSummary_report$key;
 };
 
-type Amount = { raw: number; currency: Currency };
+type Amount = { raw: number; currency: string };
 
-const formatAmount = ({ raw, currency }: Amount): string => formatAmountWithCurrency(raw, currency);
+const formatAmount = ({ raw, currency }: Amount): string =>
+  formatAmountWithCurrency(raw, currency as Currency);
 
 /** Positive total VAT is payable, negative is refundable, and a zero balance is neither. */
 const getTotalVatHint = (totalVat: number): string | undefined => {
@@ -68,13 +69,9 @@ const getTotalVatHint = (totalVat: number): string | undefined => {
  * the same definitions as the PCN874 file, so the card shows what is filed rather than its own
  * reduction over the report rows. It covers the whole month, whatever the charge-type filter.
  */
-export const ReportSummary = ({ data }: Props): ReactElement | null => {
-  const report = getFragmentData(VatReportSummaryFieldsFragmentDoc, data);
-  const summary = report?.summary;
-  if (!summary) {
-    return null;
-  }
-  const incompleteDocuments = report?.incompleteDocuments ?? [];
+export const ReportSummary = ({ data }: Props): ReactElement => {
+  const { summary, incompleteDocuments } = useFragment(reportSummaryFragment, data);
+  const missingDocuments = incompleteDocuments ?? [];
 
   const figures: Array<{ label: string; value: string; hint?: string }> = [
     { label: 'Taxable Sales Amount', value: formatAmount(summary.taxableSalesAmount) },
@@ -100,14 +97,14 @@ export const ReportSummary = ({ data }: Props): ReactElement | null => {
           filter)
         </p>
       </div>
-      {incompleteDocuments.length > 0 && (
+      {missingDocuments.length > 0 && (
         <div
           role="alert"
           className="mb-4 space-y-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
         >
           <p className="font-semibold">
-            Incomplete summary: {incompleteDocuments.length}{' '}
-            {incompleteDocuments.length === 1 ? 'document is' : 'documents are'} left out of these
+            Incomplete summary: {missingDocuments.length}{' '}
+            {missingDocuments.length === 1 ? 'document is' : 'documents are'} left out of these
             totals
           </p>
           <p>
@@ -115,7 +112,7 @@ export const ReportSummary = ({ data }: Props): ReactElement | null => {
             complete.
           </p>
           <ul className="list-disc space-y-1 pl-5">
-            {incompleteDocuments.map(document => (
+            {missingDocuments.map(document => (
               <li key={`${document.chargeId}-${document.documentId}`}>
                 <a className="font-medium underline" href={`/charges/${document.chargeId}`}>
                   Charge {document.chargeId}

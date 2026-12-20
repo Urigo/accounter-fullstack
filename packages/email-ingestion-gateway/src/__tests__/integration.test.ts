@@ -12,7 +12,7 @@ import { IngestReasonCode } from '../contracts.js';
 import { createWebhookHandler } from '../webhook.js';
 import type { ControlResult, IngestResult } from '../server-client.js';
 
-vi.mock('dotenv', () => ({ config: vi.fn() }));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 vi.spyOn(console, 'log').mockImplementation(() => {});
 vi.spyOn(console, 'error').mockImplementation(() => {});
 

@@ -14,7 +14,7 @@ import { Shaam6111Filters } from './shaam-6111-filters.js';
 import { Shaam6111ReportContent } from './shaam-6111-report-content.js';
 import { getShaam6111AvailableYears } from './years.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Shaam6111ReportScreen($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {

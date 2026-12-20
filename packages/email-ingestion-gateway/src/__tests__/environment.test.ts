@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('dotenv', () => ({
-  config: vi.fn(),
-}));
+vi.mock('../env-files.js', () => ({ loadEnvFiles: vi.fn(() => ({})) }));
 
 describe('Email Ingestion Gateway — feature flags env', () => {
   const originalEnv = { ...process.env };

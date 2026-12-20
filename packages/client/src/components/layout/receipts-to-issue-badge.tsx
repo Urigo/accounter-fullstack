@@ -12,7 +12,7 @@ import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 import { receiptsToIssueFilter } from '../documents/receipts-to-issue/receipts-to-issue.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query HeaderReceiptsToIssueCount($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {

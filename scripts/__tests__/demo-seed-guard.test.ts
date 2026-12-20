@@ -395,7 +395,7 @@ describe('assertDemoSeedTarget', () => {
       assertDemoSeedTarget(remote('accounter\u001B[31m_prod'), {}),
     );
 
-    // eslint-disable-next-line no-control-regex -- asserting control characters are gone
+    // oxlint-disable-next-line no-control-regex -- asserting control characters are gone
     expect(message).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/);
   });
 });

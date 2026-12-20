@@ -1,13 +1,14 @@
 # Relay in the client
 
-Three screens read the server through [Relay](https://relay.dev): All Charges, the business page and
-the tax category page. Every other screen uses urql, as described in `packages/client/CLAUDE.md`.
-The two live side by side: each has its own documents, its own compiler and its own store, and they
-share the endpoint, the session and the business scope.
+Four screens read the server through [Relay](https://relay.dev): All Charges, the business page, the
+tax category page and the VAT monthly report. Every other screen uses urql, as described in
+`packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
+and its own store, and they share the endpoint, the session and the business scope.
 
 The Relay runtime pieces live in this folder. A screen's documents live with its components: the
 business page's in `components/business`, the tax category page's in `components/tax-category`, the
-sections they share in `components/financial-entity`.
+sections they share in `components/financial-entity`, the VAT report's in
+`components/reports/vat-monthly-report`.
 
 ```
 src/relay/
@@ -20,7 +21,10 @@ src/relay/
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
   all-charges/           the All Charges screen, and its list (filtered-charges.tsx), which the
-                         Charges tab of the business and tax category pages shows too
+                         Charges tab of the business and tax category pages shows too; the rows of
+                         a given list of charges (charge-rows-table.tsx), which the VAT report shows
+  mutations/             Relay versions of the charge mutation hooks, for screens that save through
+                         Relay (relay-charge-hooks.tsx)
   __generated__/         compiled artifacts of every Relay document in src (git-ignored)
 ```
 
@@ -191,8 +195,9 @@ or none.
 
 - The table cells and columns of `components/charges`. They take plain props, so the Relay list
   builds the same `ChargeRow` objects from its own fragment (`all-charges/charge-rows.ts`).
-- The mutation hooks in `src/hooks`. Every edit still saves through urql. What happens next depends
-  on what the mutation hands back:
+- The mutation hooks in `src/hooks`. On All Charges and the business and tax category pages every
+  edit still saves through urql (the VAT report saves through Relay: see below). What happens next
+  depends on what the mutation hands back:
   - **The row's fields** (`UpdateCharge`, used by the tags cell): the cell passes the charge to
     `onSaved`, and `writeSavedCharge` files it into the store. No request. A test checks that the
     mutation returns every field the row fragment reads. The payload must also say that the charge
@@ -201,6 +206,25 @@ or none.
   - **The new accountant status**: `writeAccountantApproval` sets it on the charge. No request.
   - **Anything else**: the row reads its charge again by id (`ChargeRowsRefetchQuery`).
 - The sections of the expanded details (see above).
+
+## Edits through Relay (the VAT report)
+
+The VAT monthly report sends nothing through urql, edits included. The shared cells, the batch
+actions and the merge dialog do not import their mutation hooks: they take them from
+`useChargeHooks()` (`components/charges/charge-hooks.ts`), whose default is the urql hooks of
+`src/hooks`. The report wraps its tree, and the header element it hands the layout, in
+`<RelayChargeHooksProvider>` (`mutations/relay-charge-hooks.tsx`), which provides the Relay versions
+in `mutations/`.
+
+- Each Relay hook has the urql hook's signature, so a cell cannot tell which one it got. It goes
+  through `useRelayApiMutation`: the same loading, success and error toasts, and
+  `handleCommonErrors`.
+- A mutation that hands back a charge selects the row fragment (`...ChargeRows_charges`), so the
+  store files the row from the payload. One that hands back a scalar (the accountant status) sets it
+  with an `updater`. Neither reads anything again.
+- A merge or a delete changes which charges the report lists, so the report is read again.
+- A new edit in a shared cell needs both versions: the urql hook in `src/hooks`, and its Relay
+  version in `mutations/`, added to `ChargeHooks`.
 
 ## The network layer
 

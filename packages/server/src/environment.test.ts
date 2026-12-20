@@ -4,7 +4,7 @@ import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js'
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a
- * fresh module registry. dotenv does not override variables already present in
+ * fresh module registry. The env-file loader does not override variables already present in
  * `process.env`, so the values set here win over any local `.env`.
  */
 async function loadEnv(overrides: Record<string, string>) {

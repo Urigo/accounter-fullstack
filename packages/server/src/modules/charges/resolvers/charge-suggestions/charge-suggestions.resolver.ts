@@ -6,7 +6,6 @@ import type {
   ResolversParentTypes,
   ResolversTypes,
 } from '../../../../__generated__/types.js';
-import { UUID_REGEX } from '../../../../shared/constants.js';
 import { ChargeTypeEnum } from '../../../../shared/enums.js';
 import { errorSimplifier } from '../../../../shared/errors.js';
 import {
@@ -23,9 +22,9 @@ import {
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { loadSuggestionTags } from '../../../tags/helpers/suggestion-tags.helper.js';
 import { ChargeTagsProvider } from '../../../tags/providers/charge-tags.provider.js';
 import { TagsProvider } from '../../../tags/providers/tags.provider.js';
-import { IGetTagsByIDsResult } from '../../../tags/types.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { suggestTransactionBusinessId } from '../../../transactions/resolvers/transaction-suggestions.resolver.js';
 import { getChargeType } from '../../helpers/charge-type.js';
@@ -85,21 +84,6 @@ export function getPhraseSuggestions(businesses: AllBusinesses): Record<string, 
   }
   phraseSuggestionsByBusinesses.set(businesses, suggestions);
   return suggestions;
-}
-
-/** Resolves a suggestion's tag references (ids, or names on legacy data); unknown ones drop out. */
-function loadSuggestionTags(
-  tags: readonly string[] | undefined,
-  injector: GraphQLModules.Context['injector'],
-): Promise<IGetTagsByIDsResult[]> {
-  const tagsProvider = injector.get(TagsProvider);
-  return Promise.all(
-    (tags ?? []).map(tag =>
-      UUID_REGEX.test(tag)
-        ? tagsProvider.getTagByIDLoader.load(tag)
-        : tagsProvider.getTagByNameLoader.load(tag),
-    ),
-  ).then(loaded => loaded.filter(Boolean) as IGetTagsByIDsResult[]);
 }
 
 const missingInfoSuggestions: Resolver<

@@ -9,7 +9,7 @@ import { useMergeBusinesses } from '../../../hooks/use-merge-businesses.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query FetchMultipleBusinesses($businessIds: [UUID!]!) {
     businesses(ids: $businessIds) {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 
 /**
  * Returns a referentially-stable version of `value` that only changes identity
@@ -21,7 +21,7 @@ export function useStableValue<T>(value: T): T {
   // fresh object — do we fall back to deep equality, and adopt the new reference
   // solely when the content genuinely differs. Updating state during render is
   // React's supported pattern for deriving state from arguments.
-  if (stable !== value && !equal(stable, value)) {
+  if (stable !== value && !dequal(stable, value)) {
     setStable(value);
     return value;
   }

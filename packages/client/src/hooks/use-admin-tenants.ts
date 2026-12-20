@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useQuery, type CombinedError } from 'urql';
 import { AdminTenantsDocument, type AdminTenantsQuery } from '../gql/graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AdminTenants {
     adminTenants {

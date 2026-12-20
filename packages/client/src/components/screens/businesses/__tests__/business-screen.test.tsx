@@ -30,7 +30,7 @@ vi.mock('@/components/business/index.js', () => ({
   default: (props: { entity: { id: string } }) => {
     businessPropsMock(props);
     // Runs once per instance, so it counts how often the page was mounted afresh
-    useEffect(() => mountMock(props.entity.id), []); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => mountMock(props.entity.id), []); // oxlint-disable-line react-hooks/exhaustive-deps
     return null;
   },
 }));
