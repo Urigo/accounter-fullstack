@@ -37,13 +37,16 @@ export const sortCodesResolvers: SortCodesModule.Resolvers = {
   },
 
   Mutation: {
-    addSortCode: (_, { key, name, defaultIrsCode }, { injector }) => {
+    addSortCode: (_, args, { injector }) => {
+      const { key, name, defaultIrsCode } = args;
       return injector
         .get(SortCodesProvider)
         .addSortCode({
           key,
           name,
           defaultIrsCode: defaultIrsCode ?? undefined,
+          // omitted: the provider suggests the standard treatment of the key; null: none
+          ...('taxTreatment' in args ? { taxTreatment: args.taxTreatment ?? null } : {}),
         })
         .catch(e => {
           console.error(
@@ -59,7 +62,11 @@ export const sortCodesResolvers: SortCodesModule.Resolvers = {
         .get(SortCodesProvider)
         .updateSortCode({
           key,
-          ...fields,
+          name: fields.name,
+          defaultIrsCode: fields.defaultIrsCode,
+          // omitted keeps the stored treatment; null clears it
+          setTaxTreatment: 'taxTreatment' in fields,
+          taxTreatment: fields.taxTreatment ?? null,
         })
         .catch(e => {
           console.error(`Error updating sort code: key=${key}`, JSON.stringify(e, null, 2));
@@ -74,6 +81,7 @@ export const sortCodesResolvers: SortCodesModule.Resolvers = {
     ownerId: dbSortCode => dbSortCode.owner_id,
     name: dbSortCode => dbSortCode.name,
     defaultIrsCode: dbSortCode => dbSortCode.default_irs_code,
+    taxTreatment: dbSortCode => dbSortCode.tax_treatment,
   },
   LtdFinancialEntity: {
     ...commonFinancialEntityFields,
