@@ -53,6 +53,8 @@ export default gql`
     FOREIGN_SECURITIES_FAIR_VALUE_LOSS
     " the year-end currency revaluation of the securities holding accounts (the foreign securities account's tax categories, Long-Term Investments included), booked by the revaluation charge instead of the general exchange revaluation tax category; the currency revaluation of investments is left out of taxable income "
     FOREIGN_SECURITIES_EXCHANGE_REVALUATION
+    " the securities middleman (clearing) account: a trade or payment whose event date is not the day the bank moved its cash is booked against it on the event date, and cleared against the bank on the bank's date "
+    FOREIGN_SECURITIES_MIDDLEMAN
     " investment advice and portfolio management; counted with the fees as securities expenses "
     FINANCIAL_CONSULTANCY
   }

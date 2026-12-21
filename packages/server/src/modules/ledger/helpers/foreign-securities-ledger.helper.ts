@@ -780,3 +780,109 @@ export function findDistributionCancellation<T extends DistributionHistoryExecut
     ) ?? null
   );
 }
+
+type EntrySlot = 'debit1' | 'credit1';
+
+/** The slot an entry holds the bank's cash on: debited when money comes in, credited when it goes out */
+function bankSlotOf(entry: StrictLedgerProto): EntrySlot {
+  return entry.isCreditorCounterparty ? 'debit1' : 'credit1';
+}
+
+function slotLine(entry: StrictLedgerProto, slot: EntrySlot) {
+  return slot === 'debit1'
+    ? {
+        accountId: entry.debitAccountID1,
+        foreign: entry.debitAmount1,
+        local: entry.localCurrencyDebitAmount1,
+      }
+    : {
+        accountId: entry.creditAccountID1,
+        foreign: entry.creditAmount1,
+        local: entry.localCurrencyCreditAmount1,
+      };
+}
+
+/**
+ * A securities action whose event date (trade, redemption or payment date) is not the day the bank
+ * moved its cash, booked through the securities middleman account instead of as one entry:
+ *
+ * 1. the action itself on its event date, at that day's rate: the entry as booked, with the
+ *    middleman in place of the bank;
+ * 2. the cash between the middleman and the bank on the bank's date, at the bank row's own rate;
+ * 3. the difference the two rates leave on the middleman, in the local currency, to the exchange rate
+ *    account on the bank's date. None when the rates agree or the cash is in the local currency.
+ *
+ * `entry` is the action's entry priced at its event date, the bank on its cash slot; `cashEntry` is
+ * the bank row's own entry, before that pricing, whose cash slot holds the bank's account, amount,
+ * rate and dates.
+ */
+export function splitThroughMiddleman(params: {
+  entry: StrictLedgerProto;
+  cashEntry: StrictLedgerProto;
+  middlemanTaxCategoryId: string;
+  exchangeRateTaxCategoryId: string;
+  eventDate: StrictLedgerProto['invoiceDate'];
+  defaultLocalCurrency: Currency;
+}): StrictLedgerProto[] {
+  const { entry, cashEntry, middlemanTaxCategoryId: middleman } = params;
+  const slot = bankSlotOf(cashEntry);
+  const bank = slotLine(cashEntry, slot);
+  const booked = slotLine(entry, slot);
+  if (!bank.accountId || booked.accountId !== bank.accountId) {
+    throw new LedgerError(
+      `Cannot book "${entry.description ?? entry.id}" through the securities middleman: its bank leg was not found`,
+    );
+  }
+
+  const tradeEntry: StrictLedgerProto =
+    slot === 'debit1'
+      ? { ...entry, debitAccountID1: middleman }
+      : { ...entry, creditAccountID1: middleman };
+  tradeEntry.invoiceDate = params.eventDate;
+  tradeEntry.valueDate = params.eventDate;
+
+  const cashDates = {
+    invoiceDate: cashEntry.valueDate,
+    valueDate: cashEntry.valueDate,
+  };
+  const cashIn = slot === 'debit1';
+  const cashLeg: StrictLedgerProto = {
+    ...cashEntry,
+    ...cashDates,
+    debitAccountID1: cashIn ? bank.accountId : middleman,
+    creditAccountID1: cashIn ? middleman : bank.accountId,
+    debitAmount1: bank.foreign,
+    creditAmount1: bank.foreign,
+    localCurrencyDebitAmount1: bank.local,
+    localCurrencyCreditAmount1: bank.local,
+    debitAccountID2: undefined,
+    debitAmount2: undefined,
+    localCurrencyDebitAmount2: undefined,
+    creditAccountID2: undefined,
+    creditAmount2: undefined,
+    localCurrencyCreditAmount2: undefined,
+  };
+
+  // what the middleman is left with in the local currency, as a debit: the action's side less the cash's
+  const leftOnMiddleman = cashIn ? booked.local - bank.local : bank.local - booked.local;
+  if (Math.abs(leftOnMiddleman) < MIN_AMOUNT) {
+    return [tradeEntry, cashLeg];
+  }
+  const amount = Math.abs(leftOnMiddleman);
+  const exchangeEntry: StrictLedgerProto = {
+    id: entry.id,
+    ownerId: entry.ownerId,
+    chargeId: entry.chargeId,
+    ...cashDates,
+    currency: params.defaultLocalCurrency,
+    // a debit left on the middleman is closed by crediting it: an exchange-rate loss
+    debitAccountID1: leftOnMiddleman > 0 ? params.exchangeRateTaxCategoryId : middleman,
+    creditAccountID1: leftOnMiddleman > 0 ? middleman : params.exchangeRateTaxCategoryId,
+    localCurrencyDebitAmount1: amount,
+    localCurrencyCreditAmount1: amount,
+    description: `Exchange rate difference: ${entry.description ?? entry.id}`,
+    reference: entry.reference,
+    isCreditorCounterparty: leftOnMiddleman < 0,
+  };
+  return [tradeEntry, cashLeg, exchangeEntry];
+}
