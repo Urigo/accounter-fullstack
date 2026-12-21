@@ -1,28 +1,39 @@
 import React, { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AnnualAuditSortCodeEntityKind, AnnualAuditStepStatus } from '@/gql/graphql.js';
+import type { StepStatus } from '../../step-base.js';
 
-const { markDoneMock, useAnnualAuditStepMock } = vi.hoisted(() => {
-  const markDoneMock = vi.fn();
-  return {
-    markDoneMock,
-    useAnnualAuditStepMock: vi.fn((_options: { stepId: string; year: number }) => ({
-      status: 'pending',
-      saving: false,
-      fetchingStatus: false,
-      handleMarkDone: markDoneMock,
-      handleUnmark: vi.fn(),
-    })),
-  };
-});
-
-vi.mock('../../../../../../hooks/use-annual-audit-step.js', () => ({
-  useAnnualAuditStep: useAnnualAuditStepMock,
+const { useQueryMock, classifyMock, refetchMock } = vi.hoisted(() => ({
+  useQueryMock: vi.fn(),
+  classifyMock: vi.fn<
+    (args: {
+      field: string;
+      code: number;
+      businessIds: string[];
+      taxCategoryIds: string[];
+    }) => Promise<{ failedIds: string[]; error?: string }>
+  >(),
+  refetchMock: vi.fn(),
 }));
 
-vi.mock('../../step-base.js', () => ({
-  BaseStepCard: ({ children }: { children?: React.ReactNode }) =>
-    React.createElement('div', null, children),
+vi.mock('urql', () => ({ useQuery: useQueryMock }));
+
+vi.mock('@/hooks/use-classify-entities.js', () => ({
+  useClassifyEntities: () => ({ classify: classifyMock }),
+}));
+
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+
+// A button per picker that picks sort code 100
+vi.mock('@/components/common/inputs/sort-code-select.js', () => ({
+  SortCodeSelect: ({ onChange }: { onChange: (value: number | null) => void }) =>
+    React.createElement('button', { 'data-testid': 'pick-sort-code', onClick: () => onChange(100) }),
+}));
+
+vi.mock('../../approval-control.js', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../approval-control.js')>()),
+  ApprovalControl: () => null,
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -31,54 +42,271 @@ vi.mock('../../step-base.js', () => ({
 import { BUSINESSES_FILTER_PARAM } from '@/components/businesses/businesses-filters/constants.js';
 import { businessesPageFilterSchema } from '@/components/businesses/businesses-filters/schema.js';
 import { decodeFilters } from '@/router/routes.js';
-import { Step05aValidateCodes } from '../index.js';
+import { deriveSortCodeStepStatus, Step05aValidateCodes } from '../index.js';
+
+let root: Root | undefined;
+let container: HTMLDivElement | undefined;
+
+afterEach(() => {
+  act(() => root?.unmount());
+  container?.remove();
+  root = undefined;
+  container = undefined;
+  vi.clearAllMocks();
+});
+
+const SUPPLIER = {
+  id: 'supplier-a',
+  name: 'Supplier A',
+  kind: AnnualAuditSortCodeEntityKind.Business,
+  sortCode: null,
+  yearBalance: 1000,
+  closingBalance: 1000,
+  blocking: true,
+};
+const CATEGORY = {
+  id: 'category-a',
+  name: 'Example expenses',
+  kind: AnnualAuditSortCodeEntityKind.TaxCategory,
+  sortCode: null,
+  yearBalance: -250.5,
+  closingBalance: -250.5,
+  blocking: true,
+};
+const NO_IRS = {
+  id: 'supplier-b',
+  name: 'Supplier B',
+  kind: AnnualAuditSortCodeEntityKind.Business,
+  sortCode: 100,
+  yearBalance: 0,
+  closingBalance: 0,
+  blocking: false,
+};
+const DEFAULT_CATEGORY = {
+  id: 'owner:2025:default-category',
+  taxCategoryId: 'default-category',
+  name: 'Not categorised',
+  ledgerRecordCount: 3,
+  chargeIds: ['charge-1', 'charge-2'],
+  yearBalance: 500,
+  closingBalance: 500,
+  blocking: true,
+};
+
+type Checks = {
+  status?: AnnualAuditStepStatus;
+  missingSortCode: unknown[];
+  missingIrsCode: unknown[];
+  defaultTaxCategory?: unknown;
+};
+
+async function render(
+  { status, defaultTaxCategory = null, ...lists }: Checks,
+  manualData: { stepId: string; status: AnnualAuditStepStatus; notes: string | null }[] = [],
+) {
+  useQueryMock.mockReturnValue([
+    {
+      data: {
+        annualAuditSortCodeChecks: {
+          id: 'owner:2025',
+          status:
+            status ??
+            (lists.missingSortCode.length > 0
+              ? AnnualAuditStepStatus.Pending
+              : AnnualAuditStepStatus.Completed),
+          defaultTaxCategory,
+          ...lists,
+        },
+      },
+      fetching: false,
+    },
+    refetchMock,
+  ]);
+  const onStatusChange = vi.fn<(id: string, status: StepStatus) => void>();
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <Step05aValidateCodes
+        id="5a"
+        title="Validate Tax Categories & Business Codes"
+        year={2025}
+        adminBusinessId="owner"
+        manualData={manualData as never}
+        onStatusChange={onStatusChange}
+      />,
+    );
+  });
+  return { container: container!, onStatusChange };
+}
+
+const lastStatus = (onStatusChange: ReturnType<typeof vi.fn>) =>
+  onStatusChange.mock.calls.at(-1)?.[1];
+
+describe('deriveSortCodeStepStatus', () => {
+  it('follows the status the server derives', () => {
+    const base = { adminBusinessId: 'owner', fetching: false, failed: false };
+    const completed = AnnualAuditStepStatus.Completed;
+    expect(deriveSortCodeStepStatus({ ...base, serverStatus: completed })).toBe('completed');
+    expect(
+      deriveSortCodeStepStatus({ ...base, serverStatus: AnnualAuditStepStatus.Pending }),
+    ).toBe('pending');
+    expect(deriveSortCodeStepStatus({ ...base, serverStatus: undefined })).toBe('blocked');
+    expect(deriveSortCodeStepStatus({ ...base, fetching: true, serverStatus: undefined })).toBe(
+      'loading',
+    );
+    expect(deriveSortCodeStepStatus({ ...base, failed: true, serverStatus: completed })).toBe(
+      'blocked',
+    );
+    expect(
+      deriveSortCodeStepStatus({ ...base, adminBusinessId: undefined, serverStatus: completed }),
+    ).toBe('blocked');
+  });
+});
 
 describe('Step05aValidateCodes', () => {
-  it('links to the tax categories and businesses used in the year, and can be marked done', async () => {
-    const container = document.createElement('div');
-    document.body.append(container);
-    const root = createRoot(container);
-    await act(async () => {
-      root.render(
-        <Step05aValidateCodes
-          id="5a"
-          title="Validate Tax Categories & Business Codes"
-          year={2025}
-          adminBusinessId="owner"
-          manualData={[]}
-        />,
-      );
+  it('queries the audited year and lists the accounts without a sort code, linked to their pages', async () => {
+    const { container, onStatusChange } = await render({
+      missingSortCode: [CATEGORY, SUPPLIER],
+      missingIrsCode: [],
     });
 
-    // The status is saved under the step's own id
-    expect(useAnnualAuditStepMock).toHaveBeenCalledWith(
-      expect.objectContaining({ stepId: '5a', year: 2025 }),
+    expect(useQueryMock).toHaveBeenCalledWith(
+      expect.objectContaining({ variables: { ownerId: 'owner', year: 2025 }, pause: false }),
+    );
+    expect(lastStatus(onStatusChange)).toBe('pending');
+    expect(container.textContent).toContain('2 without a sort code');
+
+    const section = container.querySelector('section[aria-label="Missing sort codes"]')!;
+    const rows = Array.from(section.querySelectorAll('li'));
+    expect(rows.map(row => row.getAttribute('data-entity-id'))).toEqual([
+      'category-a',
+      'supplier-a',
+    ]);
+    expect(rows.map(row => row.querySelector('a')?.getAttribute('href'))).toEqual([
+      '/tax-categories/category-a',
+      '/businesses/supplier-a',
+    ]);
+    // each with its year balance
+    expect(rows[0].textContent).toContain('-250.50');
+    expect(rows[1].textContent).toContain('1,000.00');
+  });
+
+  it('sets a sort code inline, on the right kind of entity, and refetches the check', async () => {
+    classifyMock.mockResolvedValue({ failedIds: [] });
+    const { container } = await render({ missingSortCode: [CATEGORY, SUPPLIER], missingIrsCode: [] });
+
+    const [categoryPicker, supplierPicker] = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-testid="pick-sort-code"]'),
+    );
+    await act(async () => categoryPicker.click());
+    await act(async () => supplierPicker.click());
+
+    expect(classifyMock).toHaveBeenNthCalledWith(1, {
+      field: 'sortCode',
+      code: 100,
+      businessIds: [],
+      taxCategoryIds: ['category-a'],
+    });
+    expect(classifyMock).toHaveBeenNthCalledWith(2, {
+      field: 'sortCode',
+      code: 100,
+      businessIds: ['supplier-a'],
+      taxCategoryIds: [],
+    });
+    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('marks a missing IRS code with a closing balance as blocking', async () => {
+    const { container, onStatusChange } = await render({
+      status: AnnualAuditStepStatus.Pending,
+      missingSortCode: [],
+      missingIrsCode: [{ ...NO_IRS, yearBalance: 0, closingBalance: 300, blocking: true }],
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('pending');
+    const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
+    // an opening balance with no postings in the year still blocks
+    expect(irsSection.textContent).toContain('Year 0.00 · Closing 300.00');
+    expect(irsSection.textContent).toContain('Blocks');
+  });
+
+  it('reports the default category apart, with links to its charges and no sort code picker', async () => {
+    const { container, onStatusChange } = await render({
+      status: AnnualAuditStepStatus.Pending,
+      missingSortCode: [],
+      missingIrsCode: [],
+      defaultTaxCategory: DEFAULT_CATEGORY,
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('pending');
+    const section = container.querySelector('section[aria-label="Default tax category"]')!;
+    expect(section.textContent).toContain('3 ledger records post to the default category');
+    expect(section.textContent).toContain('Blocks');
+    expect(section.textContent).toContain('500.00');
+    expect(Array.from(section.querySelectorAll('a')).map(a => a.getAttribute('href'))).toEqual([
+      '/charges/charge-1',
+      '/charges/charge-2',
+      '/tax-categories/default-category/ledger',
+    ]);
+    expect(section.querySelector('[data-testid="pick-sort-code"]')).toBeNull();
+  });
+
+  it('only warns about the default category when its postings net to zero', async () => {
+    const { container, onStatusChange } = await render({
+      missingSortCode: [],
+      missingIrsCode: [],
+      defaultTaxCategory: {
+        ...DEFAULT_CATEGORY,
+        yearBalance: 0,
+        closingBalance: 0,
+        blocking: false,
+      },
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('completed');
+    const section = container.querySelector('section[aria-label="Default tax category"]')!;
+    expect(section.textContent).toContain('Warning');
+    expect(section.textContent).toContain('net to zero');
+  });
+
+  it('is completed when every account has a sort code, and lists missing IRS codes without blocking', async () => {
+    const { container, onStatusChange } = await render({
+      missingSortCode: [],
+      missingIrsCode: [NO_IRS],
+    });
+
+    expect(lastStatus(onStatusChange)).toBe('completed');
+    const irsSection = container.querySelector('section[aria-label="Missing IRS codes"]')!;
+    expect(irsSection.textContent).toContain('Supplier B');
+    expect(irsSection.textContent).toContain('sort code 100');
+    expect(irsSection.textContent).toContain('Warning');
+    expect(container.querySelectorAll('[data-testid="pick-sort-code"]')).toHaveLength(0);
+  });
+
+  it('keeps a manual status saved with a note over the derived one', async () => {
+    const { container, onStatusChange } = await render(
+      { missingSortCode: [SUPPLIER], missingIrsCode: [] },
+      [{ stepId: '5a', status: AnnualAuditStepStatus.Completed, notes: 'Reviewed by hand' }],
     );
 
-    const links = Array.from(container.querySelectorAll('a'));
-    expect(links.map(link => link.textContent)).toEqual([
-      'Review Tax Categories',
-      'Review Businesses',
-    ]);
+    expect(lastStatus(onStatusChange)).toBe('completed');
+    expect(container.textContent).toContain('Manual override');
+    expect(container.textContent).toContain('Reviewed by hand');
+  });
+
+  it('keeps the links to the year-filtered directories', async () => {
+    const { container } = await render({ missingSortCode: [], missingIrsCode: [] });
+
+    const links = Array.from(container.querySelectorAll('a')).filter(link =>
+      link.textContent?.startsWith('Review'),
+    );
     const [taxCategoriesHref, businessesHref] = links.map(link => link.getAttribute('href') ?? '');
     expect(taxCategoriesHref).toBe('/tax-categories?usedInYear=2025');
     const businessesUrl = new URL(businessesHref, 'http://localhost');
-    expect(businessesUrl.pathname).toBe('/businesses');
     expect(
       decodeFilters(businessesUrl.searchParams.get(BUSINESSES_FILTER_PARAM), businessesPageFilterSchema),
     ).toEqual({ usedInYear: 2025 });
-    for (const link of links) {
-      expect(link.getAttribute('target')).toBe('_blank');
-    }
-
-    const markDone = Array.from(container.querySelectorAll('button')).find(
-      button => button.textContent === 'Mark as Done',
-    );
-    expect(markDone).toBeDefined();
-    await act(async () => markDone?.click());
-    expect(markDoneMock).toHaveBeenCalledTimes(1);
-
-    await act(async () => root.unmount());
-    container.remove();
   });
 });

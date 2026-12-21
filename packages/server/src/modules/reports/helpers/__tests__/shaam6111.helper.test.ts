@@ -11,7 +11,11 @@ import {
 } from '../shaam6111-computation.helper.js';
 import {
   convertLocalReportDataToShaam6111ReportData,
+  hasReportBalance,
   irsCodesByEntity,
+  RETAINED_EARNINGS_CODE,
+  resolveReportIrsCodes,
+  unmappedReportBalances,
   validateShaam6111Report,
 } from '../shaam6111.helper.js';
 
@@ -178,5 +182,68 @@ describe('irsCodesByEntity', () => {
     );
     // owner-a's sort code 200 has no default: the entity stays unmapped (and gets flagged)
     expect(codes.has('unmapped')).toBe(false);
+  });
+});
+
+describe('resolveReportIrsCodes', () => {
+  const SORT_CODES = [
+    { owner_id: 'owner-a', key: 100, default_irs_code: 7110 },
+    { owner_id: 'owner-a', key: 200, default_irs_code: null },
+  ];
+
+  it('uses the sort code default of the entity owner when it has no IRS code of its own', () => {
+    const codes = resolveReportIrsCodes(
+      [
+        { id: 'default', irs_code: null, sort_code: 100, owner_id: 'owner-a' },
+        { id: 'own-code', irs_code: 7120, sort_code: 200, owner_id: 'owner-a' },
+        { id: 'unmapped', irs_code: null, sort_code: 200, owner_id: 'owner-a' },
+      ],
+      SORT_CODES,
+    );
+    expect(codes.get('default')).toBe(7110);
+    expect(codes.get('own-code')).toBe(7120);
+    expect(codes.has('unmapped')).toBe(false);
+  });
+
+  it('places the dividend category in retained earnings when it has no IRS code', () => {
+    const entities = [
+      { id: 'dividends', irs_code: null, sort_code: 200, owner_id: 'owner-a' },
+      { id: 'own-dividends', irs_code: 9990, sort_code: null, owner_id: 'owner-a' },
+    ];
+    expect(
+      resolveReportIrsCodes(entities, SORT_CODES, { dividendTaxCategoryId: 'dividends' }).get(
+        'dividends',
+      ),
+    ).toBe(RETAINED_EARNINGS_CODE);
+    // its own IRS code wins
+    expect(
+      resolveReportIrsCodes(entities, SORT_CODES, { dividendTaxCategoryId: 'own-dividends' }).get(
+        'own-dividends',
+      ),
+    ).toBe(9990);
+    expect(resolveReportIrsCodes(entities, SORT_CODES).has('dividends')).toBe(false);
+  });
+});
+
+describe('hasReportBalance', () => {
+  it('counts a balance that rounds to a whole shekel', () => {
+    expect(hasReportBalance(0)).toBe(false);
+    expect(hasReportBalance(0.4)).toBe(false);
+    expect(hasReportBalance(-0.4)).toBe(false);
+    expect(hasReportBalance(0.5)).toBe(true);
+    expect(hasReportBalance(-100)).toBe(true);
+  });
+});
+
+describe('unmappedReportBalances', () => {
+  it('returns the entities with a balance up to year end and no IRS code', () => {
+    const cumulative = new Map([
+      ['mapped', 500],
+      ['unmapped', -300],
+      ['unmapped-zero', 0.2],
+    ]);
+    expect(unmappedReportBalances(cumulative, new Map([['mapped', 1000]]))).toEqual(
+      new Map([['unmapped', -300]]),
+    );
   });
 });
