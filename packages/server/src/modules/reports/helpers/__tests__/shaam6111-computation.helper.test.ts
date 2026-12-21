@@ -278,7 +278,7 @@ describe('buildBalanceSheetEntries', () => {
         retainedProfit,
       );
       expect(amountOf(result, 9110)).toBe(0);
-      expect(amountOf(result, 7110)).toBe(amountOf(before, 7110) - 60);
+      expect(amountOf(result, 7110)).toBe((amountOf(before, 7110) ?? 0) - 60);
       expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
     });
 
