@@ -283,11 +283,12 @@ export function rateDateNote(date: string | Date): string {
 }
 
 /**
- * Adds the day an entry's exchange rate was taken from to its details, when that is not its value
- * date: a ledger record stores no rate date of its own, so this is where a reader sees it.
+ * Adds the day an entry's exchange rate was taken from to its details, when neither of its dates is
+ * that day: a ledger record stores no rate date of its own, so this is where a reader sees it. An
+ * entry booked on its rate's day (its invoice date) needs no note.
  */
 export function withRateDateNote(entry: StrictLedgerProto): StrictLedgerProto {
-  const { exchangeRateDate, valueDate } = entry;
+  const { exchangeRateDate, invoiceDate, valueDate } = entry;
   if (!exchangeRateDate) {
     return entry;
   }
@@ -295,7 +296,7 @@ export function withRateDateNote(entry: StrictLedgerProto): StrictLedgerProto {
     typeof exchangeRateDate === 'string'
       ? exchangeRateDate.slice(0, 10)
       : dateToTimelessDateString(exchangeRateDate);
-  if (rateDay === valueDate) {
+  if (rateDay === invoiceDate || rateDay === valueDate) {
     return entry;
   }
   const note = rateDateNote(rateDay);
@@ -308,13 +309,15 @@ export function withRateDateNote(entry: StrictLedgerProto): StrictLedgerProto {
 /**
  * Prices a foreign-currency base entry at the given rate instead of its own day's: both sides of
  * its line are revalued from their foreign amounts, and the entry carries the pricing it took. Its
- * value date stays, so it is still booked on the day the cash moved; when the rate's day differs,
- * the entry's details say which day it was (`withRateDateNote`).
+ * value date stays, so the cash still moves on the day it did. Given an `invoiceDate`, the entry is
+ * booked on it (the day the rate belongs to); otherwise, when the rate's day is neither of its
+ * dates, its details say which day it was (`withRateDateNote`).
  */
 export function priceEntryAtRate(
   entry: StrictLedgerProto,
   rate: number,
-  pricing: Pick<StrictLedgerProto, 'exchangeRateDate' | 'currencyRate'>,
+  pricing: Pick<StrictLedgerProto, 'exchangeRateDate' | 'currencyRate'> &
+    Partial<Pick<StrictLedgerProto, 'invoiceDate'>>,
 ): StrictLedgerProto {
   if (entry.debitAmount1 == null || entry.creditAmount1 == null) {
     throw new LedgerError(
@@ -327,6 +330,7 @@ export function priceEntryAtRate(
     localCurrencyCreditAmount1: entry.creditAmount1 * rate,
     exchangeRateDate: pricing.exchangeRateDate,
     currencyRate: pricing.currencyRate,
+    invoiceDate: pricing.invoiceDate ?? entry.invoiceDate,
   });
 }
 

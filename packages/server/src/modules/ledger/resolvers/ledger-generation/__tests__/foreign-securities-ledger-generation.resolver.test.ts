@@ -300,6 +300,8 @@ type Scenario = {
   eventDateOverrides?: Record<string, SecurityEventDateOverride>;
   /** The security's external day-end price on each execution's trade date, by execution id */
   dayEndPrices?: Record<string, ExternalDayEndPrice>;
+  /** The tenant's ledger lock; none by default */
+  ledgerLock?: TimelessDateString;
   /** Securities tax categories configured for the tenant; defaults to all of them */
   taxCategories?: Partial<Record<SecuritiesTaxCategoryKey, string>>;
   /** Executions with no cash leg that the charge books directly */
@@ -361,6 +363,7 @@ function makeInjector(scenario: Scenario) {
             ownerId: OWNER_ID,
             defaultLocalCurrency: Currency.Ils,
             locality: 'ISR',
+            ledgerLock: scenario.ledgerLock,
             foreignSecurities: {
               foreignSecuritiesBusinessId: null,
               foreignSecuritiesFeesCategoryId: (scenario.taxCategories ?? TAX_CATEGORIES)
@@ -2697,9 +2700,33 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
         creditLocal1: 3450,
       });
-      // its record is still booked on the debit date, so its details name the rate's day
+      // booked on the payment date, the day its rate belongs to; the cash keeps the debit date
+      expect(records[0]!.invoice_date).toEqual(EVENT_DAY);
       expect(records[0]!.value_date).toEqual(DAY);
-      expect(records[0]!.description).toMatch(/\(rate of 11\/03\/2025\)$/);
+      expect(records[0]!.description).not.toMatch(/rate of/);
+    });
+
+    it('flags an entry its event date books into the locked period', async () => {
+      const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
+
+      const { errors } = await generate({
+        transactions: [transaction],
+        executions: {
+          [transaction.id]: buildExecution({
+            id: 'execution-dividend',
+            trade_type: TRADE_TYPES.dividend,
+            payment_type: 'דיבידנד',
+            trade_date: '2025-03-05',
+            value_date: DAY,
+            settlement_date: DAY,
+            payment_date: EVENT_DAY,
+          }),
+        },
+        rates: [...EVENT_RATES, [Currency.Usd, '2025-03-05', 3.4]],
+        ledgerLock: EVENT_DAY,
+      });
+
+      expect(errors).toEqual([expect.stringContaining(`in the locked period (up to ${EVENT_DAY})`)]);
     });
 
     it('prices a redemption at its redemption date', async () => {
@@ -2724,12 +2751,12 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(records.map(summarize)[1]).toEqual(
         localRecord(TAX_CATEGORIES.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS, SECURITIES_USD, 50),
       );
-      expect(records[0]!.description).toMatch(/\(rate of 11\/03\/2025\)$/);
-      // the revaluation names both rates' days: the redemption's, and the lot's purchase
+      expect(records[0]!.invoice_date).toEqual(EVENT_DAY);
+      expect(records[0]!.value_date).toEqual(DAY);
+      // the revaluation is booked on the redemption's date too, and names the lot's rate day
       const [year, month, day] = FLAT_RATE_PURCHASE_DAYS[0]!.split('-');
-      expect(records[1]!.description).toContain(
-        `(sale rate of 11/03/2025; cost rate of ${day}/${month}/${year})`,
-      );
+      expect(records[1]!.invoice_date).toEqual(EVENT_DAY);
+      expect(records[1]!.description).toMatch(new RegExp(`\\(cost rate of ${day}/${month}/${year}\\)$`));
       const gain = await getSecurityCapitalGain(injector, redemption);
       expect(gain?.exchangeRateGain).toBeCloseTo(-50, 6);
     });

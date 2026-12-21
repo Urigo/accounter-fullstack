@@ -73,7 +73,6 @@ import {
   INCOME_TAX_CATEGORY_KEYS,
   isDividendInKindDistribution,
   priceEntryAtRate,
-  rateDateNote,
   toAmount,
   validateSecurityCommissions,
   WITHHOLDING_TAX_CATEGORY_KEYS,
@@ -346,46 +345,27 @@ async function priceAtEventDate(params: {
   const rate = await injector
     .get(ExchangeProvider)
     .getExchangeRates(baseEntry.currency, defaultLocalCurrency, date);
+  // booked on the event date, the day its rate belongs to; the cash keeps its value date
   return priceEntryAtRate(baseEntry, rate, {
     exchangeRateDate: date,
     currencyRate: baseEntry.currencyRate,
+    invoiceDate: date,
   });
 }
 
 /**
- * The days a sale revaluation's two rates were taken from: the disposal's rate, and the rate of
- * each lot sold, so a reader can check the exchange difference against the representative rates.
+ * The days the rates of the units sold were taken from (each lot's acquisition), so a reader can
+ * check the exchange difference against the representative rates. The sale's own rate day is the
+ * entry's invoice date.
  */
-function revaluationRatesNote(
-  disposalEntry: StrictLedgerProto,
-  purchaseDates: readonly string[],
-): string {
-  const saleDate = disposalEntry.exchangeRateDate ?? disposalEntry.valueDate;
+function revaluationCostRatesNote(purchaseDates: readonly string[]): string {
   const costDates = [...new Set(purchaseDates)].sort();
   if (!costDates.length) {
     return '';
   }
-  const costNote = costDates.map(displayDate).join(', ');
-  return ` (sale ${rateDateNote(saleDate)}; cost ${costDates.length > 1 ? 'rates' : 'rate'} of ${costNote})`;
+  return ` (cost ${costDates.length > 1 ? 'rates' : 'rate'} of ${costDates.map(displayDate).join(', ')})`;
 }
 
-/**
- * The sale revaluation entry of a foreign-currency disposal (`buildSaleRevaluationEntry`): each
- * lot's cost × (the cash leg's rate − the rate the lot was booked at), so the charge shows the
- * disposal's whole rate PnL, from purchase to sale. Both rates are of event dates
- * (`securityExecutionEventDate`): the cash leg is priced at the disposal's, and a lot was booked at
- * its acquisition's — a buy's trade date, a dividend in kind's distribution date, or a corrected
- * date entered by hand. So the entry equals the capital gain's `exchangeRateGain`.
- *
- * A year-end revaluation the lot was held over already moved its carrying value to that year-end's
- * rate, so measuring from the purchase rate leaves the securities account with a local-currency
- * difference and no units behind it: what that revaluation booked. The next year-end revaluation
- * reverses it, since it books the account's local balance against its foreign one at the closing
- * rate.
- *
- * Null after recording why it cannot be booked. The disposal entry is booked either way, and the
- * year-end revaluation takes up the rate PnL this leaves out.
- */
 async function saleRevaluationEntry(params: {
   injector: Injector;
   defaultLocalCurrency: Currency;
@@ -449,7 +429,7 @@ async function saleRevaluationEntry(params: {
       exchangeGainTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
       exchangeLossTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
       localCurrency: defaultLocalCurrency,
-      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}${revaluationRatesNote(disposalEntry, purchaseDates)}`,
+      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}${revaluationCostRatesNote(purchaseDates)}`,
     });
   } catch (e) {
     params.errors.add(
@@ -891,6 +871,7 @@ async function distributionLedgerEntry(params: {
         ownerId,
         chargeId: params.chargeId,
       }),
+      invoiceDate: eventDate.date,
       exchangeRateDate: eventDate.date,
     });
   } catch (e) {
@@ -999,6 +980,7 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     ownerId,
     defaultLocalCurrency,
     locality,
+    ledgerLock,
     foreignSecurities: { taxCategories },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
@@ -1348,6 +1330,17 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       ...feeFinancialAccountLedgerEntries,
       ...miscExpensesLedgerEntries,
     ];
+    // An entry is booked on its event date, which can be earlier than the charge's own dates: one
+    // that lands in the locked period would change a closed period's books.
+    if (ledgerLock) {
+      for (const record of records) {
+        if (record.invoiceDate <= ledgerLock) {
+          errors.add(
+            `"${record.description ?? record.id}" is booked on its event date, ${record.invoiceDate}, in the locked period (up to ${ledgerLock})`,
+          );
+        }
+      }
+    }
     if (insertLedgerRecordsIfNotExists) {
       await storeInitialGeneratedRecords(charge.id, records, injector);
     }
