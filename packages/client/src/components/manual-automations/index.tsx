@@ -466,7 +466,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, gather securities withholding corrections into one charge each, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -500,6 +500,7 @@ export function ManualAutomationsView({
     mergedCharges,
     swiftMerges,
     transferFeeMerges,
+    dividendCorrectionMerges,
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
@@ -638,6 +639,16 @@ export function ManualAutomationsView({
             itemsCount={filledDebitDates.length}
           >
             <TransactionsTable rows={filledDebitDates} debitDateHeader="Debit date set" />
+          </StepCard>
+          <StepCard
+            title="Securities withholding corrections gathered into one charge"
+            step={steps[ManualAutomationStep.MergeDividendCorrectionCharges]}
+            itemsCount={dividendCorrectionMerges.length}
+          >
+            <MergedChargesTable
+              merges={dividendCorrectionMerges}
+              referenceHeader="Security and posting date"
+            />
           </StepCard>
           <StepCard
             title="Deel documents pulled"
