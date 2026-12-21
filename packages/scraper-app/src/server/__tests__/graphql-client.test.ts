@@ -535,7 +535,7 @@ describe('upload error messages', () => {
     );
     expect(error.message).not.toContain('variables');
     expect(error.stack ?? '').not.toContain('"transactions"');
-    // The request travels with graphql-request's own error; a log that prints the
+    // The request travels with the transport error; a log that prints the
     // cause chain would write every uploaded row.
     expect(error.cause).toBeUndefined();
     expect(JSON.stringify(error)).not.toContain('"transactions"');
