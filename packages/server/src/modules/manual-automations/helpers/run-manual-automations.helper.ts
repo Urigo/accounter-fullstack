@@ -7,17 +7,31 @@ import type {
   MergedChargeSnapshot,
   TransferOrderMatchReason,
 } from '../../../__generated__/types.js';
+import { SecurityTradeType } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
 import { countryCodeFromName } from '../../../shared/helpers/country-codes.js';
-import { minTimelessDate } from '../../../shared/helpers/timeless-date.js';
+import {
+  addDaysToTimelessDate,
+  minTimelessDate,
+  utcDateToTimelessDate,
+} from '../../../shared/helpers/timeless-date.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { deleteChargesIfEmpty } from '../../charges/helpers/delete-empty-charges.helper.js';
 import { mergeChargesExecutor } from '../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { syncDeelDocuments } from '../../deel/helpers/sync-deel-documents.helper.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import { CASH_SETTLEMENT_WINDOW_DAYS } from '../../foreign-securities/helpers/match-security-executions.helper.js';
+import {
+  pairIncomeCorrections,
+  postingDate,
+} from '../../foreign-securities/helpers/security-cancellations.helper.js';
+import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
+import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   matchBusinessByBeneficiary,
@@ -38,6 +52,10 @@ import {
   type MergeChargePlan,
 } from './merge-charges-by-reference.helper.js';
 import { buildDeelPaymentMergePlans } from './merge-deel-payments.helper.js';
+import {
+  buildDividendCorrectionPlans,
+  type DividendCorrectionPlan,
+} from './merge-dividend-correction-charges.helper.js';
 import { buildSwiftMergePlans } from './merge-swift-charges.helper.js';
 import { buildTransferFeeMergePlans } from './merge-transfer-fee-charges.helper.js';
 import { buildTransferOrderDocumentMergePlans } from './merge-transfer-order-documents.helper.js';
@@ -164,6 +182,9 @@ export async function* runManualAutomations(
     // after the assignment, so the businesses it just matched get their details too
     ['FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS', fillBusinessDetailsFromTransferOrders],
     ['FILL_CREDITCARD_DEBIT_DATES', fillCreditcardDebitDates],
+    // after the merge by reference, which may already have put parts of a correction together.
+    // Placed after the general fix-ups, so a failure in this securities-only step never skips them
+    ['MERGE_DIVIDEND_CORRECTION_CHARGES', mergeDividendCorrectionCharges],
     // the Deel steps come after the fix-ups, so a Deel failure (API, credentials, unknown
     // contract) never blocks them
     ['FETCH_DEEL_DOCUMENTS', fetchDeelDocuments],
@@ -256,6 +277,191 @@ async function* mergeTransferFeeCharges(
     plans.flatMap(plan => [plan.baseChargeId, ...plan.chargeIdsToMerge]),
   );
   return yield* executeMergePlans(injector, plans, rows, chargeById, []);
+}
+
+/** The earliest day looked at when no ledger lock bounds the search */
+const EARLIEST_CORRECTION_DATE = '2000-01-01';
+
+/**
+ * Puts each correction of the tax withheld on a dividend or interest payment (the payment cancelled
+ * and paid again, both posted on one day) into one charge, with the commission movements of both,
+ * and flags the refunded commission as a fee. A correction once merged into the original payment's
+ * charge is moved out of it. See `buildDividendCorrectionPlans` for what goes in and when a
+ * correction is left alone. Corrections posted on or before the ledger lock, and corrections that
+ * would change a locked charge, are left as they are.
+ */
+async function* mergeDividendCorrectionCharges(
+  injector: Injector,
+  ownerId: string,
+): AsyncGenerator<ManualAutomationEventProto, StepOutcome, undefined> {
+  const securities = injector.get(ForeignSecuritiesProvider);
+  const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  // by posting date: a correction keeps the trade date of the payment it corrects
+  const executions = await securities.getOwnerExecutionsByPostingDates({
+    ownerId,
+    fromDate: ledgerLock ? addDaysToTimelessDate(ledgerLock, 1) : EARLIEST_CORRECTION_DATE,
+    toDate: utcDateToTimelessDate(new Date()),
+    tradeTypes: [SecurityTradeType.DividendPayment, SecurityTradeType.InterestPayment],
+  });
+  const postingDates = new Set(
+    pairIncomeCorrections(executions).map(({ cancellation }) => postingDate(cancellation)),
+  );
+  if (postingDates.size === 0) {
+    return { affectedCount: 0, errors: [] };
+  }
+
+  // the days the cash and the commissions of a correction can have moved on, as the matcher allows
+  const window = new Set<TimelessDateString>();
+  for (const date of postingDates) {
+    for (let day = -CASH_SETTLEMENT_WINDOW_DAYS; day <= CASH_SETTLEMENT_WINDOW_DAYS; day++) {
+      window.add(addDaysToTimelessDate(date, day));
+    }
+  }
+  const transactions = await injector
+    .get(ManualAutomationsProvider)
+    .getDividendCorrectionTransactions({ ownerId, dates: [...window] });
+  const accountTuples = await securities.getAccountTuples([
+    ...new Set(transactions.map(transaction => transaction.account_id)),
+  ]);
+  const { plans, skipped } = buildDividendCorrectionPlans(
+    // the original payment a correction cancels was posted long before it, and stays out
+    executions.filter(execution => window.has(postingDate(execution))),
+    transactions,
+    accountTuples,
+  );
+  const chargeById = await loadCharges(
+    injector,
+    plans.flatMap(plan => [
+      ...(plan.baseChargeId ? [plan.baseChargeId] : []),
+      ...plan.chargeIdsToMerge,
+      ...plan.splitChargeIds,
+    ]),
+  );
+
+  const errors = [...skipped];
+  let affectedCount = 0;
+  for (const plan of plans) {
+    const involvedIds = [
+      ...(plan.baseChargeId ? [plan.baseChargeId] : []),
+      ...plan.chargeIdsToMerge,
+      ...plan.splitChargeIds,
+    ];
+    const locked = await Promise.all(
+      involvedIds.map(async id => {
+        const charge = chargeById.get(id);
+        return !charge || (await isChargeLocked(charge, injector, ledgerLock ?? undefined));
+      }),
+    );
+    if (locked.some(Boolean)) {
+      errors.push(
+        `Left the correction "${plan.reference}" as it is: charge ID=${involvedIds[locked.indexOf(true)]} is locked or was not found`,
+      );
+      continue;
+    }
+
+    // Snapshot before merging: the merged charges are deleted by the merge
+    const mergedCharges = buildMergedChargeSnapshots(
+      plan.chargeIdsToMerge,
+      transactions,
+      chargeById,
+    );
+    let baseCharge: IGetChargesByIdsResult | undefined;
+    try {
+      baseCharge = await executeDividendCorrectionPlan(injector, ownerId, plan, chargeById);
+    } catch (error) {
+      errors.push(`Failed to gather the correction "${plan.reference}": ${errorMessage(error)}`);
+      continue;
+    }
+
+    if (plan.chargeIdsToMerge.length === 0 && plan.transactionIdsToMove.length === 0) {
+      // only the refunded commission was flagged as a fee
+      continue;
+    }
+    affectedCount++;
+    if (!baseCharge) {
+      errors.push(
+        `Gathered the correction "${plan.reference}", but its charge could not be loaded`,
+      );
+      continue;
+    }
+    yield {
+      __typename: 'ChargesMergedByReference',
+      reference:
+        plan.splitChargeIds.length > 0
+          ? `${plan.reference} (moved out of charge ${plan.splitChargeIds.map(id => `ID=${id}`).join(', ')}: regenerate its ledger)`
+          : plan.reference,
+      baseCharge,
+      mergedCharges,
+    };
+  }
+
+  return { affectedCount, errors };
+}
+
+/**
+ * Carries out one correction plan in one transaction: opens the charge it goes into when there is
+ * none to keep, moves the correction's movements out of the charges that keep other movements,
+ * flags the refunded commission as a fee, merges the charges that hold nothing else, and re-flags
+ * every charge it touched for accountant review. If any step fails, nothing is kept. A charge the
+ * moves leave empty is deleted afterwards.
+ */
+async function executeDividendCorrectionPlan(
+  injector: Injector,
+  ownerId: string,
+  plan: DividendCorrectionPlan,
+  chargeById: Map<string, IGetChargesByIdsResult>,
+): Promise<IGetChargesByIdsResult | undefined> {
+  const transactionsProvider = injector.get(TransactionsProvider);
+  const chargesProvider = injector.get(ChargesProvider);
+  const { baseChargeId, degraded } = await injector
+    .get(TenantAwareDBClient)
+    .transaction(async () => {
+      let baseChargeId = plan.baseChargeId;
+      if (!baseChargeId) {
+        const charge = await chargesProvider.generateCharge({
+          ownerId,
+          type: 'FOREIGN_SECURITIES',
+        });
+        if (!charge) {
+          throw new Error('Failed to open a charge for it');
+        }
+        baseChargeId = charge.id;
+      }
+      if (plan.transactionIdsToMove.length > 0) {
+        await transactionsProvider.updateTransactions({
+          transactionIds: plan.transactionIdsToMove,
+          chargeId: baseChargeId,
+        });
+      }
+      if (plan.transactionIdsToFlagAsFee.length > 0) {
+        await transactionsProvider.updateTransactions({
+          transactionIds: plan.transactionIdsToFlagAsFee,
+          isFee: true,
+        });
+      }
+      if (plan.chargeIdsToMerge.length > 0) {
+        await mergeChargesExecutor(plan.chargeIdsToMerge, baseChargeId, injector);
+      }
+      // the merged charges are deleted by now, so only the others can be degraded; they are
+      // passed too, as records moved out of them
+      const degraded = await degradeChargesAccountantApproval(injector, [
+        baseChargeId,
+        ...plan.chargeIdsToMerge,
+        ...plan.splitChargeIds,
+      ]);
+      return { baseChargeId, degraded };
+    });
+
+  if (plan.splitChargeIds.length > 0) {
+    // a charge that held movements of this correction and of others only is empty once all moved
+    await deleteChargesIfEmpty(plan.splitChargeIds, injector, { keepChargeIds: [baseChargeId] });
+  }
+  const baseCharge =
+    degraded.get(baseChargeId) ?? (await chargesProvider.getChargeByIdLoader.load(baseChargeId));
+  if (baseCharge) {
+    chargeById.set(baseChargeId, baseCharge);
+  }
+  return baseCharge;
 }
 
 /**

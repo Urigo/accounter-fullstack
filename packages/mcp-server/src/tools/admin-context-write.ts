@@ -84,6 +84,7 @@ export const ADMIN_CONTEXT_TAX_CATEGORY_FIELDS = [
   'generalFeeTaxCategoryId',
   'fineTaxCategoryId',
   'untaxableGiftsTaxCategoryId',
+  'donationsTaxCategoryId',
   'balanceCancellationTaxCategoryId',
   'developmentForeignTaxCategoryId',
   'developmentLocalTaxCategoryId',
@@ -386,6 +387,10 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
         name
       }
       untaxableGiftsTaxCategory {
+        id
+        name
+      }
+      donationsTaxCategory {
         id
         name
       }

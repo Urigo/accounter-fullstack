@@ -282,6 +282,7 @@ import migration_2026_12_20T11_00_00_security_eod_prices from './actions/2026-12
 import migration_2026_12_21T12_00_00_salaries_leave_days from './actions/2026-12-21T12-00-00.salaries-leave-days.js';
 import migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in from './actions/2026-12-21T12-30-00.vacation-reserve-employer-costs-opt-in.js';
 import migration_2026_12_22T10_00_00_sort_code_tax_treatment from './actions/2026-12-22T10-00-00.sort-code-tax-treatment.js';
+import migration_2026_12_22T12_00_00_shaam_6111_settings from './actions/2026-12-22T12-00-00.shaam-6111-settings.js';
 import { runMigrations } from './pg-migrator.js';
 
 export const MIGRATIONS = [
@@ -567,6 +568,7 @@ export const MIGRATIONS = [
   migration_2026_12_21T12_00_00_salaries_leave_days,
   migration_2026_12_21T12_30_00_vacation_reserve_employer_costs_opt_in,
   migration_2026_12_22T10_00_00_sort_code_tax_treatment,
+  migration_2026_12_22T12_00_00_shaam_6111_settings,
   migration_2026_12_19T11_00_00_provider_key_netsuite,
 ] as const;
 

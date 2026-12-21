@@ -3,11 +3,14 @@ import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { degradeChargesAccountantApproval } from '../../../accountant-approval/helpers/degrade-charges.helper.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
+import { deleteChargesIfEmpty } from '../../../charges/helpers/delete-empty-charges.helper.js';
 import { mergeChargesExecutor } from '../../../charges/helpers/merge-charges.helper.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../../charges/types.js';
 import { syncDeelDocuments } from '../../../deel/helpers/sync-deel-documents.helper.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
+import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { ProviderCredentialsProvider } from '../../../provider-credentials/providers/provider-credentials.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import { TransferOrdersProvider } from '../../../transactions/providers/transfer-orders.provider.js';
@@ -26,6 +29,9 @@ vi.mock('../../../charges/helpers/merge-charges.helper.js', () => ({
 }));
 vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
   degradeChargesAccountantApproval: vi.fn(),
+}));
+vi.mock('../../../charges/helpers/delete-empty-charges.helper.js', () => ({
+  deleteChargesIfEmpty: vi.fn(),
 }));
 vi.mock('../../../deel/helpers/sync-deel-documents.helper.js', () => ({
   syncDeelDocuments: vi.fn(),
@@ -112,6 +118,8 @@ type ManualAutomationsProviderMock = {
   calculateCreditcardDebitDate: ReturnType<typeof vi.fn>;
   /** No ignored bank addresses when left out */
   getAddressSuggestionDismissals?: ReturnType<typeof vi.fn>;
+  /** No transactions around a withholding correction when left out */
+  getDividendCorrectionTransactions?: ReturnType<typeof vi.fn>;
 };
 
 function buildInjector(
@@ -120,8 +128,17 @@ function buildInjector(
   {
     deelCredentials = null,
     transferOrders = {},
+    securities = {},
+    chargesProvider = {},
+    transactions = {},
   }: {
     deelCredentials?: { apiToken: string } | null;
+    /** Replaces methods of the charges provider */
+    chargesProvider?: Record<string, unknown>;
+    /** Replaces methods of the transactions provider */
+    transactions?: Record<string, unknown>;
+    /** Replaces methods of the foreign securities provider, which otherwise has no executions */
+    securities?: Record<string, unknown>;
     /** Replaces methods of the transfer orders provider, which otherwise has nothing to work on */
     transferOrders?: Record<string, unknown>;
   } = {},
@@ -136,6 +153,7 @@ function buildInjector(
         getTransferOrdersForDocumentMatch: vi.fn().mockResolvedValue([]),
         getUnpaidDocumentsForTransferMatch: vi.fn().mockResolvedValue([]),
         getAddressSuggestionDismissals: vi.fn().mockResolvedValue(new Map()),
+        getDividendCorrectionTransactions: vi.fn().mockResolvedValue([]),
         ...manualAutomationsProvider,
       },
     ],
@@ -143,12 +161,17 @@ function buildInjector(
       ChargesProvider,
       {
         getChargeByIdLoader: {
+          load: async (id: string) => charges.find(charge => charge.id === id),
           loadMany: async (ids: string[]) =>
             ids.map(id => charges.find(charge => charge.id === id)),
         },
+        ...chargesProvider,
       },
     ],
-    [TransactionsProvider, { transactionByIdLoader: { clear: vi.fn() } }],
+    [
+      TransactionsProvider,
+      { transactionByIdLoader: { clear: vi.fn() }, updateTransactions: vi.fn(), ...transactions },
+    ],
     // No transfer orders to work on: the two transfer order steps succeed without changes
     [
       TransferOrdersProvider,
@@ -161,6 +184,15 @@ function buildInjector(
       },
     ],
     [BusinessesProvider, { invalidateBusinessById: vi.fn() }],
+    [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ledgerLock: undefined }) }],
+    [
+      ForeignSecuritiesProvider,
+      {
+        getOwnerExecutionsByPostingDates: vi.fn().mockResolvedValue([]),
+        getAccountTuples: vi.fn().mockResolvedValue(new Map()),
+        ...securities,
+      },
+    ],
     [TenantAwareDBClient, { transaction }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
@@ -222,6 +254,7 @@ describe('runManualAutomations', () => {
   beforeEach(() => {
     vi.mocked(mergeChargesExecutor).mockReset().mockResolvedValue(undefined);
     vi.mocked(degradeChargesAccountantApproval).mockReset().mockResolvedValue(new Map());
+    vi.mocked(deleteChargesIfEmpty).mockReset().mockResolvedValue([]);
     vi.mocked(syncDeelDocuments).mockReset().mockResolvedValue({ charges: [], bookingIssues: [] });
     vi.mocked(loadDeelPaymentMergeCandidates)
       .mockReset()
@@ -272,6 +305,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:SUCCEEDED',
       'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',
@@ -291,9 +326,16 @@ describe('runManualAutomations', () => {
     ]);
     expect(mergeChargesExecutor).toHaveBeenCalledWith(['charge-b'], 'charge-a', injector);
     expect(syncDeelDocuments).toHaveBeenCalledWith(injector);
-    // debit dates step status, then the Deel step's RUNNING, synced charge and SUCCEEDED, then the
-    // Deel payments step's RUNNING and SUCCEEDED
-    expect(events.at(-6)).toMatchObject({ affectedCount: 1, errors: null });
+    expect(
+      events.find(
+        event =>
+          event.__typename === 'ManualAutomationStepStatus' &&
+          event.step === 'FILL_CREDITCARD_DEBIT_DATES' &&
+          event.state === 'SUCCEEDED',
+      ),
+    ).toMatchObject({ affectedCount: 1, errors: null });
+    // the Deel step's RUNNING, synced charge and SUCCEEDED, then the Deel payments step's RUNNING
+    // and SUCCEEDED
     expect(events.at(-3)).toMatchObject({ affectedCount: 1, errors: null });
     expect(events.at(-1)).toMatchObject({ affectedCount: 0, errors: null });
     expect(loadDeelPaymentMergeCandidates).toHaveBeenCalledWith(injector, 'owner-1');
@@ -321,6 +363,7 @@ describe('runManualAutomations', () => {
       'MERGE_TRANSFER_ORDER_DOCUMENTS:SKIPPED',
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SKIPPED',
       'FILL_CREDITCARD_DEBIT_DATES:SKIPPED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SKIPPED',
       'FETCH_DEEL_DOCUMENTS:SKIPPED',
       'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
     ]);
@@ -424,6 +467,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:FAILED',
       'MERGE_DEEL_PAYMENT_CHARGES:SKIPPED',
@@ -514,6 +559,244 @@ describe('runManualAutomations', () => {
     });
   });
 
+  describe('securities withholding corrections', () => {
+    // All values are made up. A dividend paid on ORIGINAL_DAY is cancelled and paid again, both
+    // posted on POSTING_DAY under the original's trade date; their cash is debited on the original
+    // day, and the commission comes back (a refund the bank does not flag as a fee) and is charged
+    // again on the posting day.
+    const POSTING_DAY = '2025-03-19';
+    const ORIGINAL_DAY = '2024-11-04';
+    const account = { bankNumber: 12, branchNumber: 600, accountNumber: 123_456 };
+    const execution = (id: string, overrides: Record<string, unknown> = {}) => ({
+      id,
+      security: '7654321',
+      bank_number: account.bankNumber,
+      branch_number: account.branchNumber,
+      account_number: account.accountNumber,
+      trade_date: ORIGINAL_DAY,
+      value_date: ORIGINAL_DAY,
+      settlement_date: POSTING_DAY,
+      trade_type: 'דבידנד תשלום',
+      trade_currency: 'דולר ארה"ב',
+      settlement_currency: 'דולר ארה"ב',
+      trade_gross_value_trade_currency: '1000',
+      net_value_trade_currency: '750',
+      net_value_settlement_currency: '750',
+      net_value_nis: '0',
+      is_cancel_transaction: null,
+      nv: '0',
+      commissions_currency: 'שקל חדש',
+      trade_commission_value_nis: '10',
+      trade_commission_value_trade_currency: '0',
+      ...overrides,
+    });
+    const executions = [
+      execution('cancellation', {
+        net_value_trade_currency: '-700',
+        net_value_settlement_currency: '-700',
+        trade_commission_value_nis: '-10',
+        is_cancel_transaction: 'כן',
+      }),
+      execution('repayment'),
+    ];
+    const row = (
+      id: string,
+      chargeId: string,
+      amount: string,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      charge_id: chargeId,
+      amount,
+      currency: 'USD',
+      event_date: POSTING_DAY,
+      debit_date: ORIGINAL_DAY,
+      debit_date_override: null,
+      account_id: 'account-usd',
+      source_description: 'דיבידנד 0007654321',
+      source_reference: '99',
+      is_fee: false,
+      ...overrides,
+    });
+    const commission = (id: string, chargeId: string, amount: string) =>
+      row(id, chargeId, amount, {
+        currency: 'ILS',
+        account_id: 'account-ils',
+        debit_date: POSTING_DAY,
+        source_description: Number(amount) > 0 ? 'CANC SEC FEE' : 'FSEC PYMNT FEE',
+        source_reference: '7654321',
+        is_fee: Number(amount) < 0,
+      });
+
+    function setUp(
+      rows: ReturnType<typeof row>[],
+      charges: IGetChargesByIdsResult[],
+      overrides: { chargesProvider?: Record<string, unknown> } = {},
+    ) {
+      const getOwnerExecutionsByPostingDates = vi.fn().mockResolvedValue(executions);
+      const getDividendCorrectionTransactions = vi.fn().mockResolvedValue(rows);
+      const updateTransactions = vi.fn().mockImplementation(async () => {
+        expect(inTransaction).toBe(true);
+        return [];
+      });
+      const injector = buildInjector(
+        {
+          flagForeignFeeTransactions: vi.fn().mockResolvedValue([]),
+          getReferenceMergeCandidates: vi.fn().mockResolvedValue([]),
+          calculateCreditcardDebitDate: vi.fn().mockResolvedValue([]),
+          getDividendCorrectionTransactions,
+        },
+        charges,
+        {
+          securities: {
+            getOwnerExecutionsByPostingDates,
+            getAccountTuples: vi.fn().mockResolvedValue(
+              new Map([
+                ['account-usd', account],
+                ['account-ils', account],
+              ]),
+            ),
+          },
+          transactions: { updateTransactions },
+          chargesProvider: overrides.chargesProvider,
+        },
+      );
+      return { injector, getDividendCorrectionTransactions, updateTransactions };
+    }
+
+    it('gathers a correction into the charge of the re-payment, and flags the refund as a fee', async () => {
+      const charges = [
+        buildCharge('charge-cancellation'),
+        buildCharge('charge-repayment'),
+        buildCharge('charge-commissions'),
+      ];
+      const { injector, getDividendCorrectionTransactions, updateTransactions } = setUp(
+        [
+          row('tx-cancellation', 'charge-cancellation', '-700'),
+          row('tx-repayment', 'charge-repayment', '750'),
+          commission('tx-refund', 'charge-commissions', '10'),
+          commission('tx-commission', 'charge-commissions', '-10'),
+        ],
+        charges,
+      );
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          __typename: 'ChargesMergedByReference',
+          reference: `7654321 ${POSTING_DAY}`,
+          baseCharge: charges[1],
+          mergedCharges: [
+            expect.objectContaining({ id: 'charge-cancellation' }),
+            expect.objectContaining({ id: 'charge-commissions' }),
+          ],
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          step: 'MERGE_DIVIDEND_CORRECTION_CHARGES',
+          state: 'SUCCEEDED',
+          affectedCount: 1,
+        }),
+      );
+      expect(updateTransactions).toHaveBeenCalledWith({
+        transactionIds: ['tx-refund'],
+        isFee: true,
+      });
+      expect(mergeChargesExecutor).toHaveBeenCalledWith(
+        ['charge-cancellation', 'charge-commissions'],
+        'charge-repayment',
+        injector,
+      );
+      expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+        'charge-repayment',
+        'charge-cancellation',
+        'charge-commissions',
+      ]);
+      // the cash and the commissions of a correction move within the settlement window of its
+      // posting date, which is not its trade date
+      const { dates } = getDividendCorrectionTransactions.mock.calls[0]![0] as { dates: string[] };
+      expect(dates).toContain(POSTING_DAY);
+      expect(dates).not.toContain(ORIGINAL_DAY);
+      expect(dates).toHaveLength(21);
+    });
+
+    it('moves a correction out of the charge of the original payment into a new charge', async () => {
+      const newCharge = buildCharge('charge-new', { type: 'FOREIGN_SECURITIES' });
+      const charges = [buildCharge('charge-original'), buildCharge('charge-commissions')];
+      const generateCharge = vi.fn().mockImplementation(async () => {
+        expect(inTransaction).toBe(true);
+        charges.push(newCharge);
+        return newCharge;
+      });
+      const { injector, updateTransactions } = setUp(
+        [
+          row('tx-original', 'charge-original', '700', { event_date: ORIGINAL_DAY }),
+          row('tx-cancellation', 'charge-original', '-700'),
+          row('tx-repayment', 'charge-original', '750'),
+          commission('tx-refund', 'charge-commissions', '10'),
+          commission('tx-commission', 'charge-commissions', '-10'),
+        ],
+        charges,
+        { chargesProvider: { generateCharge } },
+      );
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(generateCharge).toHaveBeenCalledWith({ ownerId: 'owner-1', type: 'FOREIGN_SECURITIES' });
+      expect(updateTransactions).toHaveBeenCalledWith({
+        transactionIds: ['tx-cancellation', 'tx-repayment'],
+        chargeId: 'charge-new',
+      });
+      expect(mergeChargesExecutor).toHaveBeenCalledWith(['charge-commissions'], 'charge-new', injector);
+      expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [
+        'charge-new',
+        'charge-commissions',
+        'charge-original',
+      ]);
+      expect(deleteChargesIfEmpty).toHaveBeenCalledWith(['charge-original'], injector, {
+        keepChargeIds: ['charge-new'],
+      });
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          __typename: 'ChargesMergedByReference',
+          reference: `7654321 ${POSTING_DAY} (moved out of charge ID=charge-original: regenerate its ledger)`,
+          baseCharge: newCharge,
+        }),
+      );
+    });
+
+    it('changes nothing when a write fails, and reports the correction', async () => {
+      vi.mocked(mergeChargesExecutor).mockRejectedValue(new Error('locked'));
+      const charges = [
+        buildCharge('charge-cancellation'),
+        buildCharge('charge-repayment'),
+        buildCharge('charge-commissions'),
+      ];
+      const { injector } = setUp(
+        [
+          row('tx-cancellation', 'charge-cancellation', '-700'),
+          row('tx-repayment', 'charge-repayment', '750'),
+          commission('tx-refund', 'charge-commissions', '10'),
+          commission('tx-commission', 'charge-commissions', '-10'),
+        ],
+        charges,
+      );
+
+      const events = await collect(runManualAutomations(injector, 'owner-1'));
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          step: 'MERGE_DIVIDEND_CORRECTION_CHARGES',
+          state: 'COMPLETED_WITH_ERRORS',
+          affectedCount: 0,
+          errors: [`Failed to gather the correction "7654321 ${POSTING_DAY}": locked`],
+        }),
+      );
+    });
+  });
+
   it('keeps going when a single merge fails', async () => {
     vi.mocked(mergeChargesExecutor).mockRejectedValue(new Error('locked'));
     const injector = buildInjector(
@@ -549,6 +832,8 @@ describe('runManualAutomations', () => {
       'FILL_BUSINESS_DETAILS_FROM_TRANSFER_ORDERS:SUCCEEDED',
       'FILL_CREDITCARD_DEBIT_DATES:RUNNING',
       'FILL_CREDITCARD_DEBIT_DATES:SUCCEEDED',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:RUNNING',
+      'MERGE_DIVIDEND_CORRECTION_CHARGES:SUCCEEDED',
       'FETCH_DEEL_DOCUMENTS:RUNNING',
       'FETCH_DEEL_DOCUMENTS:NOT_CONFIGURED',
       'MERGE_DEEL_PAYMENT_CHARGES:RUNNING',

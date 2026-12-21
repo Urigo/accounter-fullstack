@@ -67,6 +67,39 @@ describe('adminBusinessUpdateSchema form 1214 company fields', () => {
   });
 });
 
+describe('adminBusinessUpdateSchema 6111 header fields', () => {
+  const id = '0190f1c6-3c1a-7000-8000-000000000000';
+
+  it('takes a 4-digit industry code and the header enums, and empty strings to clear', () => {
+    expect(
+      adminBusinessUpdateSchema.parse({
+        id,
+        industryCode: ' 6201 ',
+        businessType: 'SERVICE',
+        reportingMethod: 'ACCRUAL',
+        accountingMethod: '',
+        accountingSystem: 'COMPUTERIZED',
+      }),
+    ).toEqual({
+      id,
+      industryCode: '6201',
+      businessType: 'SERVICE',
+      reportingMethod: 'ACCRUAL',
+      accountingMethod: '',
+      accountingSystem: 'COMPUTERIZED',
+    });
+    expect(adminBusinessUpdateSchema.parse({ id, industryCode: '' })).toEqual({
+      id,
+      industryCode: '',
+    });
+  });
+
+  it('refuses a malformed industry code or an unknown value', () => {
+    expect(() => adminBusinessUpdateSchema.parse({ id, industryCode: '62' })).toThrow();
+    expect(() => adminBusinessUpdateSchema.parse({ id, businessType: 'RETAIL' })).toThrow();
+  });
+});
+
 describe('selectAnnualId', () => {
   const ids = [
     { year: 2023, id: '951400019' },

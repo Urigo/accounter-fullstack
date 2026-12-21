@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../../admin-context/types.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
@@ -176,8 +177,26 @@ describe('loadAnnualTaxData', () => {
       2025,
       data.decoratedLedgerByYear,
       data.profitLossByYear,
+      undefined,
+      OWNER_ID,
     );
     // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
     expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
+  });
+
+  it("uses the given admin context instead of the session's", async () => {
+    const { injector } = fakeInjector();
+    const getVerifiedAdminContext = vi.spyOn(
+      injector.get(AdminContextProvider),
+      'getVerifiedAdminContext',
+    );
+    const adminContext = {
+      general: { taxCategories: {} },
+      foreignSecurities: { taxCategories: {} },
+    } as unknown as AdminContext;
+    await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);
+
+    expect(vi.mocked(calculateYearTax).mock.calls[0]?.[4]).toBe(adminContext);
+    expect(getVerifiedAdminContext).not.toHaveBeenCalled();
   });
 });
