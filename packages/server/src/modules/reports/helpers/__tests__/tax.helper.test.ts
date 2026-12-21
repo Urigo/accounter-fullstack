@@ -412,3 +412,33 @@ describe('computeDeferredTax', () => {
     });
   });
 });
+
+describe('the reported business in the tax computation', () => {
+  it("reads the reported business's sort codes, not the logged-in one's", async () => {
+    const base = fakeInjector();
+    const loadedOwners: string[] = [];
+    const injector = {
+      get: (token: unknown) =>
+        token === SortCodesProvider
+          ? {
+              getSortCodesByOwnerIdLoader: {
+                load: async (ownerId: string) => {
+                  loadedOwners.push(ownerId);
+                  return STANDARD_SORT_CODES;
+                },
+              },
+            }
+          : base.get(token as never),
+    } as unknown as Injector;
+    await calculateYearTax(
+      injector,
+      YEAR,
+      new Map([[YEAR, [revenue(1000)]]]),
+      undefined,
+      undefined,
+      'reported',
+    );
+
+    expect(new Set(loadedOwners)).toEqual(new Set(['reported']));
+  });
+});

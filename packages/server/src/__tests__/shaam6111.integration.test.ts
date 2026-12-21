@@ -48,6 +48,8 @@ const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
 /** The header's business description comes from the year's form 1214 profile */
 const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
+/** The industry code (מספר ענף) set on the admin business */
+const INDUSTRY_CODE = '6201';
 
 const entityId = (name: string) => makeUUID('tax-category', `shaam6111-${name}`);
 const ENTITIES = {
@@ -84,6 +86,11 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
           taxYear
           withholdingTaxFileNumber
           businessDescription
+          industryCode
+          businessType
+          auditOpinionType
+          ifrsReportingOption
+          isPartnership
           profitLossEntryCount
           taxAdjustmentEntryCount
           balanceSheetEntryCount
@@ -150,6 +157,11 @@ type Shaam6111Response = {
         taxAdjustmentEntryCount: number;
         balanceSheetEntryCount: number;
         businessDescription: string | null;
+        industryCode: string;
+        businessType: string | null;
+        auditOpinionType: string | null;
+        ifrsReportingOption: string;
+        isPartnership: boolean;
       };
       profitAndLoss: Entry[];
       taxAdjustment: Entry[];
@@ -233,6 +245,10 @@ async function removeFixture() {
       `DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1 AND year = 2025`,
       [ADMIN_ID],
     );
+    await client.query(
+      `DELETE FROM ${qualifyTable('shaam6111_settings')} WHERE owner_id = $1 AND year = 2025`,
+      [ADMIN_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
       Object.keys(ENTITIES).map(name => entityId(name)),
     ]);
@@ -261,11 +277,20 @@ async function seedFixture() {
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
     // The seeded admin's `businesses_admin` row is shared with other suites running in parallel,
     // which may create or delete it: ensure it before every test, and never delete it.
+    // the 6111 header facts that live on the admin business (industry code, business type, methods)
     await client.query(
-      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id, company_tax_id)
-       VALUES ($1, $1, $2)
-       ON CONFLICT (id) DO UPDATE SET company_tax_id = EXCLUDED.company_tax_id`,
-      [ADMIN_ID, WITHHOLDING_FILE_NUMBER],
+      `INSERT INTO ${qualifyTable('businesses_admin')}
+         (id, owner_id, company_tax_id, industry_code, business_type, reporting_method,
+          accounting_method, accounting_system)
+       VALUES ($1, $1, $2, $3, 'SERVICE', 'ACCRUAL', 'DOUBLE_ENTRY', 'COMPUTERIZED')
+       ON CONFLICT (id) DO UPDATE SET
+         company_tax_id = EXCLUDED.company_tax_id,
+         industry_code = EXCLUDED.industry_code,
+         business_type = EXCLUDED.business_type,
+         reporting_method = EXCLUDED.reporting_method,
+         accounting_method = EXCLUDED.accounting_method,
+         accounting_system = EXCLUDED.accounting_system`,
+      [ADMIN_ID, WITHHOLDING_FILE_NUMBER, INDUSTRY_CODE],
     );
     // deleting the row cascades to `business_users`, so the dev-bypass user is re-linked too
     await client.query(
@@ -277,10 +302,21 @@ async function seedFixture() {
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
       [CHARGE_ID, ADMIN_ID, '6111 books'],
     );
+    // 882 (accounting standards) and 876 (partnership) are answered in the year's 1214 profile
     await client.query(
-      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company)
+      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company, declarations)
+       VALUES ($1, 2025, $2, $3)`,
+      [
+        ADMIN_ID,
+        JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION }),
+        JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
+      ],
+    );
+    // the audit opinion is the 6111's own, set every year
+    await client.query(
+      `INSERT INTO ${qualifyTable('shaam6111_settings')} (owner_id, year, header)
        VALUES ($1, 2025, $2)`,
-      [ADMIN_ID, JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION })],
+      [ADMIN_ID, JSON.stringify({ auditOpinionType: 'UNQUALIFIED' })],
     );
     for (const { key, name, defaultIrsCode } of SORT_CODES) {
       await client.query(
@@ -410,9 +446,13 @@ afterAll(async () => {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
-    // Restore the shared row's withholding file number; the row itself stays (see seedFixture)
+    // Restore the shared row's withholding file number and clear the 6111 header facts; the row
+    // itself stays (see seedFixture)
     await client.query(
-      `UPDATE ${qualifyTable('businesses_admin')} SET company_tax_id = $2 WHERE id = $1`,
+      `UPDATE ${qualifyTable('businesses_admin')}
+       SET company_tax_id = $2, industry_code = NULL, business_type = NULL,
+           reporting_method = NULL, accounting_method = NULL, accounting_system = NULL
+       WHERE id = $1`,
       [ADMIN_ID, originalCompanyTaxId],
     );
   });
@@ -433,6 +473,14 @@ describe('SHAAM 6111 report', () => {
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);
     expect(data.header.businessDescription).toBe(BUSINESS_DESCRIPTION);
+    // each header fact from its home: the admin business, the 1214 profile, the 6111 settings
+    expect(data.header).toMatchObject({
+      industryCode: INDUSTRY_CODE,
+      businessType: 'SERVICE',
+      auditOpinionType: 'UNQUALIFIED',
+      ifrsReportingOption: 'NONE',
+      isPartnership: false,
+    });
 
     // P&L: only 2025
     expect(amountOf(data.profitAndLoss, 1040)).toBe(100_000);

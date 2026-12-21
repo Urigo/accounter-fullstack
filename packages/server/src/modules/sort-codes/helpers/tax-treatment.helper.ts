@@ -50,8 +50,13 @@ export function groupSortCodeTaxTreatments(
 }
 
 /** The tax treatments of the sort codes of the business the request acts on. */
-export async function getSortCodeTaxTreatments(injector: Injector): Promise<SortCodeTaxTreatments> {
-  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+export async function getSortCodeTaxTreatments(
+  injector: Injector,
+  /** whose sort codes; the logged-in owner's when omitted */
+  ownerIdOverride?: string,
+): Promise<SortCodeTaxTreatments> {
+  const ownerId =
+    ownerIdOverride ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
   const sortCodes = await injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId);
   return groupSortCodeTaxTreatments(sortCodes);
 }
