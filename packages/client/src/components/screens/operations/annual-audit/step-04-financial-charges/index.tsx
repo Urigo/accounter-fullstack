@@ -308,6 +308,7 @@ export function Step04FinancialCharges(props: Step04Props) {
   );
 
   const getChargeStatusIcon = (item: ChargeState) => {
+    // candidates of an empty slot, or duplicates of a filled one: either way not done
     if (item.unassigned.length > 0) {
       return <AlertCircle className="h-4 w-4 text-orange-600" />;
     }
@@ -322,7 +323,7 @@ export function Step04FinancialCharges(props: Step04Props) {
 
   const getChargeBadge = (item: ChargeState) => {
     if (item.unassigned.length > 0) {
-      return <Badge variant="outline">Not assigned</Badge>;
+      return <Badge variant="outline">{item.exists ? 'Duplicates' : 'Not assigned'}</Badge>;
     }
     if (item.exists) {
       return <Badge variant="default">Exists</Badge>;
@@ -388,11 +389,11 @@ export function Step04FinancialCharges(props: Step04Props) {
                           </button>
                         </CollapsibleTrigger>
 
-                        {item.unassigned.length > 0 ? null : item.exists && item.chargeId ? (
+                        {item.exists && item.chargeId ? (
                           <Button variant="outline" size="sm" asChild>
                             <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>View</a>
                           </Button>
-                        ) : (
+                        ) : item.unassigned.length > 0 ? null : (
                           <Button
                             variant="outline"
                             size="sm"
@@ -408,9 +409,11 @@ export function Step04FinancialCharges(props: Step04Props) {
                       {item.unassigned.length > 0 && (
                         <div className="pt-2 pl-6 space-y-1">
                           <p className="text-xs text-orange-700">
-                            {item.unassigned.length === 1
-                              ? "This charge looks like the year's charge, but is not assigned to the slot. Assign it to complete the slot."
-                              : `${item.unassigned.length} charges look like the year's charge. Assign the one to keep, and delete the others.`}
+                            {item.exists
+                              ? `${item.unassigned.length === 1 ? 'Another charge books' : `${item.unassigned.length} other charges book`} this year's ${item.label.toLowerCase()} too. Delete ${item.unassigned.length === 1 ? 'it' : 'them'}: the charge above stays.`
+                              : item.unassigned.length === 1
+                                ? "This charge looks like the year's charge, but is not assigned to the slot. Assign it to complete the slot."
+                                : `${item.unassigned.length} charges look like the year's charge. Assign the one to keep, then delete the others.`}
                           </p>
                           {item.unassigned.map(charge => (
                             <div
@@ -424,14 +427,16 @@ export function Step04FinancialCharges(props: Step04Props) {
                                 <Button variant="outline" size="sm" asChild>
                                   <a href={ROUTES.CHARGES.DETAIL(charge.id)}>View</a>
                                 </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => onAssignClicked(item.key, charge.id)}
-                                  disabled={assigningCharge || status === 'loading'}
-                                >
-                                  Assign
-                                </Button>
+                                {!item.exists && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onAssignClicked(item.key, charge.id)}
+                                    disabled={assigningCharge || status === 'loading'}
+                                  >
+                                    Assign
+                                  </Button>
+                                )}
                               </div>
                             </div>
                           ))}

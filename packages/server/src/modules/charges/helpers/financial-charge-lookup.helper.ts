@@ -125,10 +125,12 @@ export type YearEndFinancialCharges = {
   /** The charge registered for each kind's slot (`year_end_financial_charges`) */
   registered: Partial<Record<FinancialChargeKind, ExistingFinancialCharge>>;
   /**
-   * For a slot with no registered charge, the charges that look like its charge but are not
+   * For every slot, registered or not, the charges that look like its charge but are not
    * registered: created with its tax category, their description naming its period, and filling
-   * no other slot. Charges from before the table, or made by hand; `assignYearEndFinancialCharge`
-   * registers the one kept. A kind with none is left out.
+   * no slot. Charges from before the table, or made by hand. For an empty slot they are the
+   * candidates `assignYearEndFinancialCharge` registers one of; for a registered slot they are
+   * duplicates whose ledgers book the same period again, to be deleted. A kind with none is left
+   * out.
    */
   unassigned: Partial<Record<FinancialChargeKind, ExistingFinancialCharge[]>>;
 };
@@ -139,8 +141,9 @@ export type YearEndFinancialCharges = {
  *
  * A slot's charge is the one registered for it in `year_end_financial_charges`, written when the
  * charge is generated or assigned; neither its ledger nor its dates count. The table allows one
- * charge per slot. For a slot without one, the charges that could be assigned to it are returned
- * apart, so the annual audit can list them and the generate mutations can refuse to add another.
+ * charge per slot. The charges that look like a slot's charge but fill none are returned apart, for
+ * every slot: the annual audit lists them (candidates of an empty slot, duplicates of a registered
+ * one), and the generate mutations refuse to add another.
  *
  * `ownerId` is the business, resolved through the ScopeProvider, and `adminContext` its own admin
  * context. Shared by `annualFinancialCharges` and the generate mutations, so a charge the report
@@ -175,36 +178,34 @@ export async function findYearEndFinancialCharges(
     }
   }
 
-  // the slots without a charge, and what could fill them
-  const openKinds = applicableKinds.filter(kind => !registeredIds.has(kind));
+  // for every slot, the charges that look like its charge but fill no slot: candidates of an empty
+  // slot, duplicates of a registered one
+  const rows = await chargesProvider.getFinancialChargesByTaxCategories({
+    ownerId,
+    taxCategoryIds: [...new Set(applicableKinds.map(kind => taxCategories[kind]!))],
+  });
+  const matching = rows.flatMap(row =>
+    applicableKinds
+      .filter(
+        kind =>
+          taxCategories[kind] === row.tax_category_id &&
+          financialChargePeriodOfDescription(kind, row.user_description) ===
+            financialChargePeriodDate(kind, date),
+      )
+      .map(kind => ({ kind, id: row.id })),
+  );
+  // a charge that fills a slot (this one, or another kind or period) is not a look-alike
+  const taken = new Set(
+    (
+      await chargesProvider.getYearEndFinancialChargesByChargeIds([
+        ...new Set(matching.map(({ id }) => id)),
+      ])
+    ).map(row => row.charge_id),
+  );
   const unassignedIds = new Map<FinancialChargeKind, string[]>();
-  if (openKinds.length > 0) {
-    const rows = await chargesProvider.getFinancialChargesByTaxCategories({
-      ownerId,
-      taxCategoryIds: [...new Set(openKinds.map(kind => taxCategories[kind]!))],
-    });
-    const matching = rows.flatMap(row =>
-      openKinds
-        .filter(
-          kind =>
-            taxCategories[kind] === row.tax_category_id &&
-            financialChargePeriodOfDescription(kind, row.user_description) ===
-              financialChargePeriodDate(kind, date),
-        )
-        .map(kind => ({ kind, id: row.id })),
-    );
-    // a charge that fills a slot already (another kind or period) is not offered for this one
-    const taken = new Set(
-      (
-        await chargesProvider.getYearEndFinancialChargesByChargeIds([
-          ...new Set(matching.map(({ id }) => id)),
-        ])
-      ).map(row => row.charge_id),
-    );
-    for (const { kind, id } of matching) {
-      if (!taken.has(id)) {
-        unassignedIds.set(kind, [...(unassignedIds.get(kind) ?? []), id]);
-      }
+  for (const { kind, id } of matching) {
+    if (!taken.has(id)) {
+      unassignedIds.set(kind, [...(unassignedIds.get(kind) ?? []), id]);
     }
   }
 

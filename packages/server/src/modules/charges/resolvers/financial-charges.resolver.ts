@@ -33,7 +33,8 @@ import { commonChargeFields } from './common.js';
 
 /**
  * The FinancialChargesGenerationResult of a period: each slot's registered charge, and the charges
- * waiting to be assigned to a slot that has none.
+ * that look like a slot's charge but fill none (candidates of an empty slot, duplicates of a
+ * registered one).
  */
 function financialChargesResult(
   id: string,
@@ -61,7 +62,7 @@ function financialChargesResult(
     bankDepositsRevaluationCharge: registered.bankDepositsRevaluation ?? null,
     unassignedCharges: FINANCIAL_CHARGE_KINDS.flatMap(kind => {
       const charges = unassigned[kind];
-      return !registered[kind] && charges?.length
+      return charges?.length
         ? [{ id: `${id}-${kind}`, kind: FINANCIAL_CHARGE_KIND_VALUES[kind], charges }]
         : [];
     }),

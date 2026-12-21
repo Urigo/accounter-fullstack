@@ -457,3 +457,39 @@ describe('Step04FinancialCharges, charges waiting to be assigned to a slot', () 
     expect(rowOf('Depreciation Charge').textContent).toContain('Not assigned');
   });
 });
+
+describe('Step04FinancialCharges, duplicates of a slot that has its charge', () => {
+  const DUPLICATE = {
+    id: '2024-12-31-financial-charges-taxExpenses',
+    kind: YearEndFinancialChargeKind.TaxExpenses,
+    charges: [{ id: 'tax-copy', userDescription: 'Tax expenses charge for 2024 (copy)' }],
+  };
+
+  it('keeps the registered charge, lists the duplicate to delete, and offers no Assign', () => {
+    render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [DUPLICATE],
+    });
+    expand();
+
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Duplicates');
+    expect(row.textContent).toContain("Another charge books this year's tax expenses charge too");
+    const links = [...row.querySelectorAll('a')].map(link => link.getAttribute('href'));
+    expect(links).toEqual(['/charges/tax', '/charges/tax-copy']);
+    const buttons = [...row.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons).not.toContain('Assign');
+    expect(buttons.some(text => text?.includes('Generate'))).toBe(false);
+  });
+
+  it('does not complete the step while a duplicate remains', () => {
+    const { lastStatus } = render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [DUPLICATE],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
+  });
+});

@@ -801,14 +801,44 @@ describe('annualFinancialCharges reads each slot from the registry (#5849)', () 
     expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
   });
 
-  it('does not list duplicates of a slot that has its charge', async () => {
+  it('lists the duplicates of a slot that has its charge, as their ledgers book the year again', async () => {
     const registered = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31');
-    storeCharge('depreciation', 'Depreciation charge for 2025', null, { registered: false });
+    const duplicate = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
 
     const result = await annualCharges('2025-12-31');
 
     expect(result.depreciationCharge?.id).toBe(registered.id);
-    expect(result.unassignedCharges).toEqual([]);
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'DEPRECIATION', charges: [duplicate] }),
+    ]);
+  });
+
+  it('lists a look-alike made by hand after the slot was registered', async () => {
+    const registered = storeCharge('taxExpenses', 'Tax expenses charge for 2025', '2025-12-31');
+    const manual = storeManualCharge({
+      taxCategoryId: TAX_CATEGORIES.taxExpenses,
+      description: 'Tax expenses 2025, second payment',
+      businessArray: [TAX_CATEGORIES.taxExpenses],
+      ledgerDate: '2025-12-31',
+    });
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.taxExpensesCharge?.id).toBe(registered.id);
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'TAX_EXPENSES', charges: [manual] }),
+    ]);
+  });
+
+  it('does not list the registered charge itself, nor a charge registered for another slot', async () => {
+    storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31');
+    // registered for 2024, though its edited description now names 2025
+    const other = storeCharge('depreciation', 'Depreciation charge for 2024', '2024-12-31');
+    other.user_description = 'Depreciation charge for 2025 (moved)';
+
+    expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
   });
 });
 
@@ -861,8 +891,10 @@ describe('a slot with charges waiting to be assigned', () => {
 });
 
 describe('assignYearEndFinancialCharge', () => {
-  it('fills the slot with the chosen charge', async () => {
-    storeCharge('depreciation', 'Depreciation charge for 2025', null, { registered: false });
+  it('fills the slot with the chosen charge, and keeps listing the others as duplicates', async () => {
+    const other = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
     const kept = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
       registered: false,
     });
@@ -872,8 +904,13 @@ describe('assignYearEndFinancialCharge', () => {
     expect(assigned.id).toBe(kept.id);
     const result = await annualCharges('2025-12-31');
     expect(result.depreciationCharge?.id).toBe(kept.id);
-    expect(result.unassignedCharges).toEqual([]);
-    // and the slot is now closed to generation
+    // the other one still books 2025: it stays listed until it is deleted (#5852 review)
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'DEPRECIATION', charges: [other] }),
+    ]);
+    charges.splice(charges.indexOf(other), 1);
+    expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
+    // and the slot is closed to generation
     const error = (await mutations.generateDepreciationCharge!(
       null,
       { ownerId: OWNER_ID, year: '2025-12-31' },

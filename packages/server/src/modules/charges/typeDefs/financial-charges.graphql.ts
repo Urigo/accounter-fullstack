@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. Each slot holds the charge registered for that kind and period, which the generate...Charge mutations and assignYearEndFinancialCharge do; a charge's ledger and dates do not count, and a slot holds one charge at most. A slot is null when no charge is registered for it, or when its tax category is not set in the admin context. For a slot without a charge, unassignedCharges lists the charges that look like its charge (created with its tax category, their description naming the period) but are not registered: assign one with assignYearEndFinancialCharge rather than generating another. Create a missing one with the matching generate...Charge mutation. "
+    " The year-end closing charges (FINANCIAL charges) of one business: exchange revaluation, tax expenses, depreciation, recovery reserve, vacation reserve, bank deposits revaluation and securities fair value. Each slot holds the charge registered for that kind and period, which the generate...Charge mutations and assignYearEndFinancialCharge do; a charge's ledger and dates do not count, and a slot holds one charge at most. A slot is null when no charge is registered for it, or when its tax category is not set in the admin context. unassignedCharges lists, for every slot, the charges that look like its charge (created with its tax category, their description naming the period) but fill no slot: for an empty slot, assign one with assignYearEndFinancialCharge rather than generating another; for a filled slot they are duplicates that book the period again, and should be deleted. Create a missing one with the matching generate...Charge mutation. "
     annualFinancialCharges(
       " The business. Omitted: the request's primary business "
       ownerId: UUID
@@ -158,7 +158,7 @@ export default gql`
     securitiesFairValueCharge: FinancialCharge
     " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
     securitiesFairValueChargeRequired: Boolean!
-    " The slots with no registered charge that have charges which look like their charge, each with those charges: from before charges were registered, or made by hand. Assign the one to keep with assignYearEndFinancialCharge "
+    " The slots that have charges which look like their charge but fill no slot, each with those charges: from before charges were registered, or made by hand. When the slot is empty, assign the one to keep with assignYearEndFinancialCharge; when it has its charge, they are duplicates that book the period again: delete them. The year is not done while any is listed "
     unassignedCharges: [UnassignedYearEndFinancialCharges!]!
   }
 
@@ -173,13 +173,13 @@ export default gql`
     SECURITIES_FAIR_VALUE
   }
 
-  " A year-end slot with no registered charge, and the charges that could be assigned to it: each was created with the slot's tax category and its description names the slot's period "
+  " A year-end slot and the charges that look like its charge but fill no slot: each was created with the slot's tax category and its description names the slot's period. Candidates when the slot is empty, duplicates when it has its charge "
   type UnassignedYearEndFinancialCharges {
     " synthetic id built from the requested date and the slot; not a charge id "
     id: ID!
     " the slot "
     kind: YearEndFinancialChargeKind!
-    " the charges that could fill it, none of which fills another slot "
+    " the charges that look like its charge, none of which fills a slot "
     charges: [FinancialCharge!]!
   }
 `;
