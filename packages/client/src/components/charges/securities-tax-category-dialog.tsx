@@ -9,7 +9,6 @@ import {
 } from '../../gql/graphql.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateSecuritiesContext } from '../../hooks/use-update-securities-context.js';
 import { UserContext } from '../../providers/index.js';
 import { ModifyTaxCategoryFields } from '../common/forms/modify-tax-category-fields.js';
@@ -73,8 +72,9 @@ type Mode = 'existing' | 'new';
 type Props = {
   taxCategoryKey: SecuritiesTaxCategoryKey;
   /**
-   * The charge whose ledger asked for the category; its ledger is regenerated once it is set.
-   * Omitted when no ledger is waiting on it (a report asked).
+   * The charge whose ledger asked for the category. Its ledger is not regenerated here: the ledger
+   * section shows what the new setting changes, and the user regenerates it from there. Omitted
+   * when no ledger is waiting on it (a report asked).
    */
   chargeId?: string;
   /** The trigger button's text; `Set <label>` by default. */
@@ -87,7 +87,8 @@ type Props = {
 /**
  * Sets one of the tenant's securities tax categories, from a ledger error or a report issue: pick
  * an existing tax category, or create one under the securities sort code. The choice is stored for
- * every future securities ledger, and the asking charge's ledger, if any, is regenerated with it.
+ * every future securities ledger. No ledger is regenerated: the asking charge's ledger section,
+ * refetched by `onDone`, shows the change, and the user regenerates it.
  */
 export function SecuritiesTaxCategoryDialog({
   taxCategoryKey,
@@ -112,13 +113,12 @@ export function SecuritiesTaxCategoryDialog({
           <DialogDescription>
             The tax category securities ledgers book &quot;{label}&quot; to. It is saved for all
             future securities charges
-            {chargeId ? ", and this charge's ledger is regenerated with it" : ''}.
+            {chargeId ? "; regenerate this charge's ledger to apply it" : ''}.
           </DialogDescription>
         </DialogHeader>
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
         <SecuritiesTaxCategoryForm
           taxCategoryKey={taxCategoryKey}
-          chargeId={chargeId}
           defaultMode={defaultMode}
           onSaved={() => {
             setOpen(false);
@@ -132,10 +132,9 @@ export function SecuritiesTaxCategoryDialog({
 
 function SecuritiesTaxCategoryForm({
   taxCategoryKey,
-  chargeId,
   defaultMode,
   onSaved,
-}: Omit<Props, 'onDone' | 'triggerLabel' | 'defaultMode'> & {
+}: Omit<Props, 'onDone' | 'triggerLabel' | 'defaultMode' | 'chargeId'> & {
   defaultMode: Mode;
   onSaved: () => void;
 }): ReactElement {
@@ -154,8 +153,7 @@ function SecuritiesTaxCategoryForm({
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();
   const { updateSecuritiesContext, fetching: saving } = useUpdateSecuritiesContext();
-  const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
-  const busy = inserting || saving || regenerating;
+  const busy = inserting || saving;
 
   const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
   const { handleSubmit, setValue, getFieldState, control } = formManager;
@@ -177,11 +175,8 @@ function SecuritiesTaxCategoryForm({
         ...(newSortCode == null ? {} : { sortCode: newSortCode }),
       },
     });
-    if (!saved) {
-      return;
-    }
     // stay open on failure, so the user can retry; the hook already reported the error
-    if (chargeId && !(await regenerateLedgerRecords([chargeId]))) {
+    if (!saved) {
       return;
     }
     onSaved();
