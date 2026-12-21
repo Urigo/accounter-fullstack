@@ -4,6 +4,7 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts } from '../tax.helper.js';
 
@@ -24,6 +25,7 @@ function mockInjector(): Injector {
       AdminContextProvider,
       {
         getVerifiedAdminContext: async () => ({
+          ownerId: 'owner',
           general: { taxCategories: {} },
           foreignSecurities: {
             taxCategories: {
@@ -45,6 +47,8 @@ function mockInjector(): Injector {
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
+    // no sort code has a tax treatment
+    [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => [] } }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
