@@ -286,7 +286,7 @@ export const CHARGE_EXPLANATIONS: Record<
       'Measures marketable securities at their fair value on 31/12 for the annual reports, and reverses the entries on 1/1 of the next year.',
     logic: [
       'Covers each Marketable (tradable) security the business holds on 31/12. Long-term investments are not revalued.',
-      `Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for ${year}, else the bank's market price on or before 31/12.`,
+      `Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for ${year}, else the bank's market price on or before 31/12, else the EODHD close of the last trading day on or before 31/12.`,
       'Books the unrealized gain or loss between the fair value adjustment tax category and the unrealized gain or loss tax category.',
       `Reverses every entry on 1/1/${year + 1}, so later calculations keep working on cost. The gain or loss is left out of taxable income: securities are taxed when sold.`,
       'The step requires this charge once the fair value adjustment tax category is set. Generating it is refused until all three tax categories are set in the securities settings.',

@@ -20,8 +20,8 @@ import type { LedgerGenerator } from '../../../types.js';
 /**
  * The year-end fair value charge of Marketable securities (שערוך שווי הוגן): each Marketable
  * security held on 31/12 is measured at its 31/12 price, entered on the year-end prices screen or
- * else the bank's market price on or before 31/12, against
- * the FIFO cost of the units held, and the difference is booked to the fair value adjustment and an
+ * else the bank's market price on or before 31/12, else the market-data provider's (EODHD's)
+ * close of the last trading day on or before 31/12, against the FIFO cost of the units held, and the difference is booked to the fair value adjustment and an
  * unrealized gain or loss. Every entry is reversed on 1/1 of the next year, so the annual reports
  * of the year show the holdings at fair value while every later computation (sales, exchange
  * revaluation, next year's measurement) keeps working from cost.
