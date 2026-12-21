@@ -243,9 +243,43 @@ describe('buildBalanceSheetEntries', () => {
       retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(net, codes)),
     );
 
-    it('splits suppliers per account: debit balances are advances to suppliers (7410)', () => {
-      expect(amountOf(entries, 9220)).toBe(300);
-      expect(amountOf(entries, 7410)).toBe(200);
+    it('nets suppliers against advances to suppliers: only the net side is reported', () => {
+      expect(amountOf(entries, 9220)).toBe(100);
+      expect(amountOf(entries, 7410)).toBe(0);
+    });
+
+    it('reports net advances to suppliers (7410) when the advances are larger', () => {
+      const advancesNet = netAmountsByFinancialEntity([
+        ...LEDGER,
+        entry('salaries', 'supplier-a', 100),
+        entry('supplier-b', 'bank', 250),
+      ]);
+      const advances = buildBalanceSheetEntries(
+        advancesNet,
+        codes,
+        retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(advancesNet, codes)),
+      );
+      expect(amountOf(advances, 9220)).toBe(0);
+      expect(amountOf(advances, 7410)).toBe(150);
+      expect(amountOf(advances, 9999)).toBe(amountOf(advances, 8888));
+    });
+
+    it('nets an overdrawn bank account against the other bank accounts', () => {
+      const banks = new Map<string, number>([...codes, ['bank-b', 7110]]);
+      const banksNet = netAmountsByFinancialEntity([...LEDGER, entry('salaries', 'bank-b', 60)]);
+      const result = buildBalanceSheetEntries(
+        banksNet,
+        banks,
+        retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(banksNet, banks)),
+      );
+      const before = buildBalanceSheetEntries(
+        netAmountsByFinancialEntity(LEDGER),
+        IRS_CODES,
+        retainedProfit,
+      );
+      expect(amountOf(result, 9110)).toBe(0);
+      expect(amountOf(result, 7110)).toBe(amountOf(before, 7110) - 60);
+      expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
     });
 
     it('moves a net tax liability to the liability side (9340), never a negative asset', () => {

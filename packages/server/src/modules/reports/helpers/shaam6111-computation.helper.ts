@@ -113,11 +113,12 @@ const BALANCE_SHEET_CREDIT_CONTRA_ASSET_CODES: ReadonlySet<number> = new Set([
 const BALANCE_SHEET_DEBIT_CONTRA_LIABILITY_CODES: ReadonlySet<number> = new Set([9720]);
 
 /**
- * Balance sheet lines whose accounts can end the year on either side, and the line an account
- * moves to when its balance is on the other side: an overdrawn bank account is a bank liability,
- * a supplier the company paid ahead is an advance to suppliers, a tax account the company is owed
- * is a receivable. The split is per account, before summing, so a debit-balance supplier never
- * nets against the creditors and a line never goes negative.
+ * Balance sheet lines whose accounts can end the year on either side, and the line a balance moves
+ * to when it is on the other side: an overdrawn bank account is a bank liability, a supplier the
+ * company paid ahead is an advance to suppliers, a tax account the company is owed is a receivable.
+ *
+ * The lines an entry connects are one position (see `BALANCE_SHEET_NETTED_GROUPS`): their accounts
+ * are netted together, and only the side of the net balance carries an amount.
  */
 const BALANCE_SHEET_OPPOSITE_SIDE_CODES: ReadonlyMap<number, number> = new Map([
   // cash ↔ banks and overdrafts
@@ -159,12 +160,23 @@ export function balanceSheetOppositeSideCode(code: number): number | undefined {
 }
 
 /**
- * Opposite-side pairs that are one position by definition, as [asset line, liability line]: income
- * tax is "advances net of provisions" (7430) or "provisions net of advances" (9340). The accounts
- * of both lines are netted together and the result is reported on one line only, by its sign.
- * Books that keep the advances and the provision in separate accounts would otherwise fill both.
+ * The groups of lines `BALANCE_SHEET_OPPOSITE_SIDE_CODES` connects, each sorted by code: cash and
+ * banks (7110, 7120, 9110), suppliers and advances to them (7410, 9210, 9220, 9290), income tax
+ * (7430, 9340) and so on. A group is one position, reported on one side only.
  */
-const BALANCE_SHEET_NETTED_PAIRS: ReadonlyArray<readonly [number, number]> = [[7430, 9340]];
+const BALANCE_SHEET_NETTED_GROUPS: ReadonlyArray<readonly number[]> = (() => {
+  const groupByCode = new Map<number, Set<number>>();
+  for (const [code, opposite] of BALANCE_SHEET_OPPOSITE_SIDE_CODES) {
+    const group = groupByCode.get(code) ?? new Set([code]);
+    for (const member of groupByCode.get(opposite) ?? [opposite]) {
+      group.add(member);
+    }
+    for (const member of group) {
+      groupByCode.set(member, group);
+    }
+  }
+  return [...new Set(groupByCode.values())].map(group => [...group].sort((a, b) => a - b));
+})();
 
 /** Whether a balance sheet code is presented on its debit side (assets) rather than credit side. */
 export function isDebitNaturedBalanceSheetCode(code: number): boolean {
@@ -346,14 +358,57 @@ export function netAmountsByFinancialEntity(
 }
 
 /**
+ * Nets the lines of one group in place: the side with the smaller total is zeroed, and its total
+ * is taken off the lines of the other side. It comes first off the line a zeroed line names as its
+ * opposite, then off the rest in code order, and no line is taken below zero.
+ */
+function netGroup(
+  raw: Map<number, number>,
+  group: readonly number[],
+  isDebitNatured: (code: number) => boolean,
+  oppositeSideCode?: (code: number) => number | undefined,
+) {
+  const present = group.filter(code => raw.has(code));
+  const debitLines = present.filter(code => isDebitNatured(code));
+  const creditLines = present.filter(code => !isDebitNatured(code));
+  if (debitLines.length === 0 || creditLines.length === 0) {
+    return;
+  }
+  const total = (codes: readonly number[]) =>
+    codes.map(code => raw.get(code) ?? 0).reduce((a, b) => a + b, 0);
+  const [kept, zeroed] =
+    total(debitLines) >= total(creditLines) ? [debitLines, creditLines] : [creditLines, debitLines];
+
+  let remaining = total(zeroed);
+  const named = zeroed
+    .filter(code => raw.get(code) !== 0)
+    .map(code => oppositeSideCode?.(code))
+    .filter(code => code != null && kept.includes(code)) as number[];
+  const order = [...new Set([...named, ...kept])];
+  for (const code of zeroed) {
+    raw.set(code, 0);
+  }
+  for (const code of order) {
+    const amount = raw.get(code) ?? 0;
+    const taken = Math.min(Math.max(amount, 0), Math.max(remaining, 0));
+    raw.set(code, amount - taken);
+    remaining -= taken;
+  }
+  if (remaining !== 0) {
+    // only when a line was already negative: keep the group's net balance intact
+    raw.set(order[0], (raw.get(order[0]) ?? 0) - remaining);
+  }
+}
+
+/**
  * Sums entity balances into the leaf codes of a section, each code oriented to its natural side.
  * Entities mapped to a summary code are left out: summary codes are always computed.
  *
  * With `oppositeSideCode`, an entity whose balance falls on the other side of its line moves to
  * the line it names (see `BALANCE_SHEET_OPPOSITE_SIDE_CODES`).
  *
- * With `nettedPairs`, each [debit line, credit line] pair is netted before rounding, so only the
- * line on the side of the net balance carries an amount (see `BALANCE_SHEET_NETTED_PAIRS`).
+ * With `nettedGroups`, the lines of each group are netted before rounding, so only the side of
+ * the group's net balance carries an amount (see `BALANCE_SHEET_NETTED_GROUPS`).
  */
 function leafAmounts(
   netByEntity: ReadonlyMap<string, number>,
@@ -362,7 +417,7 @@ function leafAmounts(
   summaryCodes: ReadonlySet<number>,
   isDebitNatured: (code: number) => boolean,
   oppositeSideCode?: (code: number) => number | undefined,
-  nettedPairs: ReadonlyArray<readonly [number, number]> = [],
+  nettedGroups: ReadonlyArray<readonly number[]> = [],
 ): CodeAmounts {
   const raw = new Map<number, number>();
   for (const [entityId, amount] of netByEntity) {
@@ -375,13 +430,8 @@ function leafAmounts(
     }
     raw.set(code, (raw.get(code) ?? 0) + (isDebitNatured(code) ? -amount : amount));
   }
-  for (const [debitCode, creditCode] of nettedPairs) {
-    if (!raw.has(debitCode) && !raw.has(creditCode)) {
-      continue;
-    }
-    const netDebit = (raw.get(debitCode) ?? 0) - (raw.get(creditCode) ?? 0);
-    raw.set(debitCode, Math.max(netDebit, 0));
-    raw.set(creditCode, Math.max(-netDebit, 0));
+  for (const group of nettedGroups) {
+    netGroup(raw, group, isDebitNatured, oppositeSideCode);
   }
   const rounded: CodeAmounts = new Map();
   for (const [code, amount] of raw) {
@@ -504,7 +554,7 @@ export function buildBalanceSheetEntries(
     BALANCE_SHEET_SUMMARY_CODES,
     isDebitNaturedBalanceSheetCode,
     balanceSheetOppositeSideCode,
-    BALANCE_SHEET_NETTED_PAIRS,
+    BALANCE_SHEET_NETTED_GROUPS,
   );
   map.set(9980, (map.get(9980) ?? 0) + Math.round(cumulativeRetainedProfit));
   applyRules(map, BALANCE_SHEET_SUMMARY_RULES);
