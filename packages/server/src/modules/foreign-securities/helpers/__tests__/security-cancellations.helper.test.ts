@@ -3,7 +3,9 @@ import type { TimelessDateString } from '../../../../shared/types/index.js';
 import {
   cancelledTradeType,
   pairCancellations,
+  pairIncomeCorrections,
   pairSameDayReversals,
+  postingDate,
   type CancellableExecution,
 } from '../security-cancellations.helper.js';
 
@@ -347,5 +349,101 @@ describe('pairSameDayReversals', () => {
     ]);
 
     expect(result.pairs).toEqual([]);
+  });
+});
+
+describe('pairIncomeCorrections', () => {
+  const POSTING_DAY: TimelessDateString = '2025-03-19';
+  const dividend = (id: string, overrides: Partial<CancellableExecution> = {}) =>
+    execution(id, POSTING_DAY, {
+      trade_type: DIVIDEND,
+      nv: '0',
+      net_value_trade_currency: '750',
+      ...overrides,
+    });
+  const cancelledDividend = (id: string, overrides: Partial<CancellableExecution> = {}) =>
+    dividend(id, { is_cancel_transaction: 'כן', net_value_trade_currency: '-700', ...overrides });
+
+  it('pairs a cancelled dividend with its re-payment on the same posting date', () => {
+    const cancellation = cancelledDividend('c1');
+    const repayment = dividend('d1');
+
+    expect(pairIncomeCorrections([repayment, cancellation])).toEqual([
+      { cancellation, repayment },
+    ]);
+  });
+
+  it('needs the same security, account, gross and day', () => {
+    const cancellation = cancelledDividend('c1');
+
+    expect(
+      pairIncomeCorrections([
+        cancellation,
+        dividend('other-security', { security: '2222222' }),
+        dividend('other-account', { account_number: 222222 }),
+        dividend('other-gross', { trade_gross_value_trade_currency: '1200' }),
+        execution('other-day', '2025-03-20', { trade_type: DIVIDEND, nv: '0' }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('pairs each re-payment once', () => {
+    const first = cancelledDividend('c1');
+    const second = cancelledDividend('c2');
+    const repayment = dividend('d1');
+
+    expect(pairIncomeCorrections([first, second, repayment])).toEqual([
+      { cancellation: first, repayment },
+    ]);
+  });
+
+  describe('a correction posted months after the payment it corrects', () => {
+    // The bank keeps the original's trade and value dates on the cancellation and the re-payment;
+    // only the settlement date says when it posted them. The original sorts first by id.
+    const ORIGINAL_DAY: TimelessDateString = '2024-11-04';
+    const backDated = (id: string, settlementDate: TimelessDateString, overrides = {}) =>
+      dividend(id, {
+        trade_date: ORIGINAL_DAY,
+        value_date: ORIGINAL_DAY,
+        settlement_date: settlementDate,
+        ...overrides,
+      });
+    const original = backDated('a-original', ORIGINAL_DAY, { net_value_trade_currency: '700' });
+    const cancellation = backDated('b-cancellation', POSTING_DAY, {
+      is_cancel_transaction: 'כן',
+      net_value_trade_currency: '-700',
+    });
+    const repayment = backDated('c-repayment', POSTING_DAY);
+
+    it('takes the payment posted with the cancellation, not the original', () => {
+      expect(pairIncomeCorrections([original, cancellation, repayment])).toEqual([
+        { cancellation, repayment },
+      ]);
+    });
+
+    it('does not take the original when the re-payment is missing', () => {
+      expect(pairIncomeCorrections([original, cancellation])).toEqual([]);
+    });
+
+    it('cancels the original in pairCancellations, and the re-payment stands', () => {
+      const result = pairCancellations([original, cancellation, repayment]);
+
+      expect(result.pairs).toEqual([{ original, cancellation }]);
+      expect(result.live.map(e => e.id)).toEqual(['c-repayment']);
+    });
+  });
+
+  it('reads the posting date off the settlement date, then the value date, then the trade date', () => {
+    expect(
+      postingDate({ trade_date: '2025-01-01', value_date: '2025-01-03', settlement_date: '2025-01-05' }),
+    ).toBe('2025-01-05');
+    expect(postingDate({ trade_date: '2025-01-01', value_date: '2025-01-03', settlement_date: null })).toBe(
+      '2025-01-03',
+    );
+    expect(postingDate({ trade_date: '2025-01-01' })).toBe('2025-01-01');
+  });
+
+  it('does not pair a cancelled sale', () => {
+    expect(pairIncomeCorrections([cancellationOf('c1', POSTING_DAY), execution('s1', POSTING_DAY)])).toEqual([]);
   });
 });
