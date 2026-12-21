@@ -253,6 +253,40 @@ describe('buildBalanceSheetEntries', () => {
       expect(amountOf(entries, 9340)).toBe(100);
     });
 
+    describe('income tax kept in two accounts: advances (7430) and provision (9340)', () => {
+      const twoAccounts = new Map<string, number>([
+        ...IRS_CODES,
+        ['tax-advances', 7430],
+        ['tax-provision', 9340],
+      ]);
+      const build = (provision: number, advances: number) => {
+        const twoAccountsNet = netAmountsByFinancialEntity([
+          ...LEDGER,
+          entry('current-taxes', 'tax-provision', provision),
+          entry('tax-advances', 'bank', advances),
+        ]);
+        return buildBalanceSheetEntries(
+          twoAccountsNet,
+          twoAccounts,
+          retainedProfitFromProfitAndLoss(buildProfitAndLossEntries(twoAccountsNet, twoAccounts)),
+        );
+      };
+
+      it('reports only the net liability (9340) when the provision exceeds the advances', () => {
+        const result = build(700, 600);
+        expect(amountOf(result, 7430)).toBe(0);
+        expect(amountOf(result, 9340)).toBe(100);
+        expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
+      });
+
+      it('reports only the net receivable (7430) when the advances exceed the provision', () => {
+        const result = build(50, 120);
+        expect(amountOf(result, 7430)).toBe(70);
+        expect(amountOf(result, 9340)).toBe(0);
+        expect(amountOf(result, 9999)).toBe(amountOf(result, 8888));
+      });
+    });
+
     it('keeps a debit balance on its asset line (7440)', () => {
       expect(amountOf(entries, 7440)).toBe(40);
       expect(amountOf(entries, 9350)).toBe(0);
