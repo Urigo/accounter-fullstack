@@ -55,18 +55,54 @@ describe('DocumentImageDrawer: Escape', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('does not close once something outside it was clicked', () => {
+  it('closes after a click elsewhere on the page, such as a report row', () => {
     pointerDown(outside);
     outside.focus();
     pressEscape();
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Escape to a text field outside it that has focus', () => {
+    const field = document.createElement('input');
+    document.body.append(field);
+    try {
+      pointerDown(field);
+      field.focus();
+      pressEscape();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      field.remove();
+    }
+  });
+
+  it('leaves Escape to a dialog outside it that has focus', () => {
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const button = document.createElement('button');
+    dialog.append(button);
+    document.body.append(dialog);
+    try {
+      pointerDown(button);
+      button.focus();
+      pressEscape();
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
   });
 
   it('closes again after clicking back inside it', () => {
-    pointerDown(outside);
-    pointerDown(panel());
-    pressEscape();
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const field = document.createElement('input');
+    document.body.append(field);
+    try {
+      pointerDown(field);
+      field.focus();
+      pointerDown(panel());
+      pressEscape();
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      field.remove();
+    }
   });
 
   it('closes while focus is inside it, even after an outside click', () => {

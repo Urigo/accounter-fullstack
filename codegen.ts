@@ -193,6 +193,7 @@ const config: CodegenConfig = {
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
           PayrollEmployerSettings: '../modules/payroll/types.js#PayrollEmployerSettingsProto',
           PayrollFormFile: '../modules/payroll/types.js#PayrollFormFileProto',
+          PayrollLeaveDay: '../modules/payroll/types.js#PayrollLeaveDayProto',
           PayrollMonthInputs: '../modules/payroll/types.js#PayrollMonthInputsProto',
           PayrollPreview: '../modules/payroll/types.js#PayrollPreviewProto',
           PayrollReconciliation: '../modules/payroll/types.js#PayrollReconciliationProto',

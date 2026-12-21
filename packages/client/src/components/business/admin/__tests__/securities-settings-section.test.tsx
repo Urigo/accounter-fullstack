@@ -226,8 +226,8 @@ describe('SecuritiesSettingsSection', () => {
     expect(selectOf('Local dividend income').value).toBe('');
     // a key the server returned nothing for is listed too, unset
     expect(selectOf('Financial consultancy').value).toBe('');
-    // the business and sort code, then the 17 tax category keys
-    expect(rows().size).toBe(19);
+    // the business and sort code, then the 18 tax category keys
+    expect(rows().size).toBe(20);
     expect(container.textContent).toContain('does not regenerate existing ledgers');
     expect(button('Save Changes').disabled).toBe(true);
   });

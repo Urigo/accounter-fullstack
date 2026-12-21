@@ -419,7 +419,9 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Securities Fair Value (unrealized)</TableCell>
+                      <TableCell>
+                        Securities fair value and currency revaluation (unrealized)
+                      </TableCell>
                       <TableCell>{report.securitiesFairValue.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
