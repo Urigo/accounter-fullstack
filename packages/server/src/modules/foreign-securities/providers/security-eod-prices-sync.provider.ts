@@ -591,7 +591,12 @@ export class SecurityEodPricesSyncProvider {
     };
   }
 
-  private async getFetchedRanges(symbols: readonly string[]): Promise<Map<string, DateRange[]>> {
+  /**
+   * The date ranges already asked of the provider per listing, those due to be asked again left
+   * out. A date inside one has every close the provider had of it; a date outside may still gain
+   * one.
+   */
+  public async getFetchedRanges(symbols: readonly string[]): Promise<Map<string, DateRange[]>> {
     const ranges = new Map<string, DateRange[]>();
     if (symbols.length === 0) {
       return ranges;

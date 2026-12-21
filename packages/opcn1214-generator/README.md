@@ -9,8 +9,7 @@ internet service.
 - **Generate** the windows-1255 file for one report, or an OPCN batch of up to 50 reports.
 - **Parse** a file (single report or batch) back into the typed input, and SHAAM's response file
   `shumot.shg` into one record per report.
-- Tax years **2024** and **2025** (2025 uses the 2024 layout until SHAAM publishes its 2025
-  specification).
+- Tax years **2024** and **2025**, each on the layout of SHAAM's specification for that year.
 
 The full developer specification is [`documentation/SPEC.md`](documentation/SPEC.md).
 
@@ -218,7 +217,6 @@ by SHAAM's structure checker (shopcn) but not stated in the PDF.
 | Rule ID                                              | Sev | Source  | Scope  | Description                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------------------------------------------------- | --- | ------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `struct.taxYear.unsupported`                         | E   | derived | input  | taxYear is not one of supportedTaxYears().                                                                                                                                                                                                                                                                                                                                  |
-| `struct.taxYear.provisionalLayout`                   | W   | derived | input  | taxYear has no SHAAM layout of its own yet and reuses an earlier year's layout (2025 → 2024, SPEC §14): the report is provisional.                                                                                                                                                                                                                                          |
 | `input.shape`                                        | E   | derived | input  | Wrong JavaScript type, missing required property, unknown property, null, array too long, or a date not in YYYY-MM-DD form.                                                                                                                                                                                                                                                 |
 | `input.unknownCode`                                  | E   | spec    | input  | A code-map key (amounts, foreignAppendix.amounts, capitalGains[i].amounts) that is not a code of that record for the tax year, or a foreignAppendix.countryBreakdown key that is not a per-country code of record 2000.                                                                                                                                                     |
 | `input.derivedCode`                                  | E   | derived | input  | A derived code (008, 028, 273, 277, 278, 280, 297; 3077: 501–505) passed in a code map; the message names the input property that controls it.                                                                                                                                                                                                                              |
@@ -329,13 +327,13 @@ one is recorded in [`tests/fixtures/golden/VERIFICATION.md`](tests/fixtures/gold
 
 ## Contents
 
-| Path                                                                                       | What it is                                                              |
-| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| [`documentation/SPEC.md`](documentation/SPEC.md)                                           | Developer specification: format, API, input model, rules, tests         |
-| [`documentation/layout/2024/`](documentation/layout/2024/)                                 | Every record field and code of the 2024 layout as CSV (source of truth) |
-| [`documentation/layout/README.md`](documentation/layout/README.md)                         | CSV column reference and provenance                                     |
-| [`documentation/specifications/1214-2024.pdf`](documentation/specifications/1214-2024.pdf) | SHAAM's normative specification (Hebrew, 71 pages)                      |
-| [`documentation/tools/extract_layout.py`](documentation/tools/extract_layout.py)           | PDF → layout extractor and CSV diff, for yearly spec updates            |
+| Path                                                                             | What it is                                                              |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [`documentation/SPEC.md`](documentation/SPEC.md)                                 | Developer specification: format, API, input model, rules, tests         |
+| [`documentation/layout/<year>/`](documentation/layout/)                          | Every record field and code of a year's layout as CSV (source of truth) |
+| [`documentation/layout/README.md`](documentation/layout/README.md)               | CSV column reference and provenance                                     |
+| [`documentation/specifications/`](documentation/specifications/)                 | SHAAM's normative specifications, one PDF per tax year (Hebrew)         |
+| [`documentation/tools/extract_layout.py`](documentation/tools/extract_layout.py) | PDF → layout extractor and CSV diff, for yearly spec updates            |
 
 ## License
 

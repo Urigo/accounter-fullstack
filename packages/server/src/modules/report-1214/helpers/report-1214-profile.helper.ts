@@ -115,6 +115,7 @@ const DECLARATION_BOOLEAN_KEYS = [
   'fewMembersCompany62A',
   'partOfMultinationalGroup',
   'noBankAccount',
+  'undistributedProfitsSection6Applies',
   'hasCapitalGainsAppendix',
 ] as const satisfies ReadonlyArray<keyof Declarations>;
 type BooleanKeys<T> = {

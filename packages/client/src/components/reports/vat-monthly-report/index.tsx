@@ -191,6 +191,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 
@@ -201,6 +202,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 

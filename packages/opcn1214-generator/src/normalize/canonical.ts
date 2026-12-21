@@ -36,7 +36,7 @@ import { readWithholders, withholderKey } from './capital-gains/securities.js';
 import {
   COUNTRY_BREAKDOWN_INPUT_KEYS,
   FOREIGN_APPENDIX_INPUT_KEYS,
-  MAIN_INPUT_KEYS,
+  mainInputKeys,
   RD_INVESTMENT_INPUT_KEYS,
   RELATED_COMPANY_INPUT_KEYS,
   setKey,
@@ -363,7 +363,7 @@ export function canonicalize(
   if (appendices.length > 0) {
     output.capitalGains = canonicalCapitalGains(layout, appendices, rounding);
   }
-  for (const key of MAIN_INPUT_KEYS) {
+  for (const key of mainInputKeys(mainDef)) {
     setKey(output, key, canonicalValue(fieldOf(mainDef, key), getKey(source, key), rounding));
   }
   for (const [object, { member }] of Object.entries(PRESENCE_OBJECTS)) {

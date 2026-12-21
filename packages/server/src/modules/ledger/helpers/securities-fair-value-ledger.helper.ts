@@ -2,7 +2,12 @@ import { GraphQLError } from 'graphql';
 import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
-import { differenceInTimelessDays } from '../../../shared/helpers/timeless-date.js';
+import {
+  addDaysToTimelessDate,
+  compareTimelessDates,
+  differenceInTimelessDays,
+  maxTimelessDate,
+} from '../../../shared/helpers/timeless-date.js';
 import type { LedgerProto, TimelessDateString } from '../../../shared/types/index.js';
 import {
   securitiesTaxCategoryLabel,
@@ -17,6 +22,7 @@ import {
   currencyOfSecurityLabel,
   isCancelledExecution,
 } from '../../foreign-securities/helpers/security-execution-enums.helper.js';
+import { SPLIT_EFFECTIVE_WINDOW_DAYS } from '../../foreign-securities/helpers/security-splits.helper.js';
 
 export const SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION = 'Fair value of marketable security';
 export const SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION =
@@ -121,6 +127,17 @@ export type SecurityFairValueInput = {
    * security number at all, and the earliest price stored after the date. Says why there is none.
    */
   marketPriceGap?: SecurityMarketPriceGap | null;
+  /**
+   * The market-data provider's (EODHD's) close on or before the measurement date, per unit in the
+   * main unit of its currency. Measured at only when no price was entered and the bank's cannot be
+   * used. Null or absent when the provider has no listing of the security, or no close by then.
+   */
+  eodPrice?: SecurityEodPriceInput | null;
+  /**
+   * The dates the bank booked a split of the security on, as far as the executions show (splits of
+   * an unreadable ratio included). A provider close near one may count units on the other basis.
+   */
+  splitDates?: readonly TimelessDateString[];
 };
 
 /** Why the bank has no price of a security on or before the measurement date */
@@ -156,15 +173,82 @@ export type SecurityMarketPriceInput = {
   splitAdjustmentConfirmed: boolean;
 };
 
-/** Where the price a security is measured at comes from */
-export type FairValuePriceSource = 'MANUAL' | 'MARKET';
+/**
+ * The oldest a market-data provider's close of an exchange-traded listing may be, in days before
+ * the measurement date, to stand for the year-end price. Shorter than the bank's allowance: the
+ * provider keeps a close for every trading day, so the last one before 31/12 is at most a long
+ * weekend and the year-end holidays away. An older last close means the listing stopped trading
+ * (suspended, delisted, thinly traded), and its price is no fair value of the 31/12 holding
+ * without a person's look.
+ */
+export const MAX_EOD_PRICE_AGE_DAYS = 7;
+
+/**
+ * The same for a fund's NAV (a listing on one of `EOD_FUND_EXCHANGES`): a fund may publish a NAV
+ * once a week, so its last one on or before 31/12 can be older. The bank's allowance.
+ */
+export const MAX_EOD_FUND_PRICE_AGE_DAYS = MAX_MARKET_PRICE_AGE_DAYS;
+
+/** The provider's exchange codes (the symbol's suffix) of non-traded funds, priced by NAV */
+const EOD_FUND_EXCHANGES = new Set(['EUFUND']);
+
+/**
+ * The provider's exchange codes of bonds. A bond's quote is a percent of par, clean of accrued
+ * interest on most markets and not on others, so it is never read as a price per unit.
+ */
+const EOD_BOND_EXCHANGES = new Set(['BOND', 'GBOND']);
+
+/** The exchange code of a provider symbol: what follows its last dot (`VOO.US` → `US`) */
+function eodExchangeOf(symbol: string): string {
+  return symbol.slice(symbol.lastIndexOf('.') + 1).toUpperCase();
+}
+
+/**
+ * A split takes effect on the market up to this many days before the bank books it
+ * (`SPLIT_EFFECTIVE_WINDOW_DAYS`). Between the two, the provider's close is already on the basis
+ * after the split while the books still count the units from before it.
+ *
+ * So a provider close of day D is refused when the bank booked a split after D and by the later of
+ * the measurement date and D plus this window: the close and the units held on the measurement
+ * date may then be on different bases. The bank's own price is brought to the books' basis by its
+ * split adjustment; a provider close is not. A split booked after the measurement date is only
+ * seen once its execution is ingested, so a charge generated before that cannot know of it.
+ */
+export const EOD_PRICE_SPLIT_WINDOW_DAYS = SPLIT_EFFECTIVE_WINDOW_DAYS;
+
+/** A market-data provider's close, as the fair value measurement reads it */
+export type SecurityEodPriceInput = {
+  /** The close of one unit as traded on `date`, not adjusted for later splits or dividends */
+  price: number;
+  /** Null when the listing's price unit is not a currency the app knows */
+  currency: Currency | null;
+  /** The close's own date: the last trading day on or before the measurement date */
+  date: TimelessDateString;
+  /**
+   * Whether the provider was asked for the listing's closes up to the measurement date. When not,
+   * this is only the last close stored so far, and a later one may still come.
+   */
+  fetchedThroughDate: boolean;
+  /** The provider, e.g. EODHD */
+  provider: string;
+  /** The provider's symbol of the listing the close is of, e.g. VOO.US */
+  symbol: string;
+};
+
+/**
+ * Where the price a security is measured at comes from: entered by hand, the bank's market price,
+ * or a market-data provider's close
+ */
+export type FairValuePriceSource = 'MANUAL' | 'MARKET' | 'EOD';
 
 export type FairValuePrice = {
   price: number;
   currency: Currency;
-  /** The measurement date for an entered price, the trading day for the bank's */
+  /** The measurement date for an entered price, the trading day for the bank's or a provider's */
   date: TimelessDateString;
   source: FairValuePriceSource;
+  /** For a provider's close: the provider and its symbol of the listing, e.g. "EODHD VOO.US" */
+  listing?: string;
 };
 
 /**
@@ -213,8 +297,89 @@ function missingMarketPriceIssue(
 }
 
 /**
- * The price a holding is measured at: the one entered for the measurement date, else the bank's
- * usable market price. Null, with why the bank's price cannot be used, when there is neither.
+ * The market-data provider's close of the input, when it can stand for the year-end price, or why
+ * it cannot: the bank's price may be missing a split (so the units in the books are in doubt), it
+ * is a bond quote, it is more than `MAX_EOD_PRICE_AGE_DAYS` old
+ * (`MAX_EOD_FUND_PRICE_AGE_DAYS` for a fund's NAV), the closes up to the measurement date are not
+ * all fetched yet (so a later one may still come), its currency is unknown or is not the
+ * holding's (a close is never converted: another currency means another listing than the one the
+ * holding trades on), or the bank booked a split of the security soon after it. Null when the provider
+ * has no close of the security at all.
+ *
+ * The close is the one traded on its day, not the provider's adjusted close: an adjusted close is
+ * restated for every later dividend and split, so it is not what a unit was worth on the day.
+ */
+export function usableEodPrice(
+  input: SecurityFairValueInput,
+  measurementDate: TimelessDateString,
+): FairValuePrice | { issue: string } | null {
+  const eod = input.eodPrice;
+  if (!eod) {
+    return null;
+  }
+  const listing = `${eod.provider} ${eod.symbol}`;
+  const whose = `the ${listing} close of ${eod.date}`;
+  if (input.marketPrice?.splitAdjustmentConfirmed === false) {
+    // the doubt is about the units in the books: a right price times the wrong units is still wrong
+    return {
+      issue: `${listing} has a close, but the bank's price may not reflect a split of the security yet, so the units held are in doubt`,
+    };
+  }
+  const exchange = eodExchangeOf(eod.symbol);
+  if (EOD_BOND_EXCHANGES.has(exchange)) {
+    return { issue: `${listing} is a bond quote (a percent of par), not a price per unit` };
+  }
+  const maxAge = EOD_FUND_EXCHANGES.has(exchange)
+    ? MAX_EOD_FUND_PRICE_AGE_DAYS
+    : MAX_EOD_PRICE_AGE_DAYS;
+  if (differenceInTimelessDays(measurementDate, eod.date) > maxAge) {
+    return {
+      issue: `the latest ${listing} close is from ${eod.date}, more than ${maxAge} days before ${measurementDate}`,
+    };
+  }
+  if (!eod.fetchedThroughDate && compareTimelessDates(eod.date, measurementDate) < 0) {
+    return {
+      issue: `the ${listing} closes up to ${measurementDate} are not all fetched yet (the last stored is of ${eod.date}); they come with the next daily sync`,
+    };
+  }
+  if (!Number.isFinite(eod.price) || eod.price <= 0) {
+    return { issue: `${whose} is not a positive price` };
+  }
+  if (!eod.currency) {
+    return { issue: `${whose} has no known currency` };
+  }
+  const holdingCurrency = holdingCurrencyOf(input);
+  if (holdingCurrency && eod.currency !== holdingCurrency) {
+    return {
+      issue: `${whose} is in ${eod.currency}, but the holding is in ${holdingCurrency}`,
+    };
+  }
+  const splitRiskUntil = maxTimelessDate(
+    measurementDate,
+    addDaysToTimelessDate(eod.date, EOD_PRICE_SPLIT_WINDOW_DAYS),
+  )!;
+  const split = input.splitDates?.find(
+    date =>
+      compareTimelessDates(date, eod.date) > 0 && compareTimelessDates(date, splitRiskUntil) <= 0,
+  );
+  if (split) {
+    return {
+      issue: `${whose} may count units on another basis than the books: a split was booked on ${split}`,
+    };
+  }
+  return { price: eod.price, currency: eod.currency, date: eod.date, source: 'EOD', listing };
+}
+
+/**
+ * The price a holding is measured at, in this order:
+ * 1. the one entered for the measurement date;
+ * 2. the bank's market price, when usable (`usableMarketPrice`) and in the holding's currency: it
+ *    is the price the bank's own year-end holdings statement values the holding at;
+ * 3. the market-data provider's close, when usable (`usableEodPrice`). Never when the bank has a
+ *    price that may be missing a split: that one waits for a person.
+ *
+ * With none of them: a bank price in another currency than the holding's, which the measurement
+ * reports, else why neither the bank's price nor the provider's can be used.
  */
 export function pickFairValuePrice(
   input: SecurityFairValueInput,
@@ -223,7 +388,45 @@ export function pickFairValuePrice(
   if (input.price) {
     return { ...input.price, date: measurementDate, source: 'MANUAL' };
   }
-  return usableMarketPrice(input, measurementDate);
+  const market = usableMarketPrice(input, measurementDate);
+  const holdingCurrency = holdingCurrencyOf(input);
+  if (!('issue' in market) && (!holdingCurrency || market.currency === holdingCurrency)) {
+    return market;
+  }
+  const eod = usableEodPrice(input, measurementDate);
+  if (eod && !('issue' in eod)) {
+    return eod;
+  }
+  if (!('issue' in market)) {
+    // the bank's price in another currency: the measurement says so
+    return market;
+  }
+  return eod ? { issue: `${market.issue}; and ${eod.issue}` } : market;
+}
+
+/**
+ * How far the bank's price and the provider's close of one holding are apart, as a share of the
+ * bank's: both usable and in one currency. Null when there are not two prices to compare. The two
+ * are independent sources of one market price, so a gap means one of them is off (another listing,
+ * a missed split, a stale quote, pence read as pounds). It never blocks the charge: the year-end
+ * prices screen shows it, for a person to check against the bank's year-end holdings statement.
+ */
+export function priceSourcesDeviation(
+  input: SecurityFairValueInput,
+  measurementDate: TimelessDateString,
+): number | null {
+  const market = usableMarketPrice(input, measurementDate);
+  const eod = usableEodPrice(input, measurementDate);
+  if (
+    'issue' in market ||
+    !eod ||
+    'issue' in eod ||
+    market.currency !== eod.currency ||
+    market.price <= 0
+  ) {
+    return null;
+  }
+  return Math.abs(eod.price - market.price) / market.price;
 }
 
 /**
@@ -328,10 +531,12 @@ export type SecurityFairValueMeasurement = {
   currency: Currency;
   units: number;
   price: number;
-  /** Entered by hand, or the bank's market price */
+  /** Entered by hand, the bank's market price, or a market-data provider's close */
   priceSource: FairValuePriceSource;
-  /** The date of the price: the measurement date for an entered one, the trading day for the bank's */
+  /** The date of the price: the measurement date for an entered one, else its trading day */
   priceDate: TimelessDateString;
+  /** For a provider's close: the provider and its symbol of the listing */
+  priceListing?: string;
   /** Units × price, in the holding currency */
   fairValueForeign: number;
   /** FIFO cost of the units held, in the holding currency */
@@ -344,7 +549,8 @@ export type SecurityFairValueMeasurement = {
 
 /**
  * Measures each Marketable security held at the end of the measurement date at its year-end price
- * (see `pickFairValuePrice`: the entered one, else the bank's market price), against the FIFO cost
+ * (see `pickFairValuePrice`: the entered one, else the bank's market price, else a market-data
+ * provider's close), against the FIFO cost
  * of the units held. The difference is priced at the measurement date's
  * rate: the holding itself is carried at cost, and the year-end exchange revaluation brings that
  * cost to the same rate, so this is the price part alone.
@@ -385,7 +591,12 @@ export function measureSecuritiesFairValue(params: {
       continue;
     }
     if (price.currency !== currency) {
-      const whose = price.source === 'MANUAL' ? 'its' : "the bank's";
+      const whose =
+        price.source === 'MANUAL'
+          ? 'its'
+          : price.source === 'EOD'
+            ? `the ${price.listing}`
+            : "the bank's";
       errors.push(
         `${describeHolding}: ${whose} ${price.date} price is in ${price.currency}, but the holding is in ${currency}`,
       );
@@ -406,6 +617,7 @@ export function measureSecuritiesFairValue(params: {
       price: price.price,
       priceSource: price.source,
       priceDate: price.date,
+      priceListing: price.listing,
       fairValueForeign,
       costForeign,
       rate,
@@ -455,7 +667,9 @@ export function buildFairValueLedgerEntries(params: {
     const priceOrigin =
       measurement.priceSource === 'MANUAL'
         ? 'entered price'
-        : `bank price of ${measurement.priceDate}`;
+        : measurement.priceSource === 'EOD'
+          ? `${measurement.priceListing} close of ${measurement.priceDate}`
+          : `bank price of ${measurement.priceDate}`;
     const details = `${formatUnits(measurement.units)} units at ${formatForeign(measurement.price, measurement.currency)} (${priceOrigin}): fair value ${formatForeign(measurement.fairValueForeign, measurement.currency)}, cost ${formatForeign(measurement.costForeign, measurement.currency)}`;
 
     const base = {
