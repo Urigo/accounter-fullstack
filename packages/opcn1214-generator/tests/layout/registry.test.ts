@@ -1,5 +1,5 @@
 import { Opcn1214UnsupportedYearError } from '../../src/errors.js';
-import { getLayout, provisionalBaseYear, supportedTaxYears } from '../../src/layout/registry.js';
+import { getLayout, supportedTaxYears } from '../../src/layout/registry.js';
 
 describe('layout registry', () => {
   it('supports the tax years 2024 and 2025', () => {
@@ -11,20 +11,46 @@ describe('layout registry', () => {
     expect(getLayout(2025).taxYear).toBe(2025);
   });
 
-  it('reuses the 2024 layout for 2025, except taxYear (SPEC §14)', () => {
-    const layout2024 = getLayout(2024);
-    const layout2025 = getLayout(2025);
-    expect({ ...layout2025, taxYear: 2024 }).toEqual(layout2024);
-    expect(layout2025.records).toBe(layout2024.records);
-    expect(layout2025.countries).toBe(layout2024.countries);
-    expect(layout2025.limits).toBe(layout2024.limits);
-  });
-
-  it('marks 2025 as provisional on the 2024 layout, and only 2025 (SPEC §14)', () => {
-    expect(supportedTaxYears().map(taxYear => [taxYear, provisionalBaseYear(taxYear)])).toEqual([
-      [2024, undefined],
-      [2025, 2024],
+  it('gives 2025 its own layout: what the 2025 specification changed (SPEC §14)', () => {
+    const main2024 = getLayout(2024).records['1000'];
+    const main2025 = getLayout(2025).records['1000'];
+    const field = (def: typeof main2024, position: number) =>
+      def.fields.find(candidate => candidate.position === position);
+    expect(field(main2024, 1032)).toMatchObject({ kind: 'flag', required: 'no' });
+    expect(field(main2025, 1032)).toMatchObject({ kind: 'yesNo', required: 'yes' });
+    expect(field(main2024, 1103)).toMatchObject({ kind: 'filler', length: 1082 });
+    expect(field(main2025, 1103)).toMatchObject({
+      key: 'declarations.undistributedProfitsSection6Applies',
+      kind: 'yesNo',
+      required: 'no',
+      length: 1,
+    });
+    expect(field(main2025, 1104)).toMatchObject({ kind: 'filler', length: 1081 });
+    const codes2024 = new Set(main2024.codes.map(code => code.code));
+    const added = main2025.codes.filter(code => !codes2024.has(code.code));
+    expect(added.map(code => code.code)).toEqual([
+      '073',
+      '166',
+      '167',
+      '169',
+      '170',
+      '171',
+      '173',
+      '175',
     ]);
+    expect(added.every(code => code.kind === 'amount' && code.zeroAllowed)).toBe(true);
+    expect(main2025.codes).toHaveLength(main2024.codes.length + added.length);
+    // Every other record has the same fields and codes in both years, spec pages aside.
+    const shape = (taxYear: number) =>
+      Object.values(getLayout(taxYear).records)
+        .filter(record => record.type !== '1000')
+        .map(record => ({
+          ...record,
+          fields: record.fields.map(({ specPage: _page, ...rest }) => rest),
+          codes: record.codes.map(({ specPage: _page, ...rest }) => rest),
+        }));
+    expect(shape(2025)).toEqual(shape(2024));
+    expect(getLayout(2025).countries).toEqual(getLayout(2024).countries);
   });
 
   it.each([2023, 2026])('throws Opcn1214UnsupportedYearError for %i', taxYear => {

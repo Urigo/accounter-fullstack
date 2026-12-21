@@ -324,6 +324,21 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
     label: 'The company is part of a multinational group',
     labelHe: 'סימון החברה היא חלק מקבוצה רב לאומית',
   },
+  // A mark in tax year 2024 ("no" is written like blank); a required yes/no from tax year 2025
+  {
+    key: 'fewMembersCompany62A',
+    field: '1032',
+    label: 'Company of few members (section 62A); required from tax year 2025',
+    labelHe: "סימון חברת מעטים לפי סעיף 62א'",
+  },
+  // The form has this field from tax year 2025; the report of an earlier year leaves it out
+  {
+    key: 'undistributedProfitsSection6Applies',
+    field: '1103',
+    label:
+      'Section 6 of the temporary order on undistributed profits applies to the company in the tax year (from tax year 2025)',
+    labelHe: 'בשנת המס חל על החברה סעיף 6 להוראת השעה רווחים לא מחולקים',
+  },
 ] as const satisfies readonly DeclarationField[];
 
 /** Optional declarations the form only marks (checked = marked, unchecked = left blank). */
@@ -399,12 +414,6 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     field: '1031',
     label: 'There are salary expenses not allowed as a deduction',
     labelHe: 'סימון קיימות הוצאות שכר שלא מותרות בניכוי',
-  },
-  {
-    key: 'fewMembersCompany62A',
-    field: '1032',
-    label: 'Company of few members (section 62A)',
-    labelHe: "סימון חברת מעטים לפי סעיף 62א'",
   },
   {
     key: 'noBankAccount',

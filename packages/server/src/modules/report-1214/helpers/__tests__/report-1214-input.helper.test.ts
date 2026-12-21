@@ -451,6 +451,29 @@ describe('assembleReport1214Input', () => {
     expect(ruleIds(validate1214(input).errors)).not.toContain('input.shape');
   });
 
+  it('requires 1032 as a yes/no from tax year 2025, and sends 1103 only from 2025', () => {
+    const declarations = { ...completeDeclarations, undistributedProfitsSection6Applies: true };
+    const in2025 = assemble({ year: 2025, profile: profile({ year: 2025, declarations }) });
+    expect(in2025.mappingIssues.map(issue => [issue.ruleId, issue.path])).toEqual([
+      [REPORT_1214_MAPPING_RULES.declarationMissing, 'declarations.fewMembersCompany62A'],
+    ]);
+    expect(in2025.input!.declarations).toEqual({ ...declarations, fewMembersCompany62A: false });
+
+    const answered = { ...declarations, fewMembersCompany62A: true };
+    const complete = assemble({
+      year: 2025,
+      profile: profile({ year: 2025, declarations: answered }),
+    });
+    expect(complete.mappingIssues).toEqual([]);
+    expect(complete.input!.declarations).toEqual(answered);
+    expect(ruleIds(validate1214(complete.input).errors)).not.toContain('input.shape');
+
+    // 2024 has no field 1103, and 1032 is an optional mark there
+    const in2024 = assemble({ profile: profile({ declarations }) });
+    expect(in2024.mappingIssues).toEqual([]);
+    expect(in2024.input!.declarations).toEqual(completeDeclarations);
+  });
+
   it('reports each unanswered required declaration and fills it with false', () => {
     const { input, mappingIssues } = assemble({
       profile: profile({

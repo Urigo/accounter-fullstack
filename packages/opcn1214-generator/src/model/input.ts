@@ -260,12 +260,20 @@ export interface Declarations {
   isTrustBeneficiary?: boolean;
   /** 1031. */
   nonDeductibleSalaryExpenses?: boolean;
-  /** 1032. */
+  /**
+   * 1032. Tax year 2024: a mark (`false` is written like absent). From tax year 2025 a required
+   * yes/no (field.required when absent).
+   */
   fewMembersCompany62A?: boolean;
   /** 1033 (yes/no). */
   partOfMultinationalGroup?: boolean;
   /** 1064. */
   noBankAccount?: boolean;
+  /**
+   * 1103 (yes/no), from tax year 2025: section 6 of the temporary order on undistributed profits
+   * applies to the company in the tax year. Not a property of a 2024 report (input.shape).
+   */
+  undistributedProfitsSection6Applies?: boolean;
   /** 833: forces "yes" when capital-gains appendices exist but none are transmitted (otherwise
    *  derived from the appendices and `capitalGainsSummary.untransmittedCount`, SPEC §7.4). */
   hasCapitalGainsAppendix?: boolean;
