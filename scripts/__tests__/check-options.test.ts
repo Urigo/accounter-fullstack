@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   baseCandidates,
@@ -24,6 +26,7 @@ describe('parseCheckArgs', () => {
       target: 'client',
       keepGoing: false,
       build: false,
+      noTests: false,
       related: false,
       base: 'origin/main',
       help: false,
@@ -47,6 +50,11 @@ describe('parseCheckArgs', () => {
     const options = parseCheckArgs(['client', '--keep-going', '--build']);
     expect(options.keepGoing).toBe(true);
     expect(options.build).toBe(true);
+  });
+
+  it('reads --no-tests', () => {
+    expect(parseCheckArgs(['server', '--no-tests']).noTests).toBe(true);
+    expect(parseCheckArgs(['client']).noTests).toBe(false);
   });
 
   it('runs only related tests on the server unless --full', () => {
@@ -166,6 +174,49 @@ describe('parseVitestSummary', () => {
   });
 });
 
+describe('failureExcerpt on real vitest 5 output', () => {
+  // A run with a suite that fails to import, two failing assertions and an unhandled rejection,
+  // captured from `vitest run --project client`.
+  const output = readFileSync(join(import.meta.dirname, 'fixtures/vitest-5-failures.txt'), 'utf8');
+  const excerpt = failureExcerpt('vitest', output);
+  const text = excerpt.join('\n');
+
+  it('shows every failure, not only the first, within the line budget', () => {
+    expect(excerpt.length).toBeLessThanOrEqual(30);
+    expect(text).toContain('zz-a-import.test.ts [');
+    expect(text).toContain('Failed to resolve import "./does-not-exist.js"');
+    expect(text).toContain('zz-b-assert.test.ts > adds > carries the one');
+    expect(text).toContain('zz-b-assert.test.ts > adds > is not four');
+    expect(text).toContain('Unhandled Rejection');
+    expect(text).toContain('Error: unhandled boom');
+  });
+
+  it('keeps the assertion diffs and where each test failed', () => {
+    expect(text).toContain('AssertionError: expected 3 to be 4');
+    expect(text).toMatch(/^- 4$/m);
+    expect(text).toMatch(/^\+ 3$/m);
+    expect(text).toContain('zz-b-assert.test.ts:7:19');
+  });
+
+  it('keeps the unhandled-error count and drops stack frames and boilerplate', () => {
+    expect(text).toContain('Errors  1 error');
+    expect(text).toContain('Test Files  2 failed | 1 passed (3)');
+    expect(text).not.toContain('node_modules');
+    expect(text).not.toContain('This error originated');
+    expect(text).not.toContain('Vitest caught');
+  });
+
+  it('says how many failures did not fit', () => {
+    const many = Array.from(
+      { length: 40 },
+      (_, index) => ` FAIL  |client| a.test.ts > case ${index}\nError: boom ${index}\n`,
+    ).join('\n');
+    const cut = failureExcerpt('vitest', `${many}\n Test Files  1 failed (1)\n`);
+    expect(cut.length).toBeLessThanOrEqual(30);
+    expect(cut.join('\n')).toMatch(/and \d+ more failures in the log/);
+  });
+});
+
 describe('failureExcerpt', () => {
   it('names the failing test and keeps its assertion diff, without stack frames from node_modules', () => {
     const excerpt = failureExcerpt('vitest', VITEST_FAILURE);
@@ -185,7 +236,7 @@ describe('failureExcerpt', () => {
     ).join('\n');
     const excerpt = failureExcerpt('vitest', many);
     expect(excerpt.length).toBeLessThanOrEqual(30);
-    expect(excerpt.join('\n')).toContain('and 30 more failing tests');
+    expect(excerpt.join('\n')).toMatch(/and \d+ more failures in the log/);
   });
 
   it('shows the tail when vitest crashed before any test ran', () => {

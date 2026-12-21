@@ -8,12 +8,12 @@
  *
  * What it never does: start a database, set a database variable, or read a `.env` file. The
  * codegen it runs (`yarn generate:graphql`) reads no database. The server's `unit` vitest project
- * has a global setup that does connect to the local `accounter_test` database (a warning only when
- * it is down), so a shared test database is the caller's business; wrap the command in whatever
- * lock your setup uses.
+ * has a global setup that connects to the local `accounter_test` database and migrates it to this
+ * checkout's latest migration (a warning only when it is down), which moves a database other
+ * checkouts share: `--no-tests` skips it, and a shared database is the caller's business to lock.
  */
 /* eslint-disable no-console */
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -47,7 +47,7 @@ type Planned =
   | { type: 'run'; args: string[]; env?: Record<string, string>; detail?: string }
   /** Nothing to do: reported as a pass with the reason. */
   | { type: 'skip'; reason: string }
-  /** The step cannot run, and why: reported as a failure, with no log. */
+  /** The step cannot run, and why: reported as BLOCKED, with no log. The other steps still run. */
   | { type: 'blocked'; reason: string };
 
 type Step = {
@@ -270,21 +270,57 @@ const serverTypecheck: Step = {
 };
 
 function stepsFor(options: CheckOptions): Step[] {
+  const tests = options.noTests
+    ? []
+    : [vitestStep(options.target === 'client' ? 'client' : 'unit')];
   if (options.target === 'client') {
     return [
       codegen,
       clientTsc,
       e2eTypecheck,
-      vitestStep('client'),
+      ...tests,
       eslint,
       prettier,
       ...(options.build ? [clientBuild] : []),
     ];
   }
-  return [codegen, serverTypecheck, vitestStep('unit'), eslint, prettier];
+  return [codegen, serverTypecheck, ...tests, eslint, prettier];
 }
 
 // --- Running -----------------------------------------------------------------------------------
+
+// The step being run. It is started in its own process group, so that a signal to this runner (a
+// timeout, a closed terminal, Ctrl-C) can be passed to yarn and everything under it. Otherwise they
+// outlive the runner: a killed `check:server` kept migrating and testing against the shared
+// database, and killed codegen left the generated files cleared.
+let activeChild: ChildProcess | null = null;
+
+function signalActiveChild(signal: NodeJS.Signals): void {
+  const pid = activeChild?.pid;
+  if (pid === undefined) {
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // Already gone.
+  }
+}
+
+function forwardSignals(): void {
+  for (const [signal, number] of [
+    ['SIGINT', 2],
+    ['SIGTERM', 15],
+    ['SIGHUP', 1],
+  ] as const) {
+    process.on(signal, () => {
+      signalActiveChild(signal);
+      process.exit(128 + number);
+    });
+  }
+  // Anything else that ends the runner (an uncaught error) still takes the step down with it.
+  process.on('exit', () => signalActiveChild('SIGTERM'));
+}
 
 async function runCommand(
   args: string[],
@@ -298,7 +334,9 @@ async function runCommand(
     // No colour: the log is read as text and parsed.
     env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
   });
+  activeChild = child;
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });
   const code = await new Promise<number>(resolve => {
@@ -308,11 +346,13 @@ async function runCommand(
     });
     child.on('close', (status, signal) => resolve(status ?? (signal ? 128 : 1)));
   });
+  activeChild = null;
   await new Promise<void>(resolve => log.end(resolve));
   return code;
 }
 
-type StepResult = { id: string; ok: boolean; durationMs: number };
+/** `blocked`: could not run, so it was not checked; it still fails the run but does not stop it. */
+type StepResult = { id: string; ok: boolean; blocked?: boolean; durationMs: number };
 
 async function runStep(step: Step, context: Context): Promise<StepResult> {
   const started = Date.now();
@@ -327,9 +367,9 @@ async function runStep(step: Step, context: Context): Promise<StepResult> {
     return { id: step.id, ok: true, durationMs: 0 };
   }
   if (planned.type === 'blocked') {
-    console.log(formatStepLine({ status: 'FAIL', id: step.id, durationMs: 0 }));
+    console.log(formatStepLine({ status: 'BLOCKED', id: step.id, durationMs: 0 }));
     console.log(`  ${planned.reason}`);
-    return { id: step.id, ok: false, durationMs: 0 };
+    return { id: step.id, ok: false, blocked: true, durationMs: 0 };
   }
 
   if (process.stdout.isTTY) {
@@ -378,6 +418,7 @@ async function main(): Promise<number> {
     return 0;
   }
 
+  forwardSignals();
   mkdirSync(logDirectoryFor(options.target), { recursive: true });
   let changedFiles: ChangedFiles | undefined;
   const context: Context = {
@@ -398,22 +439,28 @@ async function main(): Promise<number> {
       result = { id: step.id, ok: false, durationMs: 0 };
     }
     results.push(result);
-    if (!result.ok && !options.keepGoing) {
+    if (!result.ok && !result.blocked && !options.keepGoing) {
       break;
     }
   }
 
-  const failed = results.filter(result => !result.ok).map(result => result.id);
+  const failed = results.filter(result => !result.ok && !result.blocked).map(result => result.id);
+  const blocked = results.filter(result => result.blocked).map(result => result.id);
   const notRun = steps.length - results.length;
   const total = formatDuration(Date.now() - started);
   const name = `check:${options.target}`;
-  if (failed.length === 0) {
+  if (failed.length === 0 && blocked.length === 0) {
     console.log(`${name} PASSED in ${total}`);
     return 0;
   }
   const skipped =
     notRun > 0 ? `; ${plural(notRun, 'step')} not run (--keep-going runs them all)` : '';
-  console.log(`${name} FAILED in ${total}: ${failed.join(', ')}${skipped}`);
+  const unchecked =
+    blocked.length > 0
+      ? `${failed.length > 0 ? '; ' : ''}BLOCKED, not checked: ${blocked.join(', ')}`
+      : '';
+  const verdict = failed.length > 0 ? 'FAILED' : 'INCOMPLETE';
+  console.log(`${name} ${verdict} in ${total}: ${failed.join(', ')}${unchecked}${skipped}`);
   return 1;
 }
 

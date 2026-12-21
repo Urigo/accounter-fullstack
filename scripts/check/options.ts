@@ -28,6 +28,8 @@ export type CheckOptions = {
   target: CheckTarget;
   /** Run every step even after one fails. */
   keepGoing: boolean;
+  /** Skip the vitest step (the server's unit project writes to the shared test database). */
+  noTests: boolean;
   /** Client only: also run the production build. */
   build: boolean;
   /** Run only the tests related to the files changed against `base`. */
@@ -65,6 +67,9 @@ export const CHECK_USAGE = (target: CheckTarget): string => {
       : ['  --full              Run every unit test, not just the ones related to the change.']),
     `  --changed <base>    Same as --related, measured against <base> (default ${DEFAULT_BASE}).`,
     `  --base <ref>        What "changed" means for ESLint, Prettier and related tests (default ${DEFAULT_BASE}).`,
+    target === 'server'
+      ? '  --no-tests          Skip the unit tests: their setup migrates the local accounter_test database.'
+      : '  --no-tests          Skip the vitest step.',
     '  -h, --help          Show this help.',
   ].join('\n');
 };
@@ -80,6 +85,7 @@ export function parseCheckArgs(argv: readonly string[]): CheckOptions {
     options: {
       'keep-going': { type: 'boolean', default: false },
       build: { type: 'boolean', default: false },
+      'no-tests': { type: 'boolean', default: false },
       related: { type: 'boolean', default: false },
       full: { type: 'boolean', default: false },
       changed: { type: 'string' },
@@ -118,6 +124,7 @@ export function parseCheckArgs(argv: readonly string[]): CheckOptions {
     target,
     keepGoing: !!values['keep-going'],
     build: !!values.build,
+    noTests: !!values['no-tests'],
     related,
     base,
     help: !!values.help,
@@ -207,12 +214,12 @@ export function formatDuration(milliseconds: number): string {
 }
 
 export function formatStepLine(parts: {
-  status: 'PASS' | 'FAIL';
+  status: 'PASS' | 'FAIL' | 'BLOCKED';
   id: string;
   durationMs: number;
   detail?: string | undefined;
 }): string {
-  const line = `${parts.status}  ${parts.id.padEnd(14)} ${formatDuration(parts.durationMs).padStart(7)}`;
+  const line = `${parts.status.padEnd(4)}  ${parts.id.padEnd(14)} ${formatDuration(parts.durationMs).padStart(7)}`;
   return parts.detail ? `${line}  ${parts.detail}` : line;
 }
 
@@ -232,34 +239,90 @@ function capped(lines: readonly string[], max: number): string[] {
 const FAIL_LINE = /^\s*FAIL\s+\S/;
 const SEPARATOR = /^\s*⎯{3,}/;
 
+/** Starts the report of an error no test threw: vitest prints it under "Unhandled Errors". */
+const UNHANDLED_HEADER = /^\s*⎯+\s+Unhandled (?:Rejection|Exception|Error)\s+⎯+/;
+const SUMMARY_LINE = /^\s*(?:Test Files|Tests|Errors)\s/;
+const VITEST_BOILERPLATE = /^\s*(?:This error originated|Vitest caught|This might cause)/;
+const LOCATION_LINE = /^\s*❯\s+\S+:\d+:\d+/;
+// The "- Expected / + Received" legend is not part of the diff itself.
+const DIFF_LINE = /^\s*[-+]\s+(?!Expected\b|Received\b)/;
+
+/** One failure's report, from its `FAIL` (or unhandled-error) line to the next separator. */
+function vitestBlocks(lines: readonly string[]): string[][] {
+  const blocks: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of lines) {
+    const unhandled = UNHANDLED_HEADER.test(line);
+    if (FAIL_LINE.test(line) || unhandled) {
+      current = [unhandled ? line.replaceAll('⎯', '').trim() : line.trim()];
+      blocks.push(current);
+    } else if (SEPARATOR.test(line) || SUMMARY_LINE.test(line)) {
+      current = null;
+    } else if (
+      current !== null &&
+      !line.includes('node_modules') &&
+      !VITEST_BOILERPLATE.test(line)
+    ) {
+      current.push(line);
+    }
+  }
+  return blocks;
+}
+
+/**
+ * Which lines of a failure to show first (`core`): its name, the start of its message and where it
+ * was thrown. `extras` are spent from what is left, a diff before a code frame.
+ */
+function rankBlock(block: readonly string[]): { core: number[]; extras: number[] } {
+  const firstBlank = block.findIndex((line, index) => index > 0 && line.trim() === '');
+  const messageEnd = Math.min(firstBlank === -1 ? block.length : firstBlank, 3);
+  const core = Array.from({ length: messageEnd }, (_, index) => index);
+  const location = block.findIndex(line => LOCATION_LINE.test(line));
+  if (location !== -1 && !core.includes(location)) {
+    core.push(location);
+  }
+  const extras = block
+    .map((_, index) => index)
+    .filter(index => !core.includes(index) && block[index]!.trim() !== '')
+    .sort(
+      (a, b) => Number(!DIFF_LINE.test(block[a]!)) - Number(!DIFF_LINE.test(block[b]!)) || a - b,
+    );
+  return { core, extras };
+}
+
+/**
+ * Every failure gets a share of the lines, not just the first one: a suite that failed to import
+ * must not hide the assertion diffs after it. Then the totals, which include the unhandled errors.
+ */
 function vitestExcerpt(lines: readonly string[], max: number): string[] {
-  const firstFail = lines.findIndex(line => FAIL_LINE.test(line));
-  const footer = lines
-    .filter(line => /^\s*(Test Files|Tests)\s/.test(line))
-    .map(line => line.trim());
-  if (firstFail === -1) {
-    // A crash before any test ran (a missing import, a broken setup file): the tail says why.
+  const footer = lines.filter(line => SUMMARY_LINE.test(line)).map(line => line.trim());
+  const blocks = vitestBlocks(lines);
+  if (blocks.length === 0) {
+    // A crash before any test ran (a missing setup file): the tail says why.
     return capped(nonBlank(lines).slice(-max), max);
   }
-  const names = [...new Set(lines.filter(line => FAIL_LINE.test(line)).map(line => line.trim()))];
-  let blockEnd = lines.findIndex(
-    (line, index) => index > firstFail && (FAIL_LINE.test(line) || SEPARATOR.test(line)),
-  );
-  if (blockEnd === -1) {
-    blockEnd = lines.length;
-  }
-  const detail = nonBlank(lines.slice(firstFail + 1, blockEnd)).filter(
-    line => !line.includes('node_modules'),
-  );
 
-  const nameBudget = Math.min(names.length, 10);
-  const out = names.slice(0, nameBudget);
-  if (names.length > nameBudget) {
-    out.push(`… and ${names.length - nameBudget} more failing tests`);
+  // Two lines are kept back: the gap above the totals and "N more failures".
+  const budget = Math.max(max - footer.length - 2, 1);
+  const shown = blocks.slice(0, budget);
+  const ranked = shown.map(rankBlock);
+  const coreTotal = ranked.reduce((sum, { core }) => sum + core.length, 0);
+  const coreShare = Math.max(1, Math.floor(budget / shown.length));
+  const picks = ranked.map(({ core }) => (coreTotal <= budget ? core : core.slice(0, coreShare)));
+  let left = budget - picks.reduce((sum, pick) => sum + pick.length, 0);
+  for (const [position, { extras }] of ranked.entries()) {
+    const taken = extras.slice(0, Math.max(0, Math.floor(left / (shown.length - position))));
+    picks[position] = [...picks[position]!, ...taken];
+    left -= taken.length;
   }
-  const detailBudget = Math.max(max - out.length - footer.length - 1, 5);
-  out.push('', ...capped(detail, detailBudget), '', ...footer);
-  return out;
+
+  const out = shown.flatMap((block, position) =>
+    [...picks[position]!].sort((a, b) => a - b).map(index => block[index]!),
+  );
+  if (blocks.length > shown.length) {
+    out.push(`… and ${blocks.length - shown.length} more failures in the log`);
+  }
+  return [...out, '', ...footer];
 }
 
 function matching(lines: readonly string[], pattern: RegExp, max: number): string[] {

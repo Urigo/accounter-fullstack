@@ -1,0 +1,107 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v5.1.1 /repo
+
+ ❯ |client| packages/client/src/__tests__/zz-a-import.test.ts (0 test)
+ ❯ |client| packages/client/src/__tests__/zz-b-assert.test.ts (3 tests | 2 failed) 9ms
+   ❯ adds (3)
+     × carries the one 6ms
+     × is not four 1ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |client| packages/client/src/__tests__/zz-a-import.test.ts [ packages/client/src/__tests__/zz-a-import.test.ts ]
+Error: Failed to resolve import "./does-not-exist.js" from "packages/client/src/__tests__/zz-a-import.test.ts". Does the file exist?
+  Plugin: vite:import-analysis
+  File: /repo/packages/client/src/__tests__/zz-a-import.test.ts:1:21
+  1  |  import { nope } from "./does-not-exist.js";
+     |                        ^
+  2  |  import { it } from "vitest";
+  3  |  it("never runs", () => nope());
+ ❯ TransformPluginContext._formatLog node_modules/vite/dist/node/chunks/node.js:8993:39
+ ❯ TransformPluginContext.error node_modules/vite/dist/node/chunks/node.js:8990:14
+ ❯ resolveId node_modules/vite/dist/node/chunks/node.js:27938:18
+ ❯ node_modules/vite/dist/node/chunks/node.js:28037:23
+ ❯ TransformPluginContext.transform node_modules/vite/dist/node/chunks/node.js:28010:4
+ ❯ EnvironmentPluginContainer.transform node_modules/vite/dist/node/chunks/node.js:8764:14
+ ❯ loadAndTransform node_modules/vite/dist/node/chunks/node.js:19302:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  |client| packages/client/src/__tests__/zz-b-assert.test.ts > adds > carries the one
+AssertionError: expected { a: 1, b: [ 1, 2 ] } to deeply equal { a: 1, b: [ 1, 3 ] }
+
+- Expected
++ Received
+
+  {
+    "a": 1,
+    "b": [
+      1,
+-     3,
++     2,
+    ],
+  }
+
+ ❯ packages/client/src/__tests__/zz-b-assert.test.ts:4:33
+      2| describe('adds', () => {
+      3|   it('carries the one', () => {
+      4|     expect({ a: 1, b: [1, 2] }).toEqual({ a: 1, b: [1, 3] });
+       |                                 ^
+      5|   });
+      6|   it('is not four', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  |client| packages/client/src/__tests__/zz-b-assert.test.ts > adds > is not four
+AssertionError: expected 3 to be 4 // Object.is equality
+
+- Expected
++ Received
+
+- 4
++ 3
+
+ ❯ packages/client/src/__tests__/zz-b-assert.test.ts:7:19
+      5|   });
+      6|   it('is not four', () => {
+      7|     expect(1 + 2).toBe(4);
+       |                   ^
+      8|   });
+      9|   it('passes', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯
+
+Vitest caught 1 unhandled error during the test run.
+This might cause false positive tests. Resolve unhandled errors to make sure your tests are not affected.
+
+⎯⎯⎯⎯ Unhandled Rejection ⎯⎯⎯⎯⎯
+Error: unhandled boom
+ ❯ packages/client/src/__tests__/zz-c-unhandled.test.ts:3:23
+      1| import { it } from 'vitest';
+      2| it('leaves a rejection', () => {
+      3|   void Promise.reject(new Error('unhandled boom'));
+       |                       ^
+      4| });
+      5|
+ ❯ node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:1695:35
+ ❯ node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:2864:26
+ ❯ node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3402:20
+ ❯ runWithCancel node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3397:10
+ ❯ node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3381:20
+ ❯ runWithTimeout node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3339:10
+ ❯ node_modules/vitest/dist/chunks/run.zBhXlcZQ.js:3989:64
+
+This error originated in "packages/client/src/__tests__/zz-c-unhandled.test.ts" test file. It doesn't mean the error was thrown inside the file itself, but while it was running.
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+
+
+ Test Files  2 failed | 1 passed (3)
+      Tests  2 failed | 2 passed (4)
+     Errors  1 error
+

@@ -132,11 +132,12 @@ page, the tax category page and the VAT monthly report read through Relay instea
   output is in `node_modules/.cache/check/client/<step>.log`, whose path is printed only for a
   failing step, with the failing test names and assertion diffs. Use `--related` (or
   `--changed <base>`) to run only the tests related to your changes while iterating, `--build` to
-  add `yarn workspace @accounter/client build`, and `--keep-going` to see every failure. The e2e
-  typecheck needs `yarn build:tools` and the SQL types from `yarn generate` (a database); the step
-  says so when they are missing. It regenerates only the GraphQL and Relay output, so after a server
-  query change run `yarn generate` too. Do not run it in parallel with `yarn check:server`: both
-  rewrite the generated files.
+  add `yarn workspace @accounter/client build`, `--keep-going` to see every failure, and
+  `--no-tests` to skip vitest. The e2e typecheck needs `yarn build:tools` and the SQL types from
+  `yarn generate` (a database); the step is marked `BLOCKED` when they are missing: it is not
+  checked and the run ends `INCOMPLETE`, but the other steps still run. It regenerates only the
+  GraphQL and Relay output, so after a server query change run `yarn generate` too. Do not run it in
+  parallel with `yarn check:server`: both rewrite the generated files.
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
   and ports 4000 and 4183 free. See `e2e/README.md`.

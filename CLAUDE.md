@@ -77,10 +77,13 @@ typecheck, the client vitest project, then ESLint and Prettier on files changed 
 `origin/main`, stopping at the first failure. It prints one PASS/FAIL line per step and writes full
 output to `node_modules/.cache/check/<target>/<step>.log`; a failure prints that path and the last
 ~30 relevant lines. Flags: `--related` or `--changed <base>` (only tests related to the change),
-`--build`, `--keep-going`. `yarn check:server` is the same for the server (`--full` runs all unit
-tests). Neither regenerates the SQL types (`generate:sql` needs a database), so after changing a
-query run `yarn generate` too. Run the two one after the other, not in parallel: they share the
-generated files. Prefer them to pasting the long command sequence.
+`--build`, `--keep-going`, `--no-tests`. `yarn check:server` is the same for the server (`--full`
+runs all unit tests). Its `unit` tests migrate the shared local `accounter_test` database to your
+branch's latest migration: pass `--no-tests` when other sessions are using it. A step that cannot
+run (SQL types or `yarn build:tools` missing) is `BLOCKED`: not checked, the run ends `INCOMPLETE`.
+Neither regenerates the SQL types (`generate:sql` needs a database), so after changing a query run
+`yarn generate` too. Run the two one after the other, not in parallel: they share the generated
+files. Prefer them to pasting the long command sequence.
 
 # Linting
 

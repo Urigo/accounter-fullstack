@@ -253,15 +253,19 @@ yarn check:client --related          # only tests related to the files changed a
 yarn check:client --changed <base>   # the same, against another base (also used for ESLint/Prettier)
 yarn check:client --build            # also run the production build
 yarn check:client --keep-going       # do not stop at the first failure
+yarn check:client --no-tests          # skip the vitest step
 ```
 
 `yarn check:server` is the same for the server: codegen,
 `yarn workspace @accounter/server typecheck`, the unit tests related to the change (`--full` runs
 them all, integration tests never run here), then ESLint and Prettier. The e2e typecheck and the
 server typecheck need `yarn build:tools` and the SQL types from `yarn generate`; a missing one is
-reported as such rather than as a wall of type errors. `yarn generate:graphql`, the codegen step,
-needs no database; the server's `unit` project does connect to the local `accounter_test` database
-(see [Testing](#testing)).
+reported as BLOCKED rather than as a wall of type errors. A BLOCKED step is not checked and fails
+the run (`INCOMPLETE`), but the other steps still run. `yarn generate:graphql`, the codegen step,
+needs no database. The server's `unit` project does: its global setup brings the local
+`accounter_test` database to this checkout's latest migration and seeds the countries (see
+[Testing](#testing)), which moves a database other checkouts and sessions share. `--no-tests` skips
+the unit tests; otherwise run it under whatever lock your setup uses for that database.
 
 Neither command regenerates the SQL types (`generate:sql` needs a database): after changing a query,
 run `yarn generate` as well. Run `check:client` and `check:server` one after the other, not in
