@@ -530,8 +530,9 @@ export type Shaam6111TaxAdjustmentInputs = {
   /** Non-deductible linkage and financing expenses (financing expenses on tax debts). */
   nontaxableLinkage: number;
   /**
-   * The unrealized securities fair value result taken out of taxable income: a gain as a negative
-   * amount (a deduction), a loss as a positive one. Optional: 0 when absent.
+   * The unrealized securities fair value result, and the currency revaluation of the securities
+   * holding accounts, taken out of taxable income: a gain as a negative amount (a deduction), a
+   * loss as a positive one. Optional: 0 when absent.
    */
   securitiesFairValue?: number;
   /** Book depreciation for the year (positive). Tax depreciation is taken as equal to it. */

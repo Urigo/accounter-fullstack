@@ -211,6 +211,7 @@ export const CHARGE_EXPLANATIONS: Record<
         `Covers every financial account of the business held in a currency other than ${localCurrency}, and every tax category marked "revalue at year end", in each foreign currency it holds a balance in (credits and deposits held with suppliers, for example).`,
         `Takes each one's cumulative ledger balance up to 31/12, both in ${localCurrency} and in the foreign currency. Earlier years' revaluations are part of that balance, so only this year's change is booked; a revaluation already dated 31/12 is left out, so regenerating the charge does not count it twice.`,
         'The gap between the carried local balance and the foreign balance at the 31/12 rate is one entry between the account and the exchange revaluation tax category. Gaps below 0.005 are skipped.',
+        "The foreign securities account's tax categories, Long-Term Investments included, are revalued against the securities exchange revaluation tax category instead: the currency revaluation of investments, and its reversal in a later year, is left out of taxable income. Until that tax category is set in the securities settings they stay on the general one, and the charge reports it.",
         'An account currency with no exchange rate on 31/12 fails the whole charge. A currency held only by a tax category marked "revalue at year end" is reported on that tax category, which is skipped, and the rest are still revalued.',
       ],
       accounts: [
@@ -218,8 +219,15 @@ export const CHARGE_EXPLANATIONS: Record<
           role: 'Exchange revaluation',
           entity: adminContext?.exchangeRateRevaluationTaxCategory,
           kind: 'taxCategory',
-          usage: 'the other side of every entry: income when a balance rose, expense when it fell',
+          usage:
+            "the other side of every entry but the securities accounts': income when a balance rose, expense when it fell",
           identifiesCharge: true,
+        },
+        {
+          role: SECURITIES_TAX_CATEGORY_LABELS.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
+          entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_EXCHANGE_REVALUATION'),
+          kind: 'taxCategory',
+          usage: "the other side of the securities accounts' entries; left out of taxable income",
         },
       ],
       extraAccounts: <RevaluedTaxCategories ownerId={ownerId} />,

@@ -1,10 +1,13 @@
 import { GraphQLError } from 'graphql';
+import type { SecuritiesTaxCategoryKey } from '../../../../../__generated__/types.js';
 import { EMPTY_UUID } from '../../../../../shared/constants.js';
 import type { Currency } from '../../../../../shared/enums.js';
 import { formatCurrency } from '../../../../../shared/helpers/index.js';
 import type { LedgerProto, TimelessDateString } from '../../../../../shared/types/index.js';
+import { securitiesTaxCategoryLabel } from '../../../../admin-context/helpers/securities-context.helper.js';
 import { AdminContextProvider } from '../../../../admin-context/providers/admin-context.provider.js';
 import { ExchangeProvider } from '../../../../exchange-rates/providers/exchange.provider.js';
+import { FinancialAccountsProvider } from '../../../../financial-accounts/providers/financial-accounts.provider.js';
 import { TaxCategoriesProvider } from '../../../../financial-entities/providers/tax-categories.provider.js';
 import { businessTransactionsSumFromLedgerRecords } from '../../../../financial-entities/resolvers/business-transactions-sum-from-ledger-records.resolver.js';
 import { storeInitialGeneratedRecords } from '../../../helpers/ledgrer-storage.helper.js';
@@ -19,6 +22,13 @@ import { ledgerProtoToRecordsConverter } from '../../../helpers/utils.helper.js'
 import type { LedgerGenerator } from '../../../types.js';
 
 export const REVALUATION_LEDGER_DESCRIPTION = 'Revaluation of account';
+
+/**
+ * The securities key a securities holding account's revaluation is booked to: the currency
+ * revaluation of investments is in the books but not in taxable income
+ */
+export const SECURITIES_EXCHANGE_REVALUATION_KEY: SecuritiesTaxCategoryKey =
+  'FOREIGN_SECURITIES_EXCHANGE_REVALUATION';
 
 export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = async (
   charge,
@@ -48,9 +58,12 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
     const revaluationDate = matches[0] as TimelessDateString;
 
     const taxCategoriesProvider = injector.get(TaxCategoriesProvider);
-    const [accountTaxCategories, flaggedTaxCategories] = await Promise.all([
+    const [accountTaxCategories, flaggedTaxCategories, financialAccounts] = await Promise.all([
       taxCategoriesProvider.taxCategoryByFinancialAccountOwnerIdsLoader.load(charge.owner_id),
       taxCategoriesProvider.revaluedTaxCategoriesByOwnerIdLoader.load(charge.owner_id),
+      injector
+        .get(FinancialAccountsProvider)
+        .getFinancialAccountsByOwnerIdLoader.load(charge.owner_id),
     ]);
 
     const {
@@ -58,7 +71,26 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       general: {
         taxCategories: { exchangeRevaluationTaxCategoryId },
       },
+      foreignSecurities: { taxCategories: securitiesTaxCategories },
     } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+
+    // The securities holding accounts: every tax category of a foreign securities account, its
+    // usual one per currency and its Long-Term Investments (non-tradable) one. Their currency
+    // revaluation goes to the securities exchange revaluation tax category, left out of taxable
+    // income, instead of the general exchange revaluation one
+    const securitiesAccountIds = new Set(
+      financialAccounts
+        .filter(account => account.type === 'FOREIGN_SECURITIES')
+        .map(account => account.id),
+    );
+    const securitiesHoldingTaxCategoryIds = new Set(
+      accountTaxCategories
+        .filter(({ financial_account_id }) => securitiesAccountIds.has(financial_account_id))
+        .map(({ id }) => id),
+    );
+    const securitiesExchangeRevaluationTaxCategoryId =
+      securitiesTaxCategories[SECURITIES_EXCHANGE_REVALUATION_KEY];
+    const missingSecuritiesTaxCategories = new Set<SecuritiesTaxCategoryKey>();
 
     const foreignAccounts = accountTaxCategories.filter(
       ({ currency }) => currency !== defaultLocalCurrency,
@@ -146,6 +178,15 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
       currencyRate?: number,
     ): LedgerProto => {
       const isCreditorCounterparty = revaluationDiff < 0;
+      let counterpartyId = exchangeRevaluationTaxCategoryId;
+      if (securitiesHoldingTaxCategoryIds.has(entityId)) {
+        if (securitiesExchangeRevaluationTaxCategoryId) {
+          counterpartyId = securitiesExchangeRevaluationTaxCategoryId;
+        } else {
+          // kept on the general one until the key is set
+          missingSecuritiesTaxCategories.add(SECURITIES_EXCHANGE_REVALUATION_KEY);
+        }
+      }
       return {
         id: EMPTY_UUID,
         invoiceDate: revaluationDate,
@@ -155,10 +196,10 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
         ...(isCreditorCounterparty
           ? {
               creditAccountID1: entityId,
-              debitAccountID1: exchangeRevaluationTaxCategoryId,
+              debitAccountID1: counterpartyId,
             }
           : {
-              creditAccountID1: exchangeRevaluationTaxCategoryId,
+              creditAccountID1: counterpartyId,
               debitAccountID1: entityId,
             }),
         localCurrencyCreditAmount1: Math.abs(revaluationDiff),
@@ -247,6 +288,12 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
 
     await Promise.all(entriesPromises);
 
+    for (const key of missingSecuritiesTaxCategories) {
+      errors.add(
+        `Missing securities tax category "${securitiesTaxCategoryLabel(key)}" — the currency revaluation of the securities accounts is booked to the general exchange revaluation tax category until it is set`,
+      );
+    }
+
     if (insertLedgerRecordsIfNotExists) {
       await storeInitialGeneratedRecords(charge.id, ledgerEntries, injector);
     }
@@ -261,6 +308,7 @@ export const generateLedgerRecordsForExchangeRevaluation: LedgerGenerator = asyn
         financialEntities: [],
       },
       errors: Array.from(errors),
+      missingSecuritiesTaxCategories: Array.from(missingSecuritiesTaxCategories),
     };
   } catch (e) {
     return {
