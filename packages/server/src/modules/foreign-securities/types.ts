@@ -268,8 +268,14 @@ export type SecurityCapitalGainLotProto = {
   realGain: number;
 };
 
-/** An execution's event date, the date it is priced at, with the execution it belongs to */
-export type SecurityEventDateProto = SecurityEventDate & { executionId: string };
+/**
+ * An execution's event date, the date it is priced at, with the execution it belongs to and its
+ * trade date (whether it is in the locked period depends on both)
+ */
+export type SecurityEventDateProto = SecurityEventDate & {
+  executionId: string;
+  tradeDate: TimelessDateString;
+};
 
 /** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */
 export type SecurityCapitalGainProto = {

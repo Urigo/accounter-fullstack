@@ -591,6 +591,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   date
                   source
                   note
+                  isLocked
                 }
               }
             }

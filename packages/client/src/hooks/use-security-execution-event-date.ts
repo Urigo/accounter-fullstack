@@ -21,6 +21,7 @@ import { useApiMutation } from './use-api-mutation.js';
       date
       source
       note
+      isLocked
     }
   }
 `;
@@ -33,6 +34,7 @@ import { useApiMutation } from './use-api-mutation.js';
       date
       source
       note
+      isLocked
     }
   }
 `;

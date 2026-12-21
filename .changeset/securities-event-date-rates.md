@@ -17,7 +17,8 @@ ledger and in the capital gain alike, so the books and the semi-annual report ag
   sale's rate day and each sold lot's.
 - `setSecurityExecutionEventDate` and `clearSecurityExecutionEventDate` correct an execution's
   event date by hand, with a note. The correction is stored apart from the scraped row, so a
-  re-scrape keeps it.
+  re-scrape keeps it. Both refuse an execution whose trade date or event date is in the locked
+  period, and a new date on or before the ledger lock; `SecurityEventDate.isLocked` tells which.
 - The ledger flags an execution for review when its dates are out of order, when a trade settled
   more than five business days after it traded, or when its price is more than 25% away from the
   security's EODHD day-end price on the trade date. Setting the event date by hand, even to the same

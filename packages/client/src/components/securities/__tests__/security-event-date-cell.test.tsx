@@ -37,7 +37,7 @@ describe('SecurityEventDateCell', () => {
       root.render(
         <SecurityEventDateCell
           executionId={EXECUTION_ID}
-          eventDate={{ date: '2025-01-02', source: 'TRADE_DATE', note: null }}
+          eventDate={{ date: '2025-01-02', source: 'TRADE_DATE', note: null, isLocked: false }}
         />,
       ),
     );
@@ -51,7 +51,7 @@ describe('SecurityEventDateCell', () => {
       root.render(
         <SecurityEventDateCell
           executionId={EXECUTION_ID}
-          eventDate={{ date: '2025-01-03', source: 'PAYMENT_DATE', note: null }}
+          eventDate={{ date: '2025-01-03', source: 'PAYMENT_DATE', note: null, isLocked: false }}
         />,
       ),
     );
@@ -65,7 +65,7 @@ describe('SecurityEventDateCell', () => {
       root.render(
         <SecurityEventDateCell
           executionId={EXECUTION_ID}
-          eventDate={{ date: '2025-01-04', source: 'OVERRIDE', note: 'checked with the broker' }}
+          eventDate={{ date: '2025-01-04', source: 'OVERRIDE', note: 'checked with the broker', isLocked: false }}
         />,
       ),
     );
@@ -79,7 +79,7 @@ describe('SecurityEventDateCell', () => {
       root.render(
         <SecurityEventDateCell
           executionId={EXECUTION_ID}
-          eventDate={{ date: '2025-01-04', source: 'OVERRIDE', note: 'checked with the broker' }}
+          eventDate={{ date: '2025-01-04', source: 'OVERRIDE', note: 'checked with the broker', isLocked: false }}
         />,
       ),
     );
@@ -91,12 +91,26 @@ describe('SecurityEventDateCell', () => {
     expect(document.body.textContent).toContain("Use the bank's date");
   });
 
+  it('offers no edit for an execution in the locked period', () => {
+    act(() =>
+      root.render(
+        <SecurityEventDateCell
+          executionId={EXECUTION_ID}
+          eventDate={{ date: '2025-01-02', source: 'TRADE_DATE', note: null, isLocked: true }}
+        />,
+      ),
+    );
+
+    expect(editButton()).toBeNull();
+    expect(container.querySelector('[aria-label="In the locked period"]')).not.toBeNull();
+  });
+
   it('does not offer to drop a correction there is none of', () => {
     act(() =>
       root.render(
         <SecurityEventDateCell
           executionId={EXECUTION_ID}
-          eventDate={{ date: '2025-01-02', source: 'TRADE_DATE', note: null }}
+          eventDate={{ date: '2025-01-02', source: 'TRADE_DATE', note: null, isLocked: false }}
         />,
       ),
     );

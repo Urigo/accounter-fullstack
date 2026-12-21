@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { Pencil } from 'lucide-react';
+import { Lock, Pencil } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -25,7 +25,7 @@ import { Textarea } from '../ui/textarea.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
 import { formatSecurityDate } from './security-executions-table.js';
 
-type EventDate = Pick<SecurityEventDateResult, 'date' | 'source' | 'note'>;
+type EventDate = Pick<SecurityEventDateResult, 'date' | 'source' | 'note' | 'isLocked'>;
 
 /** Which of the execution's dates the event date is, in words. */
 export const EVENT_DATE_SOURCE_LABELS: Record<SecurityEventDateSource, string> = {
@@ -71,16 +71,30 @@ export function SecurityEventDateCell({ executionId, eventDate: initial }: Props
           <Badge variant="outline">{EVENT_DATE_SOURCE_LABELS[eventDate.source]}</Badge>
         )
       )}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="size-6"
-        aria-label="Correct the event date"
-        title="Correct the event date"
-        onClick={() => setOpen(true)}
-      >
-        <Pencil className="size-3" />
-      </Button>
+      {eventDate.isLocked ? (
+        // A locked charge can't be regenerated, so a new date would move filed figures only
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="text-gray-400" aria-label="In the locked period">
+              <Lock className="size-3" />
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs">
+            In the locked period: its event date can&apos;t be corrected.
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-6"
+          aria-label="Correct the event date"
+          title="Correct the event date"
+          onClick={() => setOpen(true)}
+        >
+          <Pencil className="size-3" />
+        </Button>
+      )}
       {open && (
         <EventDateDialog
           executionId={executionId}

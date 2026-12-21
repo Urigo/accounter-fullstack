@@ -55,6 +55,7 @@ import { SecurityEventDateCell } from './security-event-date-cell.js';
       date
       source
       note
+      isLocked
     }
   }
 `;

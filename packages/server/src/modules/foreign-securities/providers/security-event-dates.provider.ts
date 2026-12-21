@@ -98,6 +98,10 @@ export class SecurityEventDatesProvider {
     execution: EventDateCheckExecution & { id: string },
   ): Promise<string[]> {
     const eventDate = await this.getEventDate(execution);
+    // a date set by hand has been reviewed: nothing is checked, so no price is needed
+    if (eventDate.source === 'OVERRIDE') {
+      return [];
+    }
     let dayEndPrice: ExternalDayEndPrice | null = null;
     if (Number(execution.trade_price) > 0) {
       try {

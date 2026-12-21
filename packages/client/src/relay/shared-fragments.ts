@@ -262,6 +262,7 @@ export const securityExecutionFields = graphql`
       date
       source
       note
+      isLocked
     }
   }
 `;
