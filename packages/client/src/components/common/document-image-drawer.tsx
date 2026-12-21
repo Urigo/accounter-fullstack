@@ -129,15 +129,28 @@ export const DocumentImageDrawer = ({ src, opened, onClose }: Props): ReactEleme
 };
 
 /**
- * Closes the panel on Escape while it is the thing the user is working with: focus is inside it,
- * or nothing outside it has been pressed since it opened (the button that opened it keeps focus,
- * so focus alone cannot tell). Pressing anywhere outside hands Escape back to the page; pressing
- * inside the panel takes it again.
+ * Closes the panel on Escape unless something else on the page is the thing the user is working
+ * with. After a press outside the panel, Escape goes to the page instead when focus is in a text
+ * field outside the panel, or an open dialog or drawer outside it holds focus: there, Escape
+ * belongs to what the user is typing in or to that dialog. A press anywhere else on the page (a
+ * report, a table) keeps Escape for the panel, so it closes as the user expects.
  *
  * The listener is on `window` in the capture phase, so it runs before Radix's own Escape handling
  * (on `document`, also capturing): when the panel was opened from a dialog or drawer, the first
  * Escape closes only the panel, and the next one the dialog.
  */
+/** Elements where Escape means something to what the user is typing. */
+const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+
+/** Whether Escape belongs to the page: focus is in a text field, or inside an open dialog. */
+function pageWantsEscape(): boolean {
+  const active = document.activeElement;
+  if (!active || active === document.body) {
+    return false;
+  }
+  return !!active.closest(EDITABLE) || !!active.closest('[role="dialog"], [role="alertdialog"]');
+}
+
 function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () => void): void {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -156,7 +169,7 @@ function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () =
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
         return;
       }
-      if (!engaged && !isInside(document.activeElement)) {
+      if (!engaged && !isInside(document.activeElement) && pageWantsEscape()) {
         return;
       }
       event.preventDefault();
