@@ -21,7 +21,7 @@ taxable income until the section 46 credit is computed. Any non-total line takes
 audit-logged amount through the new `updateShaam6111Settings` mutation, with a warning when that
 moves taxable income (400, 500) away from the tax computation; the never-implemented
 `updateShaam6111` and `shaam6111ByYear` are kept, deprecated. The tax computation uses the reported
-business's admin context. Annual audit step 16 can only be marked done once the year's 6111
+business's admin context and sort codes. Annual audit step 16 can only be marked done once the year's 6111
 validates, and is not ready when the report cannot be computed. The generator right-aligns the
 business description, per the spec. The MCP `accounter_update_admin_context` tool sets the
 donations category too.

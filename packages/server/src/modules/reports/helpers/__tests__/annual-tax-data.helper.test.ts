@@ -190,6 +190,7 @@ describe('loadAnnualTaxData', () => {
       'getVerifiedAdminContext',
     );
     const adminContext = {
+      ownerId: OWNER_ID,
       general: { taxCategories: {} },
       foreignSecurities: { taxCategories: {} },
     } as unknown as AdminContext;

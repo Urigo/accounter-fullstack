@@ -5,6 +5,8 @@ import type { AdminContext } from '../../../admin-context/types.js';
 import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
 import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
+import { STANDARD_SORT_CODE_TAX_TREATMENTS } from '../../../sort-codes/helpers/tax-treatment.helper.js';
+import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { DecoratedLedgerRecord } from '../profit-and-loss.helper.js';
 import { calculateTaxAmounts } from '../tax.helper.js';
 
@@ -21,6 +23,7 @@ const BANK = 'bank-account';
 
 function adminContext(donationsTaxCategoryId: string | null): AdminContext {
   return {
+    ownerId: 'owner',
     general: { taxCategories: { donationsTaxCategoryId } },
     foreignSecurities: { taxCategories: {} },
   } as unknown as AdminContext;
@@ -39,6 +42,18 @@ function mockInjector(sessionContext: AdminContext): Injector {
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
+    [
+      SortCodesProvider,
+      {
+        getSortCodesByOwnerIdLoader: {
+          load: async () =>
+            [...STANDARD_SORT_CODE_TAX_TREATMENTS].map(([key, tax_treatment]) => ({
+              key,
+              tax_treatment,
+            })),
+        },
+      },
+    ],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
@@ -97,6 +112,7 @@ describe('calculateTaxAmounts with donations', () => {
       0,
       0,
       PROFIT_BEFORE_TAX,
+      undefined,
       adminContext(DONATIONS),
     );
 
