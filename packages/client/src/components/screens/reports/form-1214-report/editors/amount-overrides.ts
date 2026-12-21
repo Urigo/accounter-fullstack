@@ -24,9 +24,14 @@ type ReportAmount = {
   label?: string | null;
   /** The amount the report uses; for a `REGIME` code it is the regime's default. */
   amount?: number;
-  /** Where the amount comes from; `REGIME` = filled in from the tax incentive regimes. */
+  /**
+   * Where the amount comes from; `REGIME` = filled in from the tax incentive regimes, `DEFAULT` =
+   * the code's fixed default.
+   */
   source?: string;
   computedAmount?: number | null;
+  /** The code's fixed default (072, 081, 122, 162, 263), also when an override replaces it. */
+  defaultAmount?: number | null;
 };
 
 /** A row of the amounts editor: a computed code, an overridden one, or both. */
@@ -39,6 +44,8 @@ export type AmountEditorRow = {
    * it (code 018 or 102); `null` otherwise.
    */
   regimeAmount: number | null;
+  /** The code's fixed default, also when an override replaces it; `null` for other codes. */
+  defaultAmount: number | null;
   /** The override's amount text; `undefined` when the code has no override. */
   override: string | undefined;
   /** Code 165: computed from the R&D investments and not overridable here. */
@@ -70,6 +77,7 @@ export function amountEditorRows(
       computedAmount: amount.computedAmount ?? null,
       regimeAmount:
         amount.source === 'REGIME' && amount.amount !== undefined ? amount.amount : null,
+      defaultAmount: amount.defaultAmount ?? null,
       override: undefined,
       readOnly: amount.code === RD_TOTAL_CODE,
     });
@@ -81,11 +89,49 @@ export function amountEditorRows(
       label: row?.label ?? null,
       computedAmount: row?.computedAmount ?? null,
       regimeAmount: row?.regimeAmount ?? null,
+      defaultAmount: row?.defaultAmount ?? null,
       override: draft.amount,
       readOnly: draft.code === RD_TOTAL_CODE,
     });
   }
   return [...rows.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/** Where the amount Accounter would use without an override comes from. */
+export type AmountReferenceSource = 'COMPUTED' | 'REGIME' | 'DEFAULT';
+
+/**
+ * The amount the report would use for a row without its override, and where it comes from: the
+ * computed amount, else the regime's, else the code's default. `null` when there is none.
+ */
+export function rowReferenceAmount(
+  row: Pick<AmountEditorRow, 'computedAmount' | 'regimeAmount' | 'defaultAmount'>,
+): { amount: number; source: AmountReferenceSource } | null {
+  if (row.computedAmount !== null) {
+    return { amount: row.computedAmount, source: 'COMPUTED' };
+  }
+  if (row.regimeAmount !== null) {
+    return { amount: row.regimeAmount, source: 'REGIME' };
+  }
+  if (row.defaultAmount !== null) {
+    return { amount: row.defaultAmount, source: 'DEFAULT' };
+  }
+  return null;
+}
+
+/**
+ * Whether a row's override differs from what the report would use without it (`rowReferenceAmount`).
+ * `false` without an override, without a reference amount, or while the override is not a number.
+ */
+export function overrideDiffersFromReference(
+  row: Pick<AmountEditorRow, 'computedAmount' | 'regimeAmount' | 'defaultAmount' | 'override'>,
+): boolean {
+  if (row.override === undefined) {
+    return false;
+  }
+  const reference = rowReferenceAmount(row);
+  const override = parseOptionalNumber(row.override);
+  return reference !== null && override != null && override !== reference.amount;
 }
 
 /**

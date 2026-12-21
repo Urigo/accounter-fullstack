@@ -1,0 +1,184 @@
+import type { Declarations, MainFormInputCode } from '@accounter/opcn1214-generator';
+import type { Report1214IssueProto, Report1214ProfileProto } from '../types.js';
+import { amountOverrideCodes } from './report-1214-profile.helper.js';
+
+/**
+ * Defaults of form 1214 values the profile no longer has to type in: record 1000 codes with a fixed
+ * value for a company in none of the situations the code describes, and declaration 834 (the
+ * obligation to file form 6111), which follows from the turnover (code 094).
+ *
+ * A default is the last resort: a computed amount, a tax incentive regime default and the profile's
+ * override all win over it. Nothing here is written to the stored profile.
+ */
+
+/** Rule IDs of the issues raised while applying the defaults. */
+export const REPORT_1214_DEFAULT_RULES = {
+  /** info: a stored amount override differs from the code's default. */
+  overrideDiffersFromDefault: 'accounter.amounts.overrideDiffersFromDefault',
+  /** info: declaration 834 was left unset in the profile and was set from the turnover. */
+  form6111ObligationFromTurnover: 'accounter.declarations.form6111ObligationFromTurnover',
+  /** warning: the stored declaration 834 disagrees with the turnover. */
+  form6111ObligationConflict: 'accounter.declarations.form6111ObligationConflict',
+} as const;
+
+/** The record 1000 code of the turnover (without VAT); see `CODE_SOURCES`. */
+export const TURNOVER_CODE = '094';
+
+/** A record 1000 code's default and why it is the default. */
+export interface Report1214AmountDefault {
+  amount: number;
+  /** What the default says, for the issue raised when an override differs from it. */
+  meaning: string;
+  /**
+   * Whether an override that differs from the default is noted (info). True for the codes the
+   * books would fill if they held anything for them; false for codes the profile overrides
+   * whenever their situation applies.
+   */
+  noteOverride: boolean;
+}
+
+/**
+ * The record 1000 codes with a default, used when nothing computes, regime-fills or overrides them.
+ *
+ * - 072 and 081 are 0: the form allows 0, and the 2024 return was filed with 0 in both. The rule
+ *   behind each is still a question for the accountant, so they stay defaults with an override, not
+ *   computed values.
+ * - 263, 122 and 162 take their "not applicable" value (9 / 2 / 9), what a company in none of the
+ *   situations they describe files. Filling them from the declarations they summarise waits for the
+ *   accountant to confirm each mapping. 273 needs nothing: the generator derives it from 1029 and
+ *   1030.
+ */
+export const AMOUNT_DEFAULTS: Readonly<
+  Partial<Record<MainFormInputCode, Report1214AmountDefault>>
+> = Object.freeze({
+  '072': { amount: 0, meaning: '0 (nothing in the books maps to it)', noteOverride: true },
+  '081': { amount: 0, meaning: '0 (nothing in the books maps to it)', noteOverride: true },
+  '122': { amount: 2, meaning: '2 (no)', noteOverride: false },
+  '162': { amount: 9, meaning: '9 (no)', noteOverride: false },
+  '263': { amount: 9, meaning: '9 (not applicable)', noteOverride: false },
+});
+
+/** The defaults of the codes the year's layout takes as input, by code. */
+export function amountDefaultsFor(year: number): Record<string, number> {
+  const { inputCodes } = amountOverrideCodes(year);
+  return Object.fromEntries(
+    Object.entries(AMOUNT_DEFAULTS)
+      .filter(([code]) => inputCodes.has(code))
+      .map(([code, entry]) => [code, entry!.amount]),
+  );
+}
+
+/**
+ * An info issue for each stored override that differs from its code's default, for the codes whose
+ * default is noted (`noteOverride`): a non-zero 072 or 081 is visible before filing. Overrides of
+ * codes the year's layout does not take are left to the other checks.
+ */
+export function checkAmountOverridesAgainstDefaults(
+  storedOverrides: Report1214ProfileProto['amountOverrides'],
+  year: number,
+): Report1214IssueProto[] {
+  const defaults = amountDefaultsFor(year);
+  const issues: Report1214IssueProto[] = [];
+  for (const [code, amount] of Object.entries(storedOverrides)) {
+    const entry = AMOUNT_DEFAULTS[code as MainFormInputCode];
+    if (
+      typeof amount !== 'number' ||
+      !entry?.noteOverride ||
+      !Object.hasOwn(defaults, code) ||
+      amount === entry.amount
+    ) {
+      continue;
+    }
+    const { meaning } = entry;
+    issues.push({
+      ruleId: REPORT_1214_DEFAULT_RULES.overrideDiffersFromDefault,
+      severity: 'info',
+      path: `amounts["${code}"]`,
+      code,
+      message: `Code ${code} is set by hand to ${amount}; its default is ${meaning}. Check it before filing`,
+    });
+  }
+  return issues;
+}
+
+/**
+ * The turnover above which a company must file form 6111, as form 1214 prints it next to
+ * declaration 834 ("המחזור מכלל העסקים הוא מעל ₪"), by tax year. A test checks each entry against
+ * the text of the year's layout.
+ */
+export const FORM_6111_TURNOVER_THRESHOLDS: Readonly<Record<number, number>> = Object.freeze({
+  2024: 256_410,
+  2025: 256_410,
+});
+
+type Form6111Obligation = NonNullable<Declarations['form6111Obligation']>;
+
+/**
+ * Declaration 834 from the turnover: above the year's threshold the company must file form 6111.
+ * `undefined` when the year has no known threshold or the turnover is unknown.
+ */
+export function form6111ObligationFromTurnover(
+  turnover: number | undefined,
+  year: number,
+): Extract<Form6111Obligation, 'obliged' | 'notObliged'> | undefined {
+  const threshold = FORM_6111_TURNOVER_THRESHOLDS[year];
+  if (threshold === undefined || turnover === undefined || !Number.isFinite(turnover)) {
+    return undefined;
+  }
+  return turnover > threshold ? 'obliged' : 'notObliged';
+}
+
+const OBLIGATION_TEXT: Record<Form6111Obligation, string> = {
+  obliged: 'must file form 6111',
+  notObliged: 'need not file form 6111',
+  notRelevant: 'not relevant',
+};
+
+/**
+ * Applies the turnover default to declaration 834 (`form6111Obligation`), without changing the
+ * stored profile. `turnover` is the amount the report uses for code 094 (the override when there
+ * is one, else the computed one).
+ *
+ * - unset in the profile: set from the turnover, with an info issue. With no turnover (the books
+ *   were not loaded, or the year has no threshold) it stays unset.
+ * - set to "obliged" or "not obliged" and different from the turnover: the stored value is kept as
+ *   an override and a warning is raised.
+ * - set to "not relevant": kept, nothing to compare.
+ */
+export function applyForm6111ObligationDefault(
+  declarations: Partial<Declarations>,
+  turnover: number | undefined,
+  year: number,
+): Report1214IssueProto[] {
+  const fromTurnover = form6111ObligationFromTurnover(turnover, year);
+  if (fromTurnover === undefined) {
+    return [];
+  }
+  const threshold = FORM_6111_TURNOVER_THRESHOLDS[year]!;
+  const comparison = `the turnover (code ${TURNOVER_CODE}) of ${turnover} is ${
+    fromTurnover === 'obliged' ? 'above' : 'not above'
+  } the ${year} threshold of ${threshold}`;
+  const stored = declarations.form6111Obligation;
+  if (stored == null) {
+    declarations.form6111Obligation = fromTurnover;
+    return [
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
+        severity: 'info',
+        path: 'declarations.form6111Obligation',
+        message: `Form 6111 obligation (834) set from the turnover: the company ${OBLIGATION_TEXT[fromTurnover]}, as ${comparison}. Answer it in the 1214 profile to override`,
+      },
+    ];
+  }
+  if (stored !== 'notRelevant' && stored !== fromTurnover) {
+    return [
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationConflict,
+        severity: 'warning',
+        path: 'declarations.form6111Obligation',
+        message: `The 1214 profile says the company ${OBLIGATION_TEXT[stored]} (834), but ${comparison}. The profile's answer is used`,
+      },
+    ];
+  }
+  return [];
+}

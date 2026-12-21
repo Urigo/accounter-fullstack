@@ -9,6 +9,7 @@ import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
@@ -46,6 +47,8 @@ const OWNER_ID = makeUUID('business', 'report-1214-owner');
 const OWNER_USER_ID = makeUUID('user', 'report-1214-owner-user');
 /** Another tenant, whose user must not see the owner's report */
 const OTHER_OWNER_ID = makeUUID('business', 'report-1214-other-owner');
+/** The business `db.seedAdmin()` creates: its admin context is the template for the owner's */
+const SEEDED_ADMIN_ID = makeUUID('business', 'Admin Business');
 const OTHER_USER_ID = makeUUID('user', 'report-1214-other-user');
 
 const YEAR = 2024;
@@ -134,6 +137,7 @@ const AMOUNTS_QUERY = /* GraphQL */ `
         amount
         source
         computedAmount
+        defaultAmount
         label
       }
       validation {
@@ -202,8 +206,9 @@ type Report = {
 type AmountRow = {
   code: string;
   amount: number;
-  source: 'COMPUTED' | 'OVERRIDE';
+  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME' | 'DEFAULT';
   computedAmount: number | null;
+  defaultAmount: number | null;
   label: string | null;
 };
 type AmountsReport = Pick<Report, 'validation'> & {
@@ -361,6 +366,10 @@ async function createOwner(
 
 async function removeOwner(client: PoolClient, ownerId: string, userId: string) {
   await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [userId]);
+  await client.query(
+    `DELETE FROM ${qualifyTable('corporate_tax_variables')} WHERE corporate_id = $1`,
+    [ownerId],
+  );
   await client.query(`DELETE FROM ${qualifyTable('businesses_admin')} WHERE id = $1`, [ownerId]);
   await client.query(
     `UPDATE ${qualifyTable('financial_entities')} SET owner_id = NULL WHERE id = $1`,
@@ -378,13 +387,22 @@ const completeDeclarations = {
   appliesAccountingStandards: false,
   directorsReceivedOpinion: false,
   tookReportablePosition: false,
+  // agrees with the turnover the books give (094 = 0), so no 834 issue is raised
+  form6111Obligation: 'NOT_OBLIGED',
 };
 
+/** `completeDeclarations` as the file carries them (the generator's value of 834) */
+const parsedCompleteDeclarations = {
+  ...completeDeclarations,
+  form6111Obligation: 'notObliged',
+};
+
+/**
+ * The required amounts the report cannot fill in by itself: 094 is computed from the books, and
+ * 072 / 081 take their default of 0
+ */
 const requiredAmounts = [
   { code: '018', amount: 4 },
-  { code: '072', amount: 0 },
-  { code: '081', amount: 1000 },
-  { code: '094', amount: 0 },
   { code: '263', amount: 1 },
 ];
 
@@ -424,6 +442,14 @@ beforeAll(async () => {
   await withSuperuserClient(async client => {
     await createOwner(client, OWNER_ID, OWNER_USER_ID, 'Report 1214 Ltd', WITHHOLDING_FILE_NUMBER);
     await createOwner(client, OTHER_OWNER_ID, OTHER_USER_ID, 'Report 1214 other owner', null);
+    // a complete admin context and a tax rate, so the tax computation (code 094) runs on the books
+    await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
+    await client.query(
+      `INSERT INTO ${qualifyTable('corporate_tax_variables')}
+         (corporate_id, date, tax_rate, original_tax_rate, owner_id)
+       VALUES ($1, '2000-01-01', 23, 23, $1) ON CONFLICT DO NOTHING`,
+      [OWNER_ID],
+    );
   });
 
   const pool = db.getPool();
@@ -505,13 +531,16 @@ describe('report1214', () => {
       email: 'tax@example.com',
       phone: { prefix: '03', number: '1234567' },
     });
-    expect(parsed.report.declarations).toEqual(completeDeclarations);
-    // 072 and 094 allow a 0 and keep it; the 0 of 070 is left out
+    expect(parsed.report.declarations).toEqual(parsedCompleteDeclarations);
+    // 072, 081 and 094 allow a 0 and keep it; the 0 of 070 is left out. 094 comes from the books,
+    // 072, 081, 122 and 162 from their defaults
     expect(parsed.report.amounts).toEqual({
       '018': 4,
       '072': 0,
-      '081': 1000,
+      '081': 0,
       '094': 0,
+      '122': 2,
+      '162': 9,
       '263': 1,
     });
     expect(parsed.report.shareholders).toEqual([
@@ -615,30 +644,50 @@ describe('report1214', () => {
       ownerId: OWNER_ID,
       year: YEAR,
     });
-    const override = (code: string, amount: number): AmountRow => ({
+    const override = (code: string, amount: number, defaultAmount: number | null = null) => ({
       code,
       amount,
       source: 'OVERRIDE',
       computedAmount: null,
+      defaultAmount,
+      label: null,
+    });
+    const fixedDefault = (code: string, amount: number): AmountRow => ({
+      code,
+      amount,
+      source: 'DEFAULT',
+      computedAmount: null,
+      defaultAmount: amount,
       label: null,
     });
     expect(report.amounts).toEqual([
       override('018', 4),
       override('070', 0),
-      override('072', 0),
-      override('081', 1000),
-      override('094', 0),
+      fixedDefault('072', 0),
+      fixedDefault('081', 0),
+      {
+        // the owner's books hold no revenue
+        code: '094',
+        amount: 0,
+        source: 'COMPUTED',
+        computedAmount: 0,
+        defaultAmount: null,
+        label: 'המחזור מכלל העסקים (ללא מע"מ)',
+      },
+      fixedDefault('122', 2),
+      fixedDefault('162', 9),
       {
         code: '165',
         amount: 3500,
         source: 'COMPUTED',
         computedAmount: 3500,
+        defaultAmount: null,
         label: 'סך השקעות בחברות מו"פ',
       },
-      override('263', 1),
+      override('263', 1, 9),
     ]);
     expect(report.validation.errors).toEqual([]);
-    // no code needs the books yet, so nothing is loaded or skipped
+    // the books of the active owner were loaded: nothing was skipped or failed
     expect(
       report.validation.warnings.filter(
         ({ ruleId }) => ruleId.startsWith('accounter.amounts.') || ruleId.startsWith('main.rd.'),
@@ -667,6 +716,7 @@ describe('report1214', () => {
       amount: 1200,
       source: 'OVERRIDE',
       computedAmount: 1000,
+      defaultAmount: null,
       label: 'סך השקעות בחברות מו"פ',
     });
     // the generator flags the override that disagrees with the investments
@@ -740,7 +790,7 @@ describe('report1214', () => {
         fax: { prefix: '03', number: '7654322' },
       },
       declarations: {
-        ...completeDeclarations,
+        ...parsedCompleteDeclarations,
         controlsBodyOfPersons: true,
         holdsRightsInBodyOfPersons: true,
       },

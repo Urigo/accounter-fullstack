@@ -61,11 +61,28 @@ export type Report1214CodeSources = Readonly<
  * A code is listed only when the layout specification (`opcn1214-generator/documentation/
  * specifications/1214-2024.pdf`) states its meaning unambiguously AND Accounter holds exactly that
  * value. The code tables (p.13–20) give most codes no name at all, only a length, so their meaning
- * cannot be verified from the specification; those codes (including the required 018, 072, 081,
- * 094 and 263, the tax-rate codes 020/030 and the tax-advance and loss carry-forward amounts) are
- * left to the profile's amount overrides until each mapping is confirmed with the accountant.
+ * cannot be verified from the specification; those codes (including the required 018, 072, 081
+ * and 263, the tax-rate codes 020/030 and the tax-advance and loss carry-forward amounts) are left
+ * to the profile's amount overrides until each mapping is confirmed with the accountant. 072, 081,
+ * 263, 122 and 162 get a fixed default meanwhile (`AMOUNT_DEFAULTS`).
+ *
+ * 094 is the exception: the turnover without VAT, confirmed against a filed return (2024, where it
+ * matched to the shekel) rather than by the specification's code tables.
  */
 export const CODE_SOURCES: Report1214CodeSources = Object.freeze({
+  // The turnover without VAT: the year's revenue, the same P&L revenue line the tax computation
+  // and form 901א read (`REVENUE_SORT_CODES`). The form's own words for it are the ones printed at
+  // declaration 834, which compares it with the form 6111 threshold. A negative revenue is not a
+  // turnover: it is left for the profile to set.
+  '094': {
+    label: 'המחזור מכלל העסקים (ללא מע"מ)',
+    specRef: 'p.15',
+    requiresTaxData: true,
+    compute: ({ tax }) => {
+      const revenue = tax.profitLoss.revenue.amount;
+      return revenue < 0 ? undefined : revenue;
+    },
+  },
   // verified p.17: "בחלק טז' – סך השקעות בחברות מו"פ" (part 16: total investments in R&D
   // companies; record 1030 lists them). The generator's main.rd.total rule checks this code
   // against the 1030 records, each rounded to whole shekels, so it is summed the same way.

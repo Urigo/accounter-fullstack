@@ -48,6 +48,12 @@ import {
   type Report1214CodeSources,
 } from './report-1214-amounts.helper.js';
 import {
+  amountDefaultsFor,
+  applyForm6111ObligationDefault,
+  checkAmountOverridesAgainstDefaults,
+  TURNOVER_CODE,
+} from './report-1214-defaults.helper.js';
+import {
   amountOverrideCodes,
   bankAccountToGql,
   compact,
@@ -484,29 +490,37 @@ function regimeAmountDefaultsFor(
   );
 }
 
-/** Where an amount comes from: an override wins, then the computed amount, then the regime. */
+/**
+ * Where an amount comes from: an override wins, then the computed amount, then the regime, then
+ * the code's default.
+ */
 function amountSource(
   code: string,
   overrides: Readonly<Record<string, number>>,
   computedAmounts: Readonly<Record<string, number>>,
+  regimeDefaults: Readonly<Record<string, number>>,
 ): Report1214AmountProto['source'] {
   if (Object.hasOwn(overrides, code)) {
     return 'OVERRIDE';
   }
-  return Object.hasOwn(computedAmounts, code) ? 'COMPUTED' : 'REGIME';
+  if (Object.hasOwn(computedAmounts, code)) {
+    return 'COMPUTED';
+  }
+  return Object.hasOwn(regimeDefaults, code) ? 'REGIME' : 'DEFAULT';
 }
 
 /**
  * The record 1000 amounts: the computed ones (`computeMainFormAmounts`) under the profile's
  * overrides. An override wins by its presence, so an override of 0 replaces (or, for a code that
  * does not allow 0, suppresses) the computed amount. A code with no computed amount takes its
- * regime default (`regimeAmountDefaultsFor`). Overrides of codes the year's layout
- * derives are left out, each with a warning.
+ * regime default (`regimeAmountDefaultsFor`), else its fixed default (`amountDefaultsFor`).
+ * Overrides of codes the year's layout derives are left out, each with a warning.
  */
 function assembleAmounts(
   year: number,
   computedAmounts: Readonly<Record<string, number>>,
   regimeDefaults: Readonly<Record<string, number>>,
+  fixedDefaults: Readonly<Record<string, number>>,
   storedOverrides: Report1214ProfileProto['amountOverrides'],
   codeSources: Report1214CodeSources,
   issues: Report1214IssueProto[],
@@ -532,14 +546,20 @@ function assembleAmounts(
     overrides[code] = amount;
   }
 
-  const amounts: Record<string, number> = { ...regimeDefaults, ...computedAmounts, ...overrides };
+  const amounts: Record<string, number> = {
+    ...fixedDefaults,
+    ...regimeDefaults,
+    ...computedAmounts,
+    ...overrides,
+  };
   const rows = Object.keys(amounts)
     .sort()
     .map((code): Report1214AmountProto => ({
       code,
       amount: amounts[code],
-      source: amountSource(code, overrides, computedAmounts),
+      source: amountSource(code, overrides, computedAmounts, regimeDefaults),
       computedAmount: Object.hasOwn(computedAmounts, code) ? computedAmounts[code] : null,
+      defaultAmount: Object.hasOwn(fixedDefaults, code) ? fixedDefaults[code] : null,
       label: codeSources[code as keyof Report1214CodeSources]?.label ?? null,
     }));
   return { amounts: amounts as Report1214Input['amounts'], rows };
@@ -611,14 +631,24 @@ export function assembleReport1214Input({
   mappingIssues.push(...computed.issues);
   mappingIssues.push(
     ...checkAmountOverridesAgainstRegime(profile.amountOverrides, taxIncentives, year),
+    ...checkAmountOverridesAgainstDefaults(profile.amountOverrides, year),
   );
   const { amounts, rows } = assembleAmounts(
     year,
     computed.amounts,
     regimeAmountDefaultsFor(year, taxIncentives, profile.declarations),
+    amountDefaultsFor(year),
     profile.amountOverrides,
     codeSources,
     mappingIssues,
+  );
+  // 834 follows the turnover the report uses for 094 (an override of 094 included)
+  mappingIssues.push(
+    ...applyForm6111ObligationDefault(
+      declarations,
+      (amounts as Record<string, number | undefined>)[TURNOVER_CODE],
+      year,
+    ),
   );
 
   const bankAccount = bankAccountToGql(profile.bankAccount) ?? undefined;
