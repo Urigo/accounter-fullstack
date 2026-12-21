@@ -87,6 +87,8 @@ export default gql`
     affectedCount: Int
     " error messages of the step; null when there are none "
     errors: [String!]
+    " notes on the step's items that need no action and are not failures, such as Deel fee invoices waiting for their receipt; null when there are none "
+    notes: [String!]
   }
 
   " a transaction flagged as a fee by the manual automations "

@@ -10,7 +10,7 @@ import {
 function status(
   step: ManualAutomationStep,
   state: ManualAutomationStepState,
-  extra: { affectedCount?: number; errors?: string[] } = {},
+  extra: { affectedCount?: number; errors?: string[]; notes?: string[] } = {},
 ): ManualAutomationsRunEvent {
   return {
     __typename: 'ManualAutomationStepStatus',
@@ -18,6 +18,7 @@ function status(
     state,
     affectedCount: extra.affectedCount ?? null,
     errors: extra.errors ?? null,
+    notes: extra.notes ?? null,
   };
 }
 
@@ -84,6 +85,7 @@ describe('groupAutomationEvents', () => {
       state: ManualAutomationStepState.Succeeded,
       affectedCount: 1,
       errors: [],
+      notes: [],
     });
     expect(view.steps[ManualAutomationStep.MergeChargesByReference].state).toBe(ManualAutomationStepState.Running);
     expect(view.steps[ManualAutomationStep.FillCreditcardDebitDates].state).toBe('PENDING');

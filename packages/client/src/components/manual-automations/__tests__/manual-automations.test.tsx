@@ -77,6 +77,7 @@ const events: ManualAutomationsRunEvent[] = [
     state: ManualAutomationStepState.Succeeded,
     affectedCount: 0,
     errors: null,
+    notes: null,
   },
   {
     __typename: 'ManualAutomationStepStatus',
@@ -84,6 +85,7 @@ const events: ManualAutomationsRunEvent[] = [
     state: ManualAutomationStepState.Running,
     affectedCount: null,
     errors: null,
+    notes: null,
   },
   {
     __typename: 'ChargesMergedByReference',
@@ -141,6 +143,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.CompletedWithErrors,
           affectedCount: 1,
           errors: ['Failed to merge reference "REF-9"'],
+          notes: null,
         },
         {
           __typename: 'ManualAutomationStepStatus',
@@ -148,6 +151,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Failed,
           affectedCount: null,
           errors: ['DB is down'],
+          notes: null,
         },
       ],
     });
@@ -159,6 +163,27 @@ describe('ManualAutomations screen', () => {
     expect(page.textContent).toContain(
       '1 charge merged · 0 fees flagged · 0 debit dates filled · 0 Deel charges pulled',
     );
+  });
+
+  it("shows a step's notes apart from its errors, without marking it failed", async () => {
+    const note = 'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet';
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.FetchDeelDocuments,
+          state: ManualAutomationStepState.Succeeded,
+          affectedCount: 1,
+          errors: null,
+          notes: [note],
+        },
+      ],
+    });
+
+    expect(page.textContent).toContain('Notes');
+    expect(page.textContent).toContain(note);
+    expect(page.textContent).not.toContain('Some items failed');
   });
 
   it('lists the charges the Deel step pulled', async () => {
@@ -183,6 +208,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Succeeded,
           affectedCount: 1,
           errors: null,
+          notes: null,
         },
       ],
     });
@@ -205,6 +231,7 @@ describe('ManualAutomations screen', () => {
             state: ManualAutomationStepState.NotConfigured,
             affectedCount: 0,
             errors: null,
+            notes: null,
           },
         ],
       },
@@ -248,6 +275,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Running,
           affectedCount: null,
           errors: null,
+          notes: null,
         },
         {
           __typename: 'BusinessDetailsOverrideProposed',
@@ -267,6 +295,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Succeeded,
           affectedCount: 0,
           errors: null,
+          notes: null,
         },
       ],
     });
@@ -301,6 +330,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Running,
           affectedCount: null,
           errors: null,
+          notes: null,
         },
         {
           __typename: 'BusinessDetailsOverrideProposed',
@@ -315,6 +345,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Succeeded,
           affectedCount: 0,
           errors: null,
+          notes: null,
         },
       ],
     });

@@ -108,6 +108,8 @@ type SnapshotTransaction = Pick<
 type StepOutcome = {
   affectedCount: number;
   errors: string[];
+  /** What a person should know about the step's items, which needs no action and is no failure */
+  notes?: string[];
   /** Overrides the end state, which otherwise follows from `errors` */
   state?: Extract<ManualAutomationStepState, 'NOT_CONFIGURED'>;
 };
@@ -128,6 +130,7 @@ function stepStatus(
     state,
     affectedCount: outcome?.affectedCount ?? null,
     errors: outcome?.errors?.length ? outcome.errors : null,
+    notes: outcome?.notes?.length ? outcome.notes : null,
   };
 }
 
@@ -808,12 +811,13 @@ async function* fetchDeelDocuments(
 
   // The sync only knows which charges are left once it cleans up empty ones at the end, so its
   // changes are reported together, after it is done
-  const { charges, bookingIssues } = await syncDeelDocuments(injector);
+  const { charges, bookingIssues, notes } = await syncDeelDocuments(injector);
   for (const { charge, isNew, invoiceCount } of charges) {
     yield { __typename: 'DeelChargeSynced', charge, isNew, invoiceCount };
   }
-  // credits the tenant's settings ask to book but the sync could not are left for a person to book
-  return { affectedCount: charges.length, errors: bookingIssues };
+  // credits the tenant's settings ask to book but the sync could not are left for a person to book;
+  // the fee invoices waiting for their receipt need nothing
+  return { affectedCount: charges.length, errors: bookingIssues, notes };
 }
 
 async function loadReferenceMergePlans(injector: Injector, ownerId: string) {

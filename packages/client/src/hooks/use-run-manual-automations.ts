@@ -19,6 +19,7 @@ import { handleCommonErrors } from '../helpers/error-handling.js';
           state
           affectedCount
           errors
+          notes
         }
         ... on ForeignFeeTransactionFlagged {
           transaction {
