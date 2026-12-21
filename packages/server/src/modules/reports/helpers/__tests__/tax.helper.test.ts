@@ -430,17 +430,13 @@ describe('the reported business in the tax computation', () => {
             }
           : base.get(token as never),
     } as unknown as Injector;
-    const adminContext = {
-      ...(await base.get(AdminContextProvider).getVerifiedAdminContext()),
-      ownerId: 'reported',
-    };
-
     await calculateYearTax(
       injector,
       YEAR,
       new Map([[YEAR, [revenue(1000)]]]),
       undefined,
-      adminContext,
+      undefined,
+      'reported',
     );
 
     expect(new Set(loadedOwners)).toEqual(new Set(['reported']));

@@ -63,6 +63,8 @@ export async function calculateYearTax(
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
   /** The reported business's admin context; defaults to the logged-in one */
   adminContext?: AdminContext,
+  /** The reported business, whose sort codes the computation reads; defaults to the logged-in one */
+  ownerId?: string,
 ) {
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
   const profitAndLoss = profitLossByYear.getOrInsertComputed(year, () =>
@@ -70,7 +72,7 @@ export async function calculateYearTax(
   );
 
   // the reported business's own sort codes, like its tax categories
-  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, adminContext?.ownerId);
+  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerId);
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
@@ -125,7 +127,7 @@ export async function calculateTaxAmounts(
     REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
     BUSINESS_TRIPS: businessTripsSortCodes,
     NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
-  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, adminContext?.ownerId));
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector));
 
   const {
     general: {

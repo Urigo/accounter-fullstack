@@ -178,6 +178,7 @@ describe('loadAnnualTaxData', () => {
       data.decoratedLedgerByYear,
       data.profitLossByYear,
       undefined,
+      OWNER_ID,
     );
     // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
     expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
@@ -190,7 +191,6 @@ describe('loadAnnualTaxData', () => {
       'getVerifiedAdminContext',
     );
     const adminContext = {
-      ownerId: OWNER_ID,
       general: { taxCategories: {} },
       foreignSecurities: { taxCategories: {} },
     } as unknown as AdminContext;

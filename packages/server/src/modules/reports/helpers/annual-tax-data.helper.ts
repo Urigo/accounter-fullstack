@@ -94,8 +94,9 @@ export async function loadOwnerLedger(
  * Loads a business's books up to the end of a tax year and runs the same P&L and tax computation
  * as the tax report. Shared by the annual reports built from those books (6111, 1214).
  *
- * Only the ledger query is scoped to `ownerId`. Financial entities and sort codes are read
- * unfiltered, and `calculateTaxAmounts` reads the year's business trips without an owner filter.
+ * The ledger query and the sort codes' tax treatments are scoped to `ownerId`. Financial entities
+ * and the sort code names are read unfiltered, and `calculateTaxAmounts` reads the year's business
+ * trips without an owner filter.
  * Its tax categories come from `adminContext`, or the session's admin context when that is not
  * given. The result is therefore only fully consistent for the session's active owner: for any
  * other `ownerId`, its ledger is combined with the trips of every business in the session's scope.
@@ -140,6 +141,7 @@ export async function loadAnnualTaxData(
     decoratedLedgerByYear,
     profitLossByYear,
     adminContext,
+    ownerId,
   );
   const { researchAndDevelopmentAddBack, taxableCumulativeResearchAndDevelopment } = taxAmounts;
 
