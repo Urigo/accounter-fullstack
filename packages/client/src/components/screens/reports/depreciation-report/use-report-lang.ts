@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLanguageQueryParam } from '../../../../hooks/use-language-query-param.js';
 import { parseReportLang, REPORT_LANG_QUERY_PARAM, type ReportLang } from './i18n.js';
 
 /**
@@ -10,21 +10,9 @@ import { parseReportLang, REPORT_LANG_QUERY_PARAM, type ReportLang } from './i18
  * search would drop it.
  */
 export function useReportLang(): [ReportLang, (lang: ReportLang) => void] {
-  const { search } = useLocation();
-  const navigate = useNavigate();
-  const lang = parseReportLang(new URLSearchParams(search).get(REPORT_LANG_QUERY_PARAM));
-
-  const setLang = (newLang: ReportLang): void => {
-    const params = new URLSearchParams(window.location.search);
-    // English is the default: keep it out of the URL
-    if (newLang === 'en') {
-      params.delete(REPORT_LANG_QUERY_PARAM);
-    } else {
-      params.set(REPORT_LANG_QUERY_PARAM, newLang);
-    }
-    const next = params.toString();
-    void navigate({ search: next ? `?${next}` : '' }, { replace: true, preventScrollReset: true });
-  };
-
-  return [lang, setLang];
+  return useLanguageQueryParam<ReportLang>({
+    param: REPORT_LANG_QUERY_PARAM,
+    defaultValue: 'en',
+    parse: parseReportLang,
+  });
 }
