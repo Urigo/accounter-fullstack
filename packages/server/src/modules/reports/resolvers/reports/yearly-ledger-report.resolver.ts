@@ -17,8 +17,15 @@ import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
 import { sortEntityRecordsAndAddBalance } from '../../helpers/yearly-ledger-report.helper.js';
 
-/** A balance smaller than this (half an agora) is a rounding remainder, not a balance. */
-const ZERO_BALANCE_TOLERANCE = 0.005;
+/** A ledger record whose sides differ by more than this (half an agora) is not balanced. */
+const IMBALANCE_TOLERANCE = 0.005;
+
+/**
+ * An opening balance smaller than one agora is a rounding remainder, not a balance: an account
+ * with no movement in the year and such an opening gets no card. Its opening would show as
+ * 0.00 or -0.01 on a card of its own.
+ */
+const MIN_OPENING_BALANCE = 0.01;
 
 type CardRecord = Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
   counterParty?: IGetAllFinancialEntitiesResult;
@@ -67,13 +74,25 @@ export const yearlyLedgerReport: ResolverFn<
     return entity;
   };
 
+  const openingByEntity = new Map<string, number>();
+  for (const { entity_id, sum } of openingBalances) {
+    if (entity_id) {
+      openingByEntity.set(entity_id, Number(sum ?? '0'));
+    }
+  }
+
+  // A card always opens at the account's exact balance, a remainder under one agora included, so
+  // that its running and closing balances agree with the trial balance.
   const cards = new Map<string, Card>();
-  const cardOf = (entity: IGetAllFinancialEntitiesResult, openingBalance = 0): Card => {
+  const cardOf = (entity: IGetAllFinancialEntitiesResult): Card => {
     let card = cards.get(entity.id);
     if (!card) {
       card = {
         entity,
-        openingBalance: formatFinancialAmount(openingBalance, defaultLocalCurrency),
+        openingBalance: formatFinancialAmount(
+          openingByEntity.get(entity.id) ?? 0,
+          defaultLocalCurrency,
+        ),
         records: [],
       };
       cards.set(entity.id, card);
@@ -83,10 +102,9 @@ export const yearlyLedgerReport: ResolverFn<
 
   // Every account with an opening balance gets a card, with or without movements in the year,
   // so that the openings of all the cards add up to zero.
-  for (const { entity_id, sum } of openingBalances) {
-    const balance = Number(sum ?? '0');
-    if (entity_id && Math.abs(balance) >= ZERO_BALANCE_TOLERANCE) {
-      cardOf(getEntity(entity_id), balance);
+  for (const [entityId, balance] of openingByEntity) {
+    if (Math.abs(balance) >= MIN_OPENING_BALANCE) {
+      cardOf(getEntity(entityId));
     }
   }
 
@@ -187,7 +205,7 @@ function assertRecordShape(record: IGetLedgerRecordsByDatesResult): void {
       Number(record.debit_local_amount1 ?? '0') -
       Number(record.debit_local_amount2 ?? '0'),
   );
-  if (imbalance > ZERO_BALANCE_TOLERANCE) {
+  if (imbalance > IMBALANCE_TOLERANCE) {
     throw new GraphQLError(`Ledger record is not balanced (ID: ${record.id})`);
   }
   if (
