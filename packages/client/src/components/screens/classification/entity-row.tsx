@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Building2, FolderTree, Receipt, User } from 'lucide-react';
+import { Building2, ChevronDown, ChevronRight, FolderTree, Receipt, User } from 'lucide-react';
 import { draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { pointerOutsideOfPreview } from '@atlaskit/pragmatic-drag-and-drop/element/pointer-outside-of-preview';
 import { setCustomNativeDragPreview } from '@atlaskit/pragmatic-drag-and-drop/element/set-custom-native-drag-preview';
@@ -55,7 +55,18 @@ type EntityRowProps = {
   codeLabel?: string | null;
   /** The code shown is inherited from the sort code. */
   codeInherited?: boolean;
+  /**
+   * Set on a sort code that entities inherit their IRS code from: the row is a branch, open or
+   * closed, with a toggle in front of it. Undefined on every other row.
+   */
+  branchExpanded?: boolean;
+  /** How many entities sit under the branch. */
+  branchCount?: number;
+  onToggleBranch?: (entityId: string) => void;
 };
+
+/** The width the branch toggle and its gap take, so that a branch lines up with its siblings. */
+const BRANCH_TOGGLE_PX = 26;
 
 /**
  * A business or tax category: checkbox, icon, link, and a drag handle for the whole row. Memoised:
@@ -71,10 +82,15 @@ export const EntityRow = memo(function EntityRow({
   inheritedHint,
   codeLabel,
   codeInherited,
+  branchExpanded,
+  branchCount,
+  onToggleBranch,
 }: EntityRowProps): ReactElement {
   const rowRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const editable = isEditableEntity(entity);
+  const isBranch = branchExpanded !== undefined;
+  const padding = isBranch ? Math.max(indent - BRANCH_TOGGLE_PX, 0) : indent;
 
   // Read at drag start, so the row never re-registers because the selection changed.
   const getDragIdsRef = useRef(getDragIds);
@@ -123,8 +139,19 @@ export const EntityRow = memo(function EntityRow({
         (isDragging || saving) && 'opacity-50',
         !editable && 'text-muted-foreground',
       )}
-      style={indent ? { paddingInlineStart: `${indent}px` } : undefined}
+      style={padding ? { paddingInlineStart: `${padding}px` } : undefined}
     >
+      {isBranch && (
+        <button
+          type="button"
+          className="shrink-0 p-0.5 text-muted-foreground hover:text-foreground"
+          aria-label={branchExpanded ? 'Collapse' : 'Expand'}
+          aria-expanded={branchExpanded}
+          onClick={() => onToggleBranch?.(entity.id)}
+        >
+          {branchExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        </button>
+      )}
       {editable ? (
         <Checkbox
           checked={selected}
@@ -166,6 +193,7 @@ export const EntityRow = memo(function EntityRow({
       )}
       {saving && <Spinner className="size-3" />}
       <span className="ms-auto flex shrink-0 items-center gap-1">
+        {isBranch && <span className="text-xs text-muted-foreground">{branchCount}</span>}
         {codeLabel === null && <span className="text-muted-foreground">—</span>}
         {codeLabel != null && <Badge variant="secondary">{codeLabel}</Badge>}
         {codeLabel != null && codeInherited && (
