@@ -4,6 +4,7 @@ import { Currency, SecurityPaymentType, SecurityTradeType } from '../../../../sh
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../../admin-context/types.js';
+import { ScopeProvider } from '../../../auth/providers/scope.provider.js';
 import { ExchangeRateNotAvailableError } from '../../../exchange-rates/helpers/exchange.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
@@ -96,6 +97,10 @@ function makeInjector(params: {
     [
       AdminContextProvider,
       { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
+    ],
+    [
+      ScopeProvider,
+      { getBusinessPreference: async () => Currency.Ils },
     ],
     [
       ForeignSecuritiesProvider,
