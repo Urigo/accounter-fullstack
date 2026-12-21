@@ -132,8 +132,13 @@ business in scope (the owner of the books), as the sort codes screen does.
   code is not among the loaded sort codes go to an **Unknown sort codes** branch (not a drop
   target).
 - Entities in the tree sit under their node as leaf rows, draggable to another node (multi-select
-  applies inside the tree too). In the IRS tab an inherited entity is shown in italics with an
-  "inherited from sort code N" hint; dropping it anywhere gives it its own code.
+  applies inside the tree too). In the IRS tab an entity that only inherits its code sits under the
+  sort code it inherits from, one level deeper: that sort code is a branch of the IRS code, with a
+  toggle and the number of entities under it (open by default). An entity with an IRS code of its
+  own stays directly under the IRS code, next to its sort code, and a sort code nothing inherits
+  from is a plain row. Dropping an inherited entity anywhere gives it its own code. While searching,
+  a sort code stays for a matching entity under it, and a matching sort code keeps all of its
+  entities.
 - Every branch shows the number of entities under it. Toggle **Only codes in use** (on by default)
   hides nodes with no entities, but a node stays visible while something is being dragged so it can
   be dropped on, and while a search is active a node whose own label matches stays visible even when
