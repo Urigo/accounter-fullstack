@@ -347,6 +347,7 @@ __metadata:
   dependencies:
     bob-the-bundler: "npm:7.0.1"
     oxlint: "npm:1.98.0"
+    tslib: "npm:2.9.1"
     zod: "npm:4.6.7"
   languageName: unknown
   linkType: soft
@@ -455,6 +456,7 @@ __metadata:
     bob-the-bundler: "npm:7.0.1"
     iconv-lite: "npm:0.7.3"
     oxlint: "npm:1.98.0"
+    tslib: "npm:2.9.1"
     vitest: "npm:5.1.1"
     zod: "npm:4.6.7"
   languageName: unknown
@@ -467,6 +469,7 @@ __metadata:
     bob-the-bundler: "npm:7.0.1"
     iconv-lite: "npm:0.7.3"
     oxlint: "npm:1.98.0"
+    tslib: "npm:2.9.1"
     vitest: "npm:5.1.1"
     zod: "npm:4.6.7"
   languageName: unknown

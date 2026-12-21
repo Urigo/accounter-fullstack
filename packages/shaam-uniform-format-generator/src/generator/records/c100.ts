@@ -66,7 +66,7 @@ export const C100Schema = z.object({
   foreignCurrencyAmount: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('Document foreign currency final amount'),
   // Field 1218: Currency code (3) - positions 285-287
@@ -75,42 +75,42 @@ export const C100Schema = z.object({
   amountBeforeDiscount: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('Document amount before discount'),
   // Field 1220: Document discount (15) - positions 303-317
   documentDiscount: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('Document discount amount'),
   // Field 1221: Document amount after discount, not including VAT (15) - positions 318-332
   amountAfterDiscountExcludingVat: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('Amount after discount excluding VAT'),
   // Field 1222: VAT amount (15) - positions 333-347
   vatAmount: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('VAT amount'),
   // Field 1223: Document amount including VAT (15) - positions 348-362
   amountIncludingVat: z
     .string()
     .max(15)
-    .regex(/^(\d{1,13}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,13}(\.\d{2})?|)$/)
     .default('')
     .describe('Document amount including VAT'),
   // Field 1224: Withholding tax amount (12) - positions 363-374
   withholdingTaxAmount: z
     .string()
     .max(12)
-    .regex(/^(\d{1,10}(\.\d{2})?|)$/)
+    .regex(/^(-?\d{1,10}(\.\d{2})?|)$/)
     .default('')
     .describe('Withholding tax amount'),
   // Field 1225: Customer key at seller or provider key at buyer (15) - positions 375-389
