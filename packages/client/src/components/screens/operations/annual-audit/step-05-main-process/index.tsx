@@ -233,8 +233,9 @@ export function Step05MainProcess(props: Step05Props) {
           toDate: `${year}-12-31` as TimelessDateString,
           isShowZeroedAccounts: true,
         }),
+        openInNewTab: true,
       },
-      { label: 'Review Tax Report', href: ROUTES.REPORTS.TAX(year) },
+      { label: 'Review Tax Report', href: ROUTES.REPORTS.TAX(year), openInNewTab: true },
     ];
   }, [year, adminBusinessId, working, baseline, bsHref, pnlHref]);
 
