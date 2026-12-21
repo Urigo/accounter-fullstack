@@ -40,9 +40,10 @@ function record(
 }
 
 const FINANCIAL_ENTITIES = [
-  { id: 'bank', sort_code: 100 },
-  { id: 'revenue', sort_code: 800 },
-  { id: 'rnd', sort_code: 920 },
+  { id: 'bank', sort_code: 100, owner_id: OWNER_ID },
+  { id: 'revenue', sort_code: 800, owner_id: OWNER_ID },
+  { id: 'rnd', sort_code: 920, owner_id: OWNER_ID },
+  { id: 'other-owner-entity', sort_code: 800, owner_id: 'other-owner' },
 ] as unknown as IGetAllFinancialEntitiesResult[];
 
 const SORT_CODES = [
@@ -59,18 +60,21 @@ const LEDGER = [
 
 function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   const getLedgerRecordsByDates = vi.fn(async () => ledger);
+  const ownerAdminContext = {
+    general: { taxCategories: {} },
+    foreignSecurities: { taxCategories: {} },
+  };
+  const loadSortCodes = vi.fn(async () => SORT_CODES);
   const providers = new Map<unknown, unknown>([
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
-    [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: loadSortCodes } }],
     // read by the tax computation (`calculateTaxAmounts`)
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          general: { taxCategories: {} },
-          foreignSecurities: { taxCategories: {} },
-        }),
+        getVerifiedAdminContext: async () => ownerAdminContext,
+        adminContextByOwnerIdLoader: { load: async () => ownerAdminContext },
       },
     ],
     [
@@ -85,7 +89,7 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
-  return { injector, getLedgerRecordsByDates };
+  return { injector, getLedgerRecordsByDates, loadSortCodes };
 }
 
 describe('loadAnnualTaxData', () => {
@@ -94,7 +98,7 @@ describe('loadAnnualTaxData', () => {
   });
 
   it("reads the owner's books up to the end of the year", async () => {
-    const { injector, getLedgerRecordsByDates } = fakeInjector();
+    const { injector, getLedgerRecordsByDates, loadSortCodes } = fakeInjector();
     const data = await loadAnnualTaxData(injector, OWNER_ID, 2025);
 
     expect(getLedgerRecordsByDates).toHaveBeenCalledWith({
@@ -102,9 +106,15 @@ describe('loadAnnualTaxData', () => {
       toDate: '2025-12-31',
       ownerId: OWNER_ID,
     });
+    expect(loadSortCodes).toHaveBeenCalledWith(OWNER_ID);
     expect(data.ledgerRecords).toBe(LEDGER);
-    expect(data.financialEntities).toBe(FINANCIAL_ENTITIES);
+    expect(data.financialEntities).toEqual([
+      FINANCIAL_ENTITIES[0],
+      FINANCIAL_ENTITIES[1],
+      FINANCIAL_ENTITIES[2],
+    ]);
     expect(data.financialEntitiesById.get('rnd')).toBe(FINANCIAL_ENTITIES[2]);
+    expect(data.financialEntitiesById.has('other-owner-entity')).toBe(false);
     expect(data.sortCodes).toBe(SORT_CODES);
     expect([...data.ledgerByYear.keys()]).toEqual([2022, 2023, 2024, 2025]);
     expect(data.ledgerByYear.get(2025)).toHaveLength(2);
@@ -166,6 +176,7 @@ describe('loadAnnualTaxData', () => {
     expect(calculateYearTax).toHaveBeenCalledWith(
       injector,
       2025,
+      OWNER_ID,
       data.decoratedLedgerByYear,
       data.profitLossByYear,
     );

@@ -123,6 +123,12 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(result.errors).toEqual([]);
     expect(result.missingAdminContextTaxCategories).toEqual([]);
     expect(getLedgerRecordsByFilters).not.toHaveBeenCalled();
+    expect(calculateYearTax).toHaveBeenCalledWith(
+      expect.anything(),
+      2024,
+      OWNER,
+      expect.any(Map),
+    );
     expect(sides(result)).toEqual([
       {
         debit: DEFERRED_ASSET,

@@ -92,6 +92,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const ledgerRecords = await injector.get(LedgerProvider).getLedgerRecordsByDates({
       fromDate: startOfTimelessYear(fromYear),
       toDate: endOfTimelessYear(year),
+      ownerId: charge.owner_id,
     });
 
     const financialEntities = await injector
@@ -114,6 +115,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const { annualTaxExpenseAmount } = await calculateYearTax(
       injector,
       year,
+      charge.owner_id,
       decoratedLedgerByYear,
     );
 

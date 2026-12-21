@@ -19,20 +19,22 @@ const INCOME = 'tax-category-income';
 const BANK = 'bank-account';
 
 function mockInjector(): Injector {
+  const ownerContext = {
+    general: { taxCategories: {} },
+    foreignSecurities: {
+      taxCategories: {
+        FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: ADJUSTMENT,
+        FOREIGN_SECURITIES_FAIR_VALUE_GAIN: GAIN,
+        FOREIGN_SECURITIES_FAIR_VALUE_LOSS: LOSS,
+      },
+    },
+  };
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          general: { taxCategories: {} },
-          foreignSecurities: {
-            taxCategories: {
-              FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: ADJUSTMENT,
-              FOREIGN_SECURITIES_FAIR_VALUE_GAIN: GAIN,
-              FOREIGN_SECURITIES_FAIR_VALUE_LOSS: LOSS,
-            },
-          },
-        }),
+        getVerifiedAdminContext: async () => ownerContext,
+        adminContextByOwnerIdLoader: { load: async () => ownerContext },
       },
     ],
     [
@@ -67,7 +69,7 @@ describe('calculateTaxAmounts with a securities fair value charge', () => {
     // the books' profit counts the gain
     const profitBeforeTax = 1300;
 
-    const result = await calculateTaxAmounts(mockInjector(), 2024, records, 0, 0, profitBeforeTax);
+    const result = await calculateTaxAmounts(mockInjector(), 2024, records, 0, 0, profitBeforeTax, 'owner');
 
     expect(result.securitiesFairValue.amount).toBeCloseTo(-300, 6);
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
@@ -77,7 +79,7 @@ describe('calculateTaxAmounts with a securities fair value charge', () => {
     const records = [record(BANK, INCOME, 1000), record(LOSS, ADJUSTMENT, 200)];
     const profitBeforeTax = 800;
 
-    const result = await calculateTaxAmounts(mockInjector(), 2024, records, 0, 0, profitBeforeTax);
+    const result = await calculateTaxAmounts(mockInjector(), 2024, records, 0, 0, profitBeforeTax, 'owner');
 
     expect(result.securitiesFairValue.amount).toBeCloseTo(200, 6);
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
@@ -88,7 +90,7 @@ describe('calculateTaxAmounts with a securities fair value charge', () => {
     const records = [record(BANK, INCOME, 1000), record(GAIN, ADJUSTMENT, 300)];
     const profitBeforeTax = 700;
 
-    const result = await calculateTaxAmounts(mockInjector(), 2025, records, 0, 0, profitBeforeTax);
+    const result = await calculateTaxAmounts(mockInjector(), 2025, records, 0, 0, profitBeforeTax, 'owner');
 
     expect(result.securitiesFairValue.amount).toBeCloseTo(300, 6);
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);

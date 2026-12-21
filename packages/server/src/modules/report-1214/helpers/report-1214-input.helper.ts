@@ -14,7 +14,6 @@ import { selectAnnualId } from '../../financial-entities/helpers/admin-businesse
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
-import { withActiveOwnerBooks } from '../../reports/helpers/active-owner-books.helper.js';
 import {
   loadAnnualTaxData,
   type AnnualTaxData,
@@ -39,7 +38,6 @@ import type {
   Report1214ProfileProto,
   ShareholderProto,
 } from '../types.js';
-import { isActiveReport1214Owner } from './owner.helper.js';
 import {
   CODE_SOURCES,
   codeSourcesNeedTaxData,
@@ -658,29 +656,24 @@ export interface Report1214TaxDataResult {
 
 export interface ResolveReport1214TaxDataParams {
   year: number;
-  ownerId: string;
-  /** Whether `ownerId` is the session's active business (see `isActiveReport1214Owner`). */
-  isActiveOwner: () => Promise<boolean>;
-  /** Loads the books (`loadAnnualTaxData`). */
+  /** Loads the books of the report's owner (`loadAnnualTaxData`). */
   load: () => Promise<AnnualTaxData>;
   /** The code sources of the computed amounts; `CODE_SOURCES` unless a test passes its own. */
   codeSources?: Report1214CodeSources;
 }
 
 /**
- * Loads the books of a tax year for the computed amounts, when it is safe and useful:
+ * Loads the books of a tax year for the computed amounts, when useful:
  *
  * - Nothing is loaded (and nothing reported) when no code of the year needs the books.
- * - The year must have a generator layout, and the owner must be the session's active business:
- *   the tax computation reads the session's settings, so another owner's books would be mixed
- *   with them. Otherwise a `computationSkipped` warning says why.
+ * - The year must have a generator layout. The tax computation is scoped to the report's owner
+ *   (ledger, entities, sort codes, admin context, trips), so it is safe for any business in the
+ *   caller's read scope.
  * - A failing load or tax computation (e.g. no corporate tax rate for the year) is a
  *   `computationFailed` warning; the report goes on with the overrides only.
  */
 export async function resolveReport1214TaxData({
   year,
-  ownerId,
-  isActiveOwner,
   load,
   codeSources = CODE_SOURCES,
 }: ResolveReport1214TaxDataParams): Promise<Report1214TaxDataResult> {
@@ -688,45 +681,26 @@ export async function resolveReport1214TaxData({
   if (!codeSourcesNeedTaxData(year, codeSources)) {
     return { tax: null, issues: [] };
   }
-  const outcome = await withActiveOwnerBooks(isActiveOwner, load, {
-    // the check's own failures (FORBIDDEN included) are not a reason to skip: they propagate
-    noActiveBusiness: 'THROW',
-    loadFailure: 'CAPTURE',
-  });
-  switch (outcome.status) {
-    case 'LOADED':
-      return { tax: outcome.data, issues: [] };
-    case 'SKIPPED':
-      return {
-        tax: null,
-        issues: [
-          mappingIssue(
-            REPORT_1214_MAPPING_RULES.computationSkipped,
-            'warning',
-            'amounts',
-            `Amounts were not computed from the books: business ${ownerId} is not the active business. Switch to it to compute them, or set them in the 1214 profile`,
-          ),
-        ],
-      };
-    case 'FAILED': {
-      console.error('Failed to compute 1214 amounts from the books:', outcome.error);
-      // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
-      const reason =
-        outcome.error instanceof GraphQLError
-          ? outcome.error.message
-          : 'The tax computation from the books failed (see server log)';
-      return {
-        tax: null,
-        issues: [
-          mappingIssue(
-            REPORT_1214_MAPPING_RULES.computationFailed,
-            'warning',
-            'amounts',
-            `Amounts could not be computed from the books of ${year} (${reason}): set them in the 1214 profile`,
-          ),
-        ],
-      };
-    }
+  try {
+    return { tax: await load(), issues: [] };
+  } catch (error) {
+    console.error('Failed to compute 1214 amounts from the books:', error);
+    // only a GraphQLError (e.g. "No tax rate for year") carries a message meant for users
+    const reason =
+      error instanceof GraphQLError
+        ? error.message
+        : 'The tax computation from the books failed (see server log)';
+    return {
+      tax: null,
+      issues: [
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.computationFailed,
+          'warning',
+          'amounts',
+          `Amounts could not be computed from the books of ${year} (${reason}): set them in the 1214 profile`,
+        ),
+      ],
+    };
   }
 }
 
@@ -752,8 +726,6 @@ export async function buildReport1214Input(
         .getShareholdersByOwnerAndYearLoader.load({ ownerId, year }),
       resolveReport1214TaxData({
         year,
-        ownerId,
-        isActiveOwner: () => isActiveReport1214Owner(injector, ownerId),
         load: () => loadAnnualTaxData(injector, ownerId, year),
       }),
       injector.get(TaxIncentivesProvider).getRegimesByOwnerIdLoader.load(ownerId),

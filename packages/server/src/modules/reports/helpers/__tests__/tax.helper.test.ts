@@ -14,6 +14,8 @@ import {
 } from '../tax.helper.js';
 
 const YEAR = 2025;
+const OWNER_ID = 'owner-1';
+const OTHER_OWNER_ID = 'owner-2';
 const BANK_SORT_CODE = 100;
 
 let recordId = 0;
@@ -44,21 +46,38 @@ const rnd = (amount: number) => entry(['rnd-salaries', 930], BANK, amount);
 const reserve = (amount: number, entityId = 'vacation-reserve') =>
   entry([entityId, 931], BANK, amount);
 
-function fakeInjector(taxExcludedCategoryIds: string[] = []) {
+const ownerContext = (fineTaxCategoryId: string) => ({
+  general: {
+    taxCategories: {
+      fineTaxCategoryId,
+      untaxableGiftsTaxCategoryId: 'gifts',
+      salaryExcessExpensesTaxCategoryId: 'salary-excess',
+    },
+  },
+  foreignSecurities: { taxCategories: {} },
+});
+
+const DEFAULT_OWNER_CONTEXT = ownerContext('fines');
+
+function fakeInjector(
+  taxExcludedCategoryIds: string[] = [],
+  options: {
+    ownerContexts?: Record<string, ReturnType<typeof ownerContext> | undefined>;
+    taxCategories?: Array<{ id: string; owner_id?: string; tax_excluded?: boolean }>;
+    getBusinessTripsByDates?: (params: Record<string, unknown>) => Promise<unknown[]>;
+  } = {},
+) {
+  const getBusinessTripsByDates = vi.fn(options.getBusinessTripsByDates ?? (async () => []));
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          general: {
-            taxCategories: {
-              fineTaxCategoryId: 'fines',
-              untaxableGiftsTaxCategoryId: 'gifts',
-              salaryExcessExpensesTaxCategoryId: 'salary-excess',
-            },
-          },
-          foreignSecurities: { taxCategories: {} },
-        }),
+        getVerifiedAdminContext: async () => DEFAULT_OWNER_CONTEXT,
+        adminContextByOwnerIdLoader: {
+          load: async (ownerId: string) =>
+            options.ownerContexts?.[ownerId] ??
+            (ownerId === OWNER_ID ? DEFAULT_OWNER_CONTEXT : null),
+        },
       },
     ],
     [
@@ -69,12 +88,17 @@ function fakeInjector(taxExcludedCategoryIds: string[] = []) {
         },
       },
     ],
-    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [BusinessTripsProvider, { getBusinessTripsByDates }],
     [
       TaxCategoriesProvider,
       {
         getAllTaxCategories: async () =>
-          taxExcludedCategoryIds.map(id => ({ id, tax_excluded: true })),
+          options.taxCategories ??
+          taxExcludedCategoryIds.map(id => ({
+            id,
+            owner_id: OWNER_ID,
+            tax_excluded: true,
+          })),
       },
     ],
   ]);
@@ -87,7 +111,12 @@ async function taxableIncome(
   year = YEAR,
   taxExcludedCategoryIds: string[] = [],
 ) {
-  const result = await calculateYearTax(fakeInjector(taxExcludedCategoryIds), year, ledgerByYear);
+  const result = await calculateYearTax(
+    fakeInjector(taxExcludedCategoryIds),
+    year,
+    OWNER_ID,
+    ledgerByYear,
+  );
   return { ...result, profitBeforeTax: result.profitAndLoss.profitBeforeTax.amount };
 }
 
@@ -295,5 +324,69 @@ describe('computeDeferredTax', () => {
       deferredTaxAssetCreated: 0,
       deferredTaxAssetUtilized: 0,
     });
+  });
+});
+
+describe('owner-scoped tax inputs', () => {
+  it("uses the requested owner's fine category, not the active business's", async () => {
+    const records = [entry(['fines-b', 900], BANK, 100)];
+    const ledgerByYear = new Map([[YEAR, records]]);
+    const taxCategories = [
+      { id: 'reserve-b', owner_id: OTHER_OWNER_ID, tax_excluded: true },
+    ];
+
+    const resultForB = await calculateYearTax(
+      fakeInjector([], {
+        ownerContexts: { [OTHER_OWNER_ID]: ownerContext('fines-b') },
+        taxCategories,
+      }),
+      YEAR,
+      OTHER_OWNER_ID,
+      ledgerByYear,
+    );
+    expect(resultForB.fines.records).toHaveLength(1);
+
+    const resultForA = await calculateYearTax(
+      fakeInjector([], { taxCategories }),
+      YEAR,
+      OWNER_ID,
+      ledgerByYear,
+    );
+    expect(resultForA.fines.records).toEqual([]);
+  });
+
+  it("filters excluded tax categories and business trips by the requested owner", async () => {
+    const ledgerByYear = new Map([[YEAR, [revenue(1000), reserve(300, 'reserve-b')]]]);
+    const taxCategories = [
+      { id: 'reserve-b', owner_id: OTHER_OWNER_ID, tax_excluded: true },
+    ];
+    const tripParams: Array<Record<string, unknown>> = [];
+
+    const resultForB = await calculateYearTax(
+      fakeInjector([], {
+        taxCategories,
+        getBusinessTripsByDates: async params => {
+          tripParams.push(params);
+          return [];
+        },
+      }),
+      YEAR,
+      OTHER_OWNER_ID,
+      ledgerByYear,
+    );
+    expect(resultForB.reserves.amount).toBe(0);
+    expect(tripParams[0]).toMatchObject({
+      fromDate: `${YEAR}-01-01`,
+      toDate: `${YEAR}-12-31`,
+      ownerId: OTHER_OWNER_ID,
+    });
+
+    const resultForA = await calculateYearTax(
+      fakeInjector([], { taxCategories }),
+      YEAR,
+      OWNER_ID,
+      ledgerByYear,
+    );
+    expect(resultForA.reserves.amount).not.toBe(0);
   });
 });

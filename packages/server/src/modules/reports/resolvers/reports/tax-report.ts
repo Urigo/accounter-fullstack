@@ -43,9 +43,11 @@ export const taxReport: ResolverFn<
   const toYear = Math.max(...years);
   const from = startOfTimelessYear(fromYear);
   const to = endOfTimelessYear(toYear);
+  // The report is computed for the request's active business; read its books and settings only.
+  const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const ledgerRecords = await injector
     .get(LedgerProvider)
-    .getLedgerRecordsByDates({ fromDate: from, toDate: to });
+    .getLedgerRecordsByDates({ fromDate: from, toDate: to, ownerId });
 
   const financialEntities = await injector.get(FinancialEntitiesProvider).getAllFinancialEntities();
 
@@ -85,7 +87,7 @@ export const taxReport: ResolverFn<
       currentTaxExpense,
       taxableLoss,
       mixedRateLoss,
-    } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
+    } = await calculateYearTax(injector, year, ownerId, decoratedLedgerByYear, profitLossByYear);
 
     yearlyReports.push({
       year,

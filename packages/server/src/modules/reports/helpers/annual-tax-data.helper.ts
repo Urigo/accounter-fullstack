@@ -23,7 +23,7 @@ export type TaxAmounts = Awaited<ReturnType<typeof calculateTaxAmounts>>;
 /** A business's books up to the end of a tax year, with the year's P&L and tax computation. */
 export type AnnualTaxData = {
   year: number;
-  /** The owner whose ledger was read: the only owner-scoped input (see `loadAnnualTaxData`). */
+  /** The owner whose books and settings were read; every input below is scoped to it. */
   ownerId: string;
   /** Every ledger record of the owner from the start of the books up to the end of `year`. */
   ledgerRecords: IGetLedgerRecordsByDatesResult[];
@@ -56,10 +56,9 @@ export type OwnerLedger = Pick<
 
 /**
  * Reads the owner's ledger from the start of the books up to the end of `year`, grouped by year,
- * with the financial entities and sort codes. Only the ledger query is scoped to `ownerId` (see
- * `loadAnnualTaxData`); nothing here reads session settings, so it is safe for any owner in the read
- * scope. Pass the result to `loadAnnualTaxData` to share one read between readers of the same
- * books.
+ * with the owner's financial entities and sort codes. Every read is scoped to `ownerId`; nothing
+ * here reads session settings, so it is safe for any owner in the read scope. Pass the result to
+ * `loadAnnualTaxData` to share one read between readers of the same books.
  */
 export async function loadOwnerLedger(
   injector: Injector,
@@ -68,12 +67,16 @@ export async function loadOwnerLedger(
 ): Promise<OwnerLedger> {
   const fromDate = timelessDateFromParts(1990, 1, 1); // TODO: maybe take company init date as from date
   const toDate = endOfTimelessYear(year);
-  const [ledgerRecords, financialEntities, sortCodes] = await Promise.all([
+  const [ledgerRecords, allFinancialEntities, sortCodes] = await Promise.all([
     // the report is per business: read that business's books, not the session's default owner
     injector.get(LedgerProvider).getLedgerRecordsByDates({ fromDate, toDate, ownerId }),
     injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
-    injector.get(SortCodesProvider).getAllSortCodes(),
+    injector.get(SortCodesProvider).getSortCodesByOwnerIdLoader.load(ownerId),
   ]);
+  const ownerIdLower = ownerId.toLowerCase();
+  const financialEntities = allFinancialEntities.filter(
+    entity => entity.owner_id?.toLowerCase() === ownerIdLower,
+  );
 
   const financialEntitiesById = new Map<string, IGetAllFinancialEntitiesResult>(
     financialEntities.map(entity => [entity.id, entity]),
@@ -93,18 +96,10 @@ export async function loadOwnerLedger(
  * Loads a business's books up to the end of a tax year and runs the same P&L and tax computation
  * as the tax report. Shared by the annual reports built from those books (6111, 1214).
  *
- * Only the ledger query is scoped to `ownerId`. Financial entities and sort codes are read
- * unfiltered, and `calculateTaxAmounts` reads the session's admin context (tax categories) and the
- * year's business trips without an owner filter. The result is therefore only consistent for the
- * session's active owner: for any other `ownerId`, its ledger is combined with the active owner's
- * tax settings and the trips of every business in the session's scope.
- *
- * The 1214 report only calls this for the active owner, through `withActiveOwnerBooks`
- * (`active-owner-books.helper.ts`, which also explains why). The 6111 report does not yet guard
- * against it: it accepts any business in the read scope, as it did before this function was
- * extracted.
- * Making the result correct for any owner means passing `ownerId` on to `calculateTaxAmounts`
- * (`AdminContextProvider.adminContextByOwnerIdLoader`, business trips filtered by owner).
+ * Everything is read for `ownerId`: the ledger, its financial entities and sort codes, the owner's
+ * admin context (tax categories), the excluded tax categories and the year's business trips. The
+ * result is therefore consistent for any owner in the caller's read scope, not only the session's
+ * active business. Corporate tax rates are the only year-level (not owner-level) input.
  *
  * The year is not validated here: callers must check it (e.g. 2000–2100) before calling.
  */
@@ -137,6 +132,7 @@ export async function loadAnnualTaxData(
   const taxAmounts = await calculateYearTax(
     injector,
     year,
+    ownerId,
     decoratedLedgerByYear,
     profitLossByYear,
   );

@@ -50,10 +50,13 @@ export function researchAndDevelopmentForTax(
 /**
  * The tax computation of `year`, shared by the tax report, the tax-expense charge and 6111 so they
  * always agree. `decoratedLedgerByYear` must hold `year` and the two years before it (section 20A).
+ * Every owner-scoped input is read for `ownerId` (ledger is passed in by the caller), not for the
+ * session's active business.
  */
 export async function calculateYearTax(
   injector: Injector,
   year: number,
+  ownerId: string,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
 ) {
@@ -77,6 +80,7 @@ export async function calculateYearTax(
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
+    ownerId,
   );
 
   return {
@@ -96,17 +100,14 @@ export async function calculateTaxAmounts(
   yearlyResearchAndDevelopmentExpensesAmount: number,
   threeYearsResearchAndDevelopmentExpensesForTax: number,
   profitBeforeTaxAmount: number,
+  ownerId: string,
 ) {
-  const {
-    general: {
-      taxCategories: {
-        fineTaxCategoryId,
-        untaxableGiftsTaxCategoryId,
-        salaryExcessExpensesTaxCategoryId,
-      },
-    },
-    foreignSecurities: { taxCategories: securitiesTaxCategories },
-  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  const adminContextProvider = injector.get(AdminContextProvider);
+  // Read the settings of the business whose books are being computed, not the session's active
+  // business: a report may be opened for another business in the caller's read scope.
+  const ownerContext = await adminContextProvider.adminContextByOwnerIdLoader.load(ownerId);
+  const taxCategories = ownerContext?.general.taxCategories;
+  const securitiesTaxCategories = ownerContext?.foreignSecurities.taxCategories;
 
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
@@ -116,6 +117,7 @@ export async function calculateTaxAmounts(
     .getBusinessTripsByDates({
       fromDate: `${year}-01-01` as TimelessDateString,
       toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
     })
     .then(
       async businessTrips =>
@@ -132,17 +134,22 @@ export async function calculateTaxAmounts(
     throw new GraphQLError('No tax rate for year');
   }
 
+  const ownerIdLower = ownerId.toLowerCase();
   const excludedTaxCategories = await injector
     .get(TaxCategoriesProvider)
     .getAllTaxCategories()
-    .then(res => res.filter(tc => !!tc.tax_excluded).map(tc => tc.id));
+    .then(res =>
+      res
+        .filter(tc => tc.owner_id?.toLowerCase() === ownerIdLower && !!tc.tax_excluded)
+        .map(tc => tc.id),
+    );
 
   const untaxableGiftsFilter: FilteringOptions = {
-    rule: taxCategoryId => taxCategoryId === untaxableGiftsTaxCategoryId,
+    rule: taxCategoryId => taxCategoryId === taxCategories?.untaxableGiftsTaxCategoryId,
     negate: true,
   };
   const finesFilter: FilteringOptions = {
-    rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
+    rule: taxCategoryId => taxCategoryId === taxCategories?.fineTaxCategoryId,
     negate: true,
   };
   const reservesFilter: FilteringOptions = {
@@ -166,8 +173,8 @@ export async function calculateTaxAmounts(
   // when sold, on their cost
   const securitiesFairValueTaxCategoryIds = new Set(
     [
-      securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
-      securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
+      securitiesTaxCategories?.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
+      securitiesTaxCategories?.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
     ].filter(Boolean),
   );
   const securitiesFairValueFilter: FilteringOptions = {
@@ -203,7 +210,8 @@ export async function calculateTaxAmounts(
     negate: true,
   };
   const salaryExcessExpensesFilter: FilteringOptions = {
-    rule: financialEntityId => financialEntityId === salaryExcessExpensesTaxCategoryId,
+    rule: financialEntityId =>
+      financialEntityId === taxCategories?.salaryExcessExpensesTaxCategoryId,
     negate: true,
   };
   const yearlyRndExcludedRndFilter: FilteringOptions = {
