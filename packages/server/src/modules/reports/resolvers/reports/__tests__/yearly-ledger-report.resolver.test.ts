@@ -209,6 +209,38 @@ describe('yearlyLedgerReport', () => {
     expect(cards.map(card => card.entity.id).sort()).toEqual(['expenses', 'revenue']);
   });
 
+  it('leaves out an account with no movement whose opening is a remainder under one agora', async () => {
+    const ledger = [
+      record('2023-02-01', 'bank', 'equity', 100),
+      record('2023-03-01', 'equity', 'bank', 99.992),
+      record('2023-04-01', 'deposit', 'prepaid', 0.01),
+      record('2024-02-01', 'expenses', 'revenue', 50),
+    ];
+    const { cards } = await run(2024, ledger);
+
+    // equity and bank are 0.008 off zero: no cards. A whole agora is a balance: cards.
+    expect(cards.map(card => card.entity.id).sort()).toEqual([
+      'deposit',
+      'expenses',
+      'prepaid',
+      'revenue',
+    ]);
+  });
+
+  it('opens a card at the exact balance when the opening is a remainder under one agora', async () => {
+    const ledger = [
+      record('2023-02-01', 'bank', 'equity', 100),
+      record('2023-03-01', 'equity', 'bank', 99.992),
+      record('2024-02-01', 'bank', 'revenue', 50),
+    ];
+    const { byEntity } = await run(2024, ledger);
+    const bank = byEntity.get('bank');
+
+    expect(bank?.openingBalance.raw).toBeCloseTo(-0.008, 6);
+    expect(bank?.closingBalance.raw).toBeCloseTo(-50.008, 6);
+    expect(byEntity.has('equity')).toBe(false);
+  });
+
   it('sorts the cards by sort code, then by name', async () => {
     const { cards } = await run(2024);
 
