@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -48,7 +48,7 @@ const getLastFlightByDateAndAttendeeId = sql<IGetLastFlightByDateAndAttendeeIdQu
 
 const addBusinessTripAttendees = sql<IAddBusinessTripAttendeesQuery>`
   INSERT INTO accounter_schema.business_trips_attendees (business_trip_id, attendee_business_id, arrival, departure, owner_id)
-  VALUES ($businessTripId, $businessId, $arrival, $departure, $ownerId)
+  VALUES ($businessTripId!, $businessId!, $arrival, $departure, $ownerId!)
   ON CONFLICT DO NOTHING
   RETURNING *;`;
 
@@ -146,7 +146,7 @@ export class BusinessTripAttendeesProvider {
     return getLastFlightByDateAndAttendeeId.run(params, this.db);
   }
 
-  public async addBusinessTripAttendees(params: IAddBusinessTripAttendeesParams) {
+  public async addBusinessTripAttendees(params: OptionalOwnerId<IAddBusinessTripAttendeesParams>) {
     if (params.businessTripId) {
       this.getBusinessTripsAttendeesByBusinessTripIdLoader.clear(params.businessTripId);
     }

@@ -24,7 +24,7 @@ const getChargeUnbalancedBusinessesByChargeIds = sql<IGetChargeUnbalancedBusines
 
 const insertChargeUnbalancedBusinesses = sql<IInsertChargeUnbalancedBusinessesQuery>`
   INSERT INTO accounter_schema.charge_unbalanced_ledger_businesses (charge_id, business_id, remark, owner_id)
-  VALUES $$unbalancedBusinesses(chargeId, businessId, remark, ownerId)
+  VALUES $$unbalancedBusinesses(chargeId!, businessId!, remark, ownerId!)
   ON CONFLICT DO NOTHING
   RETURNING *;
 `;

@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -44,7 +44,7 @@ const updateBusinessTripTravelAndSubsistenceExpense = sql<IUpdateBusinessTripTra
 
 const insertBusinessTripTravelAndSubsistenceExpense = sql<IInsertBusinessTripTravelAndSubsistenceExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_tns (id, expense_type, owner_id)
-  VALUES($id, $expenseType, $ownerId)
+  VALUES($id!, $expenseType, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripTravelAndSubsistenceExpense = sql<IDeleteBusinessTripTravelAndSubsistenceExpenseQuery>`
@@ -110,7 +110,7 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
   }
 
   public async insertBusinessTripTravelAndSubsistenceExpense(
-    params: IInsertBusinessTripTravelAndSubsistenceExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripTravelAndSubsistenceExpenseParams>,
   ) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripTravelAndSubsistenceExpense.run(

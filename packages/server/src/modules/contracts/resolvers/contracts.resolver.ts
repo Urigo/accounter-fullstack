@@ -1,5 +1,5 @@
 import { GraphQLError } from 'graphql';
-import { formatFinancialAmount } from '../../../shared/helpers/index.js';
+import { formatFinancialAmount, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { normalizeDocumentType } from '../../documents/resolvers/common.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
@@ -73,7 +73,7 @@ export const contractsResolvers: ContractsModule.Resolvers = {
   Mutation: {
     createContract: async (_, { input }, { injector }) => {
       try {
-        const params: IInsertContractParams = {
+        const params: OptionalOwnerId<IInsertContractParams> = {
           amount: input.amount.raw,
           billingCycle: input.billingCycle,
           clientId: input.clientId,

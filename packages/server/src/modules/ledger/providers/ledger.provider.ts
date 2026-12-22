@@ -249,14 +249,14 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     value_date
   )
   VALUES $$ledgerRecords(
-    chargeId,
+    chargeId!,
     creditEntity1,
     creditEntity2,
     creditForeignAmount1,
     creditForeignAmount2,
     creditLocalAmount1,
     creditLocalAmount2,
-    currency,
+    currency!,
     debitEntity1,
     debitEntity2,
     debitForeignAmount1,
@@ -264,10 +264,10 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     debitLocalAmount1,
     debitLocalAmount2,
     description,
-    invoiceDate,
-    ownerId,
+    invoiceDate!,
+    ownerId!,
     reference,
-    valueDate
+    valueDate!
   )
   RETURNING *;
 `;

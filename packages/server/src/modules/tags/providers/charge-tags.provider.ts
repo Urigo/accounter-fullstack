@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -35,7 +35,7 @@ const clearAllChargeTags = sql<IClearAllChargeTagsQuery>`
     WHERE charge_id IN $$chargeIds;`;
 
 const insertChargeTag = sql<IInsertChargeTagQuery>`
-    INSERT INTO accounter_schema.charge_tags (charge_id, tag_id, part, owner_id) VALUES ($chargeId, $tagId, $part, $ownerId) ON CONFLICT DO NOTHING;`;
+    INSERT INTO accounter_schema.charge_tags (charge_id, tag_id, part, owner_id) VALUES ($chargeId!, $tagId!, $part, $ownerId!) ON CONFLICT DO NOTHING;`;
 
 const updateChargeTagPart = sql<IUpdateChargeTagPartQuery>`
     UPDATE accounter_schema.charge_tags
@@ -101,7 +101,10 @@ export class ChargeTagsProvider {
     await clearAllChargeTags.run({ chargeIds }, client ?? this.db);
   }
 
-  public async insertChargeTag(params: IInsertChargeTagParams, dbConnection?: IDatabaseConnection) {
+  public async insertChargeTag(
+    params: OptionalOwnerId<IInsertChargeTagParams>,
+    dbConnection?: IDatabaseConnection,
+  ) {
     if (params.chargeId) {
       this.invalidateTagsByChargeID(params.chargeId);
     }

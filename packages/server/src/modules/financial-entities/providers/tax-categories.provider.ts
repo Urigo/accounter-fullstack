@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -175,12 +175,12 @@ RETURNING *;
 
 const insertTaxCategory = sql<IInsertTaxCategoryQuery>`
   INSERT INTO accounter_schema.tax_categories (id, hashavshevet_name, tax_excluded, revalue_at_year_end, owner_id)
-  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId)
+  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId!)
   RETURNING *;`;
 
 const insertBusinessTaxCategory = sql<IInsertBusinessTaxCategoryQuery>`
   INSERT INTO accounter_schema.business_tax_category_match (business_id, owner_id, tax_category_id)
-  VALUES ($businessId, $ownerId, $taxCategoryId)
+  VALUES ($businessId!, $ownerId!, $taxCategoryId!)
   RETURNING *;`;
 
 const deleteBusinessTaxCategory = sql<IDeleteBusinessTaxCategoryQuery>`
@@ -381,7 +381,7 @@ export class TaxCategoriesProvider {
     return updateBusinessTaxCategory.run(params, this.db);
   }
 
-  public async insertTaxCategory(params: IInsertTaxCategoryParams) {
+  public async insertTaxCategory(params: OptionalOwnerId<IInsertTaxCategoryParams>) {
     if (!params.id) {
       throw new Error('Missing required parameters');
     }

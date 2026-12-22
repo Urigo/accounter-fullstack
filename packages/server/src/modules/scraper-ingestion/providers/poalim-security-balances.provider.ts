@@ -49,14 +49,14 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
     delay_in_min
   )
   VALUES $$balances(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    securityKey,
-    asOfDate,
-    scrapedAt,
-    units,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    securityKey!,
+    asOfDate!,
+    scrapedAt!,
+    units!,
     morningUnits,
     lastRate,
     baseRate,

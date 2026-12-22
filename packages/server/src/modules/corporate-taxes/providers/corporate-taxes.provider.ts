@@ -45,7 +45,7 @@ const updateCorporateTax = sql<IUpdateCorporateTaxQuery>`
 
 const insertCorporateTax = sql<IInsertCorporateTaxQuery>`
   INSERT INTO accounter_schema.corporate_tax_variables (corporate_id, date, tax_rate, original_tax_rate, owner_id)
-  VALUES ($corporateId, $date, $taxRate, $originalTaxRate, $ownerId)
+  VALUES ($corporateId!, $date!, $taxRate!, $originalTaxRate, $ownerId!)
   RETURNING *`;
 
 const deleteCorporateTax = sql<IDeleteCorporateTaxQuery>`

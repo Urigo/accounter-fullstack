@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -52,7 +52,7 @@ const insertDepreciationDisposal = sql<IInsertDepreciationDisposalQuery>`
     original_amount, original_currency, proceeds, description
   )
   VALUES (
-    $ownerId, $depreciationId, $chargeId, $type, $refundMode, $disposalDate, $disposedCost,
+    $ownerId!, $depreciationId!, $chargeId, $type!, $refundMode, $disposalDate!, $disposedCost,
     $originalAmount, $originalCurrency, $proceeds, $description
   )
   RETURNING *;`;
@@ -140,7 +140,7 @@ export class DepreciationDisposalsProvider {
     return disposals;
   }
 
-  public async insertDisposal(params: IInsertDepreciationDisposalParams) {
+  public async insertDisposal(params: OptionalOwnerId<IInsertDepreciationDisposalParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertDepreciationDisposal.run(reassureOwnerIdExists(params, ownerId), this.db);

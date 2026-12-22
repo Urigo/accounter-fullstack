@@ -217,7 +217,7 @@ const batchUpdateAccountantApproval = sql<IBatchUpdateAccountantApprovalQuery>`
 
 const generateCharge = sql<IGenerateChargeQuery>`
   INSERT INTO accounter_schema.charges (owner_id, type, accountant_status, user_description, tax_category_id, optional_vat, documents_optional_flag, is_property)
-  VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
+  VALUES ($ownerId!, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
 

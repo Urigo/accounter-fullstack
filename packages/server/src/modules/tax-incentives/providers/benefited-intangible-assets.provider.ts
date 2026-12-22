@@ -35,11 +35,11 @@ const insertBenefitedIntangibleAsset = sql<IInsertBenefitedIntangibleAssetQuery>
     opening_as_of_year
   )
   VALUES (
-    $ownerId,
-    $kind,
-    $description,
-    $developmentStartDate,
-    $fromYear,
+    $ownerId!,
+    $kind!,
+    $description!,
+    $developmentStartDate!,
+    $fromYear!,
     $toYear,
     $productGroup,
     $openingQualifyingRd,

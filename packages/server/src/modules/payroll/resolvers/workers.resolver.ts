@@ -227,6 +227,11 @@ export const workersResolvers: PayrollModule.Resolvers = {
       const workerId = await injector.get(TenantAwareDBClient).transaction(async client => {
         let businessId = input.businessId ?? null;
         if (!businessId) {
+          if (!name) {
+            throw new GraphQLError('Give either businessId or name', {
+              extensions: { code: 'BAD_USER_INPUT' },
+            });
+          }
           const [entity] = await injector
             .get(FinancialEntitiesProvider)
             .insertFinancialEntity(
