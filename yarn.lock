@@ -212,7 +212,7 @@ __metadata:
     "@graphql-hive/logger": "npm:2.0.0"
     "@graphql-mesh/compose-cli": "npm:2.0.0"
     "@graphql-mesh/fusion-runtime": "npm:3.0.8"
-    "@graphql-mesh/transport-connect": "npm:0.13.5"
+    "@graphql-mesh/transport-connect": "npm:0.14.1"
     "@graphql-tools/utils": "npm:13.2.2"
     "@omnigraph/json-schema": "npm:0.114.0"
     bob-the-bundler: "npm:7.0.1"
@@ -3133,7 +3133,39 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-mesh/transport-connect@npm:0.13.5, @graphql-mesh/transport-connect@npm:^0.13.5":
+"@graphql-mesh/transport-connect@npm:0.14.1":
+  version: 0.14.1
+  resolution: "@graphql-mesh/transport-connect@npm:0.14.1"
+  dependencies:
+    "@apollo/subgraph": "npm:^2.17.1"
+    "@graphql-hive/logger": "npm:^2.0.0"
+    "@graphql-hive/signal": "npm:^3.1.0"
+    "@graphql-mesh/cross-helpers": "npm:^0.4.19"
+    "@graphql-mesh/json-selection": "npm:^0.1.3"
+    "@graphql-mesh/string-interpolation": "npm:^0.6.4"
+    "@graphql-mesh/transport-common": "npm:^2.0.5"
+    "@graphql-mesh/types": "npm:^0.108.1"
+    "@graphql-mesh/utils": "npm:^0.108.4"
+    "@graphql-tools/utils": "npm:^13.2.3"
+    "@whatwg-node/fetch": "npm:^0.12.1"
+    "@whatwg-node/promise-helpers": "npm:^2.0.2"
+    dataloader: "npm:^2.2.2"
+    dset: "npm:^3.1.3"
+    fast-xml-parser: "npm:^5.12.1"
+    graphql-fields: "npm:^2.0.3"
+    graphql-scalars: "npm:^2.0.1"
+    http-string-parser: "npm:^0.0.6"
+    json-machete: "npm:^0.98.1"
+    pascal-case: "npm:^3.1.2"
+    qs: "npm:^6.17.2"
+    tslib: "npm:^2.9.1"
+  peerDependencies:
+    graphql: ^16.0.0 || ^17.0.0
+  checksum: 10c0/b39cdfcc9269fac5ed401acfdf75d6a1cb4ae39184839893cce132543a0f27b13acdd5a99825c3ac21b56a1484b7d2b324010412a70554ffc0fec1df90180fe8
+  languageName: node
+  linkType: hard
+
+"@graphql-mesh/transport-connect@npm:^0.13.5":
   version: 0.13.5
   resolution: "@graphql-mesh/transport-connect@npm:0.13.5"
   dependencies:
@@ -18519,7 +18551,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"qs@npm:^6.12.3, qs@npm:^6.17.1, qs@npm:^6.7.0":
+"qs@npm:^6.12.3, qs@npm:^6.17.1, qs@npm:^6.17.2, qs@npm:^6.7.0":
   version: 6.17.2
   resolution: "qs@npm:6.17.2"
   dependencies:
