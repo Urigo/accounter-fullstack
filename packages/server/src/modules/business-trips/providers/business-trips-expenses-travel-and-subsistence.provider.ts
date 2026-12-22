@@ -21,14 +21,14 @@ const getBusinessTripsTravelAndSubsistenceExpensesByBusinessTripIds = sql<IGetBu
   FROM accounter_schema.business_trips_transactions_tns a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isBusinessTripIds = 0 OR t.business_trip_id IN $$businessTripIds);`;
+  WHERE t.business_trip_id = ANY($businessTripIds!::UUID[]);`;
 
 const getBusinessTripsTravelAndSubsistenceExpensesByIds = sql<IGetBusinessTripsTravelAndSubsistenceExpensesByIdsQuery>`
   SELECT *
   FROM accounter_schema.business_trips_transactions_tns a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isIds = 0 OR t.id IN $$expenseIds);`;
+  WHERE t.id = ANY($expenseIds!::UUID[]);`;
 
 const updateBusinessTripTravelAndSubsistenceExpense = sql<IUpdateBusinessTripTravelAndSubsistenceExpenseQuery>`
   UPDATE accounter_schema.business_trips_transactions_tns
@@ -69,8 +69,7 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     const businessTripsTravelAndSubsistenceExpenses =
       await getBusinessTripsTravelAndSubsistenceExpensesByBusinessTripIds.run(
         {
-          isBusinessTripIds: businessTripIds.length > 0 ? 1 : 0,
-          businessTripIds,
+          businessTripIds: [...businessTripIds],
         },
         this.db,
       );
@@ -90,8 +89,7 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     const businessTripsTravelAndSubsistenceExpenses =
       await getBusinessTripsTravelAndSubsistenceExpensesByIds.run(
         {
-          isIds: expenseIds.length > 0 ? 1 : 0,
-          expenseIds,
+          expenseIds: [...expenseIds],
         },
         this.db,
       );

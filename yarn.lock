@@ -394,6 +394,7 @@ __metadata:
     "@opentelemetry/sdk-trace": "npm:3.2.0"
     "@opentelemetry/semantic-conventions": "npm:1.45.0"
     "@pgtyped/cli": "npm:2.6.0"
+    "@pgtyped/parser": "npm:2.6.0"
     "@pgtyped/runtime": "npm:2.6.0"
     "@types/node": "npm:26.6.12"
     "@types/pg": "npm:8.23.1"
@@ -7239,7 +7240,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pgtyped/parser@npm:^2.4.2, @pgtyped/parser@npm:^2.6.0":
+"@pgtyped/parser@npm:2.6.0, @pgtyped/parser@npm:^2.4.2, @pgtyped/parser@npm:^2.6.0":
   version: 2.6.0
   resolution: "@pgtyped/parser@npm:2.6.0"
   dependencies:

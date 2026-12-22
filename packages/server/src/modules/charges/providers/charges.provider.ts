@@ -512,8 +512,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
       -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
-      -- least one date of its own on or before the earlier of the two upper bounds. A month's
-      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- least one date of its own on or before the earlier of the two upper bounds. A monthly
+      -- report then aggregates the charges of that month, not every charge since it. Near today the
       -- bound leaves out almost nothing and building its set costs more than it saves, so it
       -- applies only to a bound more than six months back. Either way the exact filters decide.
       AND (
@@ -802,7 +802,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.open_docs_flag,
       bbc.business_array,
       bbc.filtered_business_array AS main_business_array,
-      b.id AS business_id,
+      b.id AS "business_id?",
       COALESCE(b.can_settle_with_receipt, FALSE) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
       btc.business_trip_id,
@@ -883,7 +883,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   SELECT
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
-    COUNT(*) OVER () AS total_count,
+    COUNT(*) OVER ()::int AS "total_count!",
     mi.missing_info,
     (
       SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id

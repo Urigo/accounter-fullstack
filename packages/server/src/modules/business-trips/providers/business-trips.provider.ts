@@ -54,7 +54,7 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
     FROM accounter_schema.business_trips_attendees
     GROUP BY business_trips_attendees.business_trip_id)
   SELECT DISTINCT ON (bt.id) bt.*,
-    btc.charge_id,
+    btc.charge_id AS "charge_id?",
     business_trips_dates.from_date,
     business_trips_dates.to_date
   FROM accounter_schema.business_trips bt
