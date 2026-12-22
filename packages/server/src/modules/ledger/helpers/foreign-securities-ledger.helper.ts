@@ -1,6 +1,6 @@
 import type { SecuritiesTaxCategoryKey } from '../../../__generated__/types.js';
 import { Currency, SecurityTradeType } from '../../../shared/enums.js';
-import { formatCurrency } from '../../../shared/helpers/index.js';
+import { dateToTimelessDateString, formatCurrency } from '../../../shared/helpers/index.js';
 import type { StrictLedgerProto } from '../../../shared/types/index.js';
 import { executionAmountInCurrency } from '../../foreign-securities/helpers/match-security-executions.helper.js';
 import { getExecutionBankRate } from '../../foreign-securities/helpers/security-disposal.helper.js';
@@ -270,28 +270,68 @@ export function buildIncomeReversalEntry(
   );
 }
 
+/** `YYYY-MM-DD` as the app shows dates, `DD/MM/YYYY`. */
+export function displayDate(date: string | Date): string {
+  const timeless = typeof date === 'string' ? date : dateToTimelessDateString(date);
+  const [year, month, day] = timeless.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+/** The note a record's details carry about the day its exchange rate was taken from. */
+export function rateDateNote(date: string | Date): string {
+  return `rate of ${displayDate(date)}`;
+}
+
+/**
+ * Adds the day an entry's exchange rate was taken from to its details, when neither of its dates is
+ * that day: a ledger record stores no rate date of its own, so this is where a reader sees it. An
+ * entry booked on its rate's day (its invoice date) needs no note.
+ */
+export function withRateDateNote(entry: StrictLedgerProto): StrictLedgerProto {
+  const { exchangeRateDate, invoiceDate, valueDate } = entry;
+  if (!exchangeRateDate) {
+    return entry;
+  }
+  const rateDay =
+    typeof exchangeRateDate === 'string'
+      ? exchangeRateDate.slice(0, 10)
+      : dateToTimelessDateString(exchangeRateDate);
+  if (rateDay === invoiceDate || rateDay === valueDate) {
+    return entry;
+  }
+  const note = rateDateNote(rateDay);
+  return {
+    ...entry,
+    description: entry.description ? `${entry.description} (${note})` : note,
+  };
+}
+
 /**
  * Prices a foreign-currency base entry at the given rate instead of its own day's: both sides of
  * its line are revalued from their foreign amounts, and the entry carries the pricing it took. Its
- * value date stays, so it is still booked on the day the cash moved.
+ * value date stays, so the cash still moves on the day it did. Given an `invoiceDate`, the entry is
+ * booked on it (the day the rate belongs to); otherwise, when the rate's day is neither of its
+ * dates, its details say which day it was (`withRateDateNote`).
  */
 export function priceEntryAtRate(
   entry: StrictLedgerProto,
   rate: number,
-  pricing: Pick<StrictLedgerProto, 'exchangeRateDate' | 'currencyRate'>,
+  pricing: Pick<StrictLedgerProto, 'exchangeRateDate' | 'currencyRate'> &
+    Partial<Pick<StrictLedgerProto, 'invoiceDate'>>,
 ): StrictLedgerProto {
   if (entry.debitAmount1 == null || entry.creditAmount1 == null) {
     throw new LedgerError(
       `Cannot reprice "${entry.description ?? entry.id}": it has no foreign-currency amounts`,
     );
   }
-  return {
+  return withRateDateNote({
     ...entry,
     localCurrencyDebitAmount1: entry.debitAmount1 * rate,
     localCurrencyCreditAmount1: entry.creditAmount1 * rate,
     exchangeRateDate: pricing.exchangeRateDate,
     currencyRate: pricing.currencyRate,
-  };
+    invoiceDate: pricing.invoiceDate ?? entry.invoiceDate,
+  });
 }
 
 export type CancelledPaymentExecution = Pick<

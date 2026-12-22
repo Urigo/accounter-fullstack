@@ -18,10 +18,9 @@ import {
  * - rate PnL            = C × (R_s − R_lot)
  * - local (ILS) PnL     = F × R_s − C × R_lot = price PnL + rate PnL
  *
- * Which rates go in depends on the question. The ledger counts the sale at the rate its cash leg
- * was booked at and each lot at the rate it was bought at; a tax computation
- * counts both at the representative rate of their trade dates; the bank cross-check, at the bank's
- * own rates.
+ * Which rates go in depends on the question. The ledger and the capital gain both count the sale
+ * and each lot at the representative rate of their event dates (`securityExecutionEventDate`), so
+ * the two agree; the bank cross-check, at the bank's own rates.
  */
 
 /** Fractional units (funds, ETFs) leave float residue; anything below this counts as nothing */
