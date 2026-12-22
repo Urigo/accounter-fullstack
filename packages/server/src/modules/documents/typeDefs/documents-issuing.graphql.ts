@@ -317,4 +317,9 @@ export default gql`
     numPayments: Int
     firstPayment: Float
   }
+
+  extend type ChargeMetadata {
+    " The income payments of the charge that no receipt covers yet, oldest first: the ones a receipt is still to be issued for. A charge paid in parts gets a receipt per payment, so it can have a receipt and still be waiting for another. The owner's receipts are matched against the payments in their currency, oldest payment first; a receipt in another currency counts as covering the whole charge. Empty for a charge that is not income "
+    paymentsAwaitingReceipt: [Transaction!]!
+  }
 `;

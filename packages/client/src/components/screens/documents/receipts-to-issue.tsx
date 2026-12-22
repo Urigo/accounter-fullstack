@@ -9,8 +9,9 @@ import { UserContext } from '../../../providers/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PreviewDocumentModal } from '../../common/modals/preview-document-modal.js';
 import {
+  awaitingSince,
+  byPaymentAwaitingReceipt,
   nextChargeIds,
-  paidOn,
   receiptsToIssueFilter,
 } from '../../documents/receipts-to-issue/receipts-to-issue.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -48,6 +49,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
             isFee
             sourceDescription
           }
+          metadata {
+            paymentsAwaitingReceipt {
+              id
+              effectiveDate
+              amount {
+                formatted
+              }
+            }
+          }
         }
       }
     }
@@ -77,7 +87,10 @@ export function ReceiptsToIssuePage(): ReactElement {
   const reload = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
   useOnDocumentIssued(reload);
 
-  const charges = useMemo(() => data?.charges.edges.map(edge => edge.node) ?? [], [data]);
+  const charges = useMemo(
+    () => byPaymentAwaitingReceipt(data?.charges.edges.map(edge => edge.node) ?? []),
+    [data],
+  );
   const next = useMemo(() => nextChargeIds(charges), [charges]);
   const severalBusinesses = useMemo(
     () => new Set(charges.map(charge => charge.ownerId)).size > 1,
@@ -148,7 +161,12 @@ export function ReceiptsToIssuePage(): ReactElement {
             </TableHeader>
             <TableBody>
               {charges.map(charge => {
-                const date = paidOn(charge.transactions);
+                const date = awaitingSince(charge);
+                const awaiting = charge.metadata?.paymentsAwaitingReceipt ?? [];
+                // Part of the charge already has its receipt: show what is left, and of how much
+                const partlyReceipted =
+                  awaiting.length > 0 &&
+                  awaiting.length < charge.transactions.filter(tx => !tx.isFee).length;
                 const isNext = next.has(charge.id);
                 const description =
                   charge.userDescription ??
@@ -167,7 +185,16 @@ export function ReceiptsToIssuePage(): ReactElement {
                       </Link>
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
-                      {charge.totalAmount?.formatted ?? '—'}
+                      {partlyReceipted ? (
+                        <>
+                          {awaiting.map(payment => payment.amount.formatted).join(' + ')}
+                          <div className="text-xs text-muted-foreground">
+                            left of {charge.totalAmount?.formatted ?? '—'}
+                          </div>
+                        </>
+                      ) : (
+                        (charge.totalAmount?.formatted ?? '—')
+                      )}
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       {isNext && (

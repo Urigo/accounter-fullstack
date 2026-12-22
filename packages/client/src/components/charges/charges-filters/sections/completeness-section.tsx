@@ -18,6 +18,12 @@ type ToggleDef = { name: ToggleKey; label: string; tooltip?: string };
 const MISSING_DATA: ToggleDef[] = [
   { name: 'withoutInvoice', label: 'Without Invoice' },
   { name: 'withoutReceipt', label: 'Without Receipts' },
+  {
+    name: 'withPaymentsAwaitingReceipt',
+    label: 'Payments Awaiting Receipt',
+    tooltip:
+      'Income with a payment no receipt covers yet, including one paid in parts that has a receipt for some payments',
+  },
   { name: 'withoutDocuments', label: 'Without Documents' },
   { name: 'withoutTransactions', label: 'Without Transactions' },
   { name: 'withoutLedger', label: 'Without Ledger' },

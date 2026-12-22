@@ -418,6 +418,118 @@ export function getLinkedDocumentsAttributes(
   };
 }
 
+/** A receipt-type document of a charge, as far as receipt coverage needs it. */
+export type ChargeReceipt = {
+  type: string;
+  total_amount: number | null;
+  currency_code: string | null;
+  creditor_id: string | null;
+};
+
+const RECEIPT_TYPES = new Set<string>([DocumentType.Receipt, DocumentType.InvoiceReceipt]);
+
+/** Amounts closer than this are the same amount: document totals are floats. */
+const AMOUNT_TOLERANCE = 0.005;
+
+/**
+ * The income payments of a charge that no receipt covers yet, oldest first. A charge paid in parts
+ * gets a receipt per payment, issued as each arrives (receipts are numbered in issue order and
+ * dated by the payment), so a charge can have a receipt and still be waiting for another.
+ *
+ * `payments` are the charge's income lines with any SWIFT fee added back
+ * ({@link filterAndHandleSwiftTransactions}), the amount the client paid and a receipt is drafted
+ * for. `bankTransactions` are the charge's lines as the bank booked them, for the amount that
+ * reached the account. A receipt may carry either, so the owner's receipts are matched to payments
+ * in their currency in two steps:
+ *
+ * 1. A receipt for exactly one payment's amount (either of the two) covers that payment.
+ * 2. The other receipts are added up and cover the oldest remaining payments their total reaches,
+ *    as receipts are issued in payment order, each payment by the smaller of its two amounts; a
+ *    total that reaches part of a payment leaves the rest of it waiting.
+ *
+ * A receipt in a currency none of the payments is in, or one with no amount or currency, cannot be
+ * matched, so the charge is treated as covered: as it was before receipts were counted per payment.
+ */
+export function getPaymentsAwaitingReceipt(
+  payments: IGetTransactionsByChargeIdsResult[],
+  bankTransactions: IGetTransactionsByChargeIdsResult[],
+  documents: ChargeReceipt[],
+  ownerId: string,
+): IGetTransactionsByChargeIdsResult[] {
+  const receipts = documents.filter(
+    doc => RECEIPT_TYPES.has(doc.type) && doc.creditor_id === ownerId,
+  );
+  const paymentCurrencies = new Set<string>(payments.map(payment => payment.currency));
+  if (
+    receipts.some(
+      receipt =>
+        receipt.total_amount == null ||
+        !receipt.currency_code ||
+        !paymentCurrencies.has(receipt.currency_code),
+    )
+  ) {
+    return [];
+  }
+
+  const bankAmounts = new Map(bankTransactions.map(tx => [tx.id, Number(tx.amount)]));
+  const remaining = [...payments]
+    .sort(
+      (a, b) =>
+        getTransactionDebitDate(a).localeCompare(getTransactionDebitDate(b)) ||
+        a.id.localeCompare(b.id),
+    )
+    .map(payment => {
+      const paid = Number(payment.amount);
+      return { payment, paid, booked: bankAmounts.get(payment.id) ?? paid, covered: false };
+    });
+  const sameAmount = (a: number, b: number) => Math.abs(a - b) < AMOUNT_TOLERANCE;
+
+  // 1. Receipts for exactly one payment
+  const pooled = new Map<string, number>();
+  for (const receipt of receipts) {
+    const amount = Math.abs(receipt.total_amount!);
+    const match = remaining.find(
+      item =>
+        !item.covered &&
+        item.payment.currency === receipt.currency_code &&
+        (sameAmount(amount, item.paid) || sameAmount(amount, item.booked)),
+    );
+    if (match) {
+      match.covered = true;
+    } else {
+      pooled.set(receipt.currency_code!, (pooled.get(receipt.currency_code!) ?? 0) + amount);
+    }
+  }
+
+  // 2. The rest, oldest payment first
+  const awaiting: IGetTransactionsByChargeIdsResult[] = [];
+  for (const item of remaining) {
+    if (item.covered) {
+      continue;
+    }
+    // A payment counts by the smaller of its two amounts here, so this step agrees with comparing
+    // totals, as the charges filter does (withPaymentsAwaitingReceipt)
+    const pool = pooled.get(item.payment.currency) ?? 0;
+    const least = Math.min(item.paid, item.booked);
+    if (pool > least - AMOUNT_TOLERANCE) {
+      pooled.set(item.payment.currency, pool - least);
+      continue;
+    }
+    pooled.set(item.payment.currency, 0);
+    awaiting.push(
+      pool > AMOUNT_TOLERANCE
+        ? { ...item.payment, amount: (item.paid - pool).toFixed(2) }
+        : item.payment,
+    );
+  }
+  return awaiting;
+}
+
+/** True when the charge has an invoice that the owner issued: what is left to issue is a receipt. */
+export function hasOwnInvoice(documents: ChargeReceipt[], ownerId: string): boolean {
+  return documents.some(doc => doc.type === DocumentType.Invoice && doc.creditor_id === ownerId);
+}
+
 export function getDocumentDateOutOfTransactions(
   transactions: IGetTransactionsByChargeIdsResult[],
 ): TimelessDateString | undefined {

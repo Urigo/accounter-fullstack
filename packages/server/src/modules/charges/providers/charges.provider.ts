@@ -403,6 +403,42 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.documents WHERE charge_id IS NOT NULL
       ))
+      -- Income payments no receipt covers yet, per currency: the payments of the charge (its lines
+      -- other than fees, money in) add up to more than the receipts its owner issued. A receipt
+      -- with no amount, or in a currency none of the payments is in, cannot be compared, and the
+      -- charge counts as covered.
+      AND ($withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT paid.charge_id
+        FROM (
+          SELECT t.charge_id, t.currency::TEXT AS currency, sum(t.amount) AS total
+          FROM accounter_schema.transactions t
+          WHERE t.is_fee IS NOT TRUE AND t.amount > 0
+          GROUP BY t.charge_id, t.currency
+        ) paid
+        LEFT JOIN (
+          SELECT d.charge_id, d.currency_code::TEXT AS currency,
+            sum(abs(d.total_amount::NUMERIC)) AS total
+          FROM accounter_schema.documents d
+          JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+          WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+          GROUP BY d.charge_id, d.currency_code
+        ) receipted ON receipted.charge_id = paid.charge_id AND receipted.currency = paid.currency
+        WHERE paid.total - COALESCE(receipted.total, 0) > 0.005
+          AND paid.charge_id NOT IN (
+            SELECT d.charge_id
+            FROM accounter_schema.documents d
+            JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+            WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+              AND (
+                d.total_amount IS NULL OR d.currency_code IS NULL
+                OR NOT EXISTS (
+                  SELECT 1 FROM accounter_schema.transactions t
+                  WHERE t.charge_id = d.charge_id AND t.is_fee IS NOT TRUE AND t.amount > 0
+                    AND t.currency::TEXT = d.currency_code::TEXT
+                )
+              )
+          )
+      ))
       AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT d.charge_id FROM accounter_schema.documents d
         JOIN accounter_schema.documents_issued di ON di.id = d.id
@@ -865,7 +901,10 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHEN 'EXPENSE' THEN ec.transactions_event_amount <= 0
         ELSE FALSE
       END
-      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR ec.no_invoices_required IS FALSE)
+      AND (
+        ($withoutReceipt::BOOLEAN IS NOT TRUE AND $withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE)
+        OR ec.no_invoices_required IS FALSE
+      )
   ),
 
   -- Step 4: missing info, only when the filter is set -------------------------------------------
@@ -1086,6 +1125,8 @@ export interface ChargesListFilters {
   excludedFreeText?: string | null;
   withoutInvoice?: boolean | null;
   withoutReceipt?: boolean | null;
+  /** Income charges with a payment no receipt covers yet (one paid in parts can have a receipt) */
+  withPaymentsAwaitingReceipt?: boolean | null;
   withoutDocuments?: boolean | null;
   withOpenDocuments?: boolean | null;
   /** Charges with an open issue (a discussion) on themselves or on any item they hold */
@@ -1335,6 +1376,7 @@ export class ChargesProvider {
       excludedFreeTextNumeric: escapeLikePattern(toNumericSearchText(excludedFreeText)),
       withoutInvoice: filters.withoutInvoice ?? false,
       withoutReceipt: filters.withoutReceipt ?? false,
+      withPaymentsAwaitingReceipt: filters.withPaymentsAwaitingReceipt ?? false,
       withoutDocuments: filters.withoutDocuments ?? false,
       withOpenDocuments: filters.withOpenDocuments ?? false,
       withOpenIssues: filters.withOpenIssues ?? false,

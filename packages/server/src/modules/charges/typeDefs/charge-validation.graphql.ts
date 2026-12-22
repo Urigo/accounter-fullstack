@@ -87,6 +87,8 @@ export default gql`
     withoutInvoice: Boolean
     " Include only charges with no receipt-type document (RECEIPT or INVOICE_RECEIPT). It also leaves out charges whose counterparty is marked as not requiring invoices "
     withoutReceipt: Boolean
+    " Include only charges with an income payment that no receipt covers yet: income with no receipt at all, and income paid in parts that has a receipt for some payments but not for all. Tested per currency: the payments (the charge's money-in lines other than fees) add up to more than the receipts and invoice-receipts its owner issued. A receipt in a currency none of the payments is in counts as covering the charge. Like withoutReceipt, it leaves out charges whose counterparty is marked as not requiring invoices. Charge.metadata.paymentsAwaitingReceipt lists the payments "
+    withPaymentsAwaitingReceipt: Boolean
     " ignored: this filter is not applied "
     unbalanced: Boolean
       @deprecated(reason: "Ignored: the charges filter does not apply it. It will be removed")
