@@ -402,6 +402,174 @@ describe('computeCurrentTax', () => {
   });
 });
 
+describe('computeCurrentTax with a securities capital result', () => {
+  const twoRates = { taxRate: 0.075, specialTaxRate: 0.23 };
+
+  it('offsets a capital loss against securities income only, and carries the rest', () => {
+    // regular-rate income: 400 deposit interest, 150 dividends, and a 2,900 capital loss
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: -1800,
+      specialTaxableIncomeAmount: 400 + 150 - 2900,
+      capitalResultAmount: -2900,
+      capitalLossOffsetRoom: 150,
+    });
+
+    expect(result.capitalLossOffset).toBe(150);
+    expect(result.capitalLoss).toBe(2750);
+    // the deposit interest stays taxable
+    expect(result.currentTaxExpense).toBeCloseTo(400 * 0.23);
+    expect(result.taxableIncomeLoss).toBe(1800);
+    expect(result.specialTaxableIncomeLoss).toBe(0);
+    expect(result.taxableLoss).toBe(1800 + 2750);
+    expect(result.taxBaskets.map(({ basket, income }) => [basket, income])).toEqual([
+      ['PREFERRED_RATE', -1800],
+      ['REGULAR_RATE', 400],
+      ['CAPITAL', -2750],
+    ]);
+    // the capital loss will save tax at the regular rate
+    expect(result.taxBaskets[2]!.lossTax).toBeCloseTo(2750 * 0.23);
+  });
+
+  it('never offsets a capital loss against business income, at one rate either', () => {
+    const result = computeCurrentTax({
+      taxRate: 0.23,
+      specialTaxRate: 0.23,
+      taxableIncomeAmount: 1000,
+      specialTaxableIncomeAmount: -300,
+      capitalResultAmount: -300,
+    });
+
+    expect(result.currentTaxExpense).toBeCloseTo(230);
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.taxableIncomeLoss).toBe(0);
+    expect(result.mixedRateLoss).toBe(false);
+    expect(result.taxBaskets.map(({ basket }) => basket)).toEqual(['ALL', 'CAPITAL']);
+  });
+
+  it('offsets no more of the capital loss than the income its basket still has', () => {
+    // 100 of dividends, 150 of other regular-rate expenses: the basket has no income to offset
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 - 150 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 100,
+    });
+
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.specialTaxableIncomeLoss).toBe(50);
+    expect(result.currentTaxExpense).toBe(0);
+  });
+
+  it('uses the whole capital loss when the securities income covers it', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 500 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 500,
+    });
+
+    expect(result.capitalLossOffset).toBe(300);
+    expect(result.capitalLoss).toBe(0);
+    expect(result.currentTaxExpense).toBeCloseTo(200 * 0.23);
+    expect(result.taxBaskets.map(({ basket }) => basket)).toEqual([
+      'PREFERRED_RATE',
+      'REGULAR_RATE',
+    ]);
+  });
+
+  it('taxes a capital gain in its basket and marks the tax on it', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 400 + 600,
+      capitalResultAmount: 600,
+    });
+
+    expect(result.capitalLoss).toBe(0);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.23);
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(600 * 0.23);
+  });
+
+  it('marks no more capital gain tax than the tax of the basket', () => {
+    // other regular-rate expenses of 500 leave 100 of the 600 gain taxable
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 600 - 500,
+      capitalResultAmount: 600,
+    });
+
+    expect(result.taxBaskets[1]!.tax).toBeCloseTo(100 * 0.23);
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(100 * 0.23);
+  });
+});
+
+describe('computeDeferredTax with a carried capital loss', () => {
+  it('books an asset for the capital loss the year could not offset', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'REGULAR_RATE', tax: 92, lossTax: 0 },
+          { basket: 'CAPITAL', tax: 0, lossTax: 632.5 },
+        ],
+        openingDeferredTaxAsset: {},
+      }),
+    ).toEqual({
+      currentTaxExpense: 92,
+      deferredTaxAssetCreated: { CAPITAL: 632.5 },
+      deferredTaxAssetUtilized: {},
+    });
+  });
+
+  it('uses the capital asset against the tax on a capital gain only', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 75, lossTax: 0 },
+          // 230 of tax, of which 138 on a capital gain
+          { basket: 'REGULAR_RATE', tax: 230, capitalGainTax: 138, lossTax: 0 },
+        ],
+        openingDeferredTaxAsset: { CAPITAL: 632.5 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 167,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { CAPITAL: 138 },
+    });
+  });
+
+  it('uses the capital asset first, then the asset of the basket', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [{ basket: 'REGULAR_RATE', tax: 230, capitalGainTax: 138, lossTax: 0 }],
+        openingDeferredTaxAsset: { CAPITAL: 100, REGULAR_RATE: 500 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 0,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { CAPITAL: 100, REGULAR_RATE: 130 },
+    });
+  });
+
+  it('leaves the capital asset alone in a year with no capital gain', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [{ basket: 'ALL', tax: 230, lossTax: 0 }],
+        openingDeferredTaxAsset: { CAPITAL: 632.5 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 230,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: {},
+    });
+  });
+});
+
 describe('computeDeferredTax', () => {
   const oneRate = (annualTaxExpenseAmount: number) => [
     {

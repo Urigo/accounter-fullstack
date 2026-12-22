@@ -112,6 +112,14 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           raw
           formatted
         }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
+          raw
+          formatted
+        }
         mixedRateLoss
       }
       reference {
@@ -184,6 +192,14 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           formatted
         }
         specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
           raw
           formatted
         }
@@ -545,6 +561,36 @@ export const TaxReport = (): ReactElement => {
                       <TableCell />
                     </TableRow>
                   </>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLoss.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Of it, Capital Loss (carried against capital gains only)')}
+                    </TableCell>
+                    <TableCell>{report.capitalLoss.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLoss.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLossOffset.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Capital Loss Offset Against Securities Dividends and Interest')}
+                    </TableCell>
+                    <TableCell>{report.capitalLossOffset.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
                 )}
                 <TableRow>
                   <TableHead>{t('Annual Tax Expense')}</TableHead>

@@ -206,15 +206,49 @@ export async function calculateTaxAmounts(
       securitiesTaxCategories.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
     ].filter(Boolean),
   );
+  // The realized result of securities sales, with the exchange rate part of it: a capital gain
+  // or loss. A capital gain is taxed at the regular rate, and a capital loss is never offset
+  // against business income, so the result belongs with the regular-rate income whatever sort
+  // code its tax categories are on
+  const securitiesCapitalTaxCategoryIds = new Set(
+    [
+      securitiesTaxCategories.FOREIGN_SECURITIES_SALE_GAIN,
+      securitiesTaxCategories.FOREIGN_SECURITIES_SALE_LOSS,
+      securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
+      securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
+    ].filter(Boolean),
+  );
+  // The dividends and interest of securities a capital loss of the same year may be offset
+  // against (section 92(a)(4) of the Income Tax Ordinance). Interest on a bank deposit is not
+  // income of a security, and a local dividend is not taxable income of a company (section 126(b))
+  const securitiesIncomeTaxCategoryIds = new Set(
+    [
+      securitiesTaxCategories.FOREIGN_DIVIDEND_INCOME,
+      securitiesTaxCategories.FOREIGN_BOND_INTEREST_INCOME,
+      securitiesTaxCategories.LOCAL_BOND_INTEREST_INCOME,
+    ].filter(Boolean),
+  );
   // Income under the REGULAR_RATE_INCOME sort codes (991 in the standard chart, e.g. capital gains
   // on fixed assets) is taxed at the regular rate (`original_tax_rate`), never at the possibly
-  // reduced `tax_rate` the rest of the income gets. The unrealized securities amounts above are
-  // not income of either rate, so they are left out here: `securitiesFairValue` takes them out of
-  // the profit, and counting them here too would move them into the income taxed at `tax_rate`
+  // reduced `tax_rate` the rest of the income gets, and so is the result of securities sales. The
+  // unrealized securities amounts above are not income of either rate, so they are left out here:
+  // `securitiesFairValue` takes them out of the profit, and counting them here too would move
+  // them into the income taxed at `tax_rate`
   const specialTaxableIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      regularRateIncomeSortCodes.has(sortCode) &&
+      (regularRateIncomeSortCodes.has(sortCode) ||
+        securitiesCapitalTaxCategoryIds.has(taxCategoryId)) &&
       !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
+    negate: false,
+  };
+  const securitiesCapitalResultFilter: FilteringOptions = {
+    rule: taxCategoryId => securitiesCapitalTaxCategoryIds.has(taxCategoryId),
+    negate: false,
+  };
+  // only what is taxed at the regular rate: on another sort code it is not in that income
+  const securitiesIncomeFilter: FilteringOptions = {
+    rule: (taxCategoryId, sortCode) =>
+      securitiesIncomeTaxCategoryIds.has(taxCategoryId) && regularRateIncomeSortCodes.has(sortCode),
     negate: false,
   };
   const securitiesFairValueFilter: FilteringOptions = {
@@ -229,6 +263,8 @@ export async function calculateTaxAmounts(
     specialTaxableIncome,
     securitiesFairValue,
     donations,
+    securitiesCapitalResult,
+    securitiesIncome,
   ] = recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
     untaxableGiftsFilter,
     finesFilter,
@@ -237,6 +273,8 @@ export async function calculateTaxAmounts(
     specialTaxableIncomeFilter,
     securitiesFairValueFilter,
     donationsFilter,
+    securitiesCapitalResultFilter,
+    securitiesIncomeFilter,
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
@@ -304,6 +342,8 @@ export async function calculateTaxAmounts(
     taxRate,
     specialTaxableIncomeAmount: specialTaxableIncome.amount,
     specialTaxRate: regularTaxRate,
+    capitalResultAmount: securitiesCapitalResult.amount,
+    capitalLossOffsetRoom: securitiesIncome.amount,
   });
 
   return {
@@ -320,6 +360,7 @@ export async function calculateTaxAmounts(
     taxRate,
     specialTaxableIncome,
     specialTaxRate: regularTaxRate,
+    securitiesCapitalResult,
     ...currentTax,
   };
 }
@@ -328,9 +369,10 @@ export async function calculateTaxAmounts(
  * The bodies of income a year's tax is computed on. When the two rates differ, the income outside
  * the REGULAR_RATE_INCOME sort codes (`PREFERRED_RATE`) and the income under them (`REGULAR_RATE`)
  * are settled apart; with one rate there is nothing to keep apart, and the year has one basket,
- * `ALL`.
+ * `ALL`. `CAPITAL` is the capital loss of securities sales the year could not offset: it is
+ * carried forward against capital gains only, at any number of rates.
  */
-export type TaxBasketKey = 'ALL' | 'PREFERRED_RATE' | 'REGULAR_RATE';
+export type TaxBasketKey = 'ALL' | 'PREFERRED_RATE' | 'REGULAR_RATE' | 'CAPITAL';
 
 export type TaxBasket = {
   basket: TaxBasketKey;
@@ -339,15 +381,26 @@ export type TaxBasket = {
   rate: number;
   /** The tax on the basket's income; 0 in a loss */
   tax: number;
+  /** The part of `tax` that is on a capital gain: what a carried capital loss may lower */
+  capitalGainTax: number;
   /** The basket's loss as a positive amount, or 0 */
   loss: number;
   /** The tax the loss will save once income of the same basket absorbs it: `loss` × `rate` */
   lossTax: number;
 };
 
-function taxBasket(basket: TaxBasketKey, income: number, rate: number): TaxBasket {
+function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
   const loss = Math.max(0, -income);
-  return { basket, income, rate, tax: Math.max(0, income) * rate, loss, lossTax: loss * rate };
+  const profit = Math.max(0, income);
+  return {
+    basket,
+    income,
+    rate,
+    tax: profit * rate,
+    capitalGainTax: Math.min(profit, Math.max(0, capitalGain)) * rate,
+    loss,
+    lossTax: loss * rate,
+  };
 }
 
 /**
@@ -362,33 +415,64 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number): TaxBaske
  * the loss-offset order between two tax rates). With one rate, the two are one income, as a single
  * rate makes no difference between them.
  *
+ * The result of securities sales (`capitalResultAmount`, a part of the special income) is a
+ * capital gain or loss. A gain is income of its basket like any other. A loss is offset only
+ * against the securities dividends and interest of the same year (`capitalLossOffsetRoom`, also a
+ * part of the special income), as far as the basket still has income: section 92(a)(4) of the
+ * Income Tax Ordinance. What is left is the `CAPITAL` basket: a loss carried forward against
+ * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
+ *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
  *   `computeDeferredTax`); never negative.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
- * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0. With one rate
- *   the single loss is reported as `taxableIncomeLoss`.
- * - `mixedRateLoss`: the rates differ, and one basket is in a loss while the other has a profit, so
- *   the year has both a tax and a loss to carry forward.
+ * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
+ *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
+ * - `capitalLossOffset`: the capital loss offset against the year's securities dividends and
+ *   interest. `capitalLoss`: the capital loss left to carry forward.
+ * - `mixedRateLoss`: the rates differ, and one of the two incomes is in a loss while the other has
+ *   a profit, so the year has both a tax and a loss to carry forward.
  */
 export function computeCurrentTax({
   taxableIncomeAmount,
   taxRate,
   specialTaxableIncomeAmount,
   specialTaxRate,
+  capitalResultAmount = 0,
+  capitalLossOffsetRoom = 0,
 }: {
   taxableIncomeAmount: number;
   taxRate: number;
   specialTaxableIncomeAmount: number;
   specialTaxRate: number;
+  /** The realized result of securities sales, included in `specialTaxableIncomeAmount` */
+  capitalResultAmount?: number;
+  /** The securities dividends and interest, included in `specialTaxableIncomeAmount` */
+  capitalLossOffsetRoom?: number;
 }) {
   const separateBaskets = taxRate !== specialTaxRate;
-  const taxBaskets: TaxBasket[] = separateBaskets
+  const capitalGain = Math.max(0, capitalResultAmount);
+  const capitalLossOfYear = Math.max(0, -capitalResultAmount);
+  // the regular-rate income before the capital loss: the loss lowers it only through the offset
+  const specialIncome = specialTaxableIncomeAmount + capitalLossOfYear;
+  const offsetBasketIncome = separateBaskets ? specialIncome : taxableIncomeAmount + specialIncome;
+  const capitalLossOffset = Math.min(
+    capitalLossOfYear,
+    Math.max(0, capitalLossOffsetRoom),
+    Math.max(0, offsetBasketIncome),
+  );
+  const capitalLoss = capitalLossOfYear - capitalLossOffset;
+
+  const rateBaskets: TaxBasket[] = separateBaskets
     ? [
         taxBasket('PREFERRED_RATE', taxableIncomeAmount, taxRate),
-        taxBasket('REGULAR_RATE', specialTaxableIncomeAmount, specialTaxRate),
+        taxBasket('REGULAR_RATE', specialIncome - capitalLossOffset, specialTaxRate, capitalGain),
       ]
-    : [taxBasket('ALL', taxableIncomeAmount + specialTaxableIncomeAmount, taxRate)];
+    : [taxBasket('ALL', offsetBasketIncome - capitalLossOffset, taxRate, capitalGain)];
+  const taxBaskets: TaxBasket[] =
+    capitalLoss > 0
+      ? [...rateBaskets, taxBasket('CAPITAL', -capitalLoss, specialTaxRate)]
+      : rateBaskets;
 
   const lossOf = (key: TaxBasketKey) => taxBaskets.find(({ basket }) => basket === key)?.loss ?? 0;
 
@@ -398,10 +482,12 @@ export function computeCurrentTax({
     taxableLoss: taxBaskets.reduce((total, { loss }) => total + loss, 0),
     taxableIncomeLoss: lossOf('PREFERRED_RATE') + lossOf('ALL'),
     specialTaxableIncomeLoss: lossOf('REGULAR_RATE'),
+    capitalLossOffset,
+    capitalLoss,
     mixedRateLoss:
       separateBaskets &&
-      taxBaskets.some(({ loss }) => loss > 0) &&
-      taxBaskets.some(({ tax }) => tax > 0),
+      rateBaskets.some(({ loss }) => loss > 0) &&
+      rateBaskets.some(({ tax }) => tax > 0),
   };
 }
 
@@ -418,10 +504,11 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *   amount is booked as deferred tax expense instead, so the year's total tax expense stays the
  *   year's tax.
  *
- * A basket's tax uses the asset of its own basket first, then the `ALL` asset: the one booked in
- * years the business had one rate, and by the charges generated before baskets were kept apart.
- * The asset of another basket is never used. In a year with one rate (the `ALL` basket), nothing
- * keeps the assets apart, so the year uses all of them.
+ * A basket's tax uses the `CAPITAL` asset first, against its tax on a capital gain only; then the
+ * asset of its own basket; then the `ALL` asset: the one booked in years the business had one
+ * rate, and by the charges generated before baskets were kept apart. The asset of another rate's
+ * basket is never used. In a year with one rate (the `ALL` basket), nothing keeps the two rates'
+ * assets apart, so the year uses both.
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
@@ -430,7 +517,8 @@ export function computeDeferredTax({
   taxBaskets,
   openingDeferredTaxAsset,
 }: {
-  taxBaskets: readonly Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'>[];
+  taxBaskets: readonly (Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
+    Partial<Pick<TaxBasket, 'capitalGainTax'>>)[];
   openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
@@ -443,7 +531,7 @@ export function computeDeferredTax({
 
   // a credit balance on the asset is not an asset to use
   const left: DeferredTaxByBasket = {};
-  for (const key of ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE'] as const) {
+  for (const key of ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE', 'CAPITAL'] as const) {
     left[key] = Math.max(0, openingDeferredTaxAsset[key] ?? 0);
   }
 
@@ -451,21 +539,27 @@ export function computeDeferredTax({
   const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
   let tax = 0;
   let utilized = 0;
-  for (const { basket, tax: basketTax, lossTax } of taxBaskets) {
+  for (const { basket, tax: basketTax, lossTax, capitalGainTax = 0 } of taxBaskets) {
     add(deferredTaxAssetCreated, basket, toCents(lossTax));
     tax += basketTax;
     let taxLeft = basketTax;
-    const assets: TaxBasketKey[] =
-      basket === 'ALL' ? ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE'] : [basket, 'ALL'];
-    for (const asset of assets) {
-      const used = toCents(Math.min(taxLeft, left[asset] ?? 0));
+    const use = (asset: TaxBasketKey, upTo: number) => {
+      const used = toCents(Math.min(taxLeft, upTo, left[asset] ?? 0));
       if (used <= 0) {
-        continue;
+        return;
       }
       add(deferredTaxAssetUtilized, asset, used);
       left[asset] = toCents((left[asset] ?? 0) - used);
       taxLeft -= used;
       utilized += used;
+    };
+    use('CAPITAL', capitalGainTax);
+    const assets: TaxBasketKey[] =
+      basket === 'ALL' ? ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE'] : [basket, 'ALL'];
+    for (const asset of assets) {
+      if (asset !== 'CAPITAL') {
+        use(asset, taxLeft);
+      }
     }
   }
 

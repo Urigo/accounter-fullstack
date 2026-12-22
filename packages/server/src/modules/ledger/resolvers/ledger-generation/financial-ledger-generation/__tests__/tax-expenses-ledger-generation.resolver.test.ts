@@ -44,7 +44,8 @@ const charge = {
 type AssetRecord = Parameters<typeof sumEntityDebitBalance>[0][number] & {
   reference1?: string | null;
 };
-type BasketTax = Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'>;
+type BasketTax = Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'> &
+  Partial<Pick<TaxBasket, 'capitalGainTax'>>;
 
 const assetRecord = (debit: number, credit: number, reference1?: string): AssetRecord => ({
   reference1,
@@ -426,6 +427,52 @@ describe('generateLedgerRecordsForTaxExpenses, with two tax rates', () => {
 
     expect(result.errors).toEqual([]);
     expect(tagged(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 22_500, null]]);
+  });
+});
+
+describe('generateLedgerRecordsForTaxExpenses, with a securities capital loss', () => {
+  const { CAPITAL, REGULAR_RATE } = DEFERRED_TAX_BASKET_REFERENCES;
+
+  it('books the asset of a carried capital loss next to the tax of the year', async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'ALL', tax: 92, lossTax: 0 },
+        { basket: 'CAPITAL', tax: 0, lossTax: 632.5 },
+      ],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 92, null],
+      [DEFERRED_ASSET, DEFERRED_EXPENSES, 632.5, CAPITAL],
+    ]);
+  });
+
+  it('uses a carried capital loss against the tax on a capital gain only', async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 75, lossTax: 0 },
+        { basket: 'REGULAR_RATE', tax: 230, capitalGainTax: 138, lossTax: 0 },
+      ],
+      assetRecords: [assetRecord(632.5, 0, CAPITAL), assetRecord(50, 0, REGULAR_RATE)],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 117, null],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 138, CAPITAL],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 50, REGULAR_RATE],
+    ]);
+  });
+
+  it('leaves a carried capital loss unused in a year with no capital gain', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: 230,
+      assetRecords: [assetRecord(632.5, 0, CAPITAL)],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 230, null]]);
   });
 });
 
