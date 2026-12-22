@@ -409,7 +409,7 @@ __metadata:
     "@whatwg-node/fetch": "npm:0.12.1"
     "@whatwg-node/promise-helpers": "npm:2.0.2"
     ai: "npm:7.1.0"
-    auth0: "npm:7.10.0"
+    auth0: "npm:7.11.0"
     basic-auth: "npm:3.1.0"
     bcrypt: "npm:6.0.0"
     cloudinary: "npm:2.11.0"
@@ -10705,14 +10705,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"auth0@npm:7.10.0":
-  version: 7.10.0
-  resolution: "auth0@npm:7.10.0"
+"auth0@npm:7.11.0":
+  version: 7.11.0
+  resolution: "auth0@npm:7.11.0"
   dependencies:
     auth0-legacy: "npm:auth0@^4.37.1"
     jose: "npm:^5.0.0"
     uuid: "npm:^11.1.1"
-  checksum: 10c0/5006b468cbdb54d85a128ad07f49302c6d7e7d48fc6c54dda4f8228999c1c5429370ee3a15ea04dd69ca2b3fb6e4e9c8a0d77c45bb9110fb433201d3b146baf9
+  checksum: 10c0/afcbb749e005a00888799f18311133a98e9f5082bf71a18b5eb281c0c209651b4f728289a5f2ec7780e0529ca55681fd5917a27dd183cf040c6811aaa625ca68
   languageName: node
   linkType: hard
 
