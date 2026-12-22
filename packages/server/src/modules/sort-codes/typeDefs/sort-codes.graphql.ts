@@ -26,8 +26,10 @@ export default gql`
       key: Int!
       " IRS code given to businesses and tax categories created under this sort code without an IRS code of their own "
       defaultIrsCode: Int
+      " what the sort code means for the tax computation. Omitted: the treatment of the key in the standard Israeli chart of accounts (931 RESERVES, 990 NONTAXABLE_LINKAGE, 991 REGULAR_RATE_INCOME, 945 BUSINESS_TRIPS, 922 NON_DEDUCTIBLE_RND), none for any other key. Null: none "
+      taxTreatment: SortCodeTaxTreatment
     ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Rename a sort code of the caller's business or change its default IRS code. Omitted or null fields keep their value. Returns true, also when the business has no sort code with this key. "
+    " Rename a sort code of the caller's business, change its default IRS code or its tax treatment. Omitted fields keep their value; a null name or default IRS code also keeps it, a null tax treatment clears it. Returns true, also when the business has no sort code with this key. "
     updateSortCode(
       " the numeric code of the sort code to change; the key itself cannot be changed "
       key: Int!
@@ -35,11 +37,28 @@ export default gql`
     ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
   }
 
-  " input variables for updateSortCode. Omitted or null fields keep their stored value "
+  " input variables for updateSortCode. Omitted fields keep their stored value "
   input UpdateSortCodeFieldsInput {
+    " null keeps the stored name "
     name: String
-    " IRS code given to businesses and tax categories created under this sort code without an IRS code of their own "
+    " IRS code given to businesses and tax categories created under this sort code without an IRS code of their own; null keeps the stored value "
     defaultIrsCode: Int
+    " what the sort code means for the tax computation; null clears it (no special treatment). It changes the tax report, the tax-expense charge and 6111 of every year, locked ones included "
+    taxTreatment: SortCodeTaxTreatment
+  }
+
+  " What a sort code means for the tax computation (the tax report, the tax-expense charge and SHAAM 6111). Several sort codes can share a treatment; a treatment no sort code has is not applied "
+  enum SortCodeTaxTreatment {
+    " reserves (vacation, recuperation; 931 in the standard chart): added back to taxable income (6111 line 150) and, from tax year 2025, kept out of R&D for tax and its section 20A three-year spread. Tax-excluded tax categories under it get neither "
+    RESERVES
+    " financing (990 in the standard chart): its tax-excluded tax categories are added back as non-taxable linkage differences "
+    NONTAXABLE_LINKAGE
+    " income taxed at the regular rate, never at a preferred rate, e.g. capital gains on fixed assets (991 in the standard chart) "
+    REGULAR_RATE_INCOME
+    " business trips (945 in the standard chart): its tax-excluded tax categories are added back with the business trips' excess expenses "
+    BUSINESS_TRIPS
+    " R&D (922 in the standard chart) whose tax-excluded tax categories are added back with R&D for tax, as non-deductible "
+    NON_DEDUCTIBLE_RND
   }
 
   " The numeric chart-of-accounts grouping (kod miyun) that financial reports bucket by. Attached to businesses and tax categories "
@@ -53,6 +72,8 @@ export default gql`
     name: String
     " IRS code given to businesses and tax categories created under this sort code without an IRS code of their own "
     defaultIrsCode: Int
+    " what the sort code means for the tax computation; null when it has no special treatment "
+    taxTreatment: SortCodeTaxTreatment
   }
 
   extend type LtdFinancialEntity {

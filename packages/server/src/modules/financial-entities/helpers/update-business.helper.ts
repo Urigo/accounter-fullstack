@@ -7,12 +7,15 @@ import { FinancialEntitiesProvider } from '../providers/financial-entities.provi
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
 import type {
   IGetBusinessesByIdsResult,
+  IInsertBusinessTaxCategoryParams,
   IUpdateBusinessParams,
-  IUpdateBusinessTaxCategoryParams,
 } from '../types.js';
 import type { SuggestionData } from './business-suggestion-data-schema.helper.js';
 import { updateSuggestions } from './businesses.helper.js';
-import { hasFinancialEntitiesCoreProperties } from './financial-entities.helper.js';
+import {
+  hasFinancialEntitiesCoreProperties,
+  irsCodeUpdateParams,
+} from './financial-entities.helper.js';
 
 /**
  * The Part D columns of an update. The enums name "no value" (`UNRELATED`, `DEFAULT`), which the
@@ -65,7 +68,7 @@ export async function updateSingleBusiness(
     await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
       ...fields,
       financialEntityId: businessId,
-      irsCode: fields.irsCode ?? null,
+      ...irsCodeUpdateParams(fields),
       isActive: fields.isActive ?? null,
     });
   }
@@ -115,7 +118,7 @@ export async function updateSingleBusiness(
   }
 
   if (fields.taxCategory) {
-    const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+    const taxCategoryParams: IInsertBusinessTaxCategoryParams = {
       businessId,
       ownerId,
       taxCategoryId: fields.taxCategory,

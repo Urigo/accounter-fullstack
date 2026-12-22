@@ -611,6 +611,57 @@ describe('calculateFifoCostBasis', () => {
     });
   });
 
+  describe('a buy the bank reverses the same day, unflagged', () => {
+    // two buys of different units for the same amount, and a sale of one of them; the ids rank
+    // the kept buy first, so plain FIFO would have the sale draw on it
+    const kept = buy('a-kept', '2025-03-01', 98, 10_000);
+    const reversed = buy('b-reversed', '2025-03-01', 100, 10_000);
+    const reversal = sell('c-reversal', '2025-03-01', 100, 10_000);
+    const dividendInKind = execution({
+      id: 'd1',
+      trade_date: '2025-06-01',
+      trade_type: 'הטבה חלוקת מניות',
+      payment_type: 'דיבידנד בעין',
+      nv: '2',
+      trade_gross_value_trade_currency: '200',
+      net_value_trade_currency: '0',
+      net_value_settlement_currency: '0',
+    });
+
+    it('costs the reversing sale at the buy it reverses, so it gains nothing', () => {
+      const result = calculateFifoCostBasis([kept, reversed, reversal], reversal, Currency.Usd);
+
+      expect(result.coveredUnits).toBe(100);
+      expect(result.costForeign).toBeCloseTo(10_000, 6);
+      expect(result.lots.map(lot => lot.executionId)).toEqual(['b-reversed']);
+    });
+
+    it('leaves the lot of the buy that was not reversed for later sales', () => {
+      const target = sell('e-sale', '2025-07-01', 98, 12_000);
+
+      const result = calculateFifoCostBasis(
+        [kept, reversed, reversal, target],
+        target,
+        Currency.Usd,
+      );
+
+      expect(result.lots.map(lot => lot.executionId)).toEqual(['a-kept']);
+      expect(result.costForeign).toBeCloseTo(10_000, 6);
+    });
+
+    it('holds the kept buy and a later dividend in kind at their cost', () => {
+      const result = calculateFifoHolding(
+        [kept, reversed, reversal, dividendInKind],
+        '2025-12-31',
+        Currency.Usd,
+      );
+
+      expect(result.units).toBe(100);
+      expect(result.costForeign).toBeCloseTo(10_200, 6);
+      expect(result.lots.map(lot => lot.executionId)).toEqual(['a-kept', 'd1']);
+    });
+  });
+
   describe('per account', () => {
     const inAccount = <T extends CostBasisExecution>(row: T, accountNumber: number): T => ({
       ...row,

@@ -65,21 +65,29 @@ export const RenameBranchDialog = forwardRef<RenameBranchDialogRef, Props>(
             <DialogTitle>Rename Branch</DialogTitle>
             <DialogDescription>Enter a new name for this branch.</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="rename-input">Name</Label>
-            <Input
-              id="rename-input"
-              value={renameValue}
-              onChange={e => setRenameValue(e.target.value)}
-              className="mt-2"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleRenameSubmit}>Save</Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={e => {
+              e.preventDefault();
+              handleRenameSubmit();
+            }}
+          >
+            <div className="py-4">
+              <Label htmlFor="rename-input">Name</Label>
+              <Input
+                id="rename-input"
+                value={renameValue}
+                onChange={e => setRenameValue(e.target.value)}
+                className="mt-2"
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRenameDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     );

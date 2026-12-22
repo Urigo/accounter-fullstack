@@ -1,19 +1,27 @@
 import type { ReactElement } from 'react';
 import { CalendarCheck, TriangleAlert, Wallet } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
 import { AdminContextTaxCategoryDialog } from './admin-context-tax-category-dialog.js';
+import { GeneralFeesSuggestionButton } from './general-fees-suggestion-button.js';
 import { SecuritiesTaxCategoryDialog } from './securities-tax-category-dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableErrorsFields on Charge {
     id
-    errorsLedger: ledger {
+    generalFeesSuggestion {
+      taxCategory {
+        id
+        name
+      }
+    }
+    # The same argument as the ledger section, so validate compares against the stored result.
+    errorsLedger: ledger(generateIfMissing: true) {
       exchangeRateGaps {
         entity {
           id
@@ -97,6 +105,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
     gap => gap.exceedsThreshold,
   );
   const missingSecurityPrices = charge?.errorsLedger?.validate?.missingSecurityPrices;
+  const generalFeesSuggestion = charge?.generalFeesSuggestion;
   const hasErrors =
     errors.length > 0 ||
     missingSecuritiesTaxCategories.length > 0 ||
@@ -104,7 +113,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
     missingAccountTaxCategories.length > 0 ||
     !!missingSecurityPrices;
 
-  return charge && (hasErrors || flaggedRateGaps.length > 0) ? (
+  return charge && (hasErrors || flaggedRateGaps.length > 0 || generalFeesSuggestion) ? (
     // Mantine's `Paper shadow="xs" p="md"` carried its own 16px padding; shadcn's Card
     // carries none. `List withPadding` indented by theme.spacing.xl (32px), and its
     // list-style-position was inside with no padding of its own.
@@ -121,8 +130,22 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           </ul>
         </>
       )}
-      {flaggedRateGaps.length > 0 && (
+      {generalFeesSuggestion && (
         <div className={hasErrors ? 'pt-3' : undefined}>
+          <div className="text-red-500">
+            Only fee transactions: a charge of fees alone has no counterparty or documents.
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-3 pl-8">
+            <GeneralFeesSuggestionButton
+              chargeId={charge.id}
+              taxCategory={generalFeesSuggestion.taxCategory}
+              onDone={onChange}
+            />
+          </div>
+        </div>
+      )}
+      {flaggedRateGaps.length > 0 && (
+        <div className={hasErrors || generalFeesSuggestion ? 'pt-3' : undefined}>
           <div className="flex items-center gap-1.5 text-amber-600">
             <TriangleAlert className="size-4" aria-hidden="true" />
             Exchange rate far from the official rate:

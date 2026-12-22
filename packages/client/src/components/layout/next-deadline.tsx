@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   daysUntil,
   describeDaysUntil,
@@ -25,7 +25,7 @@ const SOON_DAYS = 3;
 export function NextDeadline(): ReactElement | null {
   const today = new Date();
   const dayKey = today.toDateString();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed once a day, not per render
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- recomputed once a day, not per render
   const deadlines = useMemo(() => upcomingFilingDeadlines(today, 4), [dayKey]);
   const next = deadlines[0];
   if (!next) {

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';
@@ -23,7 +23,7 @@ import { PayrollErrorAlert } from '../payroll-error.js';
 import { YearStepper } from '../period-pickers.js';
 import { DepositsTable, type PensionOverviewWorker } from './deposits-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollPensionOverview($year: Int!) {
     pensionOverview(year: $year) {

@@ -1,7 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -26,7 +26,7 @@ const updateReport = sql<IUpdateReportQuery>`
 
 const insertReport = sql<IInsertReportQuery>`
   INSERT INTO accounter_schema.pcn874 (business_id, month_date, content, owner_id)
-  VALUES ($businessId, $monthDate, $content, $ownerId)
+  VALUES ($businessId!, $monthDate!, $content!, $ownerId!)
   RETURNING *;`;
 
 @Injectable({
@@ -80,7 +80,7 @@ export class VatReportProvider {
     return updateReport.run(params, this.db);
   }
 
-  public async insertReport(params: IInsertReportParams) {
+  public async insertReport(params: OptionalOwnerId<IInsertReportParams>) {
     if (params.businessId && params.monthDate) {
       await this.invalidateByBusinessIdAndMonth(params.businessId, params.monthDate);
     }

@@ -252,6 +252,14 @@ export function hashStringToInt(text: string): number {
   return hash;
 }
 
+/**
+ * The params of a query that inserts into a table with a NOT NULL `owner_id`, as a provider method
+ * takes them when it fills the owner from the request context with `reassureOwnerIdExists`.
+ */
+export type OptionalOwnerId<T extends { ownerId?: unknown }> = Omit<T, 'ownerId'> & {
+  ownerId?: string | null;
+};
+
 export function reassureOwnerIdExists<
   T extends {
     ownerId?: string | null | void;

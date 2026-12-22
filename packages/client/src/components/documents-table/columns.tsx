@@ -2,6 +2,10 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
 import type { TableDocumentsRowFieldsFragment } from '../../gql/graphql.js';
+import {
+  DiscussionCounter,
+  type DiscussionCounts,
+} from '../charges/discussions/discussion-counter.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import {
@@ -20,7 +24,7 @@ import {
 import { DocumentActionsMenu } from './document-actions-menu.js';
 import { DocumentsBatchActionsMenu } from './documents-batch-actions-menu.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TableDocumentsRowFields on Document {
     id
@@ -104,6 +108,8 @@ export type DocumentsTableRowType = TableDocumentsRowFieldsFragment & {
   editDocument: () => void;
   /** Called when removing the document emptied its charge and the server deleted the charge too. */
   onChargeDeleted?: (chargeId: string) => void;
+  /** Set where the table sits in a charge's details: the counter and what it opens. */
+  discussions?: { summary: DiscussionCounts | undefined; onOpen: () => void };
 };
 
 export interface DocumentsTableColumnsOptions {
@@ -115,6 +121,11 @@ export interface DocumentsTableColumnsOptions {
    * to one thing — do not grow a bulk-action affordance they have no use for.
    */
   withSelection?: boolean;
+  /**
+   * Add the discussions counter column. For the table inside a charge's details, which opens the
+   * Discussions section there; elsewhere there is no section to open.
+   */
+  withDiscussions?: boolean;
 }
 
 /**
@@ -128,6 +139,7 @@ export interface DocumentsTableColumnsOptions {
 export function getDocumentsTableColumns({
   withChargeLink = false,
   withSelection = false,
+  withDiscussions = false,
 }: DocumentsTableColumnsOptions = {}): ColumnDef<TableFeaturesConfig, DocumentsTableRowType>[] {
   return [
     ...(withSelection
@@ -382,6 +394,22 @@ export function getDocumentsTableColumns({
         return <Files document={row.original} />;
       },
     },
+    ...(withDiscussions
+      ? ([
+          {
+            id: 'discussions',
+            header: () => <span className="sr-only">Discussions</span>,
+            enableSorting: false,
+            enableHiding: false,
+            cell: ({ row }) => (
+              <DiscussionCounter
+                summary={row.original.discussions?.summary}
+                onOpen={row.original.discussions?.onOpen}
+              />
+            ),
+          },
+        ] satisfies ColumnDef<TableFeaturesConfig, DocumentsTableRowType>[])
+      : []),
     {
       id: 'actions',
       enableHiding: false,

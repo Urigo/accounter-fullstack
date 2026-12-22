@@ -1,5 +1,6 @@
 import { useContext, useState, type ReactElement } from 'react';
 import { Building2, ChevronDown } from 'lucide-react';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useMyMemberships } from '../../hooks/use-my-memberships.js';
 import { UserContext } from '../../providers/index.js';
 import { getBusinessScopeIds, setBusinessScope } from '../../providers/urql.js';
@@ -44,12 +45,13 @@ export function describeBusinessScope(scope: string[], options: BusinessOption[]
 export function BusinessScopeSwitcher(): ReactElement | null {
   const { userContext } = useContext(UserContext);
   const [pending, setPending] = useState<string[]>(getBusinessScopeIds);
+  const pageLoaded = useAfterPageLoad();
 
   // `userContext.memberships` is fetched under the active scope, so it names only the in-scope
   // businesses. The unscoped query names them all; it is skipped when there is nothing to pick.
   const contextMemberships = userContext?.context.memberships ?? [];
   const { memberships: unscopedMemberships } = useMyMemberships({
-    pause: contextMemberships.length < 2,
+    pause: contextMemberships.length < 2 || !pageLoaded,
   });
 
   // Fall back while the unscoped query is in flight, or when it fails (its role gate is narrower).

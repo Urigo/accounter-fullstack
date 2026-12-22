@@ -10,7 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { groupForm1214IssuesByPath } from './issues.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214ValidationPanel on Report1214Validation {
     isValid

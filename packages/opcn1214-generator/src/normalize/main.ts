@@ -102,6 +102,8 @@ const UNTRANSMITTED_COUNT = 'capitalGainsSummary.untransmittedCount';
 
 /** The key of 1000@833, which is derived but is also an input property (SPEC §7.3). */
 const HAS_CAPITAL_GAINS_APPENDIX = 'declarations.hasCapitalGainsAppendix';
+/** 1000@1103, a field of the layouts from tax year 2025 on. */
+const UNDISTRIBUTED_PROFITS_SECTION_6 = 'declarations.undistributedProfitsSection6Applies';
 
 /**
  * main.capitalGains.flag: `hasCapitalGainsAppendix` false while capital-gains appendices exist
@@ -288,6 +290,10 @@ export function normalizeMain(
         ]),
       ),
       'declarations.noBankAccount': declarations.noBankAccount,
+      // 1103 exists from the 2025 layout on; the 2024 schema rejects the property (input.shape).
+      ...(def.fields.some(field => field.key === UNDISTRIBUTED_PROFITS_SECTION_6)
+        ? { [UNDISTRIBUTED_PROFITS_SECTION_6]: declarations.undistributedProfitsSection6Applies }
+        : {}),
       'qualifyingCompany.purchased': qualifyingCompany?.purchased,
       'qualifyingCompany.israeliPurchaseAmount': qualifyingCompany?.israeliPurchaseAmount,
       'qualifyingCompany.foreignPurchaseAmount': qualifyingCompany?.foreignPurchaseAmount,

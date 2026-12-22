@@ -1,5 +1,4 @@
 import type { Page } from 'playwright';
-import { v4 as uuidv4 } from 'uuid';
 
 // The in-page helpers below call `page.evaluate` with one serializable argument (an object for
 // several values), which is all Playwright's `evaluate` accepts.
@@ -251,7 +250,7 @@ export async function fetchPoalimXSRFWithinPage<TResult>(
     headers['X-XSRF-TOKEN'] = xsrfToken;
   }
   headers['pageUuid'] = pageUuid;
-  headers['uuid'] = uuidv4();
+  headers['uuid'] = crypto.randomUUID();
   headers['Content-Type'] = 'application/json;charset=UTF-8';
   return fetchPostWithinPage(page, url, {}, headers);
 }
@@ -272,7 +271,7 @@ export async function fetchPoalimXSRFGetWithinPage<TResult>(
   const xsrfToken = await getXsrfToken(page);
   const headers: Record<string, string> = {
     pageUuid,
-    uuid: uuidv4(),
+    uuid: crypto.randomUUID(),
     Accept: 'application/json, text/plain, */*',
   };
   if (xsrfToken != null) {

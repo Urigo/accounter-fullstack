@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LedgerRecordsLockProvider } from '../../ledger/providers/ledger-records-lock.provider.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../providers/admin-context.provider.js';
 import { adminContextRow } from './admin-context-row.js';
 import type { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 
-const QUERIES_PER_CONTEXT_LOAD = 2;
+// One query loads a context: the admin context row, with its security businesses as a column.
+const QUERIES_PER_CONTEXT_LOAD = 1;
 
 function createProvider(options: {
   businessId: string | null;
@@ -53,7 +56,7 @@ function createProvider(options: {
   } as unknown as AuthContextProvider;
 
   return {
-    provider: new AdminContextProvider(auth, db),
+    provider: new AdminContextProvider(auth, db, new AuditLogsProvider(db), new LedgerRecordsLockProvider(db)),
     query,
     auth,
   };

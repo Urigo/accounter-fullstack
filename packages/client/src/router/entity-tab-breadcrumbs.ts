@@ -1,7 +1,7 @@
-import type { Params } from 'react-router-dom';
+import type { Params } from 'react-router';
 import { getEnabledBusinessTabs } from '../components/business/business-tabs.js';
 import { resolveEntityTab } from '../components/financial-entity/resolve-entity-tab.js';
-import type { BusinessScreenQuery } from '../gql/graphql.js';
+import type { BusinessScreenData } from '../components/screens/businesses/business.js';
 import {
   BUSINESS_DEFAULT_TAB,
   BUSINESS_TAB_LABELS,
@@ -31,7 +31,7 @@ export function taxCategoryTabBreadcrumb(_params: Params, { searchParams }: Brea
  * data. That is undefined when the loader threw, and then only the tabs every business has count.
  */
 export function businessTabBreadcrumb(_params: Params, { data, searchParams }: BreadcrumbContext) {
-  const enabledTabs = getEnabledBusinessTabs(data as BusinessScreenQuery | undefined);
+  const enabledTabs = getEnabledBusinessTabs(data as BusinessScreenData | undefined);
   const tab = resolveEntityTab(searchParams.get('tab'), enabledTabs, BUSINESS_DEFAULT_TAB);
   return BUSINESS_TAB_LABELS[tab];
 }

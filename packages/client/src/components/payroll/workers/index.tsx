@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
@@ -29,7 +29,7 @@ import { Tabs, TabsList, TabsTrigger } from '../../ui/tabs.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { CreateWorkerDialog, PROVIDER_LABELS } from './create-worker-dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorkers {
     workers {

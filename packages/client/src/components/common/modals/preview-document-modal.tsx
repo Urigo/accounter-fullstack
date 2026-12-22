@@ -36,7 +36,7 @@ import type {
   PreviewDocumentInput,
 } from '../forms/issue-document/types/document.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment IssueDocumentClientFields on Client {
     id
@@ -80,7 +80,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   return client;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query NewDocumentDraftByCharge($chargeId: UUID!) {
     newDocumentDraftByCharge(chargeId: $chargeId) {
@@ -89,7 +89,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query NewDocumentDraftByDocument($documentId: UUID!, $type: DocumentType) {
     newDocumentDraftByDocument(documentId: $documentId, type: $type) {
@@ -98,7 +98,7 @@ export function normalizeClientInfo(clientInfo: IssueDocumentClientFieldsFragmen
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment NewDocumentDraft on DocumentDraft {
     description
@@ -169,11 +169,12 @@ export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
   let remarks: string | undefined = undefined;
   if (documentDraft.remarks) {
     remarks = documentDraft.remarks;
-    if (documentTypeOverride === DocumentType.CreditInvoice) {
-      remarks = remarks.replace(
-        getDocumentNameFromType(DocumentType.Receipt),
-        getDocumentNameFromType(DocumentType.CreditInvoice),
-      );
+    // A receipt's remarks name it ("Receipt for Tax Invoice N"): a credit invoice drafted from
+    // them names itself instead. Only that leading name changes, not a "Receipt" in the name of
+    // the document it credits, such as "Invoice / Receipt"
+    const receiptPrefix = `${getDocumentNameFromType(DocumentType.Receipt)} `;
+    if (documentTypeOverride === DocumentType.CreditInvoice && remarks.startsWith(receiptPrefix)) {
+      remarks = `${getDocumentNameFromType(DocumentType.CreditInvoice)} ${remarks.slice(receiptPrefix.length)}`;
     }
   }
 

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { TaxReportDocument } from '../../../gql/graphql.js';
 import {
@@ -9,10 +9,10 @@ import {
 } from '../../../helpers/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import {
-  getTaxReportSearchParams,
+  getReportYearsSearchParams,
+  REPORT_REFERENCE_YEAR_PARAM,
+  REPORT_YEAR_PARAM,
   ROUTES,
-  TAX_REPORT_REFERENCE_YEAR_PARAM,
-  TAX_REPORT_YEAR_PARAM,
 } from '../../../router/routes.js';
 import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -26,7 +26,7 @@ import { TaxReportFilter } from './tax-report-filters.js';
 // document on each render just to arrive at the same operation key.
 const taxReportQuery = dedupeFragments(TaxReportDocument);
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TaxReport($reportYear: Int!, $referenceYears: [Int!]!) {
     taxReport(reportYear: $reportYear, referenceYears: $referenceYears) {
@@ -184,9 +184,7 @@ export const TaxReportYearRedirect = (): ReactElement => {
   const { year: yearFromPath } = useParams<{ year: string }>();
   const [searchParams] = useSearchParams();
   const year = parseYearSearchParam(yearFromPath);
-  const referenceYears = parseYearListSearchParam(
-    searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM),
-  );
+  const referenceYears = parseYearListSearchParam(searchParams.getAll(REPORT_REFERENCE_YEAR_PARAM));
   return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
 };
 
@@ -198,11 +196,11 @@ export const TaxReport = (): ReactElement => {
   // or linked to as is. Without a year, default to the current one. A reference year equal to the
   // report year is ignored: a year is not compared with itself.
   const year =
-    parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ?? new Date().getFullYear();
+    parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ?? new Date().getFullYear();
   // memoized so the query variables keep their identity between renders of the same URL
   const referenceYears = useMemo(
     () =>
-      parseYearListSearchParam(searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)).filter(
+      parseYearListSearchParam(searchParams.getAll(REPORT_REFERENCE_YEAR_PARAM)).filter(
         referenceYear => referenceYear !== year,
       ),
     [searchParams, year],
@@ -212,11 +210,11 @@ export const TaxReport = (): ReactElement => {
     (newYear: number) =>
       setSearchParams(
         previous =>
-          getTaxReportSearchParams(
+          getReportYearsSearchParams(
             newYear,
             // drop a reference year equal to the new report year, so it doesn't silently come
             // back when the report year changes again
-            parseYearListSearchParam(previous.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)),
+            parseYearListSearchParam(previous.getAll(REPORT_REFERENCE_YEAR_PARAM)),
           ),
         { replace: true },
       ),
@@ -226,8 +224,8 @@ export const TaxReport = (): ReactElement => {
     (newReferenceYears: number[]) =>
       setSearchParams(
         previous =>
-          getTaxReportSearchParams(
-            parseYearSearchParam(previous.get(TAX_REPORT_YEAR_PARAM)),
+          getReportYearsSearchParams(
+            parseYearSearchParam(previous.get(REPORT_YEAR_PARAM)),
             parseYearListSearchParam(newReferenceYears.map(String)),
           ),
         { replace: true },
@@ -421,7 +419,9 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Securities Fair Value (unrealized)</TableCell>
+                      <TableCell>
+                        Securities fair value and currency revaluation (unrealized)
+                      </TableCell>
                       <TableCell>{report.securitiesFairValue.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (

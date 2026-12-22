@@ -112,6 +112,39 @@ describe('groupAutomationEvents', () => {
     ]).description).toMatch(/^2 charges merged/);
   });
 
+  it('keeps the bank transfer fee merges apart from the other merges', () => {
+    const feeMerge: ManualAutomationsRunEvent = { ...merge, reference: '34901667' };
+    const view = groupAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ]);
+
+    expect(view.transferFeeMerges).toEqual([feeMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(view.swiftMerges).toEqual([]);
+    expect(summarizeAutomationEvents([
+      status(ManualAutomationStep.MergeTransferFeeCharges, ManualAutomationStepState.Running),
+      feeMerge,
+    ]).description).toMatch(/^2 charges merged/);
+  });
+
+  it('keeps the securities withholding corrections apart from the other merges, and counts them', () => {
+    const correctionMerge: ManualAutomationsRunEvent = { ...merge, reference: '7654321 2025-03-19' };
+    const events = [
+      status(ManualAutomationStep.MergeDividendCorrectionCharges, ManualAutomationStepState.Running),
+      correctionMerge,
+      status(ManualAutomationStep.MergeDividendCorrectionCharges, ManualAutomationStepState.Succeeded, { affectedCount: 1 }),
+    ];
+    const view = groupAutomationEvents(events);
+
+    expect(view.dividendCorrectionMerges).toEqual([correctionMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(summarizeAutomationEvents(events).description).toMatch(
+      new RegExp(`^${correctionMerge.mergedCharges.length} charges? merged`),
+    );
+  });
+
   it('collects the charges the Deel step pulled', () => {
     const view = groupAutomationEvents([
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Running),

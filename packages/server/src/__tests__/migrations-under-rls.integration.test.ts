@@ -58,6 +58,8 @@ const TAIL = MIGRATIONS.slice(MIGRATIONS.length - TAIL_SIZE);
  */
 const COLUMN_VALUES: Record<string, string> = {
   'email_ingestion_sender_tag_rules.sender_email': `'seed@example.com'`,
+  'discussions.kind': `'issue'`,
+  'employee_leave_balances.as_of_month': `'2026-01'`,
 };
 
 /**
@@ -66,6 +68,9 @@ const COLUMN_VALUES: Record<string, string> = {
  */
 const EXTRA_COLUMNS: Record<string, string[]> = {
   transactions_raw_list: ['poalim_ils_id'],
+  discussions: ['charge_id'],
+  discussion_messages: ['content'],
+  employee_leave_balances: ['vacation_days'],
 };
 
 /**
@@ -290,7 +295,9 @@ function insertStatement(table: Table, attempt: 'required' | 'extra' | 'all'): s
     table.columns.some(column => column.name === name && column.notNull);
 
   for (const [index, fk] of table.foreignKeys.entries()) {
-    const needed = fk.columns.some(filled);
+    // A composite key is checked only when every one of its columns is set (MATCH SIMPLE), so a
+    // key whose other columns stay null (`discussions`: owner_id with document_id) needs no row.
+    const needed = fk.columns.every(filled);
     if (!needed) continue;
     const alias = `fk${index}`;
     const conditions = fk.columns

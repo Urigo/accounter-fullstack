@@ -10,8 +10,12 @@ import {
   retainedProfitFromProfitAndLoss,
 } from '../shaam6111-computation.helper.js';
 import {
+  ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER,
   convertLocalReportDataToShaam6111ReportData,
+  headerFromSettings,
   irsCodesByEntity,
+  taxAdjustmentIssues,
+  taxAdjustmentWithOverrides,
   validateShaam6111Report,
 } from '../shaam6111.helper.js';
 
@@ -178,5 +182,165 @@ describe('irsCodesByEntity', () => {
     );
     // owner-a's sort code 200 has no default: the entity stays unmapped (and gets flagged)
     expect(codes.has('unmapped')).toBe(false);
+  });
+});
+
+describe('6111 header from stored settings', () => {
+  const sharedFacts = {
+    adminBusiness: {
+      industry_code: '6201',
+      business_type: 'SERVICE',
+      reporting_method: 'CASH',
+      accounting_method: 'DOUBLE_ENTRY',
+      accounting_system: 'COMPUTERIZED',
+    },
+    localCurrency: 'ILS',
+    declarations1214: { appliesAccountingStandards: false, partnerInPartnership: false },
+  };
+
+  it('reports every unset fact, and fills the conventional ones with their defaults', () => {
+    const { header, issues } = headerFromSettings({});
+    expect(header.industryCode).toBe('');
+    expect(header.businessType).toBeUndefined();
+    expect(header.auditOpinionType).toBeUndefined();
+    expect(header.reportingMethod).toBe('ACCRUAL');
+    expect(header.softwareRegistrationNumber).toBe(ACCOUNTER_SOFTWARE_REGISTRATION_NUMBER);
+    expect(header.currencyType).toBe('SHEKELS');
+    expect(header.ifrsReportingOption).toBe('NONE');
+    expect(issues.map(issue => [issue.path, issue.severity])).toEqual([
+      ['header.industryCode', 'WARNING'],
+      ['header.businessType', 'WARNING'],
+      // the year's own fact, without which the form is wrong
+      ['header.auditOpinionType', 'ERROR'],
+      ['header', 'WARNING'],
+      ['header.ifrsReportingOption', 'WARNING'],
+    ]);
+  });
+
+  it('takes shared facts from their homes, with no issues once all are set', () => {
+    const { header, issues } = headerFromSettings(
+      { auditOpinionType: 'UNQUALIFIED', amountsInThousands: false },
+      sharedFacts,
+    );
+    expect(issues).toEqual([]);
+    expect(header.industryCode).toBe('6201');
+    expect(header.businessType).toBe('SERVICE');
+    expect(header.reportingMethod).toBe('CASH');
+    expect(header.isPartnership).toBe(false);
+    expect(header.ifrsImplementationYear).toBe('9999');
+  });
+
+  it('reports dollars only for books kept in dollars', () => {
+    expect(headerFromSettings({}, { localCurrency: 'USD' }).header.currencyType).toBe('DOLLARS');
+    expect(headerFromSettings({}, { localCurrency: 'ILS' }).header.currencyType).toBe('SHEKELS');
+  });
+
+  it("uses the IFRS option and year only when the 1214 declares accounting standards (882)", () => {
+    const settings = {
+      auditOpinionType: 'UNQUALIFIED',
+      ifrsReportingOption: 'OPTION_1',
+      ifrsImplementationYear: '2020',
+    };
+    const notApplied = headerFromSettings(settings, sharedFacts).header;
+    expect(notApplied.ifrsReportingOption).toBe('NONE');
+    expect(notApplied.ifrsImplementationYear).toBe('9999');
+
+    const applied = headerFromSettings(settings, {
+      ...sharedFacts,
+      declarations1214: { appliesAccountingStandards: true },
+    });
+    expect(applied.header.ifrsReportingOption).toBe('OPTION_1');
+    expect(applied.header.ifrsImplementationYear).toBe('2020');
+    expect(applied.issues).toEqual([]);
+
+    const missing = headerFromSettings(
+      { auditOpinionType: 'UNQUALIFIED' },
+      { ...sharedFacts, declarations1214: { appliesAccountingStandards: true } },
+    );
+    expect(missing.issues.map(issue => [issue.path, issue.severity])).toEqual([
+      ['header.ifrsReportingOption', 'ERROR'],
+    ]);
+  });
+
+  it('reports partnership details only when the 1214 declares a partner (876)', () => {
+    const settings = {
+      auditOpinionType: 'UNQUALIFIED',
+      partnershipCount: 2,
+      partnershipProfitShare: 30,
+    };
+    const notPartner = headerFromSettings(settings, sharedFacts).header;
+    expect(notPartner.isPartnership).toBe(false);
+    expect(notPartner.partnershipCount).toBeUndefined();
+
+    const partner = headerFromSettings(settings, {
+      ...sharedFacts,
+      declarations1214: { appliesAccountingStandards: false, partnerInPartnership: true },
+    }).header;
+    expect(partner.isPartnership).toBe(true);
+    expect(partner.partnershipCount).toBe(2);
+    expect(partner.partnershipProfitShare).toBe(30);
+  });
+
+  it('fails SHAAM validation without a business type or industry code', () => {
+    const report = buildReport();
+    const { isValid } = validateShaam6111Report({
+      ...report,
+      header: { ...report.header, businessType: undefined, industryCode: '' },
+    });
+    expect(isValid).toBe(false);
+  });
+});
+
+describe('manual tax-adjustment amounts', () => {
+  const inputs = {
+    profitBeforeTax: 1000,
+    researchAndDevelopmentAddBack: 0,
+    researchAndDevelopmentForTax: 0,
+    fines: 0,
+    untaxableGifts: 0,
+    businessTripsExcessExpenses: 0,
+    salaryExcessExpenses: 0,
+    reserves: 0,
+    nontaxableLinkage: 0,
+    taxableIncome: 1000,
+    hasPreferredTaxRate: false,
+  };
+
+  it('keeps the computed amount next to every line the manual amounts changed', () => {
+    const entries = taxAdjustmentWithOverrides(inputs, { '480': 300 });
+    const byCode = (code: number) => entries.find(entry => entry.code === code);
+    expect(byCode(480)).toMatchObject({ amount: 300, computedAmount: 0 });
+    expect(byCode(500)).toMatchObject({ amount: 700, computedAmount: 1000 });
+    expect(byCode(100)?.computedAmount).toBeUndefined();
+  });
+
+  it('warns when manual amounts move taxable income away from the tax computation', () => {
+    const overrides = { '480': 300 };
+    const issues = taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, overrides), overrides);
+    expect(issues.map(issue => [issue.severity, issue.path])).toEqual([
+      ['WARNING', 'taxAdjustment.500'],
+    ]);
+    expect(issues[0].message).toContain('still uses 1,000');
+  });
+
+  it('notes that tax depreciation follows book depreciation unless 130 is set by hand', () => {
+    const withDepreciation = { ...inputs, depreciation: 50 };
+    expect(
+      taxAdjustmentIssues(taxAdjustmentWithOverrides(withDepreciation, {}), {}).map(
+        issue => issue.path,
+      ),
+    ).toEqual(['taxAdjustment.130']);
+
+    const overrides = { '130': 70 };
+    const issues = taxAdjustmentIssues(
+      taxAdjustmentWithOverrides(withDepreciation, overrides),
+      overrides,
+    );
+    // 130 by hand: no note, but taxable income (400, 500) moves off the tax computation
+    expect(issues.map(issue => issue.path)).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+  });
+
+  it('has nothing to say without manual amounts or depreciation', () => {
+    expect(taxAdjustmentIssues(taxAdjustmentWithOverrides(inputs, {}), {})).toEqual([]);
   });
 });

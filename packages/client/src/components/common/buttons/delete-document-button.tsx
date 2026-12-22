@@ -1,8 +1,32 @@
 import type { Dispatch, ReactElement, SetStateAction } from 'react';
 import { Trash } from 'lucide-react';
+import { useQuery } from 'urql';
+import { DeleteDocumentDiscussionsDocument } from '../../../gql/graphql.js';
+import {
+  discussionsLabel,
+  discussionsWithOpenLabel,
+  isDiscussionsChanged,
+} from '../../../helpers/discussions-to-delete.js';
+import { useDeleteConfirmationState } from '../../../hooks/use-delete-confirmation-state.js';
 import { useDeleteDocument } from '../../../hooks/use-delete-document.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query DeleteDocumentDiscussions($documentId: UUID!) {
+    documentById(documentId: $documentId) {
+      id
+      charge {
+        id
+      }
+      discussionSummary {
+        total
+        open
+      }
+    }
+  }
+`;
 
 interface Props {
   documentId: string;
@@ -23,22 +47,69 @@ interface Props {
   setOpen?: Dispatch<SetStateAction<boolean>>;
 }
 
+/**
+ * Deletes a document after confirming. Its discussions move to its charge; a document with no
+ * charge takes them with it, so the confirmation says how many and sends that number
+ * (`discussionsToDelete`). When the server finds another number (someone wrote meanwhile), the
+ * confirmation shows it and asks again.
+ */
 export function DeleteDocumentButton({
   documentId,
   onChange,
   onDone,
   onChargeDeleted,
-  open,
-  setOpen,
+  open: externalOpen,
+  setOpen: setExternalOpen,
 }: Props): ReactElement {
   const { deleteDocument } = useDeleteDocument();
+  const { open, setOpen, changed, askAgain } = useDeleteConfirmationState<number>(
+    externalOpen,
+    setExternalOpen,
+  );
 
-  function onDelete(): void {
-    deleteDocument({
-      documentId,
-    }).then(result => {
+  // Counted when the dialog opens, never from a cache: the number has to be the current one.
+  const [{ data, fetching, error }] = useQuery({
+    query: DeleteDocumentDiscussionsDocument,
+    variables: { documentId },
+    pause: !open,
+    requestPolicy: 'network-only',
+  });
+  const doc = data?.documentById;
+  const counting = changed === null && (fetching || (!data && !error));
+  // The server ignores the number for a document on a charge, whose discussions move to it. None is
+  // sent for one, so that if it lost its charge meanwhile the server asks rather than deletes.
+  const discussionsToDelete =
+    changed ?? (doc && !doc.charge ? doc.discussionSummary.total : undefined);
+
+  function description(): string | undefined {
+    if (changed !== null) {
+      return changed === 0
+        ? 'Its discussions changed meanwhile: it now has none.'
+        : `Its discussions changed meanwhile: it now has ${discussionsLabel(changed)}, which will be deleted with it, with all their messages.`;
+    }
+    if (counting) {
+      return 'Counting its discussions…';
+    }
+    if (!doc) {
+      return 'Its discussions could not be counted. If they would be deleted, you will be asked again first.';
+    }
+    const { total, open: openIssues } = doc.discussionSummary;
+    if (total === 0) {
+      return undefined;
+    }
+    return doc.charge
+      ? `Its ${discussionsLabel(total)} will move to its charge.`
+      : `Its ${discussionsWithOpenLabel(total, openIssues)} will be deleted with it, with all their messages.`;
+  }
+
+  function onConfirm(): void {
+    deleteDocument({ documentId, discussionsToDelete }).then(result => {
       if (!result) {
-        // failed: the hook already reported it, keep the modal open
+        // failed: the hook already reported it
+        return;
+      }
+      if (isDiscussionsChanged(result)) {
+        askAgain(result.discussionsChanged);
         return;
       }
       if (result.deletedChargeId && onChargeDeleted) {
@@ -53,13 +124,20 @@ export function DeleteDocumentButton({
 
   return (
     <ConfirmationModal
-      onConfirm={onDelete}
+      onConfirm={onConfirm}
       title="Are you sure you want to delete this document?"
+      description={description()}
+      confirmDisabled={counting}
       open={open}
       setOpen={setOpen}
     >
-      {setOpen ? undefined : (
-        <Button variant="ghost" size="icon" className="size-7.5 text-red-500">
+      {setExternalOpen ? undefined : (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7.5 text-red-500"
+          aria-label="Delete document"
+        >
           <Trash className="size-5" />
         </Button>
       )}

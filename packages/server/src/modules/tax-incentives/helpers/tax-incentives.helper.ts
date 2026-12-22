@@ -39,6 +39,11 @@ const FORM_973_REGIMES: ReadonlySet<TaxIncentiveRegimeType> = new Set([
   ...TECHNOLOGY_REGIMES,
 ]);
 
+/** Whether a regime row is a technology regime (preferred technology or special preferred technology). */
+export function isTechnologyRegime(regime: TaxIncentiveRegimeProto): boolean {
+  return TECHNOLOGY_REGIMES.has(regime.regime);
+}
+
 const REGIME_ORDER: readonly TaxIncentiveRegimeType[] = [
   'APPROVED_ENTERPRISE',
   'BENEFITED_ENTERPRISE',

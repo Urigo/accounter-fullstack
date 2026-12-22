@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { cn } from '../../lib/utils.js';
 import { ROUTES } from '../../router/routes.js';
 import { AttentionBadge } from './attention-badge.js';
@@ -9,6 +9,8 @@ import { EnvironmentBadge } from './environment-badge.js';
 import { FollowUpsInbox } from './follow-ups-inbox.js';
 import { MobileSidebar } from './mobile-sidebar.js';
 import { NextDeadline } from './next-deadline.js';
+import { OpenIssuesBadge } from './open-issues-badge.js';
+import { ReceiptsToIssueBadge } from './receipts-to-issue-badge.js';
 import { SyncStatus } from './sync-status.js';
 import { UserNav } from './user-nav.js';
 
@@ -44,6 +46,8 @@ export function Header(): JSX.Element {
           <NextDeadline />
           <SyncStatus />
           <AttentionBadge />
+          <OpenIssuesBadge />
+          <ReceiptsToIssueBadge />
           <FollowUpsInbox />
           <UserNav />
         </div>

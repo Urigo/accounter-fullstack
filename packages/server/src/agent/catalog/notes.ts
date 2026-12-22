@@ -119,14 +119,15 @@ export const notes: readonly Note[] = [
     id: 'moving-between-charges',
     title: 'Moving a transaction or document to another charge: split, regroup and merge',
     body:
-      'To move bank transactions to another charge call updateTransactions with fields.chargeId; ' +
-      'to move a document call updateDocument with fields.chargeId. The all-zero UUID ' +
-      '(00000000-0000-0000-0000-000000000000) as chargeId creates a new charge: one for all the ' +
-      'listed transactions, or one for the document. That is how a charge is split. A move that ' +
-      'would leave a charge with no transactions, documents or misc expenses is refused, because ' +
-      'the empty charge would be deleted. To join two whole charges use mergeCharges, which asks ' +
-      'for a confirmation: the merged charges are deleted and the base charge keeps its own ' +
-      'description and tags. Run regenerateLedger on every charge involved afterwards.',
+      'To move bank transactions to another charge call updateTransactions with ' +
+      'fields.chargeId; to move a document call updateDocument with fields.chargeId. The ' +
+      'all-zero UUID (00000000-0000-0000-0000-000000000000) as chargeId creates a new charge: ' +
+      'one for all the listed transactions, or one for the document. A move that would leave a ' +
+      'charge with no transactions, documents or misc expenses is refused, as the empty charge ' +
+      'would be deleted; one with discussions of its own is kept. To join two whole charges use ' +
+      'mergeCharges, which asks for a confirmation: the merged charges are deleted and the base ' +
+      'charge keeps its own description and tags. Run regenerateLedger on every charge involved ' +
+      'afterwards.',
   },
   {
     id: 'ledger-regeneration',
@@ -152,8 +153,8 @@ export const notes: readonly Note[] = [
       'where the business is the creditor; expenses is input VAT, where it is the debtor, and ' +
       'only documents with a VAT amount appear there. summary holds the totals as filed; ' +
       'totalVat is positive to pay and negative to receive. missingInfo lists charges of the ' +
-      'month that fail validation, differentMonthDoc valid charges that gave no row. Never pass ' +
-      'chargesType: it works inverted. See vatReport and vatReportSummary.',
+      'month that fail validation, otherCharges valid charges that gave no row. See vatReport ' +
+      'and vatReportSummary.',
   },
   {
     id: 'uploads',
@@ -208,6 +209,19 @@ export const notes: readonly Note[] = [
       'made all-or-nothing with @atomic, except those marked external: true, whose effects ' +
       'outside the database cannot be undone; a destructive external one is confirmed without a ' +
       'preview.',
+  },
+  {
+    id: 'discussions',
+    title: 'Discussions: comments, notes and open issues on charges, documents and transactions',
+    body:
+      'A discussion is a comment thread on one charge, document or transaction. A NOTE explains ' +
+      'a decision; an ISSUE is a question or work that stays open until a member resolves it. ' +
+      'One on a document or transaction follows it when it moves, so a charge shows its own and ' +
+      'those of the items it holds now (Charge.discussions); a deleted document leaves its ' +
+      'discussions on its charge. List or search them with searchDiscussions. An assistant can start one and reply (startDiscussion, ' +
+      'replyToDiscussion), marked as written by it for the member; it cannot resolve, reopen, ' +
+      'change the kind, edit or remove. Text that an assistant wrote reads WITHHELD to assistants ' +
+      'and is not searched for them.',
   },
   {
     id: 'paging',

@@ -23,7 +23,7 @@ import {
 } from '../tax-form-print-kit/index.js';
 import { buildFormTable, headerBoxes, type BlankLine, type FormLine } from './helpers.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form901aSheet on Report901a {
     id

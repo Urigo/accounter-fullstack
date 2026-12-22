@@ -8,12 +8,13 @@ import {
   Image,
   Link as LinkIcon,
   ListPlus,
+  MessageSquarePlus,
   MoreVertical,
   ScanText,
   Trash,
   Unlink,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
 import { DocumentType } from '../../gql/graphql.js';
 import { writeToClipboard } from '../../helpers/index.js';
@@ -124,6 +125,14 @@ export function DocumentActionsMenu({
             <ScanText className="size-4" />
             Re-run OCR
           </DropdownMenuItem>
+          {/* Only where the table shows discussions: it opens the document's discussions, with a
+              composer to start one. */}
+          {document.discussions && (
+            <DropdownMenuItem onSelect={document.discussions.onOpen}>
+              <MessageSquarePlus className="size-4" />
+              Start Discussion
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuSeparator />
 

@@ -123,7 +123,8 @@ return value is stale — but exactly one mutation per `mutate()` call.
 
 ## Before opening a PR
 
-1. `yarn generate`, `tsc --noEmit`, `eslint`, `prettier --check`, `vitest run` in this package.
+1. `yarn generate`, `tsc --noEmit`, `yarn lint` (Oxlint), `prettier --check`, `vitest run` in this
+   package.
 2. Add a changeset under `.changeset/` (`'@accounter/mcp-server': minor|patch`).
 3. Re-read every description you wrote against the resolver it describes (the list above is the kind
    of thing a reviewer running an adversarial pass over the diff will find).

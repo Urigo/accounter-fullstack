@@ -4,6 +4,10 @@ import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { DepositDialog } from '@/components/bank-deposits/deposit-dialog.js';
 import { DepositsTransactionsTable } from '@/components/bank-deposits/index.js';
+import {
+  ItemDiscussionsDialog,
+  type DiscussionTarget,
+} from '@/components/charges/discussions/item-discussions-dialog.js';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -19,7 +23,7 @@ import { AllDepositsDocument } from '@/gql/graphql.js';
 import { useStableValue } from '@/hooks/use-stable-value.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllDeposits {
     allDeposits {
@@ -78,6 +82,17 @@ export function DepositsScreen(): ReactElement {
     setReassignToken(token => token + 1);
     refetch({ requestPolicy: 'network-only' });
   }, [refetch]);
+
+  // The counter on a transaction row opens that transaction's discussions. A change moves no
+  // balance: bumping the token reads every mounted table again, and no more.
+  const [discussionTarget, setDiscussionTarget] = useState<DiscussionTarget | null>(null);
+  const openTransactionDiscussions = useCallback(
+    (transactionId: string): void =>
+      setDiscussionTarget({ kind: 'transaction', id: transactionId }),
+    [],
+  );
+  const closeDiscussions = useCallback((): void => setDiscussionTarget(null), []);
+  const handleDiscussionChange = useCallback((): void => setReassignToken(token => token + 1), []);
 
   const computedRows: DepositRow[] = useMemo(() => {
     const deposits = data?.allDeposits ?? [];
@@ -269,6 +284,7 @@ export function DepositsScreen(): ReactElement {
                           enableChargeLink
                           refetch={handleTransactionReassigned}
                           reassignToken={reassignToken}
+                          onOpenDiscussions={openTransactionDiscussions}
                         />
                       </TableCell>
                     </TableRow>
@@ -299,6 +315,12 @@ export function DepositsScreen(): ReactElement {
         }}
         deposit={editingDeposit ?? undefined}
         onSuccess={() => refetch({ requestPolicy: 'network-only' })}
+      />
+
+      <ItemDiscussionsDialog
+        target={discussionTarget}
+        onClose={closeDiscussions}
+        onChange={handleDiscussionChange}
       />
     </div>
   );

@@ -1,4 +1,6 @@
 import { Pool } from 'pg';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
+import { LedgerRecordsLockProvider } from '../../../ledger/providers/ledger-records-lock.provider.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { seedAdminOnce } from '../../../../__tests__/helpers/db-fixtures.js';
@@ -45,7 +47,12 @@ function createProviders() {
   const authContextProvider = createMockAuthContextProvider(ownerId);
   const dbClient = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
   return {
-    adminContext: new AdminContextProvider(authContextProvider, dbClient),
+    adminContext: new AdminContextProvider(
+      authContextProvider,
+      dbClient,
+      new AuditLogsProvider(dbClient),
+      new LedgerRecordsLockProvider(dbClient),
+    ),
     adminBusinesses: new AdminBusinessesProvider(dbClient),
   };
 }

@@ -1,11 +1,14 @@
 import {
   GiveMyPayslipConsentDocument,
+  LogMyLeaveDaysDocument,
+  RemoveMyLeaveDayDocument,
   SubmitMyMonthInputsDocument,
+  type LogMyLeaveDaysMutationVariables,
   type SubmitMyMonthInputsMutationVariables,
 } from '../gql/graphql.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SubmitMyMonthInputs(
     $month: String!
@@ -27,7 +30,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation GiveMyPayslipConsent {
     giveMyPayslipConsent {
@@ -39,6 +42,62 @@ import { useApiMutation } from './use-api-mutation.js';
     }
   }
 `;
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation LogMyLeaveDays(
+    $from: TimelessDate!
+    $to: TimelessDate
+    $kind: PayrollLeaveKind!
+    $portion: Float
+    $note: String
+  ) {
+    logMyLeaveDays(from: $from, to: $to, kind: $kind, portion: $portion, note: $note) {
+      id
+      date
+    }
+  }
+`;
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  mutation RemoveMyLeaveDay($id: UUID!) {
+    removeMyLeaveDay(id: $id)
+  }
+`;
+
+export function useLogMyLeaveDays(): {
+  fetching: boolean;
+  logMyLeaveDays: (variables: LogMyLeaveDaysMutationVariables) => Promise<number | null>;
+} {
+  const { fetching, execute } = useApiMutation({
+    document: LogMyLeaveDaysDocument,
+    notificationId: variables => `logMyLeaveDays-${variables.from}`,
+    loadingMessage: 'Logging your days',
+    errorMessage: 'Error logging your days',
+    select: data => data.logMyLeaveDays.length,
+    successToast: { description: 'Logged, and sent to your employer for approval' },
+  });
+  return {
+    fetching,
+    logMyLeaveDays: async variables => (await execute(variables)) ?? null,
+  };
+}
+
+export function useRemoveMyLeaveDay(): {
+  fetching: boolean;
+  removeMyLeaveDay: (id: string) => Promise<boolean>;
+} {
+  const { fetching, execute } = useApiMutation({
+    document: RemoveMyLeaveDayDocument,
+    notificationId: variables => `removeMyLeaveDay-${variables.id}`,
+    loadingMessage: 'Removing the day',
+    errorMessage: 'Error removing the day',
+    select: data => data.removeMyLeaveDay,
+    successToast: { description: 'Removed' },
+  });
+  return { fetching, removeMyLeaveDay: async id => (await execute({ id })) ?? false };
+}
 
 export function useSubmitMyMonthInputs(): {
   fetching: boolean;

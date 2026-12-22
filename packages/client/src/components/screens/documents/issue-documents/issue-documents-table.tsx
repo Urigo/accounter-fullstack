@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { format, subMonths } from 'date-fns';
 import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/fragment-masking.js';
@@ -37,7 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip.js'
 import { AddDocumentToIssue } from './add-document-to-issue.js';
 import { EditIssueDocumentModal } from './edit-issue-document-modal.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllOpenContracts {
     allOpenContracts {

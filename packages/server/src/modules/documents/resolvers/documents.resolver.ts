@@ -8,16 +8,21 @@ import { degradeChargesAccountantApproval } from '../../accountant-approval/help
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GoogleDriveProvider } from '../../app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import {
   deleteChargesIfEmpty,
   refuseAgentMoveThatEmptiesCharge,
 } from '../../charges/helpers/delete-empty-charges.helper.js';
+import { discussionsToDeleteMismatch } from '../../charges/helpers/discussions-to-delete.helper.js';
+import { ChargeDiscussionsProvider } from '../../charges/providers/charge-discussions.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import {
   fetchRemoteDocument,
   RemoteDocumentError,
 } from '../helpers/fetch-remote-document.helper.js';
+import { primeGreenInvoiceDocumentsOfBusiness } from '../helpers/prime-green-invoice-documents.helper.js';
+import { documentRemovedItemLabel } from '../helpers/removed-item-label.helper.js';
 import { MAX_REPROCESS_OCR_BATCH, reprocessDocumentsOcr } from '../helpers/reprocess-ocr.helper.js';
 import {
   describeUploadError,
@@ -99,7 +104,15 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         return [];
       }
       const sortedDocs = [...businessDocs].sort((a, b) => recencyTime(b) - recencyTime(a));
-      return sortedDocs.slice(0, limit ?? 7);
+      const recentDocs = sortedDocs.slice(0, limit ?? 7);
+      // Issued documents read their Green Invoice original for the description: fetch those in a
+      // few searches now rather than one request per document later.
+      await primeGreenInvoiceDocumentsOfBusiness(
+        injector,
+        businessId,
+        recentDocs.map(doc => doc.id),
+      );
+      return recentDocs;
     },
     recentDocumentsByClient: async (_, { clientId, limit }, { injector }) => {
       const clientDocs = await injector
@@ -330,7 +343,7 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         };
       }
     },
-    deleteDocument: async (_, { documentId }, { injector }) => {
+    deleteDocument: async (_, { documentId, discussionsToDelete }, { injector }) => {
       try {
         const document = await injector
           .get(DocumentsProvider)
@@ -338,24 +351,47 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         if (!document) {
           throw new GraphQLError(`Document ID="${documentId}" not found`);
         }
-        const res = await injector.get(DocumentsProvider).deleteDocument({ documentId });
-        if (res.length === 1) {
-          await degradeChargesAccountantApproval(injector, [document.charge_id]);
-          const [deletedChargeId = null] = await deleteChargesIfEmpty(
-            [document.charge_id],
-            injector,
-          );
-          return {
-            success: true,
-            chargeId: document.charge_id ?? null,
-            deletedChargeId,
-          };
-        }
-        throw new GraphQLError(
-          res.length === 0
-            ? 'Document not found'
-            : `More than one document found and deleted: ${res}`,
-        );
+        const chargeId = document.charge_id ?? null;
+
+        // One transaction: the document's discussions move up to its charge, or, for a document
+        // with no charge, are deleted, and then the document goes. The count is the number the
+        // delete actually removed, so a discussion added since the caller looked cannot slip
+        // through: a mismatch rolls the whole delete back.
+        await injector.get(TenantAwareDBClient).transaction(async client => {
+          const discussions = injector.get(ChargeDiscussionsProvider);
+          if (chargeId) {
+            await discussions.moveDocumentDiscussionsToCharge(
+              { documentId, chargeId, removedItemLabel: documentRemovedItemLabel(document) },
+              client,
+            );
+          } else {
+            const deleted = await discussions.deleteDocumentDiscussions(documentId, client);
+            if (deleted !== (discussionsToDelete ?? 0)) {
+              throw discussionsToDeleteMismatch(
+                `document "${documentId}", which has no charge,`,
+                deleted,
+                discussionsToDelete,
+              );
+            }
+          }
+          const res = await injector.get(DocumentsProvider).deleteDocument({ documentId }, client);
+          if (res.length !== 1) {
+            throw new GraphQLError(
+              res.length === 0
+                ? 'Document not found'
+                : `More than one document found and deleted: ${res}`,
+            );
+          }
+        });
+
+        await degradeChargesAccountantApproval(injector, [chargeId]);
+        // a charge that now holds the document's discussions is not empty, so it is kept
+        const [deletedChargeId = null] = await deleteChargesIfEmpty([chargeId], injector);
+        return {
+          success: true,
+          chargeId,
+          deletedChargeId,
+        };
       } catch (e) {
         if (e instanceof GraphQLError) {
           throw e;

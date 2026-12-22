@@ -1,4 +1,5 @@
 import { createModule } from 'graphql-modules';
+import { ChargeDiscussionsProvider } from './providers/charge-discussions.provider.js';
 import { ChargeSpreadProvider } from './providers/charge-spread.provider.js';
 import { ChargesAuthorizationProvider } from './providers/charges-authorization.provider.js';
 import { ChargesProvider } from './providers/charges.provider.js';
@@ -17,7 +18,12 @@ export const chargesModule = createModule({
   dirname: __dirname,
   typeDefs: [charges, chargeValidation, chargeSuggestions, financialCharges],
   resolvers: [chargesResolvers, chargeSuggestionsResolvers, financialChargesResolvers],
-  providers: () => [ChargesProvider, ChargeSpreadProvider, ChargesAuthorizationProvider],
+  providers: () => [
+    ChargesProvider,
+    ChargeSpreadProvider,
+    ChargesAuthorizationProvider,
+    ChargeDiscussionsProvider,
+  ],
 });
 
 export * as ChargesTypes from './types.js';

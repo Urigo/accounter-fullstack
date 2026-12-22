@@ -30,6 +30,8 @@ import { WRITE_SCOPE_DESCRIPTION_SUFFIX, writeTargetBusinessIdInput } from './sc
  *   write target.
  * - `foreignSecuritiesBusinessId` and `foreignSecuritiesFeesCategoryId`: deprecated upstream in
  *   favour of `updateSecuritiesContext`, which the securities settings own.
+ * - `ledgerLock`: upstream refuses it here. The lock date moves only through `lockLedgerRecords`
+ *   and `unlockLedger`, which check the direction and write an audit log entry.
  *
  * Facts read off `updateAdminContext` that shape it:
  *
@@ -82,6 +84,7 @@ export const ADMIN_CONTEXT_TAX_CATEGORY_FIELDS = [
   'generalFeeTaxCategoryId',
   'fineTaxCategoryId',
   'untaxableGiftsTaxCategoryId',
+  'donationsTaxCategoryId',
   'balanceCancellationTaxCategoryId',
   'developmentForeignTaxCategoryId',
   'developmentLocalTaxCategoryId',
@@ -122,9 +125,12 @@ export const ADMIN_CONTEXT_VALUE_FIELDS = [
   'defaultLocalCurrency',
   'defaultForeignCurrency',
   'locality',
-  'ledgerLock',
   'dateEstablished',
   'initialAccounterYear',
+  'vacationReserveDivisorFiveDayWeek',
+  'vacationReserveDivisorSixDayWeek',
+  'vacationReserveEmployerCostRate',
+  'vacationReserveIncludeEmployerCosts',
 ] as const;
 
 /** `AdminContextInput` fields the tool leaves out; see the module comment for why. */
@@ -132,6 +138,7 @@ export const ADMIN_CONTEXT_OMITTED_FIELDS = [
   'ownerId',
   'foreignSecuritiesBusinessId',
   'foreignSecuritiesFeesCategoryId',
+  'ledgerLock',
 ] as const;
 
 type EntityField =
@@ -172,13 +179,6 @@ const updateAdminContextInput = z.object({
     .optional()
     .describe('The fiat currency crypto amounts are converted to.'),
   locality: z.string().min(1).max(10).optional().describe('The locality code, e.g. "ISR".'),
-  ledgerLock: calendarDate
-    .optional()
-    .describe(
-      'YYYY-MM-DD: lock the ledger up to and including this date. A charge whose earliest date ' +
-        '(transaction, document or ledger record) is on or before it is locked: its ledger is ' +
-        'no longer regenerated. Moving it later locks more of the books.',
-    ),
   dateEstablished: calendarDate
     .optional()
     .describe(
@@ -191,6 +191,36 @@ const updateAdminContextInput = z.object({
     .max(2200)
     .optional()
     .describe('The first year the business’s books are kept in Accounter.'),
+  vacationReserveDivisorFiveDayWeek: z
+    .number()
+    .min(1)
+    .max(31)
+    .optional()
+    .describe(
+      'Working days in a month the vacation reserve divides a monthly wage by, for a 5-day week (21.67 when never set).',
+    ),
+  vacationReserveDivisorSixDayWeek: z
+    .number()
+    .min(1)
+    .max(31)
+    .optional()
+    .describe(
+      'Working days in a month the vacation reserve divides a monthly wage by, for a 6-day week (25 when never set).',
+    ),
+  vacationReserveEmployerCostRate: z
+    .number()
+    .min(0)
+    .max(100)
+    .optional()
+    .describe(
+      'A flat employer cost rate for the vacation reserve, in percent of the vacation pay, for every employee. Used only when vacationReserveIncludeEmployerCosts is on; 0 or never set: each employee’s rate is derived from their December salary record.',
+    ),
+  vacationReserveIncludeEmployerCosts: z
+    .boolean()
+    .optional()
+    .describe(
+      'Add the employer costs on vacation pay (Bituach Leumi, pension, severance, training fund) to the vacation reserve. Off by default: the reserve is the vacation pay only.',
+    ),
 });
 type UpdateAdminContextInput = z.infer<typeof updateAdminContextInput>;
 
@@ -218,9 +248,12 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
       defaultLocalCurrency
       defaultForeignCurrency
       locality
-      ledgerLock
       dateEstablished
       initialAccounterYear
+      vacationReserveDivisorFiveDayWeek
+      vacationReserveDivisorSixDayWeek
+      vacationReserveEmployerCostRate
+      vacationReserveIncludeEmployerCosts
       vatBusiness {
         id
         name
@@ -354,6 +387,10 @@ export const UPDATE_ADMIN_CONTEXT_MUTATION = /* GraphQL */ `
         name
       }
       untaxableGiftsTaxCategory {
+        id
+        name
+      }
+      donationsTaxCategory {
         id
         name
       }
@@ -545,7 +582,6 @@ function observe(input: UpdateAdminContextInput): ToolObservation {
   return {
     fields: {
       updatedFieldCount: setFields.length,
-      setsLedgerLock: input.ledgerLock !== undefined,
     },
   };
 }
@@ -559,11 +595,12 @@ export const updateAdminContextTool: ToolDefinition<typeof updateAdminContextInp
     '`etanaBusinessId`, `krakenBusinessId`, …: the ledger treats these as the business’s own ' +
     'internal wallets), `swiftBusinessId`, `vatBusinessId`, `feeTaxCategoryId`, the VAT, ' +
     'exchange rate, depreciation, salary and reserve tax categories, `businessTripTagId` — plus ' +
-    '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, `ledgerLock`, ' +
-    '`dateEstablished` and `initialAccounterYear`. Ids come from `accounter_list_businesses`, ' +
+    '`defaultLocalCurrency`, `defaultForeignCurrency`, `locality`, ' +
+    '`dateEstablished`, `initialAccounterYear` and the vacation reserve settings ' +
+    '(`vacationReserveDivisorFiveDayWeek`, `vacationReserveDivisorSixDayWeek`, ' +
+    '`vacationReserveEmployerCostRate`, `vacationReserveIncludeEmployerCosts`). Ids come from `accounter_list_businesses`, ' +
     '`accounter_list_tax_categories` and `accounter_list_tags`. Only the fields you pass change; ' +
-    'no field can be cleared through this tool. `ledgerLock` locks every charge dated on or ' +
-    'before it: set it only when asked. Requires the `business_owner` role. Resending the same call is ' +
+    'no field can be cleared through this tool. The ledger lock date is not set here. Requires the `business_owner` role. Resending the same call is ' +
     'safe. Each row under `fields` is `{ field, value }` for a field you set, read back after ' +
     'the update (`value` is `{ id, name }` for an id field), alongside `ownerId` and ' +
     '`updatedFields`. ' +

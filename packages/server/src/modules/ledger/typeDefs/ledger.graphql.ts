@@ -32,11 +32,18 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Locks the ledger up to a date, to close a bookkeeping period: marks every ledger record with an invoice date or value date on or before the date as locked, and stores the date as the ledger lock of the request's primary business. A charge whose earliest date is on or before the lock can no longer be regenerated and always validates as valid. There is no mutation to unlock. Fails with an error; the two writes are not one database transaction, so a failure can leave one of them done. "
+    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted, even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. The date, the marks and an audit log entry are written in one transaction. "
     lockLedgerRecords(" The last locked day " date: TimelessDate!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
+    " Reopens a closed period: moves the ledger lock date of the request's business back to an earlier date, and logs who, when, from, to and why. Entries such as audit adjustments can then be posted in the reopened period; records already marked locked stay locked. Not open to agents "
+    unlockLedger(
+      " The new last locked day, before the current lock date "
+      date: TimelessDate!
+      " Why the period is reopened, kept in the audit log "
+      reason: String!
+    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " the account slots a ledger record holds financial entities in "
@@ -131,51 +138,54 @@ export default gql`
 
   extend interface Charge {
     " the charge's stored ledger records (newest invoice date first), with their balance and their validation against a fresh generation "
-    ledger: Ledger!
+    ledger(
+      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge locked by the ledger lock or one that already has records. Default false: the stored records as they are. Closed to agents: they read the stored ledger without it, and store one with regenerateLedgerRecords "
+      generateIfMissing: Boolean = false
+    ): Ledger!
   }
 
   extend type CommonCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type FinancialCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ConversionCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type SalaryCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type InternalTransferCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type DividendCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type BusinessTripCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type MonthlyVatCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type BankDepositCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ForeignSecuritiesCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type CreditcardBankCharge {
-    ledger: Ledger!
+    ledger(generateIfMissing: Boolean = false): Ledger!
   }
 
   extend type ChargeMetadata {
@@ -204,7 +214,7 @@ export default gql`
     records: [LedgerRecord!]!
     " balance of the charge's ledger as generating it again works it out; null when the generation fails "
     balance: LedgerBalanceInfo
-    " compares the stored records with a fresh generation of the charge's ledger. Costly, and not a pure read: for a charge with no stored records it stores the generated ones "
+    " compares the stored records with a fresh generation of the charge's ledger. Costly. To store the generated ledger of a charge that has none, ask for Charge.ledger(generateIfMissing: true) "
     validate: LedgerValidation!
     " when the charge's 'Invoice-Payment currency difference' switch is on: the rate its main transactions paid its main documents at, against the official rate of the payment's date. Empty for any other charge, and when the documents or the transactions are in more than one currency "
     exchangeRateGaps: [ExchangeRateGap!]!

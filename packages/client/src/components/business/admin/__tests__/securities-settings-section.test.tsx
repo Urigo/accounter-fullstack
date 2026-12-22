@@ -8,12 +8,15 @@ import { SecuritiesSettingsSection } from '../securities-settings-section.js';
 const { useQueryMock, refetchMock, updateSecuritiesContextMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   refetchMock: vi.fn(),
-  updateSecuritiesContextMock: vi.fn<
-    (variables: { input: SecuritiesContextInput }) => Promise<unknown>
-  >(),
+  updateSecuritiesContextMock:
+    vi.fn<(variables: { input: SecuritiesContextInput }) => Promise<unknown>>(),
 }));
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
+}));
 
 vi.mock('@/hooks/use-get-tax-categories.js', () => ({
   useGetTaxCategories: () => ({
@@ -55,7 +58,13 @@ type SelectStubProps = {
 };
 
 /** A native select in place of the popover combo box, so a test can pick an option directly */
-function SelectStub({ data = [], value, onChange, placeholder, numeric }: SelectStubProps & {
+function SelectStub({
+  data = [],
+  value,
+  onChange,
+  placeholder,
+  numeric,
+}: SelectStubProps & {
   numeric?: boolean;
 }): ReactElement {
   return (
@@ -96,9 +105,7 @@ vi.mock('../../../common/inputs/sort-code-select.js', () => ({
 
 // the dialog's own flows are covered with the charge quick-fix; here only its trigger matters
 vi.mock('../../../charges/securities-tax-category-dialog.js', async importOriginal => ({
-  ...(await importOriginal<
-    typeof import('../../../charges/securities-tax-category-dialog.js')
-  >()),
+  ...(await importOriginal<typeof import('../../../charges/securities-tax-category-dialog.js')>()),
   SecuritiesTaxCategoryDialog: ({ triggerLabel }: { triggerLabel?: string }) => (
     <button type="button">{triggerLabel}</button>
   ),
@@ -219,8 +226,8 @@ describe('SecuritiesSettingsSection', () => {
     expect(selectOf('Local dividend income').value).toBe('');
     // a key the server returned nothing for is listed too, unset
     expect(selectOf('Financial consultancy').value).toBe('');
-    // the business and sort code, then the 17 tax category keys
-    expect(rows().size).toBe(19);
+    // the business and sort code, then the 19 tax category keys
+    expect(rows().size).toBe(21);
     expect(container.textContent).toContain('does not regenerate existing ledgers');
     expect(button('Save Changes').disabled).toBe(true);
   });
@@ -237,7 +244,7 @@ describe('SecuritiesSettingsSection', () => {
     expect(updateSecuritiesContextMock.mock.calls[0][0]).toEqual({
       input: { taxCategories: [{ key: 'LOCAL_DIVIDEND_INCOME', taxCategoryId: 'tc-other' }] },
     });
-    expect(refetchMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(refetchMock).toHaveBeenCalledWith();
     // the business did not change, so the user context is left alone
     expect(refreshUserContext).not.toHaveBeenCalled();
   });
@@ -250,9 +257,11 @@ describe('SecuritiesSettingsSection', () => {
     render('business_owner');
 
     act(() =>
-      (rows().get('Foreign securities fees')!.querySelector(
-        'button[aria-label="Clear Foreign securities fees"]',
-      ) as HTMLButtonElement).click(),
+      (
+        rows()
+          .get('Foreign securities fees')!
+          .querySelector('button[aria-label="Clear Foreign securities fees"]') as HTMLButtonElement
+      ).click(),
     );
     choose(selectOf('Foreign securities business'), 'business-other');
     await act(async () => button('Save Changes').click());

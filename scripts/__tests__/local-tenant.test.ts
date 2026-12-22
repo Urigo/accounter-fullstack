@@ -32,6 +32,7 @@ describe('parseLocalTenantArgs', () => {
       governmentId: DEFAULT_GOVERNMENT_ID,
       registrationDate: `${new Date().getFullYear()}-01-01`,
       rotateApiKey: false,
+      json: false,
     });
   });
 
@@ -52,8 +53,10 @@ describe('parseLocalTenantArgs', () => {
       governmentId: '515555555',
       registrationDate: '2024-03-01',
       rotateApiKey: true,
+      json: false,
     });
     expect(parseLocalTenantArgs(['--name=Acme']).name).toBe('Acme');
+    expect(parseLocalTenantArgs(['--json']).json).toBe(true);
     expect(parseLocalTenantArgs(['-h']).help).toBe(true);
   });
 

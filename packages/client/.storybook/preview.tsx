@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { Provider } from 'urql';
 import type { Preview } from '@storybook/react-vite';
 import 'json-bigint-patch';

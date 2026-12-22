@@ -12,6 +12,8 @@ import {
 import { devtoolsExchange } from '@urql/devtools';
 import { authExchange } from '@urql/exchange-auth';
 import { retryExchange } from '@urql/exchange-retry';
+import { graphqlUrlFor } from '../helpers/graphql-url.js';
+import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
@@ -348,22 +350,10 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
  * through `define`, which substitutes an empty string when the underlying
  * `GRAPHQL_URL` is unset rather than leaving the key absent.
  *
- * Without it, the per-`MODE` defaults below apply, unchanged.
+ * Without it, the per-`MODE` defaults of `graphqlUrlFor` apply.
  */
 export function resolveGraphQLUrl(): string {
-  const configured = import.meta.env.VITE_GRAPHQL_URL?.trim();
-  if (configured) {
-    return configured;
-  }
-
-  switch (import.meta.env.MODE) {
-    case 'production':
-      return 'https://accounter.onrender.com/graphql';
-    case 'staging':
-      return 'https://accounter-staging.onrender.com/graphql';
-    default:
-      return 'http://localhost:4000/graphql';
-  }
+  return graphqlUrlFor(import.meta.env.VITE_GRAPHQL_URL, import.meta.env.MODE);
 }
 
 /**
@@ -398,8 +388,10 @@ export function getUrqlClient(): Client {
           handleUrqlError(result);
         },
       }),
-      // No cache exchange: an explicit `exchanges` array means urql installs none of its own, so
-      // every query goes to the network and a screen refetches after its own mutations.
+      // No document cache: an explicit `exchanges` array means urql installs none of its own, so
+      // a query goes to the network and a screen refetches after its own mutations. The exception
+      // is the user context and the lookup lists, which change only when someone edits them.
+      lookupCacheExchange(),
       authExchange(async utils => {
         if (!isDevAuthEnabled) {
           const initialToken = await getAccessToken();

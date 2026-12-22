@@ -19,7 +19,7 @@ import { ChargeFilterFilter } from './chart-filters.js';
 import { BarChart } from './chart.js';
 import { StatsCard } from './stats-card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query IncomeChargesChart($filters: ChargeFilter) {
     allCharges(filters: $filters) {

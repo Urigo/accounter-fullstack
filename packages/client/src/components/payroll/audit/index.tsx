@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   PayrollAuditDocument,
@@ -26,7 +26,7 @@ import { PayrollMonthInput } from '../period-pickers.js';
 import { SeverityBadge } from '../status-badges.js';
 import { Form126Card } from './form-126-card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollAudit($fromMonth: String!, $toMonth: String!) {
     payrollAudit(fromMonth: $fromMonth, toMonth: $toMonth) {

@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../router/routes.js';
 import { MobileSidebar } from '../mobile-sidebar.js';
@@ -28,6 +28,9 @@ vi.mock('../../../hooks/use-agent-feedback.js', () => ({
   AGENT_FEEDBACK_LIMIT: 200,
   useNewAgentFeedbackCount: useNewAgentFeedbackCountMock,
 }));
+
+// The page has loaded: the sidebar's own reads are not held back (use-after-page-load.test.tsx).
+vi.mock('../../../hooks/use-after-page-load.js', () => ({ useAfterPageLoad: () => true }));
 
 vi.mock('../../../hooks/use-viewer.js', () => ({
   useSessionViewer: () => ({

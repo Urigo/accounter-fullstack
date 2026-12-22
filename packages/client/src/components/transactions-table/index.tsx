@@ -13,7 +13,13 @@ import { TransactionForTransactionsTableFieldsFragmentDoc } from '@/gql/graphql.
 import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import type { ChargeType } from '@/helpers/charges.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
-import { actionsColumn, columns, type TransactionsTableRowType } from './columns.js';
+import type { ItemDiscussions } from '../charges/discussions/discussion-counter.js';
+import {
+  actionsColumn,
+  columns,
+  discussionsColumn,
+  type TransactionsTableRowType,
+} from './columns.js';
 
 type Props = {
   transactionsProps: FragmentType<typeof TransactionForTransactionsTableFieldsFragmentDoc>[];
@@ -22,6 +28,8 @@ type Props = {
   /** The charge these transactions belong to, when rendered inside one. */
   chargeType?: ChargeType;
   onChange?: () => void;
+  /** Set inside a charge's details: a counter on each row, opening the discussions on it. */
+  discussions?: ItemDiscussions;
 };
 
 export const TransactionsTable = ({
@@ -30,6 +38,7 @@ export const TransactionsTable = ({
   enableEdit,
   enableChargeLink,
   chargeType,
+  discussions,
 }: Props): ReactElement => {
   const [editTransactionId, setEditTransactionId] = useState<string | undefined>(undefined);
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -49,13 +58,21 @@ export const TransactionsTable = ({
         enableEdit,
         enableChargeLink,
         chargeType,
+        discussions: discussions && {
+          summary: discussions.summaries.get(transaction.id),
+          onOpen: (): void => discussions.onOpen(transaction.id),
+        },
       };
     });
-  }, [transactions, enableEdit, enableChargeLink, chargeType, onChange]);
+  }, [transactions, enableEdit, enableChargeLink, chargeType, onChange, discussions]);
 
   const tableColumns = useMemo(() => {
-    return enableEdit || enableChargeLink ? [...columns, actionsColumn] : columns;
-  }, [enableEdit, enableChargeLink]);
+    return [
+      ...columns,
+      ...(discussions ? [discussionsColumn] : []),
+      ...(enableEdit || enableChargeLink ? [actionsColumn] : []),
+    ];
+  }, [enableEdit, enableChargeLink, discussions]);
 
   const table = useTable({
     features: paginatedTableFeaturesConfig,

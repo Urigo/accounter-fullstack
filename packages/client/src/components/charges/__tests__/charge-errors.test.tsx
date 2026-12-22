@@ -1,8 +1,21 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeErrors, describeRateGap } from '../charge-errors.js';
+
+const { updateCharge, regenerateLedgerRecords } = vi.hoisted(() => ({
+  updateCharge: vi.fn(async (_variables: unknown): Promise<{ id: string } | void> => ({
+    id: 'charge-1',
+  })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
+}));
+vi.mock('../../../hooks/use-update-charge.js', () => ({
+  useUpdateCharge: () => ({ updateCharge, fetching: false }),
+}));
+vi.mock('../../../hooks/use-regenerate-ledger-records.js', () => ({
+  useRegenerateLedgerRecords: () => ({ regenerateLedgerRecords, fetching: false }),
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,10 +33,12 @@ function chargeData(
   exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
   missingSecurityPrices: { year: number; count: number } | null = null,
   missingAdminContextTaxCategories: string[] = [],
+  generalFeesSuggestion: { taxCategory: { id: string; name: string } } | null = null,
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
+    generalFeesSuggestion,
     errorsLedger: {
       exchangeRateGaps,
       validate: {
@@ -66,6 +81,7 @@ describe('ChargeErrors', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -76,11 +92,11 @@ describe('ChargeErrors', () => {
     container.remove();
   });
 
-  const render = (data: never) =>
+  const render = (data: never, onChange?: () => void) =>
     act(() =>
       root.render(
         <MemoryRouter>
-          <ChargeErrors data={data} />
+          <ChargeErrors data={data} onChange={onChange} />
         </MemoryRouter>,
       ),
     );
@@ -212,5 +228,46 @@ describe('ChargeErrors', () => {
     const link = container.querySelector<HTMLAnchorElement>('a[href*="year-end-prices"]');
     expect(link?.textContent).toBe('Set 3 missing 31/12/2025 prices');
     expect(link?.getAttribute('href')).toBe('/securities/year-end-prices?year=2025');
+  });
+
+  describe('general fees suggestion', () => {
+    const generalFees = { taxCategory: { id: 'general-fees', name: 'General Fees' } };
+    const feesOnly = () => chargeData([], [], [], [], null, [], generalFees);
+
+    it('offers to book a fees-only charge as general fees, even with no ledger errors', () => {
+      render(feesOnly());
+
+      expect(container.textContent).toContain('Only fee transactions');
+      expect(buttons()).toEqual(['Book as General Fees']);
+    });
+
+    it('sets the tax category and the COMMON type, regenerates the ledger and refetches', async () => {
+      const onChange = vi.fn();
+      render(feesOnly(), onChange);
+
+      await act(async () => {
+        container.querySelector('button')!.click();
+      });
+
+      expect(updateCharge).toHaveBeenCalledWith({
+        chargeId: 'charge-1',
+        fields: { type: 'COMMON', defaultTaxCategoryID: 'general-fees' },
+      });
+      expect(regenerateLedgerRecords).toHaveBeenCalledWith(['charge-1']);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops when the charge update fails', async () => {
+      updateCharge.mockResolvedValueOnce(undefined);
+      const onChange = vi.fn();
+      render(feesOnly(), onChange);
+
+      await act(async () => {
+        container.querySelector('button')!.click();
+      });
+
+      expect(regenerateLedgerRecords).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 });

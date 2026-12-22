@@ -10,6 +10,7 @@ import {
   type Shareholder,
   type SupportedTaxYear,
 } from '@accounter/opcn1214-generator';
+import { selectAnnualId } from '../../financial-entities/helpers/admin-businesses.helper.js';
 import { AdminBusinessesProvider } from '../../financial-entities/providers/admin-businesses.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import type { IGetAdminBusinessesByIdsResult } from '../../financial-entities/types.js';
@@ -77,6 +78,10 @@ export const REPORT_1214_MAPPING_RULES = {
   phoneMissing: 'accounter.company.phone.missing',
   /** error: the business phone number is not an Israeli number form 1214 accepts. */
   phoneUnparsable: 'accounter.company.phone.unparsable',
+  /** warning: the admin business fax number is not an Israeli number form 1214 accepts. */
+  faxUnparsable: 'accounter.company.fax.unparsable',
+  /** warning: the year's withholding tax annual ID is not a withholding file number (1-9 digits). */
+  withholdingAnnualIdInvalid: 'accounter.company.withholdingFileNumber.annualIdInvalid',
   /** error: a required yes/no declaration is unanswered. */
   declarationMissing: 'accounter.declarations.missing',
   /** warning: a stored amount override of a code the report derives was left out. */
@@ -116,6 +121,13 @@ const REQUIRED_DECLARATION_LABELS: Record<(typeof REQUIRED_DECLARATION_KEYS)[num
   directorsReceivedOpinion: 'whether the directors received an opinion (1029)',
   tookReportablePosition: 'whether the company took a reportable position (1030)',
 };
+
+/**
+ * What the 2025 layout of form 1214 changed in the declarations (SPEC §14 of the generator): 1032
+ * (`fewMembersCompany62A`) became a required yes/no, and 1103
+ * (`undistributedProfitsSection6Applies`) is a new field that earlier years do not have.
+ */
+const FIRST_YEAR_OF_2025_DECLARATIONS = 2025;
 
 /**
  * Parses an Israeli phone number as people type it into the `{ prefix, number }` form 1214 wants.
@@ -193,11 +205,99 @@ export function shareholderToInput(shareholder: ShareholderProto): Shareholder {
 export type Report1214BusinessIdentity = CompanyIdentityBusiness;
 
 /**
- * The admin-business columns the report takes the company identity (`CompanyIdentityAdminBusiness`)
- * and the withholding file from.
+ * The admin-business columns the report takes the company identity (`CompanyIdentityAdminBusiness`),
+ * the withholding file and the 1214-only company details (fax, mailing and books address) from.
  */
 export type Report1214AdminBusinessIdentity = CompanyIdentityAdminBusiness &
-  Partial<Pick<IGetAdminBusinessesByIdsResult, 'company_tax_id' | 'tax_nikuim_pinkas_number'>>;
+  Partial<
+    Pick<
+      IGetAdminBusinessesByIdsResult,
+      | 'company_tax_id'
+      | 'tax_nikuim_pinkas_number'
+      | 'withholding_tax_annual_ids'
+      | 'fax'
+      | 'mailing_address'
+      | 'books_address'
+    >
+  >;
+
+/**
+ * The company details the DB gives for a tax year: what form 1214 reports for each member when the
+ * year's profile saves no override. Unset members are absent.
+ */
+export type Report1214CompanyDbValues = Pick<
+  Partial<CompanyDetails>,
+  | 'registeredName'
+  | 'phone'
+  | 'fax'
+  | 'email'
+  | 'occupationDescription'
+  | 'mailingAddress'
+  | 'businessAddress'
+  | 'booksAddress'
+  | 'withholdingFileNumber'
+>;
+
+export interface Report1214CompanyDbResolution {
+  values: Report1214CompanyDbValues;
+  /** The stored phone and fax text, set even when it does not parse (for the issue messages). */
+  rawPhone?: string;
+  rawFax?: string;
+  /** The year's withholding tax annual ID when it is not 1-9 digits (and so was not used). */
+  invalidWithholdingAnnualId?: string;
+}
+
+/** A withholding file number as form 1214 takes it (the same rule as the profile override). */
+const WITHHOLDING_FILE_NUMBER_PATTERN = /^\d{1,9}$/;
+
+/**
+ * The company details the DB gives for `year`, before any profile override:
+ * - registered name, email, phone, business address and line of business from the shared company
+ *   identity without the profile (`resolveCompanyIdentity`: Hebrew name and address first, the
+ *   line of business from `businesses_admin`);
+ * - fax, mailing and books address from `businesses_admin`. The mailing address
+ *   falls back to the business address; the books address has no fallback, as the form leaves it
+ *   empty when the books are kept at the business address;
+ * - the withholding file number from the year's entry in `businesses_admin.withholding_tax_annual_ids`,
+ *   falling back to the number the 6111 report picks (`selectWithholdingTaxFileNumber`).
+ */
+export function resolveReport1214CompanyDbValues({
+  year,
+  business,
+  adminBusiness,
+}: {
+  year: number;
+  business: Report1214BusinessIdentity | null | undefined;
+  adminBusiness: Report1214AdminBusinessIdentity | null | undefined;
+}): Report1214CompanyDbResolution {
+  // the books alone (no profile): `companyName` is the Hebrew name, else the name, and
+  // `booksAddress` the composed business address
+  const identity = resolveCompanyIdentity({ business, adminBusiness });
+  const rawPhone = identity.phone;
+  const rawFax = adminBusiness?.fax?.trim() || undefined;
+
+  const annualId = selectAnnualId(adminBusiness?.withholding_tax_annual_ids, year);
+  const annualIdUsable = !!annualId && WITHHOLDING_FILE_NUMBER_PATTERN.test(annualId);
+
+  return compact({
+    values: compact({
+      registeredName: identity.companyName,
+      phone: parseIsraeliPhone(rawPhone) ?? undefined,
+      fax: parseIsraeliPhone(rawFax) ?? undefined,
+      email: identity.email,
+      occupationDescription: identity.occupationDescription,
+      mailingAddress: adminBusiness?.mailing_address?.trim() || identity.booksAddress,
+      businessAddress: identity.booksAddress,
+      booksAddress: adminBusiness?.books_address?.trim() || undefined,
+      withholdingFileNumber: annualIdUsable
+        ? annualId
+        : selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
+    }),
+    rawPhone,
+    rawFax,
+    invalidWithholdingAnnualId: annualId && !annualIdUsable ? annualId : undefined,
+  });
+}
 
 export interface AssembleReport1214InputParams {
   year: number;
@@ -221,14 +321,15 @@ export interface AssembleReport1214InputParams {
 }
 
 /**
- * Builds the company details: the books first, profile overrides win. The name, the business
+ * Builds the company details: the DB values first, profile overrides win. The name, the business
  * address, the email and the occupation description come from the shared identity
  * (`resolveCompanyIdentity`, which applies those overrides); the mailing address, the books
- * address, the phone, the fax and the withholding file come raw from `overrides` (1214-only).
- * Missing required members are reported as mapping issues and left out (the generator then reports
- * `input.shape` as well).
+ * address, the phone, the fax and the withholding file are 1214-only: the profile's overrides,
+ * else the DB values of the year (`resolveReport1214CompanyDbValues`). Missing required members
+ * are reported as mapping issues and left out (the generator then reports `input.shape` as well).
  */
 function assembleCompany(
+  year: number,
   identity: CompanyIdentity,
   business: Report1214BusinessIdentity | null,
   adminBusiness: Report1214AdminBusinessIdentity | null,
@@ -247,7 +348,14 @@ function assembleCompany(
     );
   }
 
-  const mailingAddress = overrides.mailingAddress ?? identity.booksAddress;
+  const {
+    values: db,
+    rawPhone,
+    rawFax,
+    invalidWithholdingAnnualId,
+  } = resolveReport1214CompanyDbValues({ year, business, adminBusiness });
+
+  const mailingAddress = overrides.mailingAddress ?? db.mailingAddress;
   const businessAddress = identity.address;
   for (const [member, value] of [
     ['mailingAddress', mailingAddress],
@@ -265,43 +373,60 @@ function assembleCompany(
     }
   }
 
-  let phone = overrides.phone;
+  const phone = overrides.phone ?? db.phone;
   if (!phone) {
-    const rawPhone = identity.phone;
-    phone = parseIsraeliPhone(rawPhone) ?? undefined;
-    if (!phone) {
-      issues.push(
-        rawPhone
-          ? mappingIssue(
-              REPORT_1214_MAPPING_RULES.phoneUnparsable,
-              'error',
-              'company.phone',
-              `The business phone number "${rawPhone}" is not an Israeli number form 1214 accepts: set the company phone in the 1214 profile`,
-            )
-          : mappingIssue(
-              REPORT_1214_MAPPING_RULES.phoneMissing,
-              'error',
-              'company.phone',
-              'The business has no phone number: set the company phone in the 1214 profile',
-            ),
-      );
-    }
+    issues.push(
+      rawPhone
+        ? mappingIssue(
+            REPORT_1214_MAPPING_RULES.phoneUnparsable,
+            'error',
+            'company.phone',
+            `The business phone number "${rawPhone}" is not an Israeli number form 1214 accepts: set the company phone in the 1214 profile`,
+          )
+        : mappingIssue(
+            REPORT_1214_MAPPING_RULES.phoneMissing,
+            'error',
+            'company.phone',
+            'The business has no phone number: set the company phone in the 1214 profile',
+          ),
+    );
+  }
+
+  const fax = overrides.fax ?? db.fax;
+  if (!fax && rawFax) {
+    issues.push(
+      mappingIssue(
+        REPORT_1214_MAPPING_RULES.faxUnparsable,
+        'warning',
+        'company.fax',
+        `The admin business fax number "${rawFax}" is not an Israeli number form 1214 accepts, so no fax is reported: fix it in the admin business settings, or set the company fax in the 1214 profile`,
+      ),
+    );
+  }
+
+  if (!overrides.withholdingFileNumber && invalidWithholdingAnnualId) {
+    issues.push(
+      mappingIssue(
+        REPORT_1214_MAPPING_RULES.withholdingAnnualIdInvalid,
+        'warning',
+        'company.withholdingFileNumber',
+        `The withholding tax annual ID for ${year} ("${invalidWithholdingAnnualId}") is not a withholding file number (up to 9 digits), so it was not used: fix it in the admin business settings, or set the withholding file number in the 1214 profile`,
+      ),
+    );
   }
 
   return compact({
     fileNumber: fileNumber!,
     registeredName: identity.companyName ?? '',
-    withholdingFileNumber:
-      overrides.withholdingFileNumber ??
-      selectWithholdingTaxFileNumber(adminBusiness, business?.vat_number),
+    withholdingFileNumber: overrides.withholdingFileNumber ?? db.withholdingFileNumber,
     vatFileNumber: identity.fileNumber,
     occupationDescription: identity.occupationDescription,
     mailingAddress: mailingAddress!,
     businessAddress: businessAddress!,
-    booksAddress: overrides.booksAddress,
+    booksAddress: overrides.booksAddress ?? db.booksAddress,
     email: identity.email,
     phone: phone!,
-    fax: overrides.fax,
+    fax,
   });
 }
 
@@ -335,6 +460,22 @@ function assembleDeclarations(
       );
       filled[key] = false;
     }
+  }
+  if (year >= FIRST_YEAR_OF_2025_DECLARATIONS) {
+    if (typeof filled.fewMembersCompany62A !== 'boolean') {
+      issues.push(
+        mappingIssue(
+          REPORT_1214_MAPPING_RULES.declarationMissing,
+          'error',
+          'declarations.fewMembersCompany62A',
+          'Answer whether the company is a company of few members under section 62A (1032) in the 1214 profile',
+        ),
+      );
+      filled.fewMembersCompany62A = false;
+    }
+  } else {
+    // The form of an earlier year has no field 1103: the generator rejects the property there.
+    delete filled.undistributedProfitsSection6Applies;
   }
   return filled as Declarations;
 }
@@ -473,6 +614,7 @@ export function assembleReport1214Input({
     profile1214: profile.company,
   });
   const company = assembleCompany(
+    year,
     identity,
     business,
     adminBusiness,

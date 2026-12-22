@@ -12,6 +12,7 @@ import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { DeelClientProvider } from './modules/app-providers/deel/deel-client.provider.js';
+import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { GoogleDriveProvider } from './modules/app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from './modules/app-providers/green-invoice-client.js';
 import { GreenInvoiceTokenCacheProvider } from './modules/app-providers/green-invoice-token-cache.js';
@@ -31,6 +32,7 @@ import { corporateTaxesModule } from './modules/corporate-taxes/index.js';
 import { countriesModule } from './modules/countries/index.js';
 import { deelModule } from './modules/deel/index.js';
 import { depreciationModule } from './modules/depreciation/index.js';
+import { discussionsModule } from './modules/discussions/index.js';
 import { dividendsModule } from './modules/dividends/index.js';
 import { documentsModule } from './modules/documents/index.js';
 import { emailIngestionModule } from './modules/email-ingestion/index.js';
@@ -85,6 +87,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       payrollModule,
       sortCodesModule,
       tagsModule,
+      discussionsModule,
       transactionsModule,
       chartsModule,
       corporateTaxesModule,
@@ -134,6 +137,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceClientProvider,
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
+      EodhdClient,
       CbsPriceIndexClient,
       BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,

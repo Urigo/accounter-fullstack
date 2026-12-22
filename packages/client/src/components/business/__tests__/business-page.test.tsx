@@ -1,7 +1,9 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Business_entity$key } from '../../../relay/__generated__/Business_entity.graphql.js';
+import { fragmentKey } from '../../../relay/testing.js';
 import Business from '../index.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,6 +22,11 @@ const { sectionPropsMock, stub } = vi.hoisted(() => {
   };
 });
 
+vi.mock('react-relay', async importOriginal => ({
+  ...(await importOriginal<typeof import('react-relay')>()),
+  useFragment: (_fragment: unknown, key: unknown) => key,
+}));
+
 vi.mock('../contact-info-section.js', () => ({ ContactInfoSection: stub('contact') }));
 vi.mock('../configurations-section.js', () => ({ ConfigurationsSection: stub('config') }));
 vi.mock('../client/integrations-section.js', () => ({
@@ -34,8 +41,12 @@ vi.mock('../../financial-entity/sections/charges-section.js', () => ({
 }));
 vi.mock('../transactions-section.js', () => ({ TransactionsSection: stub('transactions') }));
 vi.mock('../documents-section.js', () => ({ DocumentsSection: stub('documents') }));
-vi.mock('../../financial-entity/sections/ledger-section.js', () => ({ LedgerSection: stub('ledger') }));
-vi.mock('../../financial-entity/sections/balance-section.js', () => ({ BalanceSection: stub('balance') }));
+vi.mock('../../financial-entity/sections/ledger-section.js', () => ({
+  LedgerSection: stub('ledger'),
+}));
+vi.mock('../../financial-entity/sections/balance-section.js', () => ({
+  BalanceSection: stub('balance'),
+}));
 vi.mock('../security-section.js', () => ({ SecuritySection: stub('security') }));
 vi.mock('../client/contracts-section.js', () => ({ ContractsSection: stub('contracts') }));
 vi.mock('../client/charts-section.js', () => ({ ChartsSection: stub('charts') }));
@@ -59,7 +70,7 @@ vi.mock('../../admin-settings/email-ingestion/email-log-card.js', () => ({
 }));
 
 /**
- * Sections that save into the business payload (they seed their form from `data`). The page no
+ * Sections that save into the business payload (they seed their form from `business`). The page no
  * longer reloads on tab clicks, so each of these must be handed `refetchBusiness`, or its tab
  * shows stale values after a save. Add a section here when it starts saving.
  */
@@ -107,16 +118,24 @@ const ALL_TABS = [
 
 type Flags = { client?: boolean; admin?: boolean; security?: boolean };
 
-/** The page reads this fragment through `getFragmentData`, which returns it unchanged at runtime */
-function businessData(flags: Flags = {}): Parameters<typeof Business>[0]['data'] {
-  return {
+/** The page's fragment data, handed back as it is by the mocked `useFragment` */
+function businessData(flags: Flags = {}): Business_entity$key {
+  return fragmentKey<Business_entity$key>({
     __typename: 'LtdFinancialEntity',
     id: 'business-1',
-    ...(flags.client && { clientInfo: { id: 'business-1' } }),
-    ...(flags.admin && { adminInfo: { id: 'business-1' } }),
-    ...(flags.security && { securityInfo: { id: 'business-1' } }),
-  } as unknown as Parameters<typeof Business>[0]['data'];
+    clientInfo: flags.client ? { id: 'business-1' } : null,
+    adminInfo: flags.admin ? { id: 'business-1' } : null,
+    securityInfo: flags.security ? { id: 'business-1' } : null,
+    // The integrations section's fragment, present on every company
+    company: {},
+  });
 }
+
+/** Lets the tabs that load their code on demand (Charges, Charts) finish loading it. */
+const loadLazyTabs = () =>
+  act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
 
 describe('Business page', () => {
   let container: HTMLDivElement;
@@ -140,7 +159,7 @@ describe('Business page', () => {
       root.render(
         <MemoryRouter initialEntries={[url]}>
           <LocationProbe />
-          <Business data={businessData(flags)} refetchBusiness={refetchBusiness} />
+          <Business entity={businessData(flags)} refetchBusiness={refetchBusiness} />
         </MemoryRouter>,
       ),
     );
@@ -248,15 +267,17 @@ describe('Business page', () => {
       ]);
     });
 
-    it('shows the charts content on a client even though it has no trigger', () => {
+    it('shows the charts content on a client even though it has no trigger', async () => {
       render('/businesses/business-1?tab=charts', { client: true });
+      await loadLazyTabs();
 
       expect(mountedSections()).toEqual(['charts']);
       expect(triggerLabels()).not.toContain('Charts');
     });
 
-    it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', ({ tab, sections }) => {
+    it.each(ALL_TABS)('mounts the $tab content for ?tab=$tab', async ({ tab, sections }) => {
       render(`/businesses/business-1?tab=${tab}`, { client: true, admin: true, security: true });
+      await loadLazyTabs();
 
       expect(mountedSections()).toEqual(sections);
     });

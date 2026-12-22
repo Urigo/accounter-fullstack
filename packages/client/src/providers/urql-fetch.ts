@@ -1,6 +1,9 @@
+import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
+
 /**
  * The `fetch` urql's `fetchExchange` sends requests with. It aborts the request one task after
- * urql asks, instead of at once, and changes nothing else.
+ * urql asks, instead of at once, and counts the request in the app's GraphQL activity
+ * (`helpers/graphql-activity.ts`, which the header waits on). It changes nothing else.
  *
  * Why: urql (`@urql/core` 6.0.4, the latest) reads a multipart response (`@defer`) through an
  * async generator, and wonka hands the generator's `return()` promise to nobody. When an operation
@@ -18,7 +21,8 @@
  */
 export function deferAbortFetch(fetchImpl?: typeof fetch): typeof fetch {
   return (input, init) => {
-    const send = fetchImpl ?? globalThis.fetch;
+    const send = (...args: Parameters<typeof fetch>): Promise<Response> =>
+      trackGraphqlRequest((fetchImpl ?? globalThis.fetch)(...args));
     const signal = init?.signal;
     if (!signal) {
       return send(input, init);

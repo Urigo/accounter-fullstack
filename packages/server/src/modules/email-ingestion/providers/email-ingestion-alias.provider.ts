@@ -21,7 +21,7 @@ const getAliases = sql<IGetAliasesQuery>`
 
 const insertAlias = sql<IInsertAliasQuery>`
   INSERT INTO accounter_schema.email_ingestion_alias_routing (alias, owner_id)
-  VALUES ($alias, $ownerId)
+  VALUES ($alias!, $ownerId!)
   RETURNING id, alias, owner_id, is_active, created_at, updated_at
 `;
 

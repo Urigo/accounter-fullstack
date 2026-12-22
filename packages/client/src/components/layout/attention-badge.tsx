@@ -1,18 +1,19 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import {
   HeaderAttentionCountDocument,
   MissingChargeInfo,
   type ChargeFilter,
 } from '../../gql/graphql.js';
-import type { TimelessDateString } from '../../helpers/dates.js';
+import { dayAfter } from '../../helpers/dates.js';
+import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query HeaderAttentionCount($filters: ChargeFilter) {
     charges(filters: $filters, first: 0) {
@@ -20,14 +21,6 @@ import { Tooltip } from '../common/tooltip.js';
     }
   }
 `;
-
-/** The day after a `YYYY-MM-DD` date, computed in UTC so no time zone shifts it. */
-function dayAfter(date: string): TimelessDateString {
-  const [year, month, day] = date.slice(0, 10).split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day + 1))
-    .toISOString()
-    .slice(0, 10) as TimelessDateString;
-}
 
 /**
  * The charges that need work: those validation reports as missing anything, in the period the
@@ -50,6 +43,7 @@ export function AttentionBadge(): ReactElement | null {
   const [{ data }] = useQuery({
     query: HeaderAttentionCountDocument,
     variables: { filters },
+    pause: !useAfterPageLoad(),
   });
 
   const count = data?.charges.totalCount ?? 0;

@@ -26,10 +26,10 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     ) {
       return { run: runMocks.getStepStatusesRun };
     }
-    if (query.includes("$ownerId, $year, '9', $status")) {
+    if (query.includes("$ownerId!, $year!, '9', $status!")) {
       return { run: runMocks.upsertStep09StatusRun };
     }
-    if (query.includes("VALUES ($ownerId, $year, '5', 'PENDING'")) {
+    if (query.includes("VALUES ($ownerId!, $year!, '5', 'PENDING'")) {
       return { run: runMocks.upsertStep05EvidenceRun };
     }
     if (query.includes('to_jsonb($newName::text)')) {
@@ -38,7 +38,7 @@ const pgTypedRuntimeMock = vi.hoisted(() => {
     if (query.includes("step_id   = '5'")) {
       return { run: runMocks.removeWorkingTemplateRun };
     }
-    if (query.includes('VALUES ($ownerId, $year, $stepId, $status')) {
+    if (query.includes('VALUES ($ownerId!, $year!, $stepId!, $status!')) {
       return { run: runMocks.upsertStepStatusRun };
     }
     if (

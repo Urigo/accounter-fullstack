@@ -32,14 +32,6 @@ export const RULES = deepFreeze([
     description: 'taxYear is not one of supportedTaxYears().',
   },
   {
-    id: 'struct.taxYear.provisionalLayout',
-    severity: 'warning',
-    source: 'derived',
-    scope: 'input',
-    description:
-      "taxYear has no SHAAM layout of its own yet and reuses an earlier year's layout (2025 → 2024, SPEC §14): the report is provisional.",
-  },
-  {
     id: 'input.shape',
     severity: 'error',
     source: 'derived',
@@ -238,13 +230,13 @@ export const RULES = deepFreeze([
     specRef: { page: 6 },
   },
   {
-    id: 'main.withholdingFile.companyNumber',
+    id: 'main.withholdingFile.format',
     severity: 'error',
-    source: 'checker',
+    source: 'derived',
     scope: '1000',
     description:
-      'The withholding file number (1000@225) does not start with 9 and the first 7 digits of the company file number (1000@137, left-padded to 9 digits); its 9th digit is the check digit (field.checkDigit). SHAAM rejects the file.',
-    specRef: { page: 6, note: 'shopcn' },
+      'The withholding file number (1000@225) is not 9 digits starting with 9 (9, the 2-digit assessing-office code, a 5-digit serial and a check digit, which field.checkDigit checks). It is not derived from the company file number.',
+    specRef: { page: 6, note: 'Tax Authority form 126 file structure' },
   },
   {
     id: 'main.familyCompany.fileNumber',

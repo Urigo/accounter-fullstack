@@ -1,5 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 
 /** A zero-based page index from its URL parameter; anything but a non-negative integer is 0. */
 export function parsePageParam(value: string | null): number {

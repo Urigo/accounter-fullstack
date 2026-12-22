@@ -1,6 +1,6 @@
-import { useCallback, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import { Globe, Mail, MapPin, Phone, Plus, X } from 'lucide-react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -44,6 +44,7 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { DocumentType } from '@/gql/graphql.js';
 import { CountryCode } from '@/helpers/countries.js';
 import { pcn874RecordEnum } from '@/helpers/index.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   hasNoDuplicateEmails,
@@ -56,7 +57,13 @@ import { useGetTags } from '@/hooks/use-get-tags.js';
 import { UserContext } from '@/providers/user-provider.js';
 import type { InsertNewBusinessInput, Pcn874RecordType } from '../../../gql/graphql.js';
 import { useInsertBusiness } from '../../../hooks/use-insert-business.js';
-import { ComboBox, IrsCodeSelect, MultiSelect, TaxCategorySelect } from '../index.js';
+import {
+  ComboBox,
+  IrsCodeSelect,
+  IrsCodeSourceNote,
+  MultiSelect,
+  TaxCategorySelect,
+} from '../index.js';
 
 // Zod schema for the business form
 const businessFormSchema = z
@@ -510,23 +517,28 @@ function DefaultsSection({ form }: SectionProps) {
 
   const { setValue, control } = form;
 
-  // When sort code changes, update IRS code if sort code has a default IRS code
-  const onSortCodeChangeUpdateIrsCode = useCallback(
-    (sortCode: string | null) => {
-      if (sortCode) {
-        const sortCodeObj = sortCodes.find(sc => Number(sc.key) === Number(sortCode));
+  const [sortCodeKey, irsCode] = useWatch({ control, name: ['sortCode', 'irsCode'] });
+  const selectedSortCode = sortCodeKey
+    ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
+    : undefined;
 
-        if (sortCodeObj) {
-          if (sortCodeObj.defaultIrsCode) {
-            setValue('irsCode', sortCodeObj.defaultIrsCode, { shouldDirty: true });
-          } else {
-            setValue('irsCode', undefined, { shouldDirty: true });
-          }
-        }
-      }
-    },
-    [setValue, sortCodes],
-  );
+  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
+  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
+  // `selectedSortCode` is still the one being replaced.
+  const onSortCodeChangeUpdateIrsCode = (sortCode: string | null): void => {
+    const nextSortCode = sortCode
+      ? sortCodes.find(sc => Number(sc.key) === Number(sortCode))
+      : undefined;
+    if (
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode,
+        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+        nextDefaultIrsCode: nextSortCode?.defaultIrsCode,
+      })
+    ) {
+      setValue('irsCode', undefined, { shouldDirty: true });
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -614,8 +626,18 @@ function DefaultsSection({ form }: SectionProps) {
                   onBlur={field.onBlur}
                   ref={field.ref}
                   formPart
+                  placeholder={
+                    selectedSortCode?.defaultIrsCode == null
+                      ? undefined
+                      : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                  }
                 />
               </FormControl>
+              <IrsCodeSourceNote
+                irsCode={irsCode}
+                sortCode={selectedSortCode}
+                onUseDefault={() => setValue('irsCode', undefined, { shouldDirty: true })}
+              />
               <FormMessage />
             </FormItem>
           )}

@@ -1,15 +1,22 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { IsraeliCorporationLookupQuery } from '../../../gql/graphql.js';
-import { IsraeliCorporationLookup, type RegistryFormFields } from '../israeli-corporation-lookup.js';
+import type { IsraeliCorporationLookupQuery as LookupOperation } from '../../../relay/__generated__/IsraeliCorporationLookupQuery.graphql.js';
+import {
+  IsraeliCorporationLookup,
+  type RegistryFormFields,
+} from '../israeli-corporation-lookup.js';
 
 const { useQueryMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
 }));
 
-vi.mock('urql', () => ({
-  useQuery: useQueryMock,
+type IsraeliCorporationLookupQuery = LookupOperation['response'];
+
+// The component reads its query through Relay, in the shape urql's `useQuery` gives.
+vi.mock('../../../relay/section-query.js', () => ({
+  useSectionQuery: (query: unknown, variables: unknown, options: object = {}) =>
+    useQueryMock({ query, variables, ...options }),
 }));
 
 type QueryArgs = { variables: { corporationNumber: string }; pause: boolean };
@@ -100,7 +107,7 @@ describe('IsraeliCorporationLookup', () => {
       variables: { corporationNumber: '516232675' },
       pause: false,
       // failures show an inline notice, not the global error toast
-      context: { suppressErrorToast: true },
+      quiet: true,
     });
     const text = container.textContent;
     expect(text).toContain('הגילדה למוצרי תוכנה בע"מ');

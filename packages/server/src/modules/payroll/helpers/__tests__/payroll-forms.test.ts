@@ -15,6 +15,7 @@ import {
   defaultPaymentDate,
   form101FormData,
   form102FormData,
+  form102Reports,
   form106FormData,
   form126FormData,
   payslipFormData,
@@ -56,7 +57,8 @@ const january = calculateWorkerMonth(
       vacationDays: 1,
     },
   }),
-  emptyYtdState(2026),
+  // known opening balances of 0, so the payslip shows its balances
+  { ...emptyYtdState(2026), vacationBalance: 0, sickBalance: 0 },
 );
 
 describe('payslipFormData', () => {
@@ -215,7 +217,50 @@ describe('form102FormData', () => {
     expect(data.nationalInsurance.regular.employees).toBe(1);
     expect(data.nationalInsurance.controllingShareholders?.employees).toBe(1);
     expect(data.nationalInsurance.regular.healthInsurance).toBe(january.healthInsurance);
-    expect(data.incomeTax.employees).toBe(2);
+    expect(data.incomeTax?.employees).toBe(2);
+  });
+
+  it('reports convalescence pay on its own, under report code 03', () => {
+    const july = calculateWorkerMonth(
+      workerMonth({
+        month: '2026-07' as never,
+        inputs: {
+          payItems: [{ code: 'RECOVERY', amount: 2000, pensionable: false, taxable: true }],
+        },
+      }),
+      emptyYtdState(2026),
+    );
+    const reports = form102Reports({ employer: employer(), month: '2026-07', payslips: [july] });
+    expect(reports.map(report => report.reportCode)).toEqual(['01', '03']);
+    const [current, additional] = reports;
+    for (const report of reports) expect(() => validateForm102(report)).not.toThrow();
+    expect(current.nationalInsurance.regular.totalWages).toBe(12_000);
+    expect(additional.nationalInsurance.regular.totalWages).toBe(2000);
+    expect(additional.incomeTax).toBeUndefined();
+    // what the two reports ask for is what the payslip deducted and the employer owes, give or take
+    // a shekel of rounding per report
+    const asked = reports.reduce(
+      (total, report) =>
+        total +
+        report.nationalInsurance.regular.nationalInsurance +
+        report.nationalInsurance.regular.healthInsurance,
+      0,
+    );
+    const deducted =
+      july.nationalInsuranceEmployee + july.healthInsurance + july.nationalInsuranceEmployer;
+    expect(Math.abs(asked - deducted)).toBeLessThanOrEqual(2);
+    expect(
+      additional.nationalInsurance.regular.healthInsurance +
+        current.nationalInsurance.regular.healthInsurance,
+    ).toBeCloseTo(july.healthInsurance, 0);
+  });
+
+  it('has only the regular report in a month without additional payments', () => {
+    expect(
+      form102Reports({ employer: employer(), month: '2026-01', payslips: [january] }).map(
+        report => report.reportCode,
+      ),
+    ).toEqual(['01']);
   });
 });
 

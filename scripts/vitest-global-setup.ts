@@ -33,10 +33,10 @@ export default async function globalSetup() {
     fs.writeFileSync(envFile, '', 'utf8');
     process.env.TEST_ENV_FILE = envFile;
     // Lightweight log (not using debug flag to ensure visibility once)
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.log(`[test-setup] Using isolated TEST_ENV_FILE: ${envFile}`);
   } catch (e) {
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.warn('[test-setup] Failed to establish isolated TEST_ENV_FILE:', describeError(e));
   }
 
@@ -55,7 +55,7 @@ export default async function globalSetup() {
     const { ensureTestDatabase, withTestDatabaseSetupLock } =
       await import('../packages/server/src/__tests__/helpers/ensure-test-database.js');
     if (await ensureTestDatabase()) {
-      // eslint-disable-next-line no-console
+      // oxlint-disable-next-line no-console
       console.log(`[test-setup] Created the test database "${TEST_DATABASE_NAME}"`);
     }
 
@@ -72,7 +72,7 @@ export default async function globalSetup() {
       try {
         // Use the shared utility to seed all countries from CountryCode enum
         await seedCountries(client);
-        // eslint-disable-next-line no-console
+        // oxlint-disable-next-line no-console
         console.log('[test-setup] Ensured all countries populated from enum');
       } finally {
         client.release();
@@ -81,7 +81,7 @@ export default async function globalSetup() {
       await closeTestDb();
     }
   } catch (e) {
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.warn(
       `[test-setup] Failed to prepare the test database "${TEST_DATABASE_NAME}":`,
       describeError(e),

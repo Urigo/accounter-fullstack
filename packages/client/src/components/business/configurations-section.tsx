@@ -1,6 +1,7 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { Info, Plus, Save, X } from 'lucide-react';
-import { useForm, type UseFormReturn } from 'react-hook-form';
+import { useForm, useWatch, type UseFormReturn } from 'react-hook-form';
+import { graphql, useFragment } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import {
@@ -31,32 +32,32 @@ import {
 import { Separator } from '@/components/ui/separator.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.js';
-import {
-  BusinessConfigurationSectionFragmentDoc,
-  EmailAttachmentType,
-  Pcn874RecordType,
-  type BusinessConfigurationSectionFragment,
-  type UpdateBusinessInput,
-} from '@/gql/graphql.js';
-import { getFragmentData, type FragmentType } from '@/gql/index.js';
+import { EmailAttachmentType, Pcn874RecordType, type UpdateBusinessInput } from '@/gql/graphql.js';
 import {
   dirtyFieldMarker,
   pcn874RecordEnum,
   relevantDataPicker,
   type MakeBoolean,
 } from '@/helpers/index.js';
+import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '@/helpers/irs-codes.js';
 import {
   duplicateEmailError,
   duplicateExactError,
   phraseConflictError,
 } from '@/helpers/list-input-validation.js';
+import { useGetSortCodes } from '@/hooks/use-get-sort-codes.js';
 import { useGetTags } from '@/hooks/use-get-tags.js';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { UserContext } from '@/providers/user-provider.js';
+import type {
+  ConfigurationsSection_business$data,
+  ConfigurationsSection_business$key,
+} from '../../relay/__generated__/ConfigurationsSection_business.graphql.js';
 import { ModifyClientDialog } from '../clients/modify-client-dialog.js';
 import {
   IrsCodeSelect,
+  IrsCodeSourceNote,
   MultiSelect,
   SimilarChargesByBusinessModal,
   SortCodeSelect,
@@ -64,9 +65,8 @@ import {
   type SortCode as SortCodeOption,
 } from '../common/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment BusinessConfigurationSection on Business {
+const businessFragment = graphql`
+  fragment ConfigurationsSection_business on Business {
     __typename
     id
     pcn874RecordType
@@ -129,7 +129,7 @@ interface ConfigurationFormValues {
 const availableAttachmentTypes = Object.values(EmailAttachmentType);
 
 function ConfigurationsSectionFragmentToFormValues(
-  business?: BusinessConfigurationSectionFragment,
+  business?: ConfigurationsSection_business$data,
 ): Partial<ConfigurationFormValues> {
   if (!business || business.__typename !== 'LtdFinancialEntity') {
     return {} as ConfigurationFormValues;
@@ -148,10 +148,10 @@ function ConfigurationsSectionFragmentToFormValues(
     irsCode: business?.irsCode ?? undefined,
     description: business.suggestions?.description ?? undefined,
     tags: business.suggestions?.tags?.map(tag => tag.id) ?? [],
-    phrases: business.suggestions?.phrases ?? [],
-    emails: business.suggestions?.emails ?? [],
-    internalLinks: business.suggestions?.emailListener?.internalEmailLinks ?? [],
-    attachmentTypes: business.suggestions?.emailListener?.attachments ?? [],
+    phrases: [...(business.suggestions?.phrases ?? [])],
+    emails: [...(business.suggestions?.emails ?? [])],
+    internalLinks: [...(business.suggestions?.emailListener?.internalEmailLinks ?? [])],
+    attachmentTypes: [...(business.suggestions?.emailListener?.attachments ?? [])],
     useMessageBody: business.suggestions?.emailListener?.emailBody ?? undefined,
   };
 }
@@ -198,12 +198,12 @@ function convertFormDataToUpdateBusinessInput(
 }
 
 interface Props {
-  data?: FragmentType<typeof BusinessConfigurationSectionFragmentDoc>;
+  business: ConfigurationsSection_business$key;
   refetchBusiness?: () => Promise<void>;
 }
 
-export function ConfigurationsSection({ data, refetchBusiness }: Props) {
-  const business = getFragmentData(BusinessConfigurationSectionFragmentDoc, data);
+export function ConfigurationsSection({ business: businessKey, refetchBusiness }: Props) {
+  const business = useFragment(businessFragment, businessKey);
   const [defaultFormValues, setDefaultFormValues] = useState(
     ConfigurationsSectionFragmentToFormValues(business),
   );
@@ -473,18 +473,30 @@ function BusinessBehaviorSubSection({ form }: SubSectionProps) {
 function DefaultSettingsSubSection({
   form,
   business,
-}: SubSectionProps & { business: BusinessConfigurationSectionFragment }) {
+}: SubSectionProps & { business: ConfigurationsSection_business$data }) {
   const { selectableTags, fetching: fetchingTags } = useGetTags();
 
-  // When sort code changes, update IRS code if sort code has a default IRS code
-  const onSortCodeChangeUpdateIrsCode = useCallback(
-    (sortCode?: SortCodeOption | null) => {
-      if (sortCode) {
-        form.setValue('irsCode', sortCode.defaultIrsCode ?? null, { shouldDirty: true });
-      }
-    },
-    [form],
-  );
+  // The select fetches the same sort codes: urql sends one request for both.
+  const { sortCodes } = useGetSortCodes({ ownerId: business.ownerId });
+  const [sortCodeKey, irsCode] = useWatch({ control: form.control, name: ['sortCode', 'irsCode'] });
+  const selectedSortCode = sortCodeKey
+    ? sortCodes.find(sortCode => Number(sortCode.key) === Number(sortCodeKey))
+    : undefined;
+
+  // Picking a sort code may drop the business's own IRS code, so it follows the new sort code's
+  // default (see `shouldClearIrsCodeOnSortCodeChange`). Called before the sort code changes, while
+  // `selectedSortCode` is still the one being replaced.
+  const onSortCodeChangeUpdateIrsCode = (sortCode?: SortCodeOption | null): void => {
+    if (
+      shouldClearIrsCodeOnSortCodeChange({
+        irsCode,
+        previousDefaultIrsCode: selectedSortCode?.defaultIrsCode,
+        nextDefaultIrsCode: sortCode?.defaultIrsCode,
+      })
+    ) {
+      form.setValue('irsCode', null, { shouldDirty: true });
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -501,8 +513,8 @@ function DefaultSettingsSubSection({
                   ownerId={business.ownerId}
                   value={field.value}
                   onChange={(sortCode, sortCodeObj) => {
-                    field.onChange(sortCode?.toString() ?? '');
                     onSortCodeChangeUpdateIrsCode(sortCodeObj);
+                    field.onChange(sortCode?.toString() ?? '');
                   }}
                   formPart
                   triggerClassName={dirtyFieldMarker(fieldState)}
@@ -572,9 +584,19 @@ function DefaultSettingsSubSection({
                   onBlur={field.onBlur}
                   ref={field.ref}
                   formPart
+                  placeholder={
+                    selectedSortCode?.defaultIrsCode == null
+                      ? undefined
+                      : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                  }
                   triggerClassName={dirtyFieldMarker(fieldState)}
                 />
               </FormControl>
+              <IrsCodeSourceNote
+                irsCode={irsCode}
+                sortCode={selectedSortCode}
+                onUseDefault={() => form.setValue('irsCode', null, { shouldDirty: true })}
+              />
               <FormMessage />
             </FormItem>
           )}

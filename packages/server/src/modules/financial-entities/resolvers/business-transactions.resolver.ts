@@ -49,31 +49,29 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
         .map(business => (business as IGetBusinessesByIdsResult).id);
 
       try {
-        const charges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: ownerIds ?? undefined,
-          businessIds: businessIDs,
-          fromAnyDate: fromDate,
-          toAnyDate: toDate,
+        // The records that name the entities, in the date range, read directly: listing their
+        // charges first ran the whole charges statement, and then each charge's ledger.
+        const ledgerRecords = await injector.get(LedgerProvider).getLedgerRecordsByEntities({
+          ownerIds,
+          entityIds: businessIDs,
+          fromDate,
+          toDate,
         });
-        const ledgerRecordSets = await Promise.all(
-          charges.map(charge =>
-            injector.get(LedgerProvider).getLedgerRecordsByChargesIdLoader.load(charge.id),
-          ),
+        // The charges only give the order: the date of each record's charge.
+        const chargeIds = [...new Set(ledgerRecords.map(record => record.charge_id))];
+        const charges = chargeIds.length
+          ? await injector.get(ChargesProvider).getChargesByFilters({ IDs: chargeIds })
+          : [];
+        const chargeDates = new Map(
+          charges.map(charge => [
+            charge.id,
+            minTimelessDate(charge.documents_min_date, charge.transactions_min_event_date),
+          ]),
         );
-
-        const ledgerRecords = ledgerRecordSets.flat();
 
         const rawTransactions: BusinessTransactionProto[] = [];
 
         for (const record of ledgerRecords) {
-          // re-filter ledger records by date (to prevent charge's out-of-range dates from affecting the sum)
-          if (!!fromDate && record.invoice_date < fromDate) {
-            continue;
-          }
-          if (!!toDate && record.invoice_date > toDate) {
-            continue;
-          }
-
           if (
             record.credit_entity1 &&
             (!isFilteredByFinancialEntities || financialEntitiesIDs.includes(record.credit_entity1))
@@ -137,16 +135,8 @@ export const businessTransactionsResolvers: FinancialEntitiesModule.Resolvers &
 
         return {
           businessTransactions: rawTransactions.sort((a, b) => {
-            const chargeA = charges.find(charge => charge.id === a.chargeId);
-            const chargeB = charges.find(charge => charge.id === b.chargeId);
-            const dateA = minTimelessDate(
-              chargeA?.documents_min_date,
-              chargeA?.transactions_min_event_date,
-            );
-            const dateB = minTimelessDate(
-              chargeB?.documents_min_date,
-              chargeB?.transactions_min_event_date,
-            );
+            const dateA = chargeDates.get(a.chargeId);
+            const dateB = chargeDates.get(b.chargeId);
 
             // charges without dates go last
             if (dateA !== dateB) {

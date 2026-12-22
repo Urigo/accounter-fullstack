@@ -40,11 +40,13 @@ export type ChipLabelSources = {
 const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = {
   withoutInvoice: 'Without invoice',
   withoutReceipt: 'Without receipts',
+  withPaymentsAwaitingReceipt: 'Payments awaiting a receipt',
   withoutDocuments: 'Without documents',
   withoutTransactions: 'Without transactions',
   withoutLedger: 'Without ledger',
   withoutTags: 'Without tags',
   withOpenDocuments: 'With open documents',
+  withOpenIssues: 'With open issues',
   withMissingCounterparty: 'Missing counterparty',
   withIncompleteTransfers: 'Transfers not completed',
   unbalanced: 'Unbalanced businesses',

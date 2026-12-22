@@ -5,6 +5,7 @@ import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provid
 import { periodToYearMonth } from '../../price-indexes/helpers/price-index.helper.js';
 import { PriceIndexesProvider } from '../../price-indexes/providers/price-indexes.provider.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
+import { SecurityEventDatesProvider } from '../providers/security-event-dates.provider.js';
 import type { SecurityCapitalGainProto, SecurityExecutionRow } from '../types.js';
 import { pairCancellations } from './security-cancellations.helper.js';
 import { calculateFifoCostBasis } from './security-cost-basis.helper.js';
@@ -20,6 +21,11 @@ import {
   currencyOfSecurityLabel,
   isCancelledExecution,
 } from './security-execution-enums.helper.js';
+import {
+  ownerSeriesExchangeSource,
+  resolveSeriesExchanges,
+  seriesExchangeSourceExecutions,
+} from './security-series-exchange.helper.js';
 
 /** Why a disposal's capital gain cannot be worked out, in words for the user */
 export class SecurityCapitalGainError extends Error {
@@ -31,17 +37,22 @@ export class SecurityCapitalGainError extends Error {
 
 /**
  * The capital gain of a sale or a redemption, from the FIFO lots of the account it was made in;
- * lots moved in from another of the owner's accounts keep their cost. Null for any other execution,
+ * lots moved in from another of the owner's accounts keep their cost, and so do lots a fund series
+ * exchange brought over from the old series (`resolveSeriesExchanges`). Null for any other execution,
  * and for a cancelled one: the cancellation row, or the sale it cancels.
  *
- * Everything is in the local currency at the Bank of Israel representative rate of the trade dates
- * — the sale's and each lot's purchase — as tax practice prices them, and split two ways:
+ * Everything is in the local currency at the Bank of Israel representative rate of the event dates
+ * (`securityExecutionEventDate`) — the disposal's (a sale's trade date, a redemption's redemption
+ * date) and each lot's acquisition's (a buy's trade date, a dividend in kind's distribution date),
+ * or a corrected date entered by hand — the same rates the ledger books them at. Split two ways:
  * - price vs. exchange rate, as the ledger books it;
  * - real vs. inflationary under s.88 of the Income Tax Ordinance, with the CPI known on the trade
  *   dates as the index: a company's split (an individual's foreign-currency securities take the
  *   exchange rate as the index instead, which is what the bank reports).
  *
- * Commissions are left out: the ledger books them as fees.
+ * Commissions are left out: the ledger books them as fees when they are paid, which the accountant
+ * confirmed — it only brings the expense forward from the disposal to the purchase. The bank adds
+ * the purchase commission to the cost instead; adding it here as well would deduct it twice.
  */
 export async function getSecurityCapitalGain(
   injector: Injector,
@@ -68,7 +79,13 @@ export async function getSecurityCapitalGain(
   if (pairCancellations(history).pairs.some(({ original }) => original.id === execution.id)) {
     return null;
   }
-  const costBasis = calculateFifoCostBasis(history, execution, currency);
+  // units that came from a fund series exchange carry the old series' lots
+  const seriesExchanges = await resolveSeriesExchanges(
+    history,
+    currency,
+    ownerSeriesExchangeSource(injector, execution.owner_id),
+  );
+  const costBasis = calculateFifoCostBasis(history, execution, currency, seriesExchanges);
   const problem = costBasisProblem(execution, costBasis);
   if (problem) {
     throw new SecurityCapitalGainError(problem);
@@ -84,9 +101,20 @@ export async function getSecurityCapitalGain(
     currency === defaultLocalCurrency
       ? 1
       : injector.get(ExchangeProvider).getExchangeRates(currency, defaultLocalCurrency, date);
+  // a lot's acquisition is in the history, or in that of the old series of a series exchange
+  const acquisitions = new Map(
+    [...history, ...seriesExchangeSourceExecutions(seriesExchanges)].map(row => [row.id, row]),
+  );
+  const eventDates = injector.get(SecurityEventDatesProvider);
+  const eventDateOf = async (
+    row: SecurityExecutionRow | undefined,
+    fallback: TimelessDateString,
+  ) => (row ? (await eventDates.getEventDate(row)).date : fallback);
   const [saleRate, ...purchaseRates] = await Promise.all([
-    rateOn(execution.trade_date),
-    ...costBasis.lots.map(lot => rateOn(lot.tradeDate)),
+    eventDateOf(execution, execution.trade_date).then(rateOn),
+    ...costBasis.lots.map(lot =>
+      eventDateOf(acquisitions.get(lot.executionId), lot.tradeDate).then(rateOn),
+    ),
   ]);
 
   const pnl = calculateDisposalPnL({

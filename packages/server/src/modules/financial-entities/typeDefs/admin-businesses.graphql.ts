@@ -56,6 +56,24 @@ export default gql`
     taxRepresentativeLicense: String
     " The year of the venture capital investment of form 973 field 4 (at least NIS 8M, activity unchanged since); null when none is recorded "
     vcInvestmentYear: Int
+    " Company details for form 1214: fax number, as typed "
+    fax: String
+    " Company details for form 1214: the line of business (תיאור העיסוק) "
+    occupationDescription: String
+    " Company details for form 1214: mailing address, when it differs from the business address "
+    mailingAddress: String
+    " Company details for form 1214: where the books are kept, when it differs from the business address "
+    booksAddress: String
+    " Industry code (מספר ענף, 4 digits) of the form 6111 header "
+    industryCode: String
+    " Business type (סוג עסק) of the form 6111 header "
+    businessType: BusinessType
+    " Reporting method (שיטת דיווח) of the form 6111 header; accrual when not set "
+    reportingMethod: ReportingMethod
+    " Accounting method (שיטת חשבונאות) of the form 6111 header; double-entry when not set "
+    accountingMethod: AccountingMethod
+    " Accounting system (הנהלת חשבונות) of the form 6111 header; computerized when not set "
+    accountingSystem: AccountingSystem
   }
 
   " Represents an annual identifier for tax purposes. "
@@ -110,6 +128,24 @@ export default gql`
     taxRepresentativeLicense: String
     " The year of the venture capital investment of form 973 field 4 (1900 to 2100). Omit to keep, null to clear "
     vcInvestmentYear: Int
+    " Company fax number (form 1214). Omit to keep, null or empty to clear "
+    fax: String
+    " The line of business (תיאור העיסוק, form 1214). Omit to keep, null or empty to clear "
+    occupationDescription: String
+    " Mailing address (form 1214), when it differs from the business address. Omit to keep, null or empty to clear "
+    mailingAddress: String
+    " Where the books are kept (form 1214), when it differs from the business address. Omit to keep, null or empty to clear "
+    booksAddress: String
+    " Industry code (מספר ענף) of the form 6111 header, 4 digits. Omit to keep, null or empty to clear "
+    industryCode: String
+    " Business type (סוג עסק) of the form 6111 header. Omit to keep, null to clear "
+    businessType: BusinessType
+    " Reporting method (שיטת דיווח) of the form 6111 header. Omit to keep, null to clear "
+    reportingMethod: ReportingMethod
+    " Accounting method (שיטת חשבונאות) of the form 6111 header. Omit to keep, null to clear "
+    accountingMethod: AccountingMethod
+    " Accounting system (הנהלת חשבונות) of the form 6111 header. Omit to keep, null to clear "
+    accountingSystem: AccountingSystem
   }
 
   " Input type representing an annual identifier for tax purposes. "

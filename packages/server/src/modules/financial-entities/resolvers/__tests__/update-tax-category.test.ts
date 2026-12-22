@@ -66,6 +66,36 @@ describe('Mutation.updateTaxCategory', () => {
     );
   });
 
+  it('keeps the stored IRS code when irsCode is omitted', async () => {
+    const { injector, updateFinancialEntity } = setup();
+
+    await updateTaxCategoryMutation({ name: 'Renamed' }, injector);
+
+    expect(updateFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ irsCode: null, clearIrsCode: false }),
+    );
+  });
+
+  it('clears the IRS code for an explicit irsCode: null, so the sort code default applies', async () => {
+    const { injector, updateFinancialEntity } = setup();
+
+    await updateTaxCategoryMutation({ irsCode: null }, injector);
+
+    expect(updateFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ financialEntityId: ID, irsCode: null, clearIrsCode: true }),
+    );
+  });
+
+  it('sets an explicit IRS code', async () => {
+    const { injector, updateFinancialEntity } = setup();
+
+    await updateTaxCategoryMutation({ irsCode: 2300 }, injector);
+
+    expect(updateFinancialEntity).toHaveBeenCalledWith(
+      expect.objectContaining({ irsCode: 2300, clearIrsCode: false }),
+    );
+  });
+
   it.each([true, false])('updates only the tax category row for taxExcluded: %s', async taxExcluded => {
     const { injector, updateFinancialEntity, updateTaxCategory } = setup();
 

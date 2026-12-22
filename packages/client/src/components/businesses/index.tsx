@@ -60,7 +60,7 @@ const EMPTY_SORTING: SortingState = [];
 
 // Filtering is server-side (see the filters toolbar), but the matching set is fetched whole, with
 // no server pagination, so sorting and pagination stay client-side and apply across all of it.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllBusinessesForScreen($filters: BusinessFilter) {
     allBusinesses(filters: $filters) {
@@ -83,6 +83,7 @@ const EMPTY_SORTING: SortingState = [];
             id
             key
             name
+            defaultIrsCode
           }
           taxCategory {
             id
@@ -106,7 +107,7 @@ const EMPTY_SORTING: SortingState = [];
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessesUsage($ids: [UUID!]!) {
     businessesUsage(ids: $ids) {

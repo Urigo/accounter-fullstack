@@ -18,10 +18,11 @@ Each module in `src/modules/<name>/` contains:
 
 accountant-approval, admin-context, agent, annual-audit, app-providers, auth, bank-deposits,
 business-trips, charges, charges-matcher, charts, common, contracts, corporate-taxes, countries,
-deel, depreciation, dividends, documents, email-ingestion, exchange-rates, financial-accounts,
-financial-entities, foreign-securities, green-invoice, ledger, manual-automations, misc-expenses,
-onboarding, price-indexes, provider-credentials, report-1214, report-973, reports, salaries,
-scraper-ingestion, sort-codes, tags, tax-incentives, transactions, vat
+deel, depreciation, discussions, dividends, documents, email-ingestion, exchange-rates,
+financial-accounts, financial-entities, foreign-securities, green-invoice, ledger,
+manual-automations, misc-expenses, onboarding, price-indexes, provider-credentials, report-1214,
+report-973, reports, salaries, scraper-ingestion, sort-codes, tags, tax-incentives, transactions,
+vat
 
 > **Deprecated:** `gmail-listener` remains only as a backward-compat re-export shim
 > (`gmailListenerModule = emailIngestionModule`) for the legacy listener package, which is
@@ -34,6 +35,9 @@ scraper-ingestion, sort-codes, tags, tax-incentives, transactions, vat
 - Must have `@Injectable()` decorator — DI fails silently without it.
 - Inject TenantAwareDBClient via constructor for DB access.
 - Use DataLoader pattern for N+1 prevention in field resolvers.
+- In a batch function, match the rows to the keys with `findByKeys` / `filterByKeys`
+  (`src/shared/helpers/batch-results.ts`), not `keys.map(key => rows.find(...))`. Batches reach
+  thousands of keys, and searching the rows for every key grows with keys times rows.
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.

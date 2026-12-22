@@ -7,7 +7,6 @@ import { Currency } from '../../../shared/enums.js';
 import { todayTimelessDate } from '../../../shared/helpers/index.js';
 import { RawBusinessTransactionsSum } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { BANK_DEPOSITS_REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/bank-deposits-revaluation-ledger-generation.resolver.js';
 import { REVALUATION_LEDGER_DESCRIPTION } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation/revaluation-ledger-generation.resolver.js';
@@ -64,21 +63,14 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
 
     const ledgerRecordsPromise = async () => {
       try {
-        const charges = await injector.get(ChargesProvider).getChargesByFilters({
-          ownerIds: ownerIds ?? undefined,
-          businessIds: businessIDs,
-          fromAnyDate: fromDate,
-          toAnyDate: toDate,
+        // The records that name the entities, in the date range, read directly: listing their
+        // charges first ran the whole charges statement, and then each charge's ledger.
+        return await injector.get(LedgerProvider).getLedgerRecordsByEntities({
+          ownerIds,
+          entityIds: businessIDs,
+          fromDate,
+          toDate,
         });
-        const ledgerRecordSets = await Promise.all(
-          charges.map(charge =>
-            injector.get(LedgerProvider).getLedgerRecordsByChargesIdLoader.load(charge.id),
-          ),
-        );
-
-        const ledgerRecords = ledgerRecordSets.flat();
-
-        return ledgerRecords;
       } catch (e) {
         const message = 'Error fetching ledger records';
         console.error(`${message}: ${e}`);
@@ -95,14 +87,6 @@ export const businessTransactionsSumFromLedgerRecords: ResolverFn<
     const rawRes: Record<string, RawBusinessTransactionsSum> = {};
 
     for (const ledger of ledgerRecords) {
-      // re-filter ledger records by date (to prevent charge's out-of-range dates from affecting the sum)
-      if (!!fromDate && ledger.invoice_date < fromDate) {
-        continue;
-      }
-      if (!!toDate && ledger.invoice_date > toDate) {
-        continue;
-      }
-
       // if shouldn't include revaluation ledger, skip records of toDate filter (/today)
       if (
         !includeRevaluation &&

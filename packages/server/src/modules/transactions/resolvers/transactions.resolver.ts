@@ -51,6 +51,12 @@ export const transactionsResolvers: TransactionsModule.Resolvers &
     },
     transactionsByFinancialEntity: async (_, { financialEntityID }, { injector }) => {
       const ownerIDs = await injector.get(ScopeProvider).getReadScope();
+      // An empty read scope would mean "no owner filter" to the provider.
+      if (ownerIDs.length === 0) {
+        return [];
+      }
+      // The provider primes its id loader with these rows, so resolving each
+      // transaction's fields reads nothing again.
       const transactions = await injector
         .get(TransactionsProvider)
         .getTransactionsByFilters({

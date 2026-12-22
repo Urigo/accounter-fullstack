@@ -4,7 +4,7 @@ import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js'
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a
- * fresh module registry. dotenv does not override variables already present in
+ * fresh module registry. The env-file loader does not override variables already present in
  * `process.env`, so the values set here win over any local `.env`.
  */
 async function loadEnv(overrides: Record<string, string>) {
@@ -352,6 +352,40 @@ describe('dev auth bypass', () => {
 
   it('rejects any other value at startup', async () => {
     await expect(loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: 'true' })).rejects.toBeDefined();
+  });
+});
+
+describe('server port', () => {
+  const KEYS = ['SERVER_PORT', ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it('listens on 4000 by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '' });
+    expect(env.general.serverPort).toBe(4000);
+  });
+
+  it('honours an explicit port', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '4020' });
+    expect(env.general.serverPort).toBe(4020);
+  });
+
+  it.each(['0', '65536', 'abc', '40.5'])('rejects SERVER_PORT=%s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, SERVER_PORT: value })).rejects.toBeDefined();
   });
 });
 

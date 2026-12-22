@@ -30,6 +30,7 @@ import {
   IdCard,
   Landmark,
   ListChecks,
+  MessagesSquare,
   ParkingMeter,
   Percent,
   PiggyBank,
@@ -97,6 +98,12 @@ export const sidelinks: SideLink[] = [
         icon: <Puzzle size={18} />,
       },
       {
+        title: 'Discussions',
+        label: '',
+        href: ROUTES.CHARGES.DISCUSSIONS(),
+        icon: <MessagesSquare size={18} />,
+      },
+      {
         title: 'Ledger Validation',
         label: '',
         href: ROUTES.CHARGES.LEDGER_VALIDATION,
@@ -127,6 +134,12 @@ export const sidelinks: SideLink[] = [
         label: '',
         href: ROUTES.DOCUMENTS.ISSUE_DOCUMENTS,
         icon: <FileStack size={18} />,
+      },
+      {
+        title: 'Receipts to Issue',
+        label: '',
+        href: ROUTES.DOCUMENTS.RECEIPTS_TO_ISSUE(),
+        icon: <ReceiptText size={18} />,
       },
     ],
   },

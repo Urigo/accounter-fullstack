@@ -1,0 +1,235 @@
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { AlertCircle, AlertTriangle, Building2, ExternalLink, Info } from 'lucide-react';
+import { useQuery } from 'urql';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible.js';
+import {
+  AnnualAuditSetupChecksDocument,
+  type AnnualAuditSetupArea,
+  type AnnualAuditSetupChecksQuery,
+  type AnnualAuditSetupSeverity,
+} from '@/gql/graphql.js';
+import { Badge } from '../../../../ui/badge.js';
+import { Spinner } from '../../../../ui/spinner.js';
+import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { SETUP_TARGET_LABELS, setupTargetHref } from './setup-links.js';
+
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+/* GraphQL */ `
+  query AnnualAuditSetupChecks($ownerId: UUID!, $year: Int!) {
+    annualAuditSetupChecks(ownerId: $ownerId, year: $year) {
+      id
+      status
+      items {
+        id
+        checkId
+        area
+        severity
+        message
+        target
+        details
+      }
+    }
+  }
+`;
+
+type SetupCheck = AnnualAuditSetupChecksQuery['annualAuditSetupChecks']['items'][number];
+
+/** The areas in the order the forms need them, each with its heading. */
+export const SETUP_AREAS: ReadonlyArray<{ area: AnnualAuditSetupArea; label: string }> = [
+  { area: 'IDENTITY', label: 'Company identity' },
+  { area: 'REPRESENTATIVE', label: 'Tax representative' },
+  { area: 'YEARLY_IDS', label: 'Yearly tax IDs' },
+  { area: 'PROFILE_1214', label: 'Form 1214 profile' },
+  { area: 'REGIMES', label: 'Tax rate and incentive regimes' },
+  { area: 'SHAREHOLDERS', label: 'Shareholders' },
+  { area: 'FORM_973', label: 'Form 973' },
+  { area: 'FORM_901A', label: 'Form 901א' },
+];
+
+const SEVERITY_RANK: Record<AnnualAuditSetupSeverity, number> = { ERROR: 0, WARNING: 1, INFO: 2 };
+
+export interface SetupAreaGroup {
+  area: AnnualAuditSetupArea;
+  label: string;
+  items: SetupCheck[];
+}
+
+/**
+ * The checks grouped by area: areas with errors first, then with warnings, then the rest, each in
+ * the order of {@link SETUP_AREAS}; within an area errors first. Empty areas are left out.
+ */
+export function groupSetupChecks(items: readonly SetupCheck[]): SetupAreaGroup[] {
+  const groups = SETUP_AREAS.map(({ area, label }) => ({
+    area,
+    label,
+    items: items
+      .filter(item => item.area === area)
+      .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]),
+  })).filter(group => group.items.length > 0);
+  const worst = (group: SetupAreaGroup) => SEVERITY_RANK[group.items[0].severity];
+  return groups
+    .map((group, index) => ({ group, index }))
+    .sort((a, b) => worst(a.group) - worst(b.group) || a.index - b.index)
+    .map(({ group }) => group);
+}
+
+function SeverityIcon({ severity }: { severity: AnnualAuditSetupSeverity }): ReactElement {
+  switch (severity) {
+    case 'ERROR':
+      return <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-label="Error" />;
+    case 'WARNING':
+      return <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-label="Warning" />;
+    case 'INFO':
+      return <Info className="h-4 w-4 shrink-0 text-gray-400" aria-label="Note" />;
+  }
+}
+
+function SetupCheckRow({
+  check,
+  year,
+  ownerId,
+}: {
+  check: SetupCheck;
+  year: number;
+  ownerId: string;
+}): ReactElement {
+  const href = setupTargetHref(check.target, { year, ownerId });
+  return (
+    <li className="flex items-start gap-2 py-1.5" data-check-id={check.checkId}>
+      <SeverityIcon severity={check.severity} />
+      <div className="flex-1 text-sm">
+        <span>{check.message}</span>
+        {check.details.length > 0 && (
+          <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
+            {check.details.map(detail => (
+              <li key={detail}>{detail}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {href && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex shrink-0 items-center gap-1 text-xs text-blue-700 underline underline-offset-2"
+        >
+          <ExternalLink className="h-3 w-3" />
+          {SETUP_TARGET_LABELS[check.target]}
+        </a>
+      )}
+    </li>
+  );
+}
+
+interface Step00Props extends BaseStepProps {
+  year: number;
+  adminBusinessId?: string;
+}
+
+/**
+ * Step 0: the company and year facts the annual forms (1214, 1342, 6111, 901א, 973) share. Lists
+ * every fact that is missing, invalid or inconsistent for the audited year (computed by the server,
+ * `annualAuditSetupChecks`), grouped by area, each with a link to where it is edited. The step is
+ * completed when no check is an error; warnings and notes do not hold it back.
+ */
+export function Step00CompanySetup({ year, adminBusinessId, ...props }: Step00Props): ReactElement {
+  const { id, onStatusChange } = props;
+  const [{ data, fetching, error }, refetch] = useQuery({
+    query: AnnualAuditSetupChecksDocument,
+    variables: { ownerId: adminBusinessId!, year },
+    pause: !adminBusinessId,
+  });
+  const [isExpanded, setIsExpanded] = useState(true);
+
+  const result = data?.annualAuditSetupChecks;
+  const status: StepStatus = fetching
+    ? 'loading'
+    : result?.status === 'COMPLETED'
+      ? 'completed'
+      : 'pending';
+
+  useEffect(() => {
+    onStatusChange?.(id, status);
+  }, [id, status, onStatusChange]);
+
+  const groups = useMemo(() => groupSetupChecks(result?.items ?? []), [result]);
+  const counts = useMemo(() => {
+    const items = result?.items ?? [];
+    return {
+      errors: items.filter(item => item.severity === 'ERROR').length,
+      warnings: items.filter(item => item.severity === 'WARNING').length,
+    };
+  }, [result]);
+
+  const recheck = useCallback(() => refetch({ requestPolicy: 'network-only' }), [refetch]);
+
+  return (
+    <BaseStepCard
+      {...props}
+      status={status}
+      icon={<Building2 className="h-4 w-4" />}
+      statusIndicator={
+        fetching ? (
+          <Spinner />
+        ) : result ? (
+          <div className="flex gap-1">
+            {counts.errors > 0 && (
+              <Badge variant="destructive" className="text-xs">
+                {counts.errors} error{counts.errors === 1 ? '' : 's'}
+              </Badge>
+            )}
+            {counts.warnings > 0 && (
+              <Badge variant="outline" className="text-xs border-amber-300 text-amber-800">
+                {counts.warnings} warning{counts.warnings === 1 ? '' : 's'}
+              </Badge>
+            )}
+          </div>
+        ) : undefined
+      }
+      actions={[{ label: 'Recheck', onClick: recheck, disabled: fetching || !adminBusinessId }]}
+      isExpanded={isExpanded}
+      onToggleExpanded={() => setIsExpanded(prev => !prev)}
+    >
+      <Collapsible open={isExpanded}>
+        <CollapsibleContent>
+          <div className="px-6 pb-4 pt-2 border-t space-y-4">
+            {error && (
+              <Alert variant="destructive">
+                <AlertTitle>Could not check the company and year setup</AlertTitle>
+                <AlertDescription>{error.message}</AlertDescription>
+              </Alert>
+            )}
+            {result && counts.errors === 0 && counts.warnings === 0 && (
+              <p className="text-sm text-green-700">
+                Every company and year fact the annual forms need is in place.
+              </p>
+            )}
+            {adminBusinessId &&
+              groups.map(group => (
+                <section key={group.area} aria-label={group.label}>
+                  <h4 className="text-sm font-semibold">{group.label}</h4>
+                  <ul className="divide-y">
+                    {group.items.map(check => (
+                      <SetupCheckRow
+                        key={check.id}
+                        check={check}
+                        year={year}
+                        ownerId={adminBusinessId}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            {fetching && !result && (
+              <div className="flex items-center justify-center gap-2 py-2 text-sm text-muted-foreground">
+                <Spinner /> Checking the company and year setup...
+              </div>
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </BaseStepCard>
+  );
+}

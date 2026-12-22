@@ -1,15 +1,13 @@
-import { config as dotenv } from 'dotenv';
 import zod from 'zod';
 import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js';
+import { loadEnvFiles } from './shared/helpers/env-files.js';
 
 // Prefer isolated test env file when provided, otherwise fall back to repo-level .env
-dotenv({
-  path:
-    process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
-      ? process.env.TEST_ENV_FILE
-      : ['.env', '../../.env'],
-  debug: process.env.RELEASE ? false : true,
-});
+loadEnvFiles(
+  process.env.TEST_ENV_FILE && process.env.TEST_ENV_FILE.trim() !== ''
+    ? process.env.TEST_ENV_FILE
+    : ['.env', '../../.env'],
+);
 
 const isNumberString = (input: unknown) => zod.string().regex(/^\d+$/).safeParse(input).success;
 
@@ -182,6 +180,14 @@ const CredentialsModel = zod.object({
 
 const GeneralModel = zod.object({
   FRONTEND_URL: zod.url().optional(),
+  // The port the GraphQL server listens on. Not `PORT`: Render sets that on every web service, and
+  // the deployed server listens on 4000 as configured there. `yarn stack` gives each local stack
+  // its own, so several can run side by side.
+  SERVER_PORT: emptyString(
+    zod
+      .preprocess(numberFromNumberOrNumberString, zod.number().int().min(1).max(65_535))
+      .optional(),
+  ),
 });
 
 const OtelModel = zod
@@ -340,6 +346,25 @@ const ExchangeRatesSyncModel = zod.object({
   ),
 });
 
+// EODHD (eodhd.com) day-end prices of securities. Without a token nothing is fetched: stored prices
+// are still served, and the sync job does not run.
+const EodhdModel = zod.object({
+  EODHD_API_TOKEN: emptyString(zod.string().trim().min(1).optional()),
+  EODHD_SYNC_ENABLED: emptyString(
+    zod
+      .union([zod.literal('1'), zod.literal('0')])
+      .optional()
+      .default('1'),
+  ),
+  /** The most EODHD requests one sync run may make; each costs one call of the plan's daily quota */
+  EODHD_SYNC_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(100)),
+  /**
+   * The most EODHD requests GraphQL requests may make in a day (UTC), per server process, to fetch
+   * prices the sync has not stored yet. 0 serves only stored prices.
+   */
+  EODHD_ON_DEMAND_MAX_REQUESTS: emptyString(NonNegativeNumberFromString.optional().default(20)),
+});
+
 // The Auth0 SDK (v7+) requires `domain` to be a bare hostname and throws from the
 // `ManagementClient` constructor when it carries a scheme, path, query string or
 // fragment. The rest of the codebase already assumes a bare hostname too (it builds
@@ -391,6 +416,7 @@ const models = {
   gatewayControlPlane: GatewayControlPlaneModel,
   priceIndexSync: PriceIndexSyncModel,
   exchangeRatesSync: ExchangeRatesSyncModel,
+  eodhd: EodhdModel,
   logging: LoggingModel,
   graphqlLimits: GraphQLLimitsModel,
 };
@@ -427,6 +453,7 @@ const configs = {
   gatewayControlPlane: models.gatewayControlPlane.safeParse(process.env),
   priceIndexSync: models.priceIndexSync.safeParse(process.env),
   exchangeRatesSync: models.exchangeRatesSync.safeParse(process.env),
+  eodhd: models.eodhd.safeParse(process.env),
   logging: models.logging.safeParse(process.env),
   graphqlLimits: models.graphqlLimits.safeParse(process.env),
 };
@@ -473,6 +500,7 @@ const otel = extractConfig(configs.otel);
 const gatewayControlPlane = extractConfig(configs.gatewayControlPlane);
 const priceIndexSync = extractConfig(configs.priceIndexSync);
 const exchangeRatesSync = extractConfig(configs.exchangeRatesSync);
+const eodhd = extractConfig(configs.eodhd);
 const logging = extractConfig(configs.logging);
 const graphqlLimits = extractConfig(configs.graphqlLimits);
 
@@ -536,6 +564,7 @@ export const env = {
     : undefined,
   general: {
     frontendUrl: general?.FRONTEND_URL,
+    serverPort: general?.SERVER_PORT ?? 4000,
   },
   devAuth: {
     enabled: devAuth.ALLOW_DEV_AUTH === '1',
@@ -564,6 +593,12 @@ export const env = {
   },
   exchangeRatesSync: {
     enabled: exchangeRatesSync.EXCHANGE_RATES_SYNC_ENABLED === '1',
+  },
+  eodhd: {
+    apiToken: eodhd.EODHD_API_TOKEN,
+    syncEnabled: eodhd.EODHD_SYNC_ENABLED === '1',
+    maxRequestsPerSync: eodhd.EODHD_SYNC_MAX_REQUESTS,
+    maxOnDemandRequestsPerDay: eodhd.EODHD_ON_DEMAND_MAX_REQUESTS,
   },
   logging: {
     level: logging.SERVER_LOG_LEVEL,

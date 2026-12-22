@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type {
@@ -120,34 +120,34 @@ const uploadOtsarHahayalIlsTransactions = sql<IUploadOtsarHahayalIlsTransactions
     owner_id
   )
   VALUES $$transactions(
-    accountNumber,
-    accountType,
-    branchNumber,
-    actionCode,
-    bfbSource,
-    closingBalance,
-    correspondentAccount,
-    correspondentAccountType,
-    correspondentBank,
-    correspondentBranch,
-    creditAmount,
-    customerName,
-    dateOfBusinessDay,
-    dateOfRegistration,
-    debitAmount,
-    depositorId,
-    description,
-    drillDownUrl,
+    accountNumber!,
+    accountType!,
+    branchNumber!,
+    actionCode!,
+    bfbSource!,
+    closingBalance!,
+    correspondentAccount!,
+    correspondentAccountType!,
+    correspondentBank!,
+    correspondentBranch!,
+    creditAmount!,
+    customerName!,
+    dateOfBusinessDay!,
+    dateOfRegistration!,
+    debitAmount!,
+    depositorId!,
+    description!,
+    drillDownUrl!,
     drillDownData,
-    firstTransactionOfDay,
-    lastTransactionOfDay,
-    name,
-    openingBalance,
-    operationSource,
-    reference,
-    salaryInd,
-    transactionSource,
-    transactionReason,
+    firstTransactionOfDay!,
+    lastTransactionOfDay!,
+    name!,
+    openingBalance!,
+    operationSource!,
+    reference!,
+    salaryInd!,
+    transactionSource!,
+    transactionReason!,
     originReference,
     ownerId
   )
@@ -199,19 +199,19 @@ const uploadOtsarHahayalForeignTransactions = sql<IUploadOtsarHahayalForeignTran
     owner_id
   )
   VALUES $$transactions(
-    account,
-    branch,
-    accountType,
-    currency,
-    openingBalance,
+    account!,
+    branch!,
+    accountType!,
+    currency!,
+    openingBalance!,
     balance,
-    valueDate,
-    credit,
-    debit,
-    description,
+    valueDate!,
+    credit!,
+    debit!,
+    description!,
     sp,
-    reference,
-    date,
+    reference!,
+    date!,
     subTransactions,
     ownerId
   )
@@ -310,19 +310,19 @@ const uploadOtsarHahayalCreditCardTransactions = sql<IUploadOtsarHahayalCreditCa
     owner_id
   )
   VALUES $$transactions(
-    resourceId,
-    maskedPan,
-    cardType,
-    dealGroup,
-    date,
-    chargeDate,
-    name,
-    dealAmount,
-    chargeAmount,
+    resourceId!,
+    maskedPan!,
+    cardType!,
+    dealGroup!,
+    date!,
+    chargeDate!,
+    name!,
+    dealAmount!,
+    chargeAmount!,
     notes,
-    walletType,
-    chargeCurrency,
-    dealCurrency,
+    walletType!,
+    chargeCurrency!,
+    dealCurrency!,
     counter,
     ownerId
   )

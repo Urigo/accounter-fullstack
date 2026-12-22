@@ -17,6 +17,7 @@ import {
   assembleReport1214Input,
   parseIsraeliPhone,
   REPORT_1214_MAPPING_RULES,
+  resolveReport1214CompanyDbValues,
   type AssembleReport1214InputParams,
   type Report1214BusinessIdentity,
 } from '../report-1214-input.helper.js';
@@ -289,6 +290,120 @@ describe('assembleReport1214Input', () => {
     expect(fixed.input!.company.phone).toEqual({ prefix: '052', number: '1111111' });
   });
 
+  it('takes the withholding file from the annual ID of the report year, under the profile override', () => {
+    const annualIds = [
+      { year: YEAR - 1, id: '951400019' },
+      { year: YEAR, id: ' 951400027 ' },
+    ];
+    const withholding = (override?: string) =>
+      assemble({
+        adminBusiness: { company_tax_id: '951400001', withholding_tax_annual_ids: annualIds },
+        profile: profile({ company: override ? { withholdingFileNumber: override } : {} }),
+      });
+
+    const fromDb = withholding();
+    expect(fromDb.mappingIssues).toEqual([]);
+    // the year's entry wins over the 6111 guess, trimmed
+    expect(fromDb.input!.company.withholdingFileNumber).toBe('951400027');
+    expect(withholding('951400035').input!.company.withholdingFileNumber).toBe('951400035');
+  });
+
+  it("falls back to the 6111 withholding file when the year has no annual ID", () => {
+    const { input, mappingIssues } = assemble({
+      adminBusiness: {
+        company_tax_id: '951400001',
+        withholding_tax_annual_ids: [{ year: YEAR - 1, id: '951400019' }],
+      },
+    });
+    expect(mappingIssues).toEqual([]);
+    expect(input!.company.withholdingFileNumber).toBe('951400001');
+  });
+
+  it('warns about an annual ID that is not a withholding file number, and falls back', () => {
+    const adminBusiness = {
+      company_tax_id: '951400001',
+      withholding_tax_annual_ids: [{ year: YEAR, id: '95-1400' }],
+    };
+    const bad = assemble({ adminBusiness });
+    expect(bad.input!.company.withholdingFileNumber).toBe('951400001');
+    expect(bad.mappingIssues).toMatchObject([
+      {
+        ruleId: REPORT_1214_MAPPING_RULES.withholdingAnnualIdInvalid,
+        severity: 'warning',
+        path: 'company.withholdingFileNumber',
+      },
+    ]);
+    expect(bad.mappingIssues[0].message).toContain('95-1400');
+
+    // a profile override makes the stored annual ID irrelevant
+    const overridden = assemble({
+      adminBusiness,
+      profile: profile({ company: { withholdingFileNumber: '951400035' } }),
+    });
+    expect(overridden.mappingIssues).toEqual([]);
+  });
+
+  it('takes fax, line of business and mailing and books addresses from the admin business', () => {
+    const { input, mappingIssues } = assemble({
+      adminBusiness: {
+        company_tax_id: null,
+        fax: '03-7654321',
+        occupation_description: ' פיתוח תוכנה ',
+        mailing_address: 'ת.ד. 1, חיפה',
+        books_address: 'משרד רואה החשבון',
+      },
+    });
+    expect(mappingIssues).toEqual([]);
+    expect(input!.company).toMatchObject({
+      fax: { prefix: '03', number: '7654321' },
+      occupationDescription: 'פיתוח תוכנה',
+      mailingAddress: 'ת.ד. 1, חיפה',
+      businessAddress: 'רחוב הרצל 1, תל אביב 6100000',
+      booksAddress: 'משרד רואה החשבון',
+    });
+  });
+
+  it('lets profile overrides win over the admin business details', () => {
+    const { input } = assemble({
+      adminBusiness: {
+        company_tax_id: null,
+        fax: '03-7654321',
+        occupation_description: 'פיתוח תוכנה',
+        mailing_address: 'ת.ד. 1, חיפה',
+        books_address: 'משרד רואה החשבון',
+      },
+      profile: profile({
+        company: {
+          fax: { prefix: '04', number: '1111111' },
+          occupationDescription: 'ייעוץ',
+          mailingAddress: 'ת.ד. 2, ירושלים',
+          booksAddress: 'משרדי החברה',
+        },
+      }),
+    });
+    expect(input!.company).toMatchObject({
+      fax: { prefix: '04', number: '1111111' },
+      occupationDescription: 'ייעוץ',
+      mailingAddress: 'ת.ד. 2, ירושלים',
+      booksAddress: 'משרדי החברה',
+    });
+  });
+
+  it('warns about an admin business fax it cannot parse, unless the profile sets one', () => {
+    const bad = assemble({ adminBusiness: { company_tax_id: null, fax: '+1 212 555 1234' } });
+    expect(bad.input!.company).not.toHaveProperty('fax');
+    expect(bad.mappingIssues).toMatchObject([
+      { ruleId: REPORT_1214_MAPPING_RULES.faxUnparsable, severity: 'warning', path: 'company.fax' },
+    ]);
+
+    const fixed = assemble({
+      adminBusiness: { company_tax_id: null, fax: '+1 212 555 1234' },
+      profile: profile({ company: { fax: { prefix: '03', number: '7654321' } } }),
+    });
+    expect(fixed.mappingIssues).toEqual([]);
+    expect(fixed.input!.company.fax).toEqual({ prefix: '03', number: '7654321' });
+  });
+
   it('drops empty profile blocks and lists', () => {
     const { input, mappingIssues } = assemble();
     expect(mappingIssues).toEqual([]);
@@ -334,6 +449,29 @@ describe('assembleReport1214Input', () => {
     expect(input).toMatchObject(blocks);
     // every block has the generator's input shape
     expect(ruleIds(validate1214(input).errors)).not.toContain('input.shape');
+  });
+
+  it('requires 1032 as a yes/no from tax year 2025, and sends 1103 only from 2025', () => {
+    const declarations = { ...completeDeclarations, undistributedProfitsSection6Applies: true };
+    const in2025 = assemble({ year: 2025, profile: profile({ year: 2025, declarations }) });
+    expect(in2025.mappingIssues.map(issue => [issue.ruleId, issue.path])).toEqual([
+      [REPORT_1214_MAPPING_RULES.declarationMissing, 'declarations.fewMembersCompany62A'],
+    ]);
+    expect(in2025.input!.declarations).toEqual({ ...declarations, fewMembersCompany62A: false });
+
+    const answered = { ...declarations, fewMembersCompany62A: true };
+    const complete = assemble({
+      year: 2025,
+      profile: profile({ year: 2025, declarations: answered }),
+    });
+    expect(complete.mappingIssues).toEqual([]);
+    expect(complete.input!.declarations).toEqual(answered);
+    expect(ruleIds(validate1214(complete.input).errors)).not.toContain('input.shape');
+
+    // 2024 has no field 1103, and 1032 is an optional mark there
+    const in2024 = assemble({ profile: profile({ declarations }) });
+    expect(in2024.mappingIssues).toEqual([]);
+    expect(in2024.input!.declarations).toEqual(completeDeclarations);
   });
 
   it('reports each unanswered required declaration and fills it with false', () => {
@@ -594,6 +732,54 @@ describe('assembleReport1214Input', () => {
     expect(report.declarations).toEqual(input!.declarations);
     expect(report.amounts).toEqual(expectedAmounts);
     expect(report.shareholders).toEqual(input!.shareholders);
+  });
+});
+
+describe('resolveReport1214CompanyDbValues', () => {
+  it('gives the DB value of each company member for the year', () => {
+    expect(
+      resolveReport1214CompanyDbValues({
+        year: YEAR,
+        business,
+        adminBusiness: {
+          company_tax_id: '951400001',
+          withholding_tax_annual_ids: [{ year: YEAR, id: '951400027' }],
+          fax: 'not a number',
+          occupation_description: 'פיתוח תוכנה',
+          mailing_address: null,
+          books_address: '  ',
+        },
+      }),
+    ).toEqual({
+      values: {
+        registeredName: 'חברה לדוגמה בע"מ',
+        phone: { prefix: '03', number: '1234567' },
+        email: 'office@example.com',
+        occupationDescription: 'פיתוח תוכנה',
+        // no admin mailing address: the business address
+        mailingAddress: 'רחוב הרצל 1, תל אביב 6100000',
+        businessAddress: 'רחוב הרצל 1, תל אביב 6100000',
+        withholdingFileNumber: '951400027',
+      },
+      rawPhone: '+972-3-1234567',
+      rawFax: 'not a number',
+    });
+  });
+
+  it('gives nothing without a business or admin business', () => {
+    expect(
+      resolveReport1214CompanyDbValues({ year: YEAR, business: null, adminBusiness: undefined }),
+    ).toEqual({ values: {} });
+  });
+
+  it('reports an unusable annual ID of the year', () => {
+    const { values, invalidWithholdingAnnualId } = resolveReport1214CompanyDbValues({
+      year: YEAR,
+      business,
+      adminBusiness: { withholding_tax_annual_ids: [{ year: YEAR, id: '1234567890' }] },
+    });
+    expect(invalidWithholdingAnnualId).toBe('1234567890');
+    expect(values).not.toHaveProperty('withholdingFileNumber');
   });
 });
 

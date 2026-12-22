@@ -1,5 +1,7 @@
 import type { CodegenConfig } from '@graphql-codegen/cli';
 
+const CLIENT_PLUCK = { globalGqlIdentifierName: [], modules: [] };
+
 const config: CodegenConfig = {
   overwrite: true,
   // The GraphQL codegen cache keys in .github/actions/setup/action.yml and
@@ -7,9 +9,14 @@ const config: CodegenConfig = {
   // globs. Update them together, or edits under a new glob reuse stale generated types.
   schema: './packages/server/src/modules/*/typeDefs/*.graphql.ts',
   documents: [
-    './packages/client/src/components/**/*.tsx',
-    './packages/client/src/hooks/**/*.ts',
-    './packages/client/src/providers/**/*.tsx',
+    // A client document is a template marked with a /* GraphQL */ comment. The client's `graphql`
+    // tags are Relay's (react-relay), compiled by the Relay compiler beside the component that
+    // reads them, so they are not plucked here: no global tag names and no tag modules.
+    {
+      './packages/client/src/components/**/*.tsx': { pluckConfig: CLIENT_PLUCK },
+      './packages/client/src/hooks/**/*.ts': { pluckConfig: CLIENT_PLUCK },
+      './packages/client/src/providers/**/*.tsx': { pluckConfig: CLIENT_PLUCK },
+    },
     './packages/client/**/*.graphql.ts',
     // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
     '!./packages/client/src/relay/**',
@@ -81,6 +88,8 @@ const config: CodegenConfig = {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
+          AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
+          AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',
@@ -143,6 +152,8 @@ const config: CodegenConfig = {
           DepreciationDisposal:
             '../modules/depreciation/types.js#IGetDepreciationDisposalsByIdsResult',
           DepreciationReportResult: '../modules/reports/types.js#DepreciationReportResultProto',
+          Discussion: '../modules/discussions/types.js#DiscussionRow',
+          DiscussionMessage: '../modules/discussions/types.js#DiscussionMessageRow',
           DividendCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           DocumentSuggestions: '../shared/types#DocumentSuggestionsProto',
           DynamicReportComment: '../modules/reports/types.js#IGetCommentsByThreadIdsResult',
@@ -182,6 +193,7 @@ const config: CodegenConfig = {
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
           PayrollEmployerSettings: '../modules/payroll/types.js#PayrollEmployerSettingsProto',
           PayrollFormFile: '../modules/payroll/types.js#PayrollFormFileProto',
+          PayrollLeaveDay: '../modules/payroll/types.js#PayrollLeaveDayProto',
           PayrollMonthInputs: '../modules/payroll/types.js#PayrollMonthInputsProto',
           PayrollPreview: '../modules/payroll/types.js#PayrollPreviewProto',
           PayrollReconciliation: '../modules/payroll/types.js#PayrollReconciliationProto',
@@ -218,6 +230,11 @@ const config: CodegenConfig = {
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
+          VacationReserveSchedule:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
+          VacationReserveLine:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveLineProto',
+          EmployeeLeaveBalance: '../modules/salaries/types.js#IGetLeaveBalancesByOwnerResult',
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
@@ -238,6 +255,10 @@ const config: CodegenConfig = {
             '../modules/foreign-securities/types.js#SecurityYearEndHoldingProto',
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
+          SecurityEodPrice: '../modules/foreign-securities/types.js#SecurityEodPriceProto',
+          SecurityEventDate: '../modules/foreign-securities/types.js#SecurityEventDateProto',
+          SecurityEodPricesSyncResult:
+            '../modules/foreign-securities/types.js#SecurityEodPricesSyncResultProto',
           SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',
           SecurityCapitalGain: '../modules/foreign-securities/types.js#SecurityCapitalGainProto',
           SecurityCapitalGainLot:
@@ -249,6 +270,7 @@ const config: CodegenConfig = {
           Shaam6111Report: '../modules/reports/types.js#Shaam6111ReportProto',
           Shareholder: '../modules/report-1214/types.js#ShareholderProto',
           SortCode: '../modules/sort-codes/types.js#IGetSortCodesByIdsResult',
+          Suggestions: '../modules/financial-entities/types.js#SuggestionsProto',
           Tag: '../modules/tags/types.js#IGetAllTagsResult',
           TaxCategory: '../modules/financial-entities/types.js#IGetAllTaxCategoriesResult',
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
@@ -349,10 +371,10 @@ const config: CodegenConfig = {
       },
     },
     // The MCP server calls the GraphQL API through its own read-only upstream
-    // client, so it only needs the operation result and variables types — no SDK. `typescript-operations` is self-contained here:
-    // it emits the referenced input/enum types alongside inline operation types,
-    // giving tool handlers end-to-end inferred types in place of hand-written
-    // interfaces.
+    // client, so it only needs the operation result and variables types — no SDK.
+    // `typescript-operations` is self-contained here: it emits the referenced
+    // input/enum types alongside inline operation types, giving tool handlers
+    // end-to-end inferred types in place of hand-written interfaces.
     'packages/mcp-server/src/gql/index.ts': {
       plugins: ['typescript-operations'],
       config: {

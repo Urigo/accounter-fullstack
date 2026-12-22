@@ -32,6 +32,21 @@ export type ChargeGroup = {
    * have no date: a date filter leaves them out, and a date sort puts them last.
    */
   empty?: string[];
+  /** Descriptions of charges that also hold one invoice, in the order they are listed in. */
+  withDocument?: string[];
+  /** Discussions on the group's charges, and on the invoices of those that hold one. */
+  discussions?: SeededDiscussion[];
+};
+
+/** One discussion the seed writes, with a single message. */
+export type SeededDiscussion = {
+  /** The description of the charge it is on, or whose invoice it is on. */
+  charge: string;
+  on: 'charge' | 'document';
+  kind: 'note' | 'issue';
+  /** Only an issue can be resolved. */
+  resolved?: boolean;
+  text: string;
 };
 
 const numbered = (prefix: string, count: number, width: number): string[] =>
@@ -81,7 +96,49 @@ export const TAGGABLE: ChargeGroup = {
   suggestedTag: 'Tools',
 };
 
-export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE] as const;
+/**
+ * For the tests that read the discussion counters; none of them writes. Dated before Globex, so
+ * the unfiltered list's newest window is the one it was before this group existed.
+ *  - A: an open issue on its invoice, and a note on the charge itself: a filled counter, "1".
+ *  - B: a note, and an issue that was resolved: an outlined counter, with no number.
+ *  - C: no discussions: no counter.
+ */
+export const DISCUSSED: ChargeGroup = {
+  search: 'discussed',
+  counterparty: 'Wayne Logistics',
+  descriptions: ['Discussed charge A', 'Discussed charge B', 'Discussed charge C'],
+  firstDate: '2025-03-01',
+  withDocument: ['Discussed charge A'],
+  discussions: [
+    {
+      charge: 'Discussed charge A',
+      on: 'document',
+      kind: 'issue',
+      text: 'Is this the invoice for this payment?',
+    },
+    {
+      charge: 'Discussed charge A',
+      on: 'charge',
+      kind: 'note',
+      text: 'Paid in two instalments.',
+    },
+    {
+      charge: 'Discussed charge B',
+      on: 'charge',
+      kind: 'note',
+      text: 'Agreed with the supplier by phone.',
+    },
+    {
+      charge: 'Discussed charge B',
+      on: 'charge',
+      kind: 'issue',
+      resolved: true,
+      text: 'Which project is this for?',
+    },
+  ],
+};
+
+export const CHARGE_GROUPS = [ACME, GLOBEX, MERGEABLE, EDITABLE, TAGGABLE, DISCUSSED] as const;
 
 export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);

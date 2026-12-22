@@ -23,6 +23,7 @@
     "ssl": false
   },
   "typesOverrides": {
-    "date": "./packages/server/src/shared/types/index.js#TimelessDateString"
+    "date": "./packages/server/src/shared/types/index.js#TimelessDateString",
+    "bit": "./packages/server/src/shared/types/index.js#BitString"
   }
 }

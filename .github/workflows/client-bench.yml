@@ -1,8 +1,10 @@
 name: Client Load Benchmark
 
-# Loads the All Charges screen with the client built from the pull request and from its base, in
-# alternating rounds against one server and the e2e database, and fails when the pull request is
-# significantly slower. See "Load benchmark" in packages/client/e2e/README.md.
+# Loads All Charges and two tabs of the business page with the client built from the pull request
+# and from its base, in alternating rounds against one server and the e2e database, and fails when
+# the pull request is significantly slower or sends more requests. It also fails when the pull
+# request makes the first download (what index.html loads before any screen) significantly larger.
+# See "Load benchmark" in packages/client/e2e/README.md.
 
 on:
   pull_request:
@@ -48,7 +50,6 @@ jobs:
       E2E_POSTGRES_USER: postgres
       E2E_POSTGRES_PASSWORD: postgres
       E2E_POSTGRES_DB: accounter_e2e
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
     steps:
       - name: Checkout
@@ -66,8 +67,23 @@ jobs:
       # The base client is built from its own checkout, with its own dependencies and generated
       # documents, so it is exactly what the base branch ships. Its folder is set here, not in the
       # job's `env`: that cannot read the `runner` context, and GitHub rejects the whole file.
+      #
+      # The base is the first parent of the merge commit checked out above: the base branch commit
+      # that head is the pull request merged into. Not `pull_request.base.sha`: GitHub recomputes the
+      # merge commit when the job starts, against the base branch as it is then, while the event
+      # keeps the base of when it fired. A job that waited in the queue while the base branch moved
+      # then compared head against an older base, and blamed the pull request for every commit in
+      # between. The checkout is shallow, so `HEAD^1` cannot be resolved; the merge commit's object
+      # still names its parents.
       - name: Checkout Base
         run: |
+          BASE_SHA="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')"
+          if [ -z "$BASE_SHA" ]; then
+            echo "Cannot find the base commit: HEAD has no parent" >&2
+            exit 1
+          fi
+          echo "Benchmarking against base $BASE_SHA"
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           echo "BASE_DIR=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           BASE_DIR="$RUNNER_TEMP/base"
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
@@ -193,12 +209,40 @@ jobs:
           '{"fromAnyDate":"2025-01-01","toAnyDate":"2025-12-31","sortBy":{"field":"DATE","asc":false}}'
           --out "$RUNNER_TEMP/bench.json" --summary "$GITHUB_STEP_SUMMARY"
 
+      # The business page, landing on a tab: its data loads with the page query. Each run gates on
+      # its own, and runs even when an earlier one failed, so the summary has every table.
+      - name: Run Benchmark (Business Page, Charges Tab)
+        if: ${{ !cancelled() }}
+        run: >
+          yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191
+          --target head=http://localhost:4192 --compare base,head --rounds 10 --cpu-throttle 4
+          --name 'Business page, Charges tab' --business 'Globex Media' --path
+          '/businesses/{business}?tab=charges' --out "$RUNNER_TEMP/bench-business-charges.json"
+          --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Benchmark (Business Page, Transactions Tab)
+        if: ${{ !cancelled() }}
+        run: >
+          yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191
+          --target head=http://localhost:4192 --compare base,head --rounds 10 --cpu-throttle 4
+          --name 'Business page, Transactions tab' --business 'Globex Media' --path
+          '/businesses/{business}?tab=transactions' --out
+          "$RUNNER_TEMP/bench-business-transactions.json" --summary "$GITHUB_STEP_SUMMARY"
+
+      # Static imports in the layouts or the router put code every screen waits for into the first
+      # download, and the timings above may not show it on the runner.
+      - name: Compare First Download
+        if: ${{ !cancelled() }}
+        run: >
+          yarn workspace @accounter/client bench:bundle-size --base
+          "$BASE_DIR/packages/client/dist-bench" --head dist-bench --summary "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: client-load-benchmark
           path: |
-            ${{ runner.temp }}/bench.json
+            ${{ runner.temp }}/bench*.json
             ${{ runner.temp }}/*.log
           retention-days: 14

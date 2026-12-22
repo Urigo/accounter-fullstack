@@ -213,6 +213,8 @@ type ExecutionFixture = {
   security: string;
   tradeDate?: string;
   valueDate?: string | null;
+  /** The day the bank posted it; none by default */
+  settlementDate?: string | null;
   tradeType?: string;
   /** Defaults to `tradeType`, which is the invariant on a plain buy or sale. */
   transactionType?: string;
@@ -229,6 +231,7 @@ async function insertExecution({
   security,
   tradeDate = '2024-03-10',
   valueDate = VALUE_DATE,
+  settlementDate = null,
   tradeType = 'קניה',
   transactionType,
   netValueTradeCurrency = '1000.00',
@@ -239,8 +242,9 @@ async function insertExecution({
   await pool.query(
     `INSERT INTO accounter_schema.poalim_securities_transactions (
        owner_id, bank_number, branch_number, account_number, security, trade_date, value_date,
-       trade_type, transaction_type, nv, trade_price, net_value_trade_currency, trade_currency
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $11, $10, 100, $9, 'דולר ארה"ב')`,
+       trade_type, transaction_type, nv, trade_price, net_value_trade_currency, trade_currency,
+       settlement_date
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $11, $10, 100, $9, 'דולר ארה"ב', $12)`,
     [
       ownerId,
       BANK_NUMBER,
@@ -253,6 +257,7 @@ async function insertExecution({
       netValueTradeCurrency,
       nv,
       transactionType ?? tradeType,
+      settlementDate,
     ],
   );
 }
@@ -818,6 +823,74 @@ describe('getOwnerExecutionsByTradeDates', () => {
     await insertExecution({ security: '8000001', tradeDate: '2025-03-01', tradeType: 'מכירה' });
 
     const executions = await createProvider([]).getOwnerExecutionsByTradeDates({
+      ownerId: TEST_OWNER_ID,
+      fromDate: '2025-01-01',
+      toDate: '2025-06-30',
+      tradeTypes: [],
+    });
+
+    expect(executions).toEqual([]);
+  });
+});
+
+describe('getOwnerExecutionsByPostingDates', () => {
+  it('reads the settlement date, else the value date, else the trade date', async () => {
+    const dividend = 'דבידנד תשלום';
+    // a correction keeps the trade and value dates of the payment it corrects
+    await insertExecution({
+      security: '8000001',
+      tradeDate: '2024-11-04',
+      valueDate: '2024-11-04',
+      settlementDate: '2025-03-19',
+      tradeType: dividend,
+      nv: '1',
+    });
+    // no settlement date: the value date
+    await insertExecution({
+      security: '8000001',
+      tradeDate: '2025-02-25',
+      valueDate: '2025-03-02',
+      tradeType: dividend,
+      nv: '2',
+    });
+    // neither: the trade date
+    await insertExecution({
+      security: '8000001',
+      tradeDate: '2025-04-30',
+      valueDate: null,
+      tradeType: dividend,
+      nv: '3',
+    });
+    // its trade date is in the range, but it was posted after it
+    await insertExecution({
+      security: '8000001',
+      tradeDate: '2025-04-01',
+      valueDate: '2025-04-01',
+      settlementDate: '2025-05-02',
+      tradeType: dividend,
+    });
+    // posted before the range
+    await insertExecution({
+      security: '8000001',
+      tradeDate: '2025-02-27',
+      valueDate: '2025-02-28',
+      tradeType: dividend,
+    });
+
+    const executions = await createProvider([]).getOwnerExecutionsByPostingDates({
+      ownerId: TEST_OWNER_ID,
+      fromDate: '2025-03-01',
+      toDate: '2025-04-30',
+      tradeTypes: [SecurityTradeType.DividendPayment],
+    });
+
+    expect(executions.map(execution => execution.nv).sort()).toEqual(['1', '2', '3']);
+  });
+
+  it('is empty when no trade type is asked for', async () => {
+    await insertExecution({ security: '8000001', tradeDate: '2025-03-01', tradeType: 'מכירה' });
+
+    const executions = await createProvider([]).getOwnerExecutionsByPostingDates({
       ownerId: TEST_OWNER_ID,
       fromDate: '2025-01-01',
       toDate: '2025-06-30',

@@ -1,14 +1,16 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteFinancialEntityQuery,
   IGetAllFinancialEntitiesQuery,
   IGetAllFinancialEntitiesResult,
   IGetFinancialEntitiesByIdsQuery,
+  IGetFinancialEntitiesUsedInYearQuery,
   IInsertFinancialEntitiesParams,
   IInsertFinancialEntitiesQuery,
   IReplaceFinancialEntitiesQuery,
@@ -28,6 +30,40 @@ const getAllFinancialEntities = sql<IGetAllFinancialEntitiesQuery>`
     SELECT *
     FROM accounter_schema.financial_entities;`;
 
+// The entities in use in a calendar year: a debit or credit entity of a ledger record by its invoice
+// date (the date the yearly reports go by), the business of a transaction by its event date, the
+// debtor or creditor of a document by its date, or the debtor or creditor of a misc expense by its
+// invoice date. RLS scopes every source table to the current business scope.
+const getFinancialEntitiesUsedInYear = sql<IGetFinancialEntitiesUsedInYearQuery>`
+    SELECT fe.*
+    FROM accounter_schema.financial_entities fe
+    WHERE fe.id IN (
+      SELECT entity.id
+      FROM accounter_schema.ledger_records lr
+      CROSS JOIN LATERAL (
+        VALUES (lr.debit_entity1), (lr.debit_entity2), (lr.credit_entity1), (lr.credit_entity2)
+      ) AS entity(id)
+      WHERE lr.invoice_date >= make_date($year::INTEGER, 1, 1)
+        AND lr.invoice_date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT t.business_id
+      FROM accounter_schema.transactions t
+      WHERE t.event_date >= make_date($year::INTEGER, 1, 1)
+        AND t.event_date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT entity.id
+      FROM accounter_schema.documents d
+      CROSS JOIN LATERAL (VALUES (d.debtor_id), (d.creditor_id)) AS entity(id)
+      WHERE d.date >= make_date($year::INTEGER, 1, 1)
+        AND d.date < make_date($year::INTEGER + 1, 1, 1)
+      UNION
+      SELECT entity.id
+      FROM accounter_schema.misc_expenses me
+      CROSS JOIN LATERAL (VALUES (me.debtor_id), (me.creditor_id)) AS entity(id)
+      WHERE me.invoice_date >= make_date($year::INTEGER, 1, 1)
+        AND me.invoice_date < make_date($year::INTEGER + 1, 1, 1)
+    );`;
+
 const updateFinancialEntity = sql<IUpdateFinancialEntityQuery>`
   UPDATE accounter_schema.financial_entities
   SET
@@ -43,10 +79,10 @@ const updateFinancialEntity = sql<IUpdateFinancialEntityQuery>`
     $type,
     type
   ),
-  irs_code = COALESCE(
-    $irsCode,
-    irs_code
-  ),
+  irs_code = CASE
+    WHEN $clearIrsCode::BOOLEAN IS TRUE THEN NULL
+    ELSE COALESCE($irsCode, irs_code)
+  END,
   is_active = COALESCE(
     $isActive,
     is_active
@@ -58,7 +94,7 @@ const updateFinancialEntity = sql<IUpdateFinancialEntityQuery>`
 
 const insertFinancialEntities = sql<IInsertFinancialEntitiesQuery>`
   INSERT INTO accounter_schema.financial_entities (type, owner_id, name, sort_code, irs_code, is_active)
-  VALUES $$financialEntities(type, ownerId, name, sortCode, irsCode, isActive)
+  VALUES $$financialEntities(type, ownerId, name!, sortCode, irsCode, isActive)
   RETURNING *;`;
 
 const deleteFinancialEntity = sql<IDeleteFinancialEntityQuery>`
@@ -123,7 +159,7 @@ export class FinancialEntitiesProvider {
       },
       this.db,
     );
-    return ids.map(id => financialEntities.find(fe => fe.id === id));
+    return findByKeys(ids, financialEntities, fe => fe.id);
   }
 
   public getFinancialEntityByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -143,6 +179,14 @@ export class FinancialEntitiesProvider {
     });
     this.allFinancialEntitiesCache = result;
     return result;
+  }
+
+  /**
+   * The entities in use in a calendar year: in a ledger record, transaction, document or misc
+   * expense of that year. See the query for the date each source goes by.
+   */
+  public getFinancialEntitiesUsedInYear(year: number): Promise<IGetAllFinancialEntitiesResult[]> {
+    return getFinancialEntitiesUsedInYear.run({ year }, this.db);
   }
 
   /** Returns a map of sort_code → entity ids, built once per request from the cached entity list. */

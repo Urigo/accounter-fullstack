@@ -15,7 +15,10 @@ import type { CombinedError } from 'urql';
  * categories"). Both strings and the toast id derive from it, so callers cannot
  * drift into describing the same query two different ways.
  */
-export function useQueryErrorToast(error: CombinedError | undefined, subject: string): void {
+export function useQueryErrorToast(
+  error: CombinedError | Error | undefined,
+  subject: string,
+): void {
   useEffect(() => {
     if (!error) {
       return;

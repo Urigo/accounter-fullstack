@@ -46,7 +46,7 @@ const MONTHLY_FILINGS: FilingKind[] = [
     key: 'vat',
     shortTitle: 'VAT report',
     dueDay: 23,
-    href: () => ROUTES.REPORTS.VAT_MONTHLY,
+    href: period => ROUTES.REPORTS.VAT_MONTHLY_MONTH(period),
   },
 ];
 

@@ -12,8 +12,13 @@ import type {
 } from './__generated__/security-businesses.types.js';
 import type { AccountTuple } from './helpers/match-security-executions.helper.js';
 import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
+import type { SecurityEventDate } from './helpers/security-event-date.helper.js';
 import type { MarketPrice, MarketValueShare } from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
+import type {
+  EodPricesSyncResult,
+  StoredEodPrice,
+} from './providers/security-eod-prices-sync.provider.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/foreign-securities.types.js';
@@ -49,8 +54,17 @@ export type {
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
+  IDeleteSecurityEventDateOverrideQuery,
+  IGetSecurityEventDateOverridesQuery,
+  IGetSecurityExecutionDatesQuery,
+  IUpsertSecurityEventDateOverrideQuery,
+} from './__generated__/security-event-dates.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
   IGetChargeIdsByExecutionIdsQuery,
   IGetExecutionIdsByChargeIdsQuery,
+  IGetUnlinkedCashlessRemovalsQuery,
   IGetUnlinkedDistributionsQuery,
   IInsertChargeSecurityExecutionQuery,
   IReplaceChargeSecurityExecutionsChargeIdQuery,
@@ -101,6 +115,11 @@ export type SecurityPositionWithIdProto = SecurityPositionProto & {
    * with, and what its value on a date is replayed from
    */
   executions: readonly SecurityExecutionRow[];
+  /**
+   * Every execution of the security across the owner's accounts, whatever account the position was
+   * narrowed to: what its cost is replayed from, so lots moved between accounts keep their cost
+   */
+  history: readonly SecurityExecutionRow[];
   /** Whether the position covers an account: every account, or only the one it was narrowed to */
   includesAccount: (account: AccountTuple) => boolean;
 };
@@ -117,6 +136,8 @@ export type SecurityBankBalanceProto = ReconciledBankBalance & {
 
 /** A security's market price on a date, with the split adjustment that applies to it */
 export type SecurityMarketPriceProto = MarketPrice;
+export type SecurityEodPriceProto = StoredEodPrice;
+export type SecurityEodPricesSyncResultProto = EodPricesSyncResult;
 
 /** A position's market value on a date */
 export type SecurityMarketValueProto = {
@@ -245,6 +266,15 @@ export type SecurityCapitalGainLotProto = {
   nominalGain: number;
   inflationaryAmount: number;
   realGain: number;
+};
+
+/**
+ * An execution's event date, the date it is priced at, with the execution it belongs to and its
+ * trade date (whether it is in the locked period depends on both)
+ */
+export type SecurityEventDateProto = SecurityEventDate & {
+  executionId: string;
+  tradeDate: TimelessDateString;
 };
 
 /** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */

@@ -17,7 +17,7 @@ const { useQueryMock, navigateMock, updateMock, reloadReportMock, reloadProfileM
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useNavigate: () => navigateMock,
   useSearchParams: () => [new URLSearchParams(location.search)],
   Link: ({ children }: { children: React.ReactNode }) => React.createElement('a', null, children),

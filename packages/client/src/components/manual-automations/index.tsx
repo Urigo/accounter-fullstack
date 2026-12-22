@@ -10,7 +10,7 @@ import {
   Unplug,
   XCircle,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graphql.js';
 import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-business-address-suggestion.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
@@ -466,7 +466,7 @@ function TransactionsTable({
 
 const PAGE_TITLE = 'Manual Automations';
 const PAGE_DESCRIPTION =
-  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, pull Deel documents, and merge bank transfers into the Deel payments they paid';
+  'Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, gather securities withholding corrections into one charge each, pull Deel documents, and merge bank transfers into the Deel payments they paid';
 
 type ManualAutomationsViewProps = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -499,6 +499,8 @@ export function ManualAutomationsView({
     flaggedFees,
     mergedCharges,
     swiftMerges,
+    transferFeeMerges,
+    dividendCorrectionMerges,
     transferDocumentMerges,
     assignedCounterparties,
     filledBusinessDetails,
@@ -588,6 +590,13 @@ export function ManualAutomationsView({
             <MergedChargesTable merges={swiftMerges} referenceHeader="SWIFT reference" />
           </StepCard>
           <StepCard
+            title="Bank transfer fees merged into their transfers"
+            step={steps[ManualAutomationStep.MergeTransferFeeCharges]}
+            itemsCount={transferFeeMerges.length}
+          >
+            <MergedChargesTable merges={transferFeeMerges} referenceHeader="Fee reference" />
+          </StepCard>
+          <StepCard
             title="Counterparties set from bank transfer orders"
             step={steps[ManualAutomationStep.AssignTransferOrderCounterparties]}
             itemsCount={assignedCounterparties.length}
@@ -630,6 +639,16 @@ export function ManualAutomationsView({
             itemsCount={filledDebitDates.length}
           >
             <TransactionsTable rows={filledDebitDates} debitDateHeader="Debit date set" />
+          </StepCard>
+          <StepCard
+            title="Securities withholding corrections gathered into one charge"
+            step={steps[ManualAutomationStep.MergeDividendCorrectionCharges]}
+            itemsCount={dividendCorrectionMerges.length}
+          >
+            <MergedChargesTable
+              merges={dividendCorrectionMerges}
+              referenceHeader="Security and posting date"
+            />
           </StepCard>
           <StepCard
             title="Deel documents pulled"

@@ -10,7 +10,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
@@ -23,6 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Progress } from '../../../ui/progress.js';
 // Import step components
 import { auditLinkAction } from './audit-links.js';
+import { Step00CompanySetup } from './step-00-company-setup/index.js';
 import { Step01ValidateCharges } from './step-01-validate-charges/index.js';
 import { Step02LedgerChanges } from './step-02-ledger-changes/index.js';
 import { Step03OpeningBalance } from './step-03-opening-balance/index.js';
@@ -35,13 +36,14 @@ import { Step10ExportTrialBalance } from './step-10-export-trial-balance/index.j
 import { Step11DepreciationReport } from './step-11-depreciation-report/index.js';
 import { Step13TaxReport } from './step-13-tax-report/index.js';
 import { Step14TaxComplianceReport } from './step-14-tax-compliance-report/index.js';
+import { Step16Shaam6111 } from './step-16-shaam-6111/index.js';
 import { Step18Form1214 } from './step-18-form-1214/index.js';
 import type { StepStatus } from './step-base.js';
 import { SimpleStep } from './step-simple.js';
 import { isLoadingStepStatuses } from './step-statuses-loading.js';
 import { YearPicker } from './year-picker.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditStepsStatus($ownerId: UUID!, $year: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {
@@ -108,7 +110,8 @@ export const AnnualAuditFlow = (): ReactNode => {
     year,
   });
 
-  const totalSteps = 22;
+  // steps 0 to 21, and 5a
+  const totalSteps = 23;
 
   // Track step statuses to avoid double counting
   const stepStatusesRef = useRef<Map<string, StepStatus>>(new Map());
@@ -202,6 +205,17 @@ export const AnnualAuditFlow = (): ReactNode => {
           </Card>
         ) : (
           <div className="space-y-4">
+            {/* Step 0 - Company and year setup: the facts the annual forms share */}
+            <Step00CompanySetup
+              id="0"
+              year={year}
+              adminBusinessId={adminBusinessId}
+              title="Company and Year Setup"
+              description="Company identity, tax IDs, regimes and shareholders the annual forms share"
+              onStatusChange={handleStatusChange}
+              manualData={data?.annualAuditStepStatuses}
+            />
+
             {/* Step 1 - Charges Validation */}
             <Step01ValidateCharges
               id="1"
@@ -325,7 +339,7 @@ export const AnnualAuditFlow = (): ReactNode => {
             <Step08LedgerLock
               id="8"
               title="Lock Ledger"
-              description="Lock ledger by records and by date"
+              description="Lock the ledger up to year-end. To post audit adjustments later, reopen it with a reason (logged)."
               year={year}
               icon={<Lock className="h-4 w-4" />}
               onStatusChange={handleStatusChange}
@@ -405,13 +419,14 @@ export const AnnualAuditFlow = (): ReactNode => {
               ]}
             />
 
-            <SimpleStep
+            <Step16Shaam6111
               id="16"
               title="Generate 6111 Report"
               icon={<FileText className="h-4 w-4" />}
+              year={year}
+              adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[auditLinkAction('SHAAM_6111', 'Generate 6111', year)]}
             />
 
             <SimpleStep

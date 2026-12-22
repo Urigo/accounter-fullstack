@@ -6,7 +6,7 @@ import { PayrollErrorAlert } from '../payroll-error.js';
 import { PayslipList } from '../payslip-list.js';
 import { YearStepper } from '../period-pickers.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorkerPayslips($id: UUID!, $year: Int!) {
     worker(id: $id) {

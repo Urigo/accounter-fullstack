@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import {
   formatAddress,
   sum,
@@ -39,8 +40,9 @@ export interface Form102NationalInsuranceColumn {
 export interface Form102Data {
   month: YearMonth;
   /**
-   * Report code: 01 current, 02 additional, 03 wage differences, 04 contribution adjustment,
-   * 05 no employment, 08 correction, 09 file closure, 12 payment only.
+   * Report code: 01 current, 02 additional, 03 wage differences and additional payments
+   * (convalescence pay, bonuses: reported apart from the month's pay, spread under regulation 5),
+   * 04 contribution adjustment, 05 no employment, 08 correction, 09 file closure, 12 payment only.
    */
   reportCode?: '01' | '02' | '03' | '04' | '05' | '08' | '09' | '12';
   employer: EmployerDetails & {
@@ -63,7 +65,11 @@ export interface Form102Data {
     wages: number;
     deductedNationalInsuranceAndHealth: number;
   }[];
-  incomeTax: {
+  /**
+   * Income tax withheld. Required, except on a report of additional payments (code 03), which is
+   * Bituach Leumi's only: the month's tax is on the regular report.
+   */
+  incomeTax?: {
     /** Employees paid this month. */
     employees: number;
     /** Total salary, including salary from which no tax was withheld. */
@@ -136,7 +142,9 @@ export function validateForm102(data: Form102Data): void {
       { required: true },
     );
   }
-  if (v.object(data.incomeTax, 'incomeTax')) {
+  if (data.reportCode === '03' && data.incomeTax === undefined) {
+    // Bituach Leumi only
+  } else if (v.object(data.incomeTax, 'incomeTax')) {
     v.integer(data.incomeTax.employees, 'incomeTax.employees');
     v.amount(data.incomeTax.totalWages, 'incomeTax.totalWages', { required: true });
     v.amount(data.incomeTax.taxWithheld, 'incomeTax.taxWithheld', { required: true });
@@ -163,7 +171,7 @@ export function form102Totals(data: Form102Data): {
   ) as Form102NationalInsuranceColumn[];
   const nationalInsurance = sum(columns.map(column => column.nationalInsurance));
   const healthInsurance = sum(columns.map(column => column.healthInsurance));
-  const incomeTax = sum([data.incomeTax.taxWithheld, data.incomeTax.otherPayments?.taxWithheld]);
+  const incomeTax = sum([data.incomeTax?.taxWithheld, data.incomeTax?.otherPayments?.taxWithheld]);
   const bituachLeumiTotal = sum([nationalInsurance, healthInsurance]);
   return {
     nationalInsurance,
@@ -183,6 +191,32 @@ export async function renderForm102(
   return doc.finish(GENERATED_NOTE);
 }
 
+/**
+ * Renders a month's Form 102 reports in one PDF, one after the other: the regular report (code 01)
+ * and, in a month with additional payments, the report of those payments (code 03).
+ */
+export async function renderForm102Reports(
+  reports: readonly Form102Data[],
+  options: { creationDate?: Date } = {},
+): Promise<Uint8Array> {
+  if (reports.length === 1) return renderForm102(reports[0], options);
+  const rendered = await Promise.all(reports.map(report => renderForm102(report, options)));
+  const merged = await PDFDocument.create();
+  for (const bytes of rendered) {
+    const part = await PDFDocument.load(bytes);
+    if (merged.getPageCount() === 0) {
+      merged.setTitle(part.getTitle() ?? '');
+      merged.setSubject(part.getSubject() ?? '');
+      merged.setAuthor(part.getAuthor() ?? '');
+      merged.setKeywords((part.getKeywords() ?? '').split(' ').filter(Boolean));
+      if (options.creationDate) merged.setCreationDate(options.creationDate);
+    }
+    const pages = await merged.copyPages(part, part.getPageIndices());
+    for (const page of pages) merged.addPage(page);
+  }
+  return merged.save();
+}
+
 /** @internal Lays out Form 102; exported for tests. */
 export async function buildForm102(
   data: Form102Data,
@@ -199,8 +233,13 @@ export async function buildForm102(
   doc.setContinuationTitle(`טופס 102 – ${hebrewMonth(data.month)}`);
   doc.header({
     formNumber: '102',
-    title: 'דיווח חודשי על ניכויים ממשכורת',
-    subtitle: `ביטוח לאומי, ביטוח בריאות ומס הכנסה · חודש ${hebrewMonth(data.month)}`,
+    title:
+      data.reportCode === '03'
+        ? 'דיווח על הפרשי שכר ותשלומים נוספים'
+        : 'דיווח חודשי על ניכויים ממשכורת',
+    subtitle: data.incomeTax
+      ? `ביטוח לאומי, ביטוח בריאות ומס הכנסה · חודש ${hebrewMonth(data.month)}`
+      : `ביטוח לאומי וביטוח בריאות · חודש ${hebrewMonth(data.month)}`,
   });
 
   doc.section('', 'פרטי המעסיק והדיווח');
@@ -295,43 +334,47 @@ export async function buildForm102(
   }
 
   const tax = data.incomeTax;
-  doc.section(data.controllingShareholders?.length ? 'ג' : 'ב', 'ניכויים במקור – מס הכנסה');
-  doc.table(
-    [
-      { header: 'סוג', width: 0.6, align: 'center' },
-      { header: 'פירוט', width: 3.4 },
-      { header: 'מספר מקבלים', width: 1.3, align: 'center' },
-      { header: 'סכום התשלומים', width: 1.6, align: 'left' },
-      { header: 'סכום הניכוי', width: 1.6, align: 'left' },
-    ],
-    [
+  if (tax) {
+    doc.section(data.controllingShareholders?.length ? 'ג' : 'ב', 'ניכויים במקור – מס הכנסה');
+    doc.table(
       [
-        '00',
-        'משכורת (כולל משכורת שלא נוכה ממנה מס)',
-        String(tax.employees),
-        money(tax.totalWages),
-        money(tax.taxWithheld),
+        { header: 'סוג', width: 0.6, align: 'center' },
+        { header: 'פירוט', width: 3.4 },
+        { header: 'מספר מקבלים', width: 1.3, align: 'center' },
+        { header: 'סכום התשלומים', width: 1.6, align: 'left' },
+        { header: 'סכום הניכוי', width: 1.6, align: 'left' },
       ],
-      ...(tax.otherPayments
-        ? [
-            [
-              '06',
-              'תשלומים שאינם משכורת',
-              String(tax.otherPayments.recipients),
-              money(tax.otherPayments.amount),
-              money(tax.otherPayments.taxWithheld),
-            ],
-          ]
-        : []),
-    ],
-  );
-  doc.spacer(8);
+      [
+        [
+          '00',
+          'משכורת (כולל משכורת שלא נוכה ממנה מס)',
+          String(tax.employees),
+          money(tax.totalWages),
+          money(tax.taxWithheld),
+        ],
+        ...(tax.otherPayments
+          ? [
+              [
+                '06',
+                'תשלומים שאינם משכורת',
+                String(tax.otherPayments.recipients),
+                money(tax.otherPayments.amount),
+                money(tax.otherPayments.taxWithheld),
+              ],
+            ]
+          : []),
+      ],
+    );
+    doc.spacer(8);
+  }
 
   const totals = form102Totals(data);
   doc.section('', 'סיכום לתשלום');
   doc.fields([
     { label: 'ביטוח לאומי ובריאות', value: money(totals.bituachLeumiTotal), valueAlign: 'left' },
-    { label: 'מס הכנסה שנוכה', value: money(totals.incomeTax), valueAlign: 'left' },
+    ...(tax
+      ? [{ label: 'מס הכנסה שנוכה', value: money(totals.incomeTax), valueAlign: 'left' as const }]
+      : []),
     { label: 'סה"כ לתשלום', value: money(totals.total), valueAlign: 'left', bold: true },
   ]);
   doc.spacer(10);

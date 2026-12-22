@@ -1,7 +1,9 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createMemoryRouter, MemoryRouter, useLocation, useNavigationType } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shouldRevalidateEntityScreen } from '../../../router/loaders/should-revalidate-entity-screen.js';
 import { useEntityTab } from '../use-entity-tab.js';
 
 const TABS = ['contact', 'ledger', 'balance'] as const;
@@ -110,5 +112,34 @@ describe('useEntityTab', () => {
     act(() => setTab!('ledger'));
 
     expect(navigationType).toBe('PUSH');
+  });
+
+  it('asking again for the tab already asked for does not reload the screen', async () => {
+    const loader = vi.fn(() => ({ entity: 1 }));
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/businesses/:id',
+          loader,
+          shouldRevalidate: shouldRevalidateEntityScreen,
+          element: <Probe />,
+        },
+      ],
+      { initialEntries: ['/businesses/1?tab=contact'] },
+    );
+    await act(async () => root.render(<RouterProvider router={router} />));
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    // A click: the tab arrives twice before the screen renders it.
+    await act(async () => {
+      setTab!('ledger');
+      setTab!('ledger');
+    });
+    // And once more after.
+    await act(async () => setTab!('ledger'));
+
+    expect(activeTab).toBe('ledger');
+    expect(loader).toHaveBeenCalledTimes(1);
+    act(() => router.dispose());
   });
 });

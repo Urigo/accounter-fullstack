@@ -153,6 +153,7 @@ async function removeEverything() {
       'employee_fund_accounts',
       'employee_tax_profiles',
       'payroll_employer_settings',
+      'employee_leave_balances',
     ]) {
       await client.query(`DELETE FROM ${qualifyTable(table)} WHERE owner_id = $1`, [OWNER_ID]);
     }
@@ -1036,6 +1037,71 @@ describe('the salary records of a finalized month', () => {
     );
     expect(outcome.__typename).toBe('UpdateSalaryRecordSuccessfulResult');
     expect(await taxAmountOf('2026-02')).toBe(1234);
+  });
+});
+
+describe('leave fields and opening balances', () => {
+  type Outcome = { __typename: string; message?: string };
+
+  it('shows insertOrUpdateSalaryRecords the hint for a negative balance, not a generic failure', async () => {
+    const data = await execute<{ insertOrUpdateSalaryRecords: Outcome }>(
+      OWNER_USER,
+      `mutation {
+        insertOrUpdateSalaryRecords(salaryRecords: [{ employeeId: "${WORKER_A}", employer: "${OWNER_ID}", month: "2026-03", directPaymentAmount: 1, vacationDaysBalance: -2 }]) {
+          __typename
+          ... on CommonError { message }
+        }
+      }`,
+    );
+    expect(data.insertOrUpdateSalaryRecords.__typename).toBe('CommonError');
+    expect(data.insertOrUpdateSalaryRecords.message).toContain('vacationDaysTaken');
+  });
+
+  async function setBalance(fields: string) {
+    const data = await execute<{
+      setEmployeeLeaveBalance: {
+        vacationDays: number | null;
+        sicknessDays: number | null;
+        note: string | null;
+      };
+    }>(
+      OWNER_USER,
+      `mutation {
+        setEmployeeLeaveBalance(input: { employeeId: "${WORKER_A}", asOfMonth: "2025-12", ${fields} }) {
+          vacationDays
+          sicknessDays
+          note
+        }
+      }`,
+    );
+    return data.setEmployeeLeaveBalance;
+  }
+
+  it('keeps a field left out of setEmployeeLeaveBalance, clears one sent as null, and records who set it', async () => {
+    expect(await setBalance('vacationDays: 10, sicknessDays: 20, note: "payslip"')).toEqual({
+      vacationDays: 10,
+      sicknessDays: 20,
+      note: 'payslip',
+    });
+    expect(await setBalance('vacationDays: 11')).toEqual({
+      vacationDays: 11,
+      sicknessDays: 20,
+      note: 'payslip',
+    });
+    expect(await setBalance('vacationDays: 12, sicknessDays: null, note: null')).toEqual({
+      vacationDays: 12,
+      sicknessDays: null,
+      note: null,
+    });
+    const createdBy = await withSuperuserClient(async client => {
+      const { rows } = await client.query(
+        `SELECT created_by FROM ${qualifyTable('employee_leave_balances')}
+         WHERE employee_id = $1 AND as_of_month = '2025-12'`,
+        [WORKER_A],
+      );
+      return rows[0].created_by;
+    });
+    expect(createdBy).toBe(OWNER_USER);
   });
 });
 
