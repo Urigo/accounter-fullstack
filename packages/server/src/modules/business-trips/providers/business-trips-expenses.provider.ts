@@ -107,16 +107,36 @@ export class BusinessTripExpensesProvider {
     this.batchBusinessTripsExpenseMatchesByIds(ids),
   );
 
-  public updateBusinessTripExpense(params: IUpdateBusinessTripExpenseParams) {
-    return updateBusinessTripExpense.run(params, this.db);
+  public async updateBusinessTripExpense(params: IUpdateBusinessTripExpenseParams) {
+    const previous = params.businessTripExpenseId
+      ? await this.getBusinessTripsExpensesByIdLoader
+          .load(params.businessTripExpenseId)
+          .catch(() => undefined)
+      : undefined;
+    const result = await updateBusinessTripExpense.run(params, this.db);
+    if (previous) this.clearExpenseCacheKeys(previous.id, previous.business_trip_id);
+    for (const row of result) {
+      this.clearExpenseCacheKeys(row.id, row.business_trip_id);
+    }
+    if (params.businessTripExpenseId) {
+      this.clearExpenseCacheKeys(params.businessTripExpenseId);
+    }
+    return result;
   }
 
   public async insertBusinessTripExpense(params: IInsertBusinessTripExpenseParams) {
-    if (params.businessTripId) {
-      this.invalidateByBusinessTripId(params.businessTripId);
-    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertBusinessTripExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await insertBusinessTripExpense.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
+    for (const row of result) {
+      this.clearExpenseCacheKeys(row.id, row.business_trip_id);
+    }
+    if (params.businessTripId) {
+      this.clearExpenseCacheKeys(undefined, params.businessTripId);
+    }
+    return result;
   }
 
   public async getBusinessTripExtendedExpensesByChargeId(chargeId: string) {
@@ -228,11 +248,30 @@ export class BusinessTripExpensesProvider {
       );
   }
 
-  public deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
-    if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+  public async deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
+    const previous = params.businessTripExpenseId
+      ? await this.getBusinessTripsExpensesByIdLoader
+          .load(params.businessTripExpenseId)
+          .catch(() => undefined)
+      : undefined;
+    const result = await deleteBusinessTripExpense.run(params, this.db);
+    if (previous) {
+      this.clearExpenseCacheKeys(previous.id, previous.business_trip_id);
+    } else if (params.businessTripExpenseId) {
+      this.clearExpenseCacheKeys(params.businessTripExpenseId);
     }
-    return deleteBusinessTripExpense.run(params, this.db);
+    return result;
+  }
+
+  private clearExpenseCacheKeys(expenseId?: string | null, businessTripId?: string | null) {
+    if (businessTripId) {
+      this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(businessTripId);
+      this.invalidateExpenseExtensionsByBusinessTripId(businessTripId);
+    }
+    if (expenseId) {
+      this.getBusinessTripsExpensesByIdLoader.clear(expenseId);
+      this.invalidateExpenseExtensionsById(expenseId);
+    }
   }
 
   private invalidateExpenseExtensionsById(expenseId: string) {
@@ -252,13 +291,10 @@ export class BusinessTripExpensesProvider {
   }
 
   public async invalidateById(expenseId: string) {
-    const expense = await this.getBusinessTripsExpensesByIdLoader.load(expenseId);
-    if (expense?.business_trip_id) {
-      this.getBusinessTripsExpensesByBusinessTripIdLoader.clear(expense.business_trip_id);
-      this.invalidateExpenseExtensionsByBusinessTripId(expense.business_trip_id);
-    }
-    this.getBusinessTripsExpensesByIdLoader.clear(expenseId);
-    this.invalidateExpenseExtensionsById(expenseId);
+    const expense = await this.getBusinessTripsExpensesByIdLoader
+      .load(expenseId)
+      .catch(() => undefined);
+    this.clearExpenseCacheKeys(expenseId, expense?.business_trip_id);
   }
 
   public async invalidateByBusinessTripId(businessTripId: string) {
