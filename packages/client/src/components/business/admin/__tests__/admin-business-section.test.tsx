@@ -122,4 +122,41 @@ describe('AdminBusinessSection', () => {
     });
     expect(leavingAsks()).toBe(false);
   });
+
+  it('submits the registration date without shifting it in a negative-offset timezone', async () => {
+    const previousTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      await act(async () =>
+        root.render(
+          <AdminBusinessSection business={fragmentKey<AdminBusinessSection_business$key>(business)} />,
+        ),
+      );
+      const dateInput = container.querySelector<HTMLInputElement>(
+        'input[name="registrationDate"]',
+      )!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          dateInput,
+          '2024-01-01',
+        );
+        dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => new Promise(resolve => setTimeout(resolve, 50)));
+      await act(async () => container.querySelector('form')!.requestSubmit());
+
+      expect(updateAdminBusinessMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          adminBusinessId: 'business-1',
+          fields: expect.objectContaining({ registrationDate: '2024-01-01' }),
+        }),
+      );
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
+  });
 });
