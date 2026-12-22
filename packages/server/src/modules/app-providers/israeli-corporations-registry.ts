@@ -46,6 +46,41 @@ const RegistryResponseSchema = zod.object({
   Success: zod.boolean(),
 });
 
+/** data.gov.il CKAN datastore search of the Ministry of Justice's open registries. */
+const OPEN_DATA_URL = 'https://data.gov.il/api/3/action/datastore_search';
+const OPEN_DATA_RESOURCES = {
+  NON_PROFIT: {
+    resourceId: 'be5b7935-3922-45d4-9638-08871b17ec95',
+    numberField: 'מספר עמותה',
+  },
+  PARTNERSHIP: {
+    resourceId: '139aa193-fabb-4f6b-a71b-0bb40fd73eb2',
+    numberField: 'מספר שותפות',
+  },
+} as const;
+
+const OpenDataResponseSchema = zod.object({
+  success: zod.boolean(),
+  result: zod
+    .object({
+      records: zod.array(zod.unknown()),
+    })
+    .nullish(),
+});
+
+export type IsraeliCorporationKind = 'COMPANY' | 'NON_PROFIT' | 'PARTNERSHIP';
+
+/** Non-profits are numbered 58…, partnerships 55… / 53…; everything else is a company. */
+export function corporationKindForNumber(corporationNumber: string): IsraeliCorporationKind {
+  if (corporationNumber.startsWith('58')) {
+    return 'NON_PROFIT';
+  }
+  if (corporationNumber.startsWith('55') || corporationNumber.startsWith('53')) {
+    return 'PARTNERSHIP';
+  }
+  return 'COMPANY';
+}
+
 export type IsraeliCorporationAddress = {
   street: string | null;
   houseNumber: string | null;
@@ -56,6 +91,7 @@ export type IsraeliCorporationAddress = {
 
 export type IsraeliCorporation = {
   id: string;
+  kind: IsraeliCorporationKind;
   name: string;
   englishName: string | null;
   status: string | null;
@@ -128,6 +164,7 @@ export function parseRegistryResponse(
 
   return {
     id: corporationNumber,
+    kind: 'COMPANY',
     name: clean(row.DisplayName) ?? corporationNumber,
     englishName: clean(row.DisplayEnglishName),
     status: clean(row.StatusString),
@@ -141,6 +178,126 @@ export function parseRegistryResponse(
     isGovernmental: row.IsGovernmental ?? false,
     violations: clean(row.DisplayCompanyViolates),
     address: address && Object.values(address).some(Boolean) ? address : null,
+  };
+}
+
+/** The open-data text values store `"` as `~` (e.g. `(ע~ר)`); swap it back for display. */
+function cleanOpenData(value: unknown): string | null {
+  if (value == null) {
+    return null;
+  }
+  const cleaned = clean(String(value));
+  return cleaned ? cleaned.replaceAll('~', '"') : null;
+}
+
+/** Open-data dates are either `dd/MM/yyyy` or ISO (`yyyy-MM-dd...`). */
+function parseOpenDataDate(value: unknown): TimelessDateString | null {
+  const text = cleanOpenData(value);
+  if (!text) {
+    return null;
+  }
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    const date = iso[0];
+    return TIMELESS_DATE_REGEX.test(date) ? (date as TimelessDateString) : null;
+  }
+  return parseRegistryDate(text);
+}
+
+function parseOpenDataInt(value: unknown): number | null {
+  const text = cleanOpenData(value);
+  if (!text) {
+    return null;
+  }
+  const number = Number(text);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Parses a data.gov.il `datastore_search` response for the non-profit or partnership registry.
+ * Returns null when the registry lists nothing under `corporationNumber`; throws when the payload
+ * shape drifts or the resource is missing, so that isn't reported as "not found".
+ */
+export function parseOpenDataResponse(
+  json: unknown,
+  kind: Exclude<IsraeliCorporationKind, 'COMPANY'>,
+  corporationNumber: string,
+): IsraeliCorporation | null {
+  const parsed = OpenDataResponseSchema.safeParse(json);
+  if (!parsed.success) {
+    throw new Error(`Unexpected Israeli open-data registry response: ${parsed.error.message}`);
+  }
+  if (!parsed.data.success || !parsed.data.result) {
+    throw new Error('Israeli open-data registry request failed or its resource is missing');
+  }
+  const { numberField } = OPEN_DATA_RESOURCES[kind];
+  const rows = parsed.data.result.records
+    .map(asRecord)
+    .filter((row): row is Record<string, unknown> => row !== null);
+  const row = rows.find(candidate => cleanOpenData(candidate[numberField]) === corporationNumber);
+  if (!row) {
+    return null;
+  }
+
+  if (kind === 'NON_PROFIT') {
+    const address = {
+      street: cleanOpenData(row['רחוב']),
+      houseNumber: null,
+      city: cleanOpenData(row['כתובת - ישוב']),
+      zipCode: cleanOpenData(row['מיקוד']),
+      country: null,
+    };
+    return {
+      id: corporationNumber,
+      kind,
+      name:
+        cleanOpenData(row['שם עמותה בעברית']) ??
+        cleanOpenData(row['שם עמותה באנגלית']) ??
+        corporationNumber,
+      englishName: cleanOpenData(row['שם עמותה באנגלית']),
+      status: cleanOpenData(row['סטטוס עמותה']),
+      subStatus: null,
+      corporationType: cleanOpenData(row['סיווג פעילות ענפי']),
+      contactType: 'עמותה',
+      limitType: null,
+      purpose: cleanOpenData(row['מטרות עמותה']),
+      registrationDate: parseOpenDataDate(row['תאריך רישום עמותה']),
+      lastAnnualReport: parseOpenDataInt(row['שנת דיווח דוח כספי אחרון']),
+      isGovernmental: false,
+      violations: null,
+      address: Object.values(address).some(Boolean) ? address : null,
+    };
+  }
+
+  const address = {
+    street: cleanOpenData(row['רחוב']),
+    houseNumber: cleanOpenData(row['מספר בית']),
+    city: cleanOpenData(row['ישוב']),
+    zipCode: cleanOpenData(row['מיקוד']),
+    country: cleanOpenData(row['מדינה']),
+  };
+  return {
+    id: corporationNumber,
+    kind,
+    name: cleanOpenData(row['שם שותפות']) ?? cleanOpenData(row['שם באנגלית']) ?? corporationNumber,
+    englishName: cleanOpenData(row['שם באנגלית']),
+    status: cleanOpenData(row['סטטוס תאגיד']),
+    subStatus: null,
+    corporationType: cleanOpenData(row['סוג תאגיד']),
+    contactType: 'שותפות',
+    limitType: null,
+    purpose: null,
+    registrationDate: parseOpenDataDate(row['תאריך התאגדות']),
+    lastAnnualReport: null,
+    isGovernmental: false,
+    violations: null,
+    address: Object.values(address).some(Boolean) ? address : null,
   };
 }
 
@@ -170,12 +327,57 @@ export class IsraeliCorporationsRegistryClient {
       return cached;
     }
 
-    const corporation = parseRegistryResponse(
-      await this.search(corporationNumber),
-      corporationNumber,
-    );
+    const kind = corporationKindForNumber(corporationNumber);
+    const corporation =
+      kind === 'COMPANY'
+        ? parseRegistryResponse(await this.search(corporationNumber), corporationNumber)
+        : parseOpenDataResponse(
+            await this.searchOpenData(corporationNumber, kind),
+            kind,
+            corporationNumber,
+          );
     this.cache.set(corporationNumber, corporation);
     return corporation;
+  }
+
+  private async searchOpenData(
+    corporationNumber: string,
+    kind: Exclude<IsraeliCorporationKind, 'COMPANY'>,
+  ): Promise<unknown> {
+    const { resourceId, numberField } = OPEN_DATA_RESOURCES[kind];
+    const url = new URL(OPEN_DATA_URL);
+    url.searchParams.set('resource_id', resourceId);
+    // The number columns are integers: a JSON string filter matches nothing.
+    url.searchParams.set('filters', JSON.stringify({ [numberField]: Number(corporationNumber) }));
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': USER_AGENT,
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new Error(`Failed searching the Israeli open-data registry for ${corporationNumber}`, {
+        cause: error,
+      });
+    }
+    if (!res.ok) {
+      throw new Error(
+        `Israeli open-data registry responded with ${res.status} for ${corporationNumber}`,
+      );
+    }
+    try {
+      return await res.json();
+    } catch (error) {
+      throw new Error(
+        `Israeli open-data registry returned a non-JSON response for ${corporationNumber}`,
+        { cause: error },
+      );
+    }
   }
 
   private async search(corporationNumber: string): Promise<unknown> {

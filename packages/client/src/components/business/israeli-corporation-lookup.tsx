@@ -14,6 +14,7 @@ const israeliCorporationLookupQuery = graphql`
   query IsraeliCorporationLookupQuery($corporationNumber: String!) {
     israeliCorporation(corporationNumber: $corporationNumber) {
       id
+      kind
       name
       englishName
       status
@@ -44,6 +45,18 @@ const ACTIVE_STATUS = 'פעילה';
 type IsraeliCorporation = NonNullable<
   IsraeliCorporationLookupQuery['response']['israeliCorporation']
 >;
+
+const REGISTRY_NAMES: Record<IsraeliCorporation['kind'], string> = {
+  COMPANY: 'Israeli Corporations Registry',
+  NON_PROFIT: 'Israeli Non-Profits Registry (רשם העמותות)',
+  PARTNERSHIP: 'Israeli Partnerships Registry',
+};
+
+const KIND_LABELS: Record<IsraeliCorporation['kind'], string> = {
+  COMPANY: 'Company',
+  NON_PROFIT: 'Non-profit',
+  PARTNERSHIP: 'Partnership',
+};
 
 /** Business form fields that can be filled from the registry */
 export const REGISTRY_FORM_FIELDS = ['localName', 'address', 'city', 'zipCode'] as const;
@@ -140,7 +153,7 @@ function CorporationCard({
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              Found in the Israeli Corporations Registry
+              Found in the {REGISTRY_NAMES[corporation.kind]}
             </p>
             <p className="truncate font-medium">
               <span dir="rtl">{corporation.name}</span>
@@ -151,6 +164,7 @@ function CorporationCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-1">
+          <Badge variant="outline">{KIND_LABELS[corporation.kind]}</Badge>
           {corporation.status && (
             <Badge
               dir="rtl"
@@ -288,23 +302,22 @@ export function IsraeliCorporationLookup({
   if (isPending) {
     return (
       <Notice tone="muted" icon={<Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Checking the Israeli Corporations Registry…
+        Checking the Israeli registries…
       </Notice>
     );
   }
   if (error) {
     return (
       <Notice tone="muted" icon={<CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Couldn&apos;t reach the Israeli Corporations Registry right now. You can still save the
-        business.
+        Couldn&apos;t reach the Israeli registry right now. You can still save the business.
       </Notice>
     );
   }
   if (!corporation) {
     return (
       <Notice tone="warning" icon={<SearchX className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        No company with this number in the Israeli Corporations Registry. Sole proprietors,
-        partnerships and non-profits aren&apos;t listed there — you can still save the business.
+        No matching company, partnership or non-profit was found in the Israeli registries. You can
+        still save the business.
       </Notice>
     );
   }
