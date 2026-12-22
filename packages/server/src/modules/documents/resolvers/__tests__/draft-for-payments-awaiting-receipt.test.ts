@@ -42,6 +42,8 @@ const SWIFT = 'bb000000-0000-4000-8000-0000000000ff';
 const CHARGE = 'cc000000-0000-4000-8000-000000000001';
 const INVOICE = 'dd000000-0000-4000-8000-000000000001';
 const RECEIPT = 'dd000000-0000-4000-8000-000000000002';
+const REPLACED_INVOICE = 'dd000000-0000-4000-8000-000000000003';
+const CREDIT_NOTE = 'dd000000-0000-4000-8000-000000000004';
 
 function transaction(id: string, amount: string, date: string, businessId = CLIENT) {
   return {
@@ -68,6 +70,7 @@ const invoice = {
   id: INVOICE,
   charge_id: CHARGE,
   type: 'INVOICE',
+  serial_number: '50001',
   total_amount: 2800,
   currency_code: 'USD',
   creditor_id: OWNER,
@@ -77,6 +80,7 @@ const firstReceipt = {
   id: RECEIPT,
   charge_id: CHARGE,
   type: 'RECEIPT',
+  serial_number: '80001',
   total_amount: 1930.41,
   currency_code: 'USD',
   creditor_id: OWNER,
@@ -84,7 +88,7 @@ const firstReceipt = {
 };
 
 let documents: (typeof invoice)[];
-let issuedStatuses: Record<string, 'OPEN' | 'CLOSED'>;
+let issuedStatuses: Record<string, 'OPEN' | 'CLOSED' | 'CANCELLED_BY_OTHER_DOC'>;
 const greenInvoiceLoad = vi.fn();
 
 function context(): GraphQLModules.Context {
@@ -120,6 +124,7 @@ function context(): GraphQLModules.Context {
         getClientByIdLoader: {
           load: async () => ({
             business_id: CLIENT,
+            remark: 'Purchase Order #PO00001',
             integrations: { greenInvoiceId: 'ee000000-0000-4000-8000-000000000001' },
           }),
         },
@@ -140,6 +145,9 @@ function context(): GraphQLModules.Context {
 
 type Draft = {
   type: string;
+  remarks?: string | null;
+  linkedDocumentIds?: string[];
+  linkType?: string;
   date?: string;
   income?: { price: number }[];
   payment?: { transactionId: string; price: number }[];
@@ -172,6 +180,42 @@ describe('newDocumentDraftByCharge for an invoice paid in two transfers', () => 
     expect(draft.payment).toEqual([{ transactionId: 'second', price: 869.59 }]);
     expect(draft.income?.map(line => line.price)).toEqual([869.59]);
     expect(greenInvoiceLoad).not.toHaveBeenCalled();
+    // It settles the same invoice as the first receipt, not the client's default remark
+    expect(draft).toMatchObject({
+      remarks: 'Receipt for Tax Invoice 50001',
+      linkedDocumentIds: [`gi-${INVOICE}`],
+      linkType: 'LINK',
+    });
+  });
+
+  it('names only the invoice still in force when an earlier one was replaced', async () => {
+    documents = [
+      { ...invoice, id: REPLACED_INVOICE, serial_number: '50000' },
+      {
+        ...invoice,
+        id: CREDIT_NOTE,
+        type: 'CREDIT_INVOICE',
+        serial_number: '70001',
+        creditor_id: CLIENT,
+        debtor_id: OWNER,
+      },
+      invoice,
+      firstReceipt,
+    ];
+    issuedStatuses = {
+      [REPLACED_INVOICE]: 'CANCELLED_BY_OTHER_DOC',
+      [CREDIT_NOTE]: 'CLOSED',
+      [INVOICE]: 'CLOSED',
+      [RECEIPT]: 'CLOSED',
+    };
+
+    const draft = await draftByCharge();
+
+    expect(draft).toMatchObject({
+      type: 'RECEIPT',
+      remarks: 'Receipt for Tax Invoice 50001',
+      linkedDocumentIds: [`gi-${INVOICE}`],
+    });
   });
 
   it('drafts a receipt for both transfers when neither has one yet', async () => {

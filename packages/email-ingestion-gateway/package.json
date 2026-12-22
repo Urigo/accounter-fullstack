@@ -49,13 +49,11 @@
     "worker:dev": "wrangler dev"
   },
   "dependencies": {
-    "inline-css": "4.0.3",
     "playwright": "1.66.0",
     "postal-mime": "4.2.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/inline-css": "3.0.4",
     "@types/node": "26.6.12",
     "graphql": "16.15.0",
     "tsx": "4.23.15",

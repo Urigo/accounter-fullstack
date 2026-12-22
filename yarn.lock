@@ -140,10 +140,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@accounter/email-ingestion-gateway@workspace:packages/email-ingestion-gateway"
   dependencies:
-    "@types/inline-css": "npm:3.0.4"
     "@types/node": "npm:26.6.12"
     graphql: "npm:16.15.0"
-    inline-css: "npm:4.0.3"
     playwright: "npm:1.66.0"
     postal-mime: "npm:4.2.1"
     tsx: "npm:4.23.15"

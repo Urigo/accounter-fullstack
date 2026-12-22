@@ -531,6 +531,37 @@ export function hasOwnInvoice(documents: ChargeReceipt[], ownerId: string): bool
   return documents.some(doc => doc.type === DocumentType.Invoice && doc.creditor_id === ownerId);
 }
 
+/**
+ * The owner's invoices of a charge that a receipt for its remaining payments settles: every one
+ * with a serial number that no other document cancelled (a credit note that replaced it, say). An
+ * invoice issued through Green Invoice comes with its issued record, for the link.
+ */
+export function getSettledOwnInvoices<
+  T extends Pick<ChargeReceipt, 'type' | 'creditor_id'> & {
+    id: string;
+    serial_number: string | null;
+  },
+>(
+  documents: T[],
+  issuedDocuments: IGetIssuedDocumentsByIdsResult[],
+  ownerId: string,
+): { document: T; issued?: IGetIssuedDocumentsByIdsResult }[] {
+  return documents.flatMap(document => {
+    if (
+      document.type !== DocumentType.Invoice ||
+      document.creditor_id !== ownerId ||
+      !document.serial_number
+    ) {
+      return [];
+    }
+    const issued = issuedDocuments.find(doc => doc.id === document.id);
+    if (issued?.status === 'CANCELLED' || issued?.status === 'CANCELLED_BY_OTHER_DOC') {
+      return [];
+    }
+    return [{ document, issued }];
+  });
+}
+
 export function getDocumentDateOutOfTransactions(
   transactions: IGetTransactionsByChargeIdsResult[],
 ): TimelessDateString | undefined {
