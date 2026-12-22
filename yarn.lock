@@ -412,7 +412,7 @@ __metadata:
     auth0: "npm:7.11.0"
     basic-auth: "npm:3.1.0"
     bcrypt: "npm:6.0.0"
-    cloudinary: "npm:2.11.0"
+    cloudinary: "npm:2.12.0"
     dataloader: "npm:2.2.3"
     date-fns: "npm:4.4.0"
     fflate: "npm:0.8.3"
@@ -11647,12 +11647,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"cloudinary@npm:2.11.0":
-  version: 2.11.0
-  resolution: "cloudinary@npm:2.11.0"
+"cloudinary@npm:2.12.0":
+  version: 2.12.0
+  resolution: "cloudinary@npm:2.12.0"
   dependencies:
     lodash: "npm:^4.17.23"
-  checksum: 10c0/54163496d1b03bac0a97d9abf5f3e4569b7161d49140f78e9302baff1bdda1cfee2745ca922b3012748fcb6eeb2c44016b3cee2c0504ad9d609af0cf6488013f
+  checksum: 10c0/aa5daba1013dad5cb17f51b0f5337a73dbe9e5b606726f8942dc223d44bfe07e24acc488ebb0825d389e0f3f34ff4b476d3d8484668e555d654cc6f42a48e6be
   languageName: node
   linkType: hard
 
