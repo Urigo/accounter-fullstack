@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router';
 import { CombinedError, Provider as UrqlProvider, type Client, type OperationResult } from 'urql';
 import { fromValue, merge, never } from 'wonka';
 import { Auth0Context, initialContext, type Auth0ContextInterface } from '@auth0/auth0-react';

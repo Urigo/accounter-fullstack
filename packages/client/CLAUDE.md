@@ -16,6 +16,14 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - `src/helpers/` — utility functions
 - `src/lib/` — shared library code
 
+## Routing
+
+- React Router 8, as a data router (`createBrowserRouter`, routes in `src/router/config.tsx`).
+  Import from `react-router`, and `RouterProvider` from `react-router/dom`; there is no
+  `react-router-dom`.
+- A match from `useMatches()` carries its route's data as `loaderData` (undefined when the loader
+  threw). Page titles and breadcrumbs read it through the route's `handle`.
+
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.

@@ -1,5 +1,5 @@
 import { useContext, useEffect, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { BusinessTripScreenDocument } from '../../gql/graphql.js';
 import { FiltersContext } from '../../providers/filters-context.js';

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { type Control } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';

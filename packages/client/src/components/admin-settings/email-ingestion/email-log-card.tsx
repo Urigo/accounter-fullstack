@@ -2,7 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { RefreshCw } from 'lucide-react';
 import { graphql } from 'react-relay';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';

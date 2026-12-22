@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { useMutation, useQuery } from 'urql';
 import {

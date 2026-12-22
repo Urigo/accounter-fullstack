@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DiscussionOpenIssuesDocument } from '../../../gql/graphql.js';
 import { notifyDiscussionsChanged } from '../../charges/discussions/discussion-changes.js';
