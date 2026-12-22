@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import inlineCss from 'inline-css';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { ExtractedDocument } from './mime-extractor.js';
 
@@ -13,10 +12,10 @@ import type { ExtractedDocument } from './mime-extractor.js';
  * ingest budget — the Cloudflare Worker holds an open HTTP request for the whole
  * orchestration — so one pathological body cannot dominate an email.
  *
- * This is not an end-to-end deadline for {@link renderHtmlToPdf}: neither the
- * `inline-css` preprocessing step nor `page.pdf()` takes a timeout. With
- * `applyLinkTags` off and subresources blocked, though, neither does any I/O —
- * both are CPU-bound work over a body already capped at `MAX_RAW_MIME_BYTES`.
+ * This is not an end-to-end deadline for {@link renderHtmlToPdf}: `page.pdf()`
+ * takes no timeout. With the network off it does no I/O, though: it is CPU-bound
+ * work in Chromium's own process, over a body already capped at
+ * `MAX_RAW_MIME_BYTES`.
  */
 export const RENDER_TIMEOUT_MS = 5000;
 
@@ -49,9 +48,13 @@ function getBrowser(): Promise<Browser> {
 }
 
 /**
- * Render an email's HTML body to a PDF document (ported from the legacy
- * gmail-listener `convertHtmlToPdf`, including the `inline-css` step). Returns an
+ * Render an email's HTML body to a PDF document. Returns an
  * {@link ExtractedDocument} with the rendered bytes + content hash.
+ *
+ * The body goes to Chromium as it is, and Chromium applies its styles. Don't
+ * parse or rewrite the untrusted HTML or CSS here first: that work would run on
+ * this process's event loop, where a small body with enough CSS rules can hold
+ * up every other request for seconds.
  */
 export async function renderHtmlToPdf(rawHtml: string): Promise<ExtractedDocument> {
   const browser = await getBrowser();
@@ -59,7 +62,10 @@ export async function renderHtmlToPdf(rawHtml: string): Promise<ExtractedDocumen
   // malicious body cannot run scripts in the headless browser (XSS, SSRF, or
   // local-resource probing). Email clients block JS anyway, so this matches how
   // the body would render in a real client.
-  const context = await browser.newContext({ javaScriptEnabled: false });
+  //
+  // `offline` turns the network off for the context. `page.route` below does not
+  // see every request: a `<link rel="prefetch">` goes out past it.
+  const context = await browser.newContext({ javaScriptEnabled: false, offline: true });
   // `page` is created inside the try so that a newPage() failure still runs the
   // finally and closes the context (otherwise the context would leak).
   let page: Page | undefined;
@@ -78,20 +84,13 @@ export async function renderHtmlToPdf(rawHtml: string): Promise<ExtractedDocumen
     //     and confirms delivery to the sender's tracking endpoint.
     // Inline (`data:`) images are unaffected — Playwright does not route them.
     await page.route('**/*', route => route.abort());
-    // `applyLinkTags` (on by default) makes `inline-css` itself fetch every
-    // `<link rel=stylesheet>` href over the network, unbounded, and *throw* when
-    // one fails — an unreachable stylesheet host in the body would drop the
-    // document before Chromium is even involved. `removeLinkTags` already
-    // strips the tags, so the rendered output only loses styling the body
-    // declined to inline.
-    const html = await inlineCss(rawHtml, { url: '/', applyLinkTags: false });
     // `domcontentloaded` is the only wait guaranteed to settle for a static
     // document. `networkidle` (500 ms with zero connections) never settles for a
     // body whose assets hang, and `load` waits on those same assets — both burn
     // the whole timeout and lose the document. `load` is then awaited
     // best-effort, so inline images get a chance to decode without a body that
     // never reaches it being dropped.
-    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: RENDER_TIMEOUT_MS });
+    await page.setContent(rawHtml, { waitUntil: 'domcontentloaded', timeout: RENDER_TIMEOUT_MS });
     await page.waitForLoadState('load', { timeout: RENDER_TIMEOUT_MS }).catch(() => {});
     const pdf = Buffer.from(await page.pdf());
     return {

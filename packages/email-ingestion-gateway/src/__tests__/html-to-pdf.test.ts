@@ -29,7 +29,7 @@ const harness = vi.hoisted(() => {
 
   const state = {
     launches: 0,
-    contextOptions: [] as { javaScriptEnabled?: boolean }[],
+    contextOptions: [] as { javaScriptEnabled?: boolean; offline?: boolean }[],
     defaultTimeouts: [] as number[],
     setContentCalls: [] as SetContentCall[],
     loadStateCalls: [] as { state?: string; timeout?: number }[],
@@ -152,7 +152,7 @@ const harness = vi.hoisted(() => {
       state.launches += 1;
       return {
         on() {},
-        async newContext(options?: { javaScriptEnabled?: boolean }) {
+        async newContext(options?: { javaScriptEnabled?: boolean; offline?: boolean }) {
           state.contextOptions.push(options ?? {});
           return {
             async newPage() {
@@ -216,17 +216,20 @@ describe('renderHtmlToPdf — hanging remote assets', () => {
     expect(state.routedBeforeSetContent).toBe(true);
   });
 
-  it('keeps `inline-css` off the network, so an unreachable stylesheet cannot fail the render', async () => {
+  it('blocks a remote stylesheet, so an unreachable one cannot fail the render', async () => {
     const doc = await renderHtmlToPdf(HANGING_ASSETS_BODY);
 
-    // `inline-css` fetches `<link rel=stylesheet>` hrefs itself when
-    // `applyLinkTags` is on, and throws when one fails — the link never reaches
-    // Chromium, and the render must not depend on it.
-    const html = state.setContentCalls[0]?.html ?? '';
-    expect(html).not.toContain('tracker.invalid.test/style.css');
-    // The styling the body did inline is still applied.
-    expect(html).toContain('color: red');
+    expect(state.aborted).toContain('http://tracker.invalid.test/style.css');
     expect(doc.size).toBeGreaterThan(0);
+  });
+
+  it('gives Chromium the body as it was sent, so its own styles and print rules apply', async () => {
+    const body =
+      '<style>.total { color: red } @media print { .screen-only { display: none } }</style>' +
+      '<p class="total">Total</p><p class="screen-only">View in browser</p>';
+    await renderHtmlToPdf(body);
+
+    expect(state.setContentCalls.map(call => call.html)).toEqual([body]);
   });
 });
 
@@ -265,10 +268,11 @@ describe('renderHtmlToPdf — wait strategy and budget', () => {
 });
 
 describe('renderHtmlToPdf — browser hygiene', () => {
-  it('renders with JavaScript disabled', async () => {
+  it('renders with JavaScript disabled and the network off', async () => {
     await renderHtmlToPdf('<p>hello</p>');
 
-    expect(state.contextOptions).toEqual([{ javaScriptEnabled: false }]);
+    // `route()` alone is not enough: a `<link rel="prefetch">` goes out past it.
+    expect(state.contextOptions).toEqual([{ javaScriptEnabled: false, offline: true }]);
   });
 
   it('reuses one browser across renders', async () => {
