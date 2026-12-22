@@ -28,7 +28,7 @@ export default gql`
     companyDbValues: Report1214CompanyDetails!
     " The shareholders of the year, in report order "
     shareholders: [Shareholder!]!
-    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes, replaced by the profile's overrides "
+    " The record 1000 amounts of the report, sorted by code: the amounts Accounter computes (code 094 is the year's revenue), replaced by the profile's overrides, and the codes' defaults where nothing else sets them "
     amounts: [Report1214Amount!]!
     " Issues found while building the report from the books and the profile, and the form's validation rules "
     validation: Report1214Validation!
@@ -65,6 +65,8 @@ export default gql`
     OVERRIDE
     " Filled in from the business's tax incentive regimes (codes 018 and 102), as nothing computed or overridden sets it "
     REGIME
+    " The code's fixed default (0 for codes 072 and 081, the not-applicable value for codes 122, 162 and 263), as nothing computed, overridden or filled in from the regimes sets it "
+    DEFAULT
   }
 
   " A record 1000 amount of a form 1214 report "
@@ -73,10 +75,12 @@ export default gql`
     code: String!
     " The amount the report uses for the code "
     amount: Float!
-    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins) or filled in from the tax incentive regimes "
+    " Whether the amount is computed by Accounter, set in the profile's overrides (an override always wins), filled in from the tax incentive regimes or the code's default "
     source: Report1214AmountSource!
     " The amount Accounter computed for the code, also when an override replaces it. Null for override-only codes, for codes filled in from the tax incentive regimes (source REGIME), and when the computed amount is 0 for a code that does not allow 0 (such a code is left out) "
     computedAmount: Float
+    " The code's fixed default (codes 072, 081, 122, 162 and 263), also when an override replaces it; null for the other codes "
+    defaultAmount: Float
     " The code's Hebrew name, for the codes Accounter computes; null for override-only codes "
     label: String
   }

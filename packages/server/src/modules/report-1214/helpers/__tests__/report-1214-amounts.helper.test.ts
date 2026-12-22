@@ -14,10 +14,11 @@ import { resolveReport1214TaxData } from '../report-1214-input.helper.js';
 
 const YEAR = 2024;
 
-/** An `AnnualTaxData`-shaped fixture: only the tax computation the code sources read. */
+/** An `AnnualTaxData`-shaped fixture: only the P&L and tax computation the code sources read. */
 const TAX = {
   year: YEAR,
   ownerId: 'owner-1',
+  profitLoss: { revenue: { amount: 1_000_000.4, records: [] } },
   taxAmounts: {
     taxableIncomeAmount: 100_000.4,
     taxRate: 0.23,
@@ -41,7 +42,7 @@ function rdInvestments(...amounts: number[]): Report1214ProfileProto['rdInvestme
   }));
 }
 
-/** A code source that reads the books (the verified table has none yet). */
+/** A code source that reads the books. */
 function taxSource(
   compute: (data: { tax: AnnualTaxData }) => number | undefined = () => undefined,
 ) {
@@ -59,7 +60,7 @@ afterEach(() => {
 
 describe('CODE_SOURCES', () => {
   it('maps only codes verified against the layout specification', () => {
-    expect(Object.keys(CODE_SOURCES)).toEqual(['165']);
+    expect(Object.keys(CODE_SOURCES).sort()).toEqual(['094', '165']);
     for (const source of Object.values(CODE_SOURCES)) {
       expect(source!.label).not.toBe('');
       expect(source!.specRef).toMatch(/^p\.\d+$/);
@@ -70,8 +71,9 @@ describe('CODE_SOURCES', () => {
     expect(Object.isFrozen(CODE_SOURCES)).toBe(true);
   });
 
-  it('needs no books for the verified codes', () => {
-    expect(codeSourcesNeedTaxData(YEAR)).toBe(false);
+  it('needs the books for the turnover (094) only', () => {
+    expect(codeSourcesNeedTaxData(YEAR)).toBe(true);
+    expect(codeSourcesNeedTaxData(YEAR, { '165': CODE_SOURCES['165']! })).toBe(false);
     const sources: Report1214CodeSources = { '072': taxSource() };
     expect(codeSourcesNeedTaxData(YEAR, sources)).toBe(true);
     expect(codeSourcesNeedTaxData(1999, sources)).toBe(false);
@@ -87,8 +89,23 @@ describe('computeMainFormAmounts', () => {
     const { amounts, issues } = computeMainFormAmounts(
       data({ profile: { rdInvestments: rdInvestments(1000, 2500.4, 99.5) } }),
     );
-    expect(amounts).toEqual({ '165': 1000 + 2500 + 100 });
+    expect(amounts).toEqual({ '094': 1_000_000, '165': 1000 + 2500 + 100 });
     expect(issues).toEqual([]);
+  });
+
+  it('computes code 094 as the year\'s revenue, in whole shekels', () => {
+    expect(computeMainFormAmounts(data()).amounts).toEqual({ '094': 1_000_000 });
+  });
+
+  it('keeps a 094 of 0 (the layout allows it) and leaves out a negative revenue', () => {
+    const withRevenue = (amount: number) =>
+      ({ ...TAX, profitLoss: { revenue: { amount, records: [] } } }) as unknown as AnnualTaxData;
+    expect(computeMainFormAmounts(data({ tax: withRevenue(0) })).amounts).toEqual({ '094': 0 });
+    expect(computeMainFormAmounts(data({ tax: withRevenue(-5) })).amounts).toEqual({});
+  });
+
+  it('leaves out 094 when the books were not loaded', () => {
+    expect(computeMainFormAmounts(data({ tax: null })).amounts).toEqual({});
   });
 
   it('computes code 165 without the books', () => {
@@ -99,13 +116,18 @@ describe('computeMainFormAmounts', () => {
   });
 
   it('maps nothing when no source has a value', () => {
-    expect(computeMainFormAmounts(data())).toEqual({ amounts: {}, issues: [] });
     expect(computeMainFormAmounts(data({ tax: null }))).toEqual({ amounts: {}, issues: [] });
+    expect(computeMainFormAmounts(data(), { '011': taxSource() })).toEqual({
+      amounts: {},
+      issues: [],
+    });
   });
 
   it('leaves out a 0 total of a code that does not allow 0 (165)', () => {
     expect(
-      computeMainFormAmounts(data({ profile: { rdInvestments: rdInvestments(0, 0.2) } })).amounts,
+      computeMainFormAmounts(
+        data({ tax: null, profile: { rdInvestments: rdInvestments(0, 0.2) } }),
+      ).amounts,
     ).toEqual({});
   });
 
@@ -168,13 +190,19 @@ describe('resolveReport1214TaxData', () => {
   });
 
   it('loads nothing while no code needs the books', async () => {
-    const p = params({ codeSources: undefined }); // CODE_SOURCES
+    const p = params({ codeSources: { '165': CODE_SOURCES['165']! } });
     expect(await resolveReport1214TaxData(p)).toEqual({ tax: null, issues: [] });
     expect(p.isActiveOwner).not.toHaveBeenCalled();
     expect(p.load).not.toHaveBeenCalled();
   });
 
   describe('when a code needs the books', () => {
+    it('loads the books for the turnover (094) of CODE_SOURCES', async () => {
+      const p = params({ codeSources: undefined }); // CODE_SOURCES
+      expect(await resolveReport1214TaxData(p)).toEqual({ tax: TAX, issues: [] });
+      expect(p.load).toHaveBeenCalledOnce();
+    });
+
     it('loads the books of the active owner', async () => {
       const p = params();
       expect(await resolveReport1214TaxData(p)).toEqual({ tax: TAX, issues: [] });

@@ -480,6 +480,12 @@ export const FORM_6111_OBLIGATION_OPTIONS = [
   { value: Report1214Form6111Obligation.NotRelevant, label: 'Not relevant' },
 ] as const;
 
+/**
+ * The unanswered 834: the report sets it from the turnover (code 094) against the year's
+ * threshold, and an answer here overrides that.
+ */
+export const FORM_6111_OBLIGATION_UNSET_LABEL = 'Not answered: follow the turnover (094)';
+
 export const CONSOLIDATED_REPORT_OPTIONS = [
   {
     value: Report1214ConsolidatedReport.ConsolidatedUnderSection_23,

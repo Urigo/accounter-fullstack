@@ -26,9 +26,12 @@ import {
   buildAmountOverridesInput,
   newOverrideCodeError,
   overrideAmountError,
+  overrideDiffersFromReference,
   overrideInsertIndex,
   RD_TOTAL_CODE,
+  rowReferenceAmount,
   type AmountOverridesFormState,
+  type AmountReferenceSource,
 } from '../editors/amount-overrides.js';
 import { numberToText } from '../editors/form-values.js';
 import { TableTextField } from '../editors/table-fields.js';
@@ -53,6 +56,7 @@ import { Empty, formatNumber, Section } from './section-layout.js';
       amount
       source
       computedAmount
+      defaultAmount
       label
     }
   }
@@ -78,7 +82,9 @@ export function Form1214AmountsSection({ data }: Props): ReactElement {
         An override replaces the computed amount of its code. An override of 0 is kept, not removed:
         for a code that does not allow zero, it leaves the code out of the report. Remove an
         override to go back to the computed amount. Code {RD_TOTAL_CODE} is the total of the R&D
-        investments and always follows them, unless an override was set through the API.
+        investments and always follows them, unless an override was set through the API. Code 094 is
+        the year&apos;s revenue. Codes 072 and 081 default to 0, and 122, 162 and 263 to their
+        &quot;not applicable&quot; value, until an override says otherwise.
       </p>
       <AmountsEditor key={year} overrides={profile.amountOverrides} amounts={amounts} />
     </Section>
@@ -172,7 +178,7 @@ function AmountsEditor({
                 <TableRow>
                   <TableHead>Code</TableHead>
                   <TableHead>Name</TableHead>
-                  <TableHead className="text-right">Computed</TableHead>
+                  <TableHead className="text-right">Computed / default</TableHead>
                   <TableHead className="text-right">Override</TableHead>
                   <TableHead>Source</TableHead>
                   <TableHead className="w-10">
@@ -183,12 +189,13 @@ function AmountsEditor({
               <TableBody>
                 {rows.map(row => {
                   const index = indexByCode.get(row.code);
+                  const reference = rowReferenceAmount(row);
                   return (
                     <TableRow key={row.code} className="align-top">
                       <TableCell className="font-mono">{row.code}</TableCell>
                       <TableCell dir="auto">{row.label ?? ''}</TableCell>
                       <TableCell className="text-right">
-                        {formatNumber(row.computedAmount ?? row.regimeAmount)}
+                        {formatNumber(reference?.amount)}
                       </TableCell>
                       <TableCell className="text-right">
                         {index === undefined ? (
@@ -202,12 +209,7 @@ function AmountsEditor({
                               variant="link"
                               size="sm"
                               aria-label={`Override code ${row.code}`}
-                              onClick={() =>
-                                addOverride(
-                                  row.code,
-                                  numberToText(row.computedAmount ?? row.regimeAmount),
-                                )
-                              }
+                              onClick={() => addOverride(row.code, numberToText(reference?.amount))}
                             >
                               Override
                             </Button>
@@ -234,18 +236,20 @@ function AmountsEditor({
                       </TableCell>
                       <TableCell>
                         {index === undefined ? (
-                          row.regimeAmount === null ? (
-                            <Badge variant="secondary">Computed</Badge>
-                          ) : (
-                            <Badge
-                              variant="secondary"
-                              title="Filled in from the business's tax incentive regimes"
-                            >
-                              Regime
-                            </Badge>
-                          )
+                          <SourceBadge source={reference?.source ?? 'COMPUTED'} />
                         ) : (
-                          <Badge variant="outline">Override</Badge>
+                          <div className="flex flex-wrap gap-1">
+                            <Badge variant="outline">Override</Badge>
+                            {reference && overrideDiffersFromReference(row) && (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-500 text-amber-700 dark:text-amber-400"
+                                title={`The ${REFERENCE_NAMES[reference.source]} amount is ${formatNumber(reference.amount)}`}
+                              >
+                                Differs
+                              </Badge>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                       <TableCell>
@@ -311,6 +315,32 @@ function AmountsEditor({
       </form>
     </Form>
   );
+}
+
+const REFERENCE_NAMES: Record<AmountReferenceSource, string> = {
+  COMPUTED: 'computed',
+  REGIME: 'regime',
+  DEFAULT: 'default',
+};
+
+/** Where a row without an override takes its amount from. */
+function SourceBadge({ source }: { source: AmountReferenceSource }): ReactElement {
+  switch (source) {
+    case 'REGIME':
+      return (
+        <Badge variant="secondary" title="Filled in from the business's tax incentive regimes">
+          Regime
+        </Badge>
+      );
+    case 'DEFAULT':
+      return (
+        <Badge variant="secondary" title="The code's default: add an override to change it">
+          Default
+        </Badge>
+      );
+    default:
+      return <Badge variant="secondary">Computed</Badge>;
+  }
 }
 
 function AddError({ id, message }: { id: string; message: string }): ReactElement {

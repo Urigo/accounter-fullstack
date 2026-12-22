@@ -44,6 +44,14 @@ function report(overrides: Override[]): FragmentType<typeof Form1214AmountsSecti
     amounts: [
       { code: '018', amount: 0, source: 'OVERRIDE', computedAmount: 500, label: 'Income' },
       { code: '030', amount: 12.5, source: 'COMPUTED', computedAmount: 12.5, label: 'Other' },
+      {
+        code: '072',
+        amount: 0,
+        source: 'DEFAULT',
+        computedAmount: null,
+        defaultAmount: 0,
+        label: null,
+      },
       { code: '102', amount: 4, source: 'REGIME', computedAmount: null, label: null },
       { code: '165', amount: 2001, source: 'COMPUTED', computedAmount: 2001, label: 'R&D total' },
     ],
@@ -92,6 +100,24 @@ describe('Form1214AmountsSection', () => {
     expect(row?.textContent).toContain('4');
     clickOn(byLabel(container(), 'Override code 102')!);
     expect(input('Override of code 102')?.value).toBe('4');
+  });
+
+  it('labels a code the report fills by default and offers its default as an override', () => {
+    render(SAVED);
+    const row = byLabel(container(), 'Override code 072')?.closest('tr');
+    expect(row?.textContent).toContain('Default');
+    expect(row?.textContent).not.toContain('Differs');
+    clickOn(byLabel(container(), 'Override code 072')!);
+    expect(input('Override of code 072')?.value).toBe('0');
+  });
+
+  it('marks an override that differs from the computed amount, naming that amount', () => {
+    render(SAVED);
+    const row = input('Override of code 018')?.closest('tr');
+    const badge = Array.from(row?.querySelectorAll('[title]') ?? []).find(
+      element => element.textContent === 'Differs',
+    );
+    expect(badge?.getAttribute('title')).toBe('The computed amount is 500');
   });
 
   it('shows code 165 read-only and the saved override of 0', () => {

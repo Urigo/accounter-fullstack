@@ -115,9 +115,11 @@ export interface Report1214AmountProto {
   code: string;
   /** The amount in the input: the override when there is one, the computed amount otherwise. */
   amount: number;
-  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME';
+  source: 'COMPUTED' | 'OVERRIDE' | 'REGIME' | 'DEFAULT';
   /** The amount Accounter computed for the code, also when an override replaces it. */
   computedAmount: number | null;
+  /** The code's fixed default (`AMOUNT_DEFAULTS`), also when something replaces it. */
+  defaultAmount: number | null;
   /** The code's Hebrew name, for the codes Accounter computes. */
   label: string | null;
 }

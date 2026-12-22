@@ -39,6 +39,7 @@ import {
   declarationsToForm,
   FORM_1214_MAX_REPORTABLE_POSITIONS,
   FORM_6111_OBLIGATION_OPTIONS,
+  FORM_6111_OBLIGATION_UNSET_LABEL,
   OPTIONAL_FLAG_DECLARATIONS,
   OPTIONAL_YES_NO_DECLARATIONS,
   reportablePositionsFromForm,
@@ -193,11 +194,14 @@ function EnumSelect({
   name,
   label,
   options,
+  unsetLabel = 'Not answered',
 }: {
   control: Control<DeclarationsFormState>;
   name: 'form6111Obligation' | 'consolidatedReport';
   label: string;
   options: ReadonlyArray<{ value: string; label: string }>;
+  /** The option that leaves the declaration unanswered. */
+  unsetLabel?: string;
 }): ReactElement {
   return (
     <FormField
@@ -216,7 +220,7 @@ function EnumSelect({
               </SelectTrigger>
             </FormControl>
             <SelectContent>
-              <SelectItem value={UNSET_OPTION}>Not answered</SelectItem>
+              <SelectItem value={UNSET_OPTION}>{unsetLabel}</SelectItem>
               {options.map(option => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
@@ -379,6 +383,7 @@ export function Form1214DeclarationsEditor({
               name="form6111Obligation"
               label="Form 6111 obligation (834)"
               options={FORM_6111_OBLIGATION_OPTIONS}
+              unsetLabel={FORM_6111_OBLIGATION_UNSET_LABEL}
             />
             <EnumSelect
               control={control}

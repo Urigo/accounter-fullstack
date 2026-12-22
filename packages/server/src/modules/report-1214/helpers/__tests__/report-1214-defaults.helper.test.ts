@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { getLayout, supportedTaxYears } from '@accounter/opcn1214-generator';
+import {
+  AMOUNT_DEFAULTS,
+  amountDefaultsFor,
+  applyForm6111ObligationDefault,
+  checkAmountOverridesAgainstDefaults,
+  FORM_6111_TURNOVER_THRESHOLDS,
+  form6111ObligationFromTurnover,
+  REPORT_1214_DEFAULT_RULES,
+} from '../report-1214-defaults.helper.js';
+
+const YEAR = 2024;
+
+describe('AMOUNT_DEFAULTS', () => {
+  it('defaults 072 and 081 to 0, and 263 / 122 / 162 to "not applicable"', () => {
+    expect(amountDefaultsFor(YEAR)).toEqual({
+      '072': 0,
+      '081': 0,
+      '122': 2,
+      '162': 9,
+      '263': 9,
+    });
+  });
+
+  it('only defaults input codes whose layout accepts the value', () => {
+    for (const year of supportedTaxYears()) {
+      const codes = getLayout(year).records['1000'].codes;
+      for (const [code, entry] of Object.entries(AMOUNT_DEFAULTS)) {
+        const def = codes.find(candidate => candidate.code === code);
+        expect(def, `${year}: ${code}`).toBeDefined();
+        expect(def!.derived).toBe(false);
+        if (def!.kind === 'enum') {
+          expect(def!.values!.map(value => value.value)).toContain(entry!.amount);
+        } else {
+          expect(entry!.amount === 0 ? def!.zeroAllowed : true).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('is frozen', () => {
+    expect(Object.isFrozen(AMOUNT_DEFAULTS)).toBe(true);
+  });
+});
+
+describe('checkAmountOverridesAgainstDefaults', () => {
+  it('notes a non-zero 072 or 081', () => {
+    const issues = checkAmountOverridesAgainstDefaults({ '072': 0, '081': 1000 }, YEAR);
+    expect(issues).toEqual([
+      {
+        ruleId: REPORT_1214_DEFAULT_RULES.overrideDiffersFromDefault,
+        severity: 'info',
+        path: 'amounts["081"]',
+        code: '081',
+        message: expect.stringMatching(/^Code 081 is set by hand to 1000; its default is 0/),
+      },
+    ]);
+  });
+
+  it('says nothing about overrides of 263, 122 and 162, or of codes without a default', () => {
+    expect(
+      checkAmountOverridesAgainstDefaults(
+        { '263': 1, '122': 1, '162': 1, '018': 4, '094': 5 },
+        YEAR,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('FORM_6111_TURNOVER_THRESHOLDS', () => {
+  it('has a threshold for every supported tax year, equal to the one the layout prints at 834', () => {
+    for (const year of supportedTaxYears()) {
+      const threshold = FORM_6111_TURNOVER_THRESHOLDS[year];
+      expect(threshold, `${year}`).toBeDefined();
+      const printed = JSON.stringify(getLayout(year)).match(
+        /המחזור מכלל העסקים הוא מעל ([\d,]+)/,
+      );
+      expect(printed, `${year}: the 834 text`).not.toBeNull();
+      expect(Number(printed![1].replaceAll(',', ''))).toBe(threshold);
+    }
+  });
+});
+
+describe('form6111ObligationFromTurnover', () => {
+  it('is obliged only above the threshold', () => {
+    expect(form6111ObligationFromTurnover(256_411, YEAR)).toBe('obliged');
+    expect(form6111ObligationFromTurnover(256_410, YEAR)).toBe('notObliged');
+    expect(form6111ObligationFromTurnover(0, YEAR)).toBe('notObliged');
+  });
+
+  it('has no answer without a turnover or a threshold for the year', () => {
+    expect(form6111ObligationFromTurnover(undefined, YEAR)).toBeUndefined();
+    expect(form6111ObligationFromTurnover(Number.NaN, YEAR)).toBeUndefined();
+    expect(form6111ObligationFromTurnover(1_000_000, 1999)).toBeUndefined();
+  });
+});
+
+describe('applyForm6111ObligationDefault', () => {
+  it('sets an unset 834 from the turnover, with an info issue', () => {
+    const declarations = {};
+    const issues = applyForm6111ObligationDefault(declarations, 1_000_000, YEAR);
+    expect(declarations).toEqual({ form6111Obligation: 'obliged' });
+    expect(issues).toEqual([
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationFromTurnover,
+        severity: 'info',
+        path: 'declarations.form6111Obligation',
+      }),
+    ]);
+  });
+
+  it('keeps a stored answer that differs from the turnover, with a warning', () => {
+    const declarations = { form6111Obligation: 'notObliged' as const };
+    const issues = applyForm6111ObligationDefault(declarations, 1_000_000, YEAR);
+    expect(declarations).toEqual({ form6111Obligation: 'notObliged' });
+    expect(issues).toEqual([
+      expect.objectContaining({
+        ruleId: REPORT_1214_DEFAULT_RULES.form6111ObligationConflict,
+        severity: 'warning',
+      }),
+    ]);
+  });
+
+  it('says nothing when the stored answer agrees, or is "not relevant"', () => {
+    expect(
+      applyForm6111ObligationDefault({ form6111Obligation: 'obliged' }, 1_000_000, YEAR),
+    ).toEqual([]);
+    expect(
+      applyForm6111ObligationDefault({ form6111Obligation: 'notRelevant' }, 1_000_000, YEAR),
+    ).toEqual([]);
+  });
+
+  it('leaves 834 unset without a turnover', () => {
+    const declarations = {};
+    expect(applyForm6111ObligationDefault(declarations, undefined, YEAR)).toEqual([]);
+    expect(declarations).toEqual({});
+  });
+});
