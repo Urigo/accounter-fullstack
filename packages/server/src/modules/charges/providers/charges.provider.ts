@@ -802,7 +802,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.open_docs_flag,
       bbc.business_array,
       bbc.filtered_business_array AS main_business_array,
-      b.id AS business_id,
+      b.id AS "business_id?",
       COALESCE(b.can_settle_with_receipt, FALSE) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
       btc.business_trip_id,

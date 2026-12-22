@@ -18,7 +18,7 @@ const getEmployeeIDsByContractIds = sql<IGetEmployeeIDsByContractIdsQuery>`
   WHERE contract_id in $$contractIds;`;
 
 const getEmployeeIdsByDocumentIds = sql<IGetEmployeeIdsByDocumentIdsQuery>`
-  SELECT di.document_id, di.billing_type, dw.business_id
+  SELECT di.document_id, di.billing_type, dw.business_id AS "business_id?"
   FROM accounter_schema.deel_invoices di
   LEFT JOIN accounter_schema.deel_workers dw
     ON di.contract_id = dw.contract_id

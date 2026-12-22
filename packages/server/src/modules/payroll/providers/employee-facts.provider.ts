@@ -55,7 +55,7 @@ const upsertTerms = sql<IUpsertTermsQuery>`
   RETURNING *;`;
 
 const getFundAccountsByWorkerIds = sql<IGetFundAccountsByWorkerIdsQuery>`
-  SELECT a.*, f.name AS fund_name
+  SELECT a.*, f.name AS "fund_name?"
   FROM accounter_schema.employee_fund_accounts a
   LEFT JOIN accounter_schema.pension_funds f ON f.id = a.fund_id
   WHERE a.employee_id IN $$workerIds

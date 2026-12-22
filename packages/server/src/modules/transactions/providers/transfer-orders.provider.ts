@@ -160,7 +160,7 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
     o.beneficiary_city,
     o.beneficiary_zip_code,
     o.beneficiary_country,
-    c.code AS beneficiary_country_code,
+    c.code AS "beneficiary_country_code?",
     b.address AS business_address,
     b.city AS business_city,
     b.zip_code AS business_zip_code,
