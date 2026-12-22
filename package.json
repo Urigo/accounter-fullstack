@@ -72,7 +72,7 @@
     "@graphql-codegen/typescript-operations": "7.0.5",
     "@graphql-codegen/typescript-resolvers": "7.0.1",
     "@graphql-eslint/eslint-plugin": "5.0.0",
-    "@graphql-hive/cli": "0.69.0",
+    "@graphql-hive/cli": "0.70.2",
     "@graphql-inspector/cli": "8.0.1",
     "@graphql-tools/mock": "10.1.4",
     "@graphql-yoga/plugin-defer-stream": "4.2.0",
