@@ -104,6 +104,14 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           raw
           formatted
         }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
         mixedRateLoss
       }
       reference {
@@ -168,6 +176,14 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           formatted
         }
         taxableLoss {
+          raw
+          formatted
+        }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
           raw
           formatted
         }
@@ -277,10 +293,15 @@ export const TaxReport = (): ReactElement => {
                   key={yearReport.year}
                   className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
                 >
-                  {t(
-                    '{year}: the taxable income outside sort code 991 (taxed at the tax rate) and the sort code 991 income (taxed at the regular rate) have opposite signs, so the tax nets a loss against a profit at different rates. Confirm the loss-offset order with the accountant.',
-                    { year: yearReport.year },
-                  )}
+                  {yearReport.taxableIncomeLoss.raw > 0
+                    ? t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the special tax rate on the income with the profit, and the loss stays with the income it came from. The loss here is the business one: whether it may be offset against the other income of the same year (section 28(a)) is for the accountant to confirm.',
+                        { year: yearReport.year },
+                      )
+                    : t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the tax rate on the income with the profit, and the loss stays with the income it came from.',
+                        { year: yearReport.year },
+                      )}
                 </div>
               ))}
           {report && (
@@ -493,6 +514,37 @@ export const TaxReport = (): ReactElement => {
                     ))}
                     <TableCell />
                   </TableRow>
+                )}
+                {/* with two rates, a loss is carried forward against income of its own rate */}
+                {[report, ...referenceYearsData].some(
+                  yearReport =>
+                    yearReport.taxableLoss.raw > 0 &&
+                    yearReport.taxRate !== yearReport.specialTaxRate,
+                ) && (
+                  <>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Tax Rate')}</TableCell>
+                      <TableCell>{report.taxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.taxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Special Tax Rate')}</TableCell>
+                      <TableCell>{report.specialTaxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.specialTaxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                  </>
                 )}
                 <TableRow>
                   <TableHead>{t('Annual Tax Expense')}</TableHead>

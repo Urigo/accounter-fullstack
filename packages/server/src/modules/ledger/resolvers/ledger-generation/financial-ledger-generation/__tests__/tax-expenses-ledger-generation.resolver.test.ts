@@ -5,12 +5,13 @@ import { Currency } from '../../../../../../shared/enums.js';
 import type { LedgerRecordsProto } from '../../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../../../../financial-entities/providers/financial-entities.provider.js';
-import { calculateYearTax } from '../../../../../reports/helpers/tax.helper.js';
+import { calculateYearTax, type TaxBasket } from '../../../../../reports/helpers/tax.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
 } from '../../../../providers/ledger.provider.js';
 import {
+  DEFERRED_TAX_BASKET_REFERENCES,
   generateLedgerRecordsForTaxExpenses,
   sumEntityDebitBalance,
 } from '../tax-expenses-ledger-generation.resolver.js';
@@ -40,9 +41,13 @@ const charge = {
   user_description: 'Tax expenses for 2024',
 } as never;
 
-type AssetRecord = Parameters<typeof sumEntityDebitBalance>[0][number];
+type AssetRecord = Parameters<typeof sumEntityDebitBalance>[0][number] & {
+  reference1?: string | null;
+};
+type BasketTax = Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'>;
 
-const assetRecord = (debit: number, credit: number): AssetRecord => ({
+const assetRecord = (debit: number, credit: number, reference1?: string): AssetRecord => ({
+  reference1,
   debit_entity1: debit ? DEFERRED_ASSET : DEFERRED_EXPENSES,
   debit_local_amount1: String(debit || credit),
   debit_entity2: null,
@@ -53,18 +58,34 @@ const assetRecord = (debit: number, credit: number): AssetRecord => ({
   credit_local_amount2: null,
 });
 
+/** The baskets of a year with one rate: its tax, or the tax its loss will save when negative */
+const oneRate = (annualTaxExpenseAmount: number): BasketTax[] => [
+  {
+    basket: 'ALL',
+    tax: Math.max(0, annualTaxExpenseAmount),
+    lossTax: Math.max(0, -annualTaxExpenseAmount),
+  },
+];
+
 async function generate({
-  annualTaxExpenseAmount,
+  annualTaxExpenseAmount = 0,
+  taxBaskets = oneRate(annualTaxExpenseAmount),
   deferredCategories = true,
   assetRecords = [],
   sortCodes = {},
 }: {
-  annualTaxExpenseAmount: number;
+  /** The tax of a year with one rate; negative in a loss year */
+  annualTaxExpenseAmount?: number;
+  /** The baskets of a year with two rates */
+  taxBaskets?: BasketTax[];
   deferredCategories?: boolean | 'asset-only';
   assetRecords?: AssetRecord[];
   sortCodes?: Record<string, number>;
 }) {
-  vi.mocked(calculateYearTax).mockResolvedValue({ annualTaxExpenseAmount } as never);
+  vi.mocked(calculateYearTax).mockResolvedValue({
+    taxBaskets,
+    currentTaxExpense: taxBaskets.reduce((total, { tax }) => total + tax, 0),
+  } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
   const providers = new Map<unknown, unknown>([
     [
@@ -109,6 +130,15 @@ const sides = (result: LedgerRecordsProto) =>
     balanced: record.debit_local_amount1 === record.credit_local_amount1,
     date: record.invoice_date,
   }));
+
+/** The records as [debit, credit, amount, basket reference] */
+const tagged = (result: LedgerRecordsProto) =>
+  result.records.map(record => [
+    record.debit_entity1,
+    record.credit_entity1,
+    Number(record.debit_local_amount1),
+    record.reference1,
+  ]);
 
 describe('generateLedgerRecordsForTaxExpenses', () => {
   beforeEach(() => {
@@ -298,6 +328,104 @@ describe('generateLedgerRecordsForTaxExpenses, edge cases', () => {
       __typename: 'CommonError',
       message: expect.stringContaining('cannot be read whole'),
     });
+  });
+});
+
+describe('generateLedgerRecordsForTaxExpenses, with two tax rates', () => {
+  const { PREFERRED_RATE, REGULAR_RATE } = DEFERRED_TAX_BASKET_REFERENCES;
+
+  it('books the tax of one basket and the asset of the other in the same year', async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 0, lossTax: 7500 },
+        { basket: 'REGULAR_RATE', tax: 69_000, lossTax: 0 },
+      ],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 69_000, null],
+      [DEFERRED_ASSET, DEFERRED_EXPENSES, 7500, PREFERRED_RATE],
+    ]);
+  });
+
+  it('books an asset per basket when both are in a loss', async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 0, lossTax: 7500 },
+        { basket: 'REGULAR_RATE', tax: 0, lossTax: 23_000 },
+      ],
+    });
+
+    expect(tagged(result)).toEqual([
+      [DEFERRED_ASSET, DEFERRED_EXPENSES, 7500, PREFERRED_RATE],
+      [DEFERRED_ASSET, DEFERRED_EXPENSES, 23_000, REGULAR_RATE],
+    ]);
+  });
+
+  it("uses a basket's carried asset against its own tax only", async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 22_500, lossTax: 0 },
+        { basket: 'REGULAR_RATE', tax: 0, lossTax: 0 },
+      ],
+      // the loss was of the regular rate income: the preferred rate tax cannot use it
+      assetRecords: [assetRecord(23_000, 0, REGULAR_RATE)],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 22_500, null]]);
+  });
+
+  it("uses each basket's asset, and the asset booked before baskets, up to its tax", async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 22_500, lossTax: 0 },
+        { basket: 'REGULAR_RATE', tax: 46_000, lossTax: 0 },
+      ],
+      assetRecords: [
+        assetRecord(7500, 0, PREFERRED_RATE),
+        assetRecord(30_000, 0, REGULAR_RATE),
+        assetRecord(0, 7000, REGULAR_RATE),
+        assetRecord(10_000, 0),
+      ],
+    });
+
+    expect(result.errors).toEqual([]);
+    // preferred: its own 7,500 and the 10,000 booked before baskets; regular: its own 23,000
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 28_000, null],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 7500, PREFERRED_RATE],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 10_000, null],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 23_000, REGULAR_RATE],
+    ]);
+  });
+
+  it('uses the assets of every basket in a year with one rate', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: 50_000,
+      assetRecords: [assetRecord(7500, 0, PREFERRED_RATE), assetRecord(23_000, 0, REGULAR_RATE)],
+    });
+
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 19_500, null],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 7500, PREFERRED_RATE],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 23_000, REGULAR_RATE],
+    ]);
+  });
+
+  it('raises no error over a carried asset the year cannot use', async () => {
+    const { result } = await generate({
+      taxBaskets: [
+        { basket: 'PREFERRED_RATE', tax: 22_500, lossTax: 0 },
+        { basket: 'REGULAR_RATE', tax: 0, lossTax: 0 },
+      ],
+      deferredCategories: 'asset-only',
+      assetRecords: [assetRecord(23_000, 0, REGULAR_RATE)],
+    });
+
+    expect(result.errors).toEqual([]);
+    expect(tagged(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 22_500, null]]);
   });
 });
 
