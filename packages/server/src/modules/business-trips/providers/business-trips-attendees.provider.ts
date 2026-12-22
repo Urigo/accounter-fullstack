@@ -147,25 +147,31 @@ export class BusinessTripAttendeesProvider {
   }
 
   public async addBusinessTripAttendees(params: IAddBusinessTripAttendeesParams) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const result = await addBusinessTripAttendees.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
     if (params.businessTripId) {
       this.getBusinessTripsAttendeesByBusinessTripIdLoader.clear(params.businessTripId);
     }
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return addBusinessTripAttendees.run(reassureOwnerIdExists(params, ownerId), this.db);
+    return result;
   }
 
   public async updateBusinessTripAttendee(params: IUpdateBusinessTripAttendeeParams) {
+    const result = await updateBusinessTripAttendee.run(params, this.db);
     if (params.businessTripId) {
       this.getBusinessTripsAttendeesByBusinessTripIdLoader.clear(params.businessTripId);
     }
-    return updateBusinessTripAttendee.run(params, this.db);
+    return result;
   }
 
   public async removeBusinessTripAttendees(params: IRemoveBusinessTripAttendeesParams) {
+    const result = await removeBusinessTripAttendees.run(params, this.db);
     if (params.businessTripId) {
       this.getBusinessTripsAttendeesByBusinessTripIdLoader.clear(params.businessTripId);
     }
-    return removeBusinessTripAttendees.run(params, this.db);
+    return result;
   }
 
   public clearCache() {

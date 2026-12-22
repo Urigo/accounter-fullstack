@@ -107,49 +107,60 @@ export class BusinessTripEmployeePaymentsProvider {
   );
 
   public async updateBusinessTripEmployeePayment(params: IUpdateBusinessTripEmployeePaymentParams) {
-    // clear cache for old chargeId
     const [payment] = await getBusinessTripEmployeePaymentById.run(params, this.db);
     if (!payment) {
       throw new Error('Business trip employee payment not found');
     }
-    this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(payment.charge_id);
-    // clear cache for new chargeId
-    if (params.chargeId) {
-      this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.chargeId);
+    const result = await updateBusinessTripEmployeePayment.run(params, this.db);
+    this.clearPaymentChargeCaches(payment.charge_id, params.chargeId);
+    for (const row of result) {
+      if (row.charge_id) this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(row.charge_id);
     }
-
-    return updateBusinessTripEmployeePayment.run(params, this.db);
+    return result;
   }
 
   public async replaceBusinessTripsEmployeePaymentsChargeId(
     params: IReplaceBusinessTripsEmployeePaymentsChargeIdParams,
     client?: PoolClient,
   ) {
-    if (params.assertChargeID) {
-      this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.assertChargeID);
-    }
-    if (params.replaceChargeID) {
-      this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.replaceChargeID);
-    }
-    return replaceBusinessTripsEmployeePaymentsChargeId.run(params, client ?? this.db);
+    const result = await replaceBusinessTripsEmployeePaymentsChargeId.run(
+      params,
+      client ?? this.db,
+    );
+    this.clearPaymentChargeCaches(params.assertChargeID, params.replaceChargeID);
+    return result;
   }
 
   public async insertBusinessTripEmployeePayment(params: IInsertBusinessTripEmployeePaymentParams) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    const result = await insertBusinessTripEmployeePayment.run(
+      reassureOwnerIdExists(params, ownerId),
+      this.db,
+    );
     if (params.chargeId) {
       this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(params.chargeId);
     }
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertBusinessTripEmployeePayment.run(reassureOwnerIdExists(params, ownerId), this.db);
+    for (const row of result) {
+      if (row.charge_id) this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(row.charge_id);
+    }
+    return result;
   }
 
   public async deleteBusinessTripEmployeePayment(params: IDeleteBusinessTripEmployeePaymentParams) {
-    // clear cache for old chargeId
     const [payment] = await getBusinessTripEmployeePaymentById.run(params, this.db);
     if (!payment) {
       throw new Error('Business trip employee payment not found');
     }
-    this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(payment.charge_id);
-    return deleteBusinessTripEmployeePayment.run(params, this.db);
+    const result = await deleteBusinessTripEmployeePayment.run(params, this.db);
+    this.clearPaymentChargeCaches(payment.charge_id);
+    return result;
+  }
+
+  /** Clears the loader entries for the given (possibly absent) charge ids. */
+  private clearPaymentChargeCaches(...chargeIds: Array<string | null | undefined>) {
+    for (const chargeId of chargeIds) {
+      if (chargeId) this.getBusinessTripEmployeePaymentsByChargeIdLoader.clear(chargeId);
+    }
   }
 
   public clearCache() {
