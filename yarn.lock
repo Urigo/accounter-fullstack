@@ -387,7 +387,7 @@ __metadata:
     "@ai-sdk/anthropic": "npm:4.0.107"
     "@envelop/core": "npm:6.0.2"
     "@envelop/graphql-modules": "npm:10.0.2"
-    "@graphql-hive/logger": "npm:1.2.0"
+    "@graphql-hive/logger": "npm:2.0.0"
     "@graphql-hive/yoga": "npm:0.52.0"
     "@graphql-tools/utils": "npm:13.2.2"
     "@graphql-yoga/plugin-defer-stream": "npm:4.2.0"
@@ -2609,23 +2609,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-hive/logger@npm:1.2.0, @graphql-hive/logger@npm:^1.1.1":
-  version: 1.2.0
-  resolution: "@graphql-hive/logger@npm:1.2.0"
-  peerDependencies:
-    "@logtape/logtape": ^1.2.0 || ^2.0.0
-    pino: ^9.13.0 || ^10.0.0
-  peerDependenciesMeta:
-    "@logtape/logtape":
-      optional: true
-    pino:
-      optional: true
-    winston:
-      optional: true
-  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
-  languageName: node
-  linkType: hard
-
 "@graphql-hive/logger@npm:2.0.0, @graphql-hive/logger@npm:^2.0.0":
   version: 2.0.0
   resolution: "@graphql-hive/logger@npm:2.0.0"
@@ -2640,6 +2623,23 @@ __metadata:
     winston:
       optional: true
   checksum: 10c0/888223f967a3e1db9d08a937f1e570309e096da973727b2cdeb219e5479607eb632d20177aec965544b338db7ce0a83aab4b67fe481b670a8ab0f079c05dbdde
+  languageName: node
+  linkType: hard
+
+"@graphql-hive/logger@npm:^1.1.1":
+  version: 1.2.0
+  resolution: "@graphql-hive/logger@npm:1.2.0"
+  peerDependencies:
+    "@logtape/logtape": ^1.2.0 || ^2.0.0
+    pino: ^9.13.0 || ^10.0.0
+  peerDependenciesMeta:
+    "@logtape/logtape":
+      optional: true
+    pino:
+      optional: true
+    winston:
+      optional: true
+  checksum: 10c0/87a62ab21cdb5c8b12f9262265e4f7267eaab095b9a9332a3c546bde6737c78fb5992cb6f463b5a00ba768e49b39044dc2de43418f111bc29fb60b2c4ea57db3
   languageName: node
   linkType: hard
 
@@ -3235,22 +3235,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/batch-delegate@npm:^11.0.4":
-  version: 11.0.4
-  resolution: "@graphql-tools/batch-delegate@npm:11.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    dataloader: "npm:^2.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/da19862d4fbf4747a5ac74d240783bbe72e08910608cfe7f6986ee252ffa81481906fdc7efa864a63438f4c98188faa94b81644f13d3dde98c5898a578c4b0dc
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/batch-delegate@npm:^11.0.5":
+"@graphql-tools/batch-delegate@npm:^11.0.4, @graphql-tools/batch-delegate@npm:^11.0.5":
   version: 11.0.5
   resolution: "@graphql-tools/batch-delegate@npm:11.0.5"
   dependencies:
@@ -3265,22 +3250,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/batch-execute@npm:^11.0.3":
-  version: 11.0.3
-  resolution: "@graphql-tools/batch-execute@npm:11.0.3"
-  dependencies:
-    "@graphql-hive/signal": "npm:^3.1.0"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    dataloader: "npm:^2.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/de483339cd1c38a28da9cee7b100b334d5c35c867aa018f8e6d4dd3467a184b0e01cc5aed1ec9859ef9be97770b4d7d77266343e2b8af25ee398d20fd1451ef0
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/batch-execute@npm:^11.0.4":
+"@graphql-tools/batch-execute@npm:^11.0.3, @graphql-tools/batch-execute@npm:^11.0.4":
   version: 11.0.4
   resolution: "@graphql-tools/batch-execute@npm:11.0.4"
   dependencies:
@@ -3338,20 +3308,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/executor-common@npm:^2.1.0":
-  version: 2.1.0
-  resolution: "@graphql-tools/executor-common@npm:2.1.0"
-  dependencies:
-    "@envelop/core": "npm:^6.0.1"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/fetch": "npm:^0.12.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/56958b4cda4540d1823f9d425859410c4fea20b9c5c8db4a3d58879b527996545d789096df4dc6ec1a259d586cd88cdd85a2093567a48b0d71c7591cca1d9fd2
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/executor-common@npm:^2.1.1":
+"@graphql-tools/executor-common@npm:^2.1.0, @graphql-tools/executor-common@npm:^2.1.1":
   version: 2.1.1
   resolution: "@graphql-tools/executor-common@npm:2.1.1"
   dependencies:
@@ -3659,20 +3616,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/stitching-directives@npm:^5.0.4":
-  version: 5.0.4
-  resolution: "@graphql-tools/stitching-directives@npm:5.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/bdbae32957ee53f5d6a70b0955429d16d555de439026382b554c6b03d555c7f67f7ce18ce416e442a35d77f5cac43f6bb1d7bb232dd6b4bd539809713a159c09
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/stitching-directives@npm:^5.0.5":
+"@graphql-tools/stitching-directives@npm:^5.0.4, @graphql-tools/stitching-directives@npm:^5.0.5":
   version: 5.0.5
   resolution: "@graphql-tools/stitching-directives@npm:5.0.5"
   dependencies:
@@ -3744,22 +3688,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-tools/wrap@npm:^12.0.0, @graphql-tools/wrap@npm:^12.0.4":
-  version: 12.0.4
-  resolution: "@graphql-tools/wrap@npm:12.0.4"
-  dependencies:
-    "@graphql-tools/delegate": "npm:^14.0.3"
-    "@graphql-tools/schema": "npm:^11.0.10"
-    "@graphql-tools/utils": "npm:^13.2.3"
-    "@whatwg-node/promise-helpers": "npm:^2.0.2"
-    tslib: "npm:^2.9.1"
-  peerDependencies:
-    graphql: ^16.0.0 || ^17.0.0
-  checksum: 10c0/59c22d68887a02d82f18b884b726f3a577abf5a6e1807f7bf1943c73dc028e22b66a2863a8d3ca2221c0d9671a319c3f3bd8b0d574d1d248028d884eb5f6b329
-  languageName: node
-  linkType: hard
-
-"@graphql-tools/wrap@npm:^12.0.5":
+"@graphql-tools/wrap@npm:^12.0.0, @graphql-tools/wrap@npm:^12.0.4, @graphql-tools/wrap@npm:^12.0.5":
   version: 12.0.5
   resolution: "@graphql-tools/wrap@npm:12.0.5"
   dependencies:
@@ -4545,13 +4474,6 @@ __metadata:
   version: 9.0.0
   resolution: "@isaacs/cliui@npm:9.0.0"
   checksum: 10c0/971063b7296419f85053dacd0a0285dcadaa3dfc139228b23e016c1a9848121ad4aa5e7fcca7522062014e1eb6239a7424188b9f2cba893a79c90aae5710319c
-  languageName: node
-  linkType: hard
-
-"@isaacs/nonrecursive-glob-match@npm:^1.1.0":
-  version: 1.1.0
-  resolution: "@isaacs/nonrecursive-glob-match@npm:1.1.0"
-  checksum: 10c0/89f8535f3d8147649360de992f58fba2b0e97b687e18cdc16c5b34a6c52afff4f474d05c5a0b6411708614f368cf19c41b037d3a1c6c6821e02aee967d888e98
   languageName: node
   linkType: hard
 
@@ -7048,18 +6970,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pgtyped/parser@npm:^2.4.2":
-  version: 2.4.2
-  resolution: "@pgtyped/parser@npm:2.4.2"
-  dependencies:
-    antlr4ts: "npm:0.5.0-alpha.4"
-    chalk: "npm:^4.1.0"
-    debug: "npm:^4.1.1"
-  checksum: 10c0/426ff9a9ae496a4eb551d6d492488d2641b8335a3b7a2ea60fcf5c048cdc43ab3b10aa8164043b585a061363abbd1fc96480200b210ef06669c0b1e058c6217f
-  languageName: node
-  linkType: hard
-
-"@pgtyped/parser@npm:^2.6.0":
+"@pgtyped/parser@npm:^2.4.2, @pgtyped/parser@npm:^2.6.0":
   version: 2.6.0
   resolution: "@pgtyped/parser@npm:2.6.0"
   dependencies:
@@ -7070,19 +6981,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pgtyped/query@npm:^2.4.2":
-  version: 2.4.2
-  resolution: "@pgtyped/query@npm:2.4.2"
-  dependencies:
-    "@pgtyped/runtime": "npm:^2.4.2"
-    "@pgtyped/wire": "npm:^2.4.2"
-    chalk: "npm:^4.1.0"
-    debug: "npm:^4.1.1"
-  checksum: 10c0/eaac08f693dac6764c4c8711f63a152ab810c9b691e0abbcb91d2cd2b4fdb5dcb22d208184b7c116efce7295e3208d59f23965d444dca4446c50f59e09a550c7
-  languageName: node
-  linkType: hard
-
-"@pgtyped/query@npm:^2.6.0":
+"@pgtyped/query@npm:^2.4.2, @pgtyped/query@npm:^2.6.0":
   version: 2.6.0
   resolution: "@pgtyped/query@npm:2.6.0"
   dependencies:
@@ -7094,7 +6993,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pgtyped/runtime@npm:2.4.2, @pgtyped/runtime@npm:^2.4.2":
+"@pgtyped/runtime@npm:2.4.2":
   version: 2.4.2
   resolution: "@pgtyped/runtime@npm:2.4.2"
   dependencies:
@@ -7116,16 +7015,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pgtyped/wire@npm:^2.4.2":
-  version: 2.4.2
-  resolution: "@pgtyped/wire@npm:2.4.2"
-  dependencies:
-    debug: "npm:^4.1.1"
-  checksum: 10c0/cc1bc7226514f621ea6f76cefcf9e1667af7d90af9e1b657e6341725fbdbc44aaec0dd6bfe1a44270ee5e407a386f60582095c20755fa0330390c096b8c4d3e8
-  languageName: node
-  linkType: hard
-
-"@pgtyped/wire@npm:^2.6.0":
+"@pgtyped/wire@npm:^2.4.2, @pgtyped/wire@npm:^2.6.0":
   version: 2.6.0
   resolution: "@pgtyped/wire@npm:2.6.0"
   dependencies:
@@ -9735,16 +9625,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/node@npm:*, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
-  version: 26.6.6
-  resolution: "@types/node@npm:26.6.6"
-  dependencies:
-    undici-types: "npm:~8.9.0"
-  checksum: 10c0/5cb63f644f6e85a257a9cd2403cbcbe196760e2a35fd3ec9fb8b5cff663e14cc832b198cc17b53f870a2e30900ed45a1fb3f53e6589aba26b8e8c484aa672053
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:26.6.12":
+"@types/node@npm:*, @types/node@npm:26.6.12, @types/node@npm:>=13.7.0, @types/node@npm:>=20.0.0":
   version: 26.6.12
   resolution: "@types/node@npm:26.6.12"
   dependencies:
@@ -16500,17 +16381,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"minimatch@npm:^11.0.12, minimatch@npm:^11.0.5":
-  version: 11.0.13
-  resolution: "minimatch@npm:11.0.13"
-  dependencies:
-    "@isaacs/nonrecursive-glob-match": "npm:^1.1.0"
-    brace-expansion: "npm:^5.0.12"
-  checksum: 10c0/4f6e8c5f2a0832c24827452e30006566542ee799146badf286fb15981ba2569d215c42cf975514730b93328a13a172c24d1a6362af3ae09244899efc6edfe308
-  languageName: node
-  linkType: hard
-
-"minimatch@npm:^11.0.13, minimatch@npm:^11.0.19":
+"minimatch@npm:^11.0.12, minimatch@npm:^11.0.13, minimatch@npm:^11.0.19, minimatch@npm:^11.0.5":
   version: 11.0.21
   resolution: "minimatch@npm:11.0.21"
   dependencies:
@@ -18572,17 +18443,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"qs@npm:^6.12.3, qs@npm:^6.7.0":
-  version: 6.17.1
-  resolution: "qs@npm:6.17.1"
-  dependencies:
-    es-define-property: "npm:^1.0.1"
-    side-channel: "npm:^1.1.1"
-  checksum: 10c0/55f09dd0282fda70ce9475719158f910f2214477b95aa7284675fb9977c9cdae89fb495423399227331de76766703aaa71372e96cded05046e21713c033e885d
-  languageName: node
-  linkType: hard
-
-"qs@npm:^6.17.1":
+"qs@npm:^6.12.3, qs@npm:^6.17.1, qs@npm:^6.7.0":
   version: 6.17.2
   resolution: "qs@npm:6.17.2"
   dependencies:
