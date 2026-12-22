@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { billsWorker } from '../helpers/billing-types.js';
@@ -55,13 +56,15 @@ export class DeelContractsProvider {
 
   private async batchEmployeeIDsByContractIds(contractIds: readonly string[]) {
     const contracts = await getEmployeeIDsByContractIds.run({ contractIds }, this.db);
-    return contractIds.map(id => {
-      const businessId = contracts.find(contract => contract.contract_id === id)?.business_id;
-      if (!businessId) {
-        throw new Error(`Missing businessId for Deel contract ID [${id}]`);
-      }
-      return businessId;
-    });
+    return findByKeys(contractIds, contracts, contract => contract.contract_id).map(
+      (contract, index) => {
+        const businessId = contract?.business_id;
+        if (!businessId) {
+          throw new Error(`Missing businessId for Deel contract ID [${contractIds[index]}]`);
+        }
+        return businessId;
+      },
+    );
   }
 
   public getEmployeeIDByContractIdLoader = new DataLoader((contractIds: readonly string[]) =>
@@ -69,7 +72,7 @@ export class DeelContractsProvider {
   );
   private async batchEmployeesByContractIds(contractIds: readonly string[]) {
     const contracts = await getEmployeeIDsByContractIds.run({ contractIds }, this.db);
-    return rowsByKeys(contractIds, contracts, contract => contract.contract_id);
+    return findByKeys(contractIds, contracts, contract => contract.contract_id);
   }
 
   public getEmployeeByContractIdLoader = new DataLoader((contractIds: readonly string[]) =>

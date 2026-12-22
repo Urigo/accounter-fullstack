@@ -1,7 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { rowsByKeys } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type { IGetEmployeesByEmployerQuery, IGetEmployeesByIdQuery } from '../types.js';
 
@@ -26,9 +26,7 @@ export class EmployeesProvider {
     if (employerIDs.length) {
       return getEmployeesByEmployer
         .run({ employerIDs }, this.db)
-        .then(res =>
-          employerIDs.map(employerId => res.filter(employee => employee.employer === employerId)),
-        );
+        .then(res => filterByKeys(employerIDs, res, employee => employee.employer));
     }
     return [];
   }
@@ -41,7 +39,7 @@ export class EmployeesProvider {
     if (employeeIDs.length) {
       return getEmployeesById
         .run({ employeeIDs }, this.db)
-        .then(res => rowsByKeys(employeeIDs, res, employee => employee.business_id));
+        .then(res => findByKeys(employeeIDs, res, employee => employee.business_id));
     }
     return [];
   }

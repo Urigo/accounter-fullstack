@@ -4,7 +4,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { Currency } from '../../../shared/enums.js';
-import { rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CoinMarketCapProvider } from '../../app-providers/coinmarketcap.js';
@@ -97,7 +97,7 @@ export class CryptoExchangeProvider {
       },
       this.db,
     );
-    return rowsByKeys(symbols, currencies, currency => currency.symbol);
+    return findByKeys(symbols, currencies, currency => currency.symbol);
   }
 
   private getCryptoCurrenciesBySymbolLoader = new DataLoader((symbols: readonly string[]) =>

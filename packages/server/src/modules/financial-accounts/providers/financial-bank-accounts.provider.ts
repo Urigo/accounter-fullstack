@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -225,7 +226,7 @@ export class FinancialBankAccountsProvider {
       },
       this.db,
     );
-    return rowsByKeys(bankAccountIds, accounts, account => account.id);
+    return findByKeys(bankAccountIds, accounts, account => account.id);
   }
 
   public getFinancialBankAccountByIdLoader = new DataLoader((bankAccountIds: readonly string[]) =>
@@ -250,7 +251,7 @@ export class FinancialBankAccountsProvider {
 
   private async batchOwnedBankAccountsByIds(accountIds: readonly string[]) {
     const accounts = await getOwnedBankAccountsByIds.run({ accountIds }, this.db);
-    return rowsByKeys(accountIds, accounts, account => account.id);
+    return findByKeys(accountIds, accounts, account => account.id);
   }
 
   /** A bank account with its owner, number, bank and branch; undefined for any other account. */

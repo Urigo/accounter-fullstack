@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router';
 import { DashboardLayout as DashboardUI } from '../../components/layout/dashboard-layout.js';
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { FiltersContext } from '../../providers/filters-context.js';

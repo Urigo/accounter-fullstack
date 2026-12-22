@@ -7,6 +7,7 @@ import type {
   IInsertBankValueDateRestatementsQuery,
 } from '../__generated__/bank-value-date-restatements.types.js';
 import type { ChangedTransaction } from '../../../__generated__/types.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -159,7 +160,7 @@ export class BankValueDateRestatementsProvider {
       { chargeIds: [...chargeIds] },
       this.db,
     );
-    return chargeIds.map(id => rows.filter(row => row.charge_id === id));
+    return filterByKeys(chargeIds, rows, row => row.charge_id);
   }
 
   /** The restatements still open on a charge, oldest first. */

@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -359,7 +360,7 @@ export class BusinessesProvider {
       },
       this.db,
     );
-    return rowsByKeys(ids, businesses, fe => fe.id);
+    return findByKeys(ids, businesses, fe => fe.id);
   }
 
   public getBusinessByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -459,11 +460,7 @@ export class BusinessesProvider {
       },
       this.db,
     );
-    return rowsByKeys(
-      newBusinesses.map(nb => nb.id),
-      businesses,
-      b => b.id,
-    ).map(row => row ?? null);
+    return newBusinesses.map(nb => businesses.find(b => b.id === nb.id) ?? null);
   }
 
   public insertBusinessLoader = new DataLoader(

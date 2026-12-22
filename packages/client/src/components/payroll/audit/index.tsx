@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   PayrollAuditDocument,

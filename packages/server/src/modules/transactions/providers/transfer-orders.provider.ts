@@ -3,7 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IFillBusinessDetailsFromTransferOrderParams,
@@ -209,8 +209,8 @@ export class TransferOrdersProvider {
 
   private async batchTransferOrdersByTransactionIds(transactionIds: readonly string[]) {
     const orders = await getTransferOrdersByTransactionIds.run({ transactionIds }, this.db);
-    return rowsByKeys(transactionIds, orders, order => order.transaction_id).map(
-      row => row ?? null,
+    return findByKeys(transactionIds, orders, order => order.transaction_id).map(
+      order => order ?? null,
     );
   }
 

@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { parseStoredClientIntegrations } from '../helpers/clients.helper.js';
@@ -109,7 +110,7 @@ export class ClientsProvider {
     try {
       const matches = await getClientsByIds.run({ businessIds: ids }, this.db);
 
-      return rowsByKeys(ids, matches, match => match.business_id);
+      return findByKeys(ids, matches, match => match.business_id);
     } catch (e) {
       console.error(e);
       return ids.map(() => undefined);
@@ -131,7 +132,7 @@ export class ClientsProvider {
         this.getClientByIdLoader.prime(match.business_id, match);
       });
 
-      return rowsByKeys(greenInvoiceIds, matches, match => match.green_invoice_business_id);
+      return findByKeys(greenInvoiceIds, matches, match => match.green_invoice_business_id);
     } catch (e) {
       console.error(e);
       return greenInvoiceIds.map(() => undefined);

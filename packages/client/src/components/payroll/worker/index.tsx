@@ -1,5 +1,5 @@
 import { useCallback, type ReactElement } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { PayrollWorkerDocument, WorkerEmploymentType } from '../../../gql/graphql.js';
 import {

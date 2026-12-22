@@ -3,7 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteFinancialEntityQuery,
@@ -159,7 +159,7 @@ export class FinancialEntitiesProvider {
       },
       this.db,
     );
-    return rowsByKeys(ids, financialEntities, fe => fe.id);
+    return findByKeys(ids, financialEntities, fe => fe.id);
   }
 
   public getFinancialEntityByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -233,11 +233,7 @@ export class FinancialEntitiesProvider {
       },
       this.db,
     );
-    return rowsByKeys(
-      newFinancialEntities.map(fe => fe.name),
-      financialEntities,
-      fe => fe.name,
-    ).map(row => row ?? null);
+    return newFinancialEntities.map(fe => financialEntities.find(f => f.name === fe.name) ?? null);
   }
 
   public insertFinancialEntitiesLoader = new DataLoader(

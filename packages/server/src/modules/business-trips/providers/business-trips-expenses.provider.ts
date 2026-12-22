@@ -2,7 +2,8 @@ import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -85,9 +86,7 @@ export class BusinessTripExpensesProvider {
       },
       this.db,
     );
-    return businessTripIds.map(id =>
-      businessTrips.filter(record => record.business_trip_id === id),
-    );
+    return filterByKeys(businessTripIds, businessTrips, record => record.business_trip_id);
   }
 
   public getBusinessTripsExpensesByBusinessTripIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -101,7 +100,7 @@ export class BusinessTripExpensesProvider {
       },
       this.db,
     );
-    return rowsByKeys(expenseIds, businessTripsExpenses, record => record.id);
+    return findByKeys(expenseIds, businessTripsExpenses, record => record.id);
   }
 
   public getBusinessTripsExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>

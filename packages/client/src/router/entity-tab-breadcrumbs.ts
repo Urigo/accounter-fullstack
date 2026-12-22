@@ -1,4 +1,4 @@
-import type { Params } from 'react-router-dom';
+import type { Params } from 'react-router';
 import { getEnabledBusinessTabs } from '../components/business/business-tabs.js';
 import { resolveEntityTab } from '../components/financial-entity/resolve-entity-tab.js';
 import type { BusinessScreenData } from '../components/screens/businesses/business.js';

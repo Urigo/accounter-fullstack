@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore, type ReactElement } from 'react';
-import { useBlocker } from 'react-router-dom';
+import { useBlocker } from 'react-router';
 import {
   answerDiscardQuestion,
   confirmDiscardUnsavedChanges,

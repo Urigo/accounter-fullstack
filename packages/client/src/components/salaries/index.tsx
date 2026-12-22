@@ -1,6 +1,6 @@
 import { useCallback, useContext, useMemo, useState, type ReactElement } from 'react';
 import { Plus } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { z } from 'zod';
 import { AllEmployeesByEmployerDocument, SalaryScreenRecordsDocument } from '../../gql/graphql.js';

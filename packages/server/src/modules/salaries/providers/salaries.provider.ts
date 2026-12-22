@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { salaryMonthYear } from '../helpers/employer-cost.helper.js';
@@ -388,7 +389,7 @@ export class SalariesProvider {
 
   private async batchGetSalaryRecordsByChargeIds(chargeIds: stringArray) {
     const salaries = await getSalaryRecordsByChargeIds.run({ chargeIds }, this.db);
-    return chargeIds.map(id => salaries.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, salaries, record => record.charge_id);
   }
 
   public getSalaryRecordsByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>

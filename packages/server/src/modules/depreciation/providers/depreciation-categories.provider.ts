@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { getCacheInstance, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { getCacheInstance } from '../../../shared/helpers/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
   IDeleteDepreciationCategoryParams,
@@ -81,7 +82,7 @@ export class DepreciationCategoriesProvider {
       },
       this.dbProvider,
     );
-    return rowsByKeys(depreciationCategoriesIds, categories, category => category.id);
+    return findByKeys(depreciationCategoriesIds, categories, category => category.id);
   }
 
   public getDepreciationCategoriesByIdLoader = new DataLoader(

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { TaxReportDocument } from '../../../gql/graphql.js';
 import {

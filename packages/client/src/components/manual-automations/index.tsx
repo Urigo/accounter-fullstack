@@ -10,7 +10,7 @@ import {
   Unplug,
   XCircle,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../gql/graphql.js';
 import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-business-address-suggestion.js';
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';

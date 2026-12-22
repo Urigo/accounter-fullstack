@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { getCacheInstance, rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { getCacheInstance } from '../../../shared/helpers/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type { IGetAllCountriesQuery, IGetAllCountriesResult } from '../types.js';
 
@@ -38,7 +39,7 @@ export class CountriesProvider {
 
   private async batchCountryByCode(codes: readonly string[]) {
     const countries = await this.getAllCountries();
-    return rowsByKeys(codes, countries, country => country.code);
+    return findByKeys(codes, countries, country => country.code);
   }
 
   public getCountryByCodeLoader = new DataLoader(

@@ -1,6 +1,6 @@
 import { useCallback, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import type { VatReportFilter } from '../../../gql/graphql.js';
 import { Button } from '../../ui/button.js';
 import { shiftVatReportMonth, vatReportHref, vatReportMonth } from './utils.js';

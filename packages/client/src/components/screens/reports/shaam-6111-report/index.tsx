@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useContext, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   Shaam6111ReportScreenDocument,

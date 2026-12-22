@@ -3,7 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { rowsByKeys } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { adminBusinessUpdateSchema } from '../helpers/admin-businesses.helper.js';
 import type {
@@ -143,7 +143,7 @@ export class AdminBusinessesProvider {
     adminBusinesses.map(adminBusiness => {
       this.getAdminBusinessByIdLoader.prime(adminBusiness.id, adminBusiness);
     });
-    return rowsByKeys(ids, adminBusinesses, admin => admin.id);
+    return findByKeys(ids, adminBusinesses, admin => admin.id);
   }
 
   public getAdminBusinessByIdLoader = new DataLoader((ids: readonly string[]) =>

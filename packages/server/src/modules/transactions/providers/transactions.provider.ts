@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -277,13 +278,9 @@ export class TransactionsProvider {
       },
       this.db,
     );
-    return ids.map(id => {
-      const transaction = transactions.find(transaction => transaction.id === id);
-      if (!transaction) {
-        return new Error(`Transaction ID="${id}" not found`);
-      }
-      return transaction;
-    });
+    return findByKeys(ids, transactions, transaction => transaction.id).map(
+      (transaction, index) => transaction ?? new Error(`Transaction ID="${ids[index]}" not found`),
+    );
   }
 
   public transactionByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -309,7 +306,7 @@ export class TransactionsProvider {
     transactions.map(t => {
       this.transactionByIdLoader.prime(t.id, t);
     });
-    return chargeIds.map(id => transactions.filter(transaction => transaction.charge_id === id));
+    return filterByKeys(chargeIds, transactions, transaction => transaction.charge_id);
   }
 
   public transactionsByChargeIDLoader = new DataLoader((keys: readonly string[]) =>

@@ -1,4 +1,4 @@
-import type { ShouldRevalidateFunction } from 'react-router-dom';
+import type { ShouldRevalidateFunction } from 'react-router';
 import { UserContextDocument } from '../../gql/graphql.js';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../helpers/remembered-user-context.js';
 import {
