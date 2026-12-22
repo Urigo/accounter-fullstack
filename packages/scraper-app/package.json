@@ -32,7 +32,6 @@
     "@fastify/websocket": "11.3.8",
     "date-fns": "4.4.0",
     "fastify": "5.12.8",
-    "graphql-request": "7.4.0",
     "lucide-react": "1.92.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

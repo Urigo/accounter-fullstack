@@ -1,4 +1,3 @@
-import { GraphQLClient } from 'graphql-request';
 import type {
   HapoalimForeignTransactions,
   HapoalimForeignTransferBeneficiaries,
@@ -35,6 +34,7 @@ import type {
 } from '../scrapers/otsar-hahayal.js';
 import type { PayoneerData } from '../scrapers/payoneer.js';
 import type { DecoratedSwiftTransactions, DecoratedTransferOrders } from '../scrapers/poalim.js';
+import { requestGraphQL } from './http.js';
 import {
   amexVars,
   APPLY_OTSAR_CREDITCARD_RESTATEMENTS,
@@ -124,9 +124,10 @@ export type PoalimSecurityBalancesUploadResult =
   UploadPoalimSecurityBalancesMutation['uploadPoalimSecurityBalances'];
 
 export function createUploadClient(serverUrl: string, apiKey: string) {
-  const gql = new GraphQLClient(serverUrl, {
-    headers: { 'X-API-Key': apiKey },
-  });
+  const gql = {
+    request: <T>(query: string, variables: object) =>
+      requestGraphQL<T>({ url: serverUrl, query, variables, headers: { 'X-API-Key': apiKey } }),
+  };
 
   async function request<K extends string>(
     doc: string,
