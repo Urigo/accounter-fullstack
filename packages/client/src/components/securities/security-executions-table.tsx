@@ -8,6 +8,7 @@ import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.js';
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
+import { SecurityEventDateCell } from './security-event-date-cell.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -48,6 +49,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
     capitalTaxValue {
       raw
       formatted
+    }
+    eventDate {
+      id
+      date
+      source
+      note
+      isLocked
     }
   }
 `;
@@ -194,6 +202,9 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
         <TableRow>
           <TableHead>Trade Date</TableHead>
           <TableHead>Value Date</TableHead>
+          <TableHead title="The date the ledger and the capital gain price this execution at">
+            Event Date
+          </TableHead>
           <TableHead>Type</TableHead>
           <TableHead>Quantity</TableHead>
           <TableHead>Price</TableHead>
@@ -217,6 +228,9 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 {formatSecurityDate(execution.valueDate ?? execution.settlementDate)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <SecurityEventDateCell executionId={execution.id} eventDate={execution.eventDate} />
               </TableCell>
               <TableCell>
                 <div className="flex flex-row flex-wrap items-center gap-1">

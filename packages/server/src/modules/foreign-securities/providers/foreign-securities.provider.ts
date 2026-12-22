@@ -884,38 +884,6 @@ export class ForeignSecuritiesProvider {
     );
   }
 
-  /** Memo for {@link getSecurityOwnerTransactionsByExecutionId}; the provider lives for one operation. */
-  private ownerTransactionsCache = new Map<string, Promise<Map<string, MatchedTransaction>>>();
-
-  /**
-   * The cash transaction each of the owner's executions of an execution's security was paired
-   * with, by execution id — the movement a purchase's cost was booked from, and so the rate it was
-   * booked at. Pairs the same way the security's own page does (see
-   * {@link getSecurityBusinessHistory}). Empty when the key belongs to no security business.
-   */
-  public async getSecurityOwnerTransactionsByExecutionId(
-    execution: Pick<SecurityExecutionRow, 'security'>,
-    ownerId: string,
-  ): Promise<Map<string, MatchedTransaction>> {
-    const securityBusiness =
-      await this.securityBusinessesProvider.getSecurityBusinessByIdentifierLoader.load({
-        ownerId,
-        type: 'POALIM_SECURITY_KEY',
-        value: execution.security,
-      });
-    if (!securityBusiness) {
-      return new Map();
-    }
-
-    const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    const cached = this.ownerTransactionsCache.getOrInsertComputed(cacheKey, () =>
-      this.getSecurityBusinessHistory(securityBusiness).then(
-        ({ transactionByExecutionId }) => transactionByExecutionId,
-      ),
-    );
-    return cached;
-  }
-
   /**
    * The whole ingested life of one security business: every execution of every Poalim key it
    * is known by, each carrying the cash movement (and so the charge) behind it.
