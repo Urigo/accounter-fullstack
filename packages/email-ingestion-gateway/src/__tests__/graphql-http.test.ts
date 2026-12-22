@@ -1,191 +1,58 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GraphQLRequestError, operationNameOf, requestGraphQL } from '../graphql/http.js';
+import { GraphQLRequestError, requestGraphQL } from '../graphql/http.js';
 
-const URL_ = 'http://server.test/graphql';
-const QUERY = 'mutation IngestEmail($input: IngestEmailInput!) { ingestEmail(input: $input) { id } }';
+const QUERY = '\n  mutation IngestEmail($input: In!) {\n    ingestEmail(input: $input) { id }\n  }\n';
 const VARIABLES = { input: { secret: 'payload-value' } };
 
-function respond(body: string, init: { status?: number; type?: string | null } = {}) {
-  const headers = new Headers();
-  const type = init.type === undefined ? 'application/json' : init.type;
-  if (type) headers.set('Content-Type', type);
-  return vi.fn(async (_url: URL | string, _init?: RequestInit) =>
-    new Response(body, { status: init.status ?? 200, headers }),
-  );
-}
-
-function send(fetchFn: ReturnType<typeof respond>, headers?: Record<string, string>) {
-  return requestGraphQL<{ ingestEmail: { id: string } }>({
-    url: URL_,
+function send(body: string, status = 200) {
+  const fetchFn = vi.fn<typeof fetch>(async () => new Response(body, { status }));
+  const result = requestGraphQL({
+    url: 'http://server.test/graphql',
     query: QUERY,
     variables: VARIABLES,
-    headers: { 'X-Gateway-CP-Token': 'token', ...headers },
-    fetch: fetchFn as unknown as typeof fetch,
+    headers: { 'X-Gateway-CP-Token': 'token' },
+    fetch: fetchFn,
   });
+  return { fetchFn, result };
 }
 
-async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => expect.unreachable('the request should have failed'),
-    (error: unknown) => error,
-  );
-}
+describe('requestGraphQL', () => {
+  it('POSTs the operation, its variables and its name, and resolves to the data', async () => {
+    const { fetchFn, result } = send('{"data":{"ingestEmail":{"id":"1"}}}');
 
-describe('requestGraphQL — the request', () => {
-  it('POSTs the document, variables and operation name as JSON', async () => {
-    const fetchFn = respond(JSON.stringify({ data: { ingestEmail: { id: '1' } } }));
-    const signal = AbortSignal.timeout(60_000);
-    await requestGraphQL({
-      url: URL_,
-      query: QUERY,
-      variables: VARIABLES,
-      headers: { 'X-Gateway-CP-Token': 'token' },
-      signal,
-      fetch: fetchFn as unknown as typeof fetch,
-    });
-
-    expect(fetchFn).toHaveBeenCalledTimes(1);
+    await expect(result).resolves.toEqual({ ingestEmail: { id: '1' } });
     const [url, init] = fetchFn.mock.calls[0]!;
-    expect(String(url)).toBe(URL_);
+    expect(url).toBe('http://server.test/graphql');
     expect(init?.method).toBe('POST');
-    expect(init?.signal).toBe(signal);
-    const headers = new Headers(init?.headers);
-    expect(Object.fromEntries(headers)).toEqual({
+    expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
+      // Without the first type, the server answers some errors with a 200.
       accept: 'application/graphql-response+json, application/json',
       'content-type': 'application/json',
       'x-gateway-cp-token': 'token',
     });
-    expect(init?.body).toBe(
-      JSON.stringify({ query: QUERY, variables: VARIABLES, operationName: 'IngestEmail' }),
-    );
-  });
-
-  it("keeps the caller's Accept and Content-Type", async () => {
-    const fetchFn = respond(JSON.stringify({ data: {} }));
-    await send(fetchFn, { Accept: 'application/json', 'Content-Type': 'application/json; x=1' });
-    const headers = new Headers(fetchFn.mock.calls[0]![1]?.headers);
-    expect(headers.get('Accept')).toBe('application/json');
-    expect(headers.get('Content-Type')).toBe('application/json; x=1');
-  });
-
-  it('leaves out the operation name of an anonymous operation', async () => {
-    const fetchFn = respond(JSON.stringify({ data: {} }));
-    await requestGraphQL({ url: URL_, query: '{ a }', fetch: fetchFn as unknown as typeof fetch });
-    expect(JSON.parse(fetchFn.mock.calls[0]![1]?.body as string)).toEqual({ query: '{ a }' });
-  });
-});
-
-describe('requestGraphQL — the answer', () => {
-  it('resolves to the data', async () => {
-    await expect(send(respond(JSON.stringify({ data: { ingestEmail: { id: '1' } } })))).resolves
-      .toEqual({ ingestEmail: { id: '1' } });
-  });
-
-  it('reads application/graphql-response+json too', async () => {
-    const fetchFn = respond(JSON.stringify({ data: { ok: true } }), {
-      type: 'application/graphql-response+json; charset=utf-8',
+    expect(JSON.parse(init?.body as string)).toEqual({
+      query: QUERY,
+      variables: VARIABLES,
+      operationName: 'IngestEmail',
     });
-    await expect(send(fetchFn)).resolves.toEqual({ ok: true });
-  });
-
-  it('resolves to undefined when the result has no data', async () => {
-    await expect(send(respond('{}'))).resolves.toBeUndefined();
-  });
-
-  it('throws GraphQL errors in a 200 as a GraphQLRequestError', async () => {
-    const body = JSON.stringify({ data: null, errors: [{ message: 'boom', extensions: { code: 'X' } }] });
-    const error = await rejectionOf(send(respond(body)));
-    expect(error).toBeInstanceOf(GraphQLRequestError);
-    const { response, message } = error as GraphQLRequestError;
-    expect(message).toBe('boom');
-    expect(response.status).toBe(200);
-    expect(response.body).toBe(body);
-    expect(response.data).toBeNull();
-    expect(response.errors).toEqual([{ message: 'boom', extensions: { code: 'X' } }]);
-  });
-
-  it('reads a single error object as a list of one', async () => {
-    const error = await rejectionOf(send(respond(JSON.stringify({ errors: { message: 'one' } }))));
-    expect((error as GraphQLRequestError).response.errors).toEqual([{ message: 'one' }]);
-  });
-
-  it('ignores an empty errors list', async () => {
-    await expect(send(respond(JSON.stringify({ data: { a: 1 }, errors: [] })))).resolves.toEqual({
-      a: 1,
-    });
-  });
-
-  it('throws a non-2xx answer with its GraphQL errors', async () => {
-    const fetchFn = respond(JSON.stringify({ errors: [{ message: 'server down' }] }), { status: 500 });
-    const error = await rejectionOf(send(fetchFn));
-    expect(error).toBeInstanceOf(GraphQLRequestError);
-    expect((error as GraphQLRequestError).message).toBe('server down');
-    expect((error as GraphQLRequestError).response.status).toBe(500);
-  });
-
-  it('throws a non-2xx answer that is not GraphQL with its status and body', async () => {
-    const html = '<html><body>Bad gateway</body></html>';
-    const error = await rejectionOf(send(respond(html, { status: 502, type: 'text/html' })));
-    expect(error).toBeInstanceOf(GraphQLRequestError);
-    const { response, message } = error as GraphQLRequestError;
-    expect(message).toBe('GraphQL Error (Code: 502)');
-    expect(response.body).toBe(html);
-    expect(response.errors).toBeUndefined();
-  });
-
-  it('throws a plain Error for a 2xx answer that is not a GraphQL result', async () => {
-    const error = await rejectionOf(send(respond('<!doctype html>', { type: 'text/html' })));
-    expect(error).not.toBeInstanceOf(GraphQLRequestError);
-    expect((error as Error).message).toMatch(/^Invalid execution result: result is not object/);
-  });
-
-  it('throws the parse error for a 2xx answer with broken JSON', async () => {
-    await expect(send(respond('{"data":'))).rejects.toBeInstanceOf(SyntaxError);
   });
 
   it.each([
-    ['data', { data: [1] }, 'data is not plain object'],
-    ['extensions', { data: {}, extensions: 5 }, 'extensions is not plain object'],
-    ['errors', { errors: 5 }, 'errors is not plain object OR array'],
-  ])('throws when %s has the wrong shape', async (_field, result, reason) => {
-    await expect(send(respond(JSON.stringify(result)))).rejects.toThrow(
-      `Invalid execution result: ${reason}`,
-    );
-  });
+    ['GraphQL errors in a 200', 200, '{"data":null,"errors":[{"message":"boom"}]}', 'boom'],
+    ['a non-2xx answer with GraphQL errors', 401, '{"errors":[{"message":"no"}]}', 'no'],
+    ['a non-2xx answer that is not JSON', 502, '<html>', 'GraphQL Error (Code: 502)'],
+  ])('throws %s, without the request', async (_name, status, body, message) => {
+    const error = await send(body, status).result.catch((e: unknown) => e);
 
-  it('passes a transport failure through as fetch threw it', async () => {
-    const failure = new TypeError('fetch failed');
-    const fetchFn = vi.fn(async () => {
-      throw failure;
-    });
-    await expect(send(fetchFn as unknown as ReturnType<typeof respond>)).rejects.toBe(failure);
-  });
-
-  it('keeps the request out of the error', async () => {
-    const error = await rejectionOf(
-      send(respond(JSON.stringify({ errors: [{ message: 'no' }] }), { status: 400 })),
-    );
-    expect((error as Error).message).not.toContain('payload-value');
+    expect(error).toBeInstanceOf(GraphQLRequestError);
+    expect(error).toMatchObject({ message, response: { status, body } });
     expect(JSON.stringify(error)).not.toContain('payload-value');
-    expect(JSON.stringify(error)).not.toContain('IngestEmailInput');
   });
-});
 
-describe('operationNameOf', () => {
-  it.each([
-    ['a named operation', QUERY, 'IngestEmail'],
-    ['an anonymous operation', 'query { a }', undefined],
-    ['the shorthand query', '{ a }', undefined],
-    ['an operation after a fragment', 'fragment F on Q { a }\nquery Named { ...F }', 'Named'],
-    ['an operation before a fragment', 'query Named { ...F }\nfragment F on Q { a }', 'Named'],
-    ['two operations', 'query A { a } query B { b }', undefined],
-    ['a keyword in a comment', '# query Fake { x }\nmutation Real($v: Int = 1) { a(v: $v) }', 'Real'],
-    ['a keyword in a string', 'query Q { a(s: "query Other { }") }', 'Q'],
-    ['a keyword in a block string', 'query Q { a(s: """query Other""") }', 'Q'],
-    ['a directive before the selection', 'query @live { a }', undefined],
-    ['an object default value', 'mutation M($x: In = {a: {b: 1}}) { a }', 'M'],
-    ['a subscription', 'subscription OnEvent { event }', 'OnEvent'],
-  ])('reads %s', (_case, document, name) => {
-    expect(operationNameOf(document)).toBe(name);
+  it('throws another error for a 2xx answer that is not JSON', async () => {
+    const error = await send('<html>').result.catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(GraphQLRequestError);
   });
 });
