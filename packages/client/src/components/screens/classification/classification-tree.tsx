@@ -9,6 +9,7 @@ import { Switch } from '../../ui/switch.js';
 import { EntityRow } from './entity-row.js';
 import { countUnderNodes, visibleNodeIds } from './utils/placement.js';
 import { nextSelection } from './utils/selection.js';
+import { nestUnderSortCodes } from './utils/sort-code-branches.js';
 import {
   isClassificationDragData,
   isEditableEntity,
@@ -27,7 +28,15 @@ const ENTITY_PAGE_SIZE = 100;
 
 type TreeRow =
   | { type: 'node'; node: ClassificationNode; depth: number; hasChildren: boolean }
-  | { type: 'entity'; entity: ClassificationEntity; depth: number }
+  | {
+      type: 'entity';
+      entity: ClassificationEntity;
+      depth: number;
+      /** Set on a sort code that entities inherit from: how many, and whether they show. */
+      branch?: { count: number; expanded: boolean };
+      /** The row sits under the sort code it inherits its IRS code from. */
+      nested?: boolean;
+    }
   | { type: 'more'; nodeId: string; remaining: number; depth: number };
 
 type NodeRowProps = {
@@ -175,6 +184,9 @@ export function ClassificationTree({
   );
   // How many entities show under a node, once "Show more" was used.
   const [entityLimits, setEntityLimits] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // The sort code branches that were closed: a branch is open until then, so that opening an IRS
+  // code still shows everything under it.
+  const [collapsedBranches, setCollapsedBranches] = useState<ReadonlySet<string>>(() => new Set());
   const anchorRef = useRef<string | null>(null);
 
   const counts = useMemo(() => countUnderNodes(nodes, byNode), [nodes, byNode]);
@@ -212,13 +224,44 @@ export function ClassificationTree({
       const isOpen = searching || expanded.has(node.id);
       open.set(node.id, isOpen);
       if (isOpen) {
-        const shown =
-          searching && !labelMatched.has(node.id)
-            ? entities.filter(entity => entity.name.toLowerCase().includes(needle))
-            : entities;
+        // An entity that only inherits its IRS code sits under its sort code, which is a branch.
+        const { items, children } = nestUnderSortCodes(entities, placements);
+        const filtering = searching && !labelMatched.has(node.id);
+        const matches = (entity: ClassificationEntity): boolean =>
+          entity.name.toLowerCase().includes(needle);
+        // While searching, a sort code stays for a matching entity under it, and a matching sort
+        // code keeps every entity under it.
+        const shown = filtering
+          ? items.filter(item => matches(item) || (children.get(item.id) ?? []).some(matches))
+          : items;
         const limit = entityLimits.get(node.id) ?? ENTITY_PAGE_SIZE;
         for (const entity of shown.slice(0, limit)) {
-          result.push({ type: 'entity', entity, depth: depth + 1 });
+          const under = children.get(entity.id);
+          if (!under) {
+            result.push({ type: 'entity', entity, depth: depth + 1 });
+            continue;
+          }
+          const branchOpen = searching || !collapsedBranches.has(entity.id);
+          result.push({
+            type: 'entity',
+            entity,
+            depth: depth + 1,
+            branch: { count: under.length, expanded: branchOpen },
+          });
+          if (!branchOpen) continue;
+          const shownUnder = filtering && !matches(entity) ? under.filter(matches) : under;
+          const underLimit = entityLimits.get(entity.id) ?? ENTITY_PAGE_SIZE;
+          for (const child of shownUnder.slice(0, underLimit)) {
+            result.push({ type: 'entity', entity: child, depth: depth + 2, nested: true });
+          }
+          if (shownUnder.length > underLimit) {
+            result.push({
+              type: 'more',
+              nodeId: entity.id,
+              remaining: shownUnder.length - underLimit,
+              depth: depth + 2,
+            });
+          }
         }
         if (shown.length > limit) {
           result.push({
@@ -231,7 +274,7 @@ export function ClassificationTree({
       }
     }
     return result;
-  }, [nodes, visible, byNode, expanded, search, entityLimits]);
+  }, [nodes, visible, byNode, placements, expanded, collapsedBranches, search, entityLimits]);
 
   // The entity rows in view, in order: range selection and dragging work on these only.
   const entityIds = useMemo(
@@ -259,6 +302,14 @@ export function ClassificationTree({
       const next = new Set(prev);
       if (next.has(nodeId)) next.delete(nodeId);
       else next.add(nodeId);
+      return next;
+    });
+  }, []);
+  const toggleBranch = useCallback((entityId: string): void => {
+    setCollapsedBranches(prev => {
+      const next = new Set(prev);
+      if (next.has(entityId)) next.delete(entityId);
+      else next.add(entityId);
       return next;
     });
   }, []);
@@ -309,7 +360,10 @@ export function ClassificationTree({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setExpanded(new Set(nodes.map(n => n.id)))}
+              onClick={() => {
+                setExpanded(new Set(nodes.map(n => n.id)));
+                setCollapsedBranches(new Set());
+              }}
             >
               Expand all
             </Button>
@@ -376,7 +430,13 @@ export function ClassificationTree({
                 onToggle={handleToggle}
                 getDragIds={getDragIds}
                 indent={row.depth * INDENT_PX + 8}
-                inheritedHint={inheritedHint(row.entity, placements.get(row.entity.id))}
+                // Under its sort code the row needs no hint of where its code comes from.
+                inheritedHint={
+                  row.nested ? undefined : inheritedHint(row.entity, placements.get(row.entity.id))
+                }
+                branchExpanded={row.branch?.expanded}
+                branchCount={row.branch?.count}
+                onToggleBranch={row.branch ? toggleBranch : undefined}
               />
             ),
           )
