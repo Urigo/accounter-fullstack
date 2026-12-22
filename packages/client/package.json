@@ -36,7 +36,7 @@
     "@accounter/shaam6111-generator": "workspace:^",
     "@atlaskit/pragmatic-drag-and-drop": "4.0.0",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "3.0.0",
-    "@auth0/auth0-react": "2.31.0",
+    "@auth0/auth0-react": "2.32.0",
     "@fontsource-variable/frank-ruhl-libre": "5.3.1",
     "@fontsource-variable/noto-sans-hebrew": "5.3.1",
     "@hookform/resolvers": "7.0.8",

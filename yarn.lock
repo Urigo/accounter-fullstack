@@ -70,7 +70,7 @@ __metadata:
     "@accounter/shaam6111-generator": "workspace:^"
     "@atlaskit/pragmatic-drag-and-drop": "npm:4.0.0"
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "npm:3.0.0"
-    "@auth0/auth0-react": "npm:2.31.0"
+    "@auth0/auth0-react": "npm:2.32.0"
     "@fontsource-variable/frank-ruhl-libre": "npm:5.3.1"
     "@fontsource-variable/noto-sans-hebrew": "npm:5.3.1"
     "@hookform/resolvers": "npm:7.0.8"
@@ -688,37 +688,37 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@auth0/auth0-auth-js@npm:^1.17.0":
-  version: 1.18.0
-  resolution: "@auth0/auth0-auth-js@npm:1.18.0"
+"@auth0/auth0-auth-js@npm:^1.19.0":
+  version: 1.19.0
+  resolution: "@auth0/auth0-auth-js@npm:1.19.0"
   dependencies:
-    jose: "npm:^6.0.8"
-    openid-client: "npm:^6.8.0"
-  checksum: 10c0/ba5352b746d26763fda3350c8fd439f03c4b5c62c261bc0737134f2639336d3d07244485ba9d14b8248a02397f24f7eced9000d184cc2c757b12a9d3184defff
+    jose: "npm:^6.1.0"
+    openid-client: "npm:^6.9.1"
+  checksum: 10c0/2233ec668f8c07d07d8263bd0fdb0e70a584739b24499e4b3a68601e6cf95e9468c6fa324b08fa57b4cc3d13f5ee157f12cc8fdbf898012e64796b2c5f1b457e
   languageName: node
   linkType: hard
 
-"@auth0/auth0-react@npm:2.31.0":
-  version: 2.31.0
-  resolution: "@auth0/auth0-react@npm:2.31.0"
+"@auth0/auth0-react@npm:2.32.0":
+  version: 2.32.0
+  resolution: "@auth0/auth0-react@npm:2.32.0"
   dependencies:
-    "@auth0/auth0-spa-js": "npm:^2.31.0"
+    "@auth0/auth0-spa-js": "npm:^2.32.0"
   peerDependencies:
     react: ^16.11.0 || ^17 || ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
     react-dom: ^16.11.0 || ^17 || ^18 || ~19.0.1 || ~19.1.2 || ^19.2.1
-  checksum: 10c0/09efbbc2638bba45030d8d7da4b055d7c5f410cc48c917357d34ec3cff1f509e558e21380a2d6d3003a581080a5d1ffd84f49f588f3de3c2891d63a9705a84b4
+  checksum: 10c0/6d0432886c1dbd49b8477861b30260d112683af8d245558e4c7cd666d4d9e2ae5e762404b761244ac130b3bf3b37dcbbc0f2dc5ede9e6648e98d7e716313b2bb
   languageName: node
   linkType: hard
 
-"@auth0/auth0-spa-js@npm:^2.31.0":
-  version: 2.31.0
-  resolution: "@auth0/auth0-spa-js@npm:2.31.0"
+"@auth0/auth0-spa-js@npm:^2.32.0":
+  version: 2.32.0
+  resolution: "@auth0/auth0-spa-js@npm:2.32.0"
   dependencies:
-    "@auth0/auth0-auth-js": "npm:^1.17.0"
+    "@auth0/auth0-auth-js": "npm:^1.19.0"
     browser-tabs-lock: "npm:^1.3.0"
     dpop: "npm:^2.1.1"
     es-cookie: "npm:~1.3.2"
-  checksum: 10c0/c6011256497ee2b4f6302dbe03045cc433778bd0b8cb485e9bf1b2535e028f59f5c6f1fda758d59805f5ebcdb5b90ca35839491d3bdc3ffa324ee89569dd5794
+  checksum: 10c0/864e43ebb11a383a1be98a76acf23240fe4dba76a3915a7cfa2b4ea2694005e7f77042b8b40edd9824c06aa2c483c5cc6b993d24e783b1bcbd0886fe324531a8
   languageName: node
   linkType: hard
 
@@ -15386,7 +15386,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jose@npm:6.3.0, jose@npm:^6.0.8, jose@npm:^6.2.18":
+"jose@npm:6.3.0":
   version: 6.3.0
   resolution: "jose@npm:6.3.0"
   checksum: 10c0/2aee88737a925ca93c96687b3ea6ed17494017c5fc38ead15fa84eaa9db9410aad8236823a6a949dc177bc51c2736a1acb64b47bd57cf6de8d547396f01552a1
@@ -15404,6 +15404,13 @@ __metadata:
   version: 5.10.0
   resolution: "jose@npm:5.10.0"
   checksum: 10c0/e20d9fc58d7e402f2e5f04e824b8897d5579aae60e64cb88ebdea1395311c24537bf4892f7de413fab1acf11e922797fb1b42269bc8fc65089a3749265ccb7b0
+  languageName: node
+  linkType: hard
+
+"jose@npm:^6.1.0, jose@npm:^6.2.18":
+  version: 6.3.1
+  resolution: "jose@npm:6.3.1"
+  checksum: 10c0/3d5389b9de826b1ec2a51677ba41b986f2c034ee5505c39290ba8d5f925c46cd23e563c1fee39891b129060aeea99102ffabb0ad37ab3510d48cdd28479c15df
   languageName: node
   linkType: hard
 
@@ -17023,7 +17030,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"openid-client@npm:^6.8.0":
+"openid-client@npm:^6.9.1":
   version: 6.9.1
   resolution: "openid-client@npm:6.9.1"
   dependencies:
