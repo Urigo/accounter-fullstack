@@ -196,11 +196,7 @@ describe('clientMonthlyChargeDraft', () => {
     );
   });
 
-  // The VAT type is deduced against the client's own country instead of the owner's locality, so
-  // every client that is not an exempt dealer is charged local VAT, abroad too. The monthly batch
-  // (periodicalDocumentDrafts) drafts the same contract as EXEMPT. Expected to fail until this
-  // draft deduces VAT as the batch does: flip to `it` then.
-  it.fails('charges no local VAT to a client abroad, as the monthly batch does', async () => {
+  it('charges no local VAT to a client abroad, as the monthly batch does', async () => {
     contracts = [contract('current', { client_id: FOREIGN_CLIENT })];
 
     const draft = await draftFor(FOREIGN_CLIENT);

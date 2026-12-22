@@ -152,11 +152,9 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         );
       }
 
-      const income = getIncomeRecordsFromDocuments(
-        openIssuedDocuments.map(doc =>
-          greenInvoiceDocuments.find(gd => gd.id === doc.external_id)!,
-        ),
-      );
+      // Only the open documents Green Invoice returned: one it failed to return has no lines to
+      // copy, and the draft falls back to the payments when none is left
+      const income = getIncomeRecordsFromDocuments(greenInvoiceDocuments);
 
       if (income.length === 0 && transactions.length > 0) {
         income.push(
@@ -431,6 +429,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
       return drafts;
     },
     clientMonthlyChargeDraft: async (_, { clientId, issueMonth }, { injector }) => {
+      const { locality } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const clientContracts = await injector
         .get(ContractsProvider)
         .getContractsByClientIdLoader.load(clientId);
@@ -481,11 +480,8 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
 
       const description = buildContractDocumentDescription(contract, issueMonth);
 
-      const vatType = await deduceVatTypeFromBusiness(
-        injector,
-        business.country,
-        contract.client_id,
-      );
+      // Against the owner's locality, as every other draft: a client abroad pays no local VAT
+      const vatType = await deduceVatTypeFromBusiness(injector, locality, contract.client_id);
 
       const draft: ResolversTypes['DocumentDraft'] = {
         remarks: createRemarks(contract),

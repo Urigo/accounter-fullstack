@@ -133,7 +133,8 @@ export async function getPaymentsFromTransactions(
       const payment: DocumentPaymentRecord = {
         currency: transaction.currency as Currency,
         currencyRate: undefined,
-        date: transaction.debit_date ?? transaction.event_date,
+        // The day the money arrived, as the document is dated (getDocumentDateOutOfTransactions)
+        date: transaction.debit_date_override ?? transaction.debit_date ?? transaction.event_date,
         price: Number(transaction.amount),
         type,
         transactionId: transaction.id,

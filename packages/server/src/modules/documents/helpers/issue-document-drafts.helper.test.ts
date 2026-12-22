@@ -277,10 +277,7 @@ describe('getPaymentsFromTransactions', () => {
     expect(payment!.date).toBe('2026-03-01');
   });
 
-  // The draft's date takes an overridden debit date over the bank one
-  // (getDocumentDateOutOfTransactions); its payment lines still take the bank's. Expected to fail
-  // until the payment date takes the override too: flip to `it` then.
-  it.fails('dates a payment by its overridden debit date, as the document is dated', async () => {
+  it('dates a payment by its overridden debit date, as the document is dated', async () => {
     const injector = injectorWith({
       'crypto-1': { id: 'crypto-1', type: 'CRYPTO_WALLET', account_number: null },
     });
