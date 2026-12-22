@@ -12,7 +12,7 @@ import { ReceiptsToIssueBadge, ReceiptsToIssueBadgeView } from '../receipts-to-i
 type QueryOptions = {
   query: unknown;
   context?: unknown;
-  variables?: { filters?: { chargesType?: unknown; withoutReceipt?: unknown } };
+  variables?: { filters?: { chargesType?: unknown; withPaymentsAwaitingReceipt?: unknown } };
 };
 
 const { useQueryMock, refetchMock } = vi.hoisted(() => ({
@@ -80,7 +80,7 @@ describe('ReceiptsToIssueBadge', () => {
     expect(options.query).toBe(HeaderReceiptsToIssueCountDocument);
     expect(options.context).toEqual({ suppressErrorToast: true });
     expect(options.variables?.filters?.chargesType).toBe(ChargeFilterType.Income);
-    expect(options.variables?.filters?.withoutReceipt).toBe(true);
+    expect(options.variables?.filters?.withPaymentsAwaitingReceipt).toBe(true);
     expect(badge()!.textContent).toContain('4');
   });
 

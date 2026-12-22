@@ -373,6 +373,72 @@ const CHARGES = {
       },
     ],
   },
+  // Income paid in two transfers, receipted one transfer at a time as each arrived
+  wirePartReceipted: {
+    transactions: [
+      { amount: '1930.41', currency: 'USD', eventDate: '2023-04-09', businessId: WIRE_CLIENT },
+      { amount: '869.59', currency: 'USD', eventDate: '2023-04-17', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-09',
+        total: 1930.41,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-2',
+      },
+    ],
+  },
+  wireFullyReceipted: {
+    transactions: [
+      { amount: '1000.00', currency: 'USD', eventDate: '2023-04-10', businessId: WIRE_CLIENT },
+      { amount: '500.00', currency: 'USD', eventDate: '2023-04-12', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-10',
+        total: 1000,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-3',
+      },
+      {
+        type: 'INVOICE_RECEIPT',
+        date: '2023-04-12',
+        total: 500,
+        vat: 0,
+        currency: 'USD',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'IR-1',
+      },
+    ],
+  },
+  // Receipted in shekels for a payment in dollars: no way to compare, so it counts as covered
+  wireReceiptedInShekels: {
+    transactions: [
+      { amount: '1000.00', currency: 'USD', eventDate: '2023-04-11', businessId: WIRE_CLIENT },
+      { amount: '500.00', currency: 'USD', eventDate: '2023-04-13', businessId: WIRE_CLIENT },
+    ],
+    documents: [
+      {
+        type: 'RECEIPT',
+        date: '2023-04-11',
+        total: 3700,
+        vat: 0,
+        currency: 'ILS',
+        creditorId: OWNER,
+        debtorId: WIRE_CLIENT,
+        serial: 'R-4',
+      },
+    ],
+  },
   ledgerOnly: {
     ledger: [
       { invoiceDate: '2024-06-30', valueDate: '2024-07-02', credit1: UMBRELLA, debit1: OWNER },
@@ -1064,6 +1130,29 @@ describe('ChargesProvider.getChargesByFilters', () => {
           withoutReceipt: true,
         }),
       ).toEqual(['consulting', 'empty']);
+    });
+
+    it('withPaymentsAwaitingReceipt keeps income with a payment no receipt covers yet', async () => {
+      expect(
+        await matching({
+          ...among(
+            'wirePartReceipted',
+            'wireFullyReceipted',
+            'wireReceiptedInShekels',
+            'wireWithReceipt',
+            'wireFeeSameDay',
+            'consulting',
+            'coffee',
+          ),
+          withPaymentsAwaitingReceipt: true,
+        }),
+      ).toEqual(['consulting', 'wireFeeSameDay', 'wirePartReceipted']);
+    });
+
+    it('withPaymentsAwaitingReceipt leaves out counterparties that need no invoices', async () => {
+      expect(
+        await matching({ ...among('exemptCounterparty'), withPaymentsAwaitingReceipt: true }),
+      ).toEqual([]);
     });
 
     it('withoutDocuments keeps charges with no documents of any type', async () => {

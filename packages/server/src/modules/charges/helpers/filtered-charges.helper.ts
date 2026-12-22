@@ -216,6 +216,7 @@ async function fetchChargesWindow(
         withIncompleteTransfers: filters?.withIncompleteTransfers,
         withoutInvoice: filters?.withoutInvoice,
         withoutReceipt: filters?.withoutReceipt,
+        withPaymentsAwaitingReceipt: filters?.withPaymentsAwaitingReceipt,
         withoutDocuments: filters?.withoutDocuments,
         withOpenDocuments: filters?.withOpenDocuments,
         withOpenIssues: filters?.withOpenIssues,

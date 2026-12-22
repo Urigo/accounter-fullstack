@@ -40,6 +40,7 @@ function makeCharge(overrides: Record<string, unknown> = {}) {
       miscExpensesCount: 0,
       depreciationRecordsCount: 0,
       invalidLedger: null,
+      paymentsAwaitingReceipt: [],
     },
     accountantApproval: 'UNAPPROVED',
     validationData: { missingInfo: [] as string[] },
