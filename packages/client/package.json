@@ -68,7 +68,7 @@
     "react-hook-form": "7.93.0",
     "react-number-format": "5.4.5",
     "react-relay": "21.0.1",
-    "react-router-dom": "7.18.6",
+    "react-router": "8.5.5",
     "react-to-pdf": "3.2.2",
     "recharts": "3.11.0",
     "relay-runtime": "21.0.1",

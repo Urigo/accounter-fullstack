@@ -1,4 +1,4 @@
-import { redirect, type LoaderFunctionArgs, type ShouldRevalidateFunction } from 'react-router-dom';
+import { redirect, type LoaderFunctionArgs, type ShouldRevalidateFunction } from 'react-router';
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
 import { readLoaderUserContext, rememberedUserContext } from './root-loader.js';
 

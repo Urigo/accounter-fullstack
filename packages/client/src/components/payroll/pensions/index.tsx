@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { PayrollPensionOverviewDocument } from '../../../gql/graphql.js';
 import { formatIls } from '../../../helpers/payroll.js';

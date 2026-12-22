@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { Form973EditingContext, type Form973Editing } from '../editing-context.js';
 import { Form973Sheet } from '../form-sheet.js';
 import { byTestId, cleanup, render } from '../../tax-form-print-kit/__tests__/render-helper.js';

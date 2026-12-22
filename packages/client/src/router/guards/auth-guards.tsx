@@ -1,5 +1,5 @@
 import { useContext, useEffect, type ReactElement } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { PageSkeleton } from '../../components/layout/page-skeleton.js';
 import { useSessionViewer, useViewer } from '../../hooks/use-viewer.js';

@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManualAutomationStep, ManualAutomationStepState } from '../../../gql/graphql.js';
 import { UserContext, type UserInfo } from '../../../providers/index.js';

@@ -1,6 +1,6 @@
 import { useContext, useMemo, type ReactElement } from 'react';
 import { ReceiptText } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { HeaderReceiptsToIssueCountDocument } from '../../gql/graphql.js';
 import { formatTimelessDateString } from '../../helpers/dates.js';

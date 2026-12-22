@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Building2, FileSearch, Receipt } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
 import { ROUTES } from '../../router/routes.js';
 import {
