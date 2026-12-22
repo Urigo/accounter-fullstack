@@ -103,7 +103,7 @@ __metadata:
     html2canvas-pro: "npm:2.6.4"
     iconv-lite: "npm:0.7.3"
     json-bigint-patch: "npm:0.0.9"
-    lucide-react: "npm:1.92.0"
+    lucide-react: "npm:1.94.0"
     meros: "npm:1.3.2"
     next-themes: "npm:0.4.6"
     pdfjs-dist: "npm:6.5.438"
@@ -358,7 +358,7 @@ __metadata:
     date-fns: "npm:4.4.0"
     fastify: "npm:5.12.8"
     graphql-request: "npm:7.4.0"
-    lucide-react: "npm:1.92.0"
+    lucide-react: "npm:1.94.0"
     msw: "npm:3.0.7"
     react: "npm:19.3.1"
     react-dom: "npm:19.3.1"
@@ -16135,16 +16135,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"lucide-react@npm:1.92.0":
-  version: 1.92.0
-  resolution: "lucide-react@npm:1.92.0"
+"lucide-react@npm:1.94.0":
+  version: 1.94.0
+  resolution: "lucide-react@npm:1.94.0"
   peerDependencies:
     "@types/react": "*"
     react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/d1d3bf6c90c29d964ace558955af552592c99e1c194f7da554595b6d1c55da745d236d4312a3e1cc9f20629963777fc4650161da61ead175609e149caf6eac1f
+  checksum: 10c0/bc2b318c95e38ecde654872135d0b8826a343162134e2c65e3d799d9f9c364cff994484d232ceb9189bbab7514541fa081833c318f57cf83f17908e503166b10
   languageName: node
   linkType: hard
 
