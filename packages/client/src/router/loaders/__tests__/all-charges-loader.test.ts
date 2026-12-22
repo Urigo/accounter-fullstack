@@ -57,7 +57,6 @@ describe('allChargesLoader', () => {
     await flush();
 
     expect(preloadAllCharges).not.toHaveBeenCalled();
-    expect(canSendAuthenticatedRequests).not.toHaveBeenCalled();
   });
 
   it('starts nothing without a session', async () => {

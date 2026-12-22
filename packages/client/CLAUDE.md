@@ -23,6 +23,9 @@ page, the tax category page and the VAT monthly report read through Relay instea
   `react-router-dom`.
 - A match from `useMatches()` carries its route's data as `loaderData` (undefined when the loader
   threw). Page titles and breadcrumbs read it through the route's `handle`.
+- A Relay screen's loader starts its query with `startQuery` / `startQueryForUser`
+  (`src/router/loaders/start-query.ts`) and does not wait for it: see "Starting a screen's query in
+  its route loader" in `src/relay/README.md`.
 
 ## GraphQL
 
