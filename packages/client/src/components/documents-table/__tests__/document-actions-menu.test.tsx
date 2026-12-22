@@ -98,3 +98,54 @@ describe('DocumentActionsMenu: Start Discussion', () => {
     expect(startItem()).toBeUndefined();
   });
 });
+
+describe('DocumentActionsMenu: issuing out of a document', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = window.document.createElement('div');
+    window.document.body.append(container);
+    root = createRoot(container);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const itemsFor = (document: DocumentsTableRowType): string[] => {
+    act(() =>
+      root.render(
+        <MemoryRouter>
+          <DocumentActionsMenu document={document} />
+        </MemoryRouter>,
+      ),
+    );
+    return [...container.querySelectorAll('button')].map(button => button.textContent ?? '');
+  };
+  const issued = (documentType: string, status: 'OPEN' | 'CLOSED') =>
+    row({ documentType, issuedDocumentInfo: { status } } as Partial<DocumentsTableRowType>);
+  const ISSUE = 'Issue Document out of This Document';
+  const CLOSE = 'Close Document';
+
+  it('offers to issue out of, and to close, a document issued here that is still open', () => {
+    for (const type of ['INVOICE', 'PROFORMA', 'INVOICE_RECEIPT']) {
+      expect(itemsFor(issued(type, 'OPEN'))).toEqual(expect.arrayContaining([ISSUE, CLOSE]));
+    }
+  });
+
+  // Green Invoice issues an invoice-receipt already closed: a credit invoice can still cancel it
+  it('offers to issue out of a closed invoice-receipt, which cannot be closed again', () => {
+    const items = itemsFor(issued('INVOICE_RECEIPT', 'CLOSED'));
+    expect(items).toContain(ISSUE);
+    expect(items).not.toContain(CLOSE);
+  });
+
+  it('offers neither for a closed invoice, or for a document not issued here', () => {
+    for (const document of [issued('INVOICE', 'CLOSED'), issued('RECEIPT', 'CLOSED'), row()]) {
+      const items = itemsFor(document);
+      expect(items).not.toContain(ISSUE);
+      expect(items).not.toContain(CLOSE);
+    }
+  });
+});
