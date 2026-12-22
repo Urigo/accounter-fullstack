@@ -1557,7 +1557,7 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
   it('returns every matching charge without a limit, each carrying the total', async () => {
     const rows = await query();
     expect(rows).toHaveLength(CHARGE_NAMES.length);
-    expect(new Set(rows.map(row => row.total_count))).toEqual(new Set([String(CHARGE_NAMES.length)]));
+    expect(new Set(rows.map(row => row.total_count))).toEqual(new Set([CHARGE_NAMES.length]));
   });
 
   it('pages through the same order as the unpaged query, with the full total on every page', async () => {
@@ -1568,7 +1568,7 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
       const rows = await query({ limit: pageSize, offset });
       expect(rows.length).toBe(Math.min(pageSize, all.length - offset));
       for (const row of rows) {
-        expect(row.total_count).toBe(String(all.length));
+        expect(row.total_count).toBe(all.length);
       }
       paged.push(...rows.map(row => row.id));
     }
@@ -1578,14 +1578,14 @@ describe('ChargesProvider.getChargesByFilters paging', () => {
   it('counts only the charges the filters keep', async () => {
     const rows = await query({ withoutTags: true, limit: 3, offset: 0 });
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.total_count).toBe(String(CHARGE_NAMES.length - 2));
+    expect(rows[0]!.total_count).toBe(CHARGE_NAMES.length - 2);
   });
 
   it('pages in the requested sort order', async () => {
     const amounts = { ...among('coffee', 'consulting', 'supplierReceipt', 'proforma') };
     const secondPage = await query({ ...amounts, sortColumn: 'event_amount', asc: true, limit: 2, offset: 2 });
     expect(secondPage.map(row => chargeNamesById.get(row.id))).toEqual(['proforma', 'consulting']);
-    expect(secondPage[0]!.total_count).toBe('4');
+    expect(secondPage[0]!.total_count).toBe(4);
   });
 
   it('returns no rows for a page past the end', async () => {
