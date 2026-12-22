@@ -92,9 +92,9 @@ const SECURITIES_TAX_CATEGORIES = {
   },
   // a balance sheet clearing account: a trade or payment whose event date is not its bank date is
   // booked against it on the event date, and cleared against the bank on the bank's date
-  FOREIGN_SECURITIES_MIDDLEMAN: {
-    field: 'foreignSecuritiesMiddleman',
-    label: 'Foreign securities middleman',
+  FOREIGN_SECURITIES_CLEARING: {
+    field: 'foreignSecuritiesClearing',
+    label: 'Foreign securities clearing account',
   },
   // not booked by the securities ledger: charges are tagged with it by hand. The semi-annual
   // securities report counts it, with the fees, as the securities expenses

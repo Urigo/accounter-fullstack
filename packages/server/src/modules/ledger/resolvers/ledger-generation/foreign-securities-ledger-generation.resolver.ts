@@ -73,7 +73,7 @@ import {
   INCOME_TAX_CATEGORY_KEYS,
   isDividendInKindDistribution,
   priceEntryAtRate,
-  splitThroughMiddleman,
+  splitThroughClearingAccount,
   toAmount,
   validateSecurityCommissions,
   WITHHOLDING_TAX_CATEGORY_KEYS,
@@ -1172,23 +1172,23 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       let mainEntries = [ledgerEntry!];
       let revaluations = revaluationEntries;
       // booked on the event date it is priced at (a cancelled buy on its buy's, so the two net out
-      // there) and cleared through the middleman when the bank moved the cash on another day
+      // there) and cleared through the clearing account when the bank moved the cash on another day
       const eventDate = pricedExecution
         ? (await injector.get(SecurityEventDatesProvider).getEventDate(pricedExecution)).date
         : null;
       if (eventDate && eventDate !== cashEntry.valueDate) {
         const ids = requireTaxCategories(
-          ['FOREIGN_SECURITIES_MIDDLEMAN'],
+          ['FOREIGN_SECURITIES_CLEARING'],
           taxCategories,
           errors,
           missingTaxCategories,
         );
         if (ids) {
           try {
-            mainEntries = splitThroughMiddleman({
+            mainEntries = splitThroughClearingAccount({
               entry: ledgerEntry!,
               cashEntry,
-              middlemanTaxCategoryId: ids.FOREIGN_SECURITIES_MIDDLEMAN,
+              clearingTaxCategoryId: ids.FOREIGN_SECURITIES_CLEARING,
               exchangeRateTaxCategoryId,
               eventDate,
               defaultLocalCurrency,
