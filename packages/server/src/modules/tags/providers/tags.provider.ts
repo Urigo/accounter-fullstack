@@ -108,27 +108,30 @@ export class TagsProvider {
   );
 
   public async addNewTag(params: IAddNewTagParams) {
-    this.clearCache();
-
     // TODO(multi-business): accept an explicit target business once the addTag
     // mutation exposes one; today a tag is created for the request's primary business.
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return addNewTag.run(reassureOwnerIdExists(params, ownerId), this.db);
+    const result = await addNewTag.run(reassureOwnerIdExists(params, ownerId), this.db);
+    this.clearCache();
+    return result;
   }
 
   public async renameTag(params: IRenameTagParams) {
+    const result = await renameTag.run(params, this.db);
     this.clearCache();
-    return renameTag.run(params, this.db);
+    return result;
   }
 
   public async deleteTag(params: IDeleteTagParams) {
+    const result = await deleteTag.run(params, this.db);
     this.clearCache();
-    return deleteTag.run(params, this.db);
+    return result;
   }
 
-  public updateTagParent(params: IUpdateTagParentParams) {
+  public async updateTagParent(params: IUpdateTagParentParams) {
+    const result = await updateTagParent.run(params, this.db);
     this.clearCache();
-    return updateTagParent.run(params, this.db);
+    return result;
   }
 
   public clearCache() {
