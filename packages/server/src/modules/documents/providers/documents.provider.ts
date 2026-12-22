@@ -244,11 +244,11 @@ const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
-    AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
+    AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY created_at DESC;
 `;
 
@@ -256,15 +256,15 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
     AND ($fromDate ::TEXT IS NULL OR date >= $fromDate ::DATE)
     AND ($toDate ::TEXT IS NULL OR date <= $toDate ::DATE)
-    AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
-    AND ($isChargeIDs = 0 OR charge_id IN $$chargeIDs)
-    AND ($isTypes = 0 OR type IN $$types)
+    AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
+    AND ($chargeIDs::UUID[] IS NULL OR charge_id = ANY($chargeIDs::UUID[]))
+    AND ($types::accounter_schema.document_type[] IS NULL OR type = ANY($types::accounter_schema.document_type[]))
     AND ($isMissingCounterparty = 0 OR debtor_id IS NULL OR creditor_id IS NULL)
     AND ($isUnmatched = 0 OR NOT EXISTS (
       SELECT 1
@@ -295,25 +295,27 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
 `;
 
 type IGetAdjustedDocumentsByFiltersParams = Optional<
-  Omit<IGetDocumentsByFiltersParams, 'isIDs' | 'isBusinessIDs' | 'isOwnerIDs'>,
+  IGetDocumentsByFiltersParams,
   'IDs' | 'businessIDs' | 'ownerIDs'
 >;
 
-type IGetAdjustedDocumentsByExtendedFiltersParams = Optional<
-  Omit<
-    IGetDocumentsByExtendedFiltersParams,
-    | 'isIDs'
-    | 'fromDate'
-    | 'toDate'
-    | 'isUnmatched'
-    | 'isTypes'
-    | 'types'
-    | 'isMissingCounterparty'
-    | 'freeTextNumeric'
-    | 'isChargeIDs'
-  >,
-  'IDs' | 'businessIDs' | 'ownerIDs' | 'chargeIDs'
+type IGetAdjustedDocumentsByExtendedFiltersParams = Omit<
+  IGetDocumentsByExtendedFiltersParams,
+  | 'fromDate'
+  | 'toDate'
+  | 'isUnmatched'
+  | 'types'
+  | 'isMissingCounterparty'
+  | 'freeTextNumeric'
+  | 'IDs'
+  | 'businessIDs'
+  | 'ownerIDs'
+  | 'chargeIDs'
 > & {
+  IDs?: readonly string[] | null;
+  businessIDs?: readonly string[] | null;
+  ownerIDs?: readonly string[] | null;
+  chargeIDs?: readonly string[] | null;
   fromDate?: TimelessDateString | null;
   toDate?: TimelessDateString | null;
   unmatched?: boolean | null;
@@ -428,15 +430,12 @@ export class DocumentsProvider {
     const isOwnerIDs = !!params?.ownerIDs?.filter(Boolean).length;
 
     const fullParams: IGetDocumentsByFiltersParams = {
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromVatDate: null,
       toVatDate: null,
       ...params,
-      IDs: isIDs ? params.IDs! : [null],
-      businessIDs: isBusinessIDs ? params.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
+      IDs: isIDs ? params.IDs! : null,
+      businessIDs: isBusinessIDs ? params.businessIDs! : null,
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : null,
     };
     return getDocumentsByFilters.run(fullParams, this.db).then(docs => {
       docs.map(doc => {
@@ -467,18 +466,14 @@ export class DocumentsProvider {
       fromVatDate: null,
       toVatDate: null,
       ...sqlParams,
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
-      isChargeIDs: isChargeIDs ? 1 : 0,
-      isTypes: isTypes ? 1 : 0,
       isMissingCounterparty: missingCounterparty ? 1 : 0,
       isUnmatched: unmatched ? 1 : 0,
-      IDs: isIDs ? sqlParams.IDs! : [null],
-      businessIDs: isBusinessIDs ? sqlParams.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? sqlParams.ownerIDs! : [null],
-      chargeIDs: isChargeIDs ? sqlParams.chargeIDs! : [null],
-      types: isTypes ? type! : [null],
+      // A NULL list means no filter. Spread: the generated params take mutable arrays.
+      IDs: isIDs ? [...sqlParams.IDs!] : null,
+      businessIDs: isBusinessIDs ? [...sqlParams.businessIDs!] : null,
+      ownerIDs: isOwnerIDs ? [...sqlParams.ownerIDs!] : null,
+      chargeIDs: isChargeIDs ? [...sqlParams.chargeIDs!] : null,
+      types: isTypes ? [...type!] : null,
       // strip thousands separators so amount searches match the plain value stored in the DB
       freeTextNumeric: sqlParams.freeText ? sqlParams.freeText.replaceAll(',', '') : null,
     };

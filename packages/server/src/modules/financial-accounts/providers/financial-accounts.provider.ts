@@ -167,8 +167,8 @@ const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
   JOIN accounter_schema.transactions t ON t.source_id = o.source_id
   JOIN accounter_schema.financial_accounts fa ON fa.id = t.account_id
   WHERE fa.type = 'BANK_ACCOUNT'
-    AND ($isAccountIds = 0 OR t.account_id IN $$accountIds)
-    AND ($isOwnerIds = 0 OR t.owner_id IN $$ownerIds)
+    AND ($accountIds::UUID[] IS NULL OR t.account_id = ANY($accountIds::UUID[]))
+    AND ($ownerIds::UUID[] IS NULL OR t.owner_id = ANY($ownerIds::UUID[]))
     AND ($asOfDate ::TEXT IS NULL OR t.event_date <= $asOfDate ::DATE)
   ORDER BY
     t.account_id,
@@ -263,13 +263,10 @@ export class FinancialAccountsProvider {
     ownerIds?: readonly string[] | null;
     asOfDate?: string | null;
   }) {
-    const accountIds = params.accountIds?.length ? [...params.accountIds] : [null];
-    const ownerIds = params.ownerIds?.length ? [...params.ownerIds] : [null];
     const queryParams: IGetLatestAccountBalancesParams = {
-      accountIds,
-      isAccountIds: params.accountIds?.length ? 1 : 0,
-      ownerIds,
-      isOwnerIds: params.ownerIds?.length ? 1 : 0,
+      // An empty list means no filter, as a missing one does.
+      accountIds: params.accountIds?.length ? [...params.accountIds] : null,
+      ownerIds: params.ownerIds?.length ? [...params.ownerIds] : null,
       asOfDate: params.asOfDate ?? null,
     };
     return getLatestAccountBalances.run(queryParams, this.db);

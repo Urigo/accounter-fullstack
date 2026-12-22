@@ -255,8 +255,8 @@ const getFilteredSecurityExecutions = sql<IGetFilteredSecurityExecutionsQuery>`
     AND si.identifier_type = 'POALIM_SECURITY_KEY'
     AND si.identifier_value = t.security
   WHERE si.business_id IN $$businessIds
-    AND ($isTradeTypes = 0 OR t.trade_type IN $$tradeTypes)
-    AND ($isTransactionTypes = 0 OR t.transaction_type IN $$transactionTypes)
+    AND ($tradeTypes::TEXT[] IS NULL OR t.trade_type = ANY($tradeTypes::TEXT[]))
+    AND ($transactionTypes::TEXT[] IS NULL OR t.transaction_type = ANY($transactionTypes::TEXT[]))
     AND ($fromTradeDate::DATE IS NULL OR t.trade_date >= $fromTradeDate)
     AND ($toTradeDate::DATE IS NULL OR t.trade_date <= $toTradeDate)
   ORDER BY t.trade_date DESC, t.id DESC
@@ -1046,12 +1046,9 @@ export class ForeignSecuritiesProvider {
     const rows = await getFilteredSecurityExecutions.run(
       {
         businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
-        isTradeTypes: rawTradeTypes.length ? 1 : 0,
-        isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
-        // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-        // short-circuits the predicate, so the placeholder is never compared.
-        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : [null],
-        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : [null],
+        // A NULL list means no filter.
+        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : null,
+        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : null,
         fromTradeDate: filters.fromTradeDate ?? null,
         toTradeDate: filters.toTradeDate ?? null,
         limit,

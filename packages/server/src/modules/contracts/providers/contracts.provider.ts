@@ -43,9 +43,9 @@ const getContractsByClientIds = sql<IGetContractsByClientIdsQuery>`
 const getContractsByFilters = sql<IGetContractsByFiltersQuery>`
     SELECT *
     FROM accounter_schema.clients_contracts
-    WHERE ($isOwnerIds = 0 OR owner_id IN $$ownerIds)
-      AND ($isClientIds = 0 OR client_id IN $$clientIds)
-      AND ($isContractIds = 0 OR id IN $$contractIds)
+    WHERE ($ownerIds::UUID[] IS NULL OR owner_id = ANY($ownerIds::UUID[]))
+      AND ($clientIds::UUID[] IS NULL OR client_id = ANY($clientIds::UUID[]))
+      AND ($contractIds::UUID[] IS NULL OR id = ANY($contractIds::UUID[]))
       -- a NULL is_active reads as inactive everywhere else (the resolver
       -- returns is_active ?? false), so fold it in rather than dropping those
       -- rows from an isActive: false search.
@@ -243,16 +243,11 @@ export class ContractsProvider {
     const isContractIds = !!params.contractIds?.filter(Boolean).length;
 
     const fullParams: IGetContractsByFiltersParams = {
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isClientIds: isClientIds ? 1 : 0,
-      isContractIds: isContractIds ? 1 : 0,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*`
-      // flag short-circuits the predicate, so the placeholder is never compared.
-      // Spread rather than pass the caller's readonly arrays straight through:
+      // A NULL list means no filter. Spread rather than pass the caller's readonly arrays straight through:
       // the generated params take mutable arrays.
-      ownerIds: isOwnerIds ? [...params.ownerIds!] : [null],
-      clientIds: isClientIds ? [...params.clientIds!] : [null],
-      contractIds: isContractIds ? [...params.contractIds!] : [null],
+      ownerIds: isOwnerIds ? [...params.ownerIds!] : null,
+      clientIds: isClientIds ? [...params.clientIds!] : null,
+      contractIds: isContractIds ? [...params.contractIds!] : null,
       isActive: params.isActive ?? null,
     };
 

@@ -233,11 +233,9 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByBusinessIDs(
     businessIds: readonly string[],
   ): Promise<(IGetAllTaxCategoriesResult | undefined)[]> {
-    const BusinessIdsSet = new Set<string | null>(businessIds);
-
     const taxCategories = await getTaxCategoryByBusinessIDs.run(
       {
-        BusinessIds: BusinessIdsSet.size === 0 ? [null] : Array.from(BusinessIdsSet),
+        BusinessIds: Array.from(new Set(businessIds)),
       },
       this.db,
     );
@@ -287,14 +285,10 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByFinancialAccountIdsAndCurrencies(
     entries: readonly { financialAccountId: string; currency: Currency }[],
   ): Promise<(AccountCurrencyTaxCategory | undefined)[]> {
-    const FinancialAccountIdsSet = new Set<string | null>(entries.map(e => e.financialAccountId));
-    const CurrenciesSet = new Set<Currency | null>(entries.map(e => e.currency));
-
     const taxCategories = await getTaxCategoryByFinancialAccountIdsAndCurrencies.run(
       {
-        FinancialAccountIds:
-          FinancialAccountIdsSet.size === 0 ? [null] : Array.from(FinancialAccountIdsSet),
-        Currencies: CurrenciesSet.size === 0 ? [null] : Array.from(CurrenciesSet),
+        FinancialAccountIds: Array.from(new Set(entries.map(e => e.financialAccountId))),
+        Currencies: Array.from(new Set(entries.map(e => e.currency))),
       },
       this.db,
     );

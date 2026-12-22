@@ -27,7 +27,7 @@ const getAllSortCodes = sql<IGetAllSortCodesQuery>`
 const getSortCodesByIds = sql<IGetSortCodesByIdsQuery>`
   SELECT sc.*
   FROM accounter_schema.sort_codes sc
-  WHERE ($isSortCodesIds = 0 OR sc.key IN $$sortCodesIds);`;
+  WHERE sc.key = ANY($sortCodesIds!::INTEGER[]);`;
 
 const getSortCodesByOwnerIds = sql<IGetSortCodesByOwnerIdsQuery>`
   SELECT sc.*
@@ -126,7 +126,6 @@ export class SortCodesProvider {
   private async batchSortCodesByIds(keys: readonly { key: number; ownerId: string }[]) {
     const sortCodes = await getSortCodesByIds.run(
       {
-        isSortCodesIds: keys.length > 0 ? 1 : 0,
         sortCodesIds: keys.map(k => k.key),
       },
       this.db,

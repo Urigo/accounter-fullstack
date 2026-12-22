@@ -42,13 +42,13 @@ const getTransactionsByFilters = sql<IGetTransactionsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.transactions
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromEventDate ::TEXT IS NULL OR event_date >= $fromEventDate ::DATE)
     AND ($toEventDate ::TEXT IS NULL OR event_date <= $toEventDate ::DATE)
     AND ($fromDebitDate ::TEXT IS NULL OR COALESCE(debit_date_override, debit_date) >= $fromDebitDate ::DATE)
     AND ($toDebitDate ::TEXT IS NULL OR COALESCE(debit_date_override, debit_date) <= $toDebitDate ::DATE)
-    AND ($isBusinessIDs = 0 OR business_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
+    AND ($businessIDs::UUID[] IS NULL OR business_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY event_date DESC;
 `;
 
@@ -57,10 +57,10 @@ const getTransactionsByExtendedFilters = sql<IGetTransactionsByExtendedFiltersQu
   FROM accounter_schema.transactions t
   LEFT JOIN accounter_schema.financial_entities fe ON fe.id = t.business_id
   WHERE
-    ($isIDs = 0 OR t.id IN $$IDs)
-    AND ($isChargeIDs = 0 OR t.charge_id IN $$chargeIDs)
-    AND ($isOwnerIDs = 0 OR t.owner_id IN $$ownerIDs)
-    AND ($isCounterpartyIDs = 0 OR t.business_id IN $$counterpartyIDs)
+    ($IDs::UUID[] IS NULL OR t.id = ANY($IDs::UUID[]))
+    AND ($chargeIDs::UUID[] IS NULL OR t.charge_id = ANY($chargeIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR t.owner_id = ANY($ownerIDs::UUID[]))
+    AND ($counterpartyIDs::UUID[] IS NULL OR t.business_id = ANY($counterpartyIDs::UUID[]))
     AND ($fromEventDate ::TEXT IS NULL OR t.event_date >= $fromEventDate ::DATE)
     AND ($toEventDate ::TEXT IS NULL OR t.event_date <= $toEventDate ::DATE)
     AND ($fromDebitDate ::TEXT IS NULL OR COALESCE(t.debit_date_override, t.debit_date) >= $fromDebitDate ::DATE)
@@ -219,7 +219,7 @@ const updateTransactions = sql<IUpdateTransactionsQuery>`
 type IGetAdjustedTransactionsByFiltersParams = Optional<
   Omit<
     IGetTransactionsByFiltersParams,
-    'isIDs' | 'fromEventDate' | 'toEventDate' | 'fromDebitDate' | 'toDebitDate'
+    'fromEventDate' | 'toEventDate' | 'fromDebitDate' | 'toDebitDate'
   >,
   'IDs' | 'businessIDs'
 > & {
@@ -232,10 +232,6 @@ type IGetAdjustedTransactionsByFiltersParams = Optional<
 type IGetAdjustedTransactionsByExtendedFiltersParams = Optional<
   Omit<
     IGetTransactionsByExtendedFiltersParams,
-    | 'isIDs'
-    | 'isChargeIDs'
-    | 'isOwnerIDs'
-    | 'isCounterpartyIDs'
     | 'fromEventDate'
     | 'toEventDate'
     | 'fromDebitDate'
@@ -245,9 +241,17 @@ type IGetAdjustedTransactionsByExtendedFiltersParams = Optional<
     | 'freeTextNumeric'
     | 'withMissingCounterparty'
     | 'withMissingInfo'
+    | 'IDs'
+    | 'chargeIDs'
+    | 'ownerIDs'
+    | 'counterpartyIDs'
   >,
-  'IDs' | 'chargeIDs' | 'ownerIDs' | 'counterpartyIDs' | 'freeText'
+  'freeText'
 > & {
+  IDs?: readonly string[] | null;
+  chargeIDs?: readonly string[] | null;
+  ownerIDs?: readonly string[] | null;
+  counterpartyIDs?: readonly string[] | null;
   fromEventDate?: TimelessDateString | null;
   toEventDate?: TimelessDateString | null;
   fromDebitDate?: TimelessDateString | null;
@@ -318,17 +322,14 @@ export class TransactionsProvider {
     const isOwnerIDs = !!params?.ownerIDs?.length;
 
     const fullParams: IGetTransactionsByFiltersParams = {
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromEventDate: null,
       toEventDate: null,
       fromDebitDate: null,
       toDebitDate: null,
       ...params,
-      IDs: isIDs ? params.IDs! : [null],
-      businessIDs: isBusinessIDs ? params.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
+      IDs: isIDs ? params.IDs! : null,
+      businessIDs: isBusinessIDs ? params.businessIDs! : null,
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : null,
     };
     // The rows are whole transactions: prime the id loader, so a caller that
     // resolves them field by field does not read them again.
@@ -354,14 +355,11 @@ export class TransactionsProvider {
       fromAnyDate: null,
       toAnyDate: null,
       ...params,
-      isIDs: isIDs ? 1 : 0,
-      isChargeIDs: isChargeIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
-      isCounterpartyIDs: isCounterpartyIDs ? 1 : 0,
-      IDs: isIDs ? params.IDs! : [null],
-      chargeIDs: isChargeIDs ? params.chargeIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
-      counterpartyIDs: isCounterpartyIDs ? params.counterpartyIDs! : [null],
+      // A NULL list means no filter. Spread: the generated params take mutable arrays.
+      IDs: isIDs ? [...params.IDs!] : null,
+      chargeIDs: isChargeIDs ? [...params.chargeIDs!] : null,
+      ownerIDs: isOwnerIDs ? [...params.ownerIDs!] : null,
+      counterpartyIDs: isCounterpartyIDs ? [...params.counterpartyIDs!] : null,
       withMissingCounterparty: params.withMissingCounterparty ?? false,
       withMissingInfo: params.withMissingInfo ?? false,
       freeText: params.freeText ?? null,

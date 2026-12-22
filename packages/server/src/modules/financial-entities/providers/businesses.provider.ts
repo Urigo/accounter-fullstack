@@ -56,22 +56,22 @@ const getBusinessesByFilters = sql<IGetBusinessesByFiltersQuery>`
     WHERE ($name::TEXT IS NULL
         OR strpos(lower(fe.name), lower($name::TEXT)) > 0
         OR strpos(lower(b.hebrew_name), lower($name::TEXT)) > 0)
-      AND (($isTaxCategoryIds = 0 AND $withoutTaxCategory::BOOLEAN IS NOT TRUE)
-        OR ($isTaxCategoryIds = 1 AND EXISTS (
+      AND (($taxCategoryIds::UUID[] IS NULL AND $withoutTaxCategory::BOOLEAN IS NOT TRUE)
+        OR ($taxCategoryIds::UUID[] IS NOT NULL AND EXISTS (
           SELECT 1
           FROM accounter_schema.business_tax_category_match tcm
           WHERE tcm.business_id = b.id
-            AND tcm.tax_category_id IN $$taxCategoryIds
+            AND tcm.tax_category_id = ANY($taxCategoryIds::UUID[])
         ))
         OR ($withoutTaxCategory::BOOLEAN IS TRUE AND NOT EXISTS (
           SELECT 1
           FROM accounter_schema.business_tax_category_match tcm
           WHERE tcm.business_id = b.id
         )))
-      AND (($isSortCodes = 0 AND $withoutSortCode::BOOLEAN IS NOT TRUE)
-        OR ($isSortCodes = 1 AND fe.sort_code IN $$sortCodes)
+      AND (($sortCodes::INTEGER[] IS NULL AND $withoutSortCode::BOOLEAN IS NOT TRUE)
+        OR ($sortCodes::INTEGER[] IS NOT NULL AND fe.sort_code = ANY($sortCodes::INTEGER[]))
         OR ($withoutSortCode::BOOLEAN IS TRUE AND fe.sort_code IS NULL))
-      AND ($isCountries = 0 OR b.country IN $$countries)
+      AND ($countries::TEXT[] IS NULL OR b.country = ANY($countries::TEXT[]))
       AND ($isClient::BOOLEAN IS NULL OR EXISTS (
         SELECT 1
         FROM accounter_schema.clients c
@@ -400,16 +400,12 @@ export class BusinessesProvider {
 
     const fullParams: IGetBusinessesByFiltersParams = {
       name,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-      // short-circuits the predicate, so the placeholder is never compared.
-      isTaxCategoryIds: taxCategoryIds.length ? 1 : 0,
-      taxCategoryIds: taxCategoryIds.length ? [...taxCategoryIds] : [null],
+      // A NULL list means no filter.
+      taxCategoryIds: taxCategoryIds.length ? [...taxCategoryIds] : null,
       withoutTaxCategory: params.withoutTaxCategory ?? null,
-      isSortCodes: sortCodes.length ? 1 : 0,
-      sortCodes: sortCodes.length ? [...sortCodes] : [null],
+      sortCodes: sortCodes.length ? [...sortCodes] : null,
       withoutSortCode: params.withoutSortCode ?? null,
-      isCountries: countries.length ? 1 : 0,
-      countries: countries.length ? countries : [null],
+      countries: countries.length ? countries : null,
       isClient: params.isClient ?? null,
       isActive: params.isActive ?? null,
       isAdmin: params.isAdmin ?? null,

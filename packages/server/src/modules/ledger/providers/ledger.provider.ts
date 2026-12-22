@@ -80,13 +80,13 @@ const getLedgerRecordsByEntities = sql<IGetLedgerRecordsByEntitiesQuery>`
 const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE ($isChargeIds = 0 OR charge_id IN $$chargeIds)
-      AND ($isOwnerIds = 0 OR owner_id IN $$ownerIds)
-      AND ($isFinancialEntityIds = 0 OR (
-            ($matchDebit1 = 1 AND debit_entity1 IN $$financialEntityIds)
-         OR ($matchDebit2 = 1 AND debit_entity2 IN $$financialEntityIds)
-         OR ($matchCredit1 = 1 AND credit_entity1 IN $$financialEntityIds)
-         OR ($matchCredit2 = 1 AND credit_entity2 IN $$financialEntityIds)
+    WHERE ($chargeIds::UUID[] IS NULL OR charge_id = ANY($chargeIds::UUID[]))
+      AND ($ownerIds::UUID[] IS NULL OR owner_id = ANY($ownerIds::UUID[]))
+      AND ($financialEntityIds::UUID[] IS NULL OR (
+            ($matchDebit1 = 1 AND debit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchDebit2 = 1 AND debit_entity2 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit1 = 1 AND credit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit2 = 1 AND credit_entity2 = ANY($financialEntityIds::UUID[]))
       ))
       AND ($fromInvoiceDate::DATE IS NULL OR invoice_date >= $fromInvoiceDate)
       AND ($toInvoiceDate::DATE IS NULL OR invoice_date <= $toInvoiceDate)
@@ -467,16 +467,11 @@ export class LedgerProvider {
       : LEDGER_RECORD_ACCOUNTS;
 
     const fullParams: IGetLedgerRecordsByFiltersParams = {
-      isChargeIds: isChargeIds ? 1 : 0,
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isFinancialEntityIds: isFinancialEntityIds ? 1 : 0,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*`
-      // flag short-circuits the predicate, so the placeholder is never compared.
-      // Spread rather than pass the caller's readonly arrays straight through:
+      // A NULL list means no filter. Spread rather than pass the caller's readonly arrays straight through:
       // the generated params take mutable arrays.
-      chargeIds: isChargeIds ? [...params.chargeIds!] : [null],
-      ownerIds: isOwnerIds ? [...params.ownerIds!] : [null],
-      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : [null],
+      chargeIds: isChargeIds ? [...params.chargeIds!] : null,
+      ownerIds: isOwnerIds ? [...params.ownerIds!] : null,
+      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : null,
       matchDebit1: accounts.includes('DEBIT_ACCOUNT_1') ? 1 : 0,
       matchDebit2: accounts.includes('DEBIT_ACCOUNT_2') ? 1 : 0,
       matchCredit1: accounts.includes('CREDIT_ACCOUNT_1') ? 1 : 0,
