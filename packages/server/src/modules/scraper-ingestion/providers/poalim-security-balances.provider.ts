@@ -86,7 +86,7 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
     listed = TRUE,
     updated_at = now()
   WHERE EXCLUDED.scraped_at > poalim_security_balances.scraped_at
-  RETURNING id, (xmax = 0) AS inserted;
+  RETURNING id, (xmax = 0) AS "inserted!";
 `;
 
 /**

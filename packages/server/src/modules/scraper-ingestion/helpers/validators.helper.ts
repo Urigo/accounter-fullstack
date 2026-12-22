@@ -16,7 +16,7 @@ import {
   PoalimSwiftTransactionInput,
 } from '../../../__generated__/types.js';
 import { TIMELESS_DATE_REGEX } from '../../../shared/constants.js';
-import type { TimelessDateString } from '../../../shared/types/index.js';
+import type { BitString, TimelessDateString } from '../../../shared/types/index.js';
 import {
   IUploadAmexTransactionsParams,
   IUploadCalTransactionsParams,
@@ -35,14 +35,18 @@ import {
 } from '../types.js';
 import { toCalendarDate, toOptionalCalendarDate } from './utils.helper.js';
 
+/**
+ * A GraphQL boolean as the value of a Postgres `bit(1)` column. node-pg sends a JS `true` as `t`,
+ * which `bit` rejects, so the column takes `'1'` or `'0'` (see `BitString`).
+ */
 export function convertBooleanToBit<T extends boolean>(
   value: boolean | null | undefined,
   optional: T,
-): 1 | 0 | (T extends false ? never : null) {
+): BitString | (T extends false ? never : null) {
   if (value === null || value === undefined) {
-    return optional ? (null as T extends false ? never : null) : 0;
+    return optional ? (null as T extends false ? never : null) : '0';
   }
-  return value ? 1 : 0;
+  return value ? '1' : '0';
 }
 
 export function validatePoalimIlsTransactions(
@@ -81,10 +85,10 @@ export function validatePoalimIlsTransactions(
     contraBranchNumber: t.contraBranchNumber,
     contraAccountNumber: t.contraAccountNumber,
     contraAccountTypeCode: t.contraAccountTypeCode,
-    marketingOfferContext: (t.marketingOfferContext ? '1' : '0') as unknown as boolean,
-    commentExistenceSwitch: (t.commentExistenceSwitch ? '1' : '0') as unknown as boolean,
+    marketingOfferContext: convertBooleanToBit(t.marketingOfferContext, false),
+    commentExistenceSwitch: convertBooleanToBit(t.commentExistenceSwitch, false),
     englishActionDesc: t.englishActionDesc,
-    fieldDescDisplaySwitch: (t.fieldDescDisplaySwitch ? '1' : '0') as unknown as boolean,
+    fieldDescDisplaySwitch: convertBooleanToBit(t.fieldDescDisplaySwitch, false),
     urlAddressNiar: t.urlAddressNiar,
     offerActivityContext: t.offerActivityContext,
     comment: t.comment,
@@ -137,14 +141,14 @@ export function validatePoalimForeignTransactions(
     eventNumber: t.eventNumber,
     validityDate: toCalendarDate(t.validityDate),
     comments: t.comments,
-    commentExistenceSwitch: (t.commentExistenceSwitch ? '1' : '0') as unknown as boolean,
+    commentExistenceSwitch: convertBooleanToBit(t.commentExistenceSwitch, false),
     accountName: t.accountName,
     contraBankNumber: t.contraBankNumber,
     contraBranchNumber: t.contraBranchNumber,
     contraAccountNumber: t.contraAccountNumber,
-    originalEventKey: (t.originalEventKey ? '1' : '0') as unknown as boolean,
+    originalEventKey: convertBooleanToBit(t.originalEventKey, false),
     contraAccountFieldNameLable: t.contraAccountFieldNameLable,
-    dataGroupCode: (t.dataGroupCode ? '1' : '0') as unknown as boolean,
+    dataGroupCode: convertBooleanToBit(t.dataGroupCode, false),
     rateFixingDescription: t.rateFixingDescription,
     urlAddressNiar: t.urlAddressNiar,
     currencySwiftCode: t.currencySwiftCode,
@@ -489,7 +493,7 @@ export function validateMaxTransactions(
     dealDataIsAllowedSpreadWithBenefit: convertBooleanToBit(
       t.dealDataIsAllowedSpreadWithBenefit,
       false,
-    ) as unknown as boolean,
+    ),
     dealDataIssuerCurrency: t.dealDataIssuerCurrency,
     dealDataIssuerExchangeRate: t.dealDataIssuerExchangeRate,
     dealDataOriginalTerm: t.dealDataOriginalTerm,
@@ -500,23 +504,11 @@ export function validateMaxTransactions(
     dealDataPurchaseAmount: t.dealDataPurchaseAmount,
     dealDataPurchaseTime: t.dealDataPurchaseTime,
     dealDataRefNbr: t.dealDataRefNbr,
-    dealDataShowCancelDebit: convertBooleanToBit(
-      t.dealDataShowCancelDebit,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpread: convertBooleanToBit(t.dealDataShowSpread, false) as unknown as boolean,
-    dealDataShowSpreadBenefitButton: convertBooleanToBit(
-      t.dealDataShowSpreadBenefitButton,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpreadButton: convertBooleanToBit(
-      t.dealDataShowSpreadButton,
-      false,
-    ) as unknown as boolean,
-    dealDataShowSpreadForLeumi: convertBooleanToBit(
-      t.dealDataShowSpreadForLeumi,
-      false,
-    ) as unknown as boolean,
+    dealDataShowCancelDebit: convertBooleanToBit(t.dealDataShowCancelDebit, false),
+    dealDataShowSpread: convertBooleanToBit(t.dealDataShowSpread, false),
+    dealDataShowSpreadBenefitButton: convertBooleanToBit(t.dealDataShowSpreadBenefitButton, false),
+    dealDataShowSpreadButton: convertBooleanToBit(t.dealDataShowSpreadButton, false),
+    dealDataShowSpreadForLeumi: convertBooleanToBit(t.dealDataShowSpreadForLeumi, false),
     dealDataTdmCardToken: t.dealDataTdmCardToken,
     dealDataTdmTransactionType: t.dealDataTdmTransactionType,
     dealDataTransactionType: t.dealDataTransactionType,
@@ -525,18 +517,15 @@ export function validateMaxTransactions(
     dealDataWithdrawalCommissionAmount: t.dealDataWithdrawalCommissionAmount,
     discountKeyAmount: t.discountKeyAmount,
     discountKeyRecType: t.discountKeyRecType,
-    ethocaInd: convertBooleanToBit(t.ethocaInd, false) as unknown as boolean,
+    ethocaInd: convertBooleanToBit(t.ethocaInd, false),
     fundsTransferComment: t.fundsTransferComment,
     fundsTransferReceiverOrTransfer: t.fundsTransferReceiverOrTransfer,
-    isRegisterCh: convertBooleanToBit(t.isRegisterCh, false) as unknown as boolean,
-    isSpreadingAutorizationAllowed: convertBooleanToBit(
-      t.isSpreadingAutorizationAllowed,
-      false,
-    ) as unknown as boolean,
+    isRegisterCh: convertBooleanToBit(t.isRegisterCh, false),
+    isSpreadingAutorizationAllowed: convertBooleanToBit(t.isSpreadingAutorizationAllowed, false),
     issuerId: t.issuerId,
     merchantAddress: t.merchantAddress,
     merchantCoordinates: t.merchantCoordinates,
-    merchantMaxPhone: convertBooleanToBit(t.merchantMaxPhone, true) as unknown as boolean,
+    merchantMaxPhone: convertBooleanToBit(t.merchantMaxPhone, true),
     merchant: t.merchant,
     merchantCommercialName: t.merchantCommercialName,
     merchantNumber: t.merchantNumber,
@@ -559,10 +548,7 @@ export function validateMaxTransactions(
     runtimeReferenceType: t.runtimeReferenceType,
     runtimeReferenceId: t.runtimeReferenceId,
     shortCardNumber: t.shortCardNumber,
-    spreadTransactionByCampainInd: convertBooleanToBit(
-      t.spreadTransactionByCampainInd,
-      false,
-    ) as unknown as boolean,
+    spreadTransactionByCampainInd: convertBooleanToBit(t.spreadTransactionByCampainInd, false),
     spreadTransactionByCampainNumber: t.spreadTransactionByCampainNumber,
     tableType: t.tableType,
     tag: t.tag,
@@ -623,7 +609,7 @@ export function validateIsracardAmexTransactions<
       message: t.message,
       returnMessage: t.returnMessage,
       displayProperties: t.displayProperties,
-      tablePageNum: (t.tablePageNum ? '1' : '0') as unknown as boolean,
+      tablePageNum: convertBooleanToBit(t.tablePageNum, false),
       isError: t.isError,
       isCaptcha: t.isCaptcha,
       isButton: t.isButton,

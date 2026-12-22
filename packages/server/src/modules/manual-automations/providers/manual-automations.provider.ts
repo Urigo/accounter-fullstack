@@ -247,8 +247,8 @@ const getTransferFeeMergeCandidates = sql<IGetTransferFeeMergeCandidatesQuery>`
     c.source_reference,
     c.source_description,
     c.kind,
-    COALESCE(cc.transaction_count, 0)::INT AS charge_transaction_count,
-    COALESCE(rc.transaction_count, 0) > 1 AS reference_shared
+    COALESCE(cc.transaction_count, 0)::INT AS "charge_transaction_count!",
+    COALESCE(rc.transaction_count, 0) > 1 AS "reference_shared!"
   FROM candidates c
   LEFT JOIN charge_counts cc ON cc.charge_id = c.charge_id
   LEFT JOIN reference_counts rc

@@ -929,7 +929,7 @@ const uploadPoalimSecuritiesTransactions = sql<IUploadPoalimSecuritiesTransactio
     net_value_trade_currency,
     branch_number,
     account_number,
-    (xmax = 0) AS inserted;
+    (xmax = 0) AS "inserted!";
 `;
 
 const fetchPoalimDepositTaxEventsByKeys = sql<IFetchPoalimDepositTaxEventsByKeysQuery>`
@@ -1035,7 +1035,7 @@ const uploadPoalimDepositTaxEvents = sql<IUploadPoalimDepositTaxEventsQuery>`
     tax_event_amount,
     branch_number,
     account_number,
-    (xmax = 0) AS inserted;
+    (xmax = 0) AS "inserted!";
 `;
 
 const uploadPoalimForeignTransactions = sql<IUploadPoalimForeignTransactionsQuery>`
@@ -1288,7 +1288,7 @@ const upsertPoalimForeignTransferBeneficiaries = sql<IUpsertPoalimForeignTransfe
     last_transfer_date = EXCLUDED.last_transfer_date,
     raw = EXCLUDED.raw,
     updated_at = now()
-  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS inserted;`;
+  RETURNING id, name, account_number, last_transfer_date::TEXT AS last_transfer_date, (xmax = 0) AS "inserted!";`;
 
 const BENEFICIARY_ROWS: StoredRowSpec = {
   table: 'poalim_foreign_transfer_beneficiaries',
@@ -1428,7 +1428,7 @@ const upsertPoalimForeignTransferOrders = sql<IUpsertPoalimForeignTransferOrders
     raw_summary = EXCLUDED.raw_summary,
     raw_details = COALESCE(EXCLUDED.raw_details, poalim_foreign_transfer_orders.raw_details),
     updated_at = NOW()
-  RETURNING id, (xmax = 0) AS inserted, order_number, beneficiary_name, amount, currency, debit_date, account_number;
+  RETURNING id, (xmax = 0) AS "inserted!", order_number, beneficiary_name, amount, currency, debit_date, account_number;
 `;
 
 const POALIM_ILS_DIFF_FIELDS: Array<{

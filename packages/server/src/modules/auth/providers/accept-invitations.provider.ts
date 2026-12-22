@@ -89,7 +89,7 @@ const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
     WHERE lower(email) = lower($email)
       AND accepted_at IS NULL
       AND expires_at > NOW()
-  ) AS "exists";
+  ) AS "exists!";
 `;
 
 // Removes the pending placeholder membership created alongside the invitation, once

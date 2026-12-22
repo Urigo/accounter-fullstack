@@ -233,7 +233,7 @@ const getOpenPoalimSecurityPriceRestatements = sql<IGetOpenPoalimSecurityPriceRe
 
 /** Every restatement of the keys, open or applied, in detection order. */
 const getPoalimSecurityPriceRestatementsByKeys = sql<IGetPoalimSecurityPriceRestatementsByKeysQuery>`
-  SELECT id, security_key, applied_at IS NULL AS open
+  SELECT id, security_key, applied_at IS NULL AS "open!"
   FROM accounter_schema.poalim_security_price_restatements
   WHERE owner_id = $ownerId!
     AND security_key = ANY($securityKeys!)

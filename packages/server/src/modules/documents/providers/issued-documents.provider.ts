@@ -58,7 +58,7 @@ const getIssuedDocumentsStatusByChargeIds = sql<IGetIssuedDocumentsStatusByCharg
         documents_issued.status = 'OPEN'::accounter_schema.document_status
       ),
       false
-    ) AS open_docs_flag
+    ) AS "open_docs_flag!"
   FROM
     accounter_schema.documents_issued
     LEFT JOIN accounter_schema.documents ON documents.id = documents_issued.id
