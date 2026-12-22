@@ -93,10 +93,12 @@ read back from the grant.
   code: `*.stripe.com` and Stripe's `stripe-upload-api` S3 bucket, https only. It follows redirects
   by hand (`redirect: 'manual'`, at most 4 hops), re-checking every hop against that list and the
   private-IP guards, and keeps a file only if it starts with `%PDF-`.
-- Body HTML renders with `javaScriptEnabled: false`, with all remote subresources aborted via
-  `page.route()` and with `inline-css`'s `applyLinkTags` off — an untrusted body must not cause any
-  outbound fetch. Waits are `domcontentloaded` + best-effort `load`, never `networkidle`, each
-  capped at `RENDER_TIMEOUT_MS`.
+- Body HTML renders with `javaScriptEnabled: false`, in an `offline: true` context and with all
+  remote subresources aborted via `page.route()` (which alone misses `<link rel="prefetch">`) — an
+  untrusted body must not cause any outbound fetch. Chromium gets the body as it was sent: don't
+  parse or inline its CSS in the gateway's own process, where a small hostile body can block the
+  event loop for seconds. Waits are `domcontentloaded` + best-effort `load`, never `networkidle`,
+  each capped at `RENDER_TIMEOUT_MS`.
 - `CF_WEBHOOK_SECRET` is required in production (`index.ts` throws on startup if missing).
 
 ## Testing
