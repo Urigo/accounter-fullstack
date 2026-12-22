@@ -169,8 +169,8 @@ const getUncategorizedTransactionGroups = sql<IGetUncategorizedTransactionGroups
   SELECT
     g.*,
     t.totals,
-    COUNT(*) OVER ()::int AS total_groups,
-    (SUM(g.transaction_count) OVER ())::int AS total_transactions
+    COUNT(*) OVER ()::int AS "total_groups!",
+    (SUM(g.transaction_count) OVER ())::int AS "total_transactions!"
   FROM groups g
   JOIN totals t ON t.key = g.key
   ORDER BY g.transaction_count DESC, g.key

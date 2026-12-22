@@ -21,17 +21,17 @@ import type {
 } from '../types.js';
 
 const getAllTags = sql<IGetAllTagsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags;
 `;
 
 const getTagsByIDs = sql<IGetTagsByIDsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE id in $$tagIDs;`;
 
 const getTagsByNames = sql<IGetTagsByNamesQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE name in $$tagNames;`;
 

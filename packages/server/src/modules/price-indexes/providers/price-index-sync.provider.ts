@@ -45,7 +45,7 @@ const upsertPriceIndexBases = sql<IUpsertPriceIndexBasesQuery>`
   WHERE price_index_bases.first_period > EXCLUDED.first_period
     OR price_index_bases.chain_coefficient IS DISTINCT FROM EXCLUDED.chain_coefficient
     OR price_index_bases.chained_factor <> EXCLUDED.chained_factor
-  RETURNING base_label, (xmax = 0) AS inserted;
+  RETURNING base_label, (xmax = 0) AS "inserted!";
 `;
 
 // published_on is never overwritten: a manually corrected publication date must survive re-syncs
@@ -65,7 +65,7 @@ const upsertPriceIndexValues = sql<IUpsertPriceIndexValuesQuery>`
     OR price_index_values.chained_value <> EXCLUDED.chained_value
     OR price_index_values.monthly_change_pct IS DISTINCT FROM EXCLUDED.monthly_change_pct
     OR price_index_values.yearly_change_pct IS DISTINCT FROM EXCLUDED.yearly_change_pct
-  RETURNING period, (xmax = 0) AS inserted;
+  RETURNING period, (xmax = 0) AS "inserted!";
 `;
 
 export type PriceIndexSyncResult = {

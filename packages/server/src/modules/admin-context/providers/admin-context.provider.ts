@@ -64,7 +64,7 @@ const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBu
       SELECT bs.id
       FROM accounter_schema.businesses_securities bs
       WHERE bs.owner_id = ba.id
-    ) AS own_security_business_ids
+    ) AS "own_security_business_ids!"
   FROM accounter_schema.businesses_admin ba
   WHERE ba.id = $ownerId!
     AND ba.default_tax_category_id IS NOT NULL;
