@@ -173,10 +173,16 @@ describe('convertNewDocumentDraftFragmentIntoPreviewDocumentInput', () => {
     });
   });
 
-  // The server already names a credit invoice's remarks "Credit Note for …", and the client then
-  // replaces the first "Receipt" again: an invoice-receipt's name has one. Expected to fail until
-  // that replacement is dropped or limited to remarks that start with "Receipt": flip to `it` then.
-  it.fails('keeps the name of the invoice-receipt a credit invoice cancels', () => {
+  it('names a credit invoice drafted from a receipt’s remarks', () => {
+    const input = convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
+      draft({ remarks: 'Receipt for Tax Invoice 50001' }),
+      DocumentType.CreditInvoice,
+    );
+
+    expect(input.remarks).toBe('Credit Note for Tax Invoice 50001');
+  });
+
+  it('keeps the name of the invoice-receipt a credit invoice cancels', () => {
     const input = convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
       draft({ remarks: 'Credit Note for Invoice / Receipt 40001' }),
       DocumentType.CreditInvoice,

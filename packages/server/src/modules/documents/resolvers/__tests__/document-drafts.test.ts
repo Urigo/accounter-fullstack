@@ -298,10 +298,8 @@ describe('newDocumentDraftByCharge', () => {
     await expect(draftByCharge()).rejects.toThrow(`Charge with ID "${CHARGE}" not found`);
   });
 
-  // The open documents Green Invoice fails to return are logged and filtered out, but the income
-  // lines still read every open document, so the missing one crashes the draft. Expected to fail
-  // until such a document is skipped: flip to `it` then.
-  it.fails('drafts from the payments when Green Invoice does not return the open invoice', async () => {
+  // A document Green Invoice fails to return is skipped; it stays linked, so issuing still closes it
+  it('drafts from the payments when Green Invoice does not return the open invoice', async () => {
     openInvoice();
     greenInvoiceDocuments[`gi-${INVOICE}`] = null;
 
@@ -310,6 +308,7 @@ describe('newDocumentDraftByCharge', () => {
     expect(draft.income).toEqual([
       expect.objectContaining({ description: 'Transfer first', price: 1000 }),
     ]);
+    expect(draft).toMatchObject({ type: 'RECEIPT', linkedDocumentIds: [`gi-${INVOICE}`] });
   });
 });
 

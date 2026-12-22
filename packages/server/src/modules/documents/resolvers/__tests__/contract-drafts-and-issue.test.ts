@@ -148,8 +148,9 @@ describe('periodicalDocumentDrafts', () => {
 
     expect(drafts.map(draft => draft.income[0]!.price)).toEqual([2000, 500]);
     expect(drafts.map(draft => draft.date)).toEqual(['2026-12-01', '2026-12-01']);
-    // Local VAT for the local client only
+    // Local VAT for the local client only, on the document and on its line
     expect(drafts.map(draft => draft.vatType)).toEqual(['EXEMPT', 'MIXED']);
+    expect(drafts.map(draft => draft.income[0]!.vatType)).toEqual(['EXEMPT', 'MIXED']);
   });
 });
 
@@ -196,16 +197,13 @@ describe('clientMonthlyChargeDraft', () => {
     );
   });
 
-  // The VAT type is deduced against the client's own country instead of the owner's locality, so
-  // every client that is not an exempt dealer is charged local VAT, abroad too. The monthly batch
-  // (periodicalDocumentDrafts) drafts the same contract as EXEMPT. Expected to fail until this
-  // draft deduces VAT as the batch does: flip to `it` then.
-  it.fails('charges no local VAT to a client abroad, as the monthly batch does', async () => {
+  it('charges no local VAT to a client abroad, as the monthly batch does', async () => {
     contracts = [contract('current', { client_id: FOREIGN_CLIENT })];
 
     const draft = await draftFor(FOREIGN_CLIENT);
 
     expect(draft.vatType).toBe('EXEMPT');
+    expect(draft.income).toEqual([expect.objectContaining({ price: 2000, vatType: 'EXEMPT' })]);
   });
 });
 

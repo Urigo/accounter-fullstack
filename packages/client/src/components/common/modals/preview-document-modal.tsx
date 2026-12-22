@@ -169,11 +169,12 @@ export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
   let remarks: string | undefined = undefined;
   if (documentDraft.remarks) {
     remarks = documentDraft.remarks;
-    if (documentTypeOverride === DocumentType.CreditInvoice) {
-      remarks = remarks.replace(
-        getDocumentNameFromType(DocumentType.Receipt),
-        getDocumentNameFromType(DocumentType.CreditInvoice),
-      );
+    // A receipt's remarks name it ("Receipt for Tax Invoice N"): a credit invoice drafted from
+    // them names itself instead. Only that leading name changes, not a "Receipt" in the name of
+    // the document it credits, such as "Invoice / Receipt"
+    const receiptPrefix = `${getDocumentNameFromType(DocumentType.Receipt)} `;
+    if (documentTypeOverride === DocumentType.CreditInvoice && remarks.startsWith(receiptPrefix)) {
+      remarks = `${getDocumentNameFromType(DocumentType.CreditInvoice)} ${remarks.slice(receiptPrefix.length)}`;
     }
   }
 

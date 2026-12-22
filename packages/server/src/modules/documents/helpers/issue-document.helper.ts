@@ -133,7 +133,8 @@ export async function getPaymentsFromTransactions(
       const payment: DocumentPaymentRecord = {
         currency: transaction.currency as Currency,
         currencyRate: undefined,
-        date: transaction.debit_date ?? transaction.event_date,
+        // The day the money arrived, as the document is dated (getDocumentDateOutOfTransactions)
+        date: transaction.debit_date_override ?? transaction.debit_date ?? transaction.event_date,
         price: Number(transaction.amount),
         type,
         transactionId: transaction.id,
@@ -625,7 +626,8 @@ export const convertContractToDraft = async (
         quantity: 1,
         price: contract.amount,
         currency: contract.currency as Currency,
-        vatType: 'EXEMPT',
+        // The line is taxed as the document is: local VAT for a local client only
+        vatType,
       },
     ],
   };
