@@ -59,9 +59,8 @@
   "devDependencies": {
     "@types/inline-css": "3.0.4",
     "@types/node": "26.6.12",
-    "@typescript/native": "npm:typescript@7.1.2",
     "tsx": "4.23.15",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript": "7.1.2",
     "wrangler": "4.173.1"
   }
 }

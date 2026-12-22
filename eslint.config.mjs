@@ -3,7 +3,32 @@
 // (`.oxlintrc.json`), which cannot parse GraphQL. `yarn lint` runs both.
 import gitignore from 'eslint-config-flat-gitignore';
 import graphqlPlugin from '@graphql-eslint/eslint-plugin';
-import tsParser from '@typescript-eslint/parser';
+
+/**
+ * Parser for the files the GraphQL processor reads operations and typeDefs from. ESLint still
+ * parses each such file after the processor has pulled its GraphQL out, but no rule runs on it
+ * (Oxlint lints JS and TS), so an empty program is all it needs. A real TypeScript parser here
+ * (@typescript-eslint/parser) would tie ESLint to the TypeScript 6 compiler API, which TypeScript 7
+ * no longer has.
+ */
+const graphqlHostFileParser = {
+  meta: { name: 'graphql-host-file-parser', version: '1.0.0' },
+  parse(code) {
+    const lines = code.split(/\r\n|[\n\r\u2028\u2029]/);
+    return {
+      type: 'Program',
+      body: [],
+      sourceType: 'module',
+      comments: [],
+      tokens: [],
+      range: [0, code.length],
+      loc: {
+        start: { line: 1, column: 0 },
+        end: { line: lines.length, column: lines.at(-1).length },
+      },
+    };
+  },
+};
 
 export default [
   gitignore(),
@@ -57,10 +82,10 @@ export default [
       'packages/server/src/modules/*/typeDefs/*.graphql.ts',
     ],
 
-    // The host files are parsed only so the processor can pull their GraphQL out; no JS or TS
+    // The host files are read only so the processor can pull their GraphQL out; no JS or TS
     // rule runs here (Oxlint lints them).
     languageOptions: {
-      parser: tsParser,
+      parser: graphqlHostFileParser,
     },
     processor: graphqlPlugin.processor,
   },

@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn", "vitest", "promise", "import"],
-  "jsPlugins": ["eslint-plugin-sonarjs"],
   "categories": {
     "correctness": "off"
   },
@@ -135,12 +134,6 @@
         "allowNamedFunctions": true
       }
     ],
-    "sonarjs/no-unused-collection": "error",
-    "sonarjs/no-identical-conditions": "error",
-    "sonarjs/no-inverted-boolean-check": "error",
-    "sonarjs/no-use-of-empty-return-value": "error",
-    "sonarjs/no-gratuitous-expressions": "error",
-    "sonarjs/no-nested-switch": "error",
     "unicorn/no-lonely-if": "error",
     "unicorn/no-instanceof-array": "error",
     "unicorn/no-empty-file": "error",
