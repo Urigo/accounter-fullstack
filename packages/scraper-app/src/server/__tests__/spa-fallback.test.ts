@@ -4,8 +4,7 @@
  * `reply.sendFile` responds with a 200, so a catch-all that also caught API calls and
  * non-GET verbs turned a mistyped URL into HTML-with-a-200. That is how pointing the
  * vault's `serverUrl` at this app instead of the Accounter server surfaced as
- * "Invalid execution result: result is not object or array" out of the GraphQL client,
- * rather than as a plain 404.
+ * a JSON parse error out of the GraphQL client, rather than as a plain 404.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
