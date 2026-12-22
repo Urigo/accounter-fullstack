@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetFundAccountsByWorkerIdsQuery,
@@ -163,7 +164,7 @@ export class EmployeeFactsProvider {
     if (!loader) {
       loader = new DataLoader(async (workerIds: readonly string[]) => {
         const rows = await fetch(workerIds);
-        return workerIds.map(id => rows.filter(row => row.employee_id === id));
+        return filterByKeys(workerIds, rows, row => row.employee_id);
       });
       this.loaders.set(key, loader as DataLoader<string, unknown[]>);
     }

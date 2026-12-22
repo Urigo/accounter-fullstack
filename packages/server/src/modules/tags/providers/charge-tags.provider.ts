@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -63,8 +64,13 @@ export class ChargeTagsProvider {
       .loadMany(tagsMatches.map(tag => tag.tag_id))
       .then(tags => tags.filter(tag => tag && !(tag instanceof Error)) as IGetTagsByIDsResult[]);
     const tagsByChargeId = new Map<string, IGetTagsByIDsResult[]>();
-    tagsMatches.map(match => {
-      const tag = tags.find(tag => tag.id === match.tag_id);
+    const matchedTags = findByKeys(
+      tagsMatches.map(match => match.tag_id),
+      tags,
+      tag => tag.id,
+    );
+    tagsMatches.map((match, index) => {
+      const tag = matchedTags[index];
       if (!tag) return;
       if (tagsByChargeId.has(match.charge_id)) {
         tagsByChargeId.get(match.charge_id)!.push(tag);

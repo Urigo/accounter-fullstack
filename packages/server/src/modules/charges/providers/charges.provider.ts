@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../../admin-context/helpers/dividend-payment-businesses.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -1133,7 +1134,7 @@ export class ChargesProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.find(charge => charge.id === id));
+    return findByKeys(ids, charges, charge => charge.id);
   }
 
   public getChargeByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -1148,7 +1149,7 @@ export class ChargesProvider {
       this.db,
     );
     charges.map(c => this.getChargeByIdLoader.prime(c.id, c));
-    return transactionIds.map(id => charges.find(charge => charge.transaction_id === id));
+    return findByKeys(transactionIds, charges, charge => charge.transaction_id);
   }
 
   private async batchMissingInfoByChargeIds(chargeIds: readonly string[]) {

@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -92,14 +93,14 @@ export class TagsProvider {
 
   private async batchTagsByID(tagIDs: readonly string[]) {
     const tags = await getTagsByIDs.run({ tagIDs }, this.db);
-    return tagIDs.map(id => tags.find(tag => tag.id === id));
+    return findByKeys(tagIDs, tags, tag => tag.id);
   }
 
   public getTagByIDLoader = new DataLoader((keys: readonly string[]) => this.batchTagsByID(keys));
 
   private async batchTagsByNames(tagNames: readonly string[]) {
     const tags = await getTagsByNames.run({ tagNames }, this.db);
-    return tagNames.map(name => tags.find(tag => tag.name === name));
+    return findByKeys(tagNames, tags, tag => tag.name);
   }
 
   public getTagByNameLoader = new DataLoader((keys: readonly string[]) =>
