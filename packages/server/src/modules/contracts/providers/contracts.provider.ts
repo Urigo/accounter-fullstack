@@ -1,7 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -202,7 +202,7 @@ export class ContractsProvider {
 
   private async contractsByIds(ids: readonly string[]) {
     const contracts = await getContractsByIds.run({ ids }, this.db);
-    return ids.map(id => contracts.find(contract => contract.id === id));
+    return rowsByKeys(ids, contracts, contract => contract.id);
   }
 
   public getContractsByIdLoader = new DataLoader((ids: readonly string[]) =>

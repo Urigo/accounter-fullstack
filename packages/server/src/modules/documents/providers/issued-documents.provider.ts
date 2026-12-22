@@ -1,7 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -169,7 +169,7 @@ export class IssuedDocumentsProvider {
     try {
       const docs = await getIssuedDocumentsByIds.run({ Ids: uniqueIDs }, this.db);
 
-      return ids.map(id => docs.find(doc => doc.id === id));
+      return rowsByKeys(ids, docs, doc => doc.id);
     } catch (e) {
       console.error(e);
       return ids.map(() => null);
@@ -188,7 +188,7 @@ export class IssuedDocumentsProvider {
         this.db,
       );
 
-      return externalIds.map(id => docs.find(doc => doc.external_id === id));
+      return rowsByKeys(externalIds, docs, doc => doc.external_id);
     } catch (e) {
       console.error(e);
       return externalIds.map(() => null);

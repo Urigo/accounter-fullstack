@@ -89,7 +89,7 @@ const getTransactionsByExtendedFilters = sql<IGetTransactionsByExtendedFiltersQu
       OR t.counter_account ILIKE '%' || $freeText || '%'
       OR t.origin_key ILIKE '%' || $freeText || '%'
       OR fe.name ILIKE '%' || $freeText || '%'
-      -- match transaction amount. $freeTextNumeric has thousands separators stripped
+      -- match transaction amount. freeTextNumeric has thousands separators stripped
       -- so both "1,234.56" and "1234.56" match the plain value stored in the DB.
       OR ($freeTextNumeric ::TEXT IS NOT NULL
           AND (t.amount::TEXT ILIKE '%' || $freeTextNumeric || '%'

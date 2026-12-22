@@ -6,6 +6,7 @@ export * from './deterministic-uuid.js';
 export * from './misc.js';
 export * from './numeric-reference.js';
 export * from './promises.js';
+export * from './rows-by-keys.js';
 export * from './tenant-timezone.js';
 export * from './timeless-date.js';
 export * from './validators.js';

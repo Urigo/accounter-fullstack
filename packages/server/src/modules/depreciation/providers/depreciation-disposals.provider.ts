@@ -3,7 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -97,7 +97,7 @@ export class DepreciationDisposalsProvider {
 
   private async batchDisposalsByIds(ids: readonly string[]) {
     const disposals = await getDepreciationDisposalsByIds.run({ ids }, this.db);
-    return ids.map(id => disposals.find(disposal => disposal.id === id));
+    return rowsByKeys(ids, disposals, disposal => disposal.id);
   }
 
   public getDisposalByIdLoader = new DataLoader((ids: readonly string[]) =>

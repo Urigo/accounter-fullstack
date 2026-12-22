@@ -1,7 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -93,7 +93,7 @@ export class BusinessTripOtherExpensesProvider {
       },
       this.db,
     );
-    return expenseIds.map(id => businessTripsOtherExpenses.find(record => record.id === id));
+    return rowsByKeys(expenseIds, businessTripsOtherExpenses, record => record.id);
   }
 
   public getBusinessTripsOtherExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>

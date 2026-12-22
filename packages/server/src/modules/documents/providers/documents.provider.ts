@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { DocumentType } from '../../../shared/enums.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -275,7 +275,7 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
       serial_number ILIKE '%' || $freeText || '%'
       OR description ILIKE '%' || $freeText || '%'
       OR remarks ILIKE '%' || $freeText || '%'
-      -- match amounts. $freeTextNumeric has thousands separators stripped
+      -- match amounts. freeTextNumeric has thousands separators stripped
       -- so both "1,234.56" and "1234.56" match the plain value stored in the DB.
       OR ($freeTextNumeric::TEXT IS NOT NULL AND (
         total_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
@@ -490,7 +490,7 @@ export class DocumentsProvider {
     try {
       const docs = await getDocumentsByIds.run({ Ids: uniqueIDs }, this.db);
 
-      return ids.map(id => docs.find(doc => doc.id === id));
+      return rowsByKeys(ids, docs, doc => doc.id);
     } catch (e) {
       console.error(e);
       return ids.map(() => null);
@@ -555,7 +555,11 @@ export class DocumentsProvider {
         this.getDocumentsByIdLoader.prime(doc.id, doc);
       });
 
-      return hashes.map(hash => docs.find(doc => doc.file_hash === hash.toString()));
+      return rowsByKeys(
+        hashes.map(hash => hash.toString()),
+        docs,
+        doc => doc.file_hash,
+      );
     } catch (e) {
       console.error(e);
       return hashes.map(() => null);

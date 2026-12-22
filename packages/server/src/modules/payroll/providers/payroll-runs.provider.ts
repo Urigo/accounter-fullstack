@@ -5,6 +5,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { rowsByKeys } from '../../../shared/helpers/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import type { SalaryRecordFromPayslip } from '../helpers/finalize-mapping.helper.js';
@@ -223,7 +224,7 @@ export class PayrollRunsProvider {
   public runByChargeIdLoader(ownerId: string) {
     return this.loaderFor<PayrollRunRow | null>(`charge|${ownerId}`, async chargeIds => {
       const rows = await getPayrollRunsByChargeIds.run({ chargeIds, ownerId }, this.db);
-      return chargeIds.map(id => rows.find(row => row.charge_id === id) ?? null);
+      return rowsByKeys(chargeIds, rows, row => row.charge_id).map(row => row ?? null);
     });
   }
 

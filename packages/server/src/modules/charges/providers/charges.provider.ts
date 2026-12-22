@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
+import { rowsByKeys } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../../admin-context/helpers/dividend-payment-businesses.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -511,8 +512,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
       -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
-      -- least one date of its own on or before the earlier of the two upper bounds. A month's
-      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- least one date of its own on or before the earlier of the two upper bounds. A monthly
+      -- report then aggregates the charges of that month, not every charge since it. Near today the
       -- bound leaves out almost nothing and building its set costs more than it saves, so it
       -- applies only to a bound more than six months back. Either way the exact filters decide.
       AND (
@@ -882,7 +883,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   SELECT
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
-    COUNT(*) OVER () AS total_count,
+    COUNT(*) OVER ()::int AS "total_count!",
     mi.missing_info,
     (
       SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
@@ -1133,7 +1134,7 @@ export class ChargesProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.find(charge => charge.id === id));
+    return rowsByKeys(ids, charges, charge => charge.id);
   }
 
   public getChargeByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -1148,7 +1149,7 @@ export class ChargesProvider {
       this.db,
     );
     charges.map(c => this.getChargeByIdLoader.prime(c.id, c));
-    return transactionIds.map(id => charges.find(charge => charge.transaction_id === id));
+    return rowsByKeys(transactionIds, charges, charge => charge.transaction_id);
   }
 
   private async batchMissingInfoByChargeIds(chargeIds: readonly string[]) {

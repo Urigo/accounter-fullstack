@@ -243,12 +243,12 @@ async function fetchChargesWindow(
   const charges = await fetchCharges(paging);
 
   if (!isTypeFiltered) {
-    let totalRecords = charges.length ? Number(charges[0].total_count) : 0;
+    let totalRecords = charges[0]?.total_count ?? 0;
     // The total rides on the window's rows, so a window past the end (a stale `?page=` in the
     // URL) has none. Look the total up, so the list still shows its pages to go back to.
     if (!charges.length && offset > 0) {
       const [first] = await fetchCharges({ limit: 1, offset: 0 });
-      totalRecords = first ? Number(first.total_count) : 0;
+      totalRecords = first?.total_count ?? 0;
     }
     return { charges, totalRecords };
   }

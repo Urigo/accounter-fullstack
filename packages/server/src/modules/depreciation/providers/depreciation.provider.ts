@@ -3,7 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -139,7 +139,7 @@ export class DepreciationProvider {
       },
       this.db,
     );
-    return depreciationRecordIds.map(id => records.find(record => record.id === id));
+    return rowsByKeys(depreciationRecordIds, records, record => record.id);
   }
 
   public getDepreciationRecordByIdLoader = new DataLoader((ids: readonly string[]) =>

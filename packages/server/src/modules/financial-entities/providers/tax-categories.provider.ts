@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, rowsByKeys } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -261,7 +261,7 @@ export class TaxCategoriesProvider {
       },
       this.db,
     );
-    return ids.map(id => taxCategories.find(tc => tc.id === id));
+    return rowsByKeys(ids, taxCategories, tc => tc.id);
   }
 
   public taxCategoryByIdLoader = new DataLoader((ids: readonly string[]) =>

@@ -248,7 +248,7 @@ const getFilteredSecurityExecutions = sql<IGetFilteredSecurityExecutionsQuery>`
     t.trade_gross_value_nis,
     t.personal_currency_rate,
     si.business_id AS security_business_id,
-    COUNT(*) OVER () AS total_count
+    COUNT(*) OVER ()::int AS "total_count!"
   FROM accounter_schema.poalim_securities_transactions t
   INNER JOIN accounter_schema.security_identifiers si
     ON si.owner_id = t.owner_id
@@ -1062,7 +1062,7 @@ export class ForeignSecuritiesProvider {
 
     return {
       // `COUNT(*) OVER ()` is identical on every row of the page.
-      totalRecords: rows.length ? Number(rows[0].total_count) : 0,
+      totalRecords: rows[0]?.total_count ?? 0,
       currentPage: page,
       pageSize: limit,
       // The security business comes off the join, so it is known for every row rather than
