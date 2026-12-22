@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { adminBusinessUpdateSchema } from '../helpers/admin-businesses.helper.js';
 import type {
@@ -34,8 +35,9 @@ const getAllAdminBusinesses = sql<IGetAllAdminBusinessesQuery>`
     INNER JOIN accounter_schema.financial_entities fe
       USING (id);`;
 
-// For the free-text columns (tax_*, fax, occupation_description, mailing_address, books_address), a
-// NULL parameter keeps the stored value and an empty string clears it. vc_investment_year can be
+// For the free-text columns (tax_*, fax, occupation_description, mailing_address, books_address) and
+// the 6111 header columns (industry_code, business_type, reporting_method, accounting_method,
+// accounting_system), a NULL parameter keeps the stored value and an empty string clears it. vc_investment_year can be
 // cleared too, so a NULL there is a value: $setVcInvestmentYear says whether to write it.
 const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     UPDATE accounter_schema.businesses_admin
@@ -95,6 +97,26 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     books_address = CASE
       WHEN $booksAddress::TEXT IS NULL THEN books_address
       ELSE NULLIF($booksAddress, '')
+    END,
+    industry_code = CASE
+      WHEN $industryCode::TEXT IS NULL THEN industry_code
+      ELSE NULLIF($industryCode, '')
+    END,
+    business_type = CASE
+      WHEN $businessType::TEXT IS NULL THEN business_type
+      ELSE NULLIF($businessType, '')
+    END,
+    reporting_method = CASE
+      WHEN $reportingMethod::TEXT IS NULL THEN reporting_method
+      ELSE NULLIF($reportingMethod, '')
+    END,
+    accounting_method = CASE
+      WHEN $accountingMethod::TEXT IS NULL THEN accounting_method
+      ELSE NULLIF($accountingMethod, '')
+    END,
+    accounting_system = CASE
+      WHEN $accountingSystem::TEXT IS NULL THEN accounting_system
+      ELSE NULLIF($accountingSystem, '')
     END
     WHERE
       id = $id
@@ -121,7 +143,7 @@ export class AdminBusinessesProvider {
     adminBusinesses.map(adminBusiness => {
       this.getAdminBusinessByIdLoader.prime(adminBusiness.id, adminBusiness);
     });
-    return ids.map(id => adminBusinesses.find(admin => admin.id === id));
+    return findByKeys(ids, adminBusinesses, admin => admin.id);
   }
 
   public getAdminBusinessByIdLoader = new DataLoader((ids: readonly string[]) =>

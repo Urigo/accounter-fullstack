@@ -9,7 +9,7 @@ import {
 import { format, subMonths } from 'date-fns';
 import { X } from 'lucide-react';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import {
   AccounterLoader,

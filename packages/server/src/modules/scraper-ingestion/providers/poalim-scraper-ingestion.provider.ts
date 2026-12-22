@@ -2006,6 +2006,24 @@ export class PoalimScraperIngestionProvider {
     }
   }
 
+  /**
+   * Give every cash-less unit removal whose units left the owner a charge of its own (see
+   * `SecurityExecutionChargesProvider.ensureCashlessRemovalCharges`): it books the removed units'
+   * cost out of the securities account, and with no cash leg nothing else would bring it into a
+   * charge. Logged rather than thrown, like `ensureDistributionCharges`.
+   */
+  private async ensureCashlessRemovalCharges(ownerId: string): Promise<void> {
+    try {
+      const { ledgerLock } = await this.adminContextProvider.getVerifiedAdminContext();
+      await this.securityExecutionChargesProvider.ensureCashlessRemovalCharges(
+        ownerId,
+        ledgerLock ?? null,
+      );
+    } catch (error) {
+      console.error('Failed to create charges for ingested cash-less unit removals:', error);
+    }
+  }
+
   private async getBusinessId() {
     if (this.businessIdCache !== null) {
       return this.businessIdCache;
@@ -2568,6 +2586,7 @@ export class PoalimScraperIngestionProvider {
 
     await this.ensureSecurityBusinesses(validated);
     await this.ensureDistributionCharges(businessId);
+    await this.ensureCashlessRemovalCharges(businessId);
 
     return {
       inserted: insertedIds.length,

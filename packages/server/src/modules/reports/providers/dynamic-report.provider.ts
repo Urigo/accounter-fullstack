@@ -2,6 +2,7 @@ import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -169,7 +170,7 @@ export class DynamicReportProvider {
 
   private async batchTemplatesByOwnerIdLoader(ownerIds: readonly string[]) {
     const templates = await getTemplatesByOwnerIds.run({ ownerIds }, this.db);
-    return ownerIds.map(id => templates.filter(template => template.owner_id === id));
+    return filterByKeys(ownerIds, templates, template => template.owner_id);
   }
 
   public getTemplatesByOwnerIdLoader = new DataLoader((ownerIds: readonly string[]) =>
@@ -178,7 +179,7 @@ export class DynamicReportProvider {
 
   private async batchSnapshotsMetaByOwnerIdLoader(ownerIds: readonly string[]) {
     const snapshots = await getSnapshotsMetaByOwnerIds.run({ ownerIds }, this.db);
-    return ownerIds.map(id => snapshots.filter(snapshot => snapshot.owner_id === id));
+    return filterByKeys(ownerIds, snapshots, snapshot => snapshot.owner_id);
   }
 
   /**

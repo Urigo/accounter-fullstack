@@ -1,6 +1,6 @@
 import { act, forwardRef, useImperativeHandle } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency, FinancialAccountType } from '@/gql/graphql.js';
 import type { AccountPrefill } from '../../../financial-accounts/account-prefill-params.js';

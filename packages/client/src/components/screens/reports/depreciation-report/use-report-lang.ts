@@ -1,4 +1,4 @@
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { parseReportLang, REPORT_LANG_QUERY_PARAM, type ReportLang } from './i18n.js';
 
 /**

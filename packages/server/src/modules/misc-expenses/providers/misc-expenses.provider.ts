@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -175,7 +176,7 @@ export class MiscExpensesProvider {
 
   private async batchExpensesByIds(ids: readonly string[]) {
     const expenses = await getExpensesByIds.run({ ids }, this.db);
-    return ids.map(id => expenses.find(expense => expense.id === id));
+    return findByKeys(ids, expenses, expense => expense.id);
   }
 
   public getExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { getFragmentData } from '@/gql/fragment-masking.js';

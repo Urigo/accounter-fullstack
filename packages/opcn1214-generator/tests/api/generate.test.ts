@@ -13,6 +13,7 @@ import {
   foreignAppendix,
   foreignAppendixWithBreakdown,
   minimalInput,
+  minimalInput2025,
   rdInvestments,
   rdInvestmentsTotal,
   relatedCompanies,
@@ -64,12 +65,9 @@ describe('generate1214', () => {
 
   it('suggests a file name from the file number and tax year', () => {
     expect(generate1214(minimalInput(), OPTIONS).fileName).toBe('1214_514000009_2024.txt');
-    const provisional = generate1214(minimalInput({ taxYear: 2025 }), OPTIONS);
-    expect(provisional.fileName).toBe('1214_514000009_2025.txt');
-    // A 2025 report is generated on the 2024 layout with one warning (SPEC §14).
-    expect(provisional.warnings.map(issue => issue.ruleId)).toEqual([
-      'struct.taxYear.provisionalLayout',
-    ]);
+    const report2025 = generate1214(minimalInput2025(), OPTIONS);
+    expect(report2025.fileName).toBe('1214_514000009_2025.txt');
+    expect(report2025.warnings).toEqual([]);
   });
 
   it('uses the file number as written in the file (9 digits)', () => {

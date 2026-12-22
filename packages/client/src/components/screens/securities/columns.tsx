@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import type { ColumnDef, Row } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { SecurityHoldingsScreenQuery } from '../../../gql/graphql.js';
@@ -6,6 +6,7 @@ import { ROUTES } from '../../../router/routes.js';
 import { DataTableColumnHeader } from '../../common/data-table-column-header.js';
 import { SecurityDescriptorBadges } from '../../securities/security-descriptor-badges.js';
 import {
+  formatCostOfHolding,
   formatSecurityDate,
   formatSecurityDecimal,
 } from '../../securities/security-executions-table.js';
@@ -43,6 +44,11 @@ const displayName = (holding: SecurityHoldingRow): string =>
 const sortByAmount =
   (field: 'averageCost' | 'totalBought' | 'totalSold') => (a: HoldingRow, b: HoldingRow) =>
     (a.original.position[field]?.raw ?? -Infinity) - (b.original.position[field]?.raw ?? -Infinity);
+
+/** The cost of the units held sorts like the other money columns, missing last ascending. */
+const sortByCostBasis = (a: HoldingRow, b: HoldingRow) =>
+  (a.original.position.costBasis?.amount.raw ?? -Infinity) -
+  (b.original.position.costBasis?.amount.raw ?? -Infinity);
 
 /** TimelessDate is an ISO `YYYY-MM-DD` string, so lexical order is chronological. */
 const sortByDate =
@@ -126,6 +132,19 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, SecurityHoldingRow
     cell: ({ row }) => (
       <span className="whitespace-nowrap tabular-nums">
         {row.original.position.totalSold?.formatted ?? '—'}
+      </span>
+    ),
+  },
+  {
+    // What the units still held cost, first in, first out (a dividend in kind at its gross
+    // value): unlike the paid-for columns before it, the figure the books carry.
+    id: 'costBasis',
+    accessorFn: row => row.position.costBasis?.amount.raw ?? null,
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Cost of holding" />,
+    sortFn: sortByCostBasis,
+    cell: ({ row }) => (
+      <span className="whitespace-nowrap tabular-nums">
+        {formatCostOfHolding(row.original.position.costBasis)}
       </span>
     ),
   },

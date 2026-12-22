@@ -2,11 +2,16 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import { BusinessTripsProvider } from '../../business-trips/providers/business-trips.provider.js';
 import { businessTripSummary } from '../../business-trips/resolvers/business-trip-summary.resolver.js';
 import { BusinessTripProto } from '../../business-trips/types.js';
 import { CorporateTaxesProvider } from '../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-categories.provider.js';
+import {
+  getSortCodeTaxTreatments,
+  type SortCodeTaxTreatments,
+} from '../../sort-codes/helpers/tax-treatment.helper.js';
 import type { CommentaryProto } from '../types.js';
 import {
   amountByFinancialEntityIdAndSortCodeValidations,
@@ -15,31 +20,31 @@ import {
 } from './misc.helper.js';
 import { DecoratedLedgerRecord, getProfitLossReportAmounts } from './profit-and-loss.helper.js';
 
-const RESERVES_SORT_CODE = 931;
-
 /**
- * First tax year that keeps reserves (931) out of R&D for tax (#5088). Earlier years were filed with
- * 931 inside R&D, so they keep that treatment, including their share of the section 20A spread in
- * the following years, to match what was filed.
+ * First tax year that keeps reserves (the sort codes with the `RESERVES` tax treatment, 931 in the
+ * standard chart) out of R&D for tax (#5088). Earlier years were filed with them inside R&D, so they
+ * keep that treatment, including their share of the section 20A spread in the following years, to
+ * match what was filed.
  */
 const RESERVES_RND_CUTOVER_YEAR = 2025;
 
 type ProfitLossReportAmounts = ReturnType<typeof getProfitLossReportAmounts>;
 
 /**
- * R&D of `year` for the tax computation. Reserves (931) are part of R&D in the P&L, but from
- * {@link RESERVES_RND_CUTOVER_YEAR} on, tax adjusts them once, as reserves (6111 line 150), and
- * never through the section 20A spread.
+ * R&D of `year` for the tax computation. Reserves (`reservesSortCodes`) are part of R&D in the P&L,
+ * but from {@link RESERVES_RND_CUTOVER_YEAR} on, tax adjusts them once, as reserves (6111 line 150),
+ * and never through the section 20A spread. With no reserves sort code, R&D for tax is the P&L's.
  */
 export function researchAndDevelopmentForTax(
   researchAndDevelopment: CommentaryProto,
   year: number,
+  reservesSortCodes: ReadonlySet<number>,
 ): CommentaryProto {
-  if (year < RESERVES_RND_CUTOVER_YEAR) {
+  if (year < RESERVES_RND_CUTOVER_YEAR || reservesSortCodes.size === 0) {
     return researchAndDevelopment;
   }
   const records = researchAndDevelopment.records.filter(
-    record => record.sortCode !== RESERVES_SORT_CODE,
+    record => !reservesSortCodes.has(record.sortCode),
   );
   return {
     amount: records.reduce((sum, record) => sum + record.amount, 0),
@@ -56,19 +61,32 @@ export async function calculateYearTax(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
+  /** The reported business's admin context; defaults to the logged-in one */
+  adminContext?: AdminContext,
+  /** The reported business, whose sort codes the computation reads; defaults to the logged-in one */
+  ownerId?: string,
 ) {
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
   const profitAndLoss = profitLossByYear.getOrInsertComputed(year, () =>
     getProfitLossReportAmounts(decoratedLedgerRecords),
   );
 
+  // the reported business's own sort codes, like its tax categories
+  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerId);
+
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
     year,
+    sortCodeTaxTreatments.RESERVES,
   );
   const researchAndDevelopmentAddBack = researchAndDevelopment.amount * -1;
   const taxableCumulativeResearchAndDevelopment =
-    calculateCumulativeRnDExpenses(year, decoratedLedgerByYear, profitLossByYear) / 3;
+    calculateCumulativeRnDExpenses(
+      year,
+      decoratedLedgerByYear,
+      sortCodeTaxTreatments.RESERVES,
+      profitLossByYear,
+    ) / 3;
 
   const taxAmounts = await calculateTaxAmounts(
     injector,
@@ -77,6 +95,8 @@ export async function calculateYearTax(
     researchAndDevelopmentAddBack,
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
+    sortCodeTaxTreatments,
+    adminContext,
   );
 
   return {
@@ -96,17 +116,30 @@ export async function calculateTaxAmounts(
   yearlyResearchAndDevelopmentExpensesAmount: number,
   threeYearsResearchAndDevelopmentExpensesForTax: number,
   profitBeforeTaxAmount: number,
+  /** the tax treatments of the owner's sort codes; read from the owner's sort codes when omitted */
+  sortCodeTaxTreatments?: SortCodeTaxTreatments,
+  /** The reported business's admin context; defaults to the logged-in one */
+  adminContext?: AdminContext,
 ) {
+  const {
+    RESERVES: reservesSortCodes,
+    NONTAXABLE_LINKAGE: nontaxableLinkageSortCodes,
+    REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
+    BUSINESS_TRIPS: businessTripsSortCodes,
+    NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector));
+
   const {
     general: {
       taxCategories: {
         fineTaxCategoryId,
         untaxableGiftsTaxCategoryId,
         salaryExcessExpensesTaxCategoryId,
+        donationsTaxCategoryId,
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
-  } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
 
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
@@ -145,29 +178,39 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => taxCategoryId === fineTaxCategoryId,
     negate: true,
   };
+  // Donations (6111 line 183): not a deductible expense, they earn a section 46 credit instead.
+  // Until that credit is computed they stay out of taxable income, which taxes them as if
+  // deducted; adding them back without the credit would overstate the tax by about rate × amount
+  const donationsFilter: FilteringOptions = {
+    rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
+    negate: true,
+  };
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      sortCode === RESERVES_SORT_CODE && !excludedTaxCategories.includes(financialEntityId),
+      reservesSortCodes.has(sortCode) && !excludedTaxCategories.includes(financialEntityId),
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      sortCode === 990 && excludedTaxCategories.includes(financialEntityId),
+      nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
     negate: true,
   };
-  // Income in sort code 991 (e.g. capital gains on fixed assets) is taxed at the regular rate
-  // (`original_tax_rate`), never at the possibly reduced `tax_rate` the rest of the income gets
+  // Income under the REGULAR_RATE_INCOME sort codes (991 in the standard chart, e.g. capital gains
+  // on fixed assets) is taxed at the regular rate (`original_tax_rate`), never at the possibly
+  // reduced `tax_rate` the rest of the income gets
   const specialTaxableIncomeFilter: FilteringOptions = {
-    rule: (_, sortCode) => sortCode === 991,
+    rule: (_, sortCode) => regularRateIncomeSortCodes.has(sortCode),
     negate: false,
   };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
   // the start of the next year) is in the books but not in taxable income: securities are taxed
-  // when sold, on their cost
+  // when sold, on their cost. So is the year-end currency revaluation of the securities holding
+  // accounts, and its reversal by a later year's revaluation
   const securitiesFairValueTaxCategoryIds = new Set(
     [
       securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
+      securitiesTaxCategories.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
     ].filter(Boolean),
   );
   const securitiesFairValueFilter: FilteringOptions = {
@@ -181,6 +224,7 @@ export async function calculateTaxAmounts(
     nontaxableLinkage,
     specialTaxableIncome,
     securitiesFairValue,
+    donations,
   ] = recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
     untaxableGiftsFilter,
     finesFilter,
@@ -188,6 +232,7 @@ export async function calculateTaxAmounts(
     nontaxableLinkageFilter,
     specialTaxableIncomeFilter,
     securitiesFairValueFilter,
+    donationsFilter,
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
@@ -198,7 +243,9 @@ export async function calculateTaxAmounts(
 
   const businessTripsExcludedFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
-      return sortCode === 945 && excludedTaxCategories.includes(financialEntityId);
+      return (
+        businessTripsSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+      );
     },
     negate: true,
   };
@@ -208,7 +255,9 @@ export async function calculateTaxAmounts(
   };
   const yearlyRndExcludedRndFilter: FilteringOptions = {
     rule: (financialEntityId: string, sortCode: number) => {
-      return sortCode === 922 && excludedTaxCategories.includes(financialEntityId);
+      return (
+        nonDeductibleRndSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId)
+      );
     },
     negate: true,
   };
@@ -237,12 +286,12 @@ export async function calculateTaxAmounts(
     researchAndDevelopmentExpensesForTax -
     specialTaxableIncome.amount;
 
-  // `tax_rate` is the rate of the year's income outside sort code 991: the preferred rate for a
-  // business under a tax incentive regime, otherwise the regular rate
+  // `tax_rate` is the rate of the year's income outside the REGULAR_RATE_INCOME sort codes: the
+  // preferred rate for a business under a tax incentive regime, otherwise the regular rate
   const taxRate = Number(taxRateVariables.tax_rate) / 100;
 
-  // `original_tax_rate` is the regular (non-preferred) rate. It is the rate of the sort code 991
-  // income, and is returned as `specialTaxRate` (the name the report, the GraphQL field and the
+  // `original_tax_rate` is the regular (non-preferred) rate. It is the rate of the
+  // REGULAR_RATE_INCOME income, and is returned as `specialTaxRate` (the name the report, the GraphQL field and the
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
@@ -258,6 +307,7 @@ export async function calculateTaxAmounts(
     researchAndDevelopmentExpensesForTax,
     fines,
     untaxableGifts,
+    donations,
     businessTripsExcessExpensesAmount,
     salaryExcessExpensesAmount,
     reserves,
@@ -275,8 +325,9 @@ export async function calculateTaxAmounts(
 }
 
 /**
- * Current tax for the year, from the taxable income outside sort code 991 (taxed at `taxRate`, the
- * year's possibly preferred rate) and the sort code 991 income (taxed at `specialTaxRate`, which
+ * Current tax for the year, from the taxable income outside the REGULAR_RATE_INCOME sort codes (991
+ * in the standard chart; taxed at `taxRate`, the year's possibly preferred rate) and the income
+ * under them (taxed at `specialTaxRate`, which
  * callers pass the regular, non-preferred rate: `original_tax_rate`).
  *
  * - `annualTaxExpenseAmount`: the raw formula; negative in a loss year.
@@ -355,6 +406,7 @@ export function computeDeferredTax({
 export function calculateCumulativeRnDExpenses(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
+  reservesSortCodes: ReadonlySet<number>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
 ): number {
   let cumulativeResearchAndDevelopmentExpensesAmount = 0;
@@ -369,6 +421,7 @@ export function calculateCumulativeRnDExpenses(
     cumulativeResearchAndDevelopmentExpensesAmount += researchAndDevelopmentForTax(
       profitLossHelperReportAmounts.researchAndDevelopmentExpenses,
       rndYear,
+      reservesSortCodes,
     ).amount;
   }
 

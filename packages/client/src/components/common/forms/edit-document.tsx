@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';

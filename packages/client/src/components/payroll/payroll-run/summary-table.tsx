@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, FileDown } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import {

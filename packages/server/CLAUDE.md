@@ -35,6 +35,9 @@ vat
 - Must have `@Injectable()` decorator — DI fails silently without it.
 - Inject TenantAwareDBClient via constructor for DB access.
 - Use DataLoader pattern for N+1 prevention in field resolvers.
+- In a batch function, match the rows to the keys with `findByKeys` / `filterByKeys`
+  (`src/shared/helpers/batch-results.ts`), not `keys.map(key => rows.find(...))`. Batches reach
+  thousands of keys, and searching the rows for every key grows with keys times rows.
 - Resolvers must never query the DB directly — always go through providers.
 - DataLoader `.load()` return types vary — some are `T | Error` (narrow with `instanceof Error`),
   others `T | undefined`. Check the batch fn.

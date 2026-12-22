@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { RouterProvider, createMemoryRouter } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Currency } from '../../../../../gql/graphql.js';
 import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
@@ -39,6 +40,11 @@ const holding = (
     bankPrice: { raw: number; formatted: string; currency: Currency } | null;
     bankPriceDate: string | null;
     bankPriceIssue: string | null;
+    eodPrice: { raw: number; formatted: string; currency: Currency } | null;
+    eodPriceDate: string | null;
+    eodPriceSymbol: string | null;
+    eodPriceIssue: string | null;
+    priceSourcesDeviation: number | null;
     exchangeRate: number | null;
     issue: string | null;
   }> = {},
@@ -52,6 +58,11 @@ const holding = (
   bankPrice: null,
   bankPriceDate: null,
   bankPriceIssue: 'no bank price is stored for it; check the last securities price scrape',
+  eodPrice: null,
+  eodPriceDate: null,
+  eodPriceSymbol: null,
+  eodPriceIssue: null,
+  priceSourcesDeviation: null,
   exchangeRate: 3.5,
   issue: null,
   ...overrides,
@@ -162,7 +173,8 @@ describe('SecuritiesYearEndPrices', () => {
     expect(container.textContent).toContain('1 without a price');
     expect(priceInput('Bank Priced Fund').value).toBe('');
     expect(priceInput('Bank Priced Fund').placeholder).toBe('90');
-    expect(container.textContent).toContain('Bank price of 2025-12-30 used');
+    // the source of the price and its date
+    expect(container.textContent).toContain('Bankprice of 2025-12-30');
     // 10 units × 90 − 1,000 cost
     expect(container.textContent).toContain('-100.00 USD');
     expect(container.textContent).toContain(
@@ -171,8 +183,103 @@ describe('SecuritiesYearEndPrices', () => {
 
     // an entered price replaces the bank's
     await type(priceInput('Bank Priced Fund'), '130');
-    expect(container.textContent).not.toContain('Bank price of 2025-12-30 used');
+    expect(container.textContent).not.toContain('Bankprice of 2025-12-30');
     expect(container.textContent).toContain('300.00 USD');
+  });
+
+  it('says a saved price was entered by hand', async () => {
+    await render();
+
+    expect(container.textContent).toContain('Enteredby hand, for 2025-12-31');
+  });
+
+  it("measures a holding the bank has no usable price of at the EODHD close, and says so", async () => {
+    useQueryMock.mockReturnValue([
+      {
+        data: {
+          securitiesYearEndPrices: {
+            ...DATA.securitiesYearEndPrices,
+            holdings: [
+              holding('eod', 'Provider Priced Fund', {
+                bankPriceIssue: "the bank's latest price is from 2025-11-02",
+                eodPrice: { raw: 95, formatted: '$95.00', currency: Currency.Usd },
+                eodPriceDate: '2025-12-31',
+                eodPriceSymbol: 'VOO.US',
+              }),
+              holding('other-currency', 'Other Currency Fund', {
+                bankPrice: { raw: 80, formatted: '€80.00', currency: Currency.Eur },
+                bankPriceDate: '2025-12-30',
+                bankPriceIssue: null,
+                eodPrice: { raw: 96, formatted: '$96.00', currency: Currency.Usd },
+                eodPriceDate: '2025-12-31',
+                eodPriceSymbol: 'IUSA.LSE',
+              }),
+              holding('neither', 'Unpriced Fund', {
+                eodPriceSymbol: 'OLD.US',
+                eodPriceIssue: 'the latest EODHD OLD.US close is from 2025-10-01',
+              }),
+            ],
+          },
+        },
+        fetching: false,
+      },
+      refetch,
+    ]);
+    await render();
+
+    expect(container.textContent).toContain('1 without a price');
+    expect(priceInput('Provider Priced Fund').placeholder).toBe('95');
+    expect(container.textContent).toContain('EODHDVOO.US close of 2025-12-31');
+    expect(container.textContent).toContain(
+      "No bank price to use: the bank's latest price is from 2025-11-02",
+    );
+    // 10 units × 95 − 1,000 cost
+    expect(container.textContent).toContain('-50.00 USD');
+    // a bank price in another currency gives way to the close in the holding's
+    expect(priceInput('Other Currency Fund').placeholder).toBe('96');
+    expect(container.textContent).toContain("No bank price to use: the bank's price is in EUR");
+    expect(container.textContent).toContain(
+      'No EODHD close to use: the latest EODHD OLD.US close is from 2025-10-01',
+    );
+  });
+
+  it("points out an EODHD close far from the bank's price, which still measures the holding", async () => {
+    const bankPriced = (id: string, name: string, eod: number, deviation: number) =>
+      holding(id, name, {
+        bankPrice: { raw: 100, formatted: '$100.00', currency: Currency.Usd },
+        bankPriceDate: '2025-12-31',
+        bankPriceIssue: null,
+        eodPrice: { raw: eod, formatted: `$${eod}.00`, currency: Currency.Usd },
+        eodPriceDate: '2025-12-31',
+        eodPriceSymbol: `${id.toUpperCase()}.US`,
+        priceSourcesDeviation: deviation,
+      });
+    useQueryMock.mockReturnValue([
+      {
+        data: {
+          securitiesYearEndPrices: {
+            ...DATA.securitiesYearEndPrices,
+            holdings: [
+              bankPriced('same', 'Agreeing Fund', 100, 0),
+              bankPriced('near', 'Drifting Fund', 103, 0.03),
+              bankPriced('far', 'Split Fund', 50, 0.5),
+            ],
+          },
+        },
+        fetching: false,
+      },
+      refetch,
+    ]);
+    await render();
+
+    expect(priceInput('Split Fund').placeholder).toBe('100');
+    expect(container.textContent).not.toContain('EODHD SAME.US closed at');
+    expect(container.textContent).toContain(
+      'EODHD NEAR.US closed at $103.00 on 2025-12-31, 3% away: check it against',
+    );
+    expect(container.textContent).toContain(
+      'EODHD FAR.US closed at $50.00 on 2025-12-31, 50% away: one of the two is wrong',
+    );
   });
 
   it('shows each value in the local currency at the 31/12 rate, and their total', async () => {

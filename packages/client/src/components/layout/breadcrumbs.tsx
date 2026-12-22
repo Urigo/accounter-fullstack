@@ -1,6 +1,6 @@
 import { Fragment, useMemo, type ReactElement } from 'react';
 import { ChevronRight, Home } from 'lucide-react';
-import { Link, useLocation, useMatches } from 'react-router-dom';
+import { Link, useLocation, useMatches } from 'react-router';
 import type { RouteHandle } from '@/router/types.js';
 
 interface Crumb {
@@ -29,7 +29,7 @@ export function Breadcrumbs(): ReactElement {
       const handle = match.handle as RouteHandle;
       const title =
         typeof handle.breadcrumb === 'function'
-          ? handle.breadcrumb(match.params, { data: match.data, searchParams })
+          ? handle.breadcrumb(match.params, { data: match.loaderData, searchParams })
           : handle.breadcrumb || 'Page';
 
       return {

@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -80,7 +81,7 @@ export class ChargeSpreadProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.filter(chargeSpread => chargeSpread.charge_id === id));
+    return filterByKeys(ids, charges, chargeSpread => chargeSpread.charge_id);
   }
 
   public getChargeSpreadByChargeIdLoader = new DataLoader((keys: readonly string[]) =>

@@ -193,6 +193,7 @@ const config: CodegenConfig = {
           PayrollAuditFinding: '../modules/payroll/types.js#PayrollAuditFindingProto',
           PayrollEmployerSettings: '../modules/payroll/types.js#PayrollEmployerSettingsProto',
           PayrollFormFile: '../modules/payroll/types.js#PayrollFormFileProto',
+          PayrollLeaveDay: '../modules/payroll/types.js#PayrollLeaveDayProto',
           PayrollMonthInputs: '../modules/payroll/types.js#PayrollMonthInputsProto',
           PayrollPreview: '../modules/payroll/types.js#PayrollPreviewProto',
           PayrollReconciliation: '../modules/payroll/types.js#PayrollReconciliationProto',
@@ -229,6 +230,11 @@ const config: CodegenConfig = {
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
+          VacationReserveSchedule:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
+          VacationReserveLine:
+            '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveLineProto',
+          EmployeeLeaveBalance: '../modules/salaries/types.js#IGetLeaveBalancesByOwnerResult',
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
@@ -250,6 +256,7 @@ const config: CodegenConfig = {
           SecurityPosition: '../modules/foreign-securities/types.js#SecurityPositionWithIdProto',
           SecurityMarketPrice: '../modules/foreign-securities/types.js#SecurityMarketPriceProto',
           SecurityEodPrice: '../modules/foreign-securities/types.js#SecurityEodPriceProto',
+          SecurityEventDate: '../modules/foreign-securities/types.js#SecurityEventDateProto',
           SecurityEodPricesSyncResult:
             '../modules/foreign-securities/types.js#SecurityEodPricesSyncResultProto',
           SecurityMarketValue: '../modules/foreign-securities/types.js#SecurityMarketValueProto',

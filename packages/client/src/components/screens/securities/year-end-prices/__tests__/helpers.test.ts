@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Currency } from '../../../../../gql/graphql.js';
 import {
+  assessPriceSourcesDeviation,
   changedPrices,
+  formatShare,
   parsePriceDraft,
   resolveYearEndPricesYear,
   selectableYearEndPricesYears,
@@ -64,5 +66,21 @@ describe('changedPrices', () => {
       changes: [],
       invalid: ['unpriced'],
     });
+  });
+});
+
+describe('assessPriceSourcesDeviation', () => {
+  it('allows closes of one day 1% apart, and those of two days 2%', () => {
+    expect(assessPriceSourcesDeviation(null, true)).toBe('ok');
+    expect(assessPriceSourcesDeviation(0.01, true)).toBe('ok');
+    expect(assessPriceSourcesDeviation(0.015, true)).toBe('check');
+    expect(assessPriceSourcesDeviation(0.015, false)).toBe('ok');
+    expect(assessPriceSourcesDeviation(0.03, false)).toBe('check');
+  });
+
+  it('reads more than 5% as two different prices', () => {
+    expect(assessPriceSourcesDeviation(0.05, true)).toBe('check');
+    expect(assessPriceSourcesDeviation(0.051, false)).toBe('mismatch');
+    expect(formatShare(0.5)).toBe('50%');
   });
 });

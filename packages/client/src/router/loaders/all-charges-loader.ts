@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router-dom';
+import type { LoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router';
 import { canSendAuthenticatedRequests } from '../../providers/urql.js';
 import { decodeFilters } from '../routes.js';
 

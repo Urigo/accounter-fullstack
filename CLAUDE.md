@@ -66,15 +66,28 @@ yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)
 yarn test:integration   # Unit + integration tests
+yarn check:client       # Pre-commit checks for a client change, one line per step (see below)
+yarn check:server       # The same for the server: typecheck + related unit tests
 yarn local:setup        # Docker + DB init + codegen
 yarn seed:admin-context # Seed admin context for server
 ```
 
+`yarn check:client` runs codegen (`generate:graphql`, no database), `tsc --noEmit`, the e2e
+typecheck, the client vitest project, then ESLint and Prettier on files changed against
+`origin/main`, stopping at the first failure. It prints one PASS/FAIL line per step and writes full
+output to `node_modules/.cache/check/<target>/<step>.log`; a failure prints that path and the last
+~30 relevant lines. Flags: `--related` or `--changed <base>` (only tests related to the change),
+`--build`, `--keep-going`. `yarn check:server` is the same for the server (`--full` runs all unit
+tests). Neither regenerates the SQL types (`generate:sql` needs a database), so after changing a
+query run `yarn generate` too. Run the two one after the other, not in parallel: they share the
+generated files. Prefer them to pasting the long command sequence.
+
 # Linting
 
 - **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`, carried over from the former
-  ESLint config, `eslint-plugin-sonarjs` included as a JS plugin). It runs in seconds; no type
-  information is used yet.
+  ESLint config). It runs in under a second; no type information is used yet. Prefer Oxlint's native
+  rules to JS plugins: a JS plugin runs in JavaScript and slows the whole run
+  (`eslint-plugin-sonarjs` alone made it about five times slower before it was dropped).
 - **ESLint** runs only `@graphql-eslint`: the schema rules on the server's `typeDefs` and the
   operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
 - Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,
@@ -91,21 +104,22 @@ yarn seed:admin-context # Seed admin context for server
 
 # TypeScript Versions
 
-Two TypeScripts are installed, on purpose:
-
-- `@typescript/native` is TypeScript 7 (`npm:typescript@7.x`). It provides `tsc`, so every typecheck
-  and build, `bob` included, runs on TypeScript 7.
-- `typescript` is the TypeScript 6 compiler API (`npm:@typescript/typescript6`, whose binary is
-  `tsc6`). `@pgtyped/cli` and `@typescript-eslint/parser` (ESLint's parser for the TypeScript files
-  the GraphQL rules read) load that API, and neither supports TypeScript 7 yet. Two tests import it
-  too. Do not point `typescript` at TypeScript 7 until they do.
-- A package that runs `tsc` must declare `@typescript/native` itself: Yarn does not give a workspace
-  the binaries of packages it does not depend on.
+- `typescript` is TypeScript 7 everywhere outside the frozen packages, which keep TypeScript 6.
+  TypeScript 7 has no JavaScript compiler API at `typescript` itself (its main entry exports only
+  `version`): code that parses TypeScript imports `typescript/sync` (a parser running in a separate
+  process) and `typescript/ast` (node kinds and type guards). See
+  `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
+- Do not add a dependency that loads the TypeScript 6 compiler API from `typescript` as a peer
+  (`typescript-eslint` and its parser, `ts-morph`, `react-docgen-typescript` and the like): it gets
+  TypeScript 7 and fails. ESLint reads the client's TypeScript files only for the GraphQL in them,
+  so `eslint.config.mjs` gives them an empty-program parser instead of a TypeScript one.
+- A package that runs `tsc` must declare `typescript` itself: Yarn does not give a workspace the
+  binaries of packages it does not depend on.
 - `lib` and `target` follow the runtime, not the compiler. The root config is Node 26: `ES2025` plus
   the ES2026 parts Node ships, written as `esnext.*` names because TypeScript 7 has no `es2026` name
-  for `disposable` (and TypeScript 6 has no `es2026.*` libs). It leaves out `esnext.math`:
-  TypeScript 7 types `Math.sumPrecise`, which Node 26 does not have. The client sets `DOM` +
-  `ES2025`; published libraries set the `lib` and `target` of the oldest Node in their `engines`.
+  for `disposable`. It leaves out `esnext.math`: TypeScript 7 types `Math.sumPrecise`, which Node 26
+  does not have. The client sets `DOM` + `ES2025`; published libraries set the `lib` and `target` of
+  the oldest Node in their `engines`.
 - Packages whose source has no enums, namespaces or parameter properties set `erasableSyntaxOnly`,
   which keeps them within the syntax Node's built-in type stripping accepts. Keep it that way in new
   code there.

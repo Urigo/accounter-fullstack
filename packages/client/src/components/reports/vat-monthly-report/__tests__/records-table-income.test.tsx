@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordsTable } from '../records-section/records-table.js';
 
@@ -12,15 +12,19 @@ vi.mock('react-relay', async importOriginal => ({
 }));
 
 vi.mock('../../../../relay/all-charges/row-expansion.js', () => ({
-  RowExpansion: () => null,
+  RowExpansion: ({ chargeId }: { chargeId: string }) => <div data-testid="expansion">{chargeId}</div>,
 }));
 
 vi.mock('../../../../relay/all-charges/charges-list.js', () => ({
   useRefreshCharge: () => () => undefined,
 }));
 
-vi.mock('../cells/accountant-approval.js', () => ({
-  AccountantApproval: () => null,
+vi.mock('../../../common/inputs/update-accountant-status.js', () => ({
+  UpdateAccountantStatus: () => <button type="button">approve</button>,
+}));
+
+vi.mock('../../../charges/charge-actions-menu.js', () => ({
+  ChargeActionsMenu: () => null,
 }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,7 +35,7 @@ function makeIncome(business: Business, index: number): Record<string, unknown> 
   return {
     id: `document-${index}:income`,
     business,
-    charge: { id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
+    charge: { __typename: 'CommonCharge', id: `charge-${index}`, accountantApproval: 'UNAPPROVED', userDescription: null },
     vatNumber: `1234${index}`,
     image: null,
     allocationNumber: null,
@@ -76,6 +80,7 @@ describe('VAT report income table', () => {
             toggleMergeCharge={() => {}}
             mergeSelectedCharges={new Set()}
             rowFilter={{ search: '', onlyNotApproved: false }}
+            onReportChanged={() => {}}
           />
         </MemoryRouter>,
       );

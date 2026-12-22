@@ -586,6 +586,13 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   raw
                   formatted
                 }
+                eventDate {
+                  id
+                  date
+                  source
+                  note
+                  isLocked
+                }
               }
             }
           }

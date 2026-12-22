@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import type { FinancialEntityRef } from '../routes.js';
 import { validateBusinessParams } from '../types.js';
 import { loadFinancialEntity, prefetchLandingTab } from './load-financial-entity.js';

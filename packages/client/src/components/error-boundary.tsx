@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement } from 'react';
 import { AlertCircle, Home, RefreshCw } from 'lucide-react';
-import { isRouteErrorResponse, Link, useRouteError } from 'react-router-dom';
+import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
 import { isChunkLoadError, reloadForNewVersion } from '../lib/stale-chunk-reload.js';
 import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';

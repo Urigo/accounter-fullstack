@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -89,7 +90,7 @@ export class BankDepositsProvider {
 
   private async batchBankDepositsByIds(depositIds: readonly string[]) {
     const deposits = await getBankDepositsByIds.run({ depositIds }, this.db);
-    return depositIds.map(id => deposits.find(d => d.id === id) ?? null);
+    return findByKeys(depositIds, deposits, d => d.id).map(d => d ?? null);
   }
 
   public bankDepositByIdLoader = new DataLoader((keys: readonly string[]) =>

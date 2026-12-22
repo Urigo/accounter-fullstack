@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { SecuritiesSemiAnnualIssuesFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { ROUTES } from '../../../../router/routes.js';

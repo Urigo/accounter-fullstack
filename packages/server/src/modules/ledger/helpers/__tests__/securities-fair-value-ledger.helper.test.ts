@@ -8,12 +8,18 @@ import {
   fairValueChargeDescription,
   fairValueDates,
   fairValueYearOfDescription,
+  MAX_EOD_FUND_PRICE_AGE_DAYS,
+  MAX_EOD_PRICE_AGE_DAYS,
   MAX_MARKET_PRICE_AGE_DAYS,
   measureSecuritiesFairValue,
   missingFairValueTaxCategories,
+  pickFairValuePrice,
+  priceSourcesDeviation,
   SECURITIES_SETTINGS_MISSING_CODE,
   securitiesSettingsMissingError,
+  type SecurityEodPriceInput,
   type SecurityFairValueInput,
+  usableEodPrice,
   usableMarketPrice,
 } from '../securities-fair-value-ledger.helper.js';
 
@@ -364,6 +370,196 @@ describe('measureSecuritiesFairValue', () => {
     });
 
     expect(measurements.map(measurement => measurement.name)).toEqual(['Alpha', 'Zeta']);
+  });
+});
+
+describe("the market-data provider's close", () => {
+  const history = [buy('b1', '2024-01-10', 10, 1000)];
+  const eod = (overrides: Partial<SecurityEodPriceInput> = {}): SecurityEodPriceInput => ({
+    price: 128,
+    currency: Currency.Usd,
+    date: YEAR_END,
+    fetchedThroughDate: true,
+    provider: 'EODHD',
+    symbol: 'VOO.US',
+    ...overrides,
+  });
+  const bank = (overrides: Partial<NonNullable<SecurityFairValueInput['marketPrice']>> = {}) => ({
+    price: 125,
+    currency: Currency.Usd as Currency | null,
+    date: '2024-12-30' as TimelessDateString,
+    splitAdjustmentConfirmed: true,
+    ...overrides,
+  });
+  const input = (overrides: Partial<SecurityFairValueInput> = {}) =>
+    security({ securityBusinessId: 'a', name: 'ACME', history, ...overrides });
+  const daysBefore = (days: number) => `2024-12-${31 - days}` as TimelessDateString;
+
+  it('measures at it only when no price was entered and the bank has none to use', () => {
+    const picked = (overrides: Partial<SecurityFairValueInput>) =>
+      pickFairValuePrice(input({ eodPrice: eod(), ...overrides }), YEAR_END);
+
+    // an entered price wins over both
+    expect(
+      picked({ price: { price: 130, currency: Currency.Usd }, marketPrice: bank() }),
+    ).toMatchObject({ price: 130, source: 'MANUAL' });
+    // the bank's price wins over the provider's, even an older one
+    expect(picked({ marketPrice: bank() })).toMatchObject({
+      price: 125,
+      source: 'MARKET',
+      date: '2024-12-30',
+    });
+    // no bank price, or one too old: the provider's close
+    expect(picked({ marketPrice: null })).toEqual({
+      price: 128,
+      currency: Currency.Usd,
+      date: YEAR_END,
+      source: 'EOD',
+      listing: 'EODHD VOO.US',
+    });
+    expect(
+      picked({ marketPrice: bank({ date: daysBefore(MAX_MARKET_PRICE_AGE_DAYS + 1) }) }),
+    ).toMatchObject({ source: 'EOD' });
+    expect(picked({ marketPrice: bank({ currency: null }) })).toMatchObject({ source: 'EOD' });
+  });
+
+  it("stands in for a bank price in another currency than the holding's", () => {
+    const marketPrice = bank({ currency: Currency.Eur });
+
+    expect(pickFairValuePrice(input({ marketPrice, eodPrice: eod() }), YEAR_END)).toMatchObject({
+      source: 'EOD',
+      currency: Currency.Usd,
+    });
+    // with no close to stand in, the bank's price is reported as it was
+    const { errors } = measureSecuritiesFairValue({
+      inputs: [input({ marketPrice })],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+    expect(errors[0]).toContain("the bank's 2024-12-30 price is in EUR, but the holding is in USD");
+  });
+
+  it('is never used while the bank price may be missing a split: the units are in doubt', () => {
+    const doubted = input({
+      marketPrice: bank({ splitAdjustmentConfirmed: false }),
+      eodPrice: eod(),
+    });
+
+    expect(usableEodPrice(doubted, YEAR_END)).toEqual({
+      issue: expect.stringContaining('the units held are in doubt'),
+    });
+    expect(pickFairValuePrice(doubted, YEAR_END)).toEqual({
+      issue: expect.stringContaining('may not reflect a split'),
+    });
+  });
+
+  it('takes a close up to a week old, and a fund NAV up to two', () => {
+    const usable = (eodPrice: SecurityEodPriceInput) => {
+      const price = usableEodPrice(input({ eodPrice }), YEAR_END);
+      return !!price && !('issue' in price);
+    };
+
+    expect(usable(eod({ date: daysBefore(MAX_EOD_PRICE_AGE_DAYS) }))).toBe(true);
+    expect(usable(eod({ date: daysBefore(MAX_EOD_PRICE_AGE_DAYS + 1) }))).toBe(false);
+    const nav = (days: number) => eod({ symbol: 'IE00B87KCF77.EUFUND', date: daysBefore(days) });
+    expect(usable(nav(MAX_EOD_FUND_PRICE_AGE_DAYS))).toBe(true);
+    expect(usable(nav(MAX_EOD_FUND_PRICE_AGE_DAYS + 1))).toBe(false);
+    expect(
+      usableEodPrice(input({ eodPrice: eod({ date: daysBefore(10) }) }), YEAR_END),
+    ).toEqual({
+      issue: `the latest EODHD VOO.US close is from 2024-12-21, more than ${MAX_EOD_PRICE_AGE_DAYS} days before ${YEAR_END}`,
+    });
+  });
+
+  it('tells why a close cannot stand for the year-end price', () => {
+    const issue = (overrides: Partial<SecurityFairValueInput>) =>
+      usableEodPrice(input({ eodPrice: eod(), ...overrides }), YEAR_END);
+
+    expect(usableEodPrice(input(), YEAR_END)).toBeNull();
+    expect(issue({ eodPrice: eod({ symbol: 'US912828XX00.BOND' }) })).toEqual({
+      issue: expect.stringContaining('is a bond quote'),
+    });
+    expect(issue({ eodPrice: eod({ currency: null }) })).toEqual({
+      issue: expect.stringContaining('has no known currency'),
+    });
+    expect(issue({ eodPrice: eod({ price: 0 }) })).toEqual({
+      issue: expect.stringContaining('is not a positive price'),
+    });
+    // never converted: another currency is another listing
+    expect(issue({ eodPrice: eod({ currency: Currency.Gbp }) })).toEqual({
+      issue: 'the EODHD VOO.US close of 2024-12-31 is in GBP, but the holding is in USD',
+    });
+  });
+
+  it('waits for the closes up to the year end to be fetched: a later one may still come', () => {
+    const unfetched = (date: TimelessDateString) =>
+      usableEodPrice(input({ eodPrice: eod({ date, fetchedThroughDate: false }) }), YEAR_END);
+
+    expect(unfetched('2024-12-27')).toEqual({
+      issue: expect.stringContaining('closes up to 2024-12-31 are not all fetched yet'),
+    });
+    // a close of the year end itself is the last one, fetched range or not
+    expect(unfetched(YEAR_END)).toMatchObject({ source: 'EOD' });
+  });
+
+  it('is refused when a split was booked after it, by the year end or soon after the close', () => {
+    const issue = (date: TimelessDateString, splitDates: TimelessDateString[]) =>
+      usableEodPrice(input({ eodPrice: eod({ date }), splitDates }), YEAR_END);
+    const refused = { issue: expect.stringContaining('a split was booked on') };
+
+    // booked between the close and the year end: the close is from before the split
+    expect(issue('2024-12-27', ['2024-12-30' as TimelessDateString])).toEqual(refused);
+    // booked just after the year end: the close may already be on the basis after it
+    expect(issue(YEAR_END, ['2025-01-06' as TimelessDateString])).toEqual(refused);
+    // booked on or before the close, or long after it: both on one basis
+    expect(issue(YEAR_END, ['2024-12-31' as TimelessDateString])).toMatchObject({ source: 'EOD' });
+    expect(issue(YEAR_END, ['2024-06-10' as TimelessDateString])).toMatchObject({ source: 'EOD' });
+    expect(issue(YEAR_END, ['2025-03-01' as TimelessDateString])).toMatchObject({ source: 'EOD' });
+  });
+
+  it('names both sources when neither has a price to use', () => {
+    const { errors, missingPriceCount } = measureSecuritiesFairValue({
+      inputs: [input({ marketPrice: null, eodPrice: eod({ date: '2024-11-01' }) })],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+
+    expect(missingPriceCount).toBe(1);
+    expect(errors[0]).toContain('no bank price is stored for it');
+    expect(errors[0]).toContain('; and the latest EODHD VOO.US close is from 2024-11-01');
+  });
+
+  it('books the listing and the trading day of the close it measured at', () => {
+    const { measurements } = measureSecuritiesFairValue({
+      inputs: [input({ eodPrice: eod({ date: '2024-12-30' }) })],
+      measurementDate: YEAR_END,
+      rates: RATES,
+    });
+    expect(measurements).toMatchObject([
+      { price: 128, priceSource: 'EOD', priceDate: '2024-12-30', priceListing: 'EODHD VOO.US' },
+    ]);
+
+    const [entry] = buildFairValueLedgerEntries({
+      measurements,
+      measurementDate: YEAR_END,
+      reversalDate: NEXT_YEAR_START,
+      taxCategories: TAX_CATEGORIES,
+      defaultLocalCurrency: Currency.Ils,
+      ownerId: 'owner',
+      chargeId: 'charge',
+    });
+    expect(entry!.description).toContain('(EODHD VOO.US close of 2024-12-30)');
+  });
+
+  it("measures how far it is from the bank's price, when there are two to compare", () => {
+    const deviation = (overrides: Partial<SecurityFairValueInput>) =>
+      priceSourcesDeviation(input({ marketPrice: bank(), eodPrice: eod(), ...overrides }), YEAR_END);
+
+    // |128 − 125| ÷ 125
+    expect(deviation({})).toBeCloseTo(0.024);
+    expect(deviation({ eodPrice: null })).toBeNull();
+    expect(deviation({ marketPrice: null })).toBeNull();
+    expect(deviation({ marketPrice: bank({ currency: Currency.Eur }) })).toBeNull();
   });
 });
 

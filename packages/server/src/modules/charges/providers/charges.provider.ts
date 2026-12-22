@@ -4,6 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import type { MissingChargeInfo } from '../../../shared/enums.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { DIVIDEND_PAYMENT_BUSINESS_IDS } from '../../admin-context/helpers/dividend-payment-businesses.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -26,6 +27,7 @@ import type {
   IGetChargesMissingInfoQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
   IUpdateChargeParams,
@@ -218,6 +220,14 @@ const generateCharge = sql<IGenerateChargeQuery>`
   VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
+
+/**
+ * Serializes the generation of one kind of year-end financial charge, for one owner and one period,
+ * until the transaction ends. Two requests that both found no such charge would otherwise both
+ * create one. The lock is an advisory one, so it blocks nothing else.
+ */
+const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
+  SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -1124,7 +1134,7 @@ export class ChargesProvider {
       },
       this.db,
     );
-    return ids.map(id => charges.find(charge => charge.id === id));
+    return findByKeys(ids, charges, charge => charge.id);
   }
 
   public getChargeByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -1139,7 +1149,7 @@ export class ChargesProvider {
       this.db,
     );
     charges.map(c => this.getChargeByIdLoader.prime(c.id, c));
-    return transactionIds.map(id => charges.find(charge => charge.transaction_id === id));
+    return findByKeys(transactionIds, charges, charge => charge.transaction_id);
   }
 
   private async batchMissingInfoByChargeIds(chargeIds: readonly string[]) {
@@ -1280,6 +1290,18 @@ export class ChargesProvider {
       this.getChargeByIdLoader.prime(newCharge.id, newCharge);
     }
     return newCharge;
+  }
+
+  /**
+   * Holds the generation lock of one kind of financial charge, for one owner and period, until the
+   * transaction of `client` ends. Call it inside a `transaction()` scope, before looking for an
+   * existing charge of that kind.
+   */
+  public async lockFinancialChargeGeneration(
+    params: { ownerId: string; kind: string; period: string },
+    client: PoolClient,
+  ) {
+    await lockFinancialChargeGeneration.run(params, client);
   }
 
   public getChargesByFilters(filters: ChargesListFilters) {

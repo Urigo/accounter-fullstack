@@ -12,7 +12,7 @@ const { useQueryMock, navigateMock, location, businessYears } = vi.hoisted(() =>
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router', () => ({
   useLocation: () => location,
   useNavigate: () => navigateMock,
   useSearchParams: () => [new URLSearchParams(location.search)],

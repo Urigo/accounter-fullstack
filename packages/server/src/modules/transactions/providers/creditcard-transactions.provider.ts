@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetCreditCardTransactionsByChargeIdsQuery,
@@ -60,7 +61,7 @@ export class CreditCardTransactionsProvider {
       },
       this.db,
     );
-    return ids.map(id => transactions.filter(transaction => transaction.origin_charge_id === id));
+    return filterByKeys(ids, transactions, transaction => transaction.origin_charge_id);
   }
 
   public getCreditCardTransactionsByChargeIdLoader = new DataLoader(
@@ -75,8 +76,8 @@ export class CreditCardTransactionsProvider {
       },
       this.db,
     );
-    return ids.map(
-      id => validations.find(validation => validation.origin_charge_id === id)?.is_amount_match,
+    return findByKeys(ids, validations, validation => validation.origin_charge_id).map(
+      validation => validation?.is_amount_match,
     );
   }
 

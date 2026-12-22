@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
+import { afterAll, describe, expect, it } from 'vitest';
 import * as guard from '../../packages/migrations/src/local-db-guard.js';
 
 /**
@@ -72,13 +73,36 @@ const ALLOWED = new Map([
   ],
 ]);
 
+/**
+ * TypeScript 7's parser runs in a separate process that `API` talks to; one is started on first use
+ * and stopped when this file's tests are done.
+ */
+let typescript: API | undefined;
+afterAll(() => typescript?.close());
+
+/** A string literal or a template literal with no `${}` in it. */
+const isStringLiteralLike = (
+  node: ts.Node,
+): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
+  ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+
 /** `file:line: code` for every place `text` sets a flag. */
 export function findFlagSettings(file: string, text: string): string[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  typescript ??= new API();
+  // The parser wants an absolute name; it is only used to tell `.ts` from `.tsx`.
+  const retained = typescript.createSourceFile(join('/', file), text);
+  try {
+    return findFlagSettingsIn(file, retained.sourceFile);
+  } finally {
+    retained.dispose();
+  }
+}
+
+function findFlagSettingsIn(file: string, source: ts.SourceFile): string[] {
   const hits: string[] = [];
 
   const namesFlag = (node: ts.Node): boolean => {
-    if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) {
+    if (ts.isIdentifier(node) || isStringLiteralLike(node)) {
       return FLAGS.has(node.text);
     }
     if (ts.isComputedPropertyName(node)) {
@@ -95,7 +119,7 @@ export function findFlagSettings(file: string, text: string): string[] {
     }
     if (ts.isElementAccessExpression(node)) {
       const key = node.argumentExpression;
-      return (ts.isStringLiteralLike(key) && FLAGS.has(key.text)) || namesFlagConstant(key);
+      return (isStringLiteralLike(key) && FLAGS.has(key.text)) || namesFlagConstant(key);
     }
     return false;
   };
@@ -111,10 +135,10 @@ export function findFlagSettings(file: string, text: string): string[] {
         isAssignment(node.operatorToken.kind) &&
         accessesFlag(node.left));
     if (sets) {
-      const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      hits.push(`${file}:${line + 1}: ${node.getText(source)}`);
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+      hits.push(`${file}:${line + 1}: ${node.getText()}`);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
 

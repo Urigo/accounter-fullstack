@@ -83,6 +83,19 @@ const SECURITIES_TAX_CATEGORIES = {
     field: 'foreignSecuritiesFairValueLoss',
     label: 'Unrealized loss from fair value of marketable securities',
   },
+  // the year-end exchange revaluation of the securities holding accounts (the foreign securities
+  // account's tax categories, Long-Term Investments included) and its reversal: in the books but
+  // left out of taxable income
+  FOREIGN_SECURITIES_EXCHANGE_REVALUATION: {
+    field: 'foreignSecuritiesExchangeRevaluation',
+    label: 'Exchange rate revaluation of investments (non-taxable)',
+  },
+  // a balance sheet clearing account: a trade or payment whose event date is not its bank date is
+  // booked against it on the event date, and cleared against the bank on the bank's date
+  FOREIGN_SECURITIES_CLEARING: {
+    field: 'foreignSecuritiesClearing',
+    label: 'Foreign securities clearing account',
+  },
   // not booked by the securities ledger: charges are tagged with it by hand. The semi-annual
   // securities report counts it, with the fees, as the securities expenses
   FINANCIAL_CONSULTANCY: { field: 'financialConsultancy', label: 'Financial consultancy' },

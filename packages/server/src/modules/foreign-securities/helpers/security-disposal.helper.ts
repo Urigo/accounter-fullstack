@@ -18,10 +18,9 @@ import {
  * - rate PnL            = C × (R_s − R_lot)
  * - local (ILS) PnL     = F × R_s − C × R_lot = price PnL + rate PnL
  *
- * Which rates go in depends on the question. The ledger counts the sale at the rate its cash leg
- * was booked at and each lot at the rate it was bought at; a tax computation
- * counts both at the representative rate of their trade dates; the bank cross-check, at the bank's
- * own rates.
+ * Which rates go in depends on the question. The ledger and the capital gain both count the sale
+ * and each lot at the representative rate of their event dates (`securityExecutionEventDate`), so
+ * the two agree; the bank cross-check, at the bank's own rates.
  */
 
 /** Fractional units (funds, ETFs) leave float residue; anything below this counts as nothing */
@@ -450,14 +449,30 @@ export function isDisposalExecution(execution: Pick<SecurityExecutionRow, 'trade
   return tradeType === SecurityTradeType.Sell || tradeType === SecurityTradeType.Redemption;
 }
 
-/** Why the FIFO purchase cost of a disposal cannot be worked out, or null when it can */
+/** The cost basis' notes for the accountant's review, as sentences to append to a message */
+function reviewNote(costBasis: FifoCostBasis): string {
+  return (costBasis.reviewNotes ?? []).map(note => ` ${note}`).join('');
+}
+
+/**
+ * Why the FIFO purchase cost of a disposal, or of units removed with no cash, cannot be worked out,
+ * or null when it can
+ */
 export function costBasisProblem(
   execution: SecurityExecutionRow,
   costBasis: FifoCostBasis,
 ): string | null {
   const security = describeSecurity(execution);
-  const isSale = tryToSecurityTradeType(execution.trade_type) === SecurityTradeType.Sell;
-  const disposed = `${isSale ? 'sold' : 'redeemed'} on ${execution.trade_date}`;
+  const tradeType = tryToSecurityTradeType(execution.trade_type);
+  // a transfer out reaches here as units the bank removed with no cash
+  const [event, verb] =
+    tradeType === SecurityTradeType.Sell
+      ? ['sale', 'sold']
+      : tradeType === SecurityTradeType.TransferOut ||
+          tradeType === SecurityTradeType.TransferOutTwoSided
+        ? ['removal', 'removed']
+        : ['redemption', 'redeemed'];
+  const disposed = `${verb} on ${execution.trade_date}`;
   const account = `${execution.bank_number}-${execution.branch_number}-${execution.account_number}`;
   const bankProfitLoss = Number(execution.nominal_profit_loss_nis);
   const bankNote =
@@ -466,7 +481,7 @@ export function costBasisProblem(
       : '';
 
   if (costBasis.redeemedUnits === 0) {
-    return `The ${isSale ? 'sale' : 'redemption'} of ${security} on ${execution.trade_date} reports no ${isSale ? 'sold' : 'redeemed'} units, so its purchase cost cannot be found.${bankNote}`;
+    return `The ${event} of ${security} on ${execution.trade_date} reports no ${verb} units, so its purchase cost cannot be found.${bankNote}`;
   }
   if (costBasis.openingPositionUnknown) {
     const history = costBasis.historyStartDate
@@ -481,7 +496,7 @@ export function costBasisProblem(
     return `Could not find the purchase of ${costBasis.missingUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed}: ${history}. Scrape older securities transactions to complete it.${bankNote}`;
   }
   if (costBasis.unknownCostUnits > 0) {
-    return `${costBasis.unknownCostUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed} have no known purchase cost: they arrived by a transfer in that no transfer out from another of the owner's accounts pairs with (same units, within ${TRANSFER_PAIRING_WINDOW_DAYS} days), by a distribution other than a dividend in kind, or were bought or distributed in another currency.${bankNote}`;
+    return `${costBasis.unknownCostUnits} of ${costBasis.redeemedUnits} units of ${security} ${disposed} have no known purchase cost: they arrived by a transfer in that no transfer out from another of the owner's accounts pairs with (same units, within ${TRANSFER_PAIRING_WINDOW_DAYS} days), by a distribution other than a dividend in kind, or were bought or distributed in another currency.${reviewNote(costBasis)}${bankNote}`;
   }
   return null;
 }

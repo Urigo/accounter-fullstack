@@ -1,6 +1,6 @@
 import { useMemo, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import {
   daysUntil,
   describeDaysUntil,

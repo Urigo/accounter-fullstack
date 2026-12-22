@@ -48,6 +48,7 @@ import { Section } from './section-layout.js';
         fewMembersCompany62A
         partOfMultinationalGroup
         noBankAccount
+        undistributedProfitsSection6Applies
         hasCapitalGainsAppendix
       }
     }

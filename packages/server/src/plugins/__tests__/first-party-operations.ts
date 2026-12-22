@@ -9,8 +9,17 @@ import {
   type FragmentDefinitionNode,
   type OperationDefinitionNode,
 } from 'graphql';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
+import { afterAll } from 'vitest';
 import { measureOperation, type OperationMeasurement } from '@accounter/yoga-plugin-agent-api';
+
+/**
+ * TypeScript 7's parser runs in a separate process that `API` talks to; one is started on first use
+ * and stopped when the importing test file is done.
+ */
+let typescript: API | undefined;
+afterAll(() => typescript?.close());
 
 /**
  * Finds and measures every GraphQL operation this repo sends to the server, for
@@ -149,13 +158,19 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
   if (!/graphql|gql/i.test(source)) {
     return [];
   }
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  typescript ??= new API();
+  // The parser wants an absolute name; the script kind is what the name used to tell it.
+  const retained = typescript.createSourceFile(join('/', fileName), source, {
+    scriptKind: fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  });
+  try {
+    return templatesIn(retained.sourceFile, source);
+  } finally {
+    retained.dispose();
+  }
+}
+
+function templatesIn(sourceFile: ts.SourceFile, source: string): GraphQLTemplate[] {
   const templates: GraphQLTemplate[] = [];
 
   const isGraphQL = (node: ts.TemplateLiteral): boolean => {
@@ -200,7 +215,7 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
         nestedInterpolation,
       });
     }
-    ts.forEachChild(node, walk);
+    node.forEachChild(walk);
   };
   walk(sourceFile);
   return templates;

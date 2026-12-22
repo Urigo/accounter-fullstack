@@ -10,6 +10,7 @@ import { TaxCategoriesProvider } from '../../financial-entities/providers/tax-ca
 import {
   cancelledTradeType,
   pairCancellations,
+  pairSameDayReversals,
 } from '../../foreign-securities/helpers/security-cancellations.helper.js';
 import {
   getSecurityCapitalGain,
@@ -28,6 +29,7 @@ import {
 import { getSecurityLocality } from '../../foreign-securities/helpers/security-locality.helper.js';
 import { getWithheldTaxParts } from '../../foreign-securities/helpers/security-withheld-tax.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityEventDatesProvider } from '../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../foreign-securities/types.js';
 import {
   INCOME_TAX_CATEGORY_KEYS,
@@ -145,7 +147,8 @@ const isDataError = (error: unknown): error is Error =>
  * The half's sales and redemptions, each priced from its FIFO lots by `getSecurityCapitalGain`.
  *
  * A cancelled sale is dropped with its cancellation; cancellations are looked for a few days past
- * the half, so a sale cancelled just after it still drops. Buys are read too, because the bank may
+ * the half, so a sale cancelled just after it still drops. So is a sale the bank does not flag but
+ * that undoes a buy of the same day (`pairSameDayReversals`), with the buy it undoes. Buys are read too, because the bank may
  * report a cancellation as the opposite trade (`cancelledTradeType`): a cancelled buy then reads as
  * a sale, and is dropped with its buy rather than flagged. A sale whose gain cannot be worked out
  * still counts in the turnover, at its proceeds and the trade date's rate — or the bank's own
@@ -165,7 +168,9 @@ export async function collectHalfDisposals(
     tradeTypes: [SecurityTradeType.Buy, SecurityTradeType.Sell, SecurityTradeType.Redemption],
   });
   const inPeriod = (execution: SecurityExecutionRow) => execution.trade_date <= period.toDate;
-  const { live, orphanCancellations } = pairCancellations(rows);
+  const { live: uncancelled, orphanCancellations } = pairCancellations(rows);
+  // an unflagged sale that undoes a buy of the same day is no disposal either
+  const { live } = pairSameDayReversals(uncancelled);
 
   for (const cancellation of orphanCancellations.filter(inPeriod)) {
     // a cancelled buy from an earlier half is no sale of this one
@@ -261,7 +266,12 @@ async function fallbackFigures(
 > {
   const empty = { cost: null, nominalGain: null, realGain: null, inflationaryAmount: 0 } as const;
   const currency = executionCurrency(row);
-  const rate = currency ? await rateOn(injector, currency, localCurrency, row.trade_date) : null;
+  // at the rate of its event date, as the capital gain would have priced it
+  const eventDate = currency
+    ? (await injector.get(SecurityEventDatesProvider).getEventDate(row)).date
+    : null;
+  const rate =
+    currency && eventDate ? await rateOn(injector, currency, localCurrency, eventDate) : null;
   const proceeds = currency ? getDisposalProceeds(row, currency) : null;
   const israeliTaxWithheld = rate == null ? 0 : getWithheldTaxParts(row).israeli * rate;
 

@@ -52,6 +52,15 @@ import { columns, holdingSearchFields } from './columns.js';
           raw
           formatted
         }
+        costBasis {
+          id
+          amount {
+            raw
+            formatted
+          }
+          coveredQuantity
+          unknownCostQuantity
+        }
         historyStartDate
         lastExecutionDate
       }
