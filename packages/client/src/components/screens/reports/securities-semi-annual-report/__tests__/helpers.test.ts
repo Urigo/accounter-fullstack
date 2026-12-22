@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { SemiAnnualAdvanceNote, YearHalf } from '../../../../../gql/graphql.js';
+import {
+  SecuritiesCapitalLossOffsetRule,
+  SemiAnnualAdvanceNote,
+  YearHalf,
+} from '../../../../../gql/graphql.js';
 import {
   advanceNoteText,
+  capitalLossOffsetInput,
   defaultSemiAnnualFilter,
   formatShekels,
   formatShortDate,
   formatTaxRate,
+  lossOffsetKey,
   formatWholeShekels,
   MIN_REPORT_YEAR,
   selectableYears,
   semiAnnualFileName,
   semiAnnualFilterSchema,
+  toggleLossOffsetItem,
 } from '../helpers.js';
 
 describe('defaultSemiAnnualFilter', () => {
@@ -170,5 +177,81 @@ describe('formatting', () => {
   it('writes a tax rate as a percentage', () => {
     expect(formatTaxRate(0.23)).toBe('23%');
     expect(formatTaxRate(0.075)).toBe('7.5%');
+  });
+});
+
+describe('capitalLossOffsetInput', () => {
+  it('sends nothing for the default rule', () => {
+    expect(capitalLossOffsetInput({})).toBeNull();
+    expect(
+      capitalLossOffsetInput({ lossOffsetRule: SecuritiesCapitalLossOffsetRule.AllTaxableIncome }),
+    ).toBeNull();
+  });
+
+  it('sends a rule without item ids', () => {
+    expect(
+      capitalLossOffsetInput({
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld,
+        lossOffsetItemIds: ['stale'],
+      }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld });
+  });
+
+  it('sends the selected items, none when nothing is selected yet', () => {
+    expect(
+      capitalLossOffsetInput({ lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.SelectedItems, itemIds: [] });
+    expect(
+      capitalLossOffsetInput({
+        lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems,
+        lossOffsetItemIds: ['a'],
+      }),
+    ).toEqual({ rule: SecuritiesCapitalLossOffsetRule.SelectedItems, itemIds: ['a'] });
+  });
+});
+
+describe('lossOffsetKey', () => {
+  it("selects a record by its execution's id, which a ledger regeneration keeps", () => {
+    expect(lossOffsetKey({ id: 'record', chargeId: 'charge', executionId: 'execution' })).toBe(
+      'execution',
+    );
+  });
+
+  it("falls back to its charge's id", () => {
+    expect(lossOffsetKey({ id: 'record', chargeId: 'charge', executionId: null })).toBe('charge');
+  });
+});
+
+describe('toggleLossOffsetItem', () => {
+  const filter = {
+    year: 2026,
+    half: YearHalf.H1,
+    lossOffsetRule: SecuritiesCapitalLossOffsetRule.SelectedItems,
+    lossOffsetItemIds: ['execution-a'],
+  };
+  const a = { id: 'record-a', chargeId: 'charge-a', executionId: 'execution-a' };
+  const b = { id: 'record-b', chargeId: 'charge-b', executionId: null };
+
+  it('adds an item once, by its execution or charge id', () => {
+    expect(toggleLossOffsetItem(filter, b, true).lossOffsetItemIds).toEqual([
+      'execution-a',
+      'charge-b',
+    ]);
+    expect(toggleLossOffsetItem(filter, a, true).lossOffsetItemIds).toEqual(['execution-a']);
+  });
+
+  it('removes an item by every id that names it', () => {
+    expect(toggleLossOffsetItem(filter, a, false).lossOffsetItemIds).toEqual([]);
+    expect(
+      toggleLossOffsetItem({ ...filter, lossOffsetItemIds: ['record-a', 'charge-a'] }, a, false)
+        .lossOffsetItemIds,
+    ).toEqual([]);
+  });
+
+  it('keeps the selection in the URL filter', () => {
+    expect(semiAnnualFilterSchema.parse(toggleLossOffsetItem(filter, b, true))).toEqual({
+      ...filter,
+      lossOffsetItemIds: ['execution-a', 'charge-b'],
+    });
   });
 });

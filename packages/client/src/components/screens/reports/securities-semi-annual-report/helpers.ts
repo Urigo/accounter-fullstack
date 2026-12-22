@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  SecuritiesCapitalLossOffsetRule,
   SecuritiesIncomeKind,
   SecuritiesIncomeLocality,
   SecuritiesTaxCategoryKey,
@@ -24,6 +25,10 @@ export type SemiAnnualFilter = {
   /** Capital losses carried forward from prior years, as of 1 January, in ILS */
   priorYearsLosses?: number;
   businessId?: string;
+  /** Which dividends and interest the year's capital loss may offset; all taxable income when unset */
+  lossOffsetRule?: SecuritiesCapitalLossOffsetRule;
+  /** For the SELECTED_ITEMS rule: the income ledger records the loss may offset */
+  lossOffsetItemIds?: string[];
 };
 
 export const semiAnnualFilterSchema: z.ZodType<SemiAnnualFilter, SemiAnnualFilter> = z.object({
@@ -31,7 +36,55 @@ export const semiAnnualFilterSchema: z.ZodType<SemiAnnualFilter, SemiAnnualFilte
   half: z.enum(YearHalf),
   priorYearsLosses: z.number().nonnegative().optional(),
   businessId: z.uuid().optional(),
+  lossOffsetRule: z.enum(SecuritiesCapitalLossOffsetRule).optional(),
+  lossOffsetItemIds: z.array(z.string()).optional(),
 });
+
+/** The report's capital loss offset argument for a filter: null for the default rule */
+export function capitalLossOffsetInput(
+  filter: Pick<SemiAnnualFilter, 'lossOffsetRule' | 'lossOffsetItemIds'>,
+): { rule: SecuritiesCapitalLossOffsetRule; itemIds?: string[] } | null {
+  switch (filter.lossOffsetRule) {
+    case undefined:
+    case SecuritiesCapitalLossOffsetRule.AllTaxableIncome:
+      return null;
+    case SecuritiesCapitalLossOffsetRule.SelectedItems:
+      return { rule: filter.lossOffsetRule, itemIds: filter.lossOffsetItemIds ?? [] };
+    default:
+      return { rule: filter.lossOffsetRule };
+  }
+}
+
+/** The ids the report accepts for an income record in a capital loss offset selection */
+export type LossOffsetItemIds = { id: string; chargeId: string; executionId?: string | null };
+
+/**
+ * The id a record is selected by: its execution's, else its charge's. Both outlast a ledger
+ * regeneration, which gives the record itself a new id. A charge id selects every income record of
+ * the charge, such as a record and its reversal.
+ */
+export const lossOffsetKey = (item: LossOffsetItemIds) => item.executionId ?? item.chargeId;
+
+/**
+ * The filter with an income record added to, or taken off, the capital loss offset selection.
+ * Taking it off drops every id that names it, including a record id an older link selected it by.
+ */
+export function toggleLossOffsetItem(
+  filter: SemiAnnualFilter,
+  item: LossOffsetItemIds,
+  selected: boolean,
+): SemiAnnualFilter {
+  const names = new Set([item.id, item.chargeId, item.executionId].filter(id => id != null));
+  const others = (filter.lossOffsetItemIds ?? []).filter(id => !names.has(id));
+  return { ...filter, lossOffsetItemIds: selected ? [...others, lossOffsetKey(item)] : others };
+}
+
+export const LOSS_OFFSET_RULE_LABELS: Record<SecuritiesCapitalLossOffsetRule, string> = {
+  [SecuritiesCapitalLossOffsetRule.AllTaxableIncome]: 'All taxable income',
+  [SecuritiesCapitalLossOffsetRule.NoForeignTaxWithheld]:
+    'Only income with no foreign tax withheld',
+  [SecuritiesCapitalLossOffsetRule.SelectedItems]: 'Only the items selected in Appendix B',
+};
 
 /**
  * The half to report by default: the latest that has ended — the first half from July on, the
