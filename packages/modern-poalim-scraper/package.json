@@ -35,10 +35,9 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@typescript/native": "npm:typescript@7.1.2",
     "concurrently": "10.1.0",
     "nodemon": "3.1.14",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "typescript": "7.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

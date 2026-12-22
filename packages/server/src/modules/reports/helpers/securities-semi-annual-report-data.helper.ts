@@ -29,6 +29,7 @@ import {
 import { getSecurityLocality } from '../../foreign-securities/helpers/security-locality.helper.js';
 import { getWithheldTaxParts } from '../../foreign-securities/helpers/security-withheld-tax.helper.js';
 import { ForeignSecuritiesProvider } from '../../foreign-securities/providers/foreign-securities.provider.js';
+import { SecurityEventDatesProvider } from '../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../foreign-securities/types.js';
 import {
   INCOME_TAX_CATEGORY_KEYS,
@@ -265,7 +266,12 @@ async function fallbackFigures(
 > {
   const empty = { cost: null, nominalGain: null, realGain: null, inflationaryAmount: 0 } as const;
   const currency = executionCurrency(row);
-  const rate = currency ? await rateOn(injector, currency, localCurrency, row.trade_date) : null;
+  // at the rate of its event date, as the capital gain would have priced it
+  const eventDate = currency
+    ? (await injector.get(SecurityEventDatesProvider).getEventDate(row)).date
+    : null;
+  const rate =
+    currency && eventDate ? await rateOn(injector, currency, localCurrency, eventDate) : null;
   const proceeds = currency ? getDisposalProceeds(row, currency) : null;
   const israeliTaxWithheld = rate == null ? 0 : getWithheldTaxParts(row).israeli * rate;
 
