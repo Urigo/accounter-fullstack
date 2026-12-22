@@ -24,7 +24,6 @@
     "check:server": "tsx scripts/check/cli.ts server",
     "db:fetch-prod": "bash scripts/fetch-prod-db.sh",
     "db:migrate": "yarn migration:run",
-    "encrypt-password": "node scripts/encrypt-password.mjs",
     "generate": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql\" \"yarn generate:sql\"",
     "generate:all": "yarn generate",
     "generate:graphql": "yarn generate:graphql:clear; graphql-codegen && yarn generate:relay",
@@ -104,8 +103,7 @@
   },
   "resolutions": {
     "@slonik/pg-driver@npm:^49.15.0": "patch:@slonik/pg-driver@npm%3A49.15.0#~/.yarn/patches/@slonik-pg-driver-npm-49.15.0-3dbf94ef4a.patch",
-    "graphql": "16.15.0",
-    "xlsx": "npm:@e965/xlsx@0.20.3"
+    "graphql": "16.15.0"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"
