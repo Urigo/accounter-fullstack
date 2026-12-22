@@ -65,12 +65,11 @@
   "devDependencies": {
     "@graphql-yoga/plugin-defer-stream": "4.2.0",
     "@types/node": "26.6.12",
-    "@typescript/native": "npm:typescript@7.1.2",
     "bob-the-bundler": "7.0.1",
     "graphql": "16.15.0",
     "graphql-yoga": "6.2.0",
     "oxlint": "1.98.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.1"
   },
   "publishConfig": {
