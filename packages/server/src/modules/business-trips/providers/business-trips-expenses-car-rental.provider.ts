@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -48,7 +48,7 @@ const updateBusinessTripCarRentalExpense = sql<IUpdateBusinessTripCarRentalExpen
 
 const insertBusinessTripCarRentalExpense = sql<IInsertBusinessTripCarRentalExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_car_rental (id, days, is_fuel_expense, owner_id)
-  VALUES($id, $days, $isFuelExpense, $ownerId)
+  VALUES($id!, $days, $isFuelExpense, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripCarRentalExpense = sql<IDeleteBusinessTripCarRentalExpenseQuery>`
@@ -112,7 +112,7 @@ export class BusinessTripCarRentalExpensesProvider {
   }
 
   public async insertBusinessTripCarRentalExpense(
-    params: IInsertBusinessTripCarRentalExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripCarRentalExpenseParams>,
   ) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripCarRentalExpense.run(reassureOwnerIdExists(params, ownerId), this.db);

@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { stringArray } from '../../charges/types.js';
@@ -29,7 +29,7 @@ const getBusinessTripsExpenseMatchesByExpenseIds = sql<IGetBusinessTripsExpenseM
 
 const insertBusinessTripExpenseMatch = sql<IInsertBusinessTripExpenseMatchQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_match (business_trip_transaction_id, transaction_id, amount, owner_id)
-  VALUES($businessTripExpenseId, $transactionId, $amount, $ownerId)
+  VALUES($businessTripExpenseId!, $transactionId!, $amount!, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripExpenseMatch = sql<IDeleteBusinessTripExpenseMatchQuery>`
@@ -83,7 +83,9 @@ export class BusinessTripExpensesTransactionsMatchProvider {
     (ids: readonly string[]) => this.batchBusinessTripsExpenseMatchesByExpenseIds(ids),
   );
 
-  public async insertBusinessTripExpenseMatch(params: IInsertBusinessTripExpenseMatchParams) {
+  public async insertBusinessTripExpenseMatch(
+    params: OptionalOwnerId<IInsertBusinessTripExpenseMatchParams>,
+  ) {
     if (params.businessTripExpenseId) {
       this.getBusinessTripsExpenseMatchesByExpenseIdLoader.clear(params.businessTripExpenseId);
     }

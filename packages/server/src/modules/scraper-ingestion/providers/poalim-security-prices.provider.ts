@@ -128,13 +128,13 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
     fetched_at
   )
   VALUES $$prices(
-    ownerId,
-    securityKey,
-    priceDate,
-    closePrice,
+    ownerId!,
+    securityKey!,
+    priceDate!,
+    closePrice!,
     currencyCode,
     currencyDivider,
-    source,
+    source!,
     basisRestatementId,
     fetchedAt
   )
@@ -182,13 +182,13 @@ const insertPoalimSecurityPriceRestatements = sql<IInsertPoalimSecurityPriceRest
     last_detected_at
   )
   VALUES $$restatements(
-    ownerId,
-    securityKey,
-    firstChangedDate,
-    lastChangedDate,
-    changedCount,
+    ownerId!,
+    securityKey!,
+    firstChangedDate!,
+    lastChangedDate!,
+    changedCount!,
     impliedRatio,
-    changes,
+    changes!,
     firstDetectedAt,
     lastDetectedAt
   )

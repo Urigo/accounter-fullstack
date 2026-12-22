@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -66,7 +66,7 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
 
 const updateChargeBusinessTrip = sql<IUpdateChargeBusinessTripQuery>`
   INSERT INTO accounter_schema.business_trip_charges (charge_id, business_trip_id, owner_id)
-  VALUES($chargeId, $businessTripId, $ownerId)
+  VALUES($chargeId!, $businessTripId, $ownerId!)
   ON CONFLICT (charge_id) 
   DO 
     UPDATE SET business_trip_id = $businessTripId
@@ -106,7 +106,7 @@ const updateBusinessTrip = sql<IUpdateBusinessTripQuery>`
 
 const insertBusinessTrip = sql<IInsertBusinessTripQuery>`
   INSERT INTO accounter_schema.business_trips (name, destination, trip_purpose, owner_id)
-  VALUES($name, $destinationCode, $tripPurpose, $ownerId)
+  VALUES($name!, $destinationCode, $tripPurpose, $ownerId!)
   RETURNING id;`;
 
 const updateAccountantApproval = sql<IUpdateAccountantApprovalQuery>`
@@ -228,7 +228,7 @@ export class BusinessTripsProvider {
     return updateBusinessTrip.run(params, this.db);
   }
 
-  public async insertBusinessTrip(params: IInsertBusinessTripParams) {
+  public async insertBusinessTrip(params: OptionalOwnerId<IInsertBusinessTripParams>) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTrip.run(reassureOwnerIdExists(params, ownerId), this.db);
   }

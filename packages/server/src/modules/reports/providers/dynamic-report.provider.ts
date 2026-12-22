@@ -60,7 +60,7 @@ const updateTemplateName = sql<IUpdateTemplateNameQuery>`
 
 const insertTemplate = sql<IInsertTemplateQuery>`
   INSERT INTO accounter_schema.dynamic_report_templates (name, owner_id, template, from_date, to_date)
-  VALUES ($name, $ownerId, $template, $fromDate, $toDate)
+  VALUES ($name!, $ownerId!, $template!, $fromDate, $toDate)
   RETURNING *;`;
 
 // created_at is the insert's wall-clock time, not the column default (the transaction's start).
@@ -71,7 +71,7 @@ const insertSnapshot = sql<IInsertSnapshotQuery>`
   INSERT INTO accounter_schema.dynamic_report_template_snapshots
     (owner_id, template_name, from_date, to_date, scope_owner_id, tree, leaf_values,
      leaf_fingerprints, leaf_approvals, created_by, created_at)
-  VALUES ($ownerId, $templateName, $fromDate, $toDate, $scopeOwnerId, $tree, $leafValues,
+  VALUES ($ownerId!, $templateName!, $fromDate!, $toDate!, $scopeOwnerId!, $tree!, $leafValues!,
           $leafFingerprints, $leafApprovals, $createdBy, clock_timestamp())
   RETURNING *;`;
 

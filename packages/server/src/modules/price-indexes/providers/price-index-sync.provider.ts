@@ -37,7 +37,7 @@ const getPriceIndexBasesForSync = sql<IGetPriceIndexBasesForSyncQuery>`
 const upsertPriceIndexBases = sql<IUpsertPriceIndexBasesQuery>`
   INSERT INTO accounter_schema.price_index_bases
     (index_code, base_label, first_period, chain_coefficient, chained_factor)
-  VALUES $$bases(indexCode, baseLabel, firstPeriod, chainCoefficient, chainedFactor)
+  VALUES $$bases(indexCode!, baseLabel!, firstPeriod!, chainCoefficient, chainedFactor!)
   ON CONFLICT (index_code, base_label) DO UPDATE SET
     first_period = LEAST(price_index_bases.first_period, EXCLUDED.first_period),
     chain_coefficient = EXCLUDED.chain_coefficient,
@@ -52,7 +52,7 @@ const upsertPriceIndexBases = sql<IUpsertPriceIndexBasesQuery>`
 const upsertPriceIndexValues = sql<IUpsertPriceIndexValuesQuery>`
   INSERT INTO accounter_schema.price_index_values
     (index_code, period, value, base_label, chained_value, monthly_change_pct, yearly_change_pct, published_on)
-  VALUES $$values(indexCode, period, value, baseLabel, chainedValue, monthlyChangePct, yearlyChangePct, publishedOn)
+  VALUES $$values(indexCode!, period!, value!, baseLabel!, chainedValue!, monthlyChangePct, yearlyChangePct, publishedOn!)
   ON CONFLICT (index_code, period) DO UPDATE SET
     value = EXCLUDED.value,
     base_label = EXCLUDED.base_label,

@@ -133,11 +133,11 @@ const insertIssuedDocuments = sql<IInsertIssuedDocumentsQuery>`
       owner_id
     )
     VALUES $$issuedDocuments(
-      id,
-      externalId,
+      id!,
+      externalId!,
       status,
       linkedDocumentIds,
-      ownerId
+      ownerId!
     )
     RETURNING *;`;
 

@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -102,51 +102,51 @@ const insertDeelInvoiceRecords = sql<IInsertDeelInvoiceRecordsQuery>`
         payment_id,
         recipient_legal_entity_id,
         owner_id)
-      VALUES ($id,
+      VALUES ($id!,
         $documentId,
-        $amount,
+        $amount!,
         $billingType,
         $contractId,
-        $createdAt,
-        $currency,
-        $deelFee,
+        $createdAt!,
+        $currency!,
+        $deelFee!,
         $documentType,
-        $dueDate,
-        $isOverdue,
-        $issuedAt,
-        $label,
-        $paidAt,
-        $status,
-        $total,
+        $dueDate!,
+        $isOverdue!,
+        $issuedAt!,
+        $label!,
+        $paidAt!,
+        $status!,
+        $total!,
         $vatId,
         $vatPercentage,
         $vatTotal,
-        $adjustment,
+        $adjustment!,
         $approveDate,
         $approvers,
-        $bonus,
-        $commissions,
+        $bonus!,
+        $commissions!,
         $contractCountry,
         $contractStartDate,
         $contractType,
         $contractorEmail,
-        $contractorEmployeeName,
+        $contractorEmployeeName!,
         $contractorUniqueIdentifier,
-        $deductions,
-        $expenses,
+        $deductions!,
+        $expenses!,
         $frequency,
         $generalLedgerAccount,
         $groupId,
-        $others,
-        $overtime,
-        $paymentCurrency,
-        $proRata,
-        $processingFee,
-        $work,
-        $totalPaymentCurrency,
-        $paymentId,
+        $others!,
+        $overtime!,
+        $paymentCurrency!,
+        $proRata!,
+        $processingFee!,
+        $work!,
+        $totalPaymentCurrency!,
+        $paymentId!,
         $recipientLegalEntityId,
-        $ownerId)
+        $ownerId!)
       RETURNING *;`;
 
 const updateDeelInvoiceRecords = sql<IUpdateDeelInvoiceRecordsQuery>`
@@ -416,7 +416,7 @@ export class DeelInvoicesProvider {
   }
 
   public async insertDeelInvoiceRecords(
-    params: IInsertDeelInvoiceRecordsParams,
+    params: OptionalOwnerId<IInsertDeelInvoiceRecordsParams>,
     client?: PoolClient,
   ) {
     try {

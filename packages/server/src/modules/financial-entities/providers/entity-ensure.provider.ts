@@ -48,7 +48,7 @@ export interface EnsureTaxCategoryOptions {
 
 const ensureFinancialEntity = sql<IEnsureFinancialEntityQuery>`
   INSERT INTO accounter_schema.financial_entities (id, name, type, owner_id)
-  VALUES ($id, $name, $type, $ownerId)
+  VALUES ($id, $name!, $type, $ownerId)
   ON CONFLICT (id) DO NOTHING;
 `;
 
@@ -61,20 +61,20 @@ const ensureBusiness = sql<IEnsureBusinessQuery>`
   VALUES (
     $id, $hebrewName, $address, $city, $zipCode, $email, $website, $phoneNumber,
     $governmentId, $exemptDealer, $optionalVat, $country,
-    $isReceiptEnough, $isDocumentsOptional, $ownerId
+    $isReceiptEnough, $isDocumentsOptional, $ownerId!
   )
   ON CONFLICT (id) DO NOTHING;
 `;
 
 const ensureTaxCategory = sql<IEnsureTaxCategoryQuery>`
   INSERT INTO accounter_schema.tax_categories (id, hashavshevet_name, tax_excluded, owner_id)
-  VALUES ($id, $hashavshevetName, $taxExcluded, $ownerId)
+  VALUES ($id, $hashavshevetName, $taxExcluded, $ownerId!)
   ON CONFLICT (id) DO NOTHING;
 `;
 
 const ensureCountry = sql<IEnsureCountryQuery>`
   INSERT INTO accounter_schema.countries (code, name)
-  VALUES ($code, $name)
+  VALUES ($code!, $name!)
   ON CONFLICT (code) DO NOTHING;
 `;
 
@@ -114,6 +114,11 @@ export class EntityEnsureProvider {
     if (!UUID_REGEX.test(entityId)) {
       throw new Error(`ensureBusinessForEntity: invalid entityId "${entityId}"`);
     }
+    // owner_id is NOT NULL: without an owner the insert would fail in the database
+    const ownerId = options?.ownerId;
+    if (!ownerId) {
+      throw new Error(`ensureBusinessForEntity: ownerId is required`);
+    }
 
     await ensureBusiness.run(
       {
@@ -131,7 +136,7 @@ export class EntityEnsureProvider {
         country: options?.country ?? 'ISR',
         isReceiptEnough: options?.isReceiptEnough ?? false,
         isDocumentsOptional: options?.isDocumentsOptional ?? false,
-        ownerId: options?.ownerId ?? null,
+        ownerId,
       },
       client ?? this.db,
     );
@@ -145,13 +150,18 @@ export class EntityEnsureProvider {
     if (!UUID_REGEX.test(entityId)) {
       throw new Error(`ensureTaxCategoryForEntity: invalid entityId "${entityId}"`);
     }
+    // owner_id is NOT NULL: without an owner the insert would fail in the database
+    const ownerId = options?.ownerId;
+    if (!ownerId) {
+      throw new Error(`ensureTaxCategoryForEntity: ownerId is required`);
+    }
 
     await ensureTaxCategory.run(
       {
         id: entityId,
         hashavshevetName: options?.hashavshevetName ?? null,
         taxExcluded: options?.taxExcluded ?? false,
-        ownerId: options?.ownerId ?? null,
+        ownerId,
       },
       client ?? this.db,
     );

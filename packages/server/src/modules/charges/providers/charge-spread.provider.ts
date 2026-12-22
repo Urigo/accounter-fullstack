@@ -47,10 +47,10 @@ const updateChargeSpread = sql<IUpdateChargeSpreadQuery>`
 const insertChargeSpread = sql<IInsertChargeSpreadQuery>`
   INSERT INTO accounter_schema.charge_spread (charge_id, year_of_relevance, amount, owner_id)
   VALUES $$chargeSpread(
-    chargeId,
-    yearOfRelevance,
+    chargeId!,
+    yearOfRelevance!,
     amount,
-    ownerId
+    ownerId!
   )
   RETURNING *;
 `;

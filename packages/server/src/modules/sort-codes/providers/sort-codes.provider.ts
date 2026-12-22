@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { standardSortCodeTaxTreatment } from '../helpers/tax-treatment.helper.js';
@@ -37,13 +37,13 @@ const getSortCodesByOwnerIds = sql<IGetSortCodesByOwnerIdsQuery>`
 
 const insertSortCode = sql<IInsertSortCodeQuery>`
     INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
-    VALUES ($name, $key, $defaultIrsCode, $ownerId, $taxTreatment)
+    VALUES ($name!, $key!, $defaultIrsCode, $ownerId!, $taxTreatment)
     RETURNING *;
   `;
 
 const insertSortCodes = sql<IInsertSortCodesQuery>`
     INSERT INTO accounter_schema.sort_codes (name, key, default_irs_code, owner_id, tax_treatment)
-    VALUES $$sortCodes(name, key, defaultIrsCode, ownerId, taxTreatment)
+    VALUES $$sortCodes(name!, key!, defaultIrsCode, ownerId!, taxTreatment)
     ON CONFLICT (key, owner_id) DO NOTHING
     RETURNING *;
   `;
@@ -144,7 +144,7 @@ export class SortCodesProvider {
    * Adds a sort code. Without a tax treatment (`taxTreatment` undefined) it gets the one of its key
    * in the standard chart, if any; an explicit null adds it without one.
    */
-  public async addSortCode(params: IInsertSortCodeParams) {
+  public async addSortCode(params: OptionalOwnerId<IInsertSortCodeParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertSortCode.run(

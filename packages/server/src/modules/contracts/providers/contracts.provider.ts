@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -139,21 +139,21 @@ const insertContract = sql<IInsertContractQuery>`
           operations_count,
           owner_id
         )
-        VALUES ($clientId,
+        VALUES ($clientId!,
           $purchaseOrders,
-          $startDate,
-          $endDate,
+          $startDate!,
+          $endDate!,
           $remarks,
           $documentType,
-          $amount,
-          $currency,
+          $amount!,
+          $currency!,
           $billingCycle,
           $product,
           $plan,
           $isActive,
           $msCloud,
           $operationsLimit,
-          $ownerId)
+          $ownerId!)
         RETURNING *;`;
 
 /** Caller-facing filters for {@link ContractsProvider.getContractsByFilters}. */
@@ -256,7 +256,7 @@ export class ContractsProvider {
     });
   }
 
-  public async createContract(params: IInsertContractParams) {
+  public async createContract(params: OptionalOwnerId<IInsertContractParams>) {
     const businessId = await this.getBusinessId();
     if (!businessId) {
       throw new Error('Business ID is required for creating a contract');

@@ -86,7 +86,7 @@ const insertFinancialAccounts = sql<IInsertFinancialAccountsQuery>`
         account_number, account_name, private_business, owner, type, owner_id
       )
       VALUES $$bankAccounts(
-        accountNumber, name, privateBusiness, ownerId, type, ownerId
+        accountNumber!, name, privateBusiness, ownerId!, type!, ownerId
       )
       RETURNING *;`;
 

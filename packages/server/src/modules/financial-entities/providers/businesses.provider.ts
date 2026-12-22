@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -207,7 +207,7 @@ const updateBusiness = sql<IUpdateBusinessQuery>`
 
 const insertBusinesses = sql<IInsertBusinessesQuery>`
   INSERT INTO accounter_schema.businesses (id, hebrew_name, address, city, zip_code, email, website, phone_number, vat_number, exempt_dealer, suggestion_data, optional_vat, country, pcn874_record_type_override, can_settle_with_receipt, no_invoices_required, owner_id, related_party_relation, rnd_role)
-  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId, relatedPartyRelation, rndRole)
+  VALUES $$businesses(id, hebrewName, address, city, zipCode, email, website, phoneNumber, governmentId, exemptDealer, suggestions, optionalVat, country, pcn874RecordTypeOverride, isReceiptEnough, isDocumentsOptional, ownerId!, relatedPartyRelation, rndRole)
   RETURNING *;`;
 
 const replaceBusinesses = sql<IReplaceBusinessesQuery>`
@@ -441,7 +441,7 @@ export class BusinessesProvider {
   }
 
   private async batchInsertBusinesses(
-    newBusinesses: readonly IInsertBusinessesParams['businesses'][number][],
+    newBusinesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[],
   ) {
     await Promise.all(
       newBusinesses.map(async nb => {
@@ -464,7 +464,7 @@ export class BusinessesProvider {
   }
 
   public insertBusinessLoader = new DataLoader(
-    (businesses: readonly IInsertBusinessesParams['businesses'][number][]) =>
+    (businesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[]) =>
       this.batchInsertBusinesses(businesses),
     {
       cache: false,
@@ -472,7 +472,7 @@ export class BusinessesProvider {
   );
 
   public async insertBusiness(
-    newBusiness: IInsertBusinessesParams['businesses'][number],
+    newBusiness: OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>,
     client?: PoolClient,
   ) {
     if (newBusiness.id) {

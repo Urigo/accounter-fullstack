@@ -237,7 +237,7 @@ const insertDocuments = sql<IInsertDocumentsQuery>`
       fileHash,
       description,
       remarks,
-      ownerId
+      ownerId!
     )
     RETURNING *;`;
 

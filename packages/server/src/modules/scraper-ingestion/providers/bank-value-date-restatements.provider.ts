@@ -19,7 +19,7 @@ const insertBankValueDateRestatements = sql<IInsertBankValueDateRestatementsQuer
     owner_id, charge_id, source_row_id, old_value_date, new_value_date, ledger_built, in_locked_period
   )
   VALUES $$restatements(
-    ownerId, chargeId, sourceRowId, oldValueDate, newValueDate, ledgerBuilt, inLockedPeriod
+    ownerId!, chargeId!, sourceRowId!, oldValueDate, newValueDate, ledgerBuilt!, inLockedPeriod!
   )
   ON CONFLICT (source_row_id, old_value_date, new_value_date) DO NOTHING;`;
 

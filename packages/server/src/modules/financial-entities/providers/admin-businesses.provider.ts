@@ -123,7 +123,7 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     RETURNING *;`;
 
 const insertAdminBusiness = sql<IInsertAdminBusinessQuery>`
-  INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($id, $id) ON CONFLICT (id) DO NOTHING;`;
+  INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($id!, $id!) ON CONFLICT (id) DO NOTHING;`;
 
 @Injectable({
   scope: Scope.Operation,

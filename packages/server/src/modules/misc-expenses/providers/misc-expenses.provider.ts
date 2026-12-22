@@ -4,7 +4,7 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -102,12 +102,12 @@ const replaceMiscExpensesChargeId = sql<IReplaceMiscExpensesChargeIdQuery>`
 
 const insertExpense = sql<IInsertExpenseQuery>`
   INSERT INTO accounter_schema.misc_expenses (charge_id, creditor_id, debtor_id, amount, currency, description, invoice_date, value_date, owner_id)
-  VALUES ($chargeId, $creditorId, $debtorId, $amount, $currency, $description, $invoiceDate, $valueDate, $ownerId)
+  VALUES ($chargeId!, $creditorId!, $debtorId!, $amount!, $currency!, $description, $invoiceDate!, $valueDate!, $ownerId!)
   RETURNING *;`;
 
 const insertExpenses = sql<IInsertExpensesQuery>`
   INSERT INTO accounter_schema.misc_expenses (charge_id, creditor_id, debtor_id, amount, currency, description, invoice_date, value_date, owner_id)
-  VALUES $$miscExpenses(chargeId, creditorId, debtorId, amount, currency, description, invoiceDate, valueDate, ownerId)
+  VALUES $$miscExpenses(chargeId!, creditorId!, debtorId!, amount!, currency!, description, invoiceDate!, valueDate!, ownerId!)
   RETURNING *;`;
 
 const deleteExpense = sql<IDeleteExpenseQuery>`
@@ -201,13 +201,16 @@ export class MiscExpensesProvider {
     return replaceMiscExpensesChargeId.run(params, client ?? this.db);
   }
 
-  public async insertExpense(params: IInsertExpenseParams) {
+  public async insertExpense(params: OptionalOwnerId<IInsertExpenseParams>) {
     if (params.chargeId) await this.invalidateByChargeId(params.chargeId);
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
-  public async insertExpenses(params: IInsertExpensesParams, client?: PoolClient) {
+  public async insertExpenses(
+    params: { miscExpenses: OptionalOwnerId<IInsertExpensesParams['miscExpenses'][number]>[] },
+    client?: PoolClient,
+  ) {
     const chargeIds = Array.from(
       new Set(params.miscExpenses.map(({ chargeId }) => chargeId)),
     ).filter(id => !!id) as string[];
