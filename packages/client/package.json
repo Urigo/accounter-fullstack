@@ -93,7 +93,6 @@
     "@types/relay-runtime": "20.1.1",
     "@urql/devtools": "2.0.3",
     "@vitejs/plugin-react": "6.3.0",
-    "autoprefixer": "10.7.0",
     "happy-dom": "21.0.4",
     "relay-compiler": "21.0.1",
     "rolldown-plugin-relay": "0.2.0",
