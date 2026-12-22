@@ -32,12 +32,19 @@ import { Name } from './cells/name.js';
 import { RevalueAtYearEnd } from './cells/revalue-at-year-end.js';
 import { SortCode } from './cells/sort-code.js';
 import { TaxExcluded } from './cells/tax-excluded.js';
+import { effectiveIrsCode, filterTaxCategories } from './filters/filter-tax-categories.js';
+import { TaxCategoriesToolbarFilters } from './filters/index.js';
+import { hasActiveFilters } from './filters/schema.js';
 import {
+  parseTaxCategoriesFilters,
   parseTaxCategoriesTableState,
   parseUsedInYear,
+  TAX_CATEGORIES_FILTER_PARAM_KEYS,
   TAX_CATEGORIES_TABLE_PARAM_KEYS,
   TAX_CATEGORIES_USED_IN_YEAR_PARAM,
+  taxCategoriesFiltersToSearchParams,
   taxCategoriesTableStateToSearchParams,
+  type TaxCategoriesFilters,
   type TaxCategoriesTableState,
 } from './table-state.js';
 import { TaxCategoryBusinesses } from './tax-category-businesses.js';
@@ -185,6 +192,7 @@ export const TaxCategories = (): ReactElement => {
   // link reproduces exactly what the sender was looking at.
   const [searchParams, setSearchParams] = useSearchParams();
   const usedInYear = useMemo(() => parseUsedInYear(searchParams), [searchParams]);
+  const filters = useMemo(() => parseTaxCategoriesFilters(searchParams), [searchParams]);
 
   const [{ data, fetching, error }, refetchTaxCategories] = useQuery({
     query: AllTaxCategoriesForScreenDocument,
@@ -198,6 +206,32 @@ export const TaxCategories = (): ReactElement => {
   );
 
   const taxCategories = useMemo(() => data?.taxCategories ?? [], [data?.taxCategories]);
+  const filteredTaxCategories = useMemo(
+    () => filterTaxCategories(taxCategories, filters),
+    [taxCategories, filters],
+  );
+  const sortCodeOptions = useMemo(() => {
+    const byKey = new Map<number, string>();
+    for (const row of taxCategories) {
+      if (row.sortCode?.key != null && !byKey.has(row.sortCode.key)) {
+        const { key, name } = row.sortCode;
+        byKey.set(key, name ? `${key} · ${name}` : String(key));
+      }
+    }
+    return [...byKey.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([key, label]) => ({ value: String(key), label }));
+  }, [taxCategories]);
+  const irsCodeOptions = useMemo(() => {
+    const codes = new Set<number>();
+    for (const row of taxCategories) {
+      const irsCode = effectiveIrsCode(row);
+      if (irsCode != null) codes.add(irsCode);
+    }
+    return [...codes]
+      .sort((a, b) => a - b)
+      .map(code => ({ value: String(code), label: String(code) }));
+  }, [taxCategories]);
 
   const { pagination, sorting } = useMemo(
     () => parseTaxCategoriesTableState(searchParams),
@@ -224,6 +258,30 @@ export const TaxCategories = (): ReactElement => {
         },
         // replace: paging and sorting shouldn't stack history entries, so Back
         // still leaves the screen rather than replaying every click.
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const writeFilters = useCallback(
+    (next: TaxCategoriesFilters): void => {
+      setSearchParams(
+        prev => {
+          const merged = new URLSearchParams(prev);
+          const nextParams = taxCategoriesFiltersToSearchParams(next);
+          for (const key of TAX_CATEGORIES_FILTER_PARAM_KEYS) {
+            const value = nextParams[key];
+            if (value == null) {
+              merged.delete(key);
+            } else {
+              merged.set(key, value);
+            }
+          }
+          // A changed filter is a different list to page through: go back to page 1.
+          merged.delete('page');
+          return merged;
+        },
         { replace: true },
       );
     },
@@ -268,7 +326,7 @@ export const TaxCategories = (): ReactElement => {
 
   const table = useTable({
     features: paginatedTableFeaturesConfig,
-    data: taxCategories,
+    data: filteredTaxCategories,
     columns,
     // Only categories that are some business's default have anything to show.
     getRowCanExpand: row => row.original.businesses.length > 0,
@@ -300,17 +358,40 @@ export const TaxCategories = (): ReactElement => {
 
   useEffect(() => {
     setFiltersContext(
-      <div className="flex items-center justify-end gap-10 space-x-2 py-4">
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">Used in</span>
-          <UsedInYearSelect value={usedInYear} onChange={handleUsedInYearChange} className="w-32" />
-        </div>
-        <div className="flex items-center justify-between px-2">
-          <DataTablePagination table={table} />
+      <div className="flex flex-wrap items-center justify-between gap-4 py-4">
+        <TaxCategoriesToolbarFilters
+          filter={filters}
+          setFilter={writeFilters}
+          sortCodeOptions={sortCodeOptions}
+          irsCodeOptions={irsCodeOptions}
+        />
+        <div className="flex items-center gap-6">
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-muted-foreground">Used in</span>
+            <UsedInYearSelect
+              value={usedInYear}
+              onChange={handleUsedInYearChange}
+              className="w-32"
+            />
+          </div>
+          <div className="flex items-center justify-between px-2">
+            <DataTablePagination table={table} />
+          </div>
         </div>
       </div>,
     );
-  }, [setFiltersContext, pageIndex, pageSize, pageCount, usedInYear, handleUsedInYearChange]);
+  }, [
+    setFiltersContext,
+    pageIndex,
+    pageSize,
+    pageCount,
+    usedInYear,
+    handleUsedInYearChange,
+    filters,
+    writeFilters,
+    sortCodeOptions,
+    irsCodeOptions,
+  ]);
 
   useEffect(() => {
     if (error) {
@@ -322,7 +403,7 @@ export const TaxCategories = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`Tax Categories (${taxCategories.length})`}
+      title={`Tax Categories (${filteredTaxCategories.length})`}
       description={
         usedInYear == null
           ? 'All tax categories'
@@ -354,9 +435,19 @@ export const TaxCategories = (): ReactElement => {
               {table.getRowModel().rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="text-center py-8">
-                    {usedInYear == null
-                      ? 'No tax categories found'
-                      : `No tax categories used in ${usedInYear}`}
+                    <div className="flex flex-col items-center gap-2">
+                      <span>
+                        {usedInYear == null
+                          ? 'No tax categories found'
+                          : `No tax categories used in ${usedInYear}`}
+                        {hasActiveFilters(filters) ? ' matching the current filters' : ''}
+                      </span>
+                      {hasActiveFilters(filters) && (
+                        <Button variant="outline" size="sm" onClick={() => writeFilters({})}>
+                          Clear filters
+                        </Button>
+                      )}
+                    </div>
                   </TableCell>
                 </TableRow>
               ) : (

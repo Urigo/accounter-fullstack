@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PAGE_SIZE,
   DEFAULT_TAX_CATEGORIES_TABLE_STATE,
+  parseTaxCategoriesFilters,
   parseTaxCategoriesTableState,
   parseUsedInYear,
+  TAX_CATEGORIES_TABLE_PARAM_KEYS,
+  taxCategoriesFiltersToSearchParams,
   taxCategoriesTableStateToSearchParams,
 } from '../table-state.js';
 
@@ -102,6 +105,80 @@ describe('taxCategoriesTableStateToSearchParams', () => {
     };
     const params = new URLSearchParams(taxCategoriesTableStateToSearchParams(state));
     expect(parseTaxCategoriesTableState(params)).toStrictEqual(state);
+  });
+});
+
+describe('parseTaxCategoriesFilters', () => {
+  const parseFilters = (query: string) => parseTaxCategoriesFilters(new URLSearchParams(query));
+
+  it('defaults an empty query string to no filters', () => {
+    expect(parseFilters('')).toStrictEqual({});
+  });
+
+  it('reads every filter and canonicalises list order/duplicates', () => {
+    expect(
+      parseFilters(
+        'name=+sales+&sortCodes=20,10,20&withoutSortCode=1&irsCodes=300,100&withoutIrsCode=1&taxExcluded=no&usedByBusinesses=yes',
+      ),
+    ).toStrictEqual({
+      name: 'sales',
+      sortCodes: [10, 20],
+      withoutSortCode: true,
+      irsCodes: [100, 300],
+      withoutIrsCode: true,
+      taxExcluded: false,
+      usedByBusinesses: true,
+    });
+  });
+
+  it.each([
+    'sortCodes=abc',
+    'sortCodes=-1',
+    'sortCodes=1.5',
+    'irsCodes=x',
+    'withoutSortCode=yes',
+    'withoutIrsCode=true',
+    'taxExcluded=maybe',
+    'usedByBusinesses=',
+  ])('ignores malformed %s', query => {
+    expect(parseFilters(query)).toStrictEqual({});
+  });
+
+  it('keeps the valid parts of a partly malformed query', () => {
+    expect(parseFilters('name=office&sortCodes=20,nope&taxExcluded=yes')).toStrictEqual({
+      name: 'office',
+      sortCodes: [20],
+      taxExcluded: true,
+    });
+  });
+});
+
+describe('taxCategoriesFiltersToSearchParams', () => {
+  it('omits unset filters so an unfiltered screen leaves the URL clean', () => {
+    expect(taxCategoriesFiltersToSearchParams({})).toStrictEqual({});
+  });
+
+  it('round-trips through parse', () => {
+    const filters = {
+      name: 'office',
+      sortCodes: [20, 10],
+      withoutSortCode: true,
+      irsCodes: [300],
+      withoutIrsCode: true,
+      taxExcluded: false,
+      usedByBusinesses: true,
+    };
+    const params = new URLSearchParams(taxCategoriesFiltersToSearchParams(filters));
+    expect(parseTaxCategoriesFilters(params)).toStrictEqual({
+      ...filters,
+      sortCodes: [10, 20],
+    });
+  });
+
+  it('includes the filter keys in the table-owned params', () => {
+    expect(TAX_CATEGORIES_TABLE_PARAM_KEYS).toEqual(
+      expect.arrayContaining(['name', 'sortCodes', 'irsCodes', 'taxExcluded']),
+    );
   });
 });
 

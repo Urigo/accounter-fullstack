@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import type { BusinessFilter } from '../../../gql/graphql.js';
+import { NONE_OPTION_VALUE } from '../../common/filters/constants.js';
 
-/**
- * Option value standing for "has none" in the tax category and sort code selects. The server
- * takes that as a separate `without*` flag, OR-ed with the selected ids.
- */
-export const NONE_OPTION_VALUE = '__none__';
+export { NONE_OPTION_VALUE };
 
 /**
  * The filter the businesses page applies: the server's `BusinessFilter` input plus `unusedOnly`,
