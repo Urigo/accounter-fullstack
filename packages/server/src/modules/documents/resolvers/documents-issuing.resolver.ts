@@ -33,6 +33,7 @@ import {
   getLinkedDocumentsAttributes,
   getPaymentsAwaitingReceipt,
   getPaymentsFromTransactions,
+  getSettledOwnInvoices,
   getTypeFromDocumentsAndTransactions,
   hasOwnInvoice,
   validateDocumentLinkType,
@@ -88,7 +89,7 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         ? injector.get(ClientsProvider).getClientByIdLoader.load(mainBusinessId)
         : Promise.resolve(undefined);
 
-      const openIssuedDocumentsPromise = injector
+      const issuedDocumentsPromise = injector
         .get(IssuedDocumentsProvider)
         .getIssuedDocumentsByIdLoader.loadMany(documents.map(d => d.id))
         .then(
@@ -101,20 +102,20 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
                 return false;
               }
 
-              if (r.status !== 'OPEN') {
-                return false;
-              }
-
               return true;
             }) as IGetIssuedDocumentsByIdsResult[],
         );
+      const openIssuedDocumentsPromise = issuedDocumentsPromise.then(issued =>
+        issued.filter(doc => doc.status === 'OPEN'),
+      );
 
       const paymentPromise = getPaymentsFromTransactions(injector, transactions);
 
       const vatTypePromise = deduceVatTypeFromBusiness(injector, locality, mainBusinessId);
 
-      const [client, openIssuedDocuments, payment, vatType] = await Promise.all([
+      const [client, issuedDocuments, openIssuedDocuments, payment, vatType] = await Promise.all([
         clientPromise,
+        issuedDocumentsPromise,
         openIssuedDocumentsPromise,
         paymentPromise,
         vatTypePromise,
@@ -175,13 +176,24 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
               transactions,
             );
 
+      // A receipt for a later payment settles an invoice an earlier receipt already closed: it
+      // names that invoice and links to it, as the first receipt did
+      const settledInvoices =
+        greenInvoiceDocuments.length === 0 && type === DocumentType.Receipt
+          ? getSettledOwnInvoices(documents, issuedDocuments, charge.owner_id)
+          : [];
+
       const linkedDocsAttributes = getLinkedDocumentsAttributes(
-        openIssuedDocuments,
+        settledInvoices.length
+          ? settledInvoices.flatMap(({ issued }) => (issued ? [issued] : []))
+          : openIssuedDocuments,
         type === DocumentType.CreditInvoice,
       );
 
       let remarks = charge.user_description;
-      if (greenInvoiceDocuments.length) {
+      if (settledInvoices.length) {
+        remarks = `${getDocumentNameFromType(type)} for ${settledInvoices.map(({ document }) => `${getDocumentNameFromType(DocumentType.Invoice)} ${document.serial_number}`).join(', ')}`;
+      } else if (greenInvoiceDocuments.length) {
         remarks = greenInvoiceDocuments.map(doc => doc.remarks).join(', ');
         switch (type) {
           case DocumentType.Receipt:
