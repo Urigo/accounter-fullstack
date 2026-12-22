@@ -3,12 +3,7 @@ import type { _DOLLAR_defs_Document } from '@accounter/green-invoice-graphql';
 import type { BillingCycle, ResolversTypes } from '../../../__generated__/types.js';
 import { Currency, DocumentType } from '../../../shared/enums.js';
 import { errorSimplifier } from '../../../shared/errors.js';
-import {
-  addMonthsToTimelessDate,
-  endOfTimelessMonth,
-  startOfTimelessMonth,
-  todayTimelessDate,
-} from '../../../shared/helpers/index.js';
+import { endOfTimelessMonth, todayTimelessDate } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { GreenInvoiceClientProvider } from '../../app-providers/green-invoice-client.js';
 import {
@@ -16,11 +11,9 @@ import {
   getChargeDocumentsMeta,
 } from '../../charges/helpers/common.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { buildContractDocumentDescription } from '../../contracts/helpers/contracts.helper.js';
 import { ContractsProvider } from '../../contracts/providers/contracts.provider.js';
 import { IGetContractsByIdsResult } from '../../contracts/types.js';
 import { parseStoredClientIntegrations } from '../../financial-entities/helpers/clients.helper.js';
-import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { ClientsProvider } from '../../financial-entities/providers/clients.provider.js';
 import {
   convertDocumentInputIntoGreenInvoiceInput,
@@ -31,7 +24,6 @@ import { TransactionsProvider } from '../../transactions/providers/transactions.
 import { getDocumentNameFromType } from '../helpers/common.helper.js';
 import {
   convertContractToDraft,
-  createRemarks,
   deduceVatTypeFromBusiness,
   executeDocumentIssue,
   filterAndHandleSwiftTransactions,
@@ -450,63 +442,8 @@ export const documentsIssuingResolvers: DocumentsModule.Resolvers = {
         throw new GraphQLError(`Contract not found for client ID="${clientId}"`);
       }
 
-      const businessPromise = injector
-        .get(BusinessesProvider)
-        .getBusinessByIdLoader.load(contract.client_id);
-      const clientPromise = injector
-        .get(ClientsProvider)
-        .getClientByIdLoader.load(contract.client_id);
-      const [business, client] = await Promise.all([businessPromise, clientPromise]);
-
-      if (!business) {
-        throw new GraphQLError(`Business ID="${contract.client_id}" not found`);
-      }
-
-      if (!client) {
-        throw new GraphQLError(`Client not found for business ID="${contract.client_id}"`);
-      }
-
-      const greenInvoiceId = parseStoredClientIntegrations(client.integrations)?.greenInvoiceId;
-
-      if (!greenInvoiceId) {
-        throw new GraphQLError(
-          `Green invoice match not found for business ID="${contract.client_id}"`,
-        );
-      }
-
-      const nextMonth = addMonthsToTimelessDate(issueMonth, 1);
-      const monthStart = startOfTimelessMonth(nextMonth);
-      const monthEnd = endOfTimelessMonth(nextMonth);
-
-      const description = buildContractDocumentDescription(contract, issueMonth);
-
-      // Against the owner's locality, as every other draft: a client abroad pays no local VAT
-      const vatType = await deduceVatTypeFromBusiness(injector, locality, contract.client_id);
-
-      const draft: ResolversTypes['DocumentDraft'] = {
-        remarks: createRemarks(contract),
-        description,
-        type: normalizeDocumentType(contract.document_type),
-        date: monthStart,
-        dueDate: monthEnd,
-        language: 'ENGLISH',
-        currency: contract.currency as Currency,
-        vatType,
-        rounding: false,
-        signed: true,
-        client,
-        income: [
-          {
-            description,
-            quantity: 1,
-            price: contract.amount,
-            currency: contract.currency as Currency,
-            vatType,
-          },
-        ],
-      };
-
-      return draft;
+      // The same draft the monthly batch makes of this contract
+      return convertContractToDraft(injector, contract, locality, issueMonth);
     },
   },
   Mutation: {

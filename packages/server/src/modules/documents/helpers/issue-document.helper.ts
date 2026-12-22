@@ -626,7 +626,8 @@ export const convertContractToDraft = async (
         quantity: 1,
         price: contract.amount,
         currency: contract.currency as Currency,
-        vatType: 'EXEMPT',
+        // The line is taxed as the document is: local VAT for a local client only
+        vatType,
       },
     ],
   };

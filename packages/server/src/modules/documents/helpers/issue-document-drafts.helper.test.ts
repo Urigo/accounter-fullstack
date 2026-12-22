@@ -407,6 +407,8 @@ describe('convertContractToDraft', () => {
     );
 
     expect(draft.vatType).toBe('MIXED');
+    // The line is taxed as the document is
+    expect(draft.income).toEqual([expect.objectContaining({ price: 2000, vatType: 'MIXED' })]);
   });
 
   it('refuses a contract whose client is unknown or not set up in Green Invoice', async () => {
