@@ -3,14 +3,16 @@ import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
-import type { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
-import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
+import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
 import type { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { DividendsProvider } from '../../../dividends/providers/dividends.provider.js';
 import { BalanceCancellationProvider } from '../../../ledger/providers/balance-cancellation.provider.js';
+import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { UnbalancedBusinessesProvider } from '../../../ledger/providers/unbalanced-businesses.provider.js';
 import { EmployeesProvider } from '../../../salaries/providers/employees.provider.js';
 import { FundsProvider } from '../../../salaries/providers/funds.provider.js';
@@ -58,6 +60,8 @@ function createInjector(): Injector {
   const db = new TenantAwareDBClient(new DBProvider(pool), authContextProvider);
   const adminContextProvider = {
     getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
+    // the ledger of this tenant was never locked
+    getLedgerLockForUpdate: async () => null,
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
   const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
@@ -76,6 +80,12 @@ function createInjector(): Injector {
   );
   const providers = new Map<unknown, unknown>([
     [BusinessesProvider, businessesProvider],
+    // what the merge's transaction uses: the lock check and the audit entry
+    [TenantAwareDBClient, db],
+    [AuthContextProvider, authContextProvider],
+    [AdminContextProvider, adminContextProvider],
+    [LedgerProvider, new LedgerProvider(db, adminContextProvider)],
+    [AuditLogsProvider, new AuditLogsProvider(db)],
     [
       FinancialEntitiesProvider,
       new FinancialEntitiesProvider(
@@ -118,6 +128,7 @@ async function remaining(id: string) {
 
 async function cleanUp() {
   const ids = [TARGET_ID, DUPLICATE_ID];
+  await pool.query('DELETE FROM accounter_schema.audit_logs WHERE business_id = $1', [OWNER_ID]);
   await pool.query('DELETE FROM accounter_schema.businesses_admin WHERE id = $1', [OWNER_ID]);
   await pool.query('DELETE FROM accounter_schema.businesses WHERE id = ANY($1::uuid[])', [ids]);
   await pool.query('DELETE FROM accounter_schema.financial_entities WHERE id = ANY($1::uuid[])', [
@@ -144,6 +155,11 @@ beforeEach(async () => {
   );
   await pool.query(
     `INSERT INTO accounter_schema.businesses (id, owner_id, country) VALUES ($1, $1, 'ISR')`,
+    [OWNER_ID],
+  );
+  // The tenant's admin settings: the merge writes an audit entry, which refers to them.
+  await pool.query(
+    `INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($1, $1)`,
     [OWNER_ID],
   );
   await pool.query(
@@ -185,8 +201,7 @@ describe('mergeBusinesses (database)', () => {
   it('returns an error when the merged business cannot be deleted', async () => {
     // The admin settings still name the duplicate as the Amex business, so its row may not go.
     await pool.query(
-      `INSERT INTO accounter_schema.businesses_admin (id, owner_id, amex_business_id)
-       VALUES ($1, $1, $2)`,
+      `UPDATE accounter_schema.businesses_admin SET amex_business_id = $2 WHERE id = $1`,
       [OWNER_ID, DUPLICATE_ID],
     );
 
