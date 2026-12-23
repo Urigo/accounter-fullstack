@@ -155,7 +155,7 @@ export function createLedgerTestContext(options: {
       case DocumentsProvider:
         return new DocumentsProvider(tenantAwareDB, adminContextProvider);
       case TransactionsProvider:
-        return new TransactionsProvider(tenantAwareDB);
+        return new TransactionsProvider(tenantAwareDB, adminContextProvider);
       case BusinessesProvider:
         return new BusinessesProvider(tenantAwareDB, adminContextProvider);
       case FinancialAccountsProvider:
