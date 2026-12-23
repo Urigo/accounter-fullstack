@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
+import { t } from '../../../i18n/index.js';
 import { GenerateDocument } from '../../common/documents/issue-document/index.js';
 import { PreviewDocumentModal } from '../../common/modals/preview-document-modal.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -15,7 +16,7 @@ export const IssueDocumentScreen = (): ReactElement => {
   const [draftOpen, setDraftOpen] = useState(!!chargeId);
 
   return (
-    <PageLayout title="New Document" description="Issue a document for a client">
+    <PageLayout title={t('New Document')} description={t('Issue a document for a client')}>
       <GenerateDocument onClose={() => {}} />
       {chargeId && (
         <PreviewDocumentModal chargeId={chargeId} open={draftOpen} setOpen={setDraftOpen} />

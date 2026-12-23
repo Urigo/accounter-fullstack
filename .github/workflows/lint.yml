@@ -21,5 +21,19 @@ jobs:
       - name: Lint (Oxlint, and ESLint for GraphQL)
         run: yarn lint
 
+      # Prettier's `--cache` skips files whose content it already checked with the same Prettier
+      # version and options (its default "content" strategy), so a file is never passed because
+      # of a stale entry. The key ends in the commit so each run saves its own entry; the restore
+      # key picks up the latest one.
+      - name: Cache Prettier
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/prettier
+          key:
+            prettier-cache-${{ runner.os }}-${{ hashFiles('package.json', 'yarn.lock',
+            '.prettierignore') }}-${{ github.sha }}
+          restore-keys: |
+            prettier-cache-${{ runner.os }}-${{ hashFiles('package.json', 'yarn.lock', '.prettierignore') }}-
+
       - name: Lint Prettier
         run: yarn prettier:check

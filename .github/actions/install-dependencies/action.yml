@@ -1,0 +1,68 @@
+# Note: This is a composite GitHub Action.
+# Docs: https://docs.github.com/en/actions/creating-actions/creating-a-composite-action
+
+name: install-dependencies
+description: Set up Node and install the workspace's dependencies, from a cache when nothing changed
+
+# `yarn install` takes 30-45 s in every job, even with Yarn's own cache, because it still links
+# about 2 GB of files into `node_modules`. This restores the `node_modules` that a push to main
+# installed and skips the install, but only on an exact match of everything that decides what
+# the install produces: the Node version, Yarn's settings and patches, the lockfile and every
+# workspace's package.json. Anything else installs as before.
+#
+# Only pushes to main save an entry. A pull request that changes its dependencies installs them
+# itself and saves nothing, so dependency updates don't fill the repository's cache quota and
+# push out the other caches.
+
+inputs:
+  registryUrl:
+    description: Registry URL for publishing
+    required: false
+    default: ''
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Restore node_modules
+      id: node-modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        # The caches under node_modules (ESLint, Prettier, tsbuildinfo, vitest) have caches of
+        # their own, or must not outlive their outputs; they are left out.
+        path: |
+          node_modules
+          !node_modules/.cache
+          !node_modules/.vite
+          packages/*/node_modules
+          .yarn/install-state.gz
+        key:
+          node-modules-${{ runner.os }}-${{ hashFiles('.node-version', '.yarnrc.yml',
+          '.yarn/releases/**', '.yarn/patches/**', 'yarn.lock', 'package.json',
+          'packages/*/package.json') }}
+
+    - name: Install NodeJS
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+        # Yarn's own cache is only needed when there is something to install.
+        cache: ${{ steps.node-modules.outputs.cache-hit != 'true' && 'yarn' || '' }}
+        registry-url: ${{ inputs.registryUrl }}
+
+    - name: Install Dependencies
+      if: ${{ steps.node-modules.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: yarn install --immutable
+
+    - name: Save node_modules
+      if:
+        ${{ steps.node-modules.outputs.cache-hit != 'true' && github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          !node_modules/.cache
+          !node_modules/.vite
+          packages/*/node_modules
+          .yarn/install-state.gz
+        key: ${{ steps.node-modules.outputs.cache-primary-key }}

@@ -54,6 +54,9 @@ export const chargeExpansionFragment = graphql`
       depreciationDisposalsCount
       isLedgerLocked
       openDocuments
+      paymentsAwaitingReceipt {
+        id
+      }
     }
     totalAmount {
       raw
@@ -585,6 +588,13 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                 capitalTaxValue {
                   raw
                   formatted
+                }
+                eventDate {
+                  id
+                  date
+                  source
+                  note
+                  isLocked
                 }
               }
             }

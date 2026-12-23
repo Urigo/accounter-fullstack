@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { CombinedError } from 'urql';
 import { ClaimInvitationDocument, type ClaimInvitationMutation } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -35,10 +36,10 @@ export const useClaimInvitation = (): UseClaimInvitation => {
     // your account" — alarming wording for someone who just succeeded.
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.invitationId}`,
-    loadingMessage: 'Joining business',
-    errorMessage: 'Error joining business',
+    loadingMessage: t('Joining business'),
+    errorMessage: t('Error joining business'),
     select: data => data.claimInvitation,
-    successToast: { description: 'Invitation accepted successfully' },
+    successToast: { description: t('Invitation accepted successfully') },
     errorToast: { duration: 10_000 },
   });
 

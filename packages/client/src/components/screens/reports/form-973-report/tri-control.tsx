@@ -26,11 +26,7 @@ export function TriControl({
     { value: 'no', label: t(lang, 'no') },
   ];
   return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-gray-800"
-    >
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg bg-gray-100 p-1 ">
       {options.map(option => (
         <button
           key={option.value}
@@ -41,8 +37,8 @@ export function TriControl({
           className={cn(
             'rounded-md px-3 py-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring',
             value === option.value
-              ? 'bg-white text-gray-950 shadow-sm dark:bg-gray-950 dark:text-gray-50'
-              : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100',
+              ? 'bg-white text-gray-950 shadow-sm '
+              : 'text-gray-500 hover:text-gray-900 ',
           )}
         >
           {option.label}

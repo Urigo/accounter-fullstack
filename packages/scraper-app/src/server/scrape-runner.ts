@@ -149,7 +149,7 @@ export async function startRun(
         // the developer console.
         const message = e instanceof UploadError ? e.message : friendlyTaskError(e);
         // An upload error is the server's answer, not a crash: its stack only points
-        // into graphql-request, so show the server's code and hint instead.
+        // into the GraphQL client, so show the server's code and hint instead.
         if (e instanceof UploadError) {
           emit({
             type: 'task-error',

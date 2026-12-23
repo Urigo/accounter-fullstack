@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Loader2, Mail, Send } from 'lucide-react';
 import { DocumentType } from '../../../../gql/graphql.js';
 import { getDocumentNameFromType } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Checkbox } from '../../../ui/checkbox.js';
 import {
@@ -90,11 +91,12 @@ export function IssueDocumentModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Mail className="w-5 h-5" />
-            Issue Document
+            {t('Issue Document')}
           </DialogTitle>
           <DialogDescription>
-            Configure email settings before sending the {getDocumentNameFromType(documentType)} to
-            the client.
+            {t('Configure email settings before sending the {document} to the client.', {
+              document: getDocumentNameFromType(documentType),
+            })}
           </DialogDescription>
         </DialogHeader>
 
@@ -108,17 +110,17 @@ export function IssueDocumentModal({
               disabled={isSubmitting}
             />
             <Label htmlFor="sendEmail" className="text-sm font-medium">
-              Send email to client
+              {t('Send email to client')}
             </Label>
           </div>
-          <div className="text-xs text-gray-500 ml-6">
-            When disabled, email will not be sent to the client.
+          <div className="text-xs text-gray-500 ms-6">
+            {t('When disabled, email will not be sent to the client.')}
           </div>
 
           {/* Client Information Display */}
           {clientName && (
             <div className="bg-gray-50 p-3 rounded-lg">
-              <div className="text-sm font-medium text-gray-700">Sending to:</div>
+              <div className="text-sm font-medium text-gray-700">{t('Sending to:')}</div>
               <div className="text-sm text-gray-900">{clientName}</div>
               {clientEmails.length > 0 && (
                 <div className="text-xs text-gray-600 mt-1">{clientEmails.join(', ')}</div>
@@ -128,17 +130,19 @@ export function IssueDocumentModal({
 
           {/* Email Content */}
           <div className="space-y-2">
-            <Label htmlFor="emailContent">Email Message</Label>
+            <Label htmlFor="emailContent">{t('Email Message')}</Label>
             <Textarea
               id="emailContent"
               value={issueData.emailContent}
               onChange={e => updateIssueData('emailContent', e.target.value)}
-              placeholder="Add a custom message to include in the email (optional)"
+              placeholder={t('Add a custom message to include in the email (optional)')}
               className="min-h-[100px]"
               disabled={isSubmitting || !issueData.sendEmail}
             />
             <div className="text-xs text-gray-500">
-              This message will be included in the email sent to the client along with the document.
+              {t(
+                'This message will be included in the email sent to the client along with the document.',
+              )}
             </div>
           </div>
 
@@ -151,27 +155,27 @@ export function IssueDocumentModal({
               disabled={isSubmitting || !issueData.sendEmail}
             />
             <Label htmlFor="attachment" className="text-sm font-medium">
-              Attach document to email
+              {t('Attach document to email')}
             </Label>
           </div>
-          <div className="text-xs text-gray-500 ml-6">
-            When enabled, the PDF document will be attached to the email sent to the client.
+          <div className="text-xs text-gray-500 ms-6">
+            {t('When enabled, the PDF document will be attached to the email sent to the client.')}
           </div>
 
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isSubmitting}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Issuing...
+                  <Loader2 className="w-4 h-4 me-2 animate-spin" />
+                  {t('Issuing...')}
                 </>
               ) : (
                 <>
-                  <Send className="w-4 h-4 mr-2" />
-                  Issue Document
+                  <Send className="w-4 h-4 me-2" />
+                  {t('Issue Document')}
                 </>
               )}
             </Button>

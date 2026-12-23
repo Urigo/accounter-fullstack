@@ -3,6 +3,7 @@ import { graphql, useFragment } from 'react-relay';
 import { Card } from '@/components/ui/card.js';
 import type { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { ReportSummary_report$key } from '../../../relay/__generated__/ReportSummary_report.graphql.js';
 
 const reportSummaryFragment = graphql`
@@ -50,10 +51,10 @@ const formatAmount = ({ raw, currency }: Amount): string =>
 /** Positive total VAT is payable, negative is refundable, and a zero balance is neither. */
 const getTotalVatHint = (totalVat: number): string | undefined => {
   if (totalVat > 0) {
-    return 'to pay';
+    return t('to pay');
   }
   if (totalVat < 0) {
-    return 'to receive';
+    return t('to receive');
   }
   return undefined;
 };
@@ -67,15 +68,15 @@ export const ReportSummary = ({ data }: Props): ReactElement => {
   const { summary } = useFragment(reportSummaryFragment, data);
 
   const figures: Array<{ label: string; value: string; hint?: string }> = [
-    { label: 'Taxable Sales Amount', value: formatAmount(summary.taxableSalesAmount) },
-    { label: 'Taxable Sales VAT', value: formatAmount(summary.taxableSalesVat) },
-    { label: 'Zero / Exempt Sales', value: formatAmount(summary.zeroValOrExemptSalesAmount) },
-    { label: 'Sales Records', value: summary.salesRecordCount.toString() },
-    { label: 'Other Inputs VAT', value: formatAmount(summary.otherInputsVat) },
-    { label: 'Equipment Inputs VAT', value: formatAmount(summary.equipmentInputsVat) },
-    { label: 'Input Records', value: summary.inputsCount.toString() },
+    { label: t('Taxable Sales Amount'), value: formatAmount(summary.taxableSalesAmount) },
+    { label: t('Taxable Sales VAT'), value: formatAmount(summary.taxableSalesVat) },
+    { label: t('Zero / Exempt Sales'), value: formatAmount(summary.zeroValOrExemptSalesAmount) },
+    { label: t('Sales Records'), value: summary.salesRecordCount.toString() },
+    { label: t('Other Inputs VAT'), value: formatAmount(summary.otherInputsVat) },
+    { label: t('Equipment Inputs VAT'), value: formatAmount(summary.equipmentInputsVat) },
+    { label: t('Input Records'), value: summary.inputsCount.toString() },
     {
-      label: 'Total VAT',
+      label: t('Total VAT'),
       value: formatAmount(summary.totalVat),
       hint: getTotalVatHint(summary.totalVat.raw),
     },
@@ -84,10 +85,11 @@ export const ReportSummary = ({ data }: Props): ReactElement => {
   return (
     <Card className="p-6">
       <div className="mb-4">
-        <h2 className="text-lg font-semibold">Report Summary</h2>
+        <h2 className="text-lg font-semibold">{t('Report Summary')}</h2>
         <p className="text-sm text-muted-foreground">
-          As filed in the PCN874 header, for the whole month (not affected by the charge type
-          filter)
+          {t(
+            'As filed in the PCN874 header, for the whole month (not affected by the charge type filter)',
+          )}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

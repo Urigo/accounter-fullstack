@@ -4,6 +4,7 @@ import { errorSimplifier } from '../../../shared/errors.js';
 import { instantToTimelessDate } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { getMinDate } from '../../ledger/helpers/ledger-lock.js';
 import { generateLedgerRecordsForFinancialCharge } from '../../ledger/resolvers/ledger-generation/financial-ledger-generation.resolver.js';
@@ -12,19 +13,78 @@ import { getChargeType } from '../helpers/charge-type.js';
 import { getChargeLedgerMeta } from '../helpers/common.helper.js';
 import {
   FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
-  findExistingFinancialCharges,
+  FINANCIAL_CHARGE_KIND_VALUES,
+  FINANCIAL_CHARGE_KINDS,
+  financialChargeKindOfValue,
+  findYearEndFinancialCharges,
   type ExistingFinancialCharge,
   type FinancialChargeKind,
 } from '../helpers/financial-charge-lookup.helper.js';
 import { generateAndTagCharge } from '../helpers/financial-charge.helper.js';
 import {
+  assignYearEndFinancialCharge,
   BULK_FINANCIAL_CHARGE_KINDS,
   generateFinancialChargeOfKind,
   getWriteTargetAdminContext,
   isFinancialChargeKindConfigured,
 } from '../helpers/generate-financial-charge.helper.js';
-import type { ChargesModule, IGetChargesByIdsResult } from '../types.js';
+import { assessSecuritiesFairValueCharge } from '../helpers/securities-fair-value-charge-status.helper.js';
+import type {
+  ChargesModule,
+  FinancialChargesGenerationResultProto,
+  IGetChargesByIdsResult,
+} from '../types.js';
 import { commonChargeFields } from './common.js';
+
+/**
+ * The FinancialChargesGenerationResult of a period: each slot's registered charge, and the charges
+ * that look like a slot's charge but fill none (candidates of an empty slot, duplicates of a
+ * registered one).
+ */
+function financialChargesResult(
+  id: string,
+  {
+    ownerId,
+    adminContext,
+    year,
+  }: {
+    /** The business the charges are of, with its own admin context */
+    ownerId: string;
+    adminContext: AdminContext;
+    year: number;
+  },
+  {
+    registered,
+    unassigned,
+  }: {
+    registered: Partial<
+      Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>
+    >;
+    unassigned: Partial<Record<FinancialChargeKind, ExistingFinancialCharge[]>>;
+  },
+): FinancialChargesGenerationResultProto {
+  return {
+    id,
+    ownerId,
+    adminContext,
+    year,
+    securitiesFairValueCharge: registered.securitiesFairValue ?? null,
+    securitiesFairValueChargeRequired:
+      !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
+    revaluationCharge: registered.revaluation ?? null,
+    taxExpensesCharge: registered.taxExpenses ?? null,
+    depreciationCharge: registered.depreciation ?? null,
+    recoveryReserveCharge: registered.recoveryReserve ?? null,
+    vacationReserveCharge: registered.vacationReserve ?? null,
+    bankDepositsRevaluationCharge: registered.bankDepositsRevaluation ?? null,
+    unassignedCharges: FINANCIAL_CHARGE_KINDS.flatMap(kind => {
+      const charges = unassigned[kind];
+      return charges?.length
+        ? [{ id: `${id}-${kind}`, kind: FINANCIAL_CHARGE_KIND_VALUES[kind], charges }]
+        : [];
+    }),
+  };
+}
 
 export const financialChargesResolvers: ChargesModule.Resolvers = {
   Query: {
@@ -52,26 +112,22 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
       }
 
       // the same lookup the generate mutations refuse a duplicate by
-      const existing = await findExistingFinancialCharges(
+      const existing = await findYearEndFinancialCharges(
         injector,
         reportOwnerId,
         targetAdminContext,
         year,
       );
 
-      return {
-        id: `${year}-financial-charges`,
-        securitiesFairValueCharge: existing.securitiesFairValue,
-        securitiesFairValueChargeRequired:
-          !!targetAdminContext.foreignSecurities.taxCategories
-            .FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
-        revaluationCharge: existing.revaluation,
-        taxExpensesCharge: existing.taxExpenses,
-        depreciationCharge: existing.depreciation ?? null,
-        recoveryReserveCharge: existing.recoveryReserve ?? null,
-        vacationReserveCharge: existing.vacationReserve ?? null,
-        bankDepositsRevaluationCharge: existing.bankDepositsRevaluation ?? null,
-      };
+      return financialChargesResult(
+        `${year}-financial-charges`,
+        {
+          ownerId: reportOwnerId,
+          adminContext: targetAdminContext,
+          year: Number(year.substring(0, 4)),
+        },
+        existing,
+      );
     },
   },
   Mutation: {
@@ -99,21 +155,21 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
 
       // Only the missing ones: each generation also checks again under its own lock, so a charge
       // created meanwhile is skipped rather than duplicated.
-      const existing = await findExistingFinancialCharges(
-        injector,
-        targetId,
-        adminContext,
-        yearEnd,
-      );
-      const result: Partial<
+      const existing = await findYearEndFinancialCharges(injector, targetId, adminContext, yearEnd);
+      const registered: Partial<
         Record<FinancialChargeKind, ExistingFinancialCharge | IGetChargesByIdsResult>
-      > = { ...existing };
+      > = { ...existing.registered };
+      const unassigned = { ...existing.unassigned };
       for (const kind of BULK_FINANCIAL_CHARGE_KINDS) {
-        if (result[kind] || !isFinancialChargeKindConfigured(kind, targetId, adminContext)) {
+        if (
+          registered[kind] ||
+          unassigned[kind]?.length ||
+          !isFinancialChargeKindConfigured(kind, targetId, adminContext)
+        ) {
           continue;
         }
         try {
-          result[kind] = await generateFinancialChargeOfKind(
+          registered[kind] = await generateFinancialChargeOfKind(
             kind,
             { ownerId: targetId, date: yearEnd },
             context,
@@ -125,32 +181,36 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
             e.extensions?.code === FINANCIAL_CHARGE_ALREADY_EXISTS_CODE
           ) {
             // created by a concurrent request after the lookup above: report it, create nothing
-            const found = await findExistingFinancialCharges(
+            const found = await findYearEndFinancialCharges(
               injector,
               targetId,
               adminContext,
               yearEnd,
               [kind],
             );
-            result[kind] = found[kind];
+            registered[kind] = found.registered[kind];
+            unassigned[kind] = found.unassigned[kind];
             continue;
           }
           throw e;
         }
       }
 
-      return {
-        id: `${yearEnd}-financial-charges`,
-        securitiesFairValueCharge: result.securitiesFairValue,
-        securitiesFairValueChargeRequired:
-          !!adminContext.foreignSecurities.taxCategories.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
-        revaluationCharge: result.revaluation,
-        taxExpensesCharge: result.taxExpenses,
-        depreciationCharge: result.depreciation ?? null,
-        recoveryReserveCharge: result.recoveryReserve ?? null,
-        vacationReserveCharge: result.vacationReserve ?? null,
-        bankDepositsRevaluationCharge: result.bankDepositsRevaluation ?? null,
-      };
+      return financialChargesResult(
+        `${yearEnd}-financial-charges`,
+        { ownerId: targetId, adminContext, year: Number(yearEnd.substring(0, 4)) },
+        {
+          registered,
+          unassigned,
+        },
+      );
+    },
+    assignYearEndFinancialCharge: async (_, { chargeId, kind, date }, { injector }) => {
+      const financialKind = financialChargeKindOfValue(kind);
+      if (!financialKind) {
+        throw new GraphQLError(`Unknown year-end financial charge kind "${kind}"`);
+      }
+      return assignYearEndFinancialCharge(injector, { chargeId, kind: financialKind, date });
     },
     generateBalanceCharge: async (_, { description, balanceRecords }, context, info) => {
       const { injector } = context;
@@ -214,6 +274,44 @@ export const financialChargesResolvers: ChargesModule.Resolvers = {
         throw errorSimplifier('Error generating balance charge', e);
       }
     },
+  },
+  FinancialChargesGenerationResult: {
+    securitiesFairValueChargeStatus: async (
+      { securitiesFairValueCharge, adminContext, year },
+      _,
+      { injector },
+    ) => {
+      if (!securitiesFairValueCharge) {
+        return null;
+      }
+      try {
+        return await assessSecuritiesFairValueCharge(
+          injector,
+          securitiesFairValueCharge,
+          adminContext,
+          year,
+        );
+      } catch (error) {
+        throw errorSimplifier('Failed to check the securities fair value charge', error);
+      }
+    },
+  },
+  SecuritiesFairValueChargeStatus: {
+    id: ({ chargeId }) => `${chargeId}-securities-fair-value-status`,
+    upToDate: ({ upToDate }) => upToDate,
+    final: ({ final }) => final,
+    addedSecurities: ({ addedSecurities }) => addedSecurities,
+    removedSecurities: ({ removedSecurities }) => removedSecurities,
+    changedSecurities: ({ changedSecurities }) => changedSecurities,
+    otherChanges: ({ otherChanges }) => otherChanges,
+    missingPrices: ({ missingPrices }) => missingPrices,
+    issues: ({ issues }) => issues,
+    locked: ({ locked }) => locked,
+  },
+  SecuritiesFairValueMissingPrice: {
+    id: ({ securityBusinessId }) => securityBusinessId,
+    name: ({ name }) => name,
+    reason: ({ reason }) => reason,
   },
   FinancialCharge: {
     __isTypeOf: async (DbCharge, { injector }) =>

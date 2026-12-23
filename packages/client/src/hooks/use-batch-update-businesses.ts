@@ -3,6 +3,7 @@ import {
   BatchUpdateBusinessesDocument,
   type BatchUpdateBusinessesMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -25,10 +26,13 @@ export const useBatchUpdateBusinesses = (): UseBatchUpdateBusinesses => {
   const { fetching, execute } = useApiMutation({
     document: BatchUpdateBusinessesDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Updating businesses',
-    errorMessage: variables => `Error updating ${variables.businessIds.length} businesses`,
+    loadingMessage: t('Updating businesses'),
+    errorMessage: variables =>
+      t('Error updating {businessIdsCount} businesses', {
+        businessIdsCount: variables.businessIds.length,
+      }),
     select: () => true,
-    successToast: { description: 'Businesses updated' },
+    successToast: { description: t('Businesses updated') },
   });
 
   const batchUpdateBusinesses = useCallback(

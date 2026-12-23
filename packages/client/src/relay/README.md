@@ -1,7 +1,8 @@
 # Relay in the client
 
 Four screens read the server through [Relay](https://relay.dev): All Charges, the business page, the
-tax category page and the VAT monthly report. Every other screen uses urql, as described in
+tax category page and the VAT monthly report. So do the edit dialogs, on every screen that opens
+them (see "Edit dialogs" below). Everything else uses urql, as described in
 `packages/client/CLAUDE.md`. The two live side by side: each has its own documents, its own compiler
 and its own store, and they share the endpoint, the session and the business scope.
 
@@ -18,6 +19,7 @@ src/relay/
   environment.tsx        the store, its record keys, and <RelayProvider> for a screen that uses it
   section-query.ts       a query a page section sends on its own, read in the shape urql's
                          useQuery gives
+  form-query.ts          what an edit dialog's form starts from
   shared-fragments.ts    Relay copies of the urql fragments shared components read (written by a
                          command)
   all-charges/           the All Charges screen, and its list (filtered-charges.tsx), which the
@@ -62,7 +64,7 @@ component can hold both, and neither side sees the other's documents.
 3. **A section that loads on its own keeps its query in its file** (`useSectionQuery`): the tabs
    that page through a ledger, a year or a security, and the admin cards, each of which is fetched
    only when its tab opens.
-4. **A screen is one query.** Its route loader starts the query (`preloadAllCharges`) and the screen
+4. **A screen is one query.** Its route loader starts the query (`startQuery`, below) and the screen
    reads the same one with the same variables, so it joins that request. Build the variables with
    one shared function. The screen reads it without suspending (`useChargesQuery`): a subscription
    to the request that sets state on the first payload. React shows a suspended component again only
@@ -87,6 +89,37 @@ component can hold both, and neither side sees the other's documents.
    whenever urql's client is.
 9. **Types come from the artifacts** (`__generated__/X.graphql.js`). Relay data is read-only.
 
+## Starting a screen's query in its route loader
+
+`startQuery` (`router/loaders/start-query.ts`) sends a query as soon as the router matches the URL,
+beside the screen's code. It waits for the code the query needs and for a session, starts it, and
+returns null at once, so the page never waits for the data. A screen that reads with
+`useSectionQuery` needs only this:
+
+```ts
+export function thingLoader({ params }: LoaderFunctionArgs): null {
+  return startQuery(
+    Promise.all([
+      import('../../relay/__generated__/ThingQuery.graphql.js'),
+      import('../../relay/section-query.js')
+    ]),
+    ([{ default: query }, { prefetchSectionQuery }]) =>
+      prefetchSectionQuery(query, { id: params.thingId })
+  )
+}
+```
+
+- Import inside the loader. The router is in the first chunk of every screen, and a static import
+  would put Relay there too.
+- `startQueryForUser` also hands over the user context, for variables such as the admin business. It
+  uses the context remembered from the last visit, so the query does not wait for a new one.
+- Build the variables with the function the screen uses, or the screen sends a second request.
+- A screen that follows the URL itself needs `shouldRevalidate: () => false` on its route, or every
+  filter change runs the loader again.
+- Wait for the answer in the loader only when it decides the route: the business and tax category
+  pages do (`loadFinancialEntity`), for their 404 and for the redirect between them. Navigation then
+  waits for it.
+
 ## Sections that load on their own
 
 `useSectionQuery` reads a query the way urql's `useQuery` does (`[result, refetch]`), without a
@@ -108,13 +141,32 @@ store without a request. The aim is the one the charge rows use (`helpers/pointe
 axes. Tabs that read the page's query (Contact, Config) have nothing to prefetch; the admin cards
 (shown by role) and the Green Invoice lookup are not prefetched.
 
+## Edit dialogs
+
+The dialogs that edit a charge, a document, a transaction, a salary record, a tax category and a
+sort code (`components/common/forms` and `components/common/modals`) load what they edit with
+`useFormQuery`. They open on urql screens too, so they need no `<RelayProvider>`.
+
+- **It asks the server on every opening**, and shows nothing until the answer is in. A form takes
+  its values once, and the store does not know of an edit saved through urql: `useSectionQuery`
+  would open the form on the values from before the last save.
+- **The form does not follow the store.** A row read again behind an open dialog must not reset what
+  the user is typing.
+- **The answer does go into the store** the rows read. Select an object they show too (a tag, a
+  debtor, an amount) with the fields they read of it, or a row can be left with a hole.
+- **Saving** goes through the shared hooks of `src/hooks`, as the table cells do, and the screen is
+  told with `onChange`. Edit Charge takes its hook from `useChargeHooks()`, so on the VAT report it
+  saves through Relay. A urql mutation also clears the cached picker lists
+  (`helpers/lookup-cache-exchange.ts`); a Relay one does not.
+- The lists the pickers offer still come from urql.
+
 ## Components shared with urql screens
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
-transactions, documents and ledger tables, the security tables, the tax category form and the
-document drafts. A Relay query reads their fields through a copy of the urql fragment, spread with
-`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
-the copies, written by a command:
+transactions, documents and ledger tables, the security tables and the document drafts. A Relay
+query reads their fields through a copy of the urql fragment, spread with `@relay(mask: false)`, and
+hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a
+command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments

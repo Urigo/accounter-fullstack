@@ -8,7 +8,8 @@ import {
   type YearEndChargesContextQuery,
   type YearEndRevaluedTaxCategoriesQuery,
 } from '../../gql/graphql.js';
-import { SECURITIES_TAX_CATEGORY_LABELS } from './securities-tax-category-dialog.js';
+import { t } from '../../i18n/index.js';
+import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-category-dialog.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -21,6 +22,14 @@ import { SECURITIES_TAX_CATEGORY_LABELS } from './securities-tax-category-dialog
         name
       }
       taxExpensesTaxCategory {
+        id
+        name
+      }
+      deferredTaxAssetTaxCategory {
+        id
+        name
+      }
+      deferredTaxExpensesTaxCategory {
         id
         name
       }
@@ -203,275 +212,382 @@ export const CHARGE_EXPLANATIONS: Record<
   (context: ExplanationContext) => ChargeExplanation
 > = {
   revaluationCharge: ({ adminContext, ownerId }) => {
-    const localCurrency = adminContext?.defaultLocalCurrency ?? 'local currency';
+    const localCurrency = adminContext?.defaultLocalCurrency ?? t('local currency');
     return {
-      description:
+      description: t(
         'Revalues foreign-currency balances to the exchange rate of 31/12, booking the exchange differences as financing income or expense.',
+      ),
       logic: [
-        `Covers every financial account of the business held in a currency other than ${localCurrency}, and every tax category marked "revalue at year end", in each foreign currency it holds a balance in (credits and deposits held with suppliers, for example).`,
-        `Takes each one's cumulative ledger balance up to 31/12, both in ${localCurrency} and in the foreign currency. Earlier years' revaluations are part of that balance, so only this year's change is booked; a revaluation already dated 31/12 is left out, so regenerating the charge does not count it twice.`,
-        'The gap between the carried local balance and the foreign balance at the 31/12 rate is one entry between the account and the exchange revaluation tax category. Gaps below 0.005 are skipped.',
-        "The foreign securities account's tax categories, Long-Term Investments included, are revalued against the securities exchange revaluation tax category instead: the currency revaluation of investments, and its reversal in a later year, is left out of taxable income. Until that tax category is set in the securities settings they stay on the general one, and the charge reports it.",
-        'An account currency with no exchange rate on 31/12 fails the whole charge. A currency held only by a tax category marked "revalue at year end" is reported on that tax category, which is skipped, and the rest are still revalued.',
+        t(
+          'Covers every financial account of the business held in a currency other than {localCurrency}, and every tax category marked "revalue at year end", in each foreign currency it holds a balance in (credits and deposits held with suppliers, for example).',
+          { localCurrency },
+        ),
+        t(
+          "Takes each one's cumulative ledger balance up to 31/12, both in {localCurrency} and in the foreign currency. Earlier years' revaluations are part of that balance, so only this year's change is booked; a revaluation already dated 31/12 is left out, so regenerating the charge does not count it twice.",
+          { localCurrency },
+        ),
+        t(
+          'The gap between the carried local balance and the foreign balance at the 31/12 rate is one entry between the account and the exchange revaluation tax category. Gaps below 0.005 are skipped.',
+        ),
+        t(
+          "The foreign securities account's tax categories, Long-Term Investments included, are revalued against the securities exchange revaluation tax category instead: the currency revaluation of investments, and its reversal in a later year, is left out of taxable income. Until that tax category is set in the securities settings they stay on the general one, and the charge reports it.",
+        ),
+        t(
+          'An account currency with no exchange rate on 31/12 fails the whole charge. A currency held only by a tax category marked "revalue at year end" is reported on that tax category, which is skipped, and the rest are still revalued.',
+        ),
       ],
       accounts: [
         {
-          role: 'Exchange revaluation',
+          role: t('Exchange revaluation'),
           entity: adminContext?.exchangeRateRevaluationTaxCategory,
           kind: 'taxCategory',
-          usage:
+          usage: t(
             "the other side of every entry but the securities accounts': income when a balance rose, expense when it fell",
+          ),
           identifiesCharge: true,
         },
         {
-          role: SECURITIES_TAX_CATEGORY_LABELS.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
+          role: SECURITIES_TAX_CATEGORY_DISPLAY_LABELS.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
           entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_EXCHANGE_REVALUATION'),
           kind: 'taxCategory',
-          usage: "the other side of the securities accounts' entries; left out of taxable income",
+          usage: t(
+            "the other side of the securities accounts' entries; left out of taxable income",
+          ),
         },
       ],
       extraAccounts: <RevaluedTaxCategories ownerId={ownerId} />,
       related: [
         {
-          label: 'Financial accounts',
+          label: t('Financial accounts'),
           href: ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'accounts'),
         },
-        { label: 'Tax categories', href: ROUTES.TAX_CATEGORIES.ALL },
+        { label: t('Tax categories'), href: ROUTES.TAX_CATEGORIES.ALL },
       ],
     };
   },
 
   taxExpensesCharge: ({ adminContext, year }) => ({
-    description: `Books the current corporate income tax expense of ${year}, owed to the tax authority.`,
+    description: t(
+      'Books the current corporate income tax expense of {year}, owed to the tax authority.',
+      { year },
+    ),
     logic: [
-      `Starts from the profit before tax of ${year}, as in the profit and loss report, from the ledger records dated in the year.`,
-      'Adds back what is not deductible: fines, untaxable gifts, excess business trip expenses, excess salary expenses, reserves (sort code 931), non-taxable linkage differences, and the unrealized gain or loss of the securities fair value charge (securities are taxed when sold).',
-      `Replaces the R&D expenses of ${year} with a third of the R&D expenses of ${year - 2} to ${year}: R&D is deducted over three years.`,
-      `Taxes sort code 991 income, such as capital gains on fixed assets, at the regular rate, and the rest at the tax rate of ${year}, which is the preferred rate when the business is under a tax incentive regime.`,
-      'Debits the tax expenses tax category and credits the tax authority on 31/12. A loss year books no tax: the loss is carried forward. The tax report shows the same calculation line by line.',
+      t(
+        'Starts from the profit before tax of {year}, as in the profit and loss report, from the ledger records dated in the year.',
+        { year },
+      ),
+      t(
+        'Adds back what is not deductible: fines, untaxable gifts, excess business trip expenses, excess salary expenses, reserves (sort code 931), non-taxable linkage differences, and the unrealized gain or loss of the securities fair value charge (securities are taxed when sold).',
+      ),
+      t(
+        'Replaces the R&D expenses of {year} with a third of the R&D expenses of {startYear} to {year}: R&D is deducted over three years.',
+        { year, startYear: year - 2 },
+      ),
+      t(
+        'Taxes sort code 991 income, such as interest, dividends and capital gains, at the regular rate, and the rest at the tax rate of {year}, which is the preferred rate when the business is under a tax incentive regime. When the two rates differ, each income is settled apart: a loss in one lowers neither the income nor the tax of the other.',
+        { year },
+      ),
+      t(
+        'The gain or loss on securities sales, with its exchange rate part, is a capital result: it counts with the regular rate income whatever sort code it is booked on. A capital loss is offset only against the securities dividends and interest of the same year, not against deposit interest or any other income, and the rest is carried forward against capital gains only.',
+      ),
+      t(
+        'Debits the tax expenses tax category and credits the tax authority on 31/12 with the tax of the year. A loss books no tax: it books a deferred tax asset of the loss at its own rate against the deferred tax expenses, one entry per kind of loss (preferred rate income, regular rate income, capital loss), each marked in its reference. A later year uses an asset only against its tax of the same kind, which lowers its current tax by the amount used.',
+      ),
+      t('The tax report shows the same calculation line by line.'),
     ],
     accounts: [
       {
-        role: 'Tax expenses',
+        role: t('Tax expenses'),
         entity: adminContext?.taxExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited with the tax',
+        usage: t('debited with the tax'),
         identifiesCharge: true,
       },
       {
-        role: 'Tax authority',
+        role: t('Tax authority'),
         entity: adminContext?.taxBusiness,
         kind: 'business',
-        usage: 'credited with the tax owed',
+        usage: t('credited with the tax owed'),
       },
       {
-        role: 'Fines',
+        role: t('Deferred tax asset'),
+        entity: adminContext?.deferredTaxAssetTaxCategory,
+        kind: 'taxCategory',
+        usage: t('debited with the tax a loss will save, credited when a later year uses it'),
+      },
+      {
+        role: t('Deferred tax expenses'),
+        entity: adminContext?.deferredTaxExpensesTaxCategory,
+        kind: 'taxCategory',
+        usage: t('the other side of the deferred tax entries'),
+      },
+      {
+        role: t('Fines'),
         entity: adminContext?.fineTaxCategory,
         kind: 'taxCategory',
-        usage: 'added back to taxable income',
+        usage: t('added back to taxable income'),
       },
       {
-        role: 'Untaxable gifts',
+        role: t('Untaxable gifts'),
         entity: adminContext?.untaxableGiftsTaxCategory,
         kind: 'taxCategory',
-        usage: 'added back to taxable income',
+        usage: t('added back to taxable income'),
       },
       {
-        role: 'Excess salary expenses',
+        role: t('Excess salary expenses'),
         entity: adminContext?.salaryExcessExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'added back to taxable income',
+        usage: t('added back to taxable income'),
       },
     ],
     related: [
-      { label: `Tax report ${year}`, href: ROUTES.REPORTS.TAX(year) },
-      { label: `Profit and loss ${year}`, href: ROUTES.REPORTS.PROFIT_AND_LOSS(year) },
+      { label: t('Tax report {year}', { year }), href: ROUTES.REPORTS.TAX(year) },
+      { label: t('Profit and loss {year}', { year }), href: ROUTES.REPORTS.PROFIT_AND_LOSS(year) },
     ],
   }),
 
   securitiesFairValueCharge: ({ adminContext, ownerId, year }) => ({
-    description:
+    description: t(
       'Measures marketable securities at their fair value on 31/12 for the annual reports, and reverses the entries on 1/1 of the next year.',
+    ),
     logic: [
-      'Covers each Marketable (tradable) security the business holds on 31/12. Long-term investments are not revalued.',
-      `Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for ${year}, else the bank's market price on or before 31/12, else the EODHD close of the last trading day on or before 31/12.`,
-      'Books the unrealized gain or loss between the fair value adjustment tax category and the unrealized gain or loss tax category.',
-      `Reverses every entry on 1/1/${year + 1}, so later calculations keep working on cost. The gain or loss is left out of taxable income: securities are taxed when sold.`,
-      'The step requires this charge once the fair value adjustment tax category is set. Generating it is refused until all three tax categories are set in the securities settings.',
+      t(
+        'Covers each Marketable (tradable) security the business holds on 31/12. Long-term investments are not revalued.',
+      ),
+      t(
+        "Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for {year}, else the bank's market price on or before 31/12, else the EODHD close of the last trading day on or before 31/12.",
+        { year },
+      ),
+      t(
+        'Books the unrealized gain or loss between the fair value adjustment tax category and the unrealized gain or loss tax category.',
+      ),
+      t(
+        'Reverses every entry on 1/1/{nextYear}, so later calculations keep working on cost. The gain or loss is left out of taxable income: securities are taxed when sold.',
+        { nextYear: year + 1 },
+      ),
+      t(
+        'The step requires this charge once the fair value adjustment tax category is set. Generating it is refused until all three tax categories are set in the securities settings.',
+      ),
     ],
     accounts: [
       {
-        role: SECURITIES_TAX_CATEGORY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
+        role: SECURITIES_TAX_CATEGORY_DISPLAY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT,
         entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT'),
         kind: 'taxCategory',
-        usage: 'the balance sheet side: carries the holdings from cost to fair value',
+        usage: t('the balance sheet side: carries the holdings from cost to fair value'),
         identifiesCharge: true,
       },
       {
-        role: SECURITIES_TAX_CATEGORY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
+        role: SECURITIES_TAX_CATEGORY_DISPLAY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_GAIN,
         entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_FAIR_VALUE_GAIN'),
         kind: 'taxCategory',
-        usage: 'credited with a gain; left out of taxable income',
+        usage: t('credited with a gain; left out of taxable income'),
       },
       {
-        role: SECURITIES_TAX_CATEGORY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
+        role: SECURITIES_TAX_CATEGORY_DISPLAY_LABELS.FOREIGN_SECURITIES_FAIR_VALUE_LOSS,
         entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_FAIR_VALUE_LOSS'),
         kind: 'taxCategory',
-        usage: 'debited with a loss; left out of taxable income',
+        usage: t('debited with a loss; left out of taxable income'),
       },
     ],
     related: [
-      { label: `Year-end prices ${year}`, href: ROUTES.SECURITIES_YEAR_END_PRICES(year) },
-      { label: 'Securities', href: ROUTES.SECURITIES },
-      { label: 'Securities settings', href: ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'admin') },
+      {
+        label: t('Year-end prices {year}', { year }),
+        href: ROUTES.SECURITIES_YEAR_END_PRICES(year),
+      },
+      { label: t('Securities'), href: ROUTES.SECURITIES },
+      { label: t('Securities settings'), href: ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'admin') },
     ],
   }),
 
   bankDepositsRevaluationCharge: ({ adminContext, year }) => {
-    const localCurrency = adminContext?.defaultLocalCurrency ?? 'local currency';
+    const localCurrency = adminContext?.defaultLocalCurrency ?? t('local currency');
     return {
-      description:
+      description: t(
         'Revalues the principal of foreign-currency bank deposits to the exchange rate of 31/12.',
+      ),
       logic: [
-        `Covers each bank deposit of the business held in a currency other than ${localCurrency}.`,
-        `Uses the timeline the deposit charges are booked with: the carried principal is revalued from its last event (a deposit, a withdrawal, or the end of ${year - 1}) to the 31/12 rate.`,
-        'Books the difference between the bank deposits business and the exchange revaluation tax category: the deposit is debited when its value rose and credited when it fell. Differences below 0.005 are skipped.',
-        'A deposit whose timeline cannot be built is reported and skipped; the others are still revalued.',
+        t(
+          'Covers each bank deposit of the business held in a currency other than {localCurrency}.',
+          { localCurrency },
+        ),
+        t(
+          'Uses the timeline the deposit charges are booked with: the carried principal is revalued from its last event (a deposit, a withdrawal, or the end of {previousYear}) to the 31/12 rate.',
+          { previousYear: year - 1 },
+        ),
+        t(
+          'Books the difference between the bank deposits business and the exchange revaluation tax category: the deposit is debited when its value rose and credited when it fell. Differences below 0.005 are skipped.',
+        ),
+        t(
+          'A deposit whose timeline cannot be built is reported and skipped; the others are still revalued.',
+        ),
       ],
       accounts: [
         {
-          role: 'Bank deposit interest income',
+          role: t('Bank deposit interest income'),
           entity: adminContext?.bankDepositInterestIncomeTaxCategory,
           kind: 'taxCategory',
-          usage: 'the tax category the charge is generated with; no entry is booked to it',
+          usage: t('the tax category the charge is generated with; no entry is booked to it'),
           identifiesCharge: true,
         },
         {
-          role: 'Bank deposits',
+          role: t('Bank deposits'),
           entity: adminContext?.bankDepositBusiness,
           kind: 'business',
-          usage: 'holds the deposits: debited or credited with the revaluation',
+          usage: t('holds the deposits: debited or credited with the revaluation'),
         },
         {
-          role: 'Exchange revaluation',
+          role: t('Exchange revaluation'),
           entity: adminContext?.exchangeRateRevaluationTaxCategory,
           kind: 'taxCategory',
-          usage: 'the other side of every entry',
+          usage: t('the other side of every entry'),
         },
       ],
-      related: [{ label: 'Bank deposits', href: ROUTES.BANK_DEPOSITS.ALL }],
+      related: [{ label: t('Bank deposits'), href: ROUTES.BANK_DEPOSITS.ALL }],
     };
   },
 
   depreciationCharge: ({ adminContext, ownerId, year }) => ({
-    description: `Books the depreciation of fixed assets for ${year}, split by department.`,
+    description: t('Books the depreciation of fixed assets for {year}, split by department.', {
+      year,
+    }),
     logic: [
-      `Computes each depreciation record's depreciation for ${year} from its cost, its category's rate, its activation date and its disposals. Assets that are fully depreciated, disposed of or in a 0% category add nothing.`,
-      "Debits each department's depreciation expenses tax category (R&D, general and management, marketing) with its total, and credits the accumulated depreciation tax category with the sum, on 31/12.",
-      `Also books the write-offs and other disposals of ${year} that have no charge of their own, with their gain or loss.`,
+      t(
+        "Computes each depreciation record's depreciation for {year} from its cost, its category's rate, its activation date and its disposals. Assets that are fully depreciated, disposed of or in a 0% category add nothing.",
+        { year },
+      ),
+      t(
+        "Debits each department's depreciation expenses tax category (R&D, general and management, marketing) with its total, and credits the accumulated depreciation tax category with the sum, on 31/12.",
+      ),
+      t(
+        'Also books the write-offs and other disposals of {year} that have no charge of their own, with their gain or loss.',
+        { year },
+      ),
     ],
     accounts: [
       {
-        role: 'Accumulated depreciation',
+        role: t('Accumulated depreciation'),
         entity: adminContext?.accumulatedDepreciationTaxCategory,
         kind: 'taxCategory',
-        usage: 'credited with the total',
+        usage: t('credited with the total'),
         identifiesCharge: true,
       },
       {
-        role: 'R&D depreciation expenses',
+        role: t('R&D depreciation expenses'),
         entity: adminContext?.rndDepreciationExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited with the R&D assets',
+        usage: t('debited with the R&D assets'),
       },
       {
-        role: 'General and management depreciation expenses',
+        role: t('General and management depreciation expenses'),
         entity: adminContext?.gnmDepreciationExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited with the general and management assets',
+        usage: t('debited with the general and management assets'),
       },
       {
-        role: 'Marketing depreciation expenses',
+        role: t('Marketing depreciation expenses'),
         entity: adminContext?.marketingDepreciationExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited with the marketing assets',
+        usage: t('debited with the marketing assets'),
       },
       {
-        role: 'Depreciation disposal gain',
+        role: t('Depreciation disposal gain'),
         entity: adminContext?.depreciationDisposalGainTaxCategory,
         kind: 'taxCategory',
-        usage: 'gain on a disposal booked here',
+        usage: t('gain on a disposal booked here'),
       },
       {
-        role: 'Depreciation disposal loss',
+        role: t('Depreciation disposal loss'),
         entity: adminContext?.depreciationDisposalLossTaxCategory,
         kind: 'taxCategory',
-        usage: 'loss on a disposal booked here',
+        usage: t('loss on a disposal booked here'),
       },
     ],
     related: [
-      { label: 'Depreciation report', href: ROUTES.REPORTS.DEPRECIATION() },
-      { label: 'Depreciation settings', href: ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'admin') },
+      { label: t('Depreciation report'), href: ROUTES.REPORTS.DEPRECIATION() },
+      { label: t('Depreciation settings'), href: ROUTES.BUSINESSES.DETAIL_TAB(ownerId, 'admin') },
     ],
   }),
 
   recoveryReserveCharge: ({ adminContext, year }) => ({
-    description:
+    description: t(
       "Adjusts the provision for employees' recovery pay (dmei havra'a) earned but not yet paid.",
+    ),
     logic: [
-      `Covers employees still employed after 31/12/${year}, from all their salary records up to December ${year}.`,
-      'Every monthly salary record earns a twelfth of the yearly recovery days for the seniority (5 days in the first year, 6 in the 2nd and 3rd, 7 in the 4th to 10th, 8 in the 11th to 15th, 9 in the 16th to 19th, 10 from the 20th), times the job percentage (or hours over average monthly hours), times the recovery day value in force. The anniversary month is split between the two seniority levels.',
-      'Subtracts the recovery pay already paid on the payslips, giving the reserve owed at year end.',
-      'Books only the change from the reserve already in the ledger before 31/12: an increase debits the recovery reserve expenses and credits the reserve, a decrease does the reverse.',
+      t(
+        'Covers employees still employed after 31/12/{year}, from all their salary records up to December {year}.',
+        { year },
+      ),
+      t(
+        'Every monthly salary record earns a twelfth of the yearly recovery days for the seniority (5 days in the first year, 6 in the 2nd and 3rd, 7 in the 4th to 10th, 8 in the 11th to 15th, 9 in the 16th to 19th, 10 from the 20th), times the job percentage (or hours over average monthly hours), times the recovery day value in force. The anniversary month is split between the two seniority levels.',
+      ),
+      t(
+        'Subtracts the recovery pay already paid on the payslips, giving the reserve owed at year end.',
+      ),
+      t(
+        'Books only the change from the reserve already in the ledger before 31/12: an increase debits the recovery reserve expenses and credits the reserve, a decrease does the reverse.',
+      ),
     ],
     accounts: [
       {
-        role: 'Recovery reserve',
+        role: t('Recovery reserve'),
         entity: adminContext?.recoveryReserveTaxCategory,
         kind: 'taxCategory',
-        usage: 'the provision: credited when it grows',
+        usage: t('the provision: credited when it grows'),
         identifiesCharge: true,
       },
       {
-        role: 'Recovery reserve expenses',
+        role: t('Recovery reserve expenses'),
         entity: adminContext?.recoveryReserveExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited when the provision grows',
+        usage: t('debited when the provision grows'),
       },
     ],
     related: [
-      { label: 'Salaries', href: ROUTES.SALARIES },
-      { label: 'Workers', href: ROUTES.WORKERS.ALL },
+      { label: t('Salaries'), href: ROUTES.SALARIES },
+      { label: t('Workers'), href: ROUTES.WORKERS.ALL },
     ],
   }),
 
   vacationReserveCharge: ({ adminContext, year }) => ({
-    description: "Adjusts the provision for employees' unused vacation days.",
+    description: t("Adjusts the provision for employees' unused vacation days."),
     logic: [
-      `Covers employees still employed after 31/12/${year}, from all their salary records up to December ${year}.`,
-      'Walks each vacation balance forward to 31/12 from the latest known balance (a payslip balance, an opening balance or the start of work), adding the statutory accrual by seniority and job share and subtracting the days taken and redeemed.',
-      `Values the days at a full-time day's wage, checked against the December ${year} salary record: the regular monthly pay (base salary and global overtime) over the job share and the month's working days (21.67 for a 5-day week, 25 for a 6-day week, unless set), or for hourly staff the higher of the 3-month and 12-month average hourly pay times a full day.`,
-      "When the business turns them on in its admin context, adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record or a flat rate; otherwise the reserve is the vacation pay alone.",
-      'Books only the change from the reserve already in the ledger before 31/12: an increase debits the vacation reserve expenses and credits the reserve, a decrease does the reverse.',
+      t(
+        'Covers employees still employed after 31/12/{year}, from all their salary records up to December {year}.',
+        { year },
+      ),
+      t(
+        'Walks each vacation balance forward to 31/12 from the latest known balance (a payslip balance, an opening balance or the start of work), adding the statutory accrual by seniority and job share and subtracting the days taken and redeemed.',
+      ),
+      t(
+        "Values the days at a full-time day's wage, checked against the December {year} salary record: the regular monthly pay (base salary and global overtime) over the job share and the month's working days (21.67 for a 5-day week, 25 for a 6-day week, unless set), or for hourly staff the higher of the 3-month and 12-month average hourly pay times a full day.",
+        { year },
+      ),
+      t(
+        "When the business turns them on in its admin context, adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record or a flat rate; otherwise the reserve is the vacation pay alone.",
+      ),
+      t(
+        'Books only the change from the reserve already in the ledger before 31/12: an increase debits the vacation reserve expenses and credits the reserve, a decrease does the reverse.',
+      ),
     ],
     accounts: [
       {
-        role: 'Vacation reserve',
+        role: t('Vacation reserve'),
         entity: adminContext?.vacationReserveTaxCategory,
         kind: 'taxCategory',
-        usage: 'the provision: credited when it grows',
+        usage: t('the provision: credited when it grows'),
         identifiesCharge: true,
       },
       {
-        role: 'Vacation reserve expenses',
+        role: t('Vacation reserve expenses'),
         entity: adminContext?.vacationReserveExpensesTaxCategory,
         kind: 'taxCategory',
-        usage: 'debited when the provision grows',
+        usage: t('debited when the provision grows'),
       },
     ],
     related: [
-      { label: 'Salaries', href: ROUTES.SALARIES },
-      { label: 'Workers', href: ROUTES.WORKERS.ALL },
+      { label: t('Salaries'), href: ROUTES.SALARIES },
+      { label: t('Workers'), href: ROUTES.WORKERS.ALL },
     ],
   }),
 };
@@ -502,7 +618,7 @@ function EntityLink({
   if (entity === null) {
     return (
       <span className="font-medium text-orange-700">
-        {role} <span className="font-normal">(not set)</span>
+        {role} <span className="font-normal">{t('(not set)')}</span>
       </span>
     );
   }
@@ -517,7 +633,7 @@ function EntityLink({
   );
 }
 
-const REVALUED_TAX_CATEGORIES_TITLE = 'Tax categories marked "revalue at year end"';
+const REVALUED_TAX_CATEGORIES_TITLE = t('Tax categories marked "revalue at year end"');
 
 /**
  * The business's tax categories marked "revalue at year end". It reads every tax category, so it
@@ -531,7 +647,7 @@ function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
   if (taxCategories) {
     content =
       taxCategories.length === 0
-        ? 'none: only the financial accounts are revalued'
+        ? t('none: only the financial accounts are revalued')
         : taxCategories.map((taxCategory, index) => (
             <span key={taxCategory.id}>
               {index > 0 ? ', ' : null}
@@ -543,9 +659,9 @@ function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
             </span>
           ));
   } else if (fetching) {
-    content = 'loading…';
+    content = t('loading…');
   } else if (error) {
-    content = 'could not be loaded';
+    content = t('could not be loaded');
   } else {
     content = null;
   }
@@ -560,10 +676,10 @@ function RevaluedTaxCategories({ ownerId }: { ownerId: string }): ReactElement {
 /** A charge's explanation: what it books, how it is computed, where it books to */
 export function ChargeExplanationSection({
   explanation,
-  className = 'pl-6',
+  className = 'ps-6',
 }: {
   explanation: ChargeExplanation;
-  /** Extra classes for the section, such as its indentation (default `pl-6`) */
+  /** Extra classes for the section, such as its indentation (default `ps-6`) */
   className?: string;
 }): ReactElement {
   const { accounts, description, extraAccounts, logic, related } = explanation;
@@ -572,8 +688,8 @@ export function ChargeExplanationSection({
       <p className="text-sm">{description}</p>
 
       <div>
-        <p className="font-medium text-foreground">How it is calculated</p>
-        <ul className="list-disc pl-4 space-y-0.5">
+        <p className="font-medium text-foreground">{t('How it is calculated')}</p>
+        <ul className="list-disc ps-4 space-y-0.5">
           {logic.map((step, index) => (
             <li key={index}>{step}</li>
           ))}
@@ -581,17 +697,19 @@ export function ChargeExplanationSection({
       </div>
 
       <div>
-        <p className="font-medium text-foreground">Tax categories and businesses</p>
-        <ul className="list-disc pl-4 space-y-0.5">
+        <p className="font-medium text-foreground">{t('Tax categories and businesses')}</p>
+        <ul className="list-disc ps-4 space-y-0.5">
           {accounts.map(account => (
             <li key={account.role}>
               {account.entity ? <span>{account.role}: </span> : null}
               <EntityLink entity={account.entity} kind={account.kind} role={account.role} />
               {' — '}
-              {account.usage}
               {account.identifiesCharge
-                ? ". The charge's own tax category: it decides which calculation the ledger runs"
-                : ''}
+                ? t(
+                    "{usage}. The charge's own tax category: it decides which calculation the ledger runs",
+                    { usage: account.usage },
+                  )
+                : account.usage}
             </li>
           ))}
           {extraAccounts}
@@ -600,7 +718,7 @@ export function ChargeExplanationSection({
 
       {related.length > 0 ? (
         <p>
-          <span className="font-medium text-foreground">Related: </span>
+          <span className="font-medium text-foreground">{t('Related:')} </span>
           {related.map((link, index) => (
             <span key={link.href}>
               {index > 0 ? ' · ' : null}
@@ -617,13 +735,13 @@ export function ChargeExplanationSection({
 
 /** What each year-end charge is called */
 export const YEAR_END_CHARGE_LABELS: Record<ExplainedChargeKey, string> = {
-  revaluationCharge: 'Revaluation Charge',
-  taxExpensesCharge: 'Tax Expenses Charge',
-  securitiesFairValueCharge: 'Securities Fair Value Charge',
-  bankDepositsRevaluationCharge: 'Bank Deposits Revaluation Charge',
-  depreciationCharge: 'Depreciation Charge',
-  recoveryReserveCharge: 'Recovery Reserve Charge',
-  vacationReserveCharge: 'Vacation Reserve Charge',
+  revaluationCharge: t('Revaluation Charge'),
+  taxExpensesCharge: t('Tax Expenses Charge'),
+  securitiesFairValueCharge: t('Securities Fair Value Charge'),
+  bankDepositsRevaluationCharge: t('Bank Deposits Revaluation Charge'),
+  depreciationCharge: t('Depreciation Charge'),
+  recoveryReserveCharge: t('Recovery Reserve Charge'),
+  vacationReserveCharge: t('Vacation Reserve Charge'),
 };
 
 /**

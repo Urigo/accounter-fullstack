@@ -54,6 +54,7 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateAdminBusiness } from '@/hooks/use-update-admin-business.js';
 import { useUpdateTaxIncentiveRegime } from '@/hooks/use-update-tax-incentive-regime.js';
 import { UserContext } from '@/providers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { TaxIncentivesSectionQuery } from '../../../relay/__generated__/TaxIncentivesSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import { BenefitedIntangibleAssetsCard } from './benefited-intangible-assets-section.js';
@@ -180,17 +181,17 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
           <div className="flex flex-col gap-1.5">
             <CardTitle className="flex items-center gap-2">
               <Award className="size-5" />
-              Tax incentives
+              {t('Tax incentives')}
             </CardTitle>
             <CardDescription>
-              The regimes of the Law for the Encouragement of Capital Investments the business
-              holds, by tax year. Annual reports take their defaults from these rows. Rows of the
-              same regime cannot overlap.
+              {t(
+                'The regimes of the Law for the Encouragement of Capital Investments the business holds, by tax year. Annual reports take their defaults from these rows. Rows of the same regime cannot overlap.',
+              )}
             </CardDescription>
           </div>
           <Button type="button" size="sm" onClick={() => setEditing({ kind: 'new' })}>
             <Plus className="size-4" />
-            Add regime
+            {t('Add regime')}
           </Button>
         </div>
       </CardHeader>
@@ -207,26 +208,26 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
         {fetching && !regimes && <AccounterSpinner className="size-12 self-center" />}
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Failed to load tax incentives</AlertTitle>
+            <AlertTitle>{t('Failed to load tax incentives')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
         {regimes && regimes.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No regime is set: the business is taxed at the regular rate.
+            {t('No regime is set: the business is taxed at the regular rate.')}
           </p>
         )}
         {regimes && regimes.length > 0 && (
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Regime</TableHead>
-                <TableHead>Years</TableHead>
-                <TableHead>Area</TableHead>
-                <TableHead>Election year</TableHead>
-                <TableHead>Form 908</TableHead>
-                <TableHead>Notice</TableHead>
-                <TableHead>Approval</TableHead>
+                <TableHead>{t('Regime')}</TableHead>
+                <TableHead>{t('Years')}</TableHead>
+                <TableHead>{t('Area')}</TableHead>
+                <TableHead>{t('Election year')}</TableHead>
+                <TableHead>{t('Form 908')}</TableHead>
+                <TableHead>{t('Notice')}</TableHead>
+                <TableHead>{t('Approval')}</TableHead>
                 <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
@@ -238,7 +239,7 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
                       <span>{regimeLabel(regime.regime)}</span>
                       {regime.isIndustrial && (
                         <Badge variant="secondary" className="w-fit">
-                          Industrial
+                          {t('Industrial')}
                         </Badge>
                       )}
                       {regime.taxRulingReference && (
@@ -262,7 +263,7 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label="Edit regime"
+                        aria-label={t('Edit regime')}
                         onClick={() => setEditing({ kind: 'edit', regime })}
                       >
                         <Pencil className="size-4" />
@@ -271,7 +272,7 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label="Delete regime"
+                        aria-label={t('Delete regime')}
                         onClick={() => setDeleting(regime)}
                       >
                         <Trash2 className="size-4" />
@@ -301,17 +302,23 @@ function TaxIncentivesCard({ adminBusinessId, canEditBusiness }: CardProps): Rea
       <AlertDialog open={!!deleting} onOpenChange={open => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this regime?</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete this regime?')}</AlertDialogTitle>
             <AlertDialogDescription>
               {deleting &&
-                `${regimeLabel(deleting.regime)}, ${formatYearRange(deleting.fromYear, deleting.toYear)}. Reports for those years will no longer derive their defaults from it.`}
+                t(
+                  '{regime}, {years}. Reports for those years will no longer derive their defaults from it.',
+                  {
+                    regime: regimeLabel(deleting.regime),
+                    years: formatYearRange(deleting.fromYear, deleting.toYear),
+                  },
+                )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deletingNow}>Cancel</AlertDialogCancel>
             {/* a plain button: an AlertDialogAction closes the dialog even when the delete fails */}
             <Button type="button" disabled={deletingNow} onClick={onConfirmDelete}>
-              Delete
+              {t('Delete')}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -345,7 +352,7 @@ function VentureCapitalYear({
   const changed = parsed !== year;
   useUnsavedChangesGuard(
     changed,
-    'You have an unsaved venture capital investment year. Discard it and leave?',
+    t('You have an unsaved venture capital investment year. Discard it and leave?'),
   );
 
   const onSave = async () => {
@@ -363,11 +370,11 @@ function VentureCapitalYear({
 
   return (
     <div className="flex flex-col gap-2 rounded-md border p-3">
-      <Label htmlFor="vc-investment-year">Venture capital investment year</Label>
+      <Label htmlFor="vc-investment-year">{t('Venture capital investment year')}</Label>
       <p className="text-sm text-muted-foreground">
-        The year a venture capital fund completed an investment of at least NIS 8M in the business
-        (field 4 of form 973; one way to qualify as a technological enterprise). It counts for that
-        tax year and the ones after it. Leave empty when there is none.
+        {t(
+          'The year a venture capital fund completed an investment of at least NIS 8M in the business (field 4 of form 973; one way to qualify as a technological enterprise). It counts for that tax year and the ones after it. Leave empty when there is none.',
+        )}
       </p>
       <div className="flex items-center gap-2">
         <Input
@@ -389,11 +396,11 @@ function VentureCapitalYear({
             disabled={!valid || !changed || fetching}
             onClick={onSave}
           >
-            Save
+            {t('Save')}
           </Button>
         )}
       </div>
-      {!valid && <p className="text-sm text-destructive">Enter a year from 1900 to 2100.</p>}
+      {!valid && <p className="text-sm text-destructive">{t('Enter a year from 1900 to 2100.')}</p>}
     </div>
   );
 }
@@ -443,14 +450,14 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
     <Dialog open onOpenChange={open => !open && onClose()}>
       <DialogContent className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>{editing.kind === 'edit' ? 'Edit regime' : 'Add regime'}</DialogTitle>
+          <DialogTitle>{editing.kind === 'edit' ? t('Edit regime') : t('Add regime')}</DialogTitle>
           <DialogDescription>
-            Years are inclusive. Leave the last year empty for a regime still in force.
+            {t('Years are inclusive. Leave the last year empty for a regime still in force.')}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-2 md:col-span-2">
-            <Label htmlFor="regime-type">Regime</Label>
+            <Label htmlFor="regime-type">{t('Regime')}</Label>
             <Select
               value={form.regime}
               onValueChange={value => set('regime', value as TaxIncentiveRegimeType)}
@@ -468,7 +475,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             </Select>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-from-year">First year</Label>
+            <Label htmlFor="regime-from-year">{t('First year')}</Label>
             <Input
               id="regime-from-year"
               inputMode="numeric"
@@ -478,17 +485,17 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-to-year">Last year</Label>
+            <Label htmlFor="regime-to-year">{t('Last year')}</Label>
             <Input
               id="regime-to-year"
               inputMode="numeric"
-              placeholder="Still in force"
+              placeholder={t('Still in force')}
               value={form.toYear}
               onChange={event => set('toYear', event.target.value)}
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-area">Development area</Label>
+            <Label htmlFor="regime-area">{t('Development area')}</Label>
             <Select
               value={form.developmentArea || 'NONE'}
               onValueChange={value =>
@@ -499,7 +506,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="NONE">Not set</SelectItem>
+                <SelectItem value="NONE">{t('Not set')}</SelectItem>
                 {DEVELOPMENT_AREA_OPTIONS.map(option => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -510,7 +517,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
           </div>
           {form.developmentArea === 'DISTRIBUTED' && (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="regime-area-a-share">Area A share (%)</Label>
+              <Label htmlFor="regime-area-a-share">{t('Area A share (%)')}</Label>
               <Input
                 id="regime-area-a-share"
                 inputMode="decimal"
@@ -526,10 +533,10 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
               checked={form.isIndustrial}
               onCheckedChange={checked => set('isIndustrial', checked)}
             />
-            <Label htmlFor="regime-industrial">Industrial enterprise</Label>
+            <Label htmlFor="regime-industrial">{t('Industrial enterprise')}</Label>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-election-year">Election year</Label>
+            <Label htmlFor="regime-election-year">{t('Election year')}</Label>
             <Input
               id="regime-election-year"
               inputMode="numeric"
@@ -538,7 +545,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-form-908">Form 908 filed on</Label>
+            <Label htmlFor="regime-form-908">{t('Form 908 filed on')}</Label>
             <Input
               id="regime-form-908"
               type="date"
@@ -547,7 +554,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-notice-date">Notice date</Label>
+            <Label htmlFor="regime-notice-date">{t('Notice date')}</Label>
             <Input
               id="regime-notice-date"
               type="date"
@@ -556,7 +563,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-ruling">Tax ruling reference</Label>
+            <Label htmlFor="regime-ruling">{t('Tax ruling reference')}</Label>
             <Input
               id="regime-ruling"
               value={form.taxRulingReference}
@@ -564,7 +571,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="regime-approval-status">Approval received (form 973)</Label>
+            <Label htmlFor="regime-approval-status">{t('Approval received (form 973)')}</Label>
             <Select
               value={form.approvalStatus || 'NOT_SET'}
               onValueChange={value =>
@@ -578,7 +585,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="NOT_SET">Not set</SelectItem>
+                <SelectItem value="NOT_SET">{t('Not set')}</SelectItem>
                 {APPROVAL_STATUS_OPTIONS.map(option => (
                   <SelectItem key={option.value} value={option.value}>
                     {option.label}
@@ -590,7 +597,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
           {form.approvalStatus === 'RECEIVED' && (
             <>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="regime-approval-authority">Approval granted by</Label>
+                <Label htmlFor="regime-approval-authority">{t('Approval granted by')}</Label>
                 <Select
                   value={form.approvalAuthority || 'NOT_SET'}
                   onValueChange={value =>
@@ -604,7 +611,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="NOT_SET">Not set</SelectItem>
+                    <SelectItem value="NOT_SET">{t('Not set')}</SelectItem>
                     {APPROVAL_AUTHORITY_OPTIONS.map(option => (
                       <SelectItem key={option.value} value={option.value}>
                         {option.label}
@@ -614,7 +621,7 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
                 </Select>
               </div>
               <div className="flex flex-col gap-2">
-                <Label htmlFor="regime-approval-date">Approval date</Label>
+                <Label htmlFor="regime-approval-date">{t('Approval date')}</Label>
                 <Input
                   id="regime-approval-date"
                   type="date"
@@ -625,8 +632,9 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
             </>
           )}
           <p className="text-xs text-muted-foreground md:col-span-2">
-            If the status changed over the years (requested → received), split the regime into
-            consecutive rows.
+            {t(
+              'If the status changed over the years (requested → received), split the regime into consecutive rows.',
+            )}
           </p>
         </div>
         {problem && (
@@ -636,10 +644,10 @@ function RegimeDialog({ adminBusinessId, editing, onClose, onSaved }: DialogProp
         )}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button type="button" disabled={saving} onClick={onSave}>
-            Save
+            {t('Save')}
           </Button>
         </DialogFooter>
       </DialogContent>

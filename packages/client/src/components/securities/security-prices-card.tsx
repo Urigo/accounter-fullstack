@@ -22,6 +22,7 @@ import {
 import { Currency } from '@/gql/graphql.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useSecurityPrices } from '@/hooks/use-security-prices.js';
+import { t } from '../../i18n/index.js';
 import { formatSecurityDate } from './security-executions-table.js';
 
 export type SecurityPriceRow = {
@@ -95,17 +96,21 @@ export function SecurityPricesCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Year-end prices</CardTitle>
+        <CardTitle>{t('Year-end prices')}</CardTitle>
         <CardDescription>
           {isTradable
-            ? "The price per unit on 31/12, from the bank's year-end statement. The year-end securities fair value charge measures this Marketable holding at it, and reverses it on 1/1. With no price entered, it uses the bank's market price on or before 31/12."
-            : 'Long-Term Investments are kept at cost, so the year-end fair value charge does not measure this security. A price entered here is kept for reference.'}
+            ? t(
+                "The price per unit on 31/12, from the bank's year-end statement. The year-end securities fair value charge measures this Marketable holding at it, and reverses it on 1/1. With no price entered, it uses the bank's market price on or before 31/12.",
+              )
+            : t(
+                'Long-Term Investments are kept at cost, so the year-end fair value charge does not measure this security. A price entered here is kept for reference.',
+              )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
-            <Label htmlFor="security-price-year">Year</Label>
+            <Label htmlFor="security-price-year">{t('Year')}</Label>
             <Input
               id="security-price-year"
               type="number"
@@ -115,7 +120,7 @@ export function SecurityPricesCard({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="security-price">Price per unit on 31/12</Label>
+            <Label htmlFor="security-price">{t('Price per unit on 31/12')}</Label>
             <Input
               id="security-price"
               type="number"
@@ -127,7 +132,7 @@ export function SecurityPricesCard({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="security-price-currency">Currency</Label>
+            <Label htmlFor="security-price-currency">{t('Currency')}</Label>
             <Select value={currency} onValueChange={value => setCurrency(value as Currency)}>
               <SelectTrigger id="security-price-currency" className="w-28">
                 <SelectValue />
@@ -142,7 +147,7 @@ export function SecurityPricesCard({
             </Select>
           </div>
           <Button onClick={onSave} disabled={!isValid || fetching}>
-            Save
+            {t('Save')}
           </Button>
         </div>
 
@@ -151,8 +156,8 @@ export function SecurityPricesCard({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Price per unit</TableHead>
+                  <TableHead>{t('Date')}</TableHead>
+                  <TableHead>{t('Price per unit')}</TableHead>
                   <TableHead className="w-12" />
                 </TableRow>
               </TableHeader>
@@ -165,7 +170,7 @@ export function SecurityPricesCard({
                       <Button
                         variant="ghost"
                         size="icon"
-                        aria-label={`Remove the price of ${row.date}`}
+                        aria-label={t('Remove the price of {date}', { date: row.date })}
                         disabled={fetching}
                         onClick={() => onDelete(row.date)}
                       >
@@ -178,7 +183,7 @@ export function SecurityPricesCard({
             </Table>
           </div>
         ) : (
-          <div className="text-sm text-gray-500">No prices entered yet.</div>
+          <div className="text-sm text-gray-500">{t('No prices entered yet.')}</div>
         )}
       </CardContent>
     </Card>

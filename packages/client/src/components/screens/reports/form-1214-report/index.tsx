@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, type CombinedError } from 'urql';
 import {
   Form1214ReportScreenDocument,
@@ -10,6 +10,7 @@ import {
   askToDiscardChanges,
   useUnsavedChangesGuard,
 } from '../../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../../i18n/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-handler.js';
 import { AccounterSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -127,7 +128,7 @@ export function Form1214Report(): ReactElement {
   // select's own question below
   useUnsavedChangesGuard(
     hasDirtySections,
-    'You have unsaved changes in the 1214 report. Discard them and leave?',
+    t('You have unsaved changes in the 1214 report. Discard them and leave?'),
   );
 
   // A year picked by hand starts at the top of the page: the section anchor is dropped. Switching
@@ -145,7 +146,7 @@ export function Form1214Report(): ReactElement {
         return;
       }
       void askToDiscardChanges(
-        'You have unsaved changes in the 1214 report. Discard them and switch year?',
+        t('You have unsaved changes in the 1214 report. Discard them and switch year?'),
       ).then(discard => {
         if (discard) {
           switchYear();
@@ -184,9 +185,9 @@ export function Form1214Report(): ReactElement {
   const loadError = yearsError ?? error;
   let disabledReason: string | undefined;
   if (!report) {
-    disabledReason = loadError ? 'Could not load the report' : 'Loading';
+    disabledReason = loadError ? t('Could not load the report') : t('Loading');
   } else if (!report.validation.isValid) {
-    disabledReason = 'Resolve the blocking issues';
+    disabledReason = t('Resolve the blocking issues');
   }
 
   return (
@@ -194,30 +195,30 @@ export function Form1214Report(): ReactElement {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-semibold">Form 1214: annual company report</h1>
+            <h1 className="text-2xl font-semibold">{t('Form 1214: annual company report')}</h1>
             {report && <p className="text-sm text-muted-foreground">{report.owner.name}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {report && fetching && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Spinner />
-                Refreshing…
+                {t('Refreshing…')}
               </span>
             )}
-            <Label htmlFor="form-1214-year">Tax year</Label>
+            <Label htmlFor="form-1214-year">{t('Tax year')}</Label>
             <Select
               value={selectedYear ? String(selectedYear) : ''}
               onValueChange={selectYear}
               disabled={optionsFetching || !hasEnabledYear}
             >
               <SelectTrigger id="form-1214-year" className="w-28">
-                <SelectValue placeholder="Year" />
+                <SelectValue placeholder={t('Year')} />
               </SelectTrigger>
               <SelectContent>
                 {yearOptions.map(({ year, disabled, reason }) => (
                   <SelectItem key={year} value={String(year)} disabled={disabled}>
                     {year}
-                    {reason && <span className="ml-2 text-xs text-muted-foreground">{reason}</span>}
+                    {reason && <span className="ms-2 text-xs text-muted-foreground">{reason}</span>}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -231,24 +232,28 @@ export function Form1214Report(): ReactElement {
 
       {loadError && (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load the 1214 report</AlertTitle>
+          <AlertTitle>{t('Failed to load the 1214 report')}</AlertTitle>
           <AlertDescription>{errorMessage(loadError)}</AlertDescription>
         </Alert>
       )}
       {unsupportedYear && unsupportedYear.shown === selectedYear && (
         <Alert>
-          <AlertTitle>Form 1214 is not available for {unsupportedYear.requested}</AlertTitle>
+          <AlertTitle>
+            {t('Form 1214 is not available for {year}', { year: unsupportedYear.requested })}
+          </AlertTitle>
           <AlertDescription>
-            {form1214UnavailableReason(unsupportedYear.requested, yearOptions)}. Showing{' '}
-            {unsupportedYear.shown} instead.
+            {t('{reason}. Showing {year} instead.', {
+              reason: form1214UnavailableReason(unsupportedYear.requested, yearOptions),
+              year: unsupportedYear.shown,
+            })}
           </AlertDescription>
         </Alert>
       )}
       {!loadError && !optionsFetching && !hasEnabledYear && (
         <Alert>
-          <AlertTitle>No supported tax years</AlertTitle>
+          <AlertTitle>{t('No supported tax years')}</AlertTitle>
           <AlertDescription>
-            Form 1214 cannot be generated for any of the business&apos;s years yet.
+            {t("Form 1214 cannot be generated for any of the business's years yet.")}
           </AlertDescription>
         </Alert>
       )}

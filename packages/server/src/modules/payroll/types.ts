@@ -12,6 +12,7 @@ import type {
   TaxProfileRow,
   TermsRow,
 } from './providers/employee-facts.provider.js';
+import type { LeaveDayRow } from './providers/leave-days.provider.js';
 import type { MonthInputsRow } from './providers/month-inputs.provider.js';
 import type { PayrollEmployerSettingsRow } from './providers/payroll-employer-settings.provider.js';
 import type {
@@ -29,6 +30,7 @@ export type * from './__generated__/types.js';
 export type * from './__generated__/workers.types.js';
 export type * from './__generated__/employee-facts.types.js';
 export type * from './__generated__/month-inputs.types.js';
+export type * from './__generated__/leave-days.types.js';
 export type * from './__generated__/payroll-runs.types.js';
 export type * from './__generated__/payroll-employer-settings.types.js';
 export type * from './__generated__/salary-reimbursements.types.js';
@@ -41,6 +43,7 @@ export type EmployeeTermsProto = TermsRow;
 export type EmployeeFundAccountProto = FundAccountRow;
 export type EmployeeTaxProfileProto = TaxProfileRow;
 export type PayrollMonthInputsProto = MonthInputsRow;
+export type PayrollLeaveDayProto = LeaveDayRow;
 export type PayrollRunProto = PayrollRunRow;
 export type PayrollRunFileProto = PayrollRunFileRow;
 export type PayrollRunCommentProto = StoredRunComment;

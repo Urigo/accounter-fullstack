@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { YearEndChargeInfoDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '../../ui/accordion.js';
 import {
   CHARGE_EXPLANATIONS,
@@ -61,7 +62,7 @@ export function YearEndChargeInfo({ chargeId }: { chargeId: string }): ReactElem
   return (
     <AccordionItem value="yearEndCharge">
       <AccordionTrigger>
-        How this charge is calculated ({YEAR_END_CHARGE_LABELS[kind]})
+        {t('How this charge is calculated ({label})', { label: YEAR_END_CHARGE_LABELS[kind] })}
       </AccordionTrigger>
       <AccordionContent>
         <ChargeExplanationSection

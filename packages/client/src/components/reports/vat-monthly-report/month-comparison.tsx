@@ -4,6 +4,7 @@ import { Card } from '@/components/ui/card.js';
 import type { Currency, VatReportFilter } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { MonthComparison_report$key } from '../../../relay/__generated__/MonthComparison_report.graphql.js';
 import type { MonthComparisonPreviousQuery } from '../../../relay/__generated__/MonthComparisonPreviousQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -92,10 +93,10 @@ export function MonthComparison({
 
   return (
     <Card className="p-6">
-      <h2 className="text-lg font-semibold">Paid and previous month</h2>
+      <h2 className="text-lg font-semibold">{t('Paid and previous month')}</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
         <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">Paid or refunded for this month</p>
+          <p className="text-sm text-muted-foreground">{t('Paid or refunded for this month')}</p>
           {vatPayments.length ? (
             <>
               <p className="text-2xl font-bold">{format(paid, currency)}</p>
@@ -104,7 +105,7 @@ export function MonthComparison({
                   <li key={charge.id}>
                     <button
                       type="button"
-                      className="text-left underline-offset-2 hover:underline"
+                      className="text-start underline-offset-2 hover:underline"
                       onClick={(): void => openCharge(charge.id)}
                     >
                       {charge.minDebitDate ?? charge.minEventDate} · {charge.userDescription}
@@ -114,11 +115,11 @@ export function MonthComparison({
               </ul>
             </>
           ) : (
-            <p className="text-sm">No payment or refund found yet</p>
+            <p className="text-sm">{t('No payment or refund found yet')}</p>
           )}
         </div>
         <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">Report minus paid</p>
+          <p className="text-sm text-muted-foreground">{t('Report minus paid')}</p>
           {vatPayments.length ? (
             <p
               className={`text-2xl font-bold ${
@@ -132,14 +133,14 @@ export function MonthComparison({
           )}
         </div>
         <div className="space-y-1">
-          <p className="text-sm text-muted-foreground">Previous month&apos;s total VAT</p>
+          <p className="text-sm text-muted-foreground">{t("Previous month's total VAT")}</p>
           {previousTotal ? (
             <>
               <p className="text-2xl font-bold">
                 {format(previousTotal.raw, previousTotal.currency)}
               </p>
               <p className="text-xs text-muted-foreground">
-                Change: {format(totalVat - previousTotal.raw, currency)}
+                {t('Change: {amount}', { amount: format(totalVat - previousTotal.raw, currency) })}
               </p>
             </>
           ) : (
@@ -149,7 +150,7 @@ export function MonthComparison({
               disabled={previousFetching}
               onClick={(): void => setShowPrevious(true)}
             >
-              {previousFetching ? 'Loading…' : 'Show the previous month'}
+              {previousFetching ? t('Loading…') : t('Show the previous month')}
             </Button>
           )}
         </div>

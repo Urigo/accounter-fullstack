@@ -2,6 +2,7 @@ import { useContext, useState, type ReactElement } from 'react';
 import { Building2, ChevronDown } from 'lucide-react';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useMyMemberships } from '../../hooks/use-my-memberships.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
 import { getBusinessScopeIds, setBusinessScope } from '../../providers/urql.js';
 import { Button } from '../ui/button.js';
@@ -24,9 +25,9 @@ type BusinessOption = { id: string; name: string };
 
 /** What the header shows for a scope: one name, the first name and how many more, or all. */
 export function describeBusinessScope(scope: string[], options: BusinessOption[]): string {
-  const nameOf = (id: string) => options.find(option => option.id === id)?.name ?? 'Unknown';
+  const nameOf = (id: string) => options.find(option => option.id === id)?.name ?? t('Unknown');
   if (scope.length === 0) {
-    return options.length === 1 ? options[0].name : 'All businesses';
+    return options.length === 1 ? options[0].name : t('All businesses');
   }
   if (scope.length === 1) {
     return nameOf(scope[0]);
@@ -59,7 +60,7 @@ export function BusinessScopeSwitcher(): ReactElement | null {
     unscopedMemberships.length > 0 ? unscopedMemberships : contextMemberships
   ).map(membership => ({
     id: membership.businessId,
-    name: membership.businessName ?? 'Unknown',
+    name: membership.businessName ?? t('Unknown'),
   }));
 
   if (options.length === 0) {
@@ -100,7 +101,7 @@ export function BusinessScopeSwitcher(): ReactElement | null {
           variant="ghost"
           className="h-9 gap-1.5 px-2 text-xl font-normal"
           data-slot="business-scope"
-          title="Business scope: the books these screens show"
+          title={t('Business scope: the books these screens show')}
         >
           <Building2 className="size-4 text-muted-foreground" />
           <span className="max-w-64 truncate">{label}</span>
@@ -109,7 +110,7 @@ export function BusinessScopeSwitcher(): ReactElement | null {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="center" className="w-64">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Business scope
+          {t('Business scope')}
         </DropdownMenuLabel>
         <DropdownMenuItem
           data-option="all"
@@ -119,7 +120,9 @@ export function BusinessScopeSwitcher(): ReactElement | null {
             setPending([]);
           }}
         >
-          <span className={pending.length === 0 ? 'font-medium' : undefined}>All businesses</span>
+          <span className={pending.length === 0 ? 'font-medium' : undefined}>
+            {t('All businesses')}
+          </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {options.map(option => {
@@ -136,7 +139,7 @@ export function BusinessScopeSwitcher(): ReactElement | null {
             >
               <span className="flex-1 truncate">{option.name}</span>
               {position === 0 && pending.length > 1 && (
-                <span className="text-xs text-muted-foreground">writes here</span>
+                <span className="text-xs text-muted-foreground">{t('writes here')}</span>
               )}
             </DropdownMenuCheckboxItem>
           );

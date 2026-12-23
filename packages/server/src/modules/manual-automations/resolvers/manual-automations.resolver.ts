@@ -40,6 +40,18 @@ export const manualAutomationsResolvers: ManualAutomationsModule.Resolvers &
   ManualAutomationEvent: {
     __resolveType: parent => parent.__typename!,
   },
+  OwnTransferCounterpartySet: {
+    transaction: parent => parent.transaction,
+    counterparty: async (parent, _, { injector }) => {
+      const entity = await injector
+        .get(FinancialEntitiesProvider)
+        .getFinancialEntityByIdLoader.load(parent.counterparty);
+      if (!entity) {
+        throw new GraphQLError(`Business ID=${parent.counterparty} not found`);
+      }
+      return entity;
+    },
+  },
   TransferOrderCounterpartyAssigned: {
     transaction: parent => parent.transaction,
     counterparty: async (parent, _, { injector }) => {

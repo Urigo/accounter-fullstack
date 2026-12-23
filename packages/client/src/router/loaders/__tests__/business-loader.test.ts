@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { businessQuery } from '../../../components/screens/businesses/business.js';
 import { REMEMBERED_USER_CONTEXT_KEY } from '../../../helpers/remembered-user-context.js';

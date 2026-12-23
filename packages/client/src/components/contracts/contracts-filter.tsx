@@ -20,6 +20,7 @@ import {
 import { BillingCycle, Product, SubscriptionPlan } from '@/gql/graphql.js';
 import { standardBillingCycle, standardPlan } from '@/helpers/index.js';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { Label } from '../ui/label.js';
 import type { ContractRow } from './index.js';
 
@@ -39,13 +40,13 @@ export function ContractsFilter({ table }: Props) {
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Filter Contracts</DialogTitle>
-          <DialogDescription>Filter contracts based on various criteria</DialogDescription>
+          <DialogTitle>{t('Filter Contracts')}</DialogTitle>
+          <DialogDescription>{t('Filter contracts based on various criteria')}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>Product Type</Label>
+              <Label>{t('Product Type')}</Label>
               <Select
                 onValueChange={value =>
                   table.getColumn('product')?.setFilterValue(value === 'NULL' ? undefined : value)
@@ -57,7 +58,7 @@ export function ContractsFilter({ table }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="NULL" className="font-light text-xs">
-                    (None)
+                    {t('(None)')}
                   </SelectItem>
                   {Object.values(Product).map(product => (
                     <SelectItem key={product} value={product}>
@@ -68,7 +69,7 @@ export function ContractsFilter({ table }: Props) {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Billing Cycle</Label>
+              <Label>{t('Billing Cycle')}</Label>
               <Select
                 onValueChange={value =>
                   table
@@ -82,7 +83,7 @@ export function ContractsFilter({ table }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="NULL" className="font-light text-xs">
-                    (None)
+                    {t('(None)')}
                   </SelectItem>
                   {Object.values(BillingCycle).map(cycle => (
                     <SelectItem key={cycle} value={cycle}>
@@ -96,7 +97,7 @@ export function ContractsFilter({ table }: Props) {
 
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label>Subscription Plan</Label>
+              <Label>{t('Subscription Plan')}</Label>
               <Select
                 onValueChange={value =>
                   table.getColumn('plan')?.setFilterValue(value === 'NULL' ? undefined : value)
@@ -108,7 +109,7 @@ export function ContractsFilter({ table }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="NULL" className="font-light text-xs">
-                    (None)
+                    {t('(None)')}
                   </SelectItem>
                   {Object.values(SubscriptionPlan).map(plan => (
                     <SelectItem key={plan} value={plan}>
@@ -120,7 +121,7 @@ export function ContractsFilter({ table }: Props) {
             </div>
 
             <div className="space-y-2">
-              <Label>Is Active</Label>
+              <Label>{t('Is Active')}</Label>
               <Select
                 onValueChange={value =>
                   table
@@ -138,10 +139,10 @@ export function ContractsFilter({ table }: Props) {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="NULL" className="font-light text-xs">
-                    (None)
+                    {t('(None)')}
                   </SelectItem>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
+                  <SelectItem value="active">{t('Active')}</SelectItem>
+                  <SelectItem value="inactive">{t('Inactive')}</SelectItem>
                 </SelectContent>
               </Select>
             </div>

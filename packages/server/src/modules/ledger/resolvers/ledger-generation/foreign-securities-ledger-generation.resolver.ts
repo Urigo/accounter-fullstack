@@ -1,14 +1,10 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import type { SecuritiesTaxCategoryKey } from '../../../../__generated__/types.js';
-import type { Currency } from '../../../../shared/enums.js';
+import { SecurityTradeType, type Currency } from '../../../../shared/enums.js';
 import { formatStringifyAmount } from '../../../../shared/helpers/amount.js';
 import { utcDateToTimelessDate } from '../../../../shared/helpers/timeless-date.js';
-import type {
-  LedgerProto,
-  StrictLedgerProto,
-  TimelessDateString,
-} from '../../../../shared/types/index.js';
+import type { LedgerProto, StrictLedgerProto } from '../../../../shared/types/index.js';
 import {
   securitiesTaxCategoryLabel,
   type SecuritiesTaxCategoryIds,
@@ -17,7 +13,10 @@ import { AdminContextProvider } from '../../../admin-context/providers/admin-con
 import { getChargeBusinesses } from '../../../charges/helpers/common.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { FinancialAccountsProvider } from '../../../financial-accounts/providers/financial-accounts.provider.js';
-import { cancelledTradeType } from '../../../foreign-securities/helpers/security-cancellations.helper.js';
+import {
+  cancelledTradeType,
+  pairCancellations,
+} from '../../../foreign-securities/helpers/security-cancellations.helper.js';
 import {
   calculateFifoCostBasis,
   classifyUnitRemoval,
@@ -35,6 +34,7 @@ import {
 import {
   isCancelledExecution,
   isCashlessUnitExpiration,
+  tryToSecurityTradeType,
 } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
 import {
   getSecurityLocality,
@@ -48,6 +48,7 @@ import {
 } from '../../../foreign-securities/helpers/security-series-exchange.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../../../foreign-securities/providers/security-businesses.provider.js';
+import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expenses.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
@@ -63,7 +64,7 @@ import {
   calculateDisposalGain,
   classifySecurityExecution,
   currencyOfLabel,
-  distributionValueDate,
+  displayDate,
   findCancelledPayment,
   findDistributionCancellation,
   getBankRateMismatch,
@@ -72,9 +73,11 @@ import {
   INCOME_TAX_CATEGORY_KEYS,
   isDividendInKindDistribution,
   priceEntryAtRate,
+  splitThroughClearingAccount,
   toAmount,
   validateSecurityCommissions,
   WITHHOLDING_TAX_CATEGORY_KEYS,
+  withRateDateNote,
 } from '../../helpers/foreign-securities-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -84,7 +87,6 @@ import {
   getLedgerBalanceInfo,
   LedgerError,
   ledgerProtoToRecordsConverter,
-  transactionExchangeRateDate,
   updateLedgerBalanceByEntry,
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
@@ -269,47 +271,113 @@ function bankProfitLossProblems(params: {
 }
 
 /**
- * The date an acquisition's cost was priced at, which is the rate the securities account took the
- * units in at: a dividend in kind's value date (`distributionValueDate`, as `buildDistributionEntry`
- * books it), a purchase's cash transaction's (`transactionExchangeRateDate`, as the purchase's base
- * entry books it).
- *
- * Null for a purchase whose cash movement was not found.
+ * The trade types whose cash movement is priced at the execution's event date
+ * (`securityExecutionEventDate`) rather than at its debit date: the purchases, disposals and income
+ * the securities account books. A cancellation is priced at the event date of what it cancels, so
+ * the two net out: a cancelled buy here (`eventDatePricedExecution`), the reversal of a payment by
+ * `priceAtCancelledPaymentRate`. A cancelled sale or redemption is not booked.
  */
-function acquisitionRateDate(
-  acquisition: SecurityExecutionRow,
-  transaction: Parameters<typeof transactionExchangeRateDate>[0] | undefined,
-): TimelessDateString | Date | null {
-  if (isDividendInKindDistribution(acquisition)) {
-    return distributionValueDate(acquisition);
-  }
-  return transaction ? transactionExchangeRateDate(transaction) : null;
+const PRICED_AT_EVENT_DATE: ReadonlySet<SecurityTradeType> = new Set([
+  SecurityTradeType.Buy,
+  SecurityTradeType.Sell,
+  SecurityTradeType.Redemption,
+  SecurityTradeType.DividendPayment,
+  SecurityTradeType.InterestPayment,
+]);
+
+/** A dividend or an interest payment, or the cancellation of one */
+function isIncomePayment(execution: SecurityExecutionRow): boolean {
+  const kind = classifySecurityExecution(
+    isCancelledExecution(execution) ? { trade_type: cancelledTradeType(execution) } : execution,
+  );
+  return kind === 'DIVIDEND' || kind === 'INTEREST';
+}
+
+function isPricedAtEventDate(execution: SecurityExecutionRow): boolean {
+  const tradeType = tryToSecurityTradeType(execution.trade_type);
+  return !!tradeType && PRICED_AT_EVENT_DATE.has(tradeType) && !isCancelledExecution(execution);
 }
 
 /**
- * The sale revaluation entry of a foreign-currency disposal (`buildSaleRevaluationEntry`): each
- * lot's cost × (the cash leg's rate − the rate the lot was booked at), so the charge shows the
- * disposal's whole rate PnL, from purchase to sale.
- *
- * A year-end revaluation the lot was held over already moved its carrying value to that year-end's
- * rate, so measuring from the purchase rate leaves the securities account with a local-currency
- * difference and no units behind it: what that revaluation booked. The next year-end revaluation
- * reverses it, since it books the account's local balance against its foreign one at the closing
- * rate.
- *
- * Null after recording why it cannot be booked. The disposal entry is booked either way, and the
- * year-end revaluation takes up the rate PnL this leaves out.
+ * The execution whose event date a cash movement is priced at: its own (`isPricedAtEventDate`), or,
+ * for a cancelled buy, the buy it cancels (`pairCancellations` over the owner's history), so the
+ * buy and its cancellation net out in the local currency. Null when the movement keeps its debit
+ * date: any other cancellation (a payment's reversal is priced by `priceAtCancelledPaymentRate`),
+ * a cancelled buy whose buy is not found, and the trade types not priced at an event date.
  */
+async function eventDatePricedExecution(
+  injector: Injector,
+  ownerId: string,
+  execution: SecurityExecutionRow,
+): Promise<SecurityExecutionRow | null> {
+  if (isPricedAtEventDate(execution)) {
+    return execution;
+  }
+  if (
+    !isCancelledExecution(execution) ||
+    tryToSecurityTradeType(cancelledTradeType(execution)) !== SecurityTradeType.Buy
+  ) {
+    return null;
+  }
+  const history = await injector
+    .get(ForeignSecuritiesProvider)
+    .getSecurityOwnerHistory(execution, ownerId);
+  return (
+    pairCancellations(history).pairs.find(({ cancellation }) => cancellation.id === execution.id)
+      ?.original ?? null
+  );
+}
+
+/**
+ * A cash movement's base entry priced at the representative rate of an event date, as the capital
+ * gain prices it (`eventDatePricedExecution`): the whole entry, the bank's leg included, so it
+ * stays balanced with no exchange-difference line between the event date and the debit date (see
+ * `security-event-date.helper.ts`). Unchanged for a movement in the local currency, and for one
+ * that keeps its debit date.
+ */
+async function priceAtEventDate(params: {
+  injector: Injector;
+  defaultLocalCurrency: Currency;
+  baseEntry: StrictLedgerProto;
+  /** the execution whose event date prices it (`eventDatePricedExecution`) */
+  priced: SecurityExecutionRow | null;
+}): Promise<StrictLedgerProto> {
+  const { injector, defaultLocalCurrency, baseEntry, priced } = params;
+  if (!priced || baseEntry.currency === defaultLocalCurrency || baseEntry.debitAmount1 == null) {
+    return baseEntry;
+  }
+  const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(priced);
+  const rate = await injector
+    .get(ExchangeProvider)
+    .getExchangeRates(baseEntry.currency, defaultLocalCurrency, date);
+  // booked on the event date, the day its rate belongs to; the cash keeps its value date
+  return priceEntryAtRate(baseEntry, rate, {
+    exchangeRateDate: date,
+    currencyRate: baseEntry.currencyRate,
+    invoiceDate: date,
+  });
+}
+
+/**
+ * The days the rates of the units sold were taken from (each lot's acquisition), so a reader can
+ * check the exchange difference against the representative rates. The sale's own rate day is the
+ * entry's invoice date.
+ */
+function revaluationCostRatesNote(purchaseDates: readonly string[]): string {
+  const costDates = [...new Set(purchaseDates)].sort();
+  if (!costDates.length) {
+    return '';
+  }
+  return ` (cost ${costDates.length > 1 ? 'rates' : 'rate'} of ${costDates.map(displayDate).join(', ')})`;
+}
+
 async function saleRevaluationEntry(params: {
   injector: Injector;
-  ownerId: string;
   defaultLocalCurrency: Currency;
   kind: DisposalKind;
   execution: SecurityExecutionRow;
   disposalEntry: StrictLedgerProto;
   history: readonly SecurityExecutionRow[];
-  /** One execution of each security the lots may come from: the disposal's, and each old series' */
-  lotSecurities: readonly SecurityExecutionRow[];
   costBasis: FifoCostBasis;
   proceedsForeign: number;
   taxCategories: SecuritiesTaxCategoryIds;
@@ -321,32 +389,20 @@ async function saleRevaluationEntry(params: {
 
   try {
     const historyById = new Map(params.history.map(row => [row.id, row]));
-    const transactionsByExecutionId = new Map(
-      (
-        await Promise.all(
-          params.lotSecurities.map(security =>
-            injector
-              .get(ForeignSecuritiesProvider)
-              .getSecurityOwnerTransactionsByExecutionId(security, params.ownerId),
-          ),
-        )
-      ).flatMap(transactions => [...transactions]),
-    );
-
+    const purchaseDates: string[] = [];
     const purchaseRates = await Promise.all(
-      costBasis.lots.map(async lot => {
+      costBasis.lots.map(async (lot, index) => {
         const acquisition = historyById.get(lot.executionId);
-        const rateDate =
-          acquisition &&
-          acquisitionRateDate(acquisition, transactionsByExecutionId.get(lot.executionId));
-        if (!rateDate) {
+        if (!acquisition) {
           throw new LedgerError(
-            `the cash movement of the purchase of ${lot.units} units on ${lot.tradeDate} was not found, so the rate they were bought at is unknown`,
+            `the acquisition of ${lot.units} units on ${lot.tradeDate} was not found, so the rate they were bought at is unknown`,
           );
         }
+        const { date } = await injector.get(SecurityEventDatesProvider).getEventDate(acquisition);
+        purchaseDates[index] = date;
         return injector
           .get(ExchangeProvider)
-          .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, rateDate);
+          .getExchangeRates(disposalEntry.currency, defaultLocalCurrency, date);
       }),
     );
 
@@ -378,7 +434,7 @@ async function saleRevaluationEntry(params: {
       exchangeGainTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
       exchangeLossTaxCategoryId: params.taxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
       localCurrency: defaultLocalCurrency,
-      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}`,
+      description: `${kind === 'SALE' ? 'Sale' : 'Redemption'} revaluation: ${costBasis.redeemedUnits} × ${describeSecurity(execution)}${revaluationCostRatesNote(purchaseDates)}`,
     });
   } catch (e) {
     params.errors.add(
@@ -525,16 +581,11 @@ async function disposalLedgerEntries(params: {
   const revaluationEntry = isForeign
     ? await saleRevaluationEntry({
         injector,
-        ownerId,
         defaultLocalCurrency,
         kind,
         execution,
         disposalEntry,
         history,
-        lotSecurities: [
-          execution,
-          ...[...seriesExchanges.sources.values()].map(({ transferOut }) => transferOut),
-        ],
         costBasis,
         proceedsForeign,
         taxCategories: params.taxCategories,
@@ -572,8 +623,11 @@ async function securitiesLedgerEntries(params: {
   transaction: IGetTransactionsByChargeIdsResult;
   baseEntry: StrictLedgerProto;
   execution: SecurityExecutionRow | undefined;
-  /** The transaction of the payment a cancelled execution cancels, when it is in this charge */
-  cancelledPaymentOf: (execution: SecurityExecutionRow) => IGetTransactionsByChargeIdsResult | null;
+  /** The payment a cancelled execution cancels, when it is in this charge */
+  cancelledPaymentOf: (execution: SecurityExecutionRow) => {
+    transaction: IGetTransactionsByChargeIdsResult;
+    execution: SecurityExecutionRow;
+  } | null;
   taxCategories: SecuritiesTaxCategoryIds;
   errors: Set<string>;
   missingTaxCategories: Set<SecuritiesTaxCategoryKey>;
@@ -626,24 +680,31 @@ async function securitiesLedgerEntries(params: {
       return securityLocality;
     };
 
-    // A reversal is priced at the rate of the payment it cancels, so its income and withheld tax
-    // net out in the local currency too, rather than leaving a currency difference on them.
+    // A reversal is priced at the rate of the payment it cancels — its event date's — so its income
+    // and withheld tax net out in the local currency too, rather than leaving a currency
+    // difference on them.
     const priceAtCancelledPaymentRate = async (): Promise<StrictLedgerProto> => {
       const original = params.cancelledPaymentOf(execution);
-      const pricing = original ? validateTransactionBasicVariables(original) : null;
+      const pricing = original ? validateTransactionBasicVariables(original.transaction) : null;
       if (!original || pricing?.currency !== cashCurrency) {
         errors.add(
           `Transaction ${transactionDescription} cancels ${kind === 'DIVIDEND' ? 'a dividend' : 'an interest payment'} of ${describeSecurity(execution)} that is not in this charge, so its reversal is priced at the cancellation day's rate; any exchange difference stays on its income and withheld tax`,
         );
         return baseEntry;
       }
-      const { exchangeRateDate } = pricing;
+      const { date: exchangeRateDate } = await injector
+        .get(SecurityEventDatesProvider)
+        .getEventDate(original.execution);
       const rate = await injector
         .get(ExchangeProvider)
         .getExchangeRates(cashCurrency, params.defaultLocalCurrency, exchangeRateDate);
+      // booked on the cancelled payment's event date, the day its rate belongs to, as the payment is
       return priceEntryAtRate(baseEntry, rate, {
         exchangeRateDate,
-        currencyRate: original.currency_rate ? Number(original.currency_rate) : undefined,
+        currencyRate: original.transaction.currency_rate
+          ? Number(original.transaction.currency_rate)
+          : undefined,
+        invoiceDate: exchangeRateDate,
       });
     };
 
@@ -774,16 +835,18 @@ async function distributionLedgerEntry(params: {
       execution,
     );
 
+    // a dividend in kind's event date is its distribution date, unless corrected by hand
+    const eventDates = injector.get(SecurityEventDatesProvider);
+    const eventDate = await eventDates.getEventDate(execution);
+    for (const problem of await eventDates.getEventDateProblems(ownerId, execution)) {
+      errors.add(problem);
+    }
     const rate =
       currency === params.defaultLocalCurrency
         ? 1
         : await injector
             .get(ExchangeProvider)
-            .getExchangeRates(
-              currency,
-              params.defaultLocalCurrency,
-              distributionValueDate(execution),
-            );
+            .getExchangeRates(currency, params.defaultLocalCurrency, eventDate.date);
 
     if (currency !== params.defaultLocalCurrency) {
       const mismatch = getBankRateMismatch(execution, rate);
@@ -804,15 +867,19 @@ async function distributionLedgerEntry(params: {
       );
     }
 
-    return buildDistributionEntry({
-      execution,
-      securitiesTaxCategoryId,
-      incomeTaxCategoryId: ids[incomeKey],
-      currency,
-      defaultLocalCurrency: params.defaultLocalCurrency,
-      rate,
-      ownerId,
-      chargeId: params.chargeId,
+    return withRateDateNote({
+      ...buildDistributionEntry({
+        execution,
+        securitiesTaxCategoryId,
+        incomeTaxCategoryId: ids[incomeKey],
+        currency,
+        defaultLocalCurrency: params.defaultLocalCurrency,
+        rate,
+        ownerId,
+        chargeId: params.chargeId,
+      }),
+      invoiceDate: eventDate.date,
+      exchangeRateDate: eventDate.date,
     });
   } catch (e) {
     errors.add(
@@ -920,7 +987,11 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     ownerId,
     defaultLocalCurrency,
     locality,
+    ledgerLock,
     foreignSecurities: { taxCategories },
+    general: {
+      taxCategories: { exchangeRateTaxCategoryId },
+    },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
   const errors: Set<string> = new Set();
@@ -1036,11 +1107,14 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       return execution ? [{ transaction, execution }] : [];
     });
     const cancelledPaymentOf = (execution: SecurityExecutionRow) => {
+      if (!isCancelledExecution(execution) || !isIncomePayment(execution)) {
+        return null;
+      }
       const original = findCancelledPayment(
         execution,
         matchedPayments.map(payment => payment.execution),
       );
-      return matchedPayments.find(payment => payment.execution === original)?.transaction ?? null;
+      return matchedPayments.find(payment => payment.execution === original) ?? null;
     };
 
     // Each resolves to its entries (the main one, then a sale's revaluation) rather than pushing
@@ -1048,6 +1122,9 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     const mainTransactionsPromises = mainTransactions.map(async transaction => {
       const execution = executionsByTransactionId.get(transaction.id);
       let baseEntry: StrictLedgerProto;
+      // the bank row's own entry, at its own rate and dates: the cash leg of a split action
+      let cashEntry: StrictLedgerProto;
+      let pricedExecution: SecurityExecutionRow | null;
       try {
         baseEntry = await ledgerEntryFromMainTransaction(
           { ...transaction, source_reference: FOREIGN_SECURITIES_ACCOUNT_NUMBER },
@@ -1067,12 +1144,29 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
             }),
           );
         }
+        cashEntry = baseEntry;
+        pricedExecution = execution
+          ? await eventDatePricedExecution(injector, charge.owner_id, execution)
+          : null;
+        baseEntry = await priceAtEventDate({
+          injector,
+          defaultLocalCurrency,
+          baseEntry,
+          priced: pricedExecution,
+        });
       } catch (e) {
         if (e instanceof LedgerError) {
           errors.add(e.message);
           return;
         }
         throw e;
+      }
+      if (execution && isPricedAtEventDate(execution)) {
+        for (const problem of await injector
+          .get(SecurityEventDatesProvider)
+          .getEventDateProblems(charge.owner_id, execution)) {
+          errors.add(problem);
+        }
       }
 
       const [ledgerEntry, ...revaluationEntries] = await securitiesLedgerEntries({
@@ -1088,11 +1182,52 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
         errors,
         missingTaxCategories,
       });
-      const entries = [ledgerEntry!, ...revaluationEntries];
-      for (const entry of entries) {
+      let mainEntries = [ledgerEntry!];
+      let revaluations = revaluationEntries;
+      // Booked on the event date it is priced at: a cancelled buy on its buy's and a cancelled
+      // payment on its payment's, so the two net out there. The bank row's own record keeps the
+      // row's dates (its event date as the invoice date, its debit date as the value date), so
+      // the action is cleared through the clearing account whenever its event date is not both.
+      const bookedExecution =
+        pricedExecution ?? (execution ? (cancelledPaymentOf(execution)?.execution ?? null) : null);
+      const eventDate = bookedExecution
+        ? (await injector.get(SecurityEventDatesProvider).getEventDate(bookedExecution)).date
+        : null;
+      if (eventDate && (eventDate !== cashEntry.valueDate || eventDate !== cashEntry.invoiceDate)) {
+        const ids = requireTaxCategories(
+          ['FOREIGN_SECURITIES_CLEARING'],
+          taxCategories,
+          errors,
+          missingTaxCategories,
+        );
+        if (ids) {
+          try {
+            mainEntries = splitThroughClearingAccount({
+              entry: ledgerEntry!,
+              cashEntry,
+              clearingTaxCategoryId: ids.FOREIGN_SECURITIES_CLEARING,
+              exchangeRateTaxCategoryId,
+              eventDate,
+              defaultLocalCurrency,
+            });
+            // the revaluation belongs to the sale itself, on its event date
+            revaluations = revaluations.map(entry => ({
+              ...entry,
+              invoiceDate: eventDate,
+              valueDate: eventDate,
+            }));
+          } catch (e) {
+            if (!(e instanceof LedgerError)) {
+              throw e;
+            }
+            errors.add(e.message);
+          }
+        }
+      }
+      for (const entry of [...mainEntries, ...revaluations]) {
         updateLedgerBalanceByEntry(entry, ledgerBalance, defaultLocalCurrency);
       }
-      return entries;
+      return { mainEntries, revaluations };
     });
 
     // create a ledger record for fee transactions
@@ -1232,11 +1367,13 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
 
     await Promise.all(entriesPromises);
 
+    // the entry of each action that holds the security (its own, or its trade leg when split)
+    const holdingEntries: StrictLedgerProto[] = [];
     for (const entries of await Promise.all(mainTransactionsPromises)) {
       if (entries) {
-        const [mainEntry, ...revaluationEntries] = entries;
-        financialAccountLedgerEntries.push(mainEntry!);
-        saleRevaluationLedgerEntries.push(...revaluationEntries);
+        holdingEntries.push(entries.mainEntries[0]!);
+        financialAccountLedgerEntries.push(...entries.mainEntries);
+        saleRevaluationLedgerEntries.push(...entries.revaluations);
       }
     }
 
@@ -1255,6 +1392,17 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       ...feeFinancialAccountLedgerEntries,
       ...miscExpensesLedgerEntries,
     ];
+    // An entry is booked on its event date, which can be earlier than the charge's own dates: one
+    // that lands in the locked period would change a closed period's books.
+    if (ledgerLock) {
+      for (const record of records) {
+        if (record.invoiceDate <= ledgerLock) {
+          errors.add(
+            `"${record.description ?? record.id}" is booked on its event date, ${record.invoiceDate}, in the locked period (up to ${ledgerLock})`,
+          );
+        }
+      }
+    }
     if (insertLedgerRecordsIfNotExists) {
       await storeInitialGeneratedRecords(charge.id, records, injector);
     }
@@ -1264,7 +1412,7 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
     // is still a debit (debits are negative in the balance map): a security sold beyond what the
     // charge bought is reported. A charge of fees only has no main entry.
     const allowedUnbalancedBusinesses = new Set<string>(
-      financialAccountLedgerEntries
+      holdingEntries
         .filter(entry => !entry.isCreditorCounterparty)
         .map(entry => entry.debitAccountID1)
         .filter(accountId => (ledgerBalance.get(accountId)?.amount ?? 0) < 0),

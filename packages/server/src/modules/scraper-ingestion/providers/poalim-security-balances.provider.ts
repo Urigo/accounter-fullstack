@@ -49,14 +49,14 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
     delay_in_min
   )
   VALUES $$balances(
-    ownerId,
-    bankNumber,
-    branchNumber,
-    accountNumber,
-    securityKey,
-    asOfDate,
-    scrapedAt,
-    units,
+    ownerId!,
+    bankNumber!,
+    branchNumber!,
+    accountNumber!,
+    securityKey!,
+    asOfDate!,
+    scrapedAt!,
+    units!,
     morningUnits,
     lastRate,
     baseRate,
@@ -86,7 +86,7 @@ const upsertPoalimSecurityBalances = sql<IUpsertPoalimSecurityBalancesQuery>`
     listed = TRUE,
     updated_at = now()
   WHERE EXCLUDED.scraped_at > poalim_security_balances.scraped_at
-  RETURNING id, (xmax = 0) AS inserted;
+  RETURNING id, (xmax = 0) AS "inserted!";
 `;
 
 /**

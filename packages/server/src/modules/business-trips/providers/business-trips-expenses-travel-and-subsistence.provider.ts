@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -20,14 +21,14 @@ const getBusinessTripsTravelAndSubsistenceExpensesByBusinessTripIds = sql<IGetBu
   FROM accounter_schema.business_trips_transactions_tns a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isBusinessTripIds = 0 OR t.business_trip_id IN $$businessTripIds);`;
+  WHERE t.business_trip_id = ANY($businessTripIds!::UUID[]);`;
 
 const getBusinessTripsTravelAndSubsistenceExpensesByIds = sql<IGetBusinessTripsTravelAndSubsistenceExpensesByIdsQuery>`
   SELECT *
   FROM accounter_schema.business_trips_transactions_tns a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isIds = 0 OR t.id IN $$expenseIds);`;
+  WHERE t.id = ANY($expenseIds!::UUID[]);`;
 
 const updateBusinessTripTravelAndSubsistenceExpense = sql<IUpdateBusinessTripTravelAndSubsistenceExpenseQuery>`
   UPDATE accounter_schema.business_trips_transactions_tns
@@ -43,7 +44,7 @@ const updateBusinessTripTravelAndSubsistenceExpense = sql<IUpdateBusinessTripTra
 
 const insertBusinessTripTravelAndSubsistenceExpense = sql<IInsertBusinessTripTravelAndSubsistenceExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_tns (id, expense_type, owner_id)
-  VALUES($id, $expenseType, $ownerId)
+  VALUES($id!, $expenseType, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripTravelAndSubsistenceExpense = sql<IDeleteBusinessTripTravelAndSubsistenceExpenseQuery>`
@@ -68,13 +69,14 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     const businessTripsTravelAndSubsistenceExpenses =
       await getBusinessTripsTravelAndSubsistenceExpensesByBusinessTripIds.run(
         {
-          isBusinessTripIds: businessTripIds.length > 0 ? 1 : 0,
-          businessTripIds,
+          businessTripIds: [...businessTripIds],
         },
         this.db,
       );
-    return businessTripIds.map(id =>
-      businessTripsTravelAndSubsistenceExpenses.filter(record => record.business_trip_id === id),
+    return filterByKeys(
+      businessTripIds,
+      businessTripsTravelAndSubsistenceExpenses,
+      record => record.business_trip_id,
     );
   }
 
@@ -87,14 +89,11 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
     const businessTripsTravelAndSubsistenceExpenses =
       await getBusinessTripsTravelAndSubsistenceExpensesByIds.run(
         {
-          isIds: expenseIds.length > 0 ? 1 : 0,
-          expenseIds,
+          expenseIds: [...expenseIds],
         },
         this.db,
       );
-    return expenseIds.map(id =>
-      businessTripsTravelAndSubsistenceExpenses.find(record => record.id === id),
-    );
+    return findByKeys(expenseIds, businessTripsTravelAndSubsistenceExpenses, record => record.id);
   }
 
   public getBusinessTripsTravelAndSubsistenceExpensesByIdLoader = new DataLoader(
@@ -111,7 +110,7 @@ export class BusinessTripTravelAndSubsistenceExpensesProvider {
   }
 
   public async insertBusinessTripTravelAndSubsistenceExpense(
-    params: IInsertBusinessTripTravelAndSubsistenceExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripTravelAndSubsistenceExpenseParams>,
   ) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripTravelAndSubsistenceExpense.run(

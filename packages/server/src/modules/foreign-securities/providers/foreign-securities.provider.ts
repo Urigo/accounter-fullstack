@@ -248,15 +248,15 @@ const getFilteredSecurityExecutions = sql<IGetFilteredSecurityExecutionsQuery>`
     t.trade_gross_value_nis,
     t.personal_currency_rate,
     si.business_id AS security_business_id,
-    COUNT(*) OVER () AS total_count
+    COUNT(*) OVER ()::int AS "total_count!"
   FROM accounter_schema.poalim_securities_transactions t
   INNER JOIN accounter_schema.security_identifiers si
     ON si.owner_id = t.owner_id
     AND si.identifier_type = 'POALIM_SECURITY_KEY'
     AND si.identifier_value = t.security
   WHERE si.business_id IN $$businessIds
-    AND ($isTradeTypes = 0 OR t.trade_type IN $$tradeTypes)
-    AND ($isTransactionTypes = 0 OR t.transaction_type IN $$transactionTypes)
+    AND ($tradeTypes::TEXT[] IS NULL OR t.trade_type = ANY($tradeTypes::TEXT[]))
+    AND ($transactionTypes::TEXT[] IS NULL OR t.transaction_type = ANY($transactionTypes::TEXT[]))
     AND ($fromTradeDate::DATE IS NULL OR t.trade_date >= $fromTradeDate)
     AND ($toTradeDate::DATE IS NULL OR t.trade_date <= $toTradeDate)
   ORDER BY t.trade_date DESC, t.id DESC
@@ -884,38 +884,6 @@ export class ForeignSecuritiesProvider {
     );
   }
 
-  /** Memo for {@link getSecurityOwnerTransactionsByExecutionId}; the provider lives for one operation. */
-  private ownerTransactionsCache = new Map<string, Promise<Map<string, MatchedTransaction>>>();
-
-  /**
-   * The cash transaction each of the owner's executions of an execution's security was paired
-   * with, by execution id — the movement a purchase's cost was booked from, and so the rate it was
-   * booked at. Pairs the same way the security's own page does (see
-   * {@link getSecurityBusinessHistory}). Empty when the key belongs to no security business.
-   */
-  public async getSecurityOwnerTransactionsByExecutionId(
-    execution: Pick<SecurityExecutionRow, 'security'>,
-    ownerId: string,
-  ): Promise<Map<string, MatchedTransaction>> {
-    const securityBusiness =
-      await this.securityBusinessesProvider.getSecurityBusinessByIdentifierLoader.load({
-        ownerId,
-        type: 'POALIM_SECURITY_KEY',
-        value: execution.security,
-      });
-    if (!securityBusiness) {
-      return new Map();
-    }
-
-    const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    const cached = this.ownerTransactionsCache.getOrInsertComputed(cacheKey, () =>
-      this.getSecurityBusinessHistory(securityBusiness).then(
-        ({ transactionByExecutionId }) => transactionByExecutionId,
-      ),
-    );
-    return cached;
-  }
-
   /**
    * The whole ingested life of one security business: every execution of every Poalim key it
    * is known by, each carrying the cash movement (and so the charge) behind it.
@@ -1078,12 +1046,9 @@ export class ForeignSecuritiesProvider {
     const rows = await getFilteredSecurityExecutions.run(
       {
         businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
-        isTradeTypes: rawTradeTypes.length ? 1 : 0,
-        isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
-        // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-        // short-circuits the predicate, so the placeholder is never compared.
-        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : [null],
-        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : [null],
+        // A NULL list means no filter.
+        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : null,
+        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : null,
         fromTradeDate: filters.fromTradeDate ?? null,
         toTradeDate: filters.toTradeDate ?? null,
         limit,
@@ -1094,7 +1059,7 @@ export class ForeignSecuritiesProvider {
 
     return {
       // `COUNT(*) OVER ()` is identical on every row of the page.
-      totalRecords: rows.length ? Number(rows[0].total_count) : 0,
+      totalRecords: rows[0]?.total_count ?? 0,
       currentPage: page,
       pageSize: limit,
       // The security business comes off the join, so it is known for every row rather than

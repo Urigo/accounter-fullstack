@@ -8,7 +8,9 @@ import {
   type ChargeType,
 } from '@/helpers/index.js';
 import type { FetchMultipleChargesQuery, UpdateChargeInput } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { useChargeHooks } from '../../charges/charge-hooks.js';
+import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader, ListCapsule, Tooltip } from '../index.js';
 
@@ -56,21 +58,21 @@ export function MergeChargesSelectionForm({
   );
 
   const errorMessage =
-    (data?.chargesByIDs.length !== distinctChargeIDs.length && 'Some charges were not Found') ||
+    (data?.chargesByIDs.length !== distinctChargeIDs.length && t('Some charges were not Found')) ||
     undefined;
 
   const charges = data?.chargesByIDs || [];
 
   const onMergeCharges = useCallback(async () => {
     if (!mainCharge) {
-      toast.error('Error', {
-        description: 'No main charge selected',
+      toast.error(t('Error'), {
+        description: t('No main charge selected'),
       });
       return;
     }
     if (distinctChargeIDs.length < 2) {
-      toast.error('Error', {
-        description: 'At least 2 charges are required to execute a merge',
+      toast.error(t('Error'), {
+        description: t('At least 2 charges are required to execute a merge'),
       });
       return;
     }
@@ -174,7 +176,7 @@ export function MergeChargesSelectionForm({
         <>
           <table>
             <tr>
-              <th>Main</th>
+              <th>{t('Main')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <div className="flex items-center justify-center mx-2 px-2 py-2 border-2 border-b-0 rounded-t-xl">
@@ -220,7 +222,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Description</th>
+              <th>{t('Description')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -249,7 +251,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Type</th>
+              <th>{t('Type')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -277,7 +279,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Is Decreased VAT</th>
+              <th>{t('Is Decreased VAT')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -310,7 +312,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Optional VAT</th>
+              <th>{t('Optional VAT')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -343,7 +345,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Optional Documents</th>
+              <th>{t('Optional Documents')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -378,7 +380,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Invoice-Payment Currency Difference</th>
+              <th>{t('Invoice-Payment Currency Difference')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -411,7 +413,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Tags</th>
+              <th>{t('Tags')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <button
@@ -445,7 +447,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Transactions</th>
+              <th>{t('Transactions')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <div className="flex items-center justify-center mx-2 px-2 py-2 border-x-2">
@@ -455,7 +457,7 @@ export function MergeChargesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Invoices</th>
+              <th>{t('Invoices')}</th>
               {charges.map(charge => (
                 <td key={charge.id}>
                   <div className="flex items-center justify-center mx-2 px-2 py-2 border-2 border-t-0 rounded-b-xl">
@@ -466,31 +468,22 @@ export function MergeChargesSelectionForm({
             </tr>
           </table>
           <div className="flex justify-center gap-5 mt-5">
-            <button
+            <Button type="button" disabled={fetching || merging} onClick={onMergeCharges}>
+              {t('Accept')}
+            </Button>
+            <Button type="button" variant="outline" onClick={onDone}>
+              {t('Cancel')}
+            </Button>
+            <Button
               type="button"
-              className=" text-white bg-blue-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-blue-600 rounded-sm text-lg"
-              disabled={fetching || merging}
-              onClick={onMergeCharges}
-            >
-              Accept
-            </button>
-            <button
-              type="button"
-              className=" text-white bg-red-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-red-600 rounded-sm text-lg"
-              onClick={onDone}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className=" text-white bg-red-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-red-600 rounded-sm text-lg"
+              variant="outline"
               onClick={(): void => {
                 resetMergeList();
                 onDone();
               }}
             >
-              Reset Merge
-            </button>
+              {t('Reset Merge')}
+            </Button>
           </div>
         </>
       )}

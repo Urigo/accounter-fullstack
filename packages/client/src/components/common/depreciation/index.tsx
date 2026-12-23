@@ -2,6 +2,7 @@ import { Fragment, useCallback, useState, type ReactElement } from 'react';
 import { PackageMinus } from 'lucide-react';
 import { useQuery } from 'urql';
 import { ChargeDepreciationDocument, DepreciationType } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
@@ -61,10 +62,10 @@ export const Depreciation = ({ chargeId, onChange }: Props): ReactElement => {
       <Table className="border">
         <TableHeader>
           <TableRow>
-            <TableHead>Amount</TableHead>
-            <TableHead>Activation Date</TableHead>
-            <TableHead>Category</TableHead>
-            <TableHead>Type</TableHead>
+            <TableHead>{t('Amount')}</TableHead>
+            <TableHead>{t('Activation Date')}</TableHead>
+            <TableHead>{t('Category')}</TableHead>
+            <TableHead>{t('Type')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>
@@ -74,7 +75,7 @@ export const Depreciation = ({ chargeId, onChange }: Props): ReactElement => {
               <DepreciationRow data={depreciation} onChange={onRecordsChange} />
               <TableRow>
                 <TableCell colSpan={5} className="pt-0">
-                  <div className="flex flex-col gap-2 pl-4">
+                  <div className="flex flex-col gap-2 ps-4">
                     <DepreciationDisposalsList
                       disposals={depreciation.disposals}
                       onChange={onRecordsChange}
@@ -119,7 +120,7 @@ function RecordDisposalButton({
   const [opened, setOpened] = useState(false);
   return (
     <>
-      <Tooltip content="Record a sale, supplier refund or write-off of this asset">
+      <Tooltip content={t('Record a sale, supplier refund or write-off of this asset')}>
         <Button
           variant="outline"
           size="sm"
@@ -130,7 +131,7 @@ function RecordDisposalButton({
           }}
         >
           <PackageMinus className="size-4" />
-          Dispose / refund
+          {t('Dispose / refund')}
         </Button>
       </Tooltip>
       {opened && (

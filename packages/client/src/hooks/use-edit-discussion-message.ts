@@ -3,6 +3,7 @@ import {
   type EditDiscussionMessageMutation,
   type EditDiscussionMessageMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,10 +32,10 @@ export const useEditDiscussionMessage = (): UseEditDiscussionMessage => {
   const { fetching, execute } = useApiMutation({
     document: EditDiscussionMessageDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.messageId}`,
-    loadingMessage: 'Saving message',
-    errorMessage: 'Error saving the message',
+    loadingMessage: t('Saving message'),
+    errorMessage: t('Error saving the message'),
     select: data => data.editDiscussionMessage,
-    successToast: { description: 'Message was edited' },
+    successToast: { description: t('Message was edited') },
   });
 
   return {

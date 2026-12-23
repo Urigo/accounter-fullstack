@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllSortCodesDocument, type AllSortCodesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { getUrqlClient } from '../providers/urql.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
@@ -32,7 +33,7 @@ export const useGetSortCodes = ({ ownerId }: { ownerId?: string | null }): UseGe
     pause: !ownerId,
   });
 
-  useQueryErrorToast(error, 'sort codes');
+  useQueryErrorToast(error, t('sort codes'));
 
   const sortCodes = useMemo(() => {
     return (

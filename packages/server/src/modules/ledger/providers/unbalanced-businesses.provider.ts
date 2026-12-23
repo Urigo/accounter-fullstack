@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -23,7 +24,7 @@ const getChargeUnbalancedBusinessesByChargeIds = sql<IGetChargeUnbalancedBusines
 
 const insertChargeUnbalancedBusinesses = sql<IInsertChargeUnbalancedBusinessesQuery>`
   INSERT INTO accounter_schema.charge_unbalanced_ledger_businesses (charge_id, business_id, remark, owner_id)
-  VALUES $$unbalancedBusinesses(chargeId, businessId, remark, ownerId)
+  VALUES $$unbalancedBusinesses(chargeId!, businessId!, remark, ownerId!)
   ON CONFLICT DO NOTHING
   RETURNING *;
 `;
@@ -67,8 +68,10 @@ export class UnbalancedBusinessesProvider {
       },
       this.db,
     );
-    return chargeIds.map(id =>
-      unbalancedBusinesses.filter(unbalancedBusiness => unbalancedBusiness.charge_id === id),
+    return filterByKeys(
+      chargeIds,
+      unbalancedBusinesses,
+      unbalancedBusiness => unbalancedBusiness.charge_id,
     );
   }
 

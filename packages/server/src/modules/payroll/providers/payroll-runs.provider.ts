@@ -5,6 +5,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { SalariesProvider } from '../../salaries/providers/salaries.provider.js';
 import type { SalaryRecordFromPayslip } from '../helpers/finalize-mapping.helper.js';
@@ -223,14 +224,14 @@ export class PayrollRunsProvider {
   public runByChargeIdLoader(ownerId: string) {
     return this.loaderFor<PayrollRunRow | null>(`charge|${ownerId}`, async chargeIds => {
       const rows = await getPayrollRunsByChargeIds.run({ chargeIds, ownerId }, this.db);
-      return chargeIds.map(id => rows.find(row => row.charge_id === id) ?? null);
+      return findByKeys(chargeIds, rows, row => row.charge_id).map(row => row ?? null);
     });
   }
 
   public payslipsByRunLoader(ownerId: string) {
     return this.loaderFor<PayslipRow[]>(`payslips|${ownerId}`, async runIds => {
       const rows = await getPayslipsByRunIds.run({ runIds, ownerId }, this.db);
-      return runIds.map(id => rows.filter(row => row.run_id === id));
+      return filterByKeys(runIds, rows, row => row.run_id);
     });
   }
 
@@ -238,7 +239,7 @@ export class PayrollRunsProvider {
   public finalizedPayslipsByWorkerLoader(ownerId: string) {
     return this.loaderFor<FinalizedPayslipRow[]>(`finalized|${ownerId}`, async workerIds => {
       const rows = await getFinalizedPayslipsByWorkerIds.run({ workerIds, ownerId }, this.db);
-      return workerIds.map(id => rows.filter(row => row.employee_id === id));
+      return filterByKeys(workerIds, rows, row => row.employee_id);
     });
   }
 
@@ -246,14 +247,16 @@ export class PayrollRunsProvider {
   public salaryMonthsByWorkerLoader(ownerId: string) {
     return this.loaderFor<string[]>(`salary-months|${ownerId}`, async workerIds => {
       const rows = await getSalaryMonthsByWorkerIds.run({ workerIds, ownerId }, this.db);
-      return workerIds.map(id => rows.filter(row => row.employee_id === id).map(row => row.month));
+      return filterByKeys(workerIds, rows, row => row.employee_id).map(workerRows =>
+        workerRows.map(row => row.month),
+      );
     });
   }
 
   public filesByRunLoader(ownerId: string) {
     return this.loaderFor<PayrollRunFileRow[]>(`files|${ownerId}`, async runIds => {
       const rows = await getPayrollRunFilesByRunIds.run({ runIds, ownerId }, this.db);
-      return runIds.map(id => rows.filter(row => row.run_id === id));
+      return filterByKeys(runIds, rows, row => row.run_id);
     });
   }
 

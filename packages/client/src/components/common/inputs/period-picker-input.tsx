@@ -7,6 +7,7 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group.js';
 import { Label } from '@/components/ui/label.js';
+import { t } from '../../../i18n/index.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
 
@@ -188,11 +189,11 @@ export function PeriodPickerInputShell({
               disabled={disabled}
               required={required}
               value={display}
-              placeholder={placeholder ?? 'Select'}
+              placeholder={placeholder ?? t('Select')}
               aria-invalid={!!error}
               aria-describedby={error ? errorId : undefined}
               onBlur={onBlur}
-              className="cursor-pointer"
+              className="cursor-pointer text-start"
             />
           </PopoverTrigger>
           <InputGroupAddon align="inline-end">
@@ -201,7 +202,7 @@ export function PeriodPickerInputShell({
                 variant="ghost"
                 size="icon-xs"
                 disabled={disabled}
-                aria-label={label ?? 'Open picker'}
+                aria-label={label ?? t('Open picker')}
               >
                 <CalendarIcon />
               </InputGroupButton>

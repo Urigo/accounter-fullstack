@@ -75,19 +75,25 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          ownerId: OWNER_ID,
+        // the session's active business is another one: its settings must never be read
+        getVerifiedAdminContext: vi.fn(async () => ({
+          ownerId: 'active-business',
           general: { taxCategories: {} },
           foreignSecurities: { taxCategories: {} },
-        }),
+        })),
+        adminContextByOwnerIdLoader: {
+          load: vi.fn(async (ownerId: string) => ({
+            ownerId,
+            general: { taxCategories: {} },
+            foreignSecurities: { taxCategories: {} },
+          })),
+        },
       },
     ],
     [
       CorporateTaxesProvider,
       {
-        getCorporateTaxesByDateLoader: {
-          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
-        },
+        getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
@@ -191,6 +197,7 @@ describe('loadAnnualTaxData', () => {
       'getVerifiedAdminContext',
     );
     const adminContext = {
+      ownerId: OWNER_ID,
       general: { taxCategories: {} },
       foreignSecurities: { taxCategories: {} },
     } as unknown as AdminContext;
@@ -198,5 +205,25 @@ describe('loadAnnualTaxData', () => {
 
     expect(vi.mocked(calculateYearTax).mock.calls[0]?.[4]).toBe(adminContext);
     expect(getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it("reads the owner's own admin context when none is given, never the session's", async () => {
+    const { injector } = fakeInjector();
+    const provider = injector.get(AdminContextProvider);
+    await loadAnnualTaxData(injector, OWNER_ID, 2025);
+
+    expect(provider.adminContextByOwnerIdLoader.load).toHaveBeenCalledWith(OWNER_ID);
+    expect(provider.getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses an owner without an admin context instead of using the session settings', async () => {
+    const { injector } = fakeInjector();
+    vi.mocked(injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load).mockResolvedValue(
+      null,
+    );
+
+    await expect(loadAnnualTaxData(injector, OWNER_ID, 2025)).rejects.toThrow(
+      /has no admin context/,
+    );
   });
 });

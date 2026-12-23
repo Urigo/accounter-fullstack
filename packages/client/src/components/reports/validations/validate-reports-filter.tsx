@@ -8,6 +8,7 @@ import type { ValidatePcn874ReportsQueryVariables } from '../../../gql/graphql.j
 import { type TimelessDateString } from '../../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { PopUpModal } from '../../common/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
@@ -49,7 +50,7 @@ function ValidateReportsFilterForm({
 
   return (
     <>
-      {feLoading ? <div>Loading...</div> : <div />}
+      {feLoading ? <div>{t('Loading…')}</div> : <div />}
       <form onSubmit={handleSubmit(onSubmit)}>
         <Controller
           name="businessId"
@@ -61,14 +62,14 @@ function ValidateReportsFilterForm({
               data={adminBusinesses}
               value={soleAdminBusinessId ?? field.value}
               disabled={feLoading || !!soleAdminBusinessId}
-              label="Report Issuer"
-              placeholder="Scroll to see all options"
+              label={t('Report Issuer')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
         />
         <MonthPickerInput
-          label="From date"
+          label={t('From date')}
           defaultValue={filter?.fromMonthDate ? new Date(filter.fromMonthDate) : new Date()}
           defaultDate={filter?.fromMonthDate ? new Date(filter.fromMonthDate) : new Date()}
           onChange={date => {
@@ -80,7 +81,7 @@ function ValidateReportsFilterForm({
           }}
         />
         <MonthPickerInput
-          label="To date"
+          label={t('To date')}
           defaultValue={filter?.toMonthDate ? new Date(filter.toMonthDate) : new Date()}
           defaultDate={filter?.toMonthDate ? new Date(filter.toMonthDate) : new Date()}
           onChange={date => {
@@ -92,9 +93,9 @@ function ValidateReportsFilterForm({
           }}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <Button type="submit">Filter</Button>
+          <Button type="submit">{t('Filter')}</Button>
           <Button type="button" onClick={closeModal}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>

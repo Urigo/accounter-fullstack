@@ -354,6 +354,30 @@ describe('requests that declare an agent client', () => {
     expect(result.errors?.[0]?.message).toContain('Mutation.setAgentFeedbackStatus');
   });
 
+  it('are refused updateSortCode, which changes the reports of every year, and offered addSortCode', async () => {
+    const result = await run(
+      /* GraphQL */ `
+        mutation {
+          updateSortCode(key: 931, fields: { taxTreatment: null })
+        }
+      `,
+      {},
+      AGENT_HEADERS,
+    );
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(result.errors?.[0]?.message).toContain('Mutation.updateSortCode');
+
+    const response = await yoga.fetch(
+      'http://localhost/graphql/schema?coordinate=Mutation.addSortCode&coordinate=Mutation.updateSortCode',
+      { headers: { accept: 'application/json' } },
+    );
+    const body = (await response.json()) as { sdl: string; unknown: string[] };
+    expect(body.sdl).toContain('addSortCode(');
+    expect(body.unknown).toEqual(['Mutation.updateSortCode']);
+  });
+
   it('are refused the feedback other agents sent, which an ordinary request reads', async () => {
     const LIST = /* GraphQL */ `
       query {

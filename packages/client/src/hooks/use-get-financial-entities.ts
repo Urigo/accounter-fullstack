@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllFinancialEntitiesDocument, type AllFinancialEntitiesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -35,7 +36,7 @@ export const useGetFinancialEntities = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'financial entities');
+  useQueryErrorToast(error, t('financial entities'));
 
   const financialEntities = useMemo(() => {
     // Case-insensitive, so lower-case names are not all pushed below every capitalised one.

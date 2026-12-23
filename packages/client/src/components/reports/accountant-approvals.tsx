@@ -6,6 +6,7 @@ import {
   type ChargeFilter,
 } from '../../gql/graphql.js';
 import { isObjectEmpty } from '../../helpers/form.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { UserContext } from '../../providers/user-provider.js';
 import { ChargesFilters, useChargesFilter } from '../charges/charges-filters/index.js';
@@ -88,12 +89,12 @@ export const AccountantApprovals = (): ReactElement => {
   }, [data, fetching, filter, setFiltersContext, setFilter]);
 
   return (
-    <PageLayout title="Accountant Approvals Status">
+    <PageLayout title={t('Accountant Approvals Status')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
         <div className="mx-10 mt-5 flex flex-col gap-5">
-          {`Total charges: ${charges}`}
+          {t('Total charges: {count}', { count: charges })}
           <SegmentedProgress
             segments={[
               {

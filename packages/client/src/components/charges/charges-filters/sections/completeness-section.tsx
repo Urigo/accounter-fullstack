@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Info } from 'lucide-react';
 import type { Control } from 'react-hook-form';
 import type { MissingChargeInfo } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Button } from '../../../ui/button.js';
 import { FormControl, FormField, FormItem, FormLabel } from '../../../ui/form.js';
@@ -16,45 +17,56 @@ type ToggleKey = (typeof COMPLETENESS_KEYS)[number];
 type ToggleDef = { name: ToggleKey; label: string; tooltip?: string };
 
 const MISSING_DATA: ToggleDef[] = [
-  { name: 'withoutInvoice', label: 'Without Invoice' },
-  { name: 'withoutReceipt', label: 'Without Receipts' },
-  { name: 'withoutDocuments', label: 'Without Documents' },
-  { name: 'withoutTransactions', label: 'Without Transactions' },
-  { name: 'withoutLedger', label: 'Without Ledger' },
-  { name: 'withoutTags', label: 'Without Tags' },
+  { name: 'withoutInvoice', label: t('Without Invoice') },
+  { name: 'withoutReceipt', label: t('Without Receipts') },
+  {
+    name: 'withPaymentsAwaitingReceipt',
+    label: t('Payments Awaiting Receipt'),
+    tooltip: t(
+      'Income with a payment no receipt covers yet, including one paid in parts that has a receipt for some payments',
+    ),
+  },
+  { name: 'withoutDocuments', label: t('Without Documents') },
+  { name: 'withoutTransactions', label: t('Without Transactions') },
+  { name: 'withoutLedger', label: t('Without Ledger') },
+  { name: 'withoutTags', label: t('Without Tags') },
 ];
 
 const CHARGE_STATE: ToggleDef[] = [
   {
     name: 'withOpenDocuments',
-    label: 'With Open Documents',
-    tooltip: 'Show only charges with documents that are currently open',
+    label: t('With Open Documents'),
+    tooltip: t('Show only charges with documents that are currently open'),
   },
   {
     name: 'withOpenIssues',
-    label: 'With Open Issues',
-    tooltip:
+    label: t('With Open Issues'),
+    tooltip: t(
       'Show only charges with an unresolved issue, on the charge itself or on any of its documents or transactions',
+    ),
   },
   {
     name: 'withMissingCounterparty',
-    label: 'Missing Counterparty',
-    tooltip:
+    label: t('Missing Counterparty'),
+    tooltip: t(
       'Show charges with a transaction missing a business, or a document missing a creditor / debtor',
+    ),
   },
   {
     name: 'withIncompleteTransfers',
-    label: 'Transfers Not Completed',
-    tooltip:
+    label: t('Transfers Not Completed'),
+    tooltip: t(
       'Show charges with a foreign (SWIFT) transfer the bank does not report as done: pending, awaiting the foreign bank, or cancelled',
+    ),
   },
-  { name: 'unbalanced', label: 'Unbalanced Businesses' },
+  { name: 'unbalanced', label: t('Unbalanced Businesses') },
 ];
 
 const EMPTY_MISSING_INFO: MissingChargeInfo[] = [];
 
-const MISSING_INFO_TOOLTIP =
-  'Show charges missing any of the selected, by the same rules as the missing-info marks on each charge';
+const MISSING_INFO_TOOLTIP = t(
+  'Show charges missing any of the selected, by the same rules as the missing-info marks on each charge',
+);
 
 function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues> }): ReactElement {
   // Cleared to `undefined` below, like the accountant status buttons.
@@ -69,11 +81,11 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
         <FormItem className="space-y-2">
           <div className="flex items-center gap-1.5">
             <FormLabel className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Missing info
+              {t('Missing info')}
             </FormLabel>
             <Tooltip>
               <TooltipTrigger asChild>
-                <button type="button" aria-label="About Missing info" className="flex">
+                <button type="button" aria-label={t('About Missing info')} className="flex">
                   <Info className="size-3.5 text-muted-foreground" />
                 </button>
               </TooltipTrigger>
@@ -86,14 +98,14 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
               type="button"
               variant="link"
               size="sm"
-              className="ml-auto h-auto p-0 text-xs"
+              className="ms-auto h-auto p-0 text-xs"
               onClick={(): void =>
                 field.onChange(
                   allSelected ? undefined : missingInfoOptions.map(option => option.value),
                 )
               }
             >
-              {allSelected ? 'Clear' : 'Select all'}
+              {allSelected ? t('Clear') : t('Select all')}
             </Button>
           </div>
           <FormControl>
@@ -107,7 +119,7 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
                     variant="outline"
                     size="sm"
                     aria-pressed={selected}
-                    className={cn(selected && 'border-primary bg-accent')}
+                    className={cn(selected && 'border-hc-accent-line bg-accent')}
                     onClick={(): void => {
                       const next = selected
                         ? missingInfo.filter(item => item !== option.value)
@@ -151,7 +163,11 @@ function ToggleRow({
               // TooltipTrigger around a Switch nests a button inside a button.
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button type="button" aria-label={`About ${def.label}`} className="flex">
+                  <button
+                    type="button"
+                    aria-label={t('About {label}', { label: def.label })}
+                    className="flex"
+                  >
                     <Info className="size-3.5 text-muted-foreground" />
                   </button>
                 </TooltipTrigger>
@@ -183,7 +199,7 @@ export function CompletenessSection({
     <div className="grid gap-4 sm:grid-cols-2">
       <div className="space-y-2">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Missing data
+          {t('Missing data')}
         </p>
         <div className="divide-y rounded-lg border">
           {MISSING_DATA.map(def => (
@@ -193,7 +209,7 @@ export function CompletenessSection({
       </div>
       <div className="space-y-2">
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-          Charge state
+          {t('Charge state')}
         </p>
         <div className="divide-y rounded-lg border">
           {CHARGE_STATE.map(def => (

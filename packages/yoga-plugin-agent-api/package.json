@@ -59,19 +59,18 @@
     "graphql-yoga": "^5.24.0 || ^6.0.0"
   },
   "dependencies": {
-    "@graphql-tools/utils": "13.2.2",
+    "@graphql-tools/utils": "13.2.4",
     "@whatwg-node/promise-helpers": "2.0.2"
   },
   "devDependencies": {
     "@graphql-yoga/plugin-defer-stream": "4.2.0",
     "@types/node": "26.6.12",
-    "@typescript/native": "npm:typescript@7.1.2",
     "bob-the-bundler": "7.0.1",
-    "graphql": "16.15.0",
-    "graphql-yoga": "6.2.0",
+    "graphql": "17.1.0",
+    "graphql-yoga": "6.2.1",
     "oxlint": "1.98.0",
-    "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "5.1.1"
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

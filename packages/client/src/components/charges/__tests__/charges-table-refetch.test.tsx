@@ -2,7 +2,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FollowUpsProvider, useFollowUps } from '../../../providers/follow-ups.js';

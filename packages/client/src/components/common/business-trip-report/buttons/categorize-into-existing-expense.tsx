@@ -9,6 +9,7 @@ import {
   type UncategorizedTransactionsByBusinessTripQuery,
 } from '../../../../gql/graphql.js';
 import { useCategorizeIntoExistingBusinessTripExpense } from '../../../../hooks/use-categorize-into-existing-business-trip-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
@@ -49,7 +50,7 @@ export function CategorizeIntoExistingExpense(props: {
 
   return (
     <>
-      <Tooltip content="Attach Uncategorized Transaction">
+      <Tooltip content={t('Attach Uncategorized Transaction')}>
         <Button
           variant="outline"
           size="icon"
@@ -136,7 +137,9 @@ function ModalContent({
             // grid rows; ComboBox gives each option a second line, so they are joined into it.
             description: [
               transaction.sourceDescription,
-              transaction.referenceKey ? `Reference: ${transaction.referenceKey}` : null,
+              transaction.referenceKey
+                ? t('Reference: {key}', { key: transaction.referenceKey })
+                : null,
             ]
               .filter((part): part is string => !!part)
               .join(' · '),
@@ -148,14 +151,19 @@ function ModalContent({
 
   useEffect(() => {
     if (error) {
-      toast.error('Error', {
-        description: 'Oops, we have an error fetching transactions to categorize',
+      toast.error(t('Error'), {
+        description: t('Oops, we have an error fetching transactions to categorize'),
       });
     }
   }, [error]);
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Set Transaction Category">
+    <PopUpModal
+      opened={opened}
+      onClose={close}
+      withCloseButton
+      title={t('Set Transaction Category')}
+    >
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3 mt-3">
         <Controller
           name="transactionId"
@@ -165,9 +173,9 @@ function ModalContent({
               {...field}
               data={uncategorizedTransactions}
               disabled={fetchingUncategorizedTransactions}
-              label="Transactions"
+              label={t('Transactions')}
               required
-              placeholder="Scroll to see all options"
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
               onChange={transactionId => {
                 const transaction = uncategorizedTransactions.find(
@@ -191,17 +199,12 @@ function ModalContent({
               hideControls
               decimalScale={2}
               error={fieldState.error?.message}
-              label="Amount"
+              label={t('Amount')}
             />
           )}
         />
         <div className="flex justify-center gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            Confirm
-          </button>
+          <Button type="submit">{t('Confirm')}</Button>
         </div>
       </form>
       <LoadingOverlay visible={updatingInProcess} blur={1} />

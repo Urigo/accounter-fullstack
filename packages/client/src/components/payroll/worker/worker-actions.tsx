@@ -10,6 +10,7 @@ import {
   useInviteEmployee,
   useRecordPayslipConsent,
 } from '../../../hooks/use-payroll-worker-mutations.js';
+import { t, tc } from '../../../i18n/index.js';
 import { InvitationLink } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -33,10 +34,10 @@ import { Label } from '../../ui/label.js';
 import type { WorkerDetails } from './types.js';
 
 export const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
-  [PayslipConsentMethod.SelfService]: 'In self-service',
-  [PayslipConsentMethod.SignedForm]: 'Signed form',
-  [PayslipConsentMethod.Email]: 'By email',
-  [PayslipConsentMethod.Other]: 'Other',
+  [PayslipConsentMethod.SelfService]: t('In self-service'),
+  [PayslipConsentMethod.SignedForm]: t('Signed form'),
+  [PayslipConsentMethod.Email]: t('By email'),
+  [PayslipConsentMethod.Other]: t('Other'),
 };
 
 type Props = {
@@ -72,7 +73,7 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
           }}
         >
           <MailPlus className="size-4" />
-          {worker.invitationPending ? 'Invite again' : 'Invite to self-service'}
+          {worker.invitationPending ? t('Invite again') : t('Invite to self-service')}
         </Button>
       )}
 
@@ -81,12 +82,12 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
           <DropdownMenuTrigger asChild>
             <Button variant="outline" disabled={recording}>
               <ShieldCheck className="size-4" />
-              {worker.payslipConsent ? 'Payslip consent ✓' : 'Record payslip consent'}
+              {worker.payslipConsent ? t('Payslip consent ✓') : t('Record payslip consent')}
               <ChevronDown className="size-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuLabel>Consent to digital payslips given by</DropdownMenuLabel>
+            <DropdownMenuLabel>{t('Consent to digital payslips given by')}</DropdownMenuLabel>
             {Object.values(PayslipConsentMethod)
               .filter(method => method !== PayslipConsentMethod.SelfService)
               .map(method => (
@@ -112,7 +113,7 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
                     }
                   }}
                 >
-                  Clear consent (withdrawn)
+                  {t('Clear consent (withdrawn)')}
                 </DropdownMenuItem>
               </>
             )}
@@ -124,14 +125,14 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
         <DropdownMenuTrigger asChild>
           <Button variant="outline" disabled={downloading}>
             <FileDown className="size-4" />
-            Forms
+            {t('Forms')}
             <ChevronDown className="size-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-64">
           <div className="flex items-center gap-2 px-2 py-1.5">
             <Label htmlFor="worker-form-year" className="text-xs">
-              Tax year
+              {t('Tax year')}
             </Label>
             <Input
               id="worker-form-year"
@@ -148,14 +149,14 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
               downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
             }
           >
-            Form 101 (pre-filled, to sign)
+            {t('Form 101 (pre-filled, to sign)')}
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() =>
               downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
             }
           >
-            Form 106 (annual statement)
+            {t('Form 106 (annual statement)')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -165,13 +166,13 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
           {invitation ? (
             <div className="flex flex-col gap-4">
               <DialogHeader>
-                <DialogTitle>Send {worker.name} this link</DialogTitle>
-                <DialogDescription>The invitation was created.</DialogDescription>
+                <DialogTitle>{t('Send {name} this link', { name: worker.name })}</DialogTitle>
+                <DialogDescription>{t('The invitation was created.')}</DialogDescription>
               </DialogHeader>
               <InvitationLink token={invitation.token} email={invitation.email} />
               <DialogFooter>
                 <Button type="button" onClick={() => setInviteOpen(false)}>
-                  Done
+                  {tc('button', 'Done')}
                 </Button>
               </DialogFooter>
             </div>
@@ -193,15 +194,17 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
               }}
             >
               <DialogHeader>
-                <DialogTitle>Invite {worker.name} to self-service</DialogTitle>
+                <DialogTitle>
+                  {t('Invite {name} to self-service', { name: worker.name })}
+                </DialogTitle>
                 <DialogDescription>
-                  They will sign in with the employee role and see only their own payslips, forms
-                  and month inputs. You get a link to send them; if this email already signs in to
-                  this business, the worker is linked to that login instead.
+                  {t(
+                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. You get a link to send them; if this email already signs in to this business, the worker is linked to that login instead.',
+                  )}
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="invite-email">Email</Label>
+                <Label htmlFor="invite-email">{t('Email')}</Label>
                 <Input
                   id="invite-email"
                   type="email"
@@ -212,10 +215,10 @@ export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElemen
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
-                  Cancel
+                  {t('Cancel')}
                 </Button>
                 <Button type="submit" disabled={inviting || !email.trim()}>
-                  Create invitation
+                  {t('Create invitation')}
                 </Button>
               </DialogFooter>
             </form>

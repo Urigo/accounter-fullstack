@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-table';
 import { Card } from '@/components/ui/card.js';
 import { tableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../../../i18n/index.js';
 import type { RecordsTable_records$key } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { useRefreshCharge } from '../../../../relay/all-charges/charges-list.js';
 import { RowExpansion } from '../../../../relay/all-charges/row-expansion.js';
@@ -195,7 +196,7 @@ export const RecordsTable = ({
           >
             {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
           </Button>
-          {side === 'income' ? 'Income' : 'Deductible expenses'}
+          {side === 'income' ? t('Income') : t('Deductible expenses')}
         </h2>
       </div>
       {isOpened && (
@@ -213,7 +214,7 @@ export const RecordsTable = ({
                       <Button
                         variant="ghost"
                         onClick={header.column.getToggleSortingHandler()}
-                        className="h-auto p-0 text-xs whitespace-normal text-left hover:bg-transparent"
+                        className="h-auto p-0 text-xs whitespace-normal text-start hover:bg-transparent"
                       >
                         {flexRender(header.column.columnDef.header, header.getContext())}
                         {{
@@ -275,7 +276,7 @@ export const RecordsTable = ({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No results.
+                  {t('No results.')}
                 </TableCell>
               </TableRow>
             )}

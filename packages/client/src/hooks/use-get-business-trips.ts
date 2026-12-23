@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllBusinessTripsDocument, type AllBusinessTripsQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
 type BusinessTrips = Array<NonNullable<AllBusinessTripsQuery['allBusinessTrips']>[number]>;
@@ -21,7 +22,7 @@ export const useGetBusinessTrips = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'business trips');
+  useQueryErrorToast(error, t('business trips'));
 
   const businessTrips = useMemo(() => {
     return [...(data?.allBusinessTrips ?? [])].sort((a, b) => (a.name > b.name ? 1 : -1));

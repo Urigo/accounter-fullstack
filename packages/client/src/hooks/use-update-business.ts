@@ -3,6 +3,7 @@ import {
   type UpdateBusinessMutation,
   type UpdateBusinessMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -40,11 +41,12 @@ export const useUpdateBusiness = (): UseUpdateBusiness => {
   const { fetching, execute } = useApiMutation({
     document: UpdateBusinessDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.businessId}`,
-    loadingMessage: 'Updating business',
-    errorMessage: variables => `Error updating business ID [${variables.businessId}]`,
+    loadingMessage: t('Updating business'),
+    errorMessage: variables =>
+      t('Error updating business ID [{businessId}]', { businessId: variables.businessId }),
     commonErrorPath: 'updateBusiness',
     select: data => data.updateBusiness,
-    successToast: { description: 'Business updated' },
+    successToast: { description: t('Business updated') },
   });
 
   return {

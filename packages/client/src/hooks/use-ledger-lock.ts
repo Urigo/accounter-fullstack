@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { LedgerLockDocument, type LedgerLockMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -23,8 +24,8 @@ export const useLedgerLock = (): UseLedgerLock => {
   const { fetching, execute } = useApiMutation({
     document: LedgerLockDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.date}`,
-    loadingMessage: 'Locking ledger',
-    errorMessage: 'Error locking ledger',
+    loadingMessage: t('Locking ledger'),
+    errorMessage: t('Error locking ledger'),
     commonErrorPath: 'lockLedgerRecords',
     select: data => {
       if (!data.lockLedgerRecords) {
@@ -32,7 +33,7 @@ export const useLedgerLock = (): UseLedgerLock => {
       }
       return data.lockLedgerRecords;
     },
-    successToast: { description: 'Ledger records were locked' },
+    successToast: { description: t('Ledger records were locked') },
   });
 
   const ledgerLock = useCallback(

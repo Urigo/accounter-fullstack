@@ -15,6 +15,17 @@ export default gql`
       reserveDays: Float
       note: String
     ): PayrollMonthInputs! @requiresAuth
+    " Log the caller's own vacation, sick or reserve-duty days, one date or a range (a range skips the weekend days of the caller's work week; Israeli holidays are not skipped). Logging a date again replaces it. The month's totals are added up from its logged days and go to the owner for approval. Allowed until the month is paid, up to twelve months ahead "
+    logMyLeaveDays(
+      from: TimelessDate!
+      to: TimelessDate
+      kind: PayrollLeaveKind!
+      " 1 for a whole day, 0.5 for a half day "
+      portion: Float
+      note: String
+    ): [PayrollLeaveDay!]! @requiresAuth
+    " Remove one of the caller's logged days, by id; the month's totals are added up again. Allowed until the month is paid "
+    removeMyLeaveDay(id: UUID!): Boolean! @requiresAuth
     " Give the caller's own consent to receive payslips digitally (Wage Protection regulations, 2017) "
     giveMyPayslipConsent: Worker! @requiresAuth
   }
@@ -26,7 +37,26 @@ export default gql`
     payslips: [Payslip!]!
     " month inputs of the last twelve months, newest first "
     monthInputs: [PayrollMonthInputs!]!
-    " the latest month whose payroll is not finalized yet, YYYY-MM: the month days can be entered for "
+    " the month days can be entered for, YYYY-MM: last month while it is neither finalized nor paid through salary records, otherwise this month "
     openMonth: String!
+    " days the caller logged, from the open month on, oldest first "
+    leaveDays: [PayrollLeaveDay!]!
+  }
+
+  " kind of a logged day "
+  enum PayrollLeaveKind {
+    VACATION
+    SICK
+    RESERVE
+  }
+
+  " a day an employee logged as vacation, sick or reserve duty "
+  type PayrollLeaveDay {
+    id: UUID!
+    date: TimelessDate!
+    kind: PayrollLeaveKind!
+    " 1 for a whole day, 0.5 for a half day "
+    portion: Float!
+    note: String
   }
 `;

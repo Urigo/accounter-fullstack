@@ -26,6 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/table.js';
+import { t } from '../../i18n/index.js';
 import { paginatedTableFeaturesConfig } from '../../lib/table-features.js';
 import { ChargeRefreshProvider } from '../../providers/charge-refresh.js';
 import { useStoreFragments } from '../use-store-fragment.js';
@@ -192,15 +193,14 @@ export function ChargeRowsTable({
       <div className="flex flex-col w-full">
         {showExport && (
           <div className="flex items-center justify-end gap-3 pb-2">
-            <span className="text-sm text-muted-foreground">{rows.length} charges</span>
+            <span className="text-sm text-muted-foreground">
+              {t('{count} charges', { count: rows.length })}
+            </span>
             <DownloadChargesCsv chargeIds={chargeIds} />
           </div>
         )}
-        <div
-          className="overflow-clip rounded-md border w-full bg-white dark:bg-gray-950"
-          {...approach}
-        >
-          <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-left [&_th_button]:whitespace-normal">
+        <div className="overflow-clip rounded-md border w-full bg-white " {...approach}>
+          <Table className="[&_th]:whitespace-normal [&_td]:whitespace-normal [&_th_button]:h-auto [&_th_button]:min-h-8 [&_th_button]:shrink [&_th_button]:py-1 [&_th_button]:text-start [&_th_button]:whitespace-normal">
             <TableHeader>
               {table.getHeaderGroups().map(headerGroup => (
                 <TableRow key={headerGroup.id}>
@@ -231,7 +231,7 @@ export function ChargeRowsTable({
               ) : (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="h-24 text-center">
-                    No results.
+                    {t('No results.')}
                   </TableCell>
                 </TableRow>
               )}

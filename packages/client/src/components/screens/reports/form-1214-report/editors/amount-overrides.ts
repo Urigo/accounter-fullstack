@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Report1214AmountOverrideInput } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import {
   addRowIssues,
   numberToText,
@@ -98,13 +99,15 @@ export function newOverrideCodeError(
 ): string | null {
   const trimmed = code.trim();
   if (!/^\d{3}$/.test(trimmed)) {
-    return 'A record 1000 code is 3 digits, e.g. 018';
+    return t('A record 1000 code is 3 digits, e.g. 018');
   }
   if (trimmed === RD_TOTAL_CODE) {
-    return `Code ${RD_TOTAL_CODE} is the total of the R&D investments: edit the investments instead`;
+    return t('Code {code} is the total of the R&D investments: edit the investments instead', {
+      code: RD_TOTAL_CODE,
+    });
   }
   if (drafts.some(draft => draft.code === trimmed)) {
-    return `Code ${trimmed} already has an override`;
+    return t('Code {code} already has an override', { code: trimmed });
   }
   return null;
 }
@@ -121,7 +124,7 @@ export function addAmountOverrideDraft(
 /** Why an override amount cannot be saved, or `null`. Amounts may be negative; 0 is kept. */
 export function overrideAmountError(amount: string): string | null {
   return parseOptionalNumber(amount) == null
-    ? 'Enter the amount as a number, or remove the override'
+    ? t('Enter the amount as a number, or remove the override')
     : null;
 }
 
@@ -137,7 +140,12 @@ export function buildAmountOverridesInput(
   for (const draft of drafts) {
     const amount = parseOptionalNumber(draft.amount);
     if (amount == null) {
-      return parseError(`Code ${draft.code}: ${overrideAmountError(draft.amount)}`);
+      return parseError(
+        t('Code {code}: {error}', {
+          code: draft.code,
+          error: overrideAmountError(draft.amount) ?? '',
+        }),
+      );
     }
     input.push({ code: draft.code, amount });
   }

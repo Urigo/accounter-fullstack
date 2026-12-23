@@ -1,5 +1,6 @@
 import type { AnnualAuditSetupTarget } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../../../../i18n/index.js';
 
 /**
  * Where each fact of the setup step is edited. The business pages are the owner's own (contact and
@@ -43,18 +44,18 @@ export function setupTargetHref(
 
 /** The label of the link to a target's screen. */
 export const SETUP_TARGET_LABELS: Record<AnnualAuditSetupTarget, string> = {
-  BUSINESS_CONTACT: 'Business contact details',
-  BUSINESS_ADMIN: 'Business admin settings',
-  TAX_INCENTIVES: 'Tax incentives',
-  REPORT_1214: 'Form 1214',
-  REPORT_1214_COMPANY: '1214 company details',
-  REPORT_1214_DECLARATIONS: '1214 declarations',
-  REPORT_1214_OTHER_DETAILS: '1214 other details',
-  REPORT_1214_SHAREHOLDERS: 'Shareholders',
-  REPORT_1214_RELATED_COMPANIES: '1214 related companies',
-  REPORT_1214_RD_INVESTMENTS: '1214 R&D investments',
-  REPORT_973: 'Form 973',
-  REPORT_901A: 'Form 901א',
-  WORKERS: 'Workers',
+  BUSINESS_CONTACT: t('Business contact details'),
+  BUSINESS_ADMIN: t('Business admin settings'),
+  TAX_INCENTIVES: t('Tax incentives'),
+  REPORT_1214: t('Form 1214'),
+  REPORT_1214_COMPANY: t('1214 company details'),
+  REPORT_1214_DECLARATIONS: t('1214 declarations'),
+  REPORT_1214_OTHER_DETAILS: t('1214 other details'),
+  REPORT_1214_SHAREHOLDERS: t('Shareholders'),
+  REPORT_1214_RELATED_COMPANIES: t('1214 related companies'),
+  REPORT_1214_RD_INVESTMENTS: t('1214 R&D investments'),
+  REPORT_973: t('Form 973'),
+  REPORT_901A: t('Form 901א'),
+  WORKERS: t('Workers'),
   NONE: '',
 };

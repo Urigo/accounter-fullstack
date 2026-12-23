@@ -257,6 +257,13 @@ export const securityExecutionFields = graphql`
       raw
       formatted
     }
+    eventDate {
+      id
+      date
+      source
+      note
+      isLocked
+    }
   }
 `;
 
@@ -356,22 +363,5 @@ export const newDocumentDraft = graphql`
     linkedDocumentIds
     linkedPaymentId
     linkType
-  }
-`;
-
-export const taxCategoryFormFields = graphql`
-  fragment sharedFragments_TaxCategoryFormFields on TaxCategory {
-    id
-    ownerId
-    name
-    sortCode {
-      id
-      key
-      name
-    }
-    irsCode
-    taxExcluded
-    revalueAtYearEnd
-    isActive
   }
 `;

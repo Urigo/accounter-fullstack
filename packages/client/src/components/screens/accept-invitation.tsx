@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useAcceptInvitation } from '@/hooks/use-accept-invitation.js';
 import { useLogout } from '@/hooks/use-logout.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 type AcceptInvitationError = {
@@ -23,16 +24,17 @@ export function describeAcceptInvitationError(error: AcceptInvitationError): {
   const code =
     typeof graphQLError?.extensions?.code === 'string' ? graphQLError.extensions.code : null;
   const fallback: Record<string, string> = {
-    TOKEN_EXPIRED: 'This invitation link has expired. Please request a new one.',
-    TOKEN_ALREADY_USED: 'This invitation has already been used.',
-    INVITATION_EMAIL_MISMATCH:
+    TOKEN_EXPIRED: t('This invitation link has expired. Please request a new one.'),
+    TOKEN_ALREADY_USED: t('This invitation has already been used.'),
+    INVITATION_EMAIL_MISMATCH: t(
       'You are signed in with a different email address than the one this invitation was sent to.',
-    EMAIL_NOT_VERIFIED: 'Your sign-in email address is not verified.',
-    TOKEN_INVALID: 'This invitation link is not valid. Check that you used the full link.',
+    ),
+    EMAIL_NOT_VERIFIED: t('Your sign-in email address is not verified.'),
+    TOKEN_INVALID: t('This invitation link is not valid. Check that you used the full link.'),
   };
   return {
     code,
-    message: graphQLError?.message || (code && fallback[code]) || 'An error occurred',
+    message: graphQLError?.message || (code && fallback[code]) || t('An error occurred'),
   };
 }
 
@@ -47,9 +49,9 @@ export function AcceptInvitationPage(): ReactElement {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
-          <h1 className="text-2xl font-bold">Invalid invitation link</h1>
+          <h1 className="text-2xl font-bold">{t('Invalid invitation link')}</h1>
           <p className="text-muted-foreground">
-            This invitation link is incomplete. Please use the full link from your email.
+            {t('This invitation link is incomplete. Please use the full link from your email.')}
           </p>
         </div>
       </div>
@@ -61,9 +63,9 @@ export function AcceptInvitationPage(): ReactElement {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
-          <h1 className="text-2xl font-bold">Loading invitation...</h1>
+          <h1 className="text-2xl font-bold">{t('Loading invitation...')}</h1>
           <p className="text-muted-foreground">
-            Please wait while we check your authentication status.
+            {t('Please wait while we check your authentication status.')}
           </p>
         </div>
       </div>
@@ -75,9 +77,9 @@ export function AcceptInvitationPage(): ReactElement {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
-          <h1 className="text-2xl font-bold">You&apos;ve been invited!</h1>
+          <h1 className="text-2xl font-bold">{t("You've been invited!")}</h1>
           <p className="text-muted-foreground">
-            Please log in or create an account to accept this invitation.
+            {t('Please log in or create an account to accept this invitation.')}
           </p>
           <Button
             onClick={() => {
@@ -95,7 +97,7 @@ export function AcceptInvitationPage(): ReactElement {
               });
             }}
           >
-            Login / Create Account
+            {t('Login / Create Account')}
           </Button>
         </div>
       </div>
@@ -118,7 +120,7 @@ export function AcceptInvitationPage(): ReactElement {
   return (
     <div className="flex items-center justify-center h-screen">
       <div className="text-center max-w-sm space-y-4">
-        <h1 className="text-2xl font-bold">Accept Invitation</h1>
+        <h1 className="text-2xl font-bold">{t('Accept Invitation')}</h1>
         {describedError && (
           <p className="text-destructive" role="alert">
             {describedError.message}
@@ -126,11 +128,11 @@ export function AcceptInvitationPage(): ReactElement {
         )}
         <div className="flex gap-2 justify-center">
           <Button onClick={handleAccept} disabled={fetching}>
-            {fetching ? 'Accepting...' : 'Accept Invitation'}
+            {fetching ? t('Accepting...') : t('Accept Invitation')}
           </Button>
           {canSwitchAccount && (
             <Button variant="outline" onClick={handleLogout}>
-              Sign out
+              {t('Sign out')}
             </Button>
           )}
         </div>

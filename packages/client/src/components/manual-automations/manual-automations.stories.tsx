@@ -194,6 +194,60 @@ const swiftMerges: ManualAutomationsRunEvent[] = [
   },
 ];
 
+const ownTransfers: ManualAutomationsRunEvent[] = [
+  {
+    __typename: 'OwnTransferCounterpartySet',
+    counterparty: { id: 'business-payoneer', name: 'Payoneer' },
+    transaction: transaction('deposit-1', {
+      eventDate: '2026-11-20',
+      amount: '$ 972.50',
+      description: 'Transfer EXAMPLE SOF',
+      account: 'Poalim USD ••1234',
+    }),
+  },
+  {
+    __typename: 'ChargesMergedByReference',
+    reference: '900000001',
+    baseCharge: {
+      id: 'charge-withdrawal',
+      userDescription: 'Payoneer to Poalim transfer',
+      minEventDate: '2026-11-18',
+      totalAmount: { formatted: '$ -7.50' },
+      counterparty: null,
+    },
+    mergedCharges: [
+      {
+        id: 'charge-deposit',
+        description: 'Transfer EXAMPLE SOF',
+        date: '2026-11-18',
+        amount: { formatted: '$ 1,992.50' },
+      },
+    ],
+  },
+];
+
+const invoicePaymentMerges: ManualAutomationsRunEvent[] = [
+  {
+    __typename: 'ChargesMergedByReference',
+    reference: '10234',
+    baseCharge: {
+      id: 'charge-invoice',
+      userDescription: 'Consulting, November',
+      minEventDate: '2026-11-25',
+      totalAmount: { formatted: '$ 1,500.00' },
+      counterparty: { id: 'business-acme', name: 'Acme Inc' },
+    },
+    mergedCharges: [
+      {
+        id: 'charge-payment',
+        description: 'Payment from ACME INC | 10234',
+        date: '2026-11-25',
+        amount: { formatted: '$ 1,500.00' },
+      },
+    ],
+  },
+];
+
 const deelPaymentMerges: ManualAutomationsRunEvent[] = [
   {
     __typename: 'ChargesMergedByReference',
@@ -231,6 +285,23 @@ const completedRun: ManualAutomationsRunEvent[] = [
   status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Running),
   ...swiftMerges,
   status(ManualAutomationStep.MergeSwiftCharges, ManualAutomationStepState.Succeeded, {
+    affectedCount: 1,
+  }),
+  status(ManualAutomationStep.MergeOwnAccountTransfers, ManualAutomationStepState.Running),
+  ...ownTransfers,
+  status(
+    ManualAutomationStep.MergeOwnAccountTransfers,
+    ManualAutomationStepState.CompletedWithErrors,
+    {
+      affectedCount: 2,
+      errors: [
+        'Left the withdrawal "900000002" of 2026-11-20 (-980.00 USD) for you to merge: more than one transfer of this amount fits',
+      ],
+    },
+  ),
+  status(ManualAutomationStep.MergeInvoicePayments, ManualAutomationStepState.Running),
+  ...invoicePaymentMerges,
+  status(ManualAutomationStep.MergeInvoicePayments, ManualAutomationStepState.Succeeded, {
     affectedCount: 1,
   }),
   status(ManualAutomationStep.FillCreditcardDebitDates, ManualAutomationStepState.Running),

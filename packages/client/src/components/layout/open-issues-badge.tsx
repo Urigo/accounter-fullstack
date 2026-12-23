@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
 import { MessageSquareWarning } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOpenIssuesCount } from '../../hooks/use-open-issues-count.js';
+import { t } from '../../i18n/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { Tooltip } from '../common/tooltip.js';
 
@@ -11,9 +12,13 @@ export function OpenIssuesBadgeView({ count }: { count: number }): ReactElement 
   if (count === 0) {
     return null;
   }
-  const issues = `${count} open issue${count === 1 ? '' : 's'}`;
+  const issues = count === 1 ? t('1 open issue') : t('{count} open issues', { count });
+  const inDiscussions =
+    count === 1
+      ? t('1 open issue in discussions')
+      : t('{count} open issues in discussions', { count });
   return (
-    <Tooltip asChild content={`${issues} in discussions`}>
+    <Tooltip asChild content={inDiscussions}>
       <Link
         to={ROUTES.CHARGES.DISCUSSIONS()}
         aria-label={issues}
@@ -22,7 +27,7 @@ export function OpenIssuesBadgeView({ count }: { count: number }): ReactElement 
       >
         <MessageSquareWarning className="size-4" />
         <span>{count.toLocaleString()}</span>
-        <span className="hidden xl:inline">open</span>
+        <span className="hidden xl:inline">{t('open')}</span>
       </Link>
     </Tooltip>
   );

@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import type { AllTaxCategoriesForScreenQuery } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 
 interface Props {
   data: AllTaxCategoriesForScreenQuery['taxCategories'][number];
@@ -8,7 +9,7 @@ interface Props {
 export const SortCode = ({ data }: Props): ReactElement => {
   const { sortCode } = data;
   if (!sortCode) {
-    return <span className="text-muted-foreground">N/A</span>;
+    return <span className="text-muted-foreground">{t('N/A')}</span>;
   }
   return (
     <div className="flex flex-col leading-tight">

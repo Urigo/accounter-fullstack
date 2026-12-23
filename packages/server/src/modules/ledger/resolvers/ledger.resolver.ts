@@ -1,11 +1,7 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { type Injector } from 'graphql-modules';
 import { Repeater } from 'graphql-yoga';
-import {
-  ChargeSortByField,
-  type Resolvers,
-  type ResolversTypes,
-} from '../../../__generated__/types.js';
+import type { Resolvers, ResolversTypes } from '../../../__generated__/types.js';
 import { getLogger, serializeError } from '../../../observability/log.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
@@ -20,8 +16,9 @@ import {
   getChargeDocumentsMeta,
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
+import { fetchAllFilteredCharges } from '../../charges/helpers/filtered-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { accountant_statusArray, type IGetChargesByIdsResult } from '../../charges/types.js';
+import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import {
@@ -367,45 +364,15 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       const { injector } = context;
       const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-      // handle sort column
-      let sortColumn: 'event_date' | 'event_amount' | 'abs_event_amount' = 'event_date';
-      switch (filters?.sortBy?.field) {
-        case ChargeSortByField.Amount:
-          sortColumn = 'event_amount';
-          break;
-        case ChargeSortByField.AbsAmount:
-          sortColumn = 'abs_event_amount';
-          break;
-        case ChargeSortByField.Date:
-          sortColumn = 'event_date';
-          break;
-      }
-
-      const charges = await injector
-        .get(ChargesProvider)
-        .getChargesByFilters({
-          ownerIds: filters?.byOwners,
-          fromDate: filters?.fromDate,
-          toDate: filters?.toDate,
+      // The same filter set as the charge lists, so a filter the screen offers (charge types,
+      // exclusions, free text, ...) is never silently ignored here.
+      const charges = await fetchAllFilteredCharges(injector, {
+        filters: {
+          ...filters,
           // The ledger lock bounds `fromAnyDate`, not `fromDate`: see the helper.
           fromAnyDate: getLedgerValidationFromAnyDate(ledgerLock, filters?.fromAnyDate),
-          toAnyDate: filters?.toAnyDate,
-          sortColumn,
-          asc: filters?.sortBy?.asc !== false,
-          chargeType: filters?.chargesType,
-          businessIds: filters?.byBusinesses,
-          withoutInvoice: filters?.withoutInvoice,
-          withoutReceipt: filters?.withoutReceipt,
-          withoutDocuments: filters?.withoutDocuments,
-          withoutLedger: filters?.withoutLedger,
-          tags: filters?.byTags,
-          accountantStatuses: filters?.accountantStatus as accountant_statusArray | undefined,
-        })
-        .catch(e => {
-          const message = 'Error fetching charges';
-          console.error(`${message}: ${e}`);
-          throw new Error(message);
-        });
+        },
+      });
 
       const limitedCharges = limit ? charges.slice(0, limit) : charges;
 

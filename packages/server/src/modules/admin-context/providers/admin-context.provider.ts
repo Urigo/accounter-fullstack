@@ -64,7 +64,7 @@ const getAdminContextWithSecurityBusinesses = sql<IGetAdminContextWithSecurityBu
       SELECT bs.id
       FROM accounter_schema.businesses_securities bs
       WHERE bs.owner_id = ba.id
-    ) AS own_security_business_ids
+    ) AS "own_security_business_ids!"
   FROM accounter_schema.businesses_admin ba
   WHERE ba.id = $ownerId!
     AND ba.default_tax_category_id IS NOT NULL;
@@ -872,6 +872,24 @@ export class AdminContextProvider {
       this.adminContextByOwnerIdLoader.clear(ownerId);
     }
     return moved;
+  }
+
+  /**
+   * The owner's ledger lock date, read inside the caller's transaction with the admin-context row
+   * locked until that transaction ends. `moveLedgerLock` takes the same row lock, so the lock
+   * cannot move between a check made on this date and a write that follows it on `client`.
+   */
+  public async getLedgerLockForUpdate(
+    client: Parameters<typeof getLedgerLockForUpdate.run>[1],
+  ): Promise<TimelessDateString | null> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [current] = await getLedgerLockForUpdate.run({ ownerId }, client);
+    if (!current) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return current.ledger_lock ?? null;
   }
 
   /**

@@ -1,13 +1,18 @@
-import { type ReactElement } from 'react';
-import { useQuery } from 'urql';
+import type { ReactElement } from 'react';
+import { graphql } from 'react-relay';
 import { ROUTES } from '@/router/routes.js';
-import { EditChargeDocument } from '../../../gql/graphql.js';
-import { AccounterSpinner } from '../../ui/accounter-spinner.js';
-import { CopyToClipboardButton, EditCharge, PopUpDrawer } from '../index.js';
+import { t } from '../../../i18n/index.js';
+import type { EditChargeModalQuery } from '../../../relay/__generated__/EditChargeModalQuery.graphql.js';
+import { useFormQuery } from '../../../relay/form-query.js';
+import { FormPanel, FormPanelPlaceholder, RecordId } from '../form-panel/index.js';
+import { EditCharge } from '../index.js';
 
-// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query EditCharge($chargeId: UUID!) {
+/**
+ * Objects the tables read too (tags, suggestions) are selected with the fields those read: the
+ * answer goes into the store they share, and one they do not know yet must not arrive half filled.
+ */
+const editChargeModalQuery = graphql`
+  query EditChargeModalQuery($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
       id
       __typename
@@ -29,12 +34,15 @@ import { CopyToClipboardButton, EditCharge, PopUpDrawer } from '../index.js';
       }
       tags {
         id
+        name
+        namePath
       }
       missingInfoSuggestions {
-        ... on ChargeSuggestions {
-          tags {
-            id
-          }
+        description
+        tags {
+          id
+          name
+          namePath
         }
       }
       optionalVAT
@@ -59,45 +67,39 @@ interface Props {
   onChange?: () => void;
 }
 
-export const EditChargeModal = ({ chargeId, close, onChange }: Props): ReactElement | null => {
-  const [{ data: chargeData, fetching: fetchingCharge }] = useQuery({
-    query: EditChargeDocument,
-    variables: {
-      chargeId: chargeId!,
-    },
-    pause: !chargeId,
-  });
+/** Mounted while the panel is open, and anew for each charge, so every opening reads it again. */
+export const EditChargeModal = ({ chargeId, close, onChange }: Props): ReactElement | null =>
+  chargeId ? (
+    <EditChargePanel key={chargeId} chargeId={chargeId} close={close} onChange={onChange} />
+  ) : null;
 
-  const charge = chargeData?.charge;
-
-  if (!chargeId) {
-    return null;
-  }
+function EditChargePanel({
+  chargeId,
+  close,
+  onChange,
+}: Props & { chargeId: string }): ReactElement {
+  const { data, fetching } = useFormQuery<EditChargeModalQuery>(editChargeModalQuery, { chargeId });
+  const charge = data?.charge;
 
   return (
-    <PopUpDrawer
-      modalSize="fit-content"
-      position="bottom"
-      title={
-        <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Edit Charge:</h1>
-          <div className="flex flex-row gap-2">
-            ID: {chargeId}
-            <CopyToClipboardButton
-              isLink
-              content={`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`}
-            />
-          </div>
-        </div>
-      }
-      opened={!!chargeId}
+    <FormPanel
       onClose={close}
+      title={t('Edit Charge')}
+      description={
+        <>
+          {charge?.counterparty && <bdi>{charge.counterparty.name}</bdi>}
+          <RecordId
+            id={chargeId}
+            link={`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`}
+          />
+        </>
+      }
     >
-      {fetchingCharge || !charge ? (
-        <AccounterSpinner className="my-5 self-center" />
-      ) : (
+      {charge ? (
         <EditCharge charge={charge} close={close} onChange={onChange ?? (() => {})} />
+      ) : (
+        <FormPanelPlaceholder failed={!fetching} />
       )}
-    </PopUpDrawer>
+    </FormPanel>
   );
-};
+}

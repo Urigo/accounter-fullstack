@@ -1,3 +1,5 @@
+import { t } from '../../../../i18n/index.js';
+
 /** The page sections (element ids) a form 1214 issue path can point to. */
 export type Form1214Section =
   | 'shareholders'
@@ -32,7 +34,7 @@ export function form1214SectionOfPath(
   return root ? SECTION_BY_ROOT[root] : undefined;
 }
 
-export const GENERAL_ISSUES_GROUP = 'General';
+export const GENERAL_ISSUES_GROUP = t('General');
 
 export type Form1214IssueGroup<T> = {
   /** The issues' path, or `General` for report-level issues (no path). */

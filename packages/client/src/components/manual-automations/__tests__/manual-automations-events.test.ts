@@ -131,6 +131,33 @@ describe('groupAutomationEvents', () => {
     ]).description).toMatch(/^2 charges merged/);
   });
 
+  it('keeps the own-transfer and invoice-payment merges apart, and counts what they changed', () => {
+    const transferMerge: ManualAutomationsRunEvent = { ...merge, reference: 'withdrawal-1' };
+    const paymentMerge: ManualAutomationsRunEvent = { ...merge, reference: '10234' };
+    const counterpartySet: ManualAutomationsRunEvent = {
+      __typename: 'OwnTransferCounterpartySet',
+      transaction: transaction('deposit-1'),
+      counterparty: { id: 'business-wallet', name: 'Wallet' },
+    };
+    const events = [
+      status(ManualAutomationStep.MergeOwnAccountTransfers, ManualAutomationStepState.Running),
+      counterpartySet,
+      transferMerge,
+      status(ManualAutomationStep.MergeOwnAccountTransfers, ManualAutomationStepState.Succeeded, { affectedCount: 2 }),
+      status(ManualAutomationStep.MergeInvoicePayments, ManualAutomationStepState.Running),
+      paymentMerge,
+    ];
+    const view = groupAutomationEvents(events);
+
+    expect(view.ownTransferMerges).toEqual([transferMerge]);
+    expect(view.ownTransferCounterparties).toEqual([counterpartySet]);
+    expect(view.invoicePaymentMerges).toEqual([paymentMerge]);
+    expect(view.mergedCharges).toEqual([]);
+    expect(summarizeAutomationEvents(events).description).toMatch(
+      /^4 charges merged .* 1 counterparty set on transfers between your accounts/,
+    );
+  });
+
   it('keeps the securities withholding corrections apart from the other merges, and counts them', () => {
     const correctionMerge: ManualAutomationsRunEvent = { ...merge, reference: '7654321 2025-03-19' };
     const events = [

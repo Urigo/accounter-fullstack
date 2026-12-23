@@ -3,7 +3,8 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -53,7 +54,7 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
     FROM accounter_schema.business_trips_attendees
     GROUP BY business_trips_attendees.business_trip_id)
   SELECT DISTINCT ON (bt.id) bt.*,
-    btc.charge_id,
+    btc.charge_id AS "charge_id?",
     business_trips_dates.from_date,
     business_trips_dates.to_date
   FROM accounter_schema.business_trips bt
@@ -61,11 +62,12 @@ const getBusinessTripsByDates = sql<IGetBusinessTripsByDatesQuery>`
     ON bt.id = btc.business_trip_id
   LEFT JOIN business_trips_dates
     ON business_trips_dates.id = bt.id
-  WHERE business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date < $toDate ;`;
+  WHERE business_trips_dates.from_date >= $fromDate AND business_trips_dates.to_date < $toDate
+    AND ($ownerId::UUID IS NULL OR bt.owner_id = $ownerId);`;
 
 const updateChargeBusinessTrip = sql<IUpdateChargeBusinessTripQuery>`
   INSERT INTO accounter_schema.business_trip_charges (charge_id, business_trip_id, owner_id)
-  VALUES($chargeId, $businessTripId, $ownerId)
+  VALUES($chargeId!, $businessTripId, $ownerId!)
   ON CONFLICT (charge_id) 
   DO 
     UPDATE SET business_trip_id = $businessTripId
@@ -105,7 +107,7 @@ const updateBusinessTrip = sql<IUpdateBusinessTripQuery>`
 
 const insertBusinessTrip = sql<IInsertBusinessTripQuery>`
   INSERT INTO accounter_schema.business_trips (name, destination, trip_purpose, owner_id)
-  VALUES($name, $destinationCode, $tripPurpose, $ownerId)
+  VALUES($name!, $destinationCode, $tripPurpose, $ownerId!)
   RETURNING id;`;
 
 const updateAccountantApproval = sql<IUpdateAccountantApprovalQuery>`
@@ -138,7 +140,7 @@ export class BusinessTripsProvider {
       },
       this.db,
     );
-    return businessTripsIds.map(id => businessTrips.find(record => record.id === id));
+    return findByKeys(businessTripsIds, businessTrips, record => record.id);
   }
 
   public getBusinessTripsByIdLoader = new DataLoader(
@@ -153,7 +155,7 @@ export class BusinessTripsProvider {
       },
       this.db,
     );
-    return chargeIds.map(id => businessTrips.find(record => record.charge_id === id));
+    return findByKeys(chargeIds, businessTrips, record => record.charge_id);
   }
 
   public getBusinessTripsByChargeIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -178,6 +180,11 @@ export class BusinessTripsProvider {
     this.batchChargeIdsByBusinessTripIds(ids),
   );
 
+  /**
+   * Trips whose attendee dates fall in [fromDate, toDate). Without `ownerId` these are the trips of
+   * every business in the request's read scope; pass it to read one business's trips (the tax
+   * computation does, so that a scope of several businesses does not mix them).
+   */
   public getBusinessTripsByDates(params: IGetBusinessTripsByDatesParams) {
     return getBusinessTripsByDates.run(params, this.db);
   }
@@ -227,7 +234,7 @@ export class BusinessTripsProvider {
     return updateBusinessTrip.run(params, this.db);
   }
 
-  public async insertBusinessTrip(params: IInsertBusinessTripParams) {
+  public async insertBusinessTrip(params: OptionalOwnerId<IInsertBusinessTripParams>) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTrip.run(reassureOwnerIdExists(params, ownerId), this.db);
   }

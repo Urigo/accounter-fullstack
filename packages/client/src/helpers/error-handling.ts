@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import type { OperationResult } from 'urql';
+import { t } from '../i18n/index.js';
 
 export type NonCommonError<T, K extends keyof T | undefined = undefined> = K extends keyof T
   ? Omit<T, K> & { [K in keyof T]: Exclude<T[K], { __typename: 'CommonError' }> }
@@ -32,11 +33,15 @@ export function handleCommonErrors<T extends object, K extends undefined | keyof
       // operation was rejected (the server masks unexpected errors, so no internals leak here).
       const graphqlMessage = error.graphQLErrors?.[0]?.message;
       console.error(error);
-      throw new Error(`${baseMessage}: ${graphqlMessage || 'Error occurred'}`);
+      throw new Error(
+        graphqlMessage
+          ? `${baseMessage}: ${graphqlMessage}`
+          : t('{baseMessage}: Error occurred', { baseMessage }),
+      );
     }
 
     if (!res.data) {
-      throw new Error(`${baseMessage}: No data`);
+      throw new Error(t('{baseMessage}: No data', { baseMessage }));
     }
 
     // handle common error
@@ -53,7 +58,7 @@ export function handleCommonErrors<T extends object, K extends undefined | keyof
 
     return res.data as NonCommonError<T, K>;
   } catch (e) {
-    toast.error('Error', {
+    toast.error(t('Error'), {
       id: notificationId,
       description: (e as Error).message,
       duration: 100_000,

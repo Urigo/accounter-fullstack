@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.js';
+
 /** A non-production environment the header marks, so its data is never taken for the real books. */
 export type AppEnvironment = {
   label: 'LOCAL' | 'STAGING' | 'PREVIEW';
@@ -27,13 +29,22 @@ export function describeAppEnvironment(graphqlUrl: string, mode: string): AppEnv
   }
 
   if (hostname && isLocalHost(hostname)) {
-    return { label: 'LOCAL', description: `Local API at ${new URL(graphqlUrl).host}` };
+    return {
+      label: 'LOCAL',
+      description: t('Local API at {host}', { host: new URL(graphqlUrl).host }),
+    };
   }
   if (hostname.includes('staging') || mode === 'staging') {
-    return { label: 'STAGING', description: `Staging API at ${hostname || graphqlUrl}` };
+    return {
+      label: 'STAGING',
+      description: t('Staging API at {host}', { host: hostname || graphqlUrl }),
+    };
   }
   if (mode === 'production') {
     return null;
   }
-  return { label: 'PREVIEW', description: `${mode} build against ${hostname || graphqlUrl}` };
+  return {
+    label: 'PREVIEW',
+    description: t('{mode} build against {host}', { mode, host: hostname || graphqlUrl }),
+  };
 }

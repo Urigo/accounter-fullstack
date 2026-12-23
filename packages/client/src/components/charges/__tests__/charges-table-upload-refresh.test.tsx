@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { Client, Provider, fetchExchange } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargesTable } from '../charges-table.js';
@@ -40,6 +40,7 @@ function makeCharge(overrides: Record<string, unknown> = {}) {
       miscExpensesCount: 0,
       depreciationRecordsCount: 0,
       invalidLedger: null,
+      paymentsAwaitingReceipt: [],
     },
     accountantApproval: 'UNAPPROVED',
     validationData: { missingInfo: [] as string[] },

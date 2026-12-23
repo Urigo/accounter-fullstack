@@ -186,7 +186,8 @@ ledger-reading report there would create an import cycle.
        memoized per operation, and rates and CPI go through DataLoaders.
     3. On success: consideration = proceeds × saleRate; cost = Σ `lots.costLocal`.
     4. On failure: an issue, and the consideration still counts, from the first source that works:
-       `getDisposalProceeds` × the Bank of Israel trade-date rate; else the bank's
+       `getDisposalProceeds` × the Bank of Israel rate of its event date (the trade date of a sale,
+       the redemption date of a redemption: `securityExecutionEventDate`); else the bank's
        `|trade_gross_value_nis|`; else 0 plus an issue.
     5. Israeli withholding = `getWithheldTaxParts(row).israeli` × the sale's rate. Foreign tax on a
        sale becomes an issue.

@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import type { Report973ProfileInput } from '../../../../gql/graphql.js';
+import { language } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import {
   Dialog,
@@ -355,7 +356,7 @@ export function ProfileEditorDialog({
   onRemoveOverride,
 }: DialogProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [lang, setLang] = useState<ReportLang>('en');
+  const [lang, setLang] = useState<ReportLang>(language);
   const t = useProfileLabels(lang);
   const effective = profile?.effectivePartEBaseline;
   // only worth a note when this year inherits the baseline of an earlier one

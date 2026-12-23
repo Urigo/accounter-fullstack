@@ -3,6 +3,7 @@ import {
   type SetShareholdersMutation,
   type SetShareholdersMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -37,12 +38,15 @@ export const useSetShareholders = (): UseSetShareholders => {
   const { fetching, execute } = useApiMutation({
     document: SetShareholdersDocument,
     notificationId: ({ year }) => `setShareholders-${year}`,
-    loadingMessage: 'Saving shareholders',
-    errorMessage: ({ year }) => `Error saving the shareholders of ${year}`,
+    loadingMessage: t('Saving shareholders'),
+    errorMessage: ({ year }) => t('Error saving the shareholders of {year}', { year }),
     select: data => data.setShareholders,
     successToast: (shareholders, { year }) => ({
-      title: 'Shareholders saved',
-      description: `${shareholders.length} shareholder${shareholders.length === 1 ? '' : 's'} for ${year}`,
+      title: t('Shareholders saved'),
+      description:
+        shareholders.length === 1
+          ? t('1 shareholder for {year}', { year })
+          : t('{count} shareholders for {year}', { count: shareholders.length, year }),
     }),
   });
 

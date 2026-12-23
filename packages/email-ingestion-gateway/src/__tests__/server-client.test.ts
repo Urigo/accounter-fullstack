@@ -459,6 +459,24 @@ describe('ServerClient.requestControl — retry on 5xx', () => {
     expect((fetchFn as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
   });
 
+  it("reports a proxy's error page by its status and text, without the request", async () => {
+    const fetchFn = vi.fn(
+      async () =>
+        new Response('<html>\n  <body>Bad gateway</body>\n</html>', {
+          status: 502,
+          headers: { 'Content-Type': 'text/html' },
+        }),
+    ) as unknown as typeof globalThis.fetch;
+    const result = await makeClient(fetchFn).requestControl(CONTROL_INPUT);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.reason).toBe(IngestReasonCode.TRANSIENT_UPSTREAM);
+      expect(result.status).toBe(502);
+      expect(result.message).toBe('HTTP 502: <html> <body>Bad gateway</body> </html>');
+      expect(result.message).not.toContain(CONTROL_INPUT.recipientAlias);
+    }
+  });
+
   it('DOES retry a 429 (the server asked us to come back)', async () => {
     const fetchFn = makeFetch([{ status: 429, body: {} }, { body: CONTROL_SUCCESS_RESPONSE }]);
     const client = makeClient(fetchFn);

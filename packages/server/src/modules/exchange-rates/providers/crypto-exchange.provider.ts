@@ -4,6 +4,7 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { Currency } from '../../../shared/enums.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { CoinMarketCapProvider } from '../../app-providers/coinmarketcap.js';
@@ -41,7 +42,7 @@ const getStoredUsdRates = sql<IGetStoredUsdRatesQuery>`
 
 const insertRates = sql<IInsertRatesQuery>`
   INSERT INTO accounter_schema.crypto_exchange_rates (date, coin_symbol, value, against, sample_date)
-  VALUES $$rates(date, currency, value, against, sampleDate)
+  VALUES $$rates(date!, currency!, value!, against, sampleDate!)
   ON CONFLICT (date, coin_symbol, against) DO UPDATE
   SET value = EXCLUDED.value
   RETURNING *;
@@ -96,7 +97,7 @@ export class CryptoExchangeProvider {
       },
       this.db,
     );
-    return symbols.map(symbol => currencies.find(currency => currency.symbol === symbol));
+    return findByKeys(symbols, currencies, currency => currency.symbol);
   }
 
   private getCryptoCurrenciesBySymbolLoader = new DataLoader((symbols: readonly string[]) =>

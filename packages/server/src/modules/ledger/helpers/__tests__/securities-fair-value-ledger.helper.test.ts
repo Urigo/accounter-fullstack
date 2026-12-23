@@ -5,8 +5,10 @@ import type { CostBasisExecution } from '../../../foreign-securities/helpers/sec
 import {
   assessYearEndHoldings,
   buildFairValueLedgerEntries,
+  describeFairValueLedgerDrift,
   fairValueChargeDescription,
   fairValueDates,
+  fairValueSecurityOfDescription,
   fairValueYearOfDescription,
   MAX_EOD_FUND_PRICE_AGE_DAYS,
   MAX_EOD_PRICE_AGE_DAYS,
@@ -830,5 +832,62 @@ describe('assessYearEndHoldings', () => {
     });
 
     expect(missingPriceCount).toBe(2);
+  });
+});
+
+describe('fairValueSecurityOfDescription', () => {
+  it('reads the security of a measurement and of a reversal entry, quotes in its name included', () => {
+    const [measurement, reversal] = buildFairValueLedgerEntries({
+      measurements: [
+        {
+          securityBusinessId: 'security-1',
+          name: 'Fund "A" Class',
+          currency: Currency.Usd,
+          units: 1,
+          price: 110,
+          priceSource: 'MANUAL',
+          priceDate: YEAR_END,
+          fairValueForeign: 110,
+          costForeign: 100,
+          rate: USD_RATE,
+          adjustmentLocal: 36,
+        },
+      ],
+      measurementDate: YEAR_END,
+      reversalDate: NEXT_YEAR_START,
+      taxCategories: TAX_CATEGORIES,
+      defaultLocalCurrency: Currency.Ils,
+      ownerId: 'owner',
+      chargeId: 'charge',
+    });
+    expect(fairValueSecurityOfDescription(measurement!.description ?? null)).toBe('Fund "A" Class');
+    expect(fairValueSecurityOfDescription(reversal!.description ?? null)).toBe('Fund "A" Class');
+  });
+
+  it('reads no security from another record', () => {
+    expect(fairValueSecurityOfDescription('Bank fees')).toBeNull();
+    expect(fairValueSecurityOfDescription(null)).toBeNull();
+  });
+});
+
+describe('describeFairValueLedgerDrift', () => {
+  const measurementOf = (name: string) =>
+    `Fair value of marketable security "${name}" on ${YEAR_END} (details)`;
+
+  it('flags a record of no security as another change', () => {
+    const drift = describeFairValueLedgerDrift({
+      isFullyMatched: false,
+      storedDescriptions: [measurementOf('A'), 'misc expense'],
+      freshDescriptions: [measurementOf('A')],
+      unmatchedStoredDescriptions: ['misc expense'],
+      unmatchedFreshDescriptions: [],
+    });
+    expect(drift).toEqual({
+      upToDate: false,
+      addedSecurities: [],
+      removedSecurities: [],
+      changedSecurities: [],
+      otherChanges: true,
+    });
   });
 });

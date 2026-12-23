@@ -7,6 +7,7 @@ import { encodeFilters } from '@/router/routes.js';
 import { Currency, type IncomeExpenseChartFilters } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../helpers/index.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { PopUpModal } from '../../common/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
@@ -36,13 +37,13 @@ function ChartFilterForm({ filter, setFilter, closeModal }: ChartFilterFormProps
         rules={{
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }): ReactElement => (
           <MonthPickerInput
             {...field}
-            label="From Date"
+            label={t('From Date')}
             value={field.value ? new Date(field.value) : null}
             onChange={date => {
               trigger('fromDate');
@@ -58,13 +59,13 @@ function ChartFilterForm({ filter, setFilter, closeModal }: ChartFilterFormProps
         rules={{
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }): ReactElement => (
           <MonthPickerInput
             {...field}
-            label="To Date"
+            label={t('To Date')}
             value={field.value ? new Date(field.value) : null}
             onChange={date => {
               trigger('toDate');
@@ -83,7 +84,7 @@ function ChartFilterForm({ filter, setFilter, closeModal }: ChartFilterFormProps
         render={({ field, fieldState }): ReactElement => (
           <ComboBox
             {...field}
-            label="Currency"
+            label={t('Currency')}
             error={fieldState.error?.message}
             data={Object.values(Currency).map(currency => ({
               value: currency,
@@ -93,19 +94,10 @@ function ChartFilterForm({ filter, setFilter, closeModal }: ChartFilterFormProps
         )}
       />
       <div className="flex justify-center mt-5 gap-3">
-        <button
-          type="submit"
-          className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-        >
-          Filter
-        </button>
-        <button
-          type="button"
-          className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-          onClick={closeModal}
-        >
-          Cancel
-        </button>
+        <Button type="submit">{t('Filter')}</Button>
+        <Button type="button" variant="outline" onClick={closeModal}>
+          {t('Cancel')}
+        </Button>
       </div>
     </form>
   );

@@ -25,7 +25,7 @@ export type ApiKeyRecord = {
 
 const insertApiKey = sql<IInsertApiKeyQuery>`
   INSERT INTO accounter_schema.api_keys (business_id, role_id, key_hash, name)
-  VALUES ($ownerId, $roleId, $keyHash, $name)
+  VALUES ($ownerId!, $roleId!, $keyHash!, $name!)
   RETURNING id, name, role_id, last_used_at, created_at;
 `;
 

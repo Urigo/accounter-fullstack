@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { parseStoredClientIntegrations } from '../helpers/clients.helper.js';
@@ -69,7 +70,7 @@ const deleteClient = sql<IDeleteClientQuery>`
 
 const insertClient = sql<IInsertClientQuery>`
     INSERT INTO accounter_schema.clients (business_id, emails, integrations, document_type, owner_id)
-    VALUES ($businessId, $emails, $integrations, $generatedDocumentType, $ownerId)
+    VALUES ($businessId!, $emails, $integrations, $generatedDocumentType, $ownerId!)
     RETURNING *;`;
 
 @Injectable({
@@ -109,7 +110,7 @@ export class ClientsProvider {
     try {
       const matches = await getClientsByIds.run({ businessIds: ids }, this.db);
 
-      return ids.map(id => matches.find(match => match.business_id === id));
+      return findByKeys(ids, matches, match => match.business_id);
     } catch (e) {
       console.error(e);
       return ids.map(() => undefined);
@@ -131,9 +132,7 @@ export class ClientsProvider {
         this.getClientByIdLoader.prime(match.business_id, match);
       });
 
-      return greenInvoiceIds.map(id =>
-        matches.find(match => match.green_invoice_business_id === id),
-      );
+      return findByKeys(greenInvoiceIds, matches, match => match.green_invoice_business_id);
     } catch (e) {
       console.error(e);
       return greenInvoiceIds.map(() => undefined);
@@ -157,7 +156,7 @@ export class ClientsProvider {
     return deleteClient.run({ businessId }, this.db);
   }
 
-  public async insertClient(params: IInsertClientParams) {
+  public async insertClient(params: OptionalOwnerId<IInsertClientParams>) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertClient.run(reassureOwnerIdExists(params, ownerId), this.db);

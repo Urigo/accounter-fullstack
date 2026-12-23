@@ -3,6 +3,7 @@ import { type Control } from 'react-hook-form';
 import type { InsertBusinessTripInput } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useAllCountries } from '../../../hooks/use-get-countries.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -23,7 +24,7 @@ export const ModifyBusinessTripFields = ({ control }: Props): ReactElement => {
         rules={{ required: 'Required' }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('Name')}</FormLabel>
             <FormControl>
               <Input {...field} required />
             </FormControl>
@@ -38,12 +39,12 @@ export const ModifyBusinessTripFields = ({ control }: Props): ReactElement => {
         rules={{
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel htmlFor="business-trip-from-date">Start Date</FormLabel>
+            <FormLabel htmlFor="business-trip-from-date">{t('Start Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 id="business-trip-from-date"
@@ -65,12 +66,12 @@ export const ModifyBusinessTripFields = ({ control }: Props): ReactElement => {
         rules={{
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel htmlFor="business-trip-to-date">End Date</FormLabel>
+            <FormLabel htmlFor="business-trip-to-date">{t('End Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 id="business-trip-to-date"
@@ -91,7 +92,7 @@ export const ModifyBusinessTripFields = ({ control }: Props): ReactElement => {
         control={control}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Destination</FormLabel>
+            <FormLabel>{t('Destination')}</FormLabel>
             <FormControl>
               <ComboBox
                 {...field}
@@ -114,7 +115,7 @@ export const ModifyBusinessTripFields = ({ control }: Props): ReactElement => {
         name="tripPurpose"
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Trip Purpose</FormLabel>
+            <FormLabel>{t('Trip Purpose')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value ?? undefined} />
             </FormControl>
