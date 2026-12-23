@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { taxCategoriesResolvers } from '../tax-categories.resolver.js';
@@ -7,6 +8,9 @@ import { taxCategoriesResolvers } from '../tax-categories.resolver.js';
 const ID = 'aa000000-0000-4000-8000-000000000404';
 
 type Fields = Record<string, unknown>;
+
+/** The resolver passes on who is making the change, for the audit log; this caller has no user. */
+const ACTING_USER = { userId: null };
 
 function setup(options: { providerError?: Error; financialEntityError?: Error } = {}) {
   const taxCategory = { id: ID, name: 'Some Category' };
@@ -22,6 +26,7 @@ function setup(options: { providerError?: Error; financialEntityError?: Error } 
   const providers = new Map<unknown, unknown>([
     [FinancialEntitiesProvider, { updateFinancialEntity }],
     [TaxCategoriesProvider, { updateTaxCategory, taxCategoryByIdLoader: { load } }],
+    [AuthContextProvider, { getAuthContext: async () => null }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   return { injector, taxCategory, updateFinancialEntity, updateTaxCategory };
@@ -51,9 +56,7 @@ describe('Mutation.updateTaxCategory', () => {
     await updateTaxCategoryMutation({ name: 'Renamed' }, injector);
 
     expect(updateFinancialEntity).toHaveBeenCalledTimes(1);
-    expect(updateFinancialEntity).toHaveBeenCalledWith(
-      expect.objectContaining({ financialEntityId: ID, name: 'Renamed', isActive: null }),
-    );
+    expect(updateFinancialEntity).toHaveBeenCalledWith(expect.objectContaining({ financialEntityId: ID, name: 'Renamed', isActive: null }), ACTING_USER);
   });
 
   it.each([true, false, null])('passes an explicit isActive: %s through unchanged', async isActive => {
@@ -61,9 +64,7 @@ describe('Mutation.updateTaxCategory', () => {
 
     await updateTaxCategoryMutation({ isActive }, injector);
 
-    expect(updateFinancialEntity).toHaveBeenCalledWith(
-      expect.objectContaining({ financialEntityId: ID, isActive }),
-    );
+    expect(updateFinancialEntity).toHaveBeenCalledWith(expect.objectContaining({ financialEntityId: ID, isActive }), ACTING_USER);
   });
 
   it('keeps the stored IRS code when irsCode is omitted', async () => {
@@ -71,9 +72,7 @@ describe('Mutation.updateTaxCategory', () => {
 
     await updateTaxCategoryMutation({ name: 'Renamed' }, injector);
 
-    expect(updateFinancialEntity).toHaveBeenCalledWith(
-      expect.objectContaining({ irsCode: null, clearIrsCode: false }),
-    );
+    expect(updateFinancialEntity).toHaveBeenCalledWith(expect.objectContaining({ irsCode: null, clearIrsCode: false }), ACTING_USER);
   });
 
   it('clears the IRS code for an explicit irsCode: null, so the sort code default applies', async () => {
@@ -81,9 +80,7 @@ describe('Mutation.updateTaxCategory', () => {
 
     await updateTaxCategoryMutation({ irsCode: null }, injector);
 
-    expect(updateFinancialEntity).toHaveBeenCalledWith(
-      expect.objectContaining({ financialEntityId: ID, irsCode: null, clearIrsCode: true }),
-    );
+    expect(updateFinancialEntity).toHaveBeenCalledWith(expect.objectContaining({ financialEntityId: ID, irsCode: null, clearIrsCode: true }), ACTING_USER);
   });
 
   it('sets an explicit IRS code', async () => {
@@ -91,9 +88,7 @@ describe('Mutation.updateTaxCategory', () => {
 
     await updateTaxCategoryMutation({ irsCode: 2300 }, injector);
 
-    expect(updateFinancialEntity).toHaveBeenCalledWith(
-      expect.objectContaining({ irsCode: 2300, clearIrsCode: false }),
-    );
+    expect(updateFinancialEntity).toHaveBeenCalledWith(expect.objectContaining({ irsCode: 2300, clearIrsCode: false }), ACTING_USER);
   });
 
   it.each([true, false])('updates only the tax category row for taxExcluded: %s', async taxExcluded => {

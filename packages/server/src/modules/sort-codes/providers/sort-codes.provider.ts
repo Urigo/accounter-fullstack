@@ -3,7 +3,10 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { LockedPeriodClassificationError } from '../../../shared/errors.js';
+import {
+  LockedPeriodClassificationError,
+  lockedPeriodClassificationMessage,
+} from '../../../shared/errors.js';
 import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -256,7 +259,12 @@ export class SortCodesProvider {
             );
             if (reopenTo) {
               throw new LockedPeriodClassificationError(
-                `Sort code ${current.key} (${current.name}) is used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so its ${taxTreatmentChanges ? 'tax treatment' : 'default IRS code'} cannot be changed. The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`,
+                lockedPeriodClassificationMessage({
+                  subject: `Sort code ${current.key} (${current.name})`,
+                  what: taxTreatmentChanges ? 'tax treatment' : 'default IRS code',
+                  ledgerLock,
+                  reopenTo,
+                }),
                 { sortCode: current.key, ledgerLock, reopenTo },
               );
             }

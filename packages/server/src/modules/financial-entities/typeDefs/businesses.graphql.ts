@@ -224,7 +224,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. Returns the updated businesses in the order of businessIds. "
+    " Apply the same field changes to several businesses, one after the other, with the rules of updateBusiness: omitted or null fields keep their value (apart from irsCode, which null clears), the lists inside suggestions replace the stored lists, and Green Invoice is updated for linked clients. Not atomic: a failure throws and leaves the businesses before it updated. The one exception is a sort code change that the ledger lock refuses (see fields.sortCode): it refuses the whole batch before anything is written, and names every business in the way. Returns the updated businesses in the order of businessIds. "
     batchUpdateBusinesses(
       " the businesses to update "
       businessIds: [UUID!]!
@@ -245,7 +245,7 @@ export default gql`
   " input for updateBusiness. Every field is optional; an omitted or null field keeps its stored value "
   input UpdateBusinessInput {
     name: String
-    " key of the sort code (chart-of-accounts group) the business is reported under "
+    " key of the sort code (chart-of-accounts group) the business is reported under. Moving the business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the business has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
 
     " country the business is located in "
@@ -353,7 +353,7 @@ export default gql`
     country: CountryCode
     city: String
     zipCode: String
-    " key of the sort code (chart-of-accounts group) the businesses are reported under "
+    " key of the sort code (chart-of-accounts group) the businesses are reported under. Moving a business to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when it has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
     " id of the tax category that charges of these businesses post to by default; replaces the current default "
     taxCategory: UUID

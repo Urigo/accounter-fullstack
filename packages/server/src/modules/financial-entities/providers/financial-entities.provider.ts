@@ -3,14 +3,22 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import {
+  LockedPeriodClassificationError,
+  lockedPeriodClassificationMessage,
+} from '../../../shared/errors.js';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
+import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import type {
   IDeleteFinancialEntityQuery,
   IGetAllFinancialEntitiesQuery,
   IGetAllFinancialEntitiesResult,
   IGetFinancialEntitiesByIdsQuery,
+  IGetFinancialEntitiesByIdsResult,
   IGetFinancialEntitiesUsedInYearQuery,
+  IGetFinancialEntityForUpdateQuery,
   IInsertFinancialEntitiesParams,
   IInsertFinancialEntitiesQuery,
   IReplaceFinancialEntitiesQuery,
@@ -19,12 +27,19 @@ import type {
 } from '../types.js';
 import { BusinessesOperationProvider } from './businesses-operation.provider.js';
 import { BusinessesProvider } from './businesses.provider.js';
+import { LockedPeriodUseProvider } from './locked-period-use.provider.js';
 import { TaxCategoriesProvider } from './tax-categories.provider.js';
 
 const getFinancialEntitiesByIds = sql<IGetFinancialEntitiesByIdsQuery>`
     SELECT *
     FROM accounter_schema.financial_entities
     WHERE id IN $$ids;`;
+
+const getFinancialEntityForUpdate = sql<IGetFinancialEntityForUpdateQuery>`
+    SELECT *
+    FROM accounter_schema.financial_entities
+    WHERE id = $id!
+    FOR UPDATE;`;
 
 const getAllFinancialEntities = sql<IGetAllFinancialEntitiesQuery>`
     SELECT *
@@ -140,6 +155,48 @@ const replaceFinancialEntities = sql<IReplaceFinancialEntitiesQuery>`
   RETURNING id;
 `;
 
+/** The fields of an update that classify the entity in the reports. */
+type ClassificationParams = Pick<IUpdateFinancialEntityParams, 'sortCode'>;
+
+type ClassificationChange = {
+  sortCode?: { from: number | null; to: number | null };
+};
+
+/**
+ * What an update really changes of an entity's classification, compared with the stored row.
+ * A null sort code in an update keeps the stored one, so a sort code is never cleared.
+ */
+function classificationChange(
+  current: Pick<IGetFinancialEntitiesByIdsResult, 'sort_code'>,
+  params: ClassificationParams,
+): ClassificationChange | null {
+  const change: ClassificationChange = {};
+  const sortCode = params.sortCode ?? current.sort_code;
+  if (sortCode !== current.sort_code) {
+    change.sortCode = { from: current.sort_code, to: sortCode };
+  }
+  return Object.keys(change).length > 0 ? change : null;
+}
+
+/** `Business "Acme"`, or `Businesses "Acme", "Beta" and 3 more`. */
+function namedEntities(
+  entities: readonly Pick<IGetFinancialEntitiesByIdsResult, 'name' | 'type'>[],
+): string {
+  const NAMED = 5;
+  const types = new Set(entities.map(entity => entity.type));
+  const [singular, plural] =
+    types.size > 1
+      ? ['Financial entity', 'Financial entities']
+      : types.has('business')
+        ? ['Business', 'Businesses']
+        : types.has('tax_category')
+          ? ['Tax category', 'Tax categories']
+          : ['Financial entity', 'Financial entities'];
+  const names = entities.slice(0, NAMED).map(entity => `"${entity.name}"`);
+  const more = entities.length - names.length;
+  return `${entities.length === 1 ? singular : plural} ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -150,6 +207,9 @@ export class FinancialEntitiesProvider {
     private businessesProvider: BusinessesProvider,
     private businessesOperationProvider: BusinessesOperationProvider,
     private taxCategoriesProvider: TaxCategoriesProvider,
+    private adminContextProvider: AdminContextProvider,
+    private auditLogsProvider: AuditLogsProvider,
+    private lockedPeriodUseProvider: LockedPeriodUseProvider,
   ) {}
 
   private async batchFinancialEntitiesByIds(ids: readonly string[]) {
@@ -209,11 +269,131 @@ export class FinancialEntitiesProvider {
     return this.entityBySortCodeMapCache;
   }
 
-  public updateFinancialEntity(params: IUpdateFinancialEntityParams) {
-    if (params.financialEntityId) {
-      this.invalidateFinancialEntityById(params.financialEntityId);
+  /**
+   * The refusal for an update that would change the classification of entities the locked period
+   * uses, or null when the update is free to go through. Run it on the transaction that writes:
+   * it holds the admin-context row lock until that transaction ends.
+   *
+   * An entity counts when the update moves it to another sort code and one of the owner's ledger
+   * records dated on or before the ledger lock date posts to it. Any other sort code counts, not
+   * only one the reports treat differently: the reports of a year read the sort code itself (the
+   * P&L line, the tax treatment, the default IRS code, the trial balance group, the account in
+   * the uniform format file), so the same records would be reported elsewhere.
+   */
+  private async lockedPeriodRefusal(
+    client: PoolClient,
+    entities: readonly IGetFinancialEntitiesByIdsResult[],
+    params: ClassificationParams,
+    { requested = entities.length }: { requested?: number } = {},
+  ): Promise<LockedPeriodClassificationError | null> {
+    const changing = entities.filter(entity => classificationChange(entity, params));
+    if (changing.length === 0) {
+      return null;
     }
-    return updateFinancialEntity.run(params, this.db);
+    const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(
+      client,
+      changing.map(entity => entity.id),
+    );
+    const refused = changing.filter(entity => lockedUse?.reopenToByEntity.has(entity.id));
+    if (!lockedUse || refused.length === 0) {
+      return null;
+    }
+    // the earliest of the dates: ISO dates sort as text
+    const reopenTo = refused
+      .map(entity => lockedUse.reopenToByEntity.get(entity.id)!)
+      .reduce((earliest, date) => (date < earliest ? date : earliest));
+    return new LockedPeriodClassificationError(
+      lockedPeriodClassificationMessage({
+        subject: namedEntities(refused),
+        what: 'sort code',
+        ledgerLock: lockedUse.ledgerLock,
+        reopenTo,
+        plural: refused.length > 1,
+        note: requested > 1 ? 'Nothing in this request was changed.' : undefined,
+      }),
+      {
+        financialEntityIds: refused.map(entity => entity.id),
+        ledgerLock: lockedUse.ledgerLock,
+        reopenTo,
+      },
+    );
+  }
+
+  /**
+   * Refuses (`LockedPeriodClassificationError`) an update of several entities before any of them
+   * is written, when it would change the classification of entities the locked period uses (see
+   * `updateFinancialEntity`). The refusal names all of them, so a batch is not refused one entity
+   * at a time. Each write still makes its own check, under the lock it writes with.
+   */
+  public async assertClassificationChangeAllowed(
+    financialEntityIds: readonly string[],
+    params: ClassificationParams,
+  ): Promise<void> {
+    if (financialEntityIds.length === 0 || params.sortCode == null) {
+      return;
+    }
+    await this.db.transaction(async client => {
+      const entities = await getFinancialEntitiesByIds.run({ ids: financialEntityIds }, client);
+      const refusal = await this.lockedPeriodRefusal(client, entities, params, {
+        requested: financialEntityIds.length,
+      });
+      if (refusal) {
+        throw refusal;
+      }
+    });
+  }
+
+  /**
+   * Updates a financial entity. Returns the updated row, or nothing when there is no such entity.
+   *
+   * The reports of every year are computed from the current sort code of the entities their
+   * ledger records post to, so moving an entity to another sort code is refused
+   * (`LockedPeriodClassificationError`) when a ledger record on or before the owner's ledger lock
+   * date posts to it, and is written to the audit log when it goes through. The check, the
+   * update and the log entry share one transaction that holds the admin-context row lock, so the
+   * ledger lock cannot move in between.
+   */
+  public async updateFinancialEntity(
+    params: IUpdateFinancialEntityParams,
+    { userId }: { userId?: string | null } = {},
+  ) {
+    const id = params.financialEntityId;
+    if (!id) {
+      return [];
+    }
+    try {
+      return await this.db.transaction(async client => {
+        const [current] = await getFinancialEntityForUpdate.run({ id }, client);
+        if (!current) {
+          return [];
+        }
+        const refusal = await this.lockedPeriodRefusal(client, [current], params);
+        if (refusal) {
+          throw refusal;
+        }
+
+        const updated = await updateFinancialEntity.run(params, client);
+
+        const change = classificationChange(current, params);
+        if (change) {
+          const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+          await this.auditLogsProvider.log(
+            {
+              ownerId,
+              userId: userId ?? undefined,
+              action: 'FINANCIAL_ENTITY_CLASSIFICATION_CHANGED',
+              entity: 'FinancialEntity',
+              entityId: current.id,
+              details: { name: current.name, type: current.type, ...change },
+            },
+            client,
+          );
+        }
+        return updated;
+      });
+    } finally {
+      this.invalidateFinancialEntityById(id);
+    }
   }
 
   public insertFinancialEntity(

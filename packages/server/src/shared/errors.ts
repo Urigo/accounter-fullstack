@@ -25,6 +25,34 @@ export class LockedPeriodClassificationError extends GraphQLError {
   }
 }
 
+/**
+ * The text of a `LockedPeriodClassificationError`: what cannot be changed, the lock date, the date
+ * the ledger has to be reopened to and where that is done. One wording for every such refusal.
+ */
+export function lockedPeriodClassificationMessage({
+  subject,
+  what,
+  ledgerLock,
+  reopenTo,
+  plural = false,
+  note,
+}: {
+  /** What the change is made to, as the sentence starts: `Sort code 990 (Financing)` */
+  subject: string;
+  /** What cannot be changed on it: `tax treatment` */
+  what: string;
+  ledgerLock: string;
+  /** The day before the earliest locked record the check counted */
+  reopenTo: string;
+  /** The subject names more than one thing */
+  plural?: boolean;
+  /** A sentence added after the refusal itself */
+  note?: string;
+}): string {
+  const [is, its] = plural ? ['are', 'their'] : ['is', 'its'];
+  return `${subject} ${is} used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so ${its} ${what} cannot be changed.${note ? ` ${note}` : ''} The change would affect the reports of every year from ${its} first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`;
+}
+
 export function errorSimplifier(message: string, error: unknown): GraphQLError {
   console.error(`${message}:`, error);
   if (error instanceof GraphQLError) {

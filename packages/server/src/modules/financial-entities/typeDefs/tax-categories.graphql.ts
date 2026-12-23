@@ -121,7 +121,7 @@ export default gql`
   " input for updateTaxCategory. An omitted or null field keeps its stored value, apart from irsCode "
   input UpdateTaxCategoryInput {
     name: String
-    " key of the sort code (chart-of-accounts group) the tax category is reported under "
+    " key of the sort code (chart-of-accounts group) the tax category is reported under. Moving the category to another sort code is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because the reports of those closed years would change; the error says how far a person has to reopen the ledger first "
     sortCode: Int
     " tax-authority reporting code for statutory annual filings, overriding the sort code's default IRS code. Set it only where the category differs from its sort code's default. Null clears it, so the category follows its sort code's default; omitted keeps it "
     irsCode: Int

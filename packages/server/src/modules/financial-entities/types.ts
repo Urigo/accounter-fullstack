@@ -11,6 +11,7 @@ export type * from './__generated__/entity-ensure.types.js';
 export type * from './__generated__/businesses-operation.types.js';
 export type * from './__generated__/admin-businesses.types.js';
 export type * from './__generated__/financial-entities.types.js';
+export type * from './__generated__/locked-period-use.types.js';
 export type * from './__generated__/tax-categories.types.js';
 export type * from './__generated__/clients.types.js';
 

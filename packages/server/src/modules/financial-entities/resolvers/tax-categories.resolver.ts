@@ -1,5 +1,7 @@
 import { GraphQLError } from 'graphql';
+import { LockedPeriodClassificationError } from '../../../shared/errors.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import {
   hasFinancialEntitiesCoreProperties,
   irsCodeUpdateParams,
@@ -53,13 +55,16 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
       };
       try {
         if (hasFinancialEntitiesCoreProperties(fields)) {
-          await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
-            ...fields,
-            financialEntityId: taxCategoryId,
-            ...irsCodeUpdateParams(fields),
-            // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
-            isActive: fields.isActive ?? null,
-          });
+          await injector.get(FinancialEntitiesProvider).updateFinancialEntity(
+            {
+              ...fields,
+              financialEntityId: taxCategoryId,
+              ...irsCodeUpdateParams(fields),
+              // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
+              isActive: fields.isActive ?? null,
+            },
+            { userId: await getActingUserId(injector) },
+          );
         }
 
         if (
@@ -85,6 +90,10 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
         }
         return updatedTaxCategory;
       } catch (e) {
+        // a refusal over the ledger lock tells the user what to do; it must reach them as it is
+        if (e instanceof LockedPeriodClassificationError) {
+          throw e;
+        }
         return {
           __typename: 'CommonError',
           message: `Failed to update tax category ID="${taxCategoryId}": ${(e as Error).message}`,
