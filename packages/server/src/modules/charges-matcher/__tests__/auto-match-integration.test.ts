@@ -86,6 +86,10 @@ const createMockProvider = (mockChargesProvider?: {
     }),
   } as Injector;
 
+  const mockOwnTransfers = {
+    getMatchesByChargeIds: vi.fn(() => Promise.resolve(new Map())),
+  };
+
   const mockContext = {
     injector: mockInjector,
   } as any;
@@ -95,6 +99,7 @@ const createMockProvider = (mockChargesProvider?: {
     mockCharges as any,
     mockTransactions as any,
     mockDocuments as any,
+    mockOwnTransfers as any,
     mockContext,
   );
 };
@@ -647,6 +652,7 @@ describe('ChargesMatcherProvider - Auto-Match Integration', () => {
         { getChargesByFilters: vi.fn() } as any,
         { transactionsByChargeIDLoader: { load: vi.fn() } } as any,
         { getDocumentsByChargeIdLoader: { load: vi.fn() } } as any,
+        null as any,
         { injector: {} } as any,
       );
 
