@@ -21,7 +21,6 @@ vi.mock('urql', async importOriginal => ({
   ...(await importOriginal<typeof import('urql')>()),
   useClient: () => client,
 }));
-vi.mock('../use-after-page-load.js', () => ({ useAfterPageLoad: () => true }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -42,11 +41,11 @@ afterEach(() => {
   act(() => root.unmount());
 });
 
-function Probe() {
-  return <>{String(usePaysThroughDeel())}</>;
+function Probe({ enabled }: { enabled: boolean }) {
+  return <>{String(usePaysThroughDeel(enabled))}</>;
 }
 
-async function render(roles: Record<string, string>, activeReadScope: string[]) {
+async function render(roles: Record<string, string>, activeReadScope: string[], enabled = true) {
   const userContext = {
     username: 'user',
     context: {
@@ -57,7 +56,7 @@ async function render(roles: Record<string, string>, activeReadScope: string[]) 
   await act(async () => {
     root.render(
       <UserContext.Provider value={{ userContext, setUserContext: () => {} }}>
-        <Probe />
+        <Probe enabled={enabled} />
       </UserContext.Provider>,
     );
   });
@@ -85,4 +84,12 @@ it('does not ask about a business the user does not own', async () => {
 
   expect(await render({ a: 'accountant' }, ['a'])).toBe('false');
   expect(asked).toEqual([]);
+});
+
+it('asks nothing until it is enabled', async () => {
+  connected = { a: [ProviderKey.Deel] };
+
+  expect(await render({ a: 'business_owner' }, ['a'], false)).toBe('false');
+  expect(asked).toEqual([]);
+  expect(await render({ a: 'business_owner' }, ['a'])).toBe('true');
 });

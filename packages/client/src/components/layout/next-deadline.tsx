@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
 import { usePaysThroughDeel } from '../../hooks/use-pays-through-deel.js';
@@ -27,7 +27,10 @@ const LISTED_DEADLINES = 6;
 
 /** The next monthly filing or salary payment, with the ones after it in a menu. */
 export function NextDeadline(): ReactElement | null {
-  const paysThroughDeel = usePaysThroughDeel();
+  // Asked once the menu is aimed at, not on every page load. The button does not need the answer:
+  // Deel salaries are due with a VAT report, which comes first.
+  const [wanted, setWanted] = useState(false);
+  const paysThroughDeel = usePaysThroughDeel(wanted);
   const today = new Date();
   const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, { paysThroughDeel });
   const next = deadlines[0];
@@ -37,7 +40,7 @@ export function NextDeadline(): ReactElement | null {
   const days = daysUntil(next.dueDate, today);
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={open => open && setWanted(true)}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -51,6 +54,8 @@ export function NextDeadline(): ReactElement | null {
             date: formatDayMonth(next.dueDate),
           })}
           data-slot="next-deadline"
+          onPointerEnter={() => setWanted(true)}
+          onFocus={() => setWanted(true)}
         >
           <CalendarClock className="size-4" />
           <span className="hidden xl:inline">

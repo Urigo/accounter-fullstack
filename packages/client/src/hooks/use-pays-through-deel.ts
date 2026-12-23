@@ -4,7 +4,6 @@ import { ProviderKey, ProvidersInUseDocument } from '../gql/graphql.js';
 import { UserContext } from '../providers/index.js';
 import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../providers/urql-error-handler.js';
 import { operationContextForBusiness } from '../providers/urql.js';
-import { useAfterPageLoad } from './use-after-page-load.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -19,11 +18,11 @@ import { useAfterPageLoad } from './use-after-page-load.js';
 /**
  * Whether a business in the active scope has Deel connected. Only an owner may read that, so
  * businesses the user does not own are not asked about; until the answer arrives it is false.
+ * Nothing is asked before `enabled`, so that a page load does not carry the request.
  */
-export function usePaysThroughDeel(): boolean {
+export function usePaysThroughDeel(enabled: boolean): boolean {
   const client = useClient();
   const { userContext } = useContext(UserContext);
-  const afterPageLoad = useAfterPageLoad();
   const [businessWithDeel, setBusinessWithDeel] = useState<string | null>(null);
 
   const scope = userContext?.context.activeReadScope ?? [];
@@ -33,7 +32,7 @@ export function usePaysThroughDeel(): boolean {
   const ownedKey = ownedInScope.join(',');
 
   useEffect(() => {
-    if (!afterPageLoad || !ownedKey) {
+    if (!enabled || !ownedKey) {
       return;
     }
     let cancelled = false;
@@ -61,7 +60,7 @@ export function usePaysThroughDeel(): boolean {
     return () => {
       cancelled = true;
     };
-  }, [afterPageLoad, client, ownedKey]);
+  }, [enabled, client, ownedKey]);
 
   // Checked against the scope, so an answer for an earlier one is not shown
   return businessWithDeel !== null && ownedInScope.includes(businessWithDeel);

@@ -9,7 +9,6 @@ export const HEADER_OPERATIONS: ReadonlySet<string> = new Set([
   'HeaderSyncStatus',
   'HeaderReceiptsToIssueCount',
   'DiscussionOpenIssues',
-  'ProvidersInUse',
   'NewAgentFeedbackCount',
   'MyMemberships',
 ]);

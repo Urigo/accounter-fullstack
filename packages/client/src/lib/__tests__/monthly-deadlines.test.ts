@@ -31,6 +31,15 @@ describe('upcomingDeadlines', () => {
     ]);
   });
 
+  // The header button names the first deadline before it knows whether the business uses Deel
+  it('has the same first deadline with and without Deel, on every day of a year', () => {
+    for (let offset = 0; offset < 366; offset++) {
+      const date = new Date(2026, 11, 1 + offset);
+      const [withDeel] = upcomingDeadlines(date, 1, { paysThroughDeel: true });
+      expect(withDeel).toEqual(upcomingDeadlines(date, 1)[0]);
+    }
+  });
+
   it('leaves Deel salaries out for a business that does not', () => {
     expect(summary('2026-12-23', 6).filter(title => title.includes('Deel'))).toEqual([]);
   });
