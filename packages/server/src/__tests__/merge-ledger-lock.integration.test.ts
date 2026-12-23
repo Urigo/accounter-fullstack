@@ -420,24 +420,25 @@ describe('mergeCharges', () => {
     await expectNothingMerged(charges);
   });
 
-  it('refuses a locked charge into an open one that has records: neither direction works', async () => {
+  it('refuses a locked charge into an open one that has records, and names the direction that works', async () => {
     const charges = await twoCharges(OPEN_DATE, LOCKED_DATE);
 
     const result = await mergeCharges(charges.base, [charges.merged]);
 
-    expectLockRefusal(result, 'these charges cannot be merged');
+    expectLockRefusal(result, 'Make it the base charge');
     await expectNothingMerged(charges);
   });
 
-  // Temporary: lifted once the lock is applied per record instead of per charge (#5742, gap 3).
-  it('refuses, for now, open-period records into a charge with locked records', async () => {
+  it('merges open-period records into a charge with locked records, which stay untouched', async () => {
     const charges = await twoCharges(LOCKED_DATE, OPEN_DATE);
 
     const result = await mergeCharges(charges.base, [charges.merged]);
 
-    expectLockRefusal(result, 'cannot be merged into it yet');
-    expect(result.errors![0].message).toContain(`Charge ID="${charges.base}"`);
-    await expectNothingMerged(charges);
+    expect(result.errors).toBeUndefined();
+    expect(result.data?.mergeCharges).toEqual({ __typename: 'MergeChargeSuccessfulResult' });
+    expect((await storedRecord(charges.baseRecord!)).charge_id).toBe(charges.base);
+    expect((await storedRecord(charges.mergedRecord!)).charge_id).toBe(charges.base);
+    expect(await exists('charges', charges.merged)).toBe(false);
   });
 
   it('counts a record dated exactly on the lock date as locked', async () => {

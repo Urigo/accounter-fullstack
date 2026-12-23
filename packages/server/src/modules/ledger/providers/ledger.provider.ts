@@ -759,6 +759,8 @@ export class LedgerProvider {
    * record is locked when it carries the `locked` flag or is dated (invoice or value date) on or
    * before the owner's ledger lock date. A merge moves the records of the merged charges to the
    * base charge, which changes them, so a merged charge may hold no locked record.
+   * Open records may move into a base charge that has locked records: those stay as they are, and
+   * a regeneration of the base charge posts what it changes in the open period.
    *
    * Runs on the merge's transaction `client`: the lock date is read under the admin-context row
    * lock `moveLedgerLock` takes, and the records are read `FOR UPDATE`, so neither the lock nor
@@ -774,39 +776,25 @@ export class LedgerProvider {
     const chargeIds = [baseChargeId, ...chargeIdsToMerge];
     const records = await lockLedgerRecordsOfCharges.run({ chargeIds, ownerId }, client);
 
-    const withRecords = new Set<string>();
     const withLockedRecords = new Set<string>();
     for (const record of records) {
-      if (!record.charge_id) {
-        continue;
-      }
-      withRecords.add(record.charge_id);
-      if (record.locked || isLedgerDateLocked(ledgerLock, record.invoice_date, record.value_date)) {
+      if (
+        record.charge_id &&
+        (record.locked || isLedgerDateLocked(ledgerLock, record.invoice_date, record.value_date))
+      ) {
         withLockedRecords.add(record.charge_id);
       }
     }
-    const extensions = { chargeIds: [...withLockedRecords], ledgerLock };
 
-    const lockedMergedCharges = chargeIdsToMerge.filter(id => withLockedRecords.has(id));
-    if (lockedMergedCharges.length > 0) {
-      const [lockedChargeId] = lockedMergedCharges;
-      // The other way round works when the locked charge is the only one with ledger records.
-      const reversible = chargeIds.every(id => id === lockedChargeId || !withRecords.has(id));
+    const lockedChargeId = chargeIdsToMerge.find(id => withLockedRecords.has(id));
+    if (lockedChargeId) {
+      // The other way round works when no other charge has a locked record.
+      const reversible = withLockedRecords.size === 1;
       throw new LedgerLockError(
         reversible
           ? `Charge ID="${lockedChargeId}" has locked ledger records, which a merge would move to another charge, so it cannot be merged into another charge. Make it the base charge and merge the other charge into it instead.`
           : `Charge ID="${lockedChargeId}" has locked ledger records, which a merge would move to another charge, so these charges cannot be merged.`,
-        extensions,
-      );
-    }
-
-    // Temporary (#5742, gap 3): a charge with a locked record is frozen whole (`isChargeLocked`),
-    // so open-period records moved into it could never be regenerated. Once the lock is applied
-    // per record, this refusal can go: such a merge changes no locked record.
-    if (withLockedRecords.has(baseChargeId) && chargeIdsToMerge.some(id => withRecords.has(id))) {
-      throw new LedgerLockError(
-        `Charge ID="${baseChargeId}" has locked ledger records, and a charge that has ledger records of its own cannot be merged into it yet.`,
-        extensions,
+        { chargeIds: [...withLockedRecords], ledgerLock },
       );
     }
   }
