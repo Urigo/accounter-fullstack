@@ -129,11 +129,15 @@ async function expenseAccommodationTaxableAmounts(
   const { localAmount, foreignAmount } = await getExpenseAmountsData(injector, businessTripExpense);
 
   if (!businessTripExpense.nights_count) {
-    throw new BusinessTripError('Accommodation expenses: some expenses are missing nights count');
+    throw new BusinessTripError(
+      `Accommodation expenses: expense ID ${businessTripExpense.id} is missing its nights count`,
+    );
   }
 
   if (!Number.isInteger(businessTripExpense.nights_count)) {
-    throw new BusinessTripError('Accommodation expenses: nights count must be an integer');
+    throw new BusinessTripError(
+      `Accommodation expenses: the nights count of expense ID ${businessTripExpense.id} must be an integer`,
+    );
   }
 
   const localAmountPerNight = localAmount / businessTripExpense.nights_count;

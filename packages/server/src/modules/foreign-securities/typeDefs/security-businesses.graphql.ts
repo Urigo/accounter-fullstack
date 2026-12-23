@@ -38,6 +38,7 @@ export default gql`
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
     " Sets a security's year-end price per unit by hand, usually as of December 31 from the bank's year-end statement, replacing any price already set for that date. The securities fair value charge measures Marketable holdings at a price set for December 31, in place of the bank's market price; regenerate that charge's ledger to apply the change. For several securities at once use setSecuritiesYearEndPrices. Returns the security "
     upsertSecurityPrice(
       " The security's business id "
