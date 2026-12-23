@@ -76,26 +76,26 @@ const getSortCodeForUpdate = sql<IGetSortCodeForUpdateQuery>`
   WHERE sc.key = $key! AND sc.owner_id = $ownerId!
   FOR UPDATE;`;
 
-// Whether a ledger record of the owner dated on or before the date (by either of its dates, as the
-// ledger lock counts them) posts to a business or tax category of this sort code. With
-// onlyInheritingIrsCode, only entities that have no IRS code of their own count.
+// The day before the earliest ledger record of the owner that is dated on or before the date (by
+// either of its dates, as the ledger lock counts them) and posts to a business or tax category of
+// this sort code. Null when there is no such record. It is the latest date the ledger lock can
+// be moved back to for none of these records to be locked. With onlyInheritingIrsCode, only
+// entities that have no IRS code of their own count.
 const getSortCodeUseUpToDate = sql<IGetSortCodeUseUpToDateQuery>`
-  SELECT EXISTS (
-    SELECT 1
-    FROM accounter_schema.financial_entities fe
-    INNER JOIN accounter_schema.ledger_records lr
-      ON lr.owner_id = $ownerId!
-      AND (lr.invoice_date <= $date! OR lr.value_date <= $date!)
-      AND (
-        lr.debit_entity1 = fe.id
-        OR lr.debit_entity2 = fe.id
-        OR lr.credit_entity1 = fe.id
-        OR lr.credit_entity2 = fe.id
-      )
-    WHERE fe.owner_id = $ownerId!
-      AND fe.sort_code = $key!
-      AND (NOT $onlyInheritingIrsCode!::boolean OR fe.irs_code IS NULL)
-  ) AS "used!";`;
+  SELECT (MIN(LEAST(lr.invoice_date, lr.value_date)) - 1)::date AS reopen_to
+  FROM accounter_schema.financial_entities fe
+  INNER JOIN accounter_schema.ledger_records lr
+    ON lr.owner_id = $ownerId!
+    AND (lr.invoice_date <= $date! OR lr.value_date <= $date!)
+    AND (
+      lr.debit_entity1 = fe.id
+      OR lr.debit_entity2 = fe.id
+      OR lr.credit_entity1 = fe.id
+      OR lr.credit_entity2 = fe.id
+    )
+  WHERE fe.owner_id = $ownerId!
+    AND fe.sort_code = $key!
+    AND (NOT $onlyInheritingIrsCode!::boolean OR fe.irs_code IS NULL);`;
 
 type TaxTreatment = IInsertSortCodeParams['taxTreatment'];
 
@@ -244,7 +244,7 @@ export class SortCodesProvider {
         if (taxTreatmentChanges || defaultIrsCodeChanges) {
           const ledgerLock = await this.adminContextProvider.getLedgerLockForUpdate(client);
           if (ledgerLock) {
-            const [{ used }] = await getSortCodeUseUpToDate.run(
+            const [{ reopen_to: reopenTo }] = await getSortCodeUseUpToDate.run(
               {
                 key: current.key,
                 ownerId: current.owner_id,
@@ -254,10 +254,10 @@ export class SortCodesProvider {
               },
               client,
             );
-            if (used) {
+            if (reopenTo) {
               throw new LockedPeriodClassificationError(
-                `Sort code ${current.key} (${current.name}) is used by ledger records dated on or before the ledger lock date (${ledgerLock}), so changing its ${taxTreatmentChanges ? 'tax treatment' : 'default IRS code'} would change the reports of a locked period. To change it anyway: reopen the ledger (unlockLedger, which is logged), make the change, then lock the ledger again.`,
-                { sortCode: current.key, ledgerLock },
+                `Sort code ${current.key} (${current.name}) is used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so its ${taxTreatmentChanges ? 'tax treatment' : 'default IRS code'} cannot be changed. The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`,
+                { sortCode: current.key, ledgerLock, reopenTo },
               );
             }
           }

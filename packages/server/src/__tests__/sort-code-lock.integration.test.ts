@@ -60,6 +60,7 @@ const OTHER_OWNERS_RECORDS = 9104; // locked records, but only of another owner
 const OWN_IRS_CODE = 9105; // a locked record on an entity with an IRS code of its own
 const INHERITED_IRS_CODE = 9106; // a locked record on an entity that takes the default IRS code
 const VALUE_DATE_ONLY = 9107; // a record invoiced after the lock date, with a value date before it
+const SEVERAL_YEARS = 9108; // records in 2022, 2023 and 2024; the first on the first day of the books
 const SORT_CODES = [
   OPEN,
   LOCKED,
@@ -68,6 +69,7 @@ const SORT_CODES = [
   OWN_IRS_CODE,
   INHERITED_IRS_CODE,
   VALUE_DATE_ONLY,
+  SEVERAL_YEARS,
 ];
 
 type GraphQLResponse = {
@@ -307,6 +309,13 @@ beforeAll(async () => {
       '2024-12-30',
     );
 
+    const severalYears = await entity(SEVERAL_YEARS);
+    for (const date of ['2022-01-01', '2023-05-10', '2024-06-30']) {
+      await seedRecord(client, OWNER_ID, charge, severalYears, date);
+    }
+    // an entity with its own IRS code, used earlier still: outside a default-IRS-code check
+    await seedRecord(client, OWNER_ID, charge, await entity(SEVERAL_YEARS, 2000), '2021-03-03');
+
     // Another owner: the same key in its own chart with a locked record, and a locked record of
     // its own that posts to this owner's entity. Neither is part of this owner's reports.
     const otherCharge = await seedCharge(client, OTHER_OWNER_ID);
@@ -347,7 +356,8 @@ afterAll(async () => {
   await db.close();
 });
 
-function expectRefusal(result: GraphQLResponse, key: number) {
+/** `reopenTo`: the day before the earliest record the check counted. */
+function expectRefusal(result: GraphQLResponse, key: number, reopenTo?: string) {
   expect(result.errors).toHaveLength(1);
   const [error] = result.errors!;
   expect(error.extensions?.code).toBe('LEDGER_LOCK_CLASSIFICATION_ERROR');
@@ -357,6 +367,29 @@ function expectRefusal(result: GraphQLResponse, key: number) {
   expect(error.message).toContain(`Sort code ${key}`);
   expect(error.message).toContain(LOCK_DATE);
   expect(error.message).toContain('unlockLedger');
+  expect(error.message).toContain('step 8');
+  expect(error.extensions?.reopenTo).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
+  expect(error.message).toContain(`${error.extensions?.reopenTo} as the new lock date`);
+  if (reopenTo) {
+    expect(error.extensions?.reopenTo).toBe(reopenTo);
+  }
+}
+
+/** Reopens the ledger through the API, as step 8 of the annual audit screen does. */
+async function unlockLedger(date: string): Promise<GraphQLResponse> {
+  const response = await yoga.fetch('http://localhost/graphql', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      query: /* GraphQL */ `
+        mutation ($date: TimelessDate!) {
+          unlockLedger(date: $date, reason: "reclassify a sort code")
+        }
+      `,
+      variables: { date },
+    }),
+  });
+  return (await response.json()) as GraphQLResponse;
 }
 
 describe('a change of tax treatment', () => {
@@ -389,7 +422,7 @@ describe('a change of tax treatment', () => {
   it('is refused when the sort code has a record before the lock date, and writes nothing', async () => {
     const result = await updateSortCode(LOCKED, { name: 'Renamed', taxTreatment: 'RESERVES' });
 
-    expectRefusal(result, LOCKED);
+    expectRefusal(result, LOCKED, '2024-06-29');
     expect(await storedSortCode(LOCKED)).toEqual({
       name: `sort code ${LOCKED}`,
       tax_treatment: null,
@@ -412,14 +445,14 @@ describe('a change of tax treatment', () => {
   it('counts a record dated exactly on the lock date as locked', async () => {
     const result = await updateSortCode(ON_LOCK_DATE, { taxTreatment: 'RESERVES' });
 
-    expectRefusal(result, ON_LOCK_DATE);
+    expectRefusal(result, ON_LOCK_DATE, '2024-12-30');
     expect((await storedSortCode(ON_LOCK_DATE)).tax_treatment).toBeNull();
   });
 
   it('counts a record by its value date as the ledger lock does', async () => {
     const result = await updateSortCode(VALUE_DATE_ONLY, { taxTreatment: 'RESERVES' });
 
-    expectRefusal(result, VALUE_DATE_ONLY);
+    expectRefusal(result, VALUE_DATE_ONLY, '2024-12-29');
   });
 
   it("is not blocked by another owner's locked records", async () => {
@@ -438,6 +471,57 @@ describe('a change of tax treatment', () => {
 
     expect(result.errors).toBeUndefined();
     expect((await storedSortCode(LOCKED)).tax_treatment).toBe('RESERVES');
+  });
+});
+
+describe('a sort code used in several locked years', () => {
+  it('names the day before its first record as the date to reopen to', async () => {
+    const result = await updateSortCode(SEVERAL_YEARS, { taxTreatment: 'RESERVES' });
+
+    // the earliest record of all its entities
+    expectRefusal(result, SEVERAL_YEARS, '2021-03-02');
+  });
+
+  it('counts only inheriting entities for a default IRS code change', async () => {
+    const result = await updateSortCode(SEVERAL_YEARS, { defaultIrsCode: 1300 });
+
+    // 2022-01-01 is the first day of that entity's records: the day before is still a valid date
+    expectRefusal(result, SEVERAL_YEARS, '2021-12-31');
+  });
+
+  it('is still refused after reopening only the last year, with the same date', async () => {
+    expect((await unlockLedger('2023-12-31')).errors).toBeUndefined();
+
+    const result = await updateSortCode(SEVERAL_YEARS, { defaultIrsCode: 1300 });
+
+    expect(result.errors?.[0]?.extensions?.ledgerLock).toBe('2023-12-31');
+    expect(result.errors?.[0]?.extensions?.reopenTo).toBe('2021-12-31');
+    expect((await storedSortCode(SEVERAL_YEARS)).default_irs_code).toBe(1000);
+  });
+
+  it('is refused one day short of the stated date, and goes through at exactly that date', async () => {
+    expect((await unlockLedger('2022-01-01')).errors).toBeUndefined();
+    const refused = await updateSortCode(SEVERAL_YEARS, { defaultIrsCode: 1300 });
+    expect(refused.errors?.[0]?.extensions?.reopenTo).toBe('2021-12-31');
+
+    // unlockLedger takes the stated date as it is
+    expect((await unlockLedger('2021-12-31')).errors).toBeUndefined();
+    const result = await updateSortCode(SEVERAL_YEARS, { defaultIrsCode: 1300 });
+
+    expect(result.errors).toBeUndefined();
+    expect((await storedSortCode(SEVERAL_YEARS)).default_irs_code).toBe(1300);
+  });
+
+  it('needs the earlier date for a tax treatment change, and goes through there', async () => {
+    expect((await unlockLedger('2021-12-31')).errors).toBeUndefined();
+    const refused = await updateSortCode(SEVERAL_YEARS, { taxTreatment: 'RESERVES' });
+    expect(refused.errors?.[0]?.extensions?.reopenTo).toBe('2021-03-02');
+
+    expect((await unlockLedger('2021-03-02')).errors).toBeUndefined();
+    const result = await updateSortCode(SEVERAL_YEARS, { taxTreatment: 'RESERVES' });
+
+    expect(result.errors).toBeUndefined();
+    expect((await storedSortCode(SEVERAL_YEARS)).tax_treatment).toBe('RESERVES');
   });
 });
 

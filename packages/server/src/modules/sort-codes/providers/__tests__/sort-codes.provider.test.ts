@@ -10,7 +10,6 @@ type SortCodeRow = {
   default_irs_code: number | null;
   owner_id: string;
   tax_treatment?: string | null;
-  used?: boolean;
 };
 
 /**
@@ -156,7 +155,7 @@ describe('SortCodesProvider tax treatment', () => {
   });
 
   it('sets or clears the treatment on update only when asked to', async () => {
-    const { provider, query } = createProvider([{ ...STORED, used: false }], 'owner-a');
+    const { provider, query } = createProvider([STORED], 'owner-a');
 
     await provider.updateSortCode({ key: 930, setTaxTreatment: true, taxTreatment: 'RESERVES' });
     await provider.updateSortCode({ key: 931, setTaxTreatment: true, taxTreatment: null });
