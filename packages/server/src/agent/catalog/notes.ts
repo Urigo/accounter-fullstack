@@ -140,8 +140,8 @@ export const notes: readonly Note[] = [
       'generation fails, reports errors or does not balance (fix the charge first; the errors say ' +
       'what is wrong). NOT_CHECKED says nothing: the request read several businesses, so read the ' +
       'charge again with only its own in scope. A regenerate that returned a Ledger proves it only ' +
-      'when isBalanced is true and validate.errors is empty. A charge on or before the ledger lock ' +
-      'date is locked: it reads VALID and cannot be regenerated.',
+      'when isBalanced is true and validate.errors is empty. Records up to the ledger lock ' +
+      'date never change: regenerating posts changes after it.',
   },
   {
     id: 'vat-report',

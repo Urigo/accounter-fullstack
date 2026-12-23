@@ -31,7 +31,11 @@ import {
   rateGap,
   type ExchangeRateGapProto,
 } from '../helpers/exchange-rate-gap.helper.js';
-import { ledgerGenerationByCharge } from '../helpers/ledger-by-charge-type.helper.js';
+import {
+  generateChargeLedger,
+  ledgerGenerationByCharge,
+} from '../helpers/ledger-by-charge-type.helper.js';
+import { reconcileLedgerWithLock } from '../helpers/ledger-lock-reconcile.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
   convertLedgerRecordToInput,
@@ -210,15 +214,10 @@ async function regenerateSingleChargeLedgerRecords(
         message: otherBusinessLedgerMessage(chargeId),
       };
     }
-    if (await isChargeLocked(charge, injector, ledgerLock)) {
-      return {
-        __typename: 'CommonError',
-        message: `Charge with id ${chargeId} is locked`,
-      };
-    }
 
-    // Generated without storing: the comparison below stores what is missing, under the lock.
-    const generated = await ledgerGenerationByCharge(
+    // Generated without storing, and with no regard to the ledger lock: the comparison below
+    // reconciles it with the lock and stores what is missing, under the charge's lock.
+    const generated = await generateChargeLedger(
       charge,
       { insertLedgerRecordsIfNotExists: false },
       context,
@@ -243,10 +242,15 @@ async function regenerateSingleChargeLedgerRecords(
           throw new GraphQLError(`Charge with id ${chargeId} not found`);
         }
 
-        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
+        // Frozen records (flagged, or dated on or before the lock date) stay as they are. What the
+        // generation changes about them is the target of the records that can still change:
+        // reversals and re-postings dated after the lock.
+        const { openRecords, target } = reconcileLedgerWithLock(
           storageLedgerRecords,
           records,
+          ledgerLock,
         );
+        const fullMatching = ledgerRecordsGenerationFullMatchComparison(openRecords, target);
         if (fullMatching.isFullyMatched) {
           return { changed: false, records: storageLedgerRecords };
         }
@@ -262,7 +266,7 @@ async function regenerateSingleChargeLedgerRecords(
           ...toRemove.map(record => record.id),
         ]);
         await ledgerProvider.deleteLedgerRecordsOnClient(
-          storageLedgerRecords.filter(record => deletedIds.has(record.id)),
+          openRecords.filter(record => deletedIds.has(record.id)),
           client,
         );
         await ledgerProvider.insertLedgerRecords(
@@ -397,13 +401,6 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
 
         await Promise.all(
           limitedCharges.map(async charge => {
-            if (await isChargeLocked(charge, injector, ledgerLock)) {
-              handledCharges++;
-              if (handledCharges % 50 === 0 || handledCharges === limitedCharges.length) {
-                push({ progress: calculateProgress() });
-              }
-              return;
-            }
             try {
               const generatedRecordsPromise = ledgerGenerationByCharge(
                 charge,
@@ -583,19 +580,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
     },
     validate: async ({ charge, records }, _, context, info) => {
       const { injector } = context;
-      const { canGenerate, ledgerLock } = await getChargeLedgerContext(charge, injector);
-      if (await isChargeLocked(charge, injector, ledgerLock)) {
-        return {
-          isValid: true,
-          differences: [],
-          proposedRecords: [],
-          matches: records.map(r => r.id),
-          errors: [],
-          missingSecuritiesTaxCategories: [],
-          missingAdminContextTaxCategories: [],
-          missingFinancialAccountTaxCategories: [],
-        };
-      }
+      const { canGenerate } = await getChargeLedgerContext(charge, injector);
       if (!canGenerate) {
         return {
           isValid: false,

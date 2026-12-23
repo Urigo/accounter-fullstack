@@ -618,9 +618,9 @@ const LEDGER_ENTRIES: readonly GlossaryEntry[] = [
     term: 'ledger-lock',
     topic: 'ledger',
     summary:
-      'Charges before the lock date are frozen — and a locked charge always reports itself as balanced with no errors.',
+      'Ledger records up to the lock date are frozen for good, and nothing new is dated on or before it. Their charges stay open: later changes are posted after the lock date.',
     detail:
-      'Once a period is closed, charges dated before the lock date stop regenerating their ledger and serve the stored records instead. The trap: a locked charge reports balanced and error-free regardless of its actual state, so ledger validity signals are only meaningful after the lock date. Check the lock date before concluding that historical data is clean.',
+      'Closing a period does two things. Every ledger record dated on or before the lock date is marked locked and can never be changed or deleted. And no record can be written with a date on or before the lock date. A charge with locked records is not closed: when it changes, regenerating its ledger keeps the locked records and posts the difference as new records dated the day after the lock date (a reversal of each locked record that no longer holds, plus the corrected record). So a DIFF on a charge from a closed period means a correction that would land in the open period.',
     aliases: ['ledgerLock', 'isLedgerLocked', 'locked'],
     seeAlso: ['ledger-balance', 'ledger-validation', 'admin-context'],
   },
