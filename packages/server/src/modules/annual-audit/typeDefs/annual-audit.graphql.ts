@@ -22,6 +22,16 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
 
+    " The opening balance check of step 03 of the annual audit, for a business whose previous year is already in Accounter: each account whose closing balance on 31 December of the previous year differs in the books from the figures the accountant signed off, with the explanation saved for it. The signed-off figures are the previous year's final Balance Sheet (the newest baseline of its step 09 template ending on that day) or, without one, the balances frozen when the ledger lock reached that day. Derived on each call; only the explanations are saved "
+    annualAuditOpeningBalanceCheck(
+      " the business whose books are checked "
+      ownerId: UUID!
+      " the audited tax year; the balances checked are those of 31 December of the year before "
+      year: Int!
+    ): AnnualAuditOpeningBalanceCheck!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+
     " The company and year setup step (step 0) of the annual audit: every company or year fact the annual forms (1214, 1342, 6111, 901a, 973) share that is missing, invalid or inconsistent for the audited year, each with the screen it is edited on. A shared fact has one home (the business, the admin business, the tax incentive regimes, the shareholders, a yearly form profile); an override in a form profile that differs from that home is reported as drift. Derived on each call, nothing is saved "
     annualAuditSetupChecks(
       " the business; an explicit one must be within your read scope, with you as its owner or accountant "
@@ -34,8 +44,15 @@ export default gql`
   }
 
   extend type Mutation {
-    " Saves the manual status and notes of the opening balance step (step 03) of a business's annual audit, creating the row when needed. The same as setAnnualAuditStepStatus with stepId 3 "
+    " Saves the manual status and notes of the opening balance step (step 03) of a business's annual audit, creating the row when needed. The same as setAnnualAuditStepStatus with stepId 3. COMPLETED fails while annualAuditOpeningBalanceCheck lists a difference without an explanation "
     setAnnualAuditStep03Status(input: SetAnnualAuditStep03StatusInput!): AnnualAuditStepStatusInfo!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Explains why one account's opening balance in the books differs from the signed-off closing balance of the year before (step 03 of the annual audit). The explanation is saved with the difference it explains: if the books change that difference later, the account needs a new explanation. An empty or null explanation removes it. Fails when the account has no difference. Step 03 cannot be COMPLETED while a difference has no explanation "
+    setAnnualAuditOpeningBalanceExplanation(
+      input: SetAnnualAuditOpeningBalanceExplanationInput!
+    ): AnnualAuditOpeningBalanceCheck!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
@@ -44,7 +61,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Saves the manual status and notes of any step of a business's annual audit, creating the row when needed. The stored notes are overwritten on every call, with null when notes is omitted; the step's evidence is kept. Do not use it for step 9: setAnnualAuditStep09Status also locks the templates "
+    " Saves the manual status and notes of any step of a business's annual audit, creating the row when needed. The stored notes are overwritten on every call, with null when notes is omitted; the step's evidence is kept. Do not use it for step 9: setAnnualAuditStep09Status also locks the templates. Step 3 cannot be COMPLETED while annualAuditOpeningBalanceCheck lists a difference without an explanation "
     setAnnualAuditStepStatus(input: SetAnnualAuditStepStatusInput!): AnnualAuditStepStatusInfo!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -102,6 +119,71 @@ export default gql`
     derivedStatus: AnnualAuditStepStatus!
     " why the step is blocked, for userType ERROR; null otherwise "
     errorMessage: String
+  }
+
+  " Where the signed-off closing balances the opening balance check compares the books with come from "
+  enum AnnualAuditSignedOffSource {
+    " the previous year's final Balance Sheet: the newest baseline of its step 09 dynamic report template that ends on 31 December "
+    FINAL_BALANCE_SHEET
+    " the balances frozen when the ledger lock reached 31 December of the previous year "
+    YEAR_END_LOCK
+    " neither exists: there is nothing to compare, and the step is reviewed by hand "
+    NONE
+  }
+
+  " The opening balance check of step 03 of the annual audit: the previous year's closing balances in the books against the signed-off ones "
+  type AnnualAuditOpeningBalanceCheck {
+    " the owner ID and the year "
+    id: ID!
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " 31 December of the year before: the day whose balances are compared "
+    closingDate: TimelessDate!
+    source: AnnualAuditSignedOffSource!
+    " the final Balance Sheet template, for source FINAL_BALANCE_SHEET; null otherwise "
+    templateName: String
+    " when the signed-off figures were captured: the baseline, or the ledger lock; null for source NONE "
+    capturedAt: DateTime
+    " how many accounts have a balance in the books, the signed-off figures or both "
+    comparedCount: Int!
+    " the accounts whose balances differ, largest difference first; empty when they all agree "
+    differences: [AnnualAuditOpeningBalanceDifference!]!
+    " how many differences have no explanation for their current amount; step 03 can be COMPLETED only at zero "
+    unexplainedCount: Int!
+  }
+
+  " One account whose closing balance in the books differs from the signed-off one. Amounts are debit positive (debit minus credit), as in the dynamic report "
+  type AnnualAuditOpeningBalanceDifference {
+    " the owner ID, the year and the entity ID, joined with colons "
+    id: ID!
+    entityId: UUID!
+    " the account (business, tax category); null when it no longer exists "
+    entity: FinancialEntity
+    " the balance in the signed-off figures; zero when the account is not in them "
+    signedOff: FinancialAmount!
+    " the balance in the books now; zero when the account has none "
+    books: FinancialAmount!
+    " books minus signed off "
+    difference: FinancialAmount!
+    " what the accountant wrote about this account, even when it was written for another difference "
+    explanation: String
+    " the difference the explanation was written for; null without one "
+    explainedDifference: FinancialAmount
+    " true when an explanation was saved for this very difference "
+    isExplained: Boolean!
+  }
+
+  " Input for explaining one account's opening balance difference (step 03) "
+  input SetAnnualAuditOpeningBalanceExplanationInput {
+    " the business; it must be the request's active business for the write to go through "
+    ownerId: UUID!
+    " the audited tax year "
+    year: Int!
+    " the account whose difference is explained "
+    entityId: UUID!
+    " why the books differ from the signed-off balance; empty or null removes the explanation "
+    explanation: String
   }
 
   " The group of company and year facts a setup check is about "

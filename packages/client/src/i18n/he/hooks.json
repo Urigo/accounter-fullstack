@@ -682,5 +682,9 @@
   "Charge already exists": "החיוב כבר קיים",
   "Saving 6111 settings": "שומר את הגדרות 6111",
   "Error saving 6111 settings": "שגיאה בשמירת הגדרות 6111",
-  "6111 settings saved": "הגדרות 6111 נשמרו"
+  "6111 settings saved": "הגדרות 6111 נשמרו",
+  "Saving explanation...": "שומר הסבר...",
+  "Error saving the explanation": "שגיאה בשמירת ההסבר",
+  "Explanation saved": "ההסבר נשמר",
+  "Explanation removed": "ההסבר הוסר"
 }

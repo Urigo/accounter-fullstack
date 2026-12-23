@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
 import { LedgerRecordsLockProvider } from '../../../ledger/providers/ledger-records-lock.provider.js';
+import { LedgerYearEndBalancesProvider } from '../../../ledger/providers/ledger-year-end-balances.provider.js';
 import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
@@ -44,6 +45,7 @@ function createProvider() {
     createMockAuthContextProvider(ownerId),
     dbClient,
     new AuditLogsProvider(dbClient), new LedgerRecordsLockProvider(dbClient),
+    new LedgerYearEndBalancesProvider(dbClient),
   );
 }
 

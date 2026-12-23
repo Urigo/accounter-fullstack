@@ -88,6 +88,10 @@ const config: CodegenConfig = {
           AdminBusiness: '../modules/financial-entities/types.js#IGetAllAdminBusinessesResult',
           AdminContextInfo: '../modules/admin-context/types.js#AdminContext',
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
+          AnnualAuditOpeningBalanceCheck:
+            '../modules/annual-audit/types.js#AnnualAuditOpeningBalanceCheckProto',
+          AnnualAuditOpeningBalanceDifference:
+            '../modules/annual-audit/types.js#AnnualAuditOpeningBalanceDifferenceProto',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
           BalanceTransactions:
