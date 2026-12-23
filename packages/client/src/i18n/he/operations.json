@@ -725,5 +725,8 @@
   "Open 6111 Report": "פתיחת דו\"ח 6111",
   "Flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fees and bank transfer fees into their transfers, set counterparties and business addresses from bank transfer orders, merge invoices into the transfers that name them, fill missing credit card debit dates, gather securities withholding corrections into one charge each, pull Deel documents, and merge bank transfers into the Deel payments they paid": "סימון עמלות העברה מחו\"ל, איחוד חיובים עם אסמכתא משותפת, איחוד עמלות SWIFT ועמלות העברה בנקאית להעברות שלהן, קביעת צדדים נגדיים וכתובות עסק מהוראות העברה בנקאית, איחוד חשבוניות להעברות שמציינות אותן, מילוי תאריכי חיוב חסרים בכרטיסי אשראי, ריכוז תיקוני ניכוי במקור של ניירות ערך לחיוב אחד, משיכת מסמכי Deel ואיחוד העברות בנק לתשלומי Deel ששילמו",
   "Securities withholding corrections gathered into one charge": "תיקוני ניכוי במקור של ניירות ערך שרוכזו לחיוב אחד",
-  "Security and posting date": "נייר ערך ותאריך רישום"
+  "Security and posting date": "נייר ערך ותאריך רישום",
+  "Out of date": "לא מעודכן",
+  "Incomplete": "לא שלם",
+  "Could not check whether the securities fair value charge is up to date: {message}": "לא ניתן היה לבדוק אם חיוב השווי ההוגן של ניירות הערך מעודכן: {message}"
 }

@@ -759,5 +759,18 @@
   "Payments awaiting a receipt": "תשלומים הממתינים לקבלה",
   "Payments Awaiting Receipt": "תשלומים הממתינים לקבלה",
   "Income with a payment no receipt covers yet, including one paid in parts that has a receipt for some payments": "הכנסות עם תשלום שאף קבלה עדיין אינה מכסה, כולל הכנסה ששולמה בחלקים ויש לה קבלה רק על חלק מהתשלומים",
-  "left of {total}": "נותר מתוך {total}"
+  "left of {total}": "נותר מתוך {total}",
+  "Not booked yet: {names}": "עדיין לא נרשמו: {names}",
+  "Booked but no longer measured: {names}": "נרשמו אך כבר אינם נמדדים: {names}",
+  "Booked at another price, units or cost: {names}": "נרשמו במחיר, בכמות יחידות או בעלות אחרים: {names}",
+  "Other records of the charge's ledger differ": "פקודות יומן אחרות של החיוב שונות",
+  "The {year} securities fair value charge is not final": "חיוב השווי ההוגן של ניירות הערך ל-{year} אינו סופי",
+  "The {year} securities fair value charge is out of date": "חיוב השווי ההוגן של ניירות הערך ל-{year} אינו מעודכן",
+  "The holdings or 31/12 prices changed since the charge was generated, so its ledger no longer matches them.": "האחזקות או המחירים ליום 31/12 השתנו מאז שהחיוב חולל, ולכן הנהלת החשבונות שלו כבר אינה תואמת להם.",
+  "1 holding has no 31/12 price and is left out of the charge:": "לאחזקה אחת אין מחיר ליום 31/12, והיא אינה נכללת בחיוב:",
+  "{count} holdings have no 31/12 price and are left out of the charge:": "ל-{count} אחזקות אין מחיר ליום 31/12, והן אינן נכללות בחיוב:",
+  "Set the {year} year-end prices": "הזנת מחירי סוף השנה של {year}",
+  "Other holdings cannot be measured:": "אחזקות אחרות שלא ניתן למדוד:",
+  "The year is locked, so the charge can no longer be regenerated. Unlock the ledger to bring it up to date.": "השנה נעולה, ולכן לא ניתן עוד לחולל את החיוב מחדש. יש לבטל את נעילת הנהלת החשבונות כדי לעדכן אותו.",
+  "Regenerate the charge": "חוללו מחדש את החיוב"
 }

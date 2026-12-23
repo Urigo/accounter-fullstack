@@ -158,6 +158,8 @@ export default gql`
     securitiesFairValueCharge: FinancialCharge
     " whether the year needs a securities fair value charge: the business has set its fair value adjustment securities tax category "
     securitiesFairValueChargeRequired: Boolean!
+    " Whether the booked securities fair value charge is out of date: its stored ledger against what generating it now would book from the current holdings, executions and 31/12 prices. Also lists the holdings that still have no 31/12 price. Null when there is no securities fair value charge. Costly: it measures every holding, so select it only when needed "
+    securitiesFairValueChargeStatus: SecuritiesFairValueChargeStatus
     " The slots that have charges which look like their charge but fill no slot, each with those charges: from before charges were registered, or made by hand. When the slot is empty, assign the one to keep with assignYearEndFinancialCharge; when it has its charge, they are duplicates that book the period again: delete them. The year is not done while any is listed "
     unassignedCharges: [UnassignedYearEndFinancialCharges!]!
   }
@@ -181,5 +183,39 @@ export default gql`
     kind: YearEndFinancialChargeKind!
     " the charges that look like its charge, none of which fills a slot "
     charges: [FinancialCharge!]!
+  }
+
+  " Whether a booked securities fair value charge still matches the current holdings, executions and year-end prices. When it does not, regenerate the charge's ledger (regenerateLedgerRecords) unless it is locked "
+  type SecuritiesFairValueChargeStatus {
+    " synthetic id built from the charge's id; not a charge id "
+    id: ID!
+    " the stored ledger matches a fresh generation record for record. False means the charge is out of date "
+    upToDate: Boolean!
+    " up to date, and every holding is measured (none lacks a 31/12 price or has another issue): the charge is final "
+    final: Boolean!
+    " securities a fresh generation would book that the stored ledger leaves out, by name: a holding added or a price entered since the charge was generated "
+    addedSecurities: [String!]!
+    " securities the stored ledger books that a fresh generation would not, by name: a holding removed, or its price deleted "
+    removedSecurities: [String!]!
+    " securities booked by both, at other amounts: a changed price, units or cost, by name "
+    changedSecurities: [String!]!
+    " records of no security differ, such as the charge's misc expenses "
+    otherChanges: Boolean!
+    " Marketable holdings on December 31 left out of the charge because they have no usable year-end price; set them on the year-end prices screen (setSecuritiesYearEndPrices) "
+    missingPrices: [SecuritiesFairValueMissingPrice!]!
+    " why other holdings cannot be measured (unknown cost, no currency, no exchange rate), and fair value tax categories that are not set "
+    issues: [String!]!
+    " the charge is on or before the ledger lock, so its ledger cannot be regenerated "
+    locked: Boolean!
+  }
+
+  " A Marketable holding the securities fair value charge leaves out because it has no usable December 31 price "
+  type SecuritiesFairValueMissingPrice {
+    " the security's business ID "
+    id: UUID!
+    " the security's name, as the charge's ledger names it "
+    name: String!
+    " why the bank's market price cannot stand in for it "
+    reason: String!
   }
 `;
