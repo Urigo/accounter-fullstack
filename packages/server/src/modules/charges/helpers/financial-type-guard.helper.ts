@@ -54,10 +54,11 @@ export async function refuseFinancialTypeForChargesWithTransactions(
   }
 
   if (refused.length > 0) {
+    const ids = refused.join('", "');
     throw new GraphQLError(
-      `Type FINANCIAL is for accounting-only charges with no bank transactions, created by the generate mutations (revaluation, depreciation, reserves, balance). ` +
-        `Charge${refused.length > 1 ? 's' : ''} "${refused.join('", "')}" ${refused.length > 1 ? 'hold' : 'holds'} bank transactions: ` +
-        `leave the type unset or set COMMON. A charge of bank fees alone is booked as COMMON on the general fees tax category.`,
+      refused.length === 1
+        ? `Type FINANCIAL is for accounting-only charges with no bank transactions, created by the generate mutations (revaluation, depreciation, reserves, balance). Charge "${ids}" holds bank transactions: leave the type unset or set COMMON. A charge of bank fees alone is booked as COMMON on the general fees tax category.`
+        : `Type FINANCIAL is for accounting-only charges with no bank transactions, created by the generate mutations (revaluation, depreciation, reserves, balance). Charges "${ids}" hold bank transactions: leave the type unset or set COMMON. A charge of bank fees alone is booked as COMMON on the general fees tax category.`,
     );
   }
 }
