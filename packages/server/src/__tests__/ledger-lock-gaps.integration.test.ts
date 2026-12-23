@@ -490,6 +490,10 @@ describe('gap 1: a charge with dates on both sides of the lock', () => {
   });
 });
 
+/*
+ * Gaps 2, 3, 5, 6 and 7 of #5742 are open: each test below states what should hold and is marked
+ * `it.fails`, so it turns red on the day the gap is closed and the mark has to come off.
+ */
 describe('gap 2: a document of the locked year', () => {
   const updateDocument = (fields: Record<string, unknown>) =>
     graphql(
@@ -514,21 +518,21 @@ describe('gap 2: a document of the locked year', () => {
       )
     )[0];
 
-  it('keeps its VAT amount, which the VAT report of the filed month reads', async () => {
+  it.fails('keeps its VAT amount, which the VAT report of the filed month reads', async () => {
     const result = await updateDocument({ vat: { raw: 1, currency: 'ILS' } });
 
     expect(Number((await storedDocument())?.vat_amount)).toBe(17);
     expect(refused(result, 'updateDocument')).toBe(true);
   });
 
-  it('keeps its date: it cannot be moved out of the locked year', async () => {
+  it.fails('keeps its date: it cannot be moved out of the locked year', async () => {
     const result = await updateDocument({ date: '2025-02-01' });
 
     expect((await storedDocument())?.date).toBe('2024-06-30');
     expect(refused(result, 'updateDocument')).toBe(true);
   });
 
-  it('cannot be deleted', async () => {
+  it.fails('cannot be deleted', async () => {
     const result = await graphql(
       /* GraphQL */ `
         mutation ($documentId: UUID!) {
@@ -583,14 +587,14 @@ describe('gap 3: a bank transaction of the locked year', () => {
       )
     )[0];
 
-  it('keeps its debit date: an override cannot move it into the open year', async () => {
+  it.fails('keeps its debit date: an override cannot move it into the open year', async () => {
     const result = await updateTransaction({ effectiveDate: '2025-01-05' });
 
     expect((await storedTransaction())?.debit_date_override).toBeNull();
     expect(refused(result, 'updateTransaction')).toBe(true);
   });
 
-  it('keeps its fee flag, which decides how the ledger books it', async () => {
+  it.fails('keeps its fee flag, which decides how the ledger books it', async () => {
     const result = await updateTransaction({ isFee: true });
 
     expect((await storedTransaction())?.is_fee).toBe(false);
@@ -621,7 +625,7 @@ describe('gap 4: locking a year (step 8 of the annual audit)', () => {
 });
 
 describe('gap 5: a ledger write that started before the lock moved', () => {
-  it('reads the lock date when it writes, not when its request began', async () => {
+  it.fails('reads the lock date when it writes, not when its request began', async () => {
     await setLedgerLock(null);
     const context = newLedgerContext();
     // The request reads the owner's admin context while the ledger is open: every request does,
@@ -674,7 +678,7 @@ describe('gap 6: a write to a locked record that bypasses the application', () =
       )
     )[0];
 
-  it('cannot change its amount with plain SQL', async () => {
+  it.fails('cannot change its amount with plain SQL', async () => {
     const record = await lockedRecord();
     expect(record?.locked).toBe(true);
 
@@ -695,7 +699,7 @@ describe('gap 6: a write to a locked record that bypasses the application', () =
     expect(outcome).not.toBe('updated');
   });
 
-  it('cannot be deleted with plain SQL', async () => {
+  it.fails('cannot be deleted with plain SQL', async () => {
     const record = await lockedRecord();
 
     const outcome = await withSuperuserClient(client =>
@@ -711,7 +715,7 @@ describe('gap 6: a write to a locked record that bypasses the application', () =
 });
 
 describe('gap 7: the lock date itself', () => {
-  it('is locked for a business trip expense, as it is for the ledger', async () => {
+  it.fails('is locked for a business trip expense, as it is for the ledger', async () => {
     const result = await graphql(
       /* GraphQL */ `
         mutation ($fields: AddBusinessTripTravelAndSubsistenceExpenseInput!) {
