@@ -1169,9 +1169,10 @@ async function loadPartDCounterparties(
  * The sources are independent and load in parallel; only the salaries wait for the regimes, which
  * say which two years make the baseline.
  *
- * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`: the tax
- *   computation reads session settings, so it only runs for the active business. A skipped or
- *   failed load is reported, never thrown.
+ * - The books (the taxable income of the tax report) go through `withActiveOwnerBooks`, so they
+ *   are only read for the active business. The tax computation no longer needs that (it reads
+ *   the owner it is given, #5207), so the guard can go in a follow-up. A skipped or failed load
+ *   is reported, never thrown.
  * - Field 5 is only asked of a preferred enterprise. The 901א competitiveness comes from the same
  *   loader's records and builder as `report901a`; a failure is reported, and the field is left to
  *   the profile.

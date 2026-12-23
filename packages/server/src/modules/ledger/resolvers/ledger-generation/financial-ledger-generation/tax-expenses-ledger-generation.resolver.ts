@@ -91,6 +91,17 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
   { injector },
 ) => {
   try {
+    // The tax of a year is that of the charge's business, with its own settings: the session's
+    // active business may be another one in the read scope.
+    const adminContext = await injector
+      .get(AdminContextProvider)
+      .adminContextByOwnerIdLoader.load(charge.owner_id);
+    if (!adminContext) {
+      return {
+        __typename: 'CommonError',
+        message: `Business ${charge.owner_id} of the tax expenses charge has no admin context`,
+      };
+    }
     const {
       defaultLocalCurrency,
       authorities: {
@@ -99,7 +110,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
         deferredTaxAssetTaxCategoryId,
         deferredTaxExpensesTaxCategoryId,
       },
-    } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+    } = adminContext;
     if (!charge.user_description) {
       return {
         __typename: 'CommonError',
@@ -130,6 +141,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
     const ledgerRecords = await injector.get(LedgerProvider).getLedgerRecordsByDates({
       fromDate: startOfTimelessYear(fromYear),
       toDate: endOfTimelessYear(year),
+      ownerId: charge.owner_id,
     });
 
     const financialEntities = await injector
@@ -153,7 +165,7 @@ export const generateLedgerRecordsForTaxExpenses: LedgerGenerator = async (
       taxBaskets,
       currentTaxExpense: yearTax,
       foreignTaxCreditByTaxCategory = [],
-    } = await calculateYearTax(injector, year, decoratedLedgerByYear);
+    } = await calculateYearTax(injector, year, decoratedLedgerByYear, undefined, adminContext);
 
     const errors = new Set<string>();
     // the settings to configure, for the charge's error section to offer setting them

@@ -60,6 +60,18 @@ const STANDARD_SORT_CODES: SortCodeRow[] = [...STANDARD_SORT_CODE_TAX_TREATMENTS
   ([key, tax_treatment]) => ({ key, tax_treatment }),
 );
 
+const adminContext = (ownerId: string) => ({
+  ownerId,
+  general: {
+    taxCategories: {
+      fineTaxCategoryId: 'fines',
+      untaxableGiftsTaxCategoryId: 'gifts',
+      salaryExcessExpensesTaxCategoryId: 'salary-excess',
+    },
+  },
+  foreignSecurities: { taxCategories: {} },
+});
+
 function fakeInjector(
   taxExcludedCategoryIds: string[] = [],
   sortCodes: SortCodeRow[] = STANDARD_SORT_CODES,
@@ -72,25 +84,14 @@ function fakeInjector(
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          ownerId: 'owner',
-          general: {
-            taxCategories: {
-              fineTaxCategoryId: 'fines',
-              untaxableGiftsTaxCategoryId: 'gifts',
-              salaryExcessExpensesTaxCategoryId: 'salary-excess',
-            },
-          },
-          foreignSecurities: { taxCategories: {} },
-        }),
+        getVerifiedAdminContext: async () => adminContext('owner'),
+        adminContextByOwnerIdLoader: { load: async (ownerId: string) => adminContext(ownerId) },
       },
     ],
     [
       CorporateTaxesProvider,
       {
-        getCorporateTaxesByDateLoader: {
-          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
-        },
+        getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
       },
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],

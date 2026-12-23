@@ -22,6 +22,12 @@ vi.mock('../../../charges/helpers/common.helper.js', async importOriginal => ({
 const OWNER_ID = 'owner-business';
 const OTHER_OWNER_ID = 'other-business';
 
+/** The local currency each business keeps its books in; the session's active business is in ILS */
+const localCurrencyByOwner: Record<string, string> = {
+  [OWNER_ID]: 'ILS',
+  [OTHER_OWNER_ID]: 'USD',
+};
+
 const PERCENTAGES: Record<string, string> = {
   'category-computers': '20',
   'category-software': '33',
@@ -80,7 +86,16 @@ function makeInjector(
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: 'ILS' }) },
+      {
+        // each business keeps its books in its own currency
+        adminContextByOwnerIdLoader: {
+          load: async (ownerId: string) =>
+            localCurrencyByOwner[ownerId]
+              ? { defaultLocalCurrency: localCurrencyByOwner[ownerId] }
+              : null,
+        },
+        getVerifiedAdminContext: async () => ({ defaultLocalCurrency: 'ILS' }),
+      },
     ],
     [ExchangeProvider, { getExchangeRates }],
     [DepreciationProvider, { getDepreciationRecordsByDates: async () => records }],
@@ -142,6 +157,33 @@ describe('calculateDepreciationAmount', () => {
       marketingDepreciationYearlyAmount: 0,
       totalDepreciationYearlyAmount: 427,
     });
+  });
+
+  it("converts an asset's cost to its owner's local currency, not the active business's", async () => {
+    // $10,000 at 20%, activated on 2024-01-01: $2,000 for 2025 in the books of a business kept in
+    // USD. The session's active business is kept in ILS, which would make it 2,000 × 3.7 = ₪7,400
+    const usdComputers = record({
+      id: 'usd-computers',
+      category: 'category-computers',
+      amount: '10000',
+      currency: 'USD',
+      activation_date: '2024-01-01',
+    });
+    const { injector, getExchangeRates } = makeInjector([
+      usdComputers,
+      { ...usdComputers, id: 'others-usd-computers', owner_id: OTHER_OWNER_ID },
+    ]);
+
+    await expect(
+      calculateDepreciationAmount(injector, 2025, OTHER_OWNER_ID),
+    ).resolves.toMatchObject({ totalDepreciationYearlyAmount: 2000 });
+    expect(getExchangeRates).not.toHaveBeenCalled();
+
+    // the active business's own asset is unchanged: converted at the activation date's rate
+    await expect(calculateDepreciationAmount(injector, 2025, OWNER_ID)).resolves.toMatchObject({
+      totalDepreciationYearlyAmount: 7400,
+    });
+    expect(getExchangeRates).toHaveBeenCalledWith('USD', 'ILS', '2024-01-01');
   });
 
   it("leaves out other owners' assets", async () => {

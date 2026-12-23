@@ -102,16 +102,26 @@ async function generate({
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          defaultLocalCurrency: Currency.Ils,
-          authorities: {
-            taxBusinessId: TAX_BUSINESS,
-            taxExpensesTaxCategoryId: TAX_EXPENSES,
-            deferredTaxAssetTaxCategoryId: deferredCategories ? DEFERRED_ASSET : null,
-            deferredTaxExpensesTaxCategoryId:
-              deferredCategories === true ? DEFERRED_EXPENSES : null,
-          },
-        }),
+        // the settings of the charge's business, never the session's active one
+        getVerifiedAdminContext: async () => {
+          throw new Error('the tax expenses charge must not read the session admin context');
+        },
+        adminContextByOwnerIdLoader: {
+          load: async (ownerId: string) =>
+            ownerId === OWNER
+              ? {
+                  ownerId: OWNER,
+                  defaultLocalCurrency: Currency.Ils,
+                  authorities: {
+                    taxBusinessId: TAX_BUSINESS,
+                    taxExpensesTaxCategoryId: TAX_EXPENSES,
+                    deferredTaxAssetTaxCategoryId: deferredCategories ? DEFERRED_ASSET : null,
+                    deferredTaxExpensesTaxCategoryId:
+                      deferredCategories === true ? DEFERRED_EXPENSES : null,
+                  },
+                }
+              : null,
+        },
       },
     ],
     [LedgerProvider, { getLedgerRecordsByDates: async () => [], getLedgerRecordsByFilters }],
@@ -164,6 +174,14 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(result.errors).toEqual([]);
     expect(result.missingAdminContextTaxCategories).toEqual([]);
     expect(getLedgerRecordsByFilters).not.toHaveBeenCalled();
+    // the tax of the charge's business, with that business's settings
+    expect(calculateYearTax).toHaveBeenCalledWith(
+      expect.anything(),
+      2024,
+      expect.any(Map),
+      undefined,
+      expect.objectContaining({ ownerId: OWNER }),
+    );
     expect(sides(result)).toEqual([
       {
         debit: DEFERRED_ASSET,
