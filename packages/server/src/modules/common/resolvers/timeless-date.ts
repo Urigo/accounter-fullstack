@@ -14,7 +14,7 @@ export const TimelessDateScalar = new GraphQLScalarType({
   name: 'TimelessDate',
   description: 'A date with no time of day',
 
-  serialize(value: unknown) {
+  coerceOutputValue(value: unknown) {
     if (typeof value === 'string') {
       return validateTimelessDateFormat(value);
     }
@@ -24,7 +24,7 @@ export const TimelessDateScalar = new GraphQLScalarType({
     throw new GraphQLError(`Expected TimelessDate to be yyyy-mm-dd string, but got: "${value}"`);
   },
 
-  parseValue(value: unknown) {
+  coerceInputValue(value: unknown) {
     if (typeof value === 'string') {
       return validateTimelessDateFormat(value);
     }
@@ -34,7 +34,7 @@ export const TimelessDateScalar = new GraphQLScalarType({
     throw new GraphQLError(`Expected TimelessDate to be yyyy-mm-dd string, but got: "${value}"`);
   },
 
-  parseLiteral(ast: ValueNode) {
+  coerceInputLiteral(ast: ValueNode) {
     if (ast.kind === Kind.STRING) {
       return validateTimelessDateFormat(ast.value);
     }

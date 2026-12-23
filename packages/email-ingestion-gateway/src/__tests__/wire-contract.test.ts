@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { buildSchema, coerceInputValue, isInputObjectType, parse, validate } from 'graphql';
+import { buildSchema, isInputObjectType, parse, validate, validateInputValue } from 'graphql';
 import { describe, expect, it } from 'vitest';
 import { INGEST_EMAIL_MUTATION, REQUEST_INGEST_CONTROL_MUTATION } from '../graphql/mutations.js';
 import { extractFromMime } from '../mime-extractor.js';
@@ -15,8 +15,8 @@ import { toControlSenderEvidence, type ControlInput } from '../server-client.js'
  * forwarded email whose quoted block carried a `Date:` line with
  * `HTTP 400: Field "date" is not defined by type "ForwardedBlockInput"`.
  *
- * `coerceInputValue` is the very function that produced that error, so this suite
- * fails in exactly the way production did — without a server, a DB or a network.
+ * `validateInputValue` applies the same input rules the server does, so this suite fails on
+ * what the server would reject, without a server, a DB or a network.
  */
 
 // The root `schema.graphql` is generated and git-ignored, but it is the server's
@@ -52,14 +52,14 @@ function fixture(name: string): Buffer {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 }
 
-/** Coerce a value against a named input type, collecting every error the way yoga does. */
+/** Validate a value against a named input type, collecting every error. */
 function coercionErrors(value: unknown, typeName: string): string[] {
   const inputType = schema.getType(typeName);
   if (!isInputObjectType(inputType)) {
     throw new Error(`${typeName} is not an input object type in the server SDL`);
   }
   const errors: string[] = [];
-  coerceInputValue(value, inputType, (path, _invalidValue, error) =>
+  validateInputValue(value, inputType, (error, path) =>
     errors.push(`input${path.map(segment => `.${String(segment)}`).join('')}: ${error.message}`),
   );
   return errors;
@@ -110,8 +110,12 @@ describe('wire contract: gateway → server', () => {
     );
     // Both nested blocks in this fixture carry a quoted `Date:` line.
     expect(errors).toEqual([
-      'input.senderEvidence.forwardedBlocks.0: Field "date" is not defined by type "ForwardedBlockInput".',
-      'input.senderEvidence.forwardedBlocks.1: Field "date" is not defined by type "ForwardedBlockInput".',
+      expect.stringContaining(
+        'input.senderEvidence.forwardedBlocks.0: Expected value of type "ForwardedBlockInput" not to include unknown field "date"',
+      ),
+      expect.stringContaining(
+        'input.senderEvidence.forwardedBlocks.1: Expected value of type "ForwardedBlockInput" not to include unknown field "date"',
+      ),
     ]);
   });
 });

@@ -422,7 +422,11 @@ describe('buildSlice', () => {
       expect(sdl).toContain('limit: Int = 50');
       expect(sdl).toContain('to: Currency = ILS');
       expect(sdl).toContain('withMissingInfo: Boolean = false');
-      expect(sdl).toContain('sortBy: ChargeSortInput = {field: DATE, descending: true}');
+      // As written in graphql 17; graphql 16 prints it without the inner spaces, and with the
+      // default of `ChargeSortInput.descending` filled in.
+      expect(sdl).toMatch(
+        /sortBy: ChargeSortInput = (\{ field: DATE \}|\{field: DATE, descending: true\})/,
+      );
       expect(sdl).toContain('currency: Currency! = ILS');
     });
 

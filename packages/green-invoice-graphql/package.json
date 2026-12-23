@@ -57,7 +57,7 @@
     "@graphql-hive/logger": "2.0.0",
     "@graphql-mesh/fusion-runtime": "3.0.8",
     "@graphql-mesh/transport-connect": "0.13.5",
-    "graphql": "16.15.0"
+    "graphql": "17.1.0"
   },
   "devDependencies": {
     "@graphql-codegen/cli": "8.0.0",
