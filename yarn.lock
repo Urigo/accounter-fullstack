@@ -17,16 +17,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@0no-co/graphqlsp@npm:1.19.0":
-  version: 1.19.0
-  resolution: "@0no-co/graphqlsp@npm:1.19.0"
+"@0no-co/graphqlsp@npm:1.20.0":
+  version: 1.20.0
+  resolution: "@0no-co/graphqlsp@npm:1.20.0"
   dependencies:
     "@gql.tada/internal": "npm:^1.2.1"
     graphql: "npm:^15.5.0 || ^16.0.0 || ^17.0.0"
   peerDependencies:
     graphql: ^15.5.0 || ^16.0.0 || ^17.0.0
     typescript: ^5.0.0 || ^6.0.0 || ^7.1.0-0
-  checksum: 10c0/853e61f48025e0539261843af8c94f7cae9d9e69a8114ac566af72f02a8fcfa2f3d021ee433ce66b1fe51369cc6548f120d841fc593cdf48be163d1df22d80d4
+  bin:
+    graphqlsp: ./bin/graphqlsp.cjs
+  checksum: 10c0/4d65182e778773b742e8faf33c4b1139d2d05df9a179dad40180a8d32bc57555e283813154507ad45d64285a819aa8d5f457e13379490b9a7dbecf3871e10077
   languageName: node
   linkType: hard
 
@@ -10064,7 +10066,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "accounter-monorepo@workspace:."
   dependencies:
-    "@0no-co/graphqlsp": "npm:1.19.0"
+    "@0no-co/graphqlsp": "npm:1.20.0"
     "@changesets/changelog-github": "npm:2.0.1"
     "@changesets/cli": "npm:3.2.0"
     "@graphql-codegen/cli": "npm:8.0.0"
