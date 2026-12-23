@@ -81,6 +81,10 @@ const reasonText = (reason: IncompleteDocument['reasons'][number]): string => {
       return t('its other side is not a business');
     case 'CHARGE_NOT_FOUND':
       return t('its charge does not belong to this business');
+    case 'NO_VAT_AMOUNT':
+      return t('it is a sale with no VAT amount filled in (enter 0 when there is no VAT)');
+    case 'NON_POSITIVE_AMOUNT':
+      return t('it is a sale whose total is not above zero');
     default:
       // A reason added on the server after this build.
       return t('it cannot be computed');

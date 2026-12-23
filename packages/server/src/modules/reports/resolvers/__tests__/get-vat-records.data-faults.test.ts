@@ -343,8 +343,60 @@ describe('VAT report, other single-document faults', () => {
     expect(report.incompleteDocuments.map(document => document.documentId)).toHaveLength(1);
     expect(report.expenses).toHaveLength(1);
   });
+});
 
-  // Next stage (documents the report drops without notice): a sales invoice whose VAT amount was
-  // never filled in is in neither list today, and nothing names it.
-  it.todo('does not leave out a sales invoice whose VAT amount was never filled in');
+describe('VAT report, sales it used to leave out without notice (#4978)', () => {
+  it('lists a sales invoice whose VAT amount was never filled in', async () => {
+    const noVat = { ...incomeInvoice('no-vat'), vat_amount: null };
+    const injector = createInjector([incomeInvoice('good'), noVat]);
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(documentIds(report.income)).toEqual(['good']);
+    expect(report.incompleteDocuments).toEqual([
+      { documentId: 'no-vat', chargeId: 'charge-no-vat', missingFields: [], problem: 'NO_VAT_AMOUNT' },
+    ]);
+    expect(report.missingInfo.map(charge => charge.id)).toContain('charge-no-vat');
+  });
+
+  it('keeps a zero-VAT sale in the report: zero is a value', async () => {
+    const zeroRated = { ...incomeInvoice('zero-rated'), vat_amount: 0 };
+    const report = await getVatRecords({ filters }, createInjector([zeroRated]));
+
+    expect(documentIds(report.income)).toEqual(['zero-rated']);
+    expect(report.incompleteDocuments).toEqual([]);
+  });
+
+  it('lists a sales invoice whose total is zero or negative', async () => {
+    const negative = { ...incomeInvoice('negative'), total_amount: -117 };
+    const zero = { ...incomeInvoice('zero'), total_amount: 0, vat_amount: 0 };
+    const injector = createInjector([incomeInvoice('good'), negative, zero]);
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(documentIds(report.income)).toEqual(['good']);
+    expect(
+      report.incompleteDocuments.map(document => [document.documentId, document.problem]).sort(),
+    ).toEqual([
+      ['negative', 'NON_POSITIVE_AMOUNT'],
+      ['zero', 'NON_POSITIVE_AMOUNT'],
+    ]);
+  });
+
+  it('still leaves a purchase without VAT out of the report, by design', async () => {
+    const noVatPurchase = { ...expenseInvoice('no-vat-purchase'), vat_amount: null };
+    const report = await getVatRecords({ filters }, createInjector([noVatPurchase]));
+
+    expect(report.expenses).toEqual([]);
+    expect(report.incompleteDocuments).toEqual([]);
+  });
+
+  it('asks the documents query for documents with no date at all', async () => {
+    const injector = createInjector([incomeInvoice('good')]);
+    await getVatRecords({ filters }, injector);
+
+    expect(
+      vi.mocked(injector.get(DocumentsProvider).getDocumentsByFilters),
+    ).toHaveBeenCalledWith(expect.objectContaining({ includeWithoutVatDate: true }));
+  });
 });

@@ -94,7 +94,11 @@ export type VatReportDocumentProblem =
   /** the other side of the document is not a business, or neither side is the reporting business */
   | 'NO_COUNTERPARTY'
   /** the charge it is attached to is not among the reporting business's charges */
-  | 'CHARGE_NOT_FOUND';
+  | 'CHARGE_NOT_FOUND'
+  /** a sale whose VAT amount was never filled in (zero is a value, empty is not) */
+  | 'NO_VAT_AMOUNT'
+  /** a sale whose total is zero or negative */
+  | 'NON_POSITIVE_AMOUNT';
 
 /**
  * A VAT-relevant document the report left out of income and expenses: it lacks a field the tax
@@ -166,6 +170,10 @@ export function describeIncompleteVatReportDocument({
       return chargeId
         ? `document ID=${documentId} is attached to charge ID=${chargeId}, which was not found`
         : `document ID=${documentId} is not attached to a charge`;
+    case 'NO_VAT_AMOUNT':
+      return `document ID=${documentId} (charge ID=${chargeId}) is a sale with no VAT amount filled in`;
+    case 'NON_POSITIVE_AMOUNT':
+      return `document ID=${documentId} (charge ID=${chargeId}) is a sale whose total is not above zero`;
     case undefined:
       return `document ID=${documentId} (charge ID=${chargeId}) is missing ${missingFields.join(', ')}`;
   }

@@ -63,7 +63,7 @@ export default gql`
     NO_AMOUNT
     " the document has no currency "
     NO_CURRENCY
-    " the document has no document date; it is in the month by its VAT report date override "
+    " the document has no document date. With a VAT report date override it is in that month; with neither, it belongs to no month and is listed in every month until it has a date "
     NO_DATE
     " no VAT rate is stored for the document's date "
     NO_VAT_RATE
@@ -75,6 +75,10 @@ export default gql`
     NO_COUNTERPARTY
     " the charge the document is attached to is not one of the reporting business's charges "
     CHARGE_NOT_FOUND
+    " a sale (the reporting business issued the document) whose VAT amount was never filled in; zero is a value, for a zero-rated or exempt sale "
+    NO_VAT_AMOUNT
+    " a sale whose total is zero or negative; a refund to a customer is a credit invoice with a positive total "
+    NON_POSITIVE_AMOUNT
   }
 
   " where an otherCharges charge stands. Done means both: the accountant approved it, and its stored ledger matches a fresh generation (Charge.metadata.invalidLedger is VALID) "

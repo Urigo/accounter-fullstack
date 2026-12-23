@@ -25,6 +25,7 @@ import {
   VatReportDocumentProblemError,
   type IncompleteVatReportDocument,
   type RawVatReportRecord,
+  type VatReportDocumentProblem,
   type VatReportRecordSources,
 } from '../helpers/vat-report.helper.js';
 import type { VatReportRecords } from '../types.js';
@@ -133,6 +134,9 @@ export const getVatRecords = async (
       .getDocumentsByFilters({
         fromVatDate: fromDate,
         toVatDate: toDate,
+        // A document with no date at all belongs to no month: it is read into every month, where
+        // the completeness check below sets it aside, so that it is in a report at all (#4978).
+        includeWithoutVatDate: true,
         ownerIDs: reportIssuerId ? [reportIssuerId] : undefined,
       })
       .then(documents =>
@@ -248,24 +252,38 @@ export const getVatRecords = async (
 
       const isReimbursement = isRefundCharge(charge.user_description);
 
+      const isCreditInvoice = doc.type === DocumentType.CreditInvoice;
+      const isPurchase = (isCreditInvoice ? doc.creditor_id : doc.debtor_id) === reportIssuerId;
+      const isSale = (isCreditInvoice ? doc.debtor_id : doc.creditor_id) === reportIssuerId;
+
       // add charge to income/expense records
-      if (
-        doc.vat_amount &&
-        (doc.type === DocumentType.CreditInvoice ? doc.creditor_id : doc.debtor_id) ===
-          reportIssuerId
-      ) {
+      if (doc.vat_amount && isPurchase) {
         includedChargeIDs.add(charge.id);
         expenseRecords.push({ charge, doc, business });
-      } else if (
-        doc.vat_amount != null &&
-        (doc.type === DocumentType.CreditInvoice
-          ? doc.debtor_id === reportIssuerId
-          : doc.creditor_id === reportIssuerId) &&
+      } else if (isSale && !isReimbursement) {
+        // A sale the report cannot place is listed as needing attention, where the month used to
+        // leave it out without a word (#4978). A purchase is different: one without VAT is by
+        // design not in the report, and an empty VAT amount cannot be told apart from that.
+        const problem: VatReportDocumentProblem | null =
+          doc.vat_amount == null
+            ? 'NO_VAT_AMOUNT'
+            : doc.total_amount != null && Number(doc.total_amount) <= 0
+              ? 'NON_POSITIVE_AMOUNT'
+              : null;
+        if (problem) {
+          setAside({
+            documentId: doc.id,
+            chargeId: charge.id,
+            // A total of zero is named by the problem, not also as a missing amount.
+            missingFields: getVatReportDocumentMissingFields(doc).filter(
+              field => !(field === 'amount' && problem === 'NON_POSITIVE_AMOUNT'),
+            ),
+            problem,
+          });
+          return;
+        }
         // A missing amount still makes it a candidate, so the completeness check below lists it
         // instead of the month silently leaving it out (#4946).
-        (doc.total_amount == null || Number(doc.total_amount) > 0) &&
-        !isReimbursement
-      ) {
         includedChargeIDs.add(charge.id);
         incomeRecords.push({ charge, doc, business });
       }

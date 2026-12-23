@@ -231,6 +231,8 @@
   "document ID={0} (charge ID={1}) is on a charge marked as property that has no depreciation records": "המסמך עם מזהה {0} (חיוב עם מזהה {1}) שייך לחיוב שמסומן כרכוש ואין לו רשומות פחת",
   "document ID={0} (charge ID={1}) has no exchange rate for its date": "למסמך עם מזהה {0} (חיוב עם מזהה {1}) אין שער חליפין לתאריך שלו",
   "document ID={0} (charge ID={1}) has no business as its counterparty": "למסמך עם מזהה {0} (חיוב עם מזהה {1}) אין עסק כצד שכנגד",
+  "document ID={0} (charge ID={1}) is a sale with no VAT amount filled in": "המסמך עם מזהה {0} (חיוב עם מזהה {1}) הוא מכירה שסכום המע\"מ שלה לא מולא",
+  "document ID={0} (charge ID={1}) is a sale whose total is not above zero": "המסמך עם מזהה {0} (חיוב עם מזהה {1}) הוא מכירה שהסכום הכולל שלה אינו גדול מאפס",
   "document ID={0} is attached to charge ID={1}, which was not found": "המסמך עם מזהה {0} משויך לחיוב עם מזהה {1}, שלא נמצא",
   "document ID={0} is not attached to a charge": "המסמך עם מזהה {0} אינו משויך לחיוב",
   "document ID={0} (charge ID={1}) is missing {2}": "במסמך עם מזהה {0} (חיוב עם מזהה {1}) חסר: {2}",

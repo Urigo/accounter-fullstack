@@ -1484,3 +1484,175 @@ describe('VAT report, parts asked for on their own', () => {
     }
   });
 });
+
+// Last in the file on purpose: the document without a date is listed in every month, so it must
+// not exist while the suites above read March 2019 and March 2025.
+describe('VAT report, documents it cannot compute or place', () => {
+  const JUNE_2019 = '2019-06-01';
+  const planted = (name: string) => ({
+    chargeId: id('charge', `planted-${name}`),
+    documentId: id('document', `planted-${name}`),
+  });
+  const GOOD = planted('good expense');
+  const UNDATED = planted('sale without a date');
+  const NO_VAT_AMOUNT = planted('sale without a VAT amount');
+  const NEGATIVE = planted('sale with a negative total');
+  const PROPERTY = planted('property without depreciation');
+  const ALL = [GOOD, UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY];
+
+  type Incomplete = { id: string; reasons: string[]; charge: { id: string } | null };
+  const QUERY = /* GraphQL */ `
+    query VatReportCasesIncomplete($filters: VatReportFilter!) {
+      vatReport(filters: $filters) {
+        income {
+          documentId
+        }
+        expenses {
+          documentId
+        }
+        missingInfo {
+          id
+        }
+        incompleteDocuments {
+          id
+          reasons
+          charge {
+            id
+          }
+        }
+      }
+    }
+  `;
+  const report = (monthDate: string, chargesType?: 'INCOME' | 'EXPENSE') =>
+    execute<{
+      vatReport: {
+        income: Array<{ documentId: string }>;
+        expenses: Array<{ documentId: string }>;
+        missingInfo: Array<{ id: string }>;
+        incompleteDocuments: Incomplete[];
+      };
+    }>(QUERY, { filters: { monthDate, financialEntityId: OWNER_ID, chargesType } }).then(
+      data => data.vatReport,
+    );
+  const reasonsByDocument = (incomplete: Incomplete[]) =>
+    Object.fromEntries(incomplete.map(document => [document.id, document.reasons]));
+
+  beforeAll(async () => {
+    const sale = { creditor_id: OWNER_ID, debtor_id: LOCAL_CUSTOMER_ID };
+    const purchase = { creditor_id: LOCAL_SUPPLIER_ID, debtor_id: OWNER_ID };
+    const rows: Array<
+      { ids: { chargeId: string; documentId: string }; isProperty?: boolean } & {
+        date: string | null;
+        total: number;
+        vat: number | null;
+        creditor_id: string;
+        debtor_id: string;
+      }
+    > = [
+      { ids: GOOD, date: '2019-06-05', total: 117, vat: 17, ...purchase },
+      { ids: UNDATED, date: null, total: 117, vat: 17, ...sale },
+      { ids: NO_VAT_AMOUNT, date: '2019-06-10', total: 117, vat: null, ...sale },
+      { ids: NEGATIVE, date: '2019-06-11', total: -117, vat: -17, ...sale },
+      { ids: PROPERTY, date: '2019-06-12', total: 1170, vat: 170, isProperty: true, ...purchase },
+    ];
+    await withOwnerClient(async client => {
+      for (const [index, row] of rows.entries()) {
+        await client.query(
+          `INSERT INTO ${qualifyTable('charges')}
+             (id, owner_id, accountant_status, user_description, tax_category_id, is_property)
+           VALUES ($1, $2, 'PENDING', $3, $4, $5)`,
+          [
+            row.ids.chargeId,
+            OWNER_ID,
+            `planted ${index}`,
+            EXPENSES_TAX_CATEGORY_ID,
+            row.isProperty ?? false,
+          ],
+        );
+        await client.query(
+          `INSERT INTO ${qualifyTable('documents')}
+             (id, type, serial_number, date, total_amount, currency_code, vat_amount, charge_id,
+              debtor_id, creditor_id, owner_id)
+           VALUES ($1, 'INVOICE', $2, $3, $4, 'ILS', $5, $6, $7, $8, $9)`,
+          [
+            row.ids.documentId,
+            `PLANTED-${index}`,
+            row.date,
+            row.total,
+            row.vat,
+            row.ids.chargeId,
+            row.debtor_id,
+            row.creditor_id,
+            OWNER_ID,
+          ],
+        );
+      }
+    });
+  });
+
+  afterAll(async () => {
+    await withOwnerClient(async client => {
+      await client.query(`DELETE FROM ${qualifyTable('documents')} WHERE id = ANY($1::uuid[])`, [
+        ALL.map(row => row.documentId),
+      ]);
+      await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = ANY($1::uuid[])`, [
+        ALL.map(row => row.chargeId),
+      ]);
+    });
+  });
+
+  it('reports the rest of the month and names each document with its reason', async () => {
+    const june = await report(JUNE_2019);
+
+    expect(june.expenses.map(record => record.documentId)).toEqual([GOOD.documentId]);
+    expect(june.income).toEqual([]);
+    expect(reasonsByDocument(june.incompleteDocuments)).toEqual({
+      [UNDATED.documentId]: ['NO_DATE'],
+      [NO_VAT_AMOUNT.documentId]: ['NO_VAT_AMOUNT'],
+      [NEGATIVE.documentId]: ['NON_POSITIVE_AMOUNT'],
+      [PROPERTY.documentId]: ['PROPERTY_WITHOUT_DEPRECIATION'],
+    });
+    expect(june.incompleteDocuments.map(document => document.charge?.id).sort()).toEqual(
+      [UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY].map(row => row.chargeId).sort(),
+    );
+    const missingInfo = june.missingInfo.map(charge => charge.id);
+    for (const row of [UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY]) {
+      expect(missingInfo).toContain(row.chargeId);
+    }
+  });
+
+  it('names the same documents under an income-only or expenses-only filter', async () => {
+    const whole = reasonsByDocument((await report(JUNE_2019)).incompleteDocuments);
+
+    expect(reasonsByDocument((await report(JUNE_2019, 'INCOME')).incompleteDocuments)).toEqual(
+      whole,
+    );
+    expect(reasonsByDocument((await report(JUNE_2019, 'EXPENSE')).incompleteDocuments)).toEqual(
+      whole,
+    );
+  });
+
+  it('lists a document without a date in every month, and nothing else of June in March', async () => {
+    const march = await report(MARCH_2019);
+
+    expect(reasonsByDocument(march.incompleteDocuments)).toEqual({
+      [UNDATED.documentId]: ['NO_DATE'],
+    });
+    expect(march.expenses.length).toBeGreaterThan(0);
+  });
+
+  it('refuses the PCN874 file of such a month, naming a document', async () => {
+    const response = await yoga.fetch('http://localhost/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        query: PCN_FILE_QUERY,
+        variables: { monthDate: JUNE_2019, financialEntityId: OWNER_ID },
+      }),
+    });
+    const json = (await response.json()) as GraphQLResponse<unknown>;
+
+    expect(json.errors?.[0]?.message).toContain(`document ID=${PROPERTY.documentId}`);
+    expect(json.errors?.[0]?.message).toContain('has no depreciation records');
+  });
+});

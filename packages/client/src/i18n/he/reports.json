@@ -409,6 +409,8 @@
   "no exchange rate is stored for its date": "לא שמור שער חליפין לתאריך שלו",
   "its other side is not a business": "הצד השני שלו אינו עסק",
   "its charge does not belong to this business": "החיוב שלו אינו שייך לעסק הזה",
+  "it is a sale with no VAT amount filled in (enter 0 when there is no VAT)": "זו מכירה שסכום המע\"מ שלה לא מולא (יש להזין 0 כשאין מע\"מ)",
+  "it is a sale whose total is not above zero": "זו מכירה שהסכום הכולל שלה אינו גדול מאפס",
   "it cannot be computed": "לא ניתן לחשב אותו",
   "Document {serial} of {date}": "מסמך {serial} מתאריך {date}",
   "Document {serial}": "מסמך {serial}",
