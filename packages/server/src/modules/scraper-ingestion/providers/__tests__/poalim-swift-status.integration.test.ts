@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectTestDb } from '../../../../__tests__/helpers/db-connection.js';
 import { runMigrationsIfNeeded } from '../../../../__tests__/helpers/db-migrations.js';
+import { dropRlsRole, ensureRlsRole, RLS_TEST_ROLE } from '../../../../__tests__/helpers/rls-role.js';
+import { testDbConfig } from '../../../../__tests__/helpers/test-db-config.js';
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { DBProvider } from '../../../app-providers/db.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import type { ChargesAuthorizationProvider } from '../../../charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { PoalimSwiftStatusProvider, swiftTransferState } from '../poalim-swift-status.provider.js';
+import { PoalimSwiftTransferProvider } from '../poalim-swift-transfer.provider.js';
 import { createTestBusiness, removeAccountsOf, setUpAccount } from './financial-accounts.fixtures.js';
 
 let pool: Pool;
+/** Connections of a role that row security applies to, unlike the superuser of `pool` */
+let rlsPool: Pool;
 let ownerId: string;
 let accountId: string;
 const created = {
@@ -21,13 +26,13 @@ const created = {
   transactionIds: [] as string[],
 };
 
-function db(): TenantAwareDBClient {
+function db(businessId = ownerId, connections = pool): TenantAwareDBClient {
   const auth = {
     getAuthContext: () =>
       Promise.resolve({
         authType: 'apiKey' as const,
         token: 'test-token',
-        tenant: { businessId: ownerId },
+        tenant: { businessId },
         user: {
           userId: 'api-key:test',
           auth0UserId: null,
@@ -39,7 +44,7 @@ function db(): TenantAwareDBClient {
         },
       }),
   } as unknown as AuthContextProvider;
-  return new TenantAwareDBClient(new DBProvider(pool), auth);
+  return new TenantAwareDBClient(new DBProvider(connections), auth);
 }
 
 async function newCharge(): Promise<string> {
@@ -111,9 +116,20 @@ beforeAll(async () => {
     type: 'BANK_ACCOUNT',
     ownerId,
   });
+  await ensureRlsRole(pool, {
+    grants: ['transactions', 'transactions_raw_list', 'poalim_swift_account_transactions'].map(
+      table => ({ table, privileges: 'SELECT' }),
+    ),
+  });
+  rlsPool = new Pool({ ...testDbConfig, max: 1 });
+  rlsPool.on('connect', client => {
+    void client.query(`SET ROLE ${RLS_TEST_ROLE}`);
+  });
 });
 
 afterAll(async () => {
+  await rlsPool.end();
+  await dropRlsRole(pool);
   await pool.query(`DELETE FROM accounter_schema.transactions WHERE id = ANY($1)`, [
     created.transactionIds,
   ]);
@@ -155,6 +171,68 @@ describe('SWIFT transfer status', () => {
       description: 'status',
     });
     expect(await loader.load(plain.transactionId)).toBe(null);
+  });
+
+  it("gives a transaction its transfer's message, blanks read as absent", async () => {
+    const transfer = await transaction('0Y');
+    const plain = await transaction();
+    await pool.query(
+      `UPDATE accounter_schema.poalim_swift_account_transactions s
+       SET charge_party_name = 'EXAMPLE LTD',
+           swift_senders_reference_20 = 'REF-1',
+           swift_ordering_customer_50k = E'/000111\n1/EXAMPLE LTD\n2/1 EXAMPLE STREET',
+           swift_currency_instructed_amount_33b = 'USD5000,00',
+           swift_value_date_currency_amount_32a = '240115USD4980,00',
+           swift_ordering_institution_52a = ' ',
+           swift_ordering_institution_52d = 'EXAMPLE BANK',
+           swift_remittance_information_70 = '/ROC/123///URI/INVOICE 42',
+           swift_exchange_rate_36 = ' '
+       FROM accounter_schema.transactions t
+       JOIN accounter_schema.transactions_raw_list rl ON rl.id = t.source_id
+       WHERE rl.poalim_swift_id = s.id AND t.id = $1`,
+      [transfer.transactionId],
+    );
+    const loader = new PoalimSwiftTransferProvider(db()).getByTransactionIdLoader;
+
+    const [message, none] = await Promise.all([
+      loader.load(transfer.transactionId),
+      loader.load(plain.transactionId),
+    ]);
+
+    expect(message).toEqual({
+      partyName: 'EXAMPLE LTD',
+      orderingCustomerName: null,
+      sendersReference: 'REF-1',
+      bankOperationCode: null,
+      instructionCode: null,
+      valueDateAndAmount: '240115USD4980,00',
+      instructedAmount: 'USD5000,00',
+      exchangeRate: null,
+      orderingCustomer: '/000111\n1/EXAMPLE LTD\n2/1 EXAMPLE STREET',
+      orderingInstitution: 'EXAMPLE BANK',
+      sendersCorrespondent: null,
+      receiversCorrespondent: null,
+      accountWithInstitution: null,
+      beneficiaryCustomer: null,
+      remittanceInformation: '/ROC/123///URI/INVOICE 42',
+      detailsOfCharges: null,
+      sendersCharges: null,
+      senderToReceiverInformation: null,
+      regulatoryReporting: null,
+    });
+    expect(none).toBe(null);
+  });
+
+  // The SWIFT table has no row security of its own: the transaction it is reached through guards it.
+  it("does not give another business's transfer", async () => {
+    const { transactionId } = await transaction('0Y');
+    const load = (businessId: string) =>
+      new PoalimSwiftTransferProvider(db(businessId, rlsPool)).getByTransactionIdLoader.load(
+        transactionId,
+      );
+
+    expect(await load(ownerId)).toMatchObject({ partyName: null });
+    expect(await load(randomUUID())).toBe(null);
   });
 
   it('filters charges to those with a transfer that is not done', async () => {
