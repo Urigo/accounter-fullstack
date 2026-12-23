@@ -164,7 +164,7 @@ export function Step03OpeningBalance(props: Step03Props) {
                     target="_blank"
                     rel="noreferrer"
                     onClick={event => event.stopPropagation()}
-                    className="text-sm text-primary underline-offset-4 hover:underline"
+                    className="text-sm text-hc-accent-fg underline-offset-4 hover:underline"
                   >
                     View prior-year ({year - 1}) trial balance →
                   </a>

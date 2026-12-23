@@ -228,7 +228,7 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <CandlestickChart className="h-5 w-5 text-primary" />
+          <CandlestickChart className="h-5 w-5 text-hc-accent-fg" />
           <CardTitle>Securities</CardTitle>
         </div>
         <CardDescription>

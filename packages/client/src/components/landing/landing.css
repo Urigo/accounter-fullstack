@@ -1,8 +1,7 @@
 /*
-  Styles the landing page cannot say in Tailwind utilities. Importing this file is also what puts
-  the Honeycomb tokens and fonts on the page: see styles/honeycomb/README.md.
+  Styles the landing page cannot say in Tailwind utilities. The Honeycomb tokens and fonts they use
+  are loaded for the whole app by `src/index.css`.
 */
-@import '../../styles/honeycomb/index.css';
 
 /* The highlighter: a pollen stroke behind the words that matter, as on a marked-up ledger page. */
 .hc-mark {

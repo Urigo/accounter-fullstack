@@ -90,7 +90,7 @@ export function ClassificationSection({
                       aria-pressed={selected}
                       className={cn(
                         'h-auto flex-1 flex-col gap-1 py-2 text-xs font-medium',
-                        selected ? 'border-primary bg-accent' : option.bgColor,
+                        selected ? 'border-hc-accent-line bg-accent' : option.bgColor,
                       )}
                       onClick={(): void => {
                         const next = selected

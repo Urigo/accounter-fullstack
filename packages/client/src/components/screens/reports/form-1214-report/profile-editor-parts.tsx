@@ -235,7 +235,7 @@ export function TriStateControl({
           value={option.value}
           className={cn(
             toggleVariants({ variant: 'outline', size: 'sm' }),
-            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 dark:data-[state=on]:bg-gray-50 dark:data-[state=on]:text-gray-900',
+            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 ',
           )}
         >
           {option.label}

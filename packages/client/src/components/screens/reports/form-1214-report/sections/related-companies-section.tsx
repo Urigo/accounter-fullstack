@@ -207,7 +207,7 @@ function RelatedCompaniesEditor({
             </Table>
           )}
           {fields.length > RELATED_COMPANIES_FORM_LIMIT && (
-            <p className="text-sm text-amber-700 dark:text-amber-400">
+            <p className="text-sm text-amber-700 ">
               The form has room for {RELATED_COMPANIES_FORM_LIMIT} related companies. You can save
               more, but the report validation lists the extra ones as an issue.
             </p>

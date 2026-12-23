@@ -3,6 +3,7 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import type { InsertMiscExpenseInput } from '../../../gql/graphql.js';
 import { useInsertMiscExpense } from '../../../hooks/use-insert-misc-expense.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
 import { ModifyMiscExpenseFields } from './index.js';
 
@@ -78,13 +79,9 @@ const InsertForm = ({ onInsertDone, defaultValues, fetching }: FormProps): React
             isInsert
           />
           <div className="flex justify-right gap-5 mt-5">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-              disabled={fetching || Object.keys(dirtyFields).length === 0}
-            >
+            <Button type="submit" disabled={fetching || Object.keys(dirtyFields).length === 0}>
               Accept
-            </button>
+            </Button>
           </div>
         </div>
       </form>

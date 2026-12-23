@@ -17,7 +17,7 @@ type SeriesValue = PriceIndexCalculatorSeriesQuery['priceIndexValues'][number];
 const chartConfig = {
   valueInLatestBase: {
     label: 'CPI',
-    color: 'hsl(var(--chart-2))',
+    color: 'var(--chart-2)',
   },
 } satisfies ChartConfig;
 

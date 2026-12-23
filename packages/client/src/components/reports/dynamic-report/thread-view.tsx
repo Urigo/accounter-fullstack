@@ -520,7 +520,7 @@ function CommentContent({ content }: { content?: string | null }): ReactElement 
             href={segment.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="break-all text-primary underline underline-offset-2"
+            className="break-all text-hc-accent-fg underline underline-offset-2"
             data-comment-link
           >
             {segment.text}

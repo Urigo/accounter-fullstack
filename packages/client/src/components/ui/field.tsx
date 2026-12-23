@@ -53,29 +53,26 @@ function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-const fieldVariants = cva(
-  'group/field data-[invalid=true]:text-red-500 flex w-full gap-3 dark:data-[invalid=true]:text-red-900',
-  {
-    variants: {
-      orientation: {
-        vertical: ['flex-col [&>*]:w-full [&>.sr-only]:w-auto'],
-        horizontal: [
-          'flex-row items-center',
-          '[&>[data-slot=field-label]]:flex-auto',
-          'has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px has-[>[data-slot=field-content]]:items-start',
-        ],
-        responsive: [
-          '@md/field-group:flex-row @md/field-group:items-center @md/field-group:[&>*]:w-auto flex-col [&>*]:w-full [&>.sr-only]:w-auto',
-          '@md/field-group:[&>[data-slot=field-label]]:flex-auto',
-          '@md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px',
-        ],
-      },
-    },
-    defaultVariants: {
-      orientation: 'vertical',
+const fieldVariants = cva('group/field data-[invalid=true]:text-red-500 flex w-full gap-3 ', {
+  variants: {
+    orientation: {
+      vertical: ['flex-col [&>*]:w-full [&>.sr-only]:w-auto'],
+      horizontal: [
+        'flex-row items-center',
+        '[&>[data-slot=field-label]]:flex-auto',
+        'has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px has-[>[data-slot=field-content]]:items-start',
+      ],
+      responsive: [
+        '@md/field-group:flex-row @md/field-group:items-center @md/field-group:[&>*]:w-auto flex-col [&>*]:w-full [&>.sr-only]:w-auto',
+        '@md/field-group:[&>[data-slot=field-label]]:flex-auto',
+        '@md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px',
+      ],
     },
   },
-);
+  defaultVariants: {
+    orientation: 'vertical',
+  },
+});
 
 function Field({
   className,
@@ -110,7 +107,7 @@ function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>)
       className={cn(
         'group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50',
         'has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col has-[>[data-slot=field]]:rounded-md has-[>[data-slot=field]]:border [&>[data-slot=field]]:p-4',
-        'has-data-[state=checked]:bg-gray-900/5 has-data-[state=checked]:border-gray-900 dark:has-data-[state=checked]:bg-gray-900/10 dark:has-data-[state=checked]:bg-gray-50/5 dark:has-data-[state=checked]:border-gray-50 dark:dark:has-data-[state=checked]:bg-gray-50/10',
+        'has-data-[state=checked]:bg-gray-900/5 has-data-[state=checked]:border-gray-900 ',
         className,
       )}
       {...props}
@@ -136,9 +133,9 @@ function FieldDescription({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot="field-description"
       className={cn(
-        'text-gray-500 text-sm font-normal leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance dark:text-gray-400',
+        'text-gray-500 text-sm font-normal leading-normal group-has-[[data-orientation=horizontal]]/field:text-balance ',
         'nth-last-2:-mt-1 last:mt-0 [[data-variant=legend]+&]:-mt-1.5',
-        '[&>a:hover]:text-gray-900 [&>a]:underline [&>a]:underline-offset-4 dark:[&>a:hover]:text-gray-50',
+        '[&>a:hover]:text-gray-900 [&>a]:underline [&>a]:underline-offset-4 ',
         className,
       )}
       {...props}
@@ -166,7 +163,7 @@ function FieldSeparator({
       <Separator className="absolute inset-0 top-1/2" />
       {children && (
         <span
-          className="bg-white text-gray-500 relative mx-auto block w-fit px-2 dark:bg-gray-950 dark:text-gray-400"
+          className="bg-white text-gray-500 relative mx-auto block w-fit px-2 "
           data-slot="field-separator-content"
         >
           {children}
@@ -212,7 +209,7 @@ function FieldError({
     <div
       role="alert"
       data-slot="field-error"
-      className={cn('text-red-500 text-sm font-normal dark:text-red-900', className)}
+      className={cn('text-red-500 text-sm font-normal ', className)}
       {...props}
     >
       {content}

@@ -30,7 +30,7 @@ export function FinancialAccountCard({
       <CardHeader>
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <div className="p-2 rounded-lg bg-hc-accent-soft text-hc-on-accent">
               {getAccountIcon(account.type)}
             </div>
             <div>

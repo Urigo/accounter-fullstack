@@ -94,7 +94,7 @@ const OUTCOME_BADGE: Record<
   INSERTED: {
     label: 'Charge created',
     variant: 'secondary',
-    className: 'bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-50',
+    className: 'bg-green-100 text-green-900 ',
   },
   DUPLICATE: { label: 'Duplicate', variant: 'outline' },
   IGNORED: { label: 'Skipped', variant: 'outline' },
@@ -233,7 +233,7 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                         Recognised as{' '}
                         <Link
                           to={ROUTES.BUSINESSES.DETAIL(entry.business.id)}
-                          className="text-primary underline-offset-4 hover:underline"
+                          className="text-hc-accent-fg underline-offset-4 hover:underline"
                           title="The supplier whose email settings were used"
                         >
                           {entry.business.name}
@@ -256,7 +256,7 @@ export function EmailLogCard({ businessId }: { businessId: string }): ReactEleme
                       {entry.chargeId ? (
                         <Link
                           to={ROUTES.CHARGES.DETAIL(entry.chargeId)}
-                          className="text-xs text-primary underline-offset-4 hover:underline"
+                          className="text-xs text-hc-accent-fg underline-offset-4 hover:underline"
                         >
                           Open charge
                         </Link>

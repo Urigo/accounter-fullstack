@@ -76,7 +76,7 @@ export function DiscussionComposer({
               id={itemId}
               value={selected?.key ?? ''}
               onChange={event => setItemKey(event.target.value)}
-              className="h-8 max-w-72 rounded-md border border-gray-200 bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 dark:border-gray-800"
+              className="h-8 max-w-72 rounded-md border border-gray-200 bg-transparent px-2 text-sm shadow-xs outline-none focus-visible:border-gray-950 focus-visible:ring-[3px] focus-visible:ring-gray-950/50 "
               data-composer-item
             >
               {items.map(option => (

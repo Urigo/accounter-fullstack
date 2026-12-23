@@ -1,5 +1,6 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useUploadMultipleDocuments } from '../../../hooks/use-upload-multiple-documents.js';
+import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
@@ -48,21 +49,12 @@ export const UploadDocuments = ({ chargeId, closeModal, onChange }: Props): Reac
         {uploading && <Spinner className="size-4 shrink-0 text-gray-500" />}
       </div>
       <div className="flex justify-center gap-5 mt-5">
-        <button
-          type="submit"
-          className=" text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          disabled={uploading || !value}
-          onClick={onSubmit}
-        >
+        <Button type="submit" disabled={uploading || !value} onClick={onSubmit}>
           Accept
-        </button>
-        <button
-          type="button"
-          className=" text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-          onClick={closeModal}
-        >
+        </Button>
+        <Button type="button" variant="outline" onClick={closeModal}>
           Cancel
-        </button>
+        </Button>
       </div>
     </div>
   );

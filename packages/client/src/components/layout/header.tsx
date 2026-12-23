@@ -12,6 +12,7 @@ import { NextDeadline } from './next-deadline.js';
 import { OpenIssuesBadge } from './open-issues-badge.js';
 import { ReceiptsToIssueBadge } from './receipts-to-issue-badge.js';
 import { SyncStatus } from './sync-status.js';
+import { ThemeToggle } from './theme-toggle.js';
 import { UserNav } from './user-nav.js';
 
 /*
@@ -20,18 +21,22 @@ import { UserNav } from './user-nav.js';
  */
 export function Header(): JSX.Element {
   return (
-    <div className="supports-backdrop-blur:bg-white/60 fixed left-0 right-0 top-0 z-20 border-b bg-white/95 backdrop-blur-sm print:hidden">
+    <div className="fixed left-0 right-0 top-0 z-20 border-b bg-hc-canvas/95 backdrop-blur-sm print:hidden">
       <nav className="flex h-14 items-center justify-between gap-4 px-4">
         <div className="hidden lg:block">
           <Link to={ROUTES.APP_HOME}>
-            <img src="../../../icons/logo.svg" alt="Guild Logo" className="w-[64px] h-[64px]" />
+            <img
+              src="../../../icons/logo.svg"
+              alt="Guild Logo"
+              className="w-[64px] h-[64px] dark:invert"
+            />
           </Link>
         </div>
         <div className="hidden min-w-0 md:visible md:flex flex-row items-center justify-start gap-3">
           <img
             src="../../../icons/accounter-logo.svg"
             alt="nature"
-            className="w-[25px] h-[25px] object-cover"
+            className="w-[25px] h-[25px] object-cover dark:invert"
           />
           <h1 className="text-xl font-semibold">Accounter</h1>
           <span className="text-xl text-muted-foreground">|</span>
@@ -40,7 +45,7 @@ export function Header(): JSX.Element {
         <div className={cn('block lg:hidden!')}>
           <MobileSidebar />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 whitespace-nowrap">
           <EnvironmentBadge />
           <CommandPalette />
           <NextDeadline />
@@ -49,6 +54,7 @@ export function Header(): JSX.Element {
           <OpenIssuesBadge />
           <ReceiptsToIssueBadge />
           <FollowUpsInbox />
+          <ThemeToggle />
           <UserNav />
         </div>
       </nav>

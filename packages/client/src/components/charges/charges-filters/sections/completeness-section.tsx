@@ -113,7 +113,7 @@ function MissingInfoField({ control }: { control: Control<ChargeFilterFormValues
                     variant="outline"
                     size="sm"
                     aria-pressed={selected}
-                    className={cn(selected && 'border-primary bg-accent')}
+                    className={cn(selected && 'border-hc-accent-line bg-accent')}
                     onClick={(): void => {
                       const next = selected
                         ? missingInfo.filter(item => item !== option.value)

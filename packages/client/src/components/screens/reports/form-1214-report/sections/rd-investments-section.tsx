@@ -176,7 +176,7 @@ function RdInvestmentsEditor({
             whole shekels.
           </p>
           {fields.length > RD_INVESTMENTS_FORM_LIMIT && (
-            <p className="text-sm text-amber-700 dark:text-amber-400">
+            <p className="text-sm text-amber-700 ">
               The form has room for {RD_INVESTMENTS_FORM_LIMIT} R&D investments. You can save more,
               but the report validation lists the extra ones as an issue.
             </p>

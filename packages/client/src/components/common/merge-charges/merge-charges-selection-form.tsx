@@ -9,6 +9,7 @@ import {
 } from '@/helpers/index.js';
 import type { FetchMultipleChargesQuery, UpdateChargeInput } from '../../../gql/graphql.js';
 import { useChargeHooks } from '../../charges/charge-hooks.js';
+import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader, ListCapsule, Tooltip } from '../index.js';
 
@@ -466,31 +467,22 @@ export function MergeChargesSelectionForm({
             </tr>
           </table>
           <div className="flex justify-center gap-5 mt-5">
-            <button
-              type="button"
-              className=" text-white bg-blue-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-blue-600 rounded-sm text-lg"
-              disabled={fetching || merging}
-              onClick={onMergeCharges}
-            >
+            <Button type="button" disabled={fetching || merging} onClick={onMergeCharges}>
               Accept
-            </button>
-            <button
-              type="button"
-              className=" text-white bg-red-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-red-600 rounded-sm text-lg"
-              onClick={onDone}
-            >
+            </Button>
+            <Button type="button" variant="outline" onClick={onDone}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className=" text-white bg-red-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-red-600 rounded-sm text-lg"
+              variant="outline"
               onClick={(): void => {
                 resetMergeList();
                 onDone();
               }}
             >
               Reset Merge
-            </button>
+            </Button>
           </div>
         </>
       )}
