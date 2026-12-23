@@ -44,7 +44,9 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT cer.value
     FROM accounter_schema.crypto_exchange_rates cer
-    WHERE cer.date <= t.debit_timestamp AND cer.coin_symbol::accounter_schema.currency = t.currency AND cer.against = 'USD'
+    -- the currency check comes first so other rows skip the lookup, which has no index to use
+    WHERE t.currency IN ('USDC', 'GRT', 'ETH')
+    AND cer.date <= t.debit_timestamp AND cer.coin_symbol::accounter_schema.currency = t.currency AND cer.against = 'USD'
     ORDER BY cer.date DESC
     LIMIT 1
 ) lr2 ON t.debit_timestamp IS NOT NULL)
