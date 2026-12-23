@@ -195,13 +195,6 @@ export async function calculateTaxAmounts(
       nontaxableLinkageSortCodes.has(sortCode) && excludedTaxCategories.includes(financialEntityId),
     negate: true,
   };
-  // Income under the REGULAR_RATE_INCOME sort codes (991 in the standard chart, e.g. capital gains
-  // on fixed assets) is taxed at the regular rate (`original_tax_rate`), never at the possibly
-  // reduced `tax_rate` the rest of the income gets
-  const specialTaxableIncomeFilter: FilteringOptions = {
-    rule: (_, sortCode) => regularRateIncomeSortCodes.has(sortCode),
-    negate: false,
-  };
   // The unrealized gain or loss of the year-end securities fair value charge (and its reversal at
   // the start of the next year) is in the books but not in taxable income: securities are taxed
   // when sold, on their cost. So is the year-end currency revaluation of the securities holding
@@ -213,6 +206,17 @@ export async function calculateTaxAmounts(
       securitiesTaxCategories.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
     ].filter(Boolean),
   );
+  // Income under the REGULAR_RATE_INCOME sort codes (991 in the standard chart, e.g. capital gains
+  // on fixed assets) is taxed at the regular rate (`original_tax_rate`), never at the possibly
+  // reduced `tax_rate` the rest of the income gets. The unrealized securities amounts above are
+  // not income of either rate, so they are left out here: `securitiesFairValue` takes them out of
+  // the profit, and counting them here too would move them into the income taxed at `tax_rate`
+  const specialTaxableIncomeFilter: FilteringOptions = {
+    rule: (taxCategoryId, sortCode) =>
+      regularRateIncomeSortCodes.has(sortCode) &&
+      !securitiesFairValueTaxCategoryIds.has(taxCategoryId),
+    negate: false,
+  };
   const securitiesFairValueFilter: FilteringOptions = {
     rule: taxCategoryId => securitiesFairValueTaxCategoryIds.has(taxCategoryId),
     negate: true,
@@ -295,13 +299,12 @@ export async function calculateTaxAmounts(
   // client already use for the rate of that "special" income)
   const regularTaxRate = Number(taxRateVariables.original_tax_rate) / 100;
 
-  const { annualTaxExpenseAmount, currentTaxExpense, taxableLoss, mixedRateLoss } =
-    computeCurrentTax({
-      taxableIncomeAmount,
-      taxRate,
-      specialTaxableIncomeAmount: specialTaxableIncome.amount,
-      specialTaxRate: regularTaxRate,
-    });
+  const currentTax = computeCurrentTax({
+    taxableIncomeAmount,
+    taxRate,
+    specialTaxableIncomeAmount: specialTaxableIncome.amount,
+    specialTaxRate: regularTaxRate,
+  });
 
   return {
     researchAndDevelopmentExpensesForTax,
@@ -317,25 +320,56 @@ export async function calculateTaxAmounts(
     taxRate,
     specialTaxableIncome,
     specialTaxRate: regularTaxRate,
-    annualTaxExpenseAmount,
-    currentTaxExpense,
-    taxableLoss,
-    mixedRateLoss,
+    ...currentTax,
   };
+}
+
+/**
+ * The bodies of income a year's tax is computed on. When the two rates differ, the income outside
+ * the REGULAR_RATE_INCOME sort codes (`PREFERRED_RATE`) and the income under them (`REGULAR_RATE`)
+ * are settled apart; with one rate there is nothing to keep apart, and the year has one basket,
+ * `ALL`.
+ */
+export type TaxBasketKey = 'ALL' | 'PREFERRED_RATE' | 'REGULAR_RATE';
+
+export type TaxBasket = {
+  basket: TaxBasketKey;
+  /** The basket's taxable income; negative in a loss */
+  income: number;
+  rate: number;
+  /** The tax on the basket's income; 0 in a loss */
+  tax: number;
+  /** The basket's loss as a positive amount, or 0 */
+  loss: number;
+  /** The tax the loss will save once income of the same basket absorbs it: `loss` × `rate` */
+  lossTax: number;
+};
+
+function taxBasket(basket: TaxBasketKey, income: number, rate: number): TaxBasket {
+  const loss = Math.max(0, -income);
+  return { basket, income, rate, tax: Math.max(0, income) * rate, loss, lossTax: loss * rate };
 }
 
 /**
  * Current tax for the year, from the taxable income outside the REGULAR_RATE_INCOME sort codes (991
  * in the standard chart; taxed at `taxRate`, the year's possibly preferred rate) and the income
- * under them (taxed at `specialTaxRate`, which
- * callers pass the regular, non-preferred rate: `original_tax_rate`).
+ * under them (taxed at `specialTaxRate`, which callers pass the regular, non-preferred rate:
+ * `original_tax_rate`).
  *
- * - `annualTaxExpenseAmount`: the raw formula; negative in a loss year.
- * - `currentTaxExpense`: what gets booked — current tax is never negative (a loss is carried
- *   forward instead, which is out of scope here).
- * - `taxableLoss`: the year's total taxable loss as a positive amount, or 0.
- * - `mixedRateLoss`: one income is a loss while the other is a profit. The formula nets them at
- *   different rates; the loss-offset order must be confirmed with the accountant, so this is flagged.
+ * When the two rates differ, each income is a basket of its own: its tax is its rate on its profit,
+ * and its loss offsets nothing of the other basket, neither its income nor its tax. The loss stays
+ * in its basket, to be carried forward against that basket's income (the accountant's ruling on
+ * the loss-offset order between two tax rates). With one rate, the two are one income, as a single
+ * rate makes no difference between them.
+ *
+ * - `taxBaskets`: the baskets with their income, tax and loss.
+ * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
+ *   `computeDeferredTax`); never negative.
+ * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
+ * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0. With one rate
+ *   the single loss is reported as `taxableIncomeLoss`.
+ * - `mixedRateLoss`: the rates differ, and one basket is in a loss while the other has a profit, so
+ *   the year has both a tax and a loss to carry forward.
  */
 export function computeCurrentTax({
   taxableIncomeAmount,
@@ -348,57 +382,97 @@ export function computeCurrentTax({
   specialTaxableIncomeAmount: number;
   specialTaxRate: number;
 }) {
-  const annualTaxExpenseAmount =
-    taxableIncomeAmount * taxRate + specialTaxableIncomeAmount * specialTaxRate;
+  const separateBaskets = taxRate !== specialTaxRate;
+  const taxBaskets: TaxBasket[] = separateBaskets
+    ? [
+        taxBasket('PREFERRED_RATE', taxableIncomeAmount, taxRate),
+        taxBasket('REGULAR_RATE', specialTaxableIncomeAmount, specialTaxRate),
+      ]
+    : [taxBasket('ALL', taxableIncomeAmount + specialTaxableIncomeAmount, taxRate)];
+
+  const lossOf = (key: TaxBasketKey) => taxBaskets.find(({ basket }) => basket === key)?.loss ?? 0;
 
   return {
-    annualTaxExpenseAmount,
-    currentTaxExpense: Math.max(0, annualTaxExpenseAmount),
-    taxableLoss: Math.max(0, -(taxableIncomeAmount + specialTaxableIncomeAmount)),
+    taxBaskets,
+    currentTaxExpense: taxBaskets.reduce((total, { tax }) => total + tax, 0),
+    taxableLoss: taxBaskets.reduce((total, { loss }) => total + loss, 0),
+    taxableIncomeLoss: lossOf('PREFERRED_RATE') + lossOf('ALL'),
+    specialTaxableIncomeLoss: lossOf('REGULAR_RATE'),
     mixedRateLoss:
-      (taxableIncomeAmount < 0 && specialTaxableIncomeAmount > 0) ||
-      (taxableIncomeAmount > 0 && specialTaxableIncomeAmount < 0),
+      separateBaskets &&
+      taxBaskets.some(({ loss }) => loss > 0) &&
+      taxBaskets.some(({ tax }) => tax > 0),
   };
 }
+
+/** A deferred tax asset balance, or a movement on it, by the basket whose loss it stands for */
+export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
 
 /**
  * Splits the year's tax between current tax and the deferred tax asset of carried tax losses.
  *
- * - A loss year (`annualTaxExpenseAmount` negative) books no current tax and creates a deferred tax
- *   asset of the negative tax.
- * - A profitable year uses the asset carried in from earlier years (`openingDeferredTaxAsset`), up
- *   to the year's tax: the carried loss lowers the current tax by the amount used, and that amount
- *   is booked as deferred tax expense instead, so the year's total tax expense stays the year's tax.
+ * - A basket in a loss books no current tax and creates a deferred tax asset of the tax its loss
+ *   will save (`lossTax`), under the basket's own key.
+ * - A basket with a profit uses the asset carried in from earlier years (`openingDeferredTaxAsset`),
+ *   up to the basket's tax: the carried loss lowers the current tax by the amount used, and that
+ *   amount is booked as deferred tax expense instead, so the year's total tax expense stays the
+ *   year's tax.
+ *
+ * A basket's tax uses the asset of its own basket first, then the `ALL` asset: the one booked in
+ * years the business had one rate, and by the charges generated before baskets were kept apart.
+ * The asset of another basket is never used. In a year with one rate (the `ALL` basket), nothing
+ * keeps the assets apart, so the year uses all of them.
  *
  * The asset is used at the amount it was booked at; a change in the tax rate between the loss year
  * and the year that uses it is not adjusted for.
  */
 export function computeDeferredTax({
-  annualTaxExpenseAmount,
+  taxBaskets,
   openingDeferredTaxAsset,
 }: {
-  annualTaxExpenseAmount: number;
-  openingDeferredTaxAsset: number;
+  taxBaskets: readonly Pick<TaxBasket, 'basket' | 'tax' | 'lossTax'>[];
+  openingDeferredTaxAsset: DeferredTaxByBasket;
 }) {
   // the deferred amounts are booked to the cent, so that no residue is left on the asset
   const toCents = (amount: number) => Math.round(amount * 100) / 100;
-  if (annualTaxExpenseAmount < 0) {
-    return {
-      currentTaxExpense: 0,
-      deferredTaxAssetCreated: toCents(-annualTaxExpenseAmount),
-      deferredTaxAssetUtilized: 0,
-    };
+  const add = (totals: DeferredTaxByBasket, key: TaxBasketKey, amount: number) => {
+    if (amount > 0) {
+      totals[key] = toCents((totals[key] ?? 0) + amount);
+    }
+  };
+
+  // a credit balance on the asset is not an asset to use
+  const left: DeferredTaxByBasket = {};
+  for (const key of ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE'] as const) {
+    left[key] = Math.max(0, openingDeferredTaxAsset[key] ?? 0);
   }
-  const deferredTaxAssetUtilized = toCents(
-    Math.min(annualTaxExpenseAmount, Math.max(0, openingDeferredTaxAsset)),
-  );
+
+  const deferredTaxAssetCreated: DeferredTaxByBasket = {};
+  const deferredTaxAssetUtilized: DeferredTaxByBasket = {};
+  let tax = 0;
+  let utilized = 0;
+  for (const { basket, tax: basketTax, lossTax } of taxBaskets) {
+    add(deferredTaxAssetCreated, basket, toCents(lossTax));
+    tax += basketTax;
+    let taxLeft = basketTax;
+    const assets: TaxBasketKey[] =
+      basket === 'ALL' ? ['ALL', 'PREFERRED_RATE', 'REGULAR_RATE'] : [basket, 'ALL'];
+    for (const asset of assets) {
+      const used = toCents(Math.min(taxLeft, left[asset] ?? 0));
+      if (used <= 0) {
+        continue;
+      }
+      add(deferredTaxAssetUtilized, asset, used);
+      left[asset] = toCents((left[asset] ?? 0) - used);
+      taxLeft -= used;
+      utilized += used;
+    }
+  }
+
   return {
     // a year that uses no asset keeps its tax as computed, unrounded as before
-    currentTaxExpense:
-      deferredTaxAssetUtilized > 0
-        ? Math.max(0, toCents(annualTaxExpenseAmount - deferredTaxAssetUtilized))
-        : annualTaxExpenseAmount,
-    deferredTaxAssetCreated: 0,
+    currentTaxExpense: utilized > 0 ? Math.max(0, toCents(tax - utilized)) : tax,
+    deferredTaxAssetCreated,
     deferredTaxAssetUtilized,
   };
 }

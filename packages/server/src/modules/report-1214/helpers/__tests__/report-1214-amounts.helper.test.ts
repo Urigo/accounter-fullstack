@@ -23,7 +23,6 @@ const TAX = {
     taxRate: 0.23,
     specialTaxableIncome: { amount: 0 },
     specialTaxRate: 0.23,
-    annualTaxExpenseAmount: 23_000.09,
     currentTaxExpense: 23_000.09,
     taxableLoss: 0,
     mixedRateLoss: false,
@@ -113,7 +112,7 @@ describe('computeMainFormAmounts', () => {
     const sources: Report1214CodeSources = {
       '072': taxSource(({ tax }) => tax.taxAmounts.taxableLoss), // zeroAllowed
       '010': profileSource(() => 0.3), // not zeroAllowed: rounds to 0
-      '011': taxSource(({ tax }) => tax.taxAmounts.annualTaxExpenseAmount),
+      '011': taxSource(({ tax }) => tax.taxAmounts.currentTaxExpense),
       '012': profileSource(() => -0.4), // -0 is 0
     };
     expect(computeMainFormAmounts(data(), sources).amounts).toEqual({ '072': 0, '011': 23_000 });

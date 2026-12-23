@@ -22,7 +22,12 @@ const SECURITIES = 'tax-category-securities-usd';
 const INCOME = 'tax-category-income';
 const BANK = 'bank-account';
 
-function mockInjector(): Injector {
+type SortCodeRow = { key: number; tax_treatment: string | null };
+
+function mockInjector(
+  sortCodes: SortCodeRow[] = [],
+  rates = { tax_rate: '23', original_tax_rate: '23' },
+): Injector {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
@@ -45,14 +50,14 @@ function mockInjector(): Injector {
       CorporateTaxesProvider,
       {
         getCorporateTaxesByDateLoader: {
-          load: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
+          load: async () => rates,
         },
       },
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
     [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
-    // no sort code has a tax treatment
-    [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => [] } }],
+    // no sort code has a tax treatment, unless given
+    [SortCodesProvider, { getSortCodesByOwnerIdLoader: { load: async () => sortCodes } }],
   ]);
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
@@ -139,5 +144,58 @@ describe('calculateTaxAmounts with a securities exchange revaluation', () => {
 
     expect(result.securitiesFairValue.amount).toBeCloseTo(-500, 6);
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+  });
+});
+
+describe('calculateTaxAmounts with unrealized securities amounts on a regular-rate sort code', () => {
+  const REGULAR_RATE = 991;
+  const DIVIDEND = 'tax-category-foreign-dividend';
+  const injector = () =>
+    mockInjector([{ key: REGULAR_RATE, tax_treatment: 'REGULAR_RATE_INCOME' }], {
+      tax_rate: '7.5',
+      original_tax_rate: '23',
+    });
+  /** As `record`, with the income side on the regular-rate sort code */
+  const regularRateRecord = (debit: string, credit: string, amount: number) => {
+    const sortCode = (entity: string) => (BALANCE_SHEET.has(entity) ? 100 : REGULAR_RATE);
+    return {
+      ...record(debit, credit, amount),
+      debit_entity_sort_code1: sortCode(debit),
+      credit_entity_sort_code1: sortCode(credit),
+    } as DecoratedLedgerRecord;
+  };
+
+  it('keeps an unrealized gain out of the income of both rates', async () => {
+    const records = [
+      record(BANK, INCOME, 1000),
+      regularRateRecord(BANK, DIVIDEND, 100),
+      regularRateRecord(ADJUSTMENT, GAIN, 300),
+    ];
+    const profitBeforeTax = 1400;
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, profitBeforeTax);
+
+    expect(result.securitiesFairValue.amount).toBeCloseTo(-300, 6);
+    // the realized regular-rate income only: the dividend
+    expect(result.specialTaxableIncome.amount).toBeCloseTo(100, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 100 * 0.23, 6);
+  });
+
+  it('does not turn an unrealized revaluation loss into a regular-rate loss', async () => {
+    const records = [
+      record(BANK, INCOME, 1000),
+      regularRateRecord(BANK, DIVIDEND, 100),
+      regularRateRecord(EXCHANGE_REVALUATION, SECURITIES, 500),
+    ];
+    const profitBeforeTax = 600;
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, profitBeforeTax);
+
+    expect(result.securitiesFairValue.amount).toBeCloseTo(500, 6);
+    expect(result.specialTaxableIncome.amount).toBeCloseTo(100, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    expect(result.specialTaxableIncomeLoss).toBe(0);
+    expect(result.taxableLoss).toBe(0);
   });
 });
