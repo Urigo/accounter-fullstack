@@ -222,6 +222,17 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       records: parent.securitiesFairValue.records,
     };
   },
+  // the lines above taxable income add up to this: taxable income is what is left of it once the
+  // income taxed apart is taken out
+  adjustedProfit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(
+      parent.taxableIncome + parent.specialTaxableIncome.amount,
+      defaultLocalCurrency,
+    );
+  },
   taxableIncome: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
       .get(AdminContextProvider)

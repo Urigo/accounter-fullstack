@@ -114,6 +114,48 @@ describe('ManualAutomations screen', () => {
     expect(page.querySelectorAll('table')).toHaveLength(0);
   });
 
+  it('shows the merged own transfers, the counterparties set, and what is left to a person', async () => {
+    const leftToMerge = 'Left the withdrawal "900000002" for you to merge';
+    const page = await renderManualAutomations({
+      running: false,
+      events: [
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.MergeOwnAccountTransfers,
+          state: ManualAutomationStepState.Running,
+          affectedCount: null,
+          errors: null,
+        },
+        {
+          __typename: 'OwnTransferCounterpartySet',
+          counterparty: { id: 'business-wallet', name: 'Example Wallet' },
+          transaction: {
+            id: 'deposit-1',
+            chargeId: 'charge-deposit',
+            eventDate: '2026-01-12',
+            sourceDescription: 'Transfer EXAMPLE SOF',
+            amount: { formatted: '$ 972.50' },
+            account: { id: 'account-1', name: 'Bank USD' },
+          },
+        },
+        { ...events[2], reference: '900000001' } as ManualAutomationsRunEvent,
+        {
+          __typename: 'ManualAutomationStepStatus',
+          step: ManualAutomationStep.MergeOwnAccountTransfers,
+          state: ManualAutomationStepState.CompletedWithErrors,
+          affectedCount: 2,
+          errors: [leftToMerge],
+        },
+      ],
+    });
+
+    expect(page.querySelectorAll('table')).toHaveLength(2);
+    expect(page.textContent).toContain('900000001');
+    expect(page.textContent).toContain('Example Wallet');
+    expect(page.textContent).toContain(leftToMerge);
+    expect(page.querySelector(`a[href="${ROUTES.CHARGES.DETAIL('charge-deposit')}"]`)).not.toBeNull();
+  });
+
   it('renders each step as its events stream in', async () => {
     const page = await renderManualAutomations({ running: true, events });
 

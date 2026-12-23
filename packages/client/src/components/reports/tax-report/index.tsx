@@ -86,6 +86,9 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           }
           ...ReportCommentaryTableFields
         }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -168,6 +171,9 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           amount {
             formatted
           }
+        }
+        adjustedProfit {
+          formatted
         }
         taxableIncome {
           formatted
@@ -471,6 +477,15 @@ export const TaxReport = (): ReactElement => {
                   )}
                   commentaryData={report.securitiesFairValue}
                 />
+                <TableRow>
+                  <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
+                  <TableHead>{report.adjustedProfit.formatted}</TableHead>
+                  <TableHead />
+                  {referenceYearsData.map(report => (
+                    <TableHead key={report.year}>{report.adjustedProfit.formatted}</TableHead>
+                  ))}
+                  <TableCell />
+                </TableRow>
                 <TableRow>
                   <TableHead>{t('Taxable Income')}</TableHead>
                   <TableHead>{report.taxableIncome.formatted}</TableHead>
