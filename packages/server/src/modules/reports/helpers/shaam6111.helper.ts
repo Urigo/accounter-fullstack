@@ -370,7 +370,7 @@ export function taxAdjustmentIssues(
       severity: 'INFO',
       path: 'taxAdjustment.130',
       message:
-        'Tax depreciation (130) is taken as equal to book depreciation (120). If the tax rates differ from the book rates, enter 130 as a manual amount.',
+        "Tax depreciation (130) is taken as equal to book depreciation (120). If the tax rates differ from the book rates, the file is not right for this year: a manual amount on 130 can't correct it yet, because it would move taxable income away from the tax computation and block the file.",
     });
   }
   return issues;
