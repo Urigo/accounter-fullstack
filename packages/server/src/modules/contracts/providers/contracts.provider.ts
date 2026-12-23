@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
@@ -44,9 +44,9 @@ const getContractsByClientIds = sql<IGetContractsByClientIdsQuery>`
 const getContractsByFilters = sql<IGetContractsByFiltersQuery>`
     SELECT *
     FROM accounter_schema.clients_contracts
-    WHERE ($isOwnerIds = 0 OR owner_id IN $$ownerIds)
-      AND ($isClientIds = 0 OR client_id IN $$clientIds)
-      AND ($isContractIds = 0 OR id IN $$contractIds)
+    WHERE ($ownerIds::UUID[] IS NULL OR owner_id = ANY($ownerIds::UUID[]))
+      AND ($clientIds::UUID[] IS NULL OR client_id = ANY($clientIds::UUID[]))
+      AND ($contractIds::UUID[] IS NULL OR id = ANY($contractIds::UUID[]))
       -- a NULL is_active reads as inactive everywhere else (the resolver
       -- returns is_active ?? false), so fold it in rather than dropping those
       -- rows from an isActive: false search.
@@ -139,21 +139,21 @@ const insertContract = sql<IInsertContractQuery>`
           operations_count,
           owner_id
         )
-        VALUES ($clientId,
+        VALUES ($clientId!,
           $purchaseOrders,
-          $startDate,
-          $endDate,
+          $startDate!,
+          $endDate!,
           $remarks,
           $documentType,
-          $amount,
-          $currency,
+          $amount!,
+          $currency!,
           $billingCycle,
           $product,
           $plan,
           $isActive,
           $msCloud,
           $operationsLimit,
-          $ownerId)
+          $ownerId!)
         RETURNING *;`;
 
 /** Caller-facing filters for {@link ContractsProvider.getContractsByFilters}. */
@@ -242,16 +242,11 @@ export class ContractsProvider {
     const isContractIds = !!params.contractIds?.filter(Boolean).length;
 
     const fullParams: IGetContractsByFiltersParams = {
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isClientIds: isClientIds ? 1 : 0,
-      isContractIds: isContractIds ? 1 : 0,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*`
-      // flag short-circuits the predicate, so the placeholder is never compared.
-      // Spread rather than pass the caller's readonly arrays straight through:
+      // A NULL list means no filter. Spread rather than pass the caller's readonly arrays straight through:
       // the generated params take mutable arrays.
-      ownerIds: isOwnerIds ? [...params.ownerIds!] : [null],
-      clientIds: isClientIds ? [...params.clientIds!] : [null],
-      contractIds: isContractIds ? [...params.contractIds!] : [null],
+      ownerIds: isOwnerIds ? [...params.ownerIds!] : null,
+      clientIds: isClientIds ? [...params.clientIds!] : null,
+      contractIds: isContractIds ? [...params.contractIds!] : null,
       isActive: params.isActive ?? null,
     };
 
@@ -261,7 +256,7 @@ export class ContractsProvider {
     });
   }
 
-  public async createContract(params: IInsertContractParams) {
+  public async createContract(params: OptionalOwnerId<IInsertContractParams>) {
     const businessId = await this.getBusinessId();
     if (!businessId) {
       throw new Error('Business ID is required for creating a contract');

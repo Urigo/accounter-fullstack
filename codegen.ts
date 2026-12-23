@@ -20,7 +20,6 @@ const config: CodegenConfig = {
     './packages/client/**/*.graphql.ts',
     // Relay's documents and artifacts: the Relay compiler owns them (`packages/client/relay.config.json`).
     '!./packages/client/src/relay/**',
-    './packages/gmail-listener/src/server-requests.ts',
     './packages/scraper-app/src/server/graphql/mutations.ts',
     './packages/email-ingestion-gateway/src/graphql/mutations.ts',
     './packages/mcp-server/src/tools/*.ts',
@@ -229,6 +228,8 @@ const config: CodegenConfig = {
           ReportCommentaryRecord: '../modules/reports/types.js#CommentaryRecordProto',
           ReportCommentarySubRecord: '../modules/reports/types.js#CommentarySubRecordProto',
           FinancialCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
+          FinancialChargesGenerationResult:
+            '../modules/charges/types.js#FinancialChargesGenerationResultProto',
           Salary: '../modules/salaries/types.js#IGetAllSalaryRecordsResult',
           VacationReserveSchedule:
             '../modules/ledger/helpers/vacation-reserve.helper.js#VacationReserveScheduleProto',
@@ -238,6 +239,10 @@ const config: CodegenConfig = {
           SalaryCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           Security: '../modules/foreign-securities/types.js#SecurityRow',
           SecuritiesContext: '../modules/admin-context/types.js#SecuritiesContextProto',
+          SecuritiesFairValueChargeStatus:
+            '../modules/charges/types.js#SecuritiesFairValueChargeStatusProto',
+          SecuritiesFairValueMissingPrice:
+            '../modules/ledger/types.js#SecurityMissingFairValuePrice',
           SecuritiesTaxCategoryAssignment:
             '../modules/admin-context/types.js#SecuritiesTaxCategoryAssignmentProto',
           SecurityBankBalance: '../modules/foreign-securities/types.js#SecurityBankBalanceProto',
@@ -276,6 +281,8 @@ const config: CodegenConfig = {
           TaxIncentiveRegime: '../modules/tax-incentives/types.js#TaxIncentiveRegimeProto',
           TaxIncentivesForYear: '../modules/tax-incentives/types.js#TaxIncentivesForYearProto',
           TaxReportYear: '../modules/reports/types.js#TaxReportYearProto',
+          OwnTransferCounterpartySet:
+            '../modules/manual-automations/types.js#OwnTransferCounterpartySetProto',
           TransferOrderCounterpartyAssigned:
             '../modules/manual-automations/types.js#TransferOrderCounterpartyAssignedProto',
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
@@ -322,30 +329,11 @@ const config: CodegenConfig = {
         },
       },
     },
-    'packages/gmail-listener/src/gql/': {
-      preset: 'client',
-      config: {
-        documentMode: 'string',
-        enumType: 'const',
-        useTypeImports: true,
-        scalars: {
-          FileScalar: {
-            input: 'File',
-            output: 'string',
-          },
-          UUID: {
-            input: 'string',
-            output: 'string',
-          },
-        },
-      },
-    },
     'packages/scraper-app/src/server/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           FileScalar: {
             input: 'File',
@@ -359,11 +347,10 @@ const config: CodegenConfig = {
       },
     },
     'packages/email-ingestion-gateway/src/gql/index.ts': {
-      plugins: ['typescript-operations', 'typescript-graphql-request'],
+      plugins: ['typescript-operations'],
       config: {
         enumType: 'const',
         useTypeImports: true,
-        rawRequest: true,
         scalars: {
           UUID: {
             input: 'string',
@@ -373,11 +360,10 @@ const config: CodegenConfig = {
       },
     },
     // The MCP server calls the GraphQL API through its own read-only upstream
-    // client (not graphql-request), so it only needs the operation result and
-    // variables types — no SDK. `typescript-operations` is self-contained here:
-    // it emits the referenced input/enum types alongside inline operation types,
-    // giving tool handlers end-to-end inferred types in place of hand-written
-    // interfaces.
+    // client, so it only needs the operation result and variables types — no SDK.
+    // `typescript-operations` is self-contained here: it emits the referenced
+    // input/enum types alongside inline operation types, giving tool handlers
+    // end-to-end inferred types in place of hand-written interfaces.
     'packages/mcp-server/src/gql/index.ts': {
       plugins: ['typescript-operations'],
       config: {

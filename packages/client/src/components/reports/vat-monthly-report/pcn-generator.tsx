@@ -4,6 +4,7 @@ import { fetchQuery, graphql, useRelayEnvironment } from 'react-relay';
 import { toast } from 'sonner';
 import type { VatReportFilter } from '../../../gql/graphql.js';
 import { downloadFile } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { PcnGeneratorQuery } from '../../../relay/__generated__/PcnGeneratorQuery.graphql.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';
 import { Tooltip } from '../../common/index.js';
@@ -52,8 +53,8 @@ export const PCNGenerator = ({
     } catch (error) {
       const message = 'Error generating PCN874 file';
       console.error(`${message}:`, error);
-      toast.error('Error', {
-        description: message,
+      toast.error(t('Error'), {
+        description: t('Error generating PCN874 file'),
         duration: 5000,
         closeButton: true,
       });
@@ -66,12 +67,12 @@ export const PCNGenerator = ({
     return (
       <Button disabled={fetching || isLoading} onClick={() => void generate()}>
         <FileDigit className="size-4" />
-        {fetching ? 'Generating PCN874…' : 'Generate PCN874 file'}
+        {fetching ? t('Generating PCN874…') : t('Generate PCN874 file')}
       </Button>
     );
   }
   return (
-    <Tooltip content="Generate and Download PCN874 File">
+    <Tooltip content={t('Generate and Download PCN874 File')}>
       <Button
         disabled={fetching || isLoading}
         variant="outline"

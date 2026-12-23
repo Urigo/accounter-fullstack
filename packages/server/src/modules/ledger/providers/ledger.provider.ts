@@ -41,11 +41,13 @@ FROM accounter_schema.ledger_records
 WHERE id IN $$ids
 AND owner_id = $ownerId;`;
 
+// The records of a charge, whichever business it belongs to: row-level security keeps the read
+// inside the request's scope. Filtering by the one business the request works in would make every
+// other charge in scope look as if it had no ledger.
 const getLedgerRecordsByChargesIds = sql<IGetLedgerRecordsByChargesIdsQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE charge_id IN $$chargeIds
-    AND owner_id = $ownerId;`;
+    WHERE charge_id IN $$chargeIds;`;
 
 const getLedgerRecordsByFinancialEntityIds = sql<IGetLedgerRecordsByFinancialEntityIdsQuery>`
     SELECT *
@@ -81,13 +83,13 @@ const getLedgerRecordsByEntities = sql<IGetLedgerRecordsByEntitiesQuery>`
 const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE ($isChargeIds = 0 OR charge_id IN $$chargeIds)
-      AND ($isOwnerIds = 0 OR owner_id IN $$ownerIds)
-      AND ($isFinancialEntityIds = 0 OR (
-            ($matchDebit1 = 1 AND debit_entity1 IN $$financialEntityIds)
-         OR ($matchDebit2 = 1 AND debit_entity2 IN $$financialEntityIds)
-         OR ($matchCredit1 = 1 AND credit_entity1 IN $$financialEntityIds)
-         OR ($matchCredit2 = 1 AND credit_entity2 IN $$financialEntityIds)
+    WHERE ($chargeIds::UUID[] IS NULL OR charge_id = ANY($chargeIds::UUID[]))
+      AND ($ownerIds::UUID[] IS NULL OR owner_id = ANY($ownerIds::UUID[]))
+      AND ($financialEntityIds::UUID[] IS NULL OR (
+            ($matchDebit1 = 1 AND debit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchDebit2 = 1 AND debit_entity2 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit1 = 1 AND credit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit2 = 1 AND credit_entity2 = ANY($financialEntityIds::UUID[]))
       ))
       AND ($fromInvoiceDate::DATE IS NULL OR invoice_date >= $fromInvoiceDate)
       AND ($toInvoiceDate::DATE IS NULL OR invoice_date <= $toInvoiceDate)
@@ -249,14 +251,14 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     value_date
   )
   VALUES $$ledgerRecords(
-    chargeId,
+    chargeId!,
     creditEntity1,
     creditEntity2,
     creditForeignAmount1,
     creditForeignAmount2,
     creditLocalAmount1,
     creditLocalAmount2,
-    currency,
+    currency!,
     debitEntity1,
     debitEntity2,
     debitForeignAmount1,
@@ -264,10 +266,10 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     debitLocalAmount1,
     debitLocalAmount2,
     description,
-    invoiceDate,
-    ownerId,
+    invoiceDate!,
+    ownerId!,
     reference,
-    valueDate
+    valueDate!
   )
   RETURNING *;
 `;
@@ -384,14 +386,7 @@ export class LedgerProvider {
   );
 
   private async batchLedgerRecordsByChargesIds(ids: readonly string[]) {
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    const ledgerRecords = await getLedgerRecordsByChargesIds.run(
-      {
-        chargeIds: ids,
-        ownerId,
-      },
-      this.db,
-    );
+    const ledgerRecords = await getLedgerRecordsByChargesIds.run({ chargeIds: ids }, this.db);
     return filterByKeys(ids, ledgerRecords, record => record.charge_id);
   }
 
@@ -468,16 +463,11 @@ export class LedgerProvider {
       : LEDGER_RECORD_ACCOUNTS;
 
     const fullParams: IGetLedgerRecordsByFiltersParams = {
-      isChargeIds: isChargeIds ? 1 : 0,
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isFinancialEntityIds: isFinancialEntityIds ? 1 : 0,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*`
-      // flag short-circuits the predicate, so the placeholder is never compared.
-      // Spread rather than pass the caller's readonly arrays straight through:
+      // A NULL list means no filter. Spread rather than pass the caller's readonly arrays straight through:
       // the generated params take mutable arrays.
-      chargeIds: isChargeIds ? [...params.chargeIds!] : [null],
-      ownerIds: isOwnerIds ? [...params.ownerIds!] : [null],
-      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : [null],
+      chargeIds: isChargeIds ? [...params.chargeIds!] : null,
+      ownerIds: isOwnerIds ? [...params.ownerIds!] : null,
+      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : null,
       matchDebit1: accounts.includes('DEBIT_ACCOUNT_1') ? 1 : 0,
       matchDebit2: accounts.includes('DEBIT_ACCOUNT_2') ? 1 : 0,
       matchCredit1: accounts.includes('CREDIT_ACCOUNT_1') ? 1 : 0,

@@ -7,6 +7,7 @@ import {
   type Form1214AmountsSectionFragment,
 } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Button } from '../../../../ui/button.js';
 import { Form } from '../../../../ui/form.js';
@@ -73,12 +74,12 @@ export function Form1214AmountsSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="amounts" title="Amounts (record 1000)">
+    <Section id="amounts" title={t('Amounts (record 1000)')}>
       <p className="mb-3 text-sm text-muted-foreground">
-        An override replaces the computed amount of its code. An override of 0 is kept, not removed:
-        for a code that does not allow zero, it leaves the code out of the report. Remove an
-        override to go back to the computed amount. Code {RD_TOTAL_CODE} is the total of the R&D
-        investments and always follows them, unless an override was set through the API.
+        {t(
+          'An override replaces the computed amount of its code. An override of 0 is kept, not removed: for a code that does not allow zero, it leaves the code out of the report. Remove an override to go back to the computed amount. Code {code} is the total of the R&D investments and always follows them, unless an override was set through the API.',
+          { code: RD_TOTAL_CODE },
+        )}
       </p>
       <AmountsEditor key={year} overrides={profile.amountOverrides} amounts={amounts} />
     </Section>
@@ -101,7 +102,7 @@ function AmountsEditor({
   );
   const { form, saving, onSubmit, cancel } = useProfileBlockForm<AmountOverridesFormState>({
     section: 'amounts',
-    blockName: 'amount overrides',
+    blockName: t('amount overrides'),
     defaults,
     resolver: zodResolver(amountOverridesFormSchema),
     toInput: values => {
@@ -162,21 +163,21 @@ function AmountsEditor({
 
   return (
     <Form {...form}>
-      <form onSubmit={onSubmit} className="space-y-3" aria-label="Amount overrides">
+      <form onSubmit={onSubmit} className="space-y-3" aria-label={t('Amount overrides')}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           {rows.length === 0 ? (
-            <Empty>No amounts are computed or entered for this year.</Empty>
+            <Empty>{t('No amounts are computed or entered for this year.')}</Empty>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Code</TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="text-right">Computed</TableHead>
-                  <TableHead className="text-right">Override</TableHead>
-                  <TableHead>Source</TableHead>
+                  <TableHead>{t('Code')}</TableHead>
+                  <TableHead>{t('Name')}</TableHead>
+                  <TableHead className="text-end">{t('Computed')}</TableHead>
+                  <TableHead className="text-end">{t('Override')}</TableHead>
+                  <TableHead>{t('Source')}</TableHead>
                   <TableHead className="w-10">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t('Actions')}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -187,21 +188,21 @@ function AmountsEditor({
                     <TableRow key={row.code} className="align-top">
                       <TableCell className="font-mono">{row.code}</TableCell>
                       <TableCell dir="auto">{row.label ?? ''}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         {formatNumber(row.computedAmount ?? row.regimeAmount)}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-end">
                         {index === undefined ? (
                           row.readOnly ? (
                             <span className="text-sm text-muted-foreground">
-                              From R&D investments
+                              {t('From R&D investments')}
                             </span>
                           ) : (
                             <Button
                               type="button"
                               variant="link"
                               size="sm"
-                              aria-label={`Override code ${row.code}`}
+                              aria-label={t('Override code {code}', { code: row.code })}
                               onClick={() =>
                                 addOverride(
                                   row.code,
@@ -209,25 +210,27 @@ function AmountsEditor({
                                 )
                               }
                             >
-                              Override
+                              {t('Override')}
                             </Button>
                           )
                         ) : row.readOnly ? (
                           // An override of 165 can only come from the API: it can be removed, not
                           // edited
                           <span
-                            title={`Remove it to let code ${RD_TOTAL_CODE} follow the R&D investments`}
+                            title={t('Remove it to let code {code} follow the R&D investments', {
+                              code: RD_TOTAL_CODE,
+                            })}
                           >
                             {row.override}
                           </span>
                         ) : (
-                          <div className="ml-auto w-36">
+                          <div className="ms-auto w-36">
                             <TableTextField
                               control={form.control}
                               name={`overrides.${index}.amount`}
-                              label={`Override of code ${row.code}`}
+                              label={t('Override of code {code}', { code: row.code })}
                               inputMode="decimal"
-                              className="text-right"
+                              className="text-end"
                             />
                           </div>
                         )}
@@ -235,17 +238,17 @@ function AmountsEditor({
                       <TableCell>
                         {index === undefined ? (
                           row.regimeAmount === null ? (
-                            <Badge variant="secondary">Computed</Badge>
+                            <Badge variant="secondary">{t('Computed')}</Badge>
                           ) : (
                             <Badge
                               variant="secondary"
-                              title="Filled in from the business's tax incentive regimes"
+                              title={t("Filled in from the business's tax incentive regimes")}
                             >
-                              Regime
+                              {t('Regime')}
                             </Badge>
                           )
                         ) : (
-                          <Badge variant="outline">Override</Badge>
+                          <Badge variant="outline">{t('Override')}</Badge>
                         )}
                       </TableCell>
                       <TableCell>
@@ -254,7 +257,7 @@ function AmountsEditor({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={`Remove the override of code ${row.code}`}
+                            aria-label={t('Remove the override of code {code}', { code: row.code })}
                             onClick={() => removeOverride(index)}
                           >
                             <Trash2 />
@@ -272,8 +275,8 @@ function AmountsEditor({
               <Input
                 inputMode="numeric"
                 className="w-24 font-mono"
-                placeholder="Code"
-                aria-label="Code of the new override"
+                placeholder={t('Code')}
+                aria-label={t('Code of the new override')}
                 aria-invalid={addErrors.code ? true : undefined}
                 aria-describedby={addErrors.code ? NEW_CODE_ERROR_ID : undefined}
                 value={newCode}
@@ -288,9 +291,9 @@ function AmountsEditor({
             <div>
               <Input
                 inputMode="decimal"
-                className="w-36 text-right"
-                placeholder="Amount"
-                aria-label="Amount of the new override"
+                className="w-36 text-end"
+                placeholder={t('Amount')}
+                aria-label={t('Amount of the new override')}
                 aria-invalid={addErrors.amount ? true : undefined}
                 aria-describedby={addErrors.amount ? NEW_AMOUNT_ERROR_ID : undefined}
                 value={newAmount}
@@ -303,7 +306,7 @@ function AmountsEditor({
               {addErrors.amount && <AddError id={NEW_AMOUNT_ERROR_ID} message={addErrors.amount} />}
             </div>
             <Button ref={addButton} type="button" variant="outline" size="sm" onClick={onAdd}>
-              <Plus /> Add override
+              <Plus /> {t('Add override')}
             </Button>
           </div>
         </fieldset>
@@ -315,7 +318,7 @@ function AmountsEditor({
 
 function AddError({ id, message }: { id: string; message: string }): ReactElement {
   return (
-    <p id={id} className="mt-1 text-xs text-red-500 dark:text-red-900">
+    <p id={id} className="mt-1 text-xs text-red-500 ">
       {message}
     </p>
   );

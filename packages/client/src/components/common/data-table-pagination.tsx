@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import type { RowData, Table } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select.js';
 
@@ -15,7 +16,7 @@ export function DataTablePagination<TData extends RowData>({
   return (
     <div className="flex items-center space-x-6 lg:space-x-8">
       <div className="flex items-center space-x-2">
-        <p className="text-sm font-medium">Rows per page</p>
+        <p className="text-sm font-medium">{t('Rows per page')}</p>
         <Select
           value={String(table.store.state.pagination.pageSize)}
           onValueChange={value => {
@@ -35,7 +36,10 @@ export function DataTablePagination<TData extends RowData>({
         </Select>
       </div>
       <div className="flex w-[100px] items-center justify-center text-sm font-medium">
-        Page {table.store.state.pagination.pageIndex + 1} of {table.getPageCount()}
+        {t('Page {page} of {pages}', {
+          page: table.store.state.pagination.pageIndex + 1,
+          pages: table.getPageCount(),
+        })}
       </div>
       <div className="flex items-center space-x-2">
         <Button
@@ -44,8 +48,8 @@ export function DataTablePagination<TData extends RowData>({
           onClick={() => table.setPageIndex(0)}
           disabled={!table.getCanPreviousPage()}
         >
-          <span className="sr-only">Go to first page</span>
-          <ChevronsLeft />
+          <span className="sr-only">{t('Go to first page')}</span>
+          <ChevronsLeft className="rtl:rotate-180" />
         </Button>
         <Button
           variant="outline"
@@ -53,8 +57,8 @@ export function DataTablePagination<TData extends RowData>({
           onClick={() => table.previousPage()}
           disabled={!table.getCanPreviousPage()}
         >
-          <span className="sr-only">Go to previous page</span>
-          <ChevronLeft />
+          <span className="sr-only">{t('Go to previous page')}</span>
+          <ChevronLeft className="rtl:rotate-180" />
         </Button>
         <Button
           variant="outline"
@@ -62,8 +66,8 @@ export function DataTablePagination<TData extends RowData>({
           onClick={() => table.nextPage()}
           disabled={!table.getCanNextPage()}
         >
-          <span className="sr-only">Go to next page</span>
-          <ChevronRight />
+          <span className="sr-only">{t('Go to next page')}</span>
+          <ChevronRight className="rtl:rotate-180" />
         </Button>
         <Button
           variant="outline"
@@ -71,8 +75,8 @@ export function DataTablePagination<TData extends RowData>({
           onClick={() => table.setPageIndex(table.getPageCount() - 1)}
           disabled={!table.getCanNextPage()}
         >
-          <span className="sr-only">Go to last page</span>
-          <ChevronsRight />
+          <span className="sr-only">{t('Go to last page')}</span>
+          <ChevronsRight className="rtl:rotate-180" />
         </Button>
       </div>
     </div>

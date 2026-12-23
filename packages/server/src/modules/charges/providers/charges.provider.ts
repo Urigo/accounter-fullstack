@@ -25,8 +25,12 @@ import type {
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
   IGetChargesMissingInfoQuery,
+  IGetFinancialChargesByTaxCategoriesQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  IGetYearEndFinancialChargesByChargeIdsQuery,
+  IGetYearEndFinancialChargesQuery,
+  IInsertYearEndFinancialChargeQuery,
   ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
@@ -217,7 +221,7 @@ const batchUpdateAccountantApproval = sql<IBatchUpdateAccountantApprovalQuery>`
 
 const generateCharge = sql<IGenerateChargeQuery>`
   INSERT INTO accounter_schema.charges (owner_id, type, accountant_status, user_description, tax_category_id, optional_vat, documents_optional_flag, is_property)
-  VALUES ($ownerId, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
+  VALUES ($ownerId!, $type, $accountantStatus, $userDescription, $taxCategoryId, $optionalVAT, $optionalDocuments, $isProperty)
   RETURNING *;
 `;
 
@@ -228,6 +232,44 @@ const generateCharge = sql<IGenerateChargeQuery>`
  */
 const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
   SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
+
+/**
+ * The FINANCIAL charges of a business created with one of the given tax categories, as stored on
+ * the charge itself (not the default category of a counterparty). The year-end financial charges
+ * are recognized by it, and by the period in their description.
+ */
+const getFinancialChargesByTaxCategories = sql<IGetFinancialChargesByTaxCategoriesQuery>`
+  SELECT id, tax_category_id, user_description
+  FROM accounter_schema.charges
+  WHERE owner_id = $ownerId
+    AND type = 'FINANCIAL'
+    AND tax_category_id = ANY ($taxCategoryIds::UUID[]);`;
+
+/**
+ * The year-end financial charges a business registered for the given periods: which charge fills
+ * which slot (kind) of which period.
+ */
+const getYearEndFinancialCharges = sql<IGetYearEndFinancialChargesQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE owner_id = $ownerId
+    AND period = ANY ($periods::DATE[]);`;
+
+/** Which of the given charges fill a year-end slot, of any kind or period */
+const getYearEndFinancialChargesByChargeIds = sql<IGetYearEndFinancialChargesByChargeIdsQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE charge_id = ANY ($chargeIds::UUID[]);`;
+
+/**
+ * Registers a charge as the year-end financial charge of a slot. Returns no row when the slot is
+ * taken or the charge already fills one.
+ */
+const insertYearEndFinancialCharge = sql<IInsertYearEndFinancialChargeQuery>`
+  INSERT INTO accounter_schema.year_end_financial_charges (charge_id, owner_id, kind, period)
+  VALUES ($chargeId, $ownerId, $kind, $period)
+  ON CONFLICT DO NOTHING
+  RETURNING charge_id;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -403,6 +445,42 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       AND ($withoutDocuments::BOOLEAN IS NOT TRUE OR c.id NOT IN (
         SELECT charge_id FROM accounter_schema.documents WHERE charge_id IS NOT NULL
       ))
+      -- Income payments no receipt covers yet, per currency: the payments of the charge (its lines
+      -- other than fees, money in) add up to more than the receipts its owner issued. A receipt
+      -- with no amount, or in a currency none of the payments is in, cannot be compared, and the
+      -- charge counts as covered.
+      AND ($withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE OR c.id IN (
+        SELECT paid.charge_id
+        FROM (
+          SELECT t.charge_id, t.currency::TEXT AS currency, sum(t.amount) AS total
+          FROM accounter_schema.transactions t
+          WHERE t.is_fee IS NOT TRUE AND t.amount > 0
+          GROUP BY t.charge_id, t.currency
+        ) paid
+        LEFT JOIN (
+          SELECT d.charge_id, d.currency_code::TEXT AS currency,
+            sum(abs(d.total_amount::NUMERIC)) AS total
+          FROM accounter_schema.documents d
+          JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+          WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+          GROUP BY d.charge_id, d.currency_code
+        ) receipted ON receipted.charge_id = paid.charge_id AND receipted.currency = paid.currency
+        WHERE paid.total - COALESCE(receipted.total, 0) > 0.005
+          AND paid.charge_id NOT IN (
+            SELECT d.charge_id
+            FROM accounter_schema.documents d
+            JOIN accounter_schema.charges ch ON ch.id = d.charge_id AND ch.owner_id = d.creditor_id
+            WHERE d.type IN ('RECEIPT', 'INVOICE_RECEIPT')
+              AND (
+                d.total_amount IS NULL OR d.currency_code IS NULL
+                OR NOT EXISTS (
+                  SELECT 1 FROM accounter_schema.transactions t
+                  WHERE t.charge_id = d.charge_id AND t.is_fee IS NOT TRUE AND t.amount > 0
+                    AND t.currency::TEXT = d.currency_code::TEXT
+                )
+              )
+          )
+      ))
       AND ($withOpenDocuments::BOOLEAN IS NOT TRUE OR c.id IN (
         SELECT d.charge_id FROM accounter_schema.documents d
         JOIN accounter_schema.documents_issued di ON di.id = d.id
@@ -512,8 +590,8 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
           >= GREATEST($fromAnyDate::TEXT::DATE, $fromDate::TEXT::DATE)
       ))
       -- And an upper one, by the same reasoning: a charge that passes the exact filters has at
-      -- least one date of its own on or before the earlier of the two upper bounds. A month's
-      -- report then aggregates that month's charges, not every charge since it. Near today the
+      -- least one date of its own on or before the earlier of the two upper bounds. A monthly
+      -- report then aggregates the charges of that month, not every charge since it. Near today the
       -- bound leaves out almost nothing and building its set costs more than it saves, so it
       -- applies only to a bound more than six months back. Either way the exact filters decide.
       AND (
@@ -802,7 +880,7 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
       dbc.open_docs_flag,
       bbc.business_array,
       bbc.filtered_business_array AS main_business_array,
-      b.id AS business_id,
+      b.id AS "business_id?",
       COALESCE(b.can_settle_with_receipt, FALSE) AS can_settle_with_receipt,
       tgc.tags_array AS tags,
       btc.business_trip_id,
@@ -865,7 +943,10 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
         WHEN 'EXPENSE' THEN ec.transactions_event_amount <= 0
         ELSE FALSE
       END
-      AND ($withoutReceipt::BOOLEAN IS NOT TRUE OR ec.no_invoices_required IS FALSE)
+      AND (
+        ($withoutReceipt::BOOLEAN IS NOT TRUE AND $withPaymentsAwaitingReceipt::BOOLEAN IS NOT TRUE)
+        OR ec.no_invoices_required IS FALSE
+      )
   ),
 
   -- Step 4: missing info, only when the filter is set -------------------------------------------
@@ -883,14 +964,14 @@ const getChargesByFilters = sql<IGetChargesByFiltersQuery>`
   SELECT
     lc.*,
     ABS(lc.event_amount) AS abs_event_amount,
-    COUNT(*) OVER () AS total_count,
+    COUNT(*) OVER ()::int AS "total_count!",
     mi.missing_info,
     (
       SELECT count(*) FROM accounter_schema.misc_expenses me WHERE me.charge_id = lc.id
-    ) AS misc_expenses_count,
+    ) AS "misc_expenses_count!",
     (
       SELECT count(*) FROM accounter_schema.depreciation dr WHERE dr.charge_id = lc.id
-    ) AS depreciation_records_count
+    ) AS "depreciation_records_count!"
   FROM listed_charges lc
   LEFT JOIN missing_info mi ON mi.charge_id = lc.id
   WHERE $missingInfo::TEXT[] IS NULL OR mi.missing_info && $missingInfo::TEXT[]
@@ -1086,6 +1167,8 @@ export interface ChargesListFilters {
   excludedFreeText?: string | null;
   withoutInvoice?: boolean | null;
   withoutReceipt?: boolean | null;
+  /** Income charges with a payment no receipt covers yet (one paid in parts can have a receipt) */
+  withPaymentsAwaitingReceipt?: boolean | null;
   withoutDocuments?: boolean | null;
   withOpenDocuments?: boolean | null;
   /** Charges with an open issue (a discussion) on themselves or on any item they hold */
@@ -1304,6 +1387,51 @@ export class ChargesProvider {
     await lockFinancialChargeGeneration.run(params, client);
   }
 
+  /**
+   * The FINANCIAL charges of a business created with one of `taxCategoryIds`: id, stored tax
+   * category and description only. Load the charges themselves with `getChargesByFilters({ IDs })`.
+   */
+  public getFinancialChargesByTaxCategories(params: {
+    ownerId: string;
+    taxCategoryIds: readonly string[];
+  }) {
+    return getFinancialChargesByTaxCategories.run(
+      { ownerId: params.ownerId, taxCategoryIds: [...params.taxCategoryIds] },
+      this.db,
+    );
+  }
+
+  /** The year-end financial charges a business registered for any of `periods` */
+  public getYearEndFinancialCharges(params: {
+    ownerId: string;
+    periods: readonly TimelessDateString[];
+  }) {
+    return getYearEndFinancialCharges.run(
+      { ownerId: params.ownerId, periods: [...params.periods] },
+      this.db,
+    );
+  }
+
+  /** The year-end slots the given charges fill */
+  public getYearEndFinancialChargesByChargeIds(chargeIds: readonly string[]) {
+    if (chargeIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return getYearEndFinancialChargesByChargeIds.run({ chargeIds: [...chargeIds] }, this.db);
+  }
+
+  /**
+   * Registers `chargeId` as the year-end financial charge of a slot, on `client` when given.
+   * Returns false, and writes nothing, when the slot is taken or the charge already fills one.
+   */
+  public async insertYearEndFinancialCharge(
+    params: { chargeId: string; ownerId: string; kind: string; period: TimelessDateString },
+    client?: PoolClient,
+  ): Promise<boolean> {
+    const rows = await insertYearEndFinancialCharge.run(params, client ?? this.db);
+    return rows.length > 0;
+  }
+
   public getChargesByFilters(filters: ChargesListFilters) {
     // Normalized here rather than at the callers: several resolvers build these filters, and this
     // is the one place in front of the SQL.
@@ -1335,6 +1463,7 @@ export class ChargesProvider {
       excludedFreeTextNumeric: escapeLikePattern(toNumericSearchText(excludedFreeText)),
       withoutInvoice: filters.withoutInvoice ?? false,
       withoutReceipt: filters.withoutReceipt ?? false,
+      withPaymentsAwaitingReceipt: filters.withPaymentsAwaitingReceipt ?? false,
       withoutDocuments: filters.withoutDocuments ?? false,
       withOpenDocuments: filters.withOpenDocuments ?? false,
       withOpenIssues: filters.withOpenIssues ?? false,

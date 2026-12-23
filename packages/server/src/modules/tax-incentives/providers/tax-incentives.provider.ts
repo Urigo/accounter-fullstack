@@ -37,12 +37,12 @@ const insertTaxIncentiveRegime = sql<IInsertTaxIncentiveRegimeQuery>`
     approval_date
   )
   VALUES (
-    $ownerId,
-    $regime,
+    $ownerId!,
+    $regime!,
     $isIndustrial,
     $developmentArea,
     $areaAShare,
-    $fromYear,
+    $fromYear!,
     $toYear,
     $electionYear,
     $form908FiledOn,

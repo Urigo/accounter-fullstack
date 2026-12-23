@@ -20,6 +20,7 @@
     }
   },
   "typesOverrides": {
-    "date": "./src/shared/types/index.js#TimelessDateString"
+    "date": "./src/shared/types/index.js#TimelessDateString",
+    "bit": "./src/shared/types/index.js#BitString"
   }
 }

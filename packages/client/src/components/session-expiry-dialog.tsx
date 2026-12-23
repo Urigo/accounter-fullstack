@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useAuth0 } from '@auth0/auth0-react';
+import { t } from '../i18n/index.js';
 import { clearStoredAuth0Session } from '../lib/auth0-session.js';
 import { setReauthHandler, type ReauthOutcome } from '../lib/reauth-coordinator.js';
 import { Button } from './ui/button.js';
@@ -71,17 +72,17 @@ export function SessionExpiryDialog(): ReactElement {
     >
       <DialogContent showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
         <DialogHeader>
-          <DialogTitle>Session expired</DialogTitle>
+          <DialogTitle>{t('Session expired')}</DialogTitle>
           <DialogDescription>
-            Your session expired. Sign in to continue where you left off.
+            {t('Your session expired. Sign in to continue where you left off.')}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => settle('redirect')} disabled={signingIn}>
-            Go to login page
+            {t('Go to login page')}
           </Button>
           <Button onClick={handleSignIn} disabled={signingIn}>
-            {signingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Sign in'}
+            {signingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : t('Sign in')}
           </Button>
         </DialogFooter>
       </DialogContent>

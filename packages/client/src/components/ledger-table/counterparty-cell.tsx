@@ -1,5 +1,6 @@
 import { type ReactElement } from 'react';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import { FinancialEntityLink } from '../common/financial-entity-link.js';
 
 type Props = {
@@ -28,7 +29,7 @@ export const CounterpartyCell = ({ account, hasDiff, diffAccount }: Props): Reac
       )}
       {isAccountRemoved && (
         <div className="border-2 border-yellow-500 rounded-md italic text-muted-foreground">
-          Removed
+          {t('Removed')}
         </div>
       )}
     </div>

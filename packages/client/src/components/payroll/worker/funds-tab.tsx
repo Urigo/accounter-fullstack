@@ -13,6 +13,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeFundAccount } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -39,8 +40,8 @@ import type { FundAccountVersion } from './types.js';
 `;
 
 const KIND_LABELS: Record<PayrollFundKind, string> = {
-  [PayrollFundKind.Pension]: 'Pension',
-  [PayrollFundKind.TrainingFund]: 'Training fund',
+  [PayrollFundKind.Pension]: t('Pension'),
+  [PayrollFundKind.TrainingFund]: t('Training fund'),
 };
 
 type Props = {
@@ -82,32 +83,36 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
             {canEdit && !addingKind && (
               <Button variant="outline" size="sm" onClick={() => setAddingKind(kind)}>
                 <Plus className="size-4" />
-                New {KIND_LABELS[kind].toLowerCase()} version
+                {kind === PayrollFundKind.Pension
+                  ? t('New pension version')
+                  : t('New training fund version')}
               </Button>
             )}
           </div>
           {versions.length === 0 ? (
             <p className="text-sm text-amber-700">
-              No {KIND_LABELS[kind].toLowerCase()} account. Deposits cannot be reported without one.
+              {kind === PayrollFundKind.Pension
+                ? t('No pension account. Deposits cannot be reported without one.')
+                : t('No training fund account. Deposits cannot be reported without one.')}
             </p>
           ) : (
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>From</TableHead>
-                    <TableHead>Fund</TableHead>
-                    <TableHead>Policy / member</TableHead>
-                    <TableHead className="text-right">Employee</TableHead>
-                    <TableHead className="text-right">Employer</TableHead>
+                    <TableHead>{t('From')}</TableHead>
+                    <TableHead>{t('Fund')}</TableHead>
+                    <TableHead>{t('Policy / member')}</TableHead>
+                    <TableHead className="text-end">{t('Employee')}</TableHead>
+                    <TableHead className="text-end">{t('Employer')}</TableHead>
                     {kind === PayrollFundKind.Pension && (
                       <>
-                        <TableHead className="text-right">Severance</TableHead>
-                        <TableHead className="text-right">Disability</TableHead>
-                        <TableHead>Section 14</TableHead>
+                        <TableHead className="text-end">{t('Severance')}</TableHead>
+                        <TableHead className="text-end">{t('Disability')}</TableHead>
+                        <TableHead>{t('Section 14')}</TableHead>
                       </>
                     )}
-                    <TableHead className="text-right">Salary cap</TableHead>
+                    <TableHead className="text-end">{t('Salary cap')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -121,9 +126,9 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
                         <div className="flex items-center gap-2">
                           {formatMonth(version.effectiveFrom)}
                           {index === 0 && version.active && (
-                            <Badge variant="secondary">Current</Badge>
+                            <Badge variant="secondary">{t('Current')}</Badge>
                           )}
-                          {!version.active && <Badge variant="outline">Closed</Badge>}
+                          {!version.active && <Badge variant="outline">{t('Closed')}</Badge>}
                         </div>
                       </TableCell>
                       <TableCell>{version.fundName ?? '—'}</TableCell>
@@ -131,28 +136,28 @@ export function FundsTab({ workerId, history, canEdit, onChange }: Props): React
                         {version.policyNumber ?? '—'}
                         {version.memberId ? ` / ${version.memberId}` : ''}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatPercent(version.employeeRate)}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatPercent(version.employerRate)}
                       </TableCell>
                       {kind === PayrollFundKind.Pension && (
                         <>
-                          <TableCell className="text-right tabular-nums">
+                          <TableCell className="text-end tabular-nums">
                             {formatPercent(version.severanceRate)}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums">
+                          <TableCell className="text-end tabular-nums">
                             {formatPercent(version.disabilityRate)}
                           </TableCell>
                           <TableCell>
                             {version.section14
-                              ? `Yes${version.section14Coverage == null ? '' : ` (${formatPercent(version.section14Coverage)})`}`
-                              : 'No'}
+                              ? `${t('Yes')}${version.section14Coverage == null ? '' : ` (${formatPercent(version.section14Coverage)})`}`
+                              : t('No')}
                           </TableCell>
                         </>
                       )}
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {version.salaryCap == null ? '—' : formatIls(version.salaryCap, 0)}
                       </TableCell>
                     </TableRow>
@@ -227,7 +232,7 @@ function FundForm({
   // Plain data, compared with what the form opened with: comparing the serialized forms is exact
   useUnsavedChangesGuard(
     JSON.stringify(form) !== JSON.stringify(fromVersion(kind, base)),
-    'You have an unsaved new fund account version. Discard it and leave?',
+    t('You have an unsaved new fund account version. Discard it and leave?'),
   );
   const { fetching, execute } = useAddEmployeeFundAccount();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
@@ -281,16 +286,20 @@ function FundForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">New {KIND_LABELS[kind].toLowerCase()} version</CardTitle>
+        <CardTitle className="text-base">
+          {kind === PayrollFundKind.Pension
+            ? t('New pension version')
+            : t('New training fund version')}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <div className="grid gap-3 md:grid-cols-4">
             <div className="flex flex-col gap-1.5 md:col-span-2">
-              <Label htmlFor="fund-id">Fund</Label>
+              <Label htmlFor="fund-id">{t('Fund')}</Label>
               <Select value={form.fundId} onValueChange={value => set('fundId', value)}>
                 <SelectTrigger id="fund-id">
-                  <SelectValue placeholder="Choose the fund" />
+                  <SelectValue placeholder={t('Choose the fund')} />
                 </SelectTrigger>
                 <SelectContent>
                   {funds.map(fund => (
@@ -302,7 +311,7 @@ function FundForm({
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="fund-from">Effective from</Label>
+              <Label htmlFor="fund-from">{t('Effective from')}</Label>
               <Input
                 id="fund-from"
                 type="month"
@@ -317,10 +326,10 @@ function FundForm({
                 checked={form.active}
                 onCheckedChange={checked => set('active', checked)}
               />
-              <Label htmlFor="fund-active">Active (off closes the account)</Label>
+              <Label htmlFor="fund-active">{t('Active (off closes the account)')}</Label>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="fund-policy">Policy number</Label>
+              <Label htmlFor="fund-policy">{t('Policy number')}</Label>
               <Input
                 id="fund-policy"
                 value={form.policyNumber}
@@ -328,7 +337,7 @@ function FundForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="fund-member">Member id</Label>
+              <Label htmlFor="fund-member">{t('Member id')}</Label>
               <Input
                 id="fund-member"
                 value={form.memberId}
@@ -336,7 +345,7 @@ function FundForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="fund-start">Joined the fund</Label>
+              <Label htmlFor="fund-start">{t('Joined the fund')}</Label>
               <Input
                 id="fund-start"
                 type="date"
@@ -344,31 +353,31 @@ function FundForm({
                 onChange={event => set('fundStartDate', event.target.value)}
               />
             </div>
-            {numberField('salaryCap', 'Salary cap (₪)')}
-            {numberField('employeeRate', 'Employee %')}
-            {numberField('employerRate', 'Employer %')}
+            {numberField('salaryCap', t('Salary cap (₪)'))}
+            {numberField('employeeRate', t('Employee %'))}
+            {numberField('employerRate', t('Employer %'))}
             {kind === PayrollFundKind.Pension && (
               <>
-                {numberField('severanceRate', 'Severance %')}
-                {numberField('disabilityRate', 'Disability %')}
+                {numberField('severanceRate', t('Severance %'))}
+                {numberField('disabilityRate', t('Disability %'))}
                 <div className="flex items-center gap-2 self-end pb-2">
                   <Switch
                     id="fund-section14"
                     checked={form.section14}
                     onCheckedChange={checked => set('section14', checked)}
                   />
-                  <Label htmlFor="fund-section14">Section 14</Label>
+                  <Label htmlFor="fund-section14">{t('Section 14')}</Label>
                 </div>
-                {form.section14 && numberField('section14Coverage', 'Section 14 coverage %')}
+                {form.section14 && numberField('section14Coverage', t('Section 14 coverage %'))}
               </>
             )}
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!valid || fetching}>
-              Save version
+              {t('Save version')}
             </Button>
           </div>
         </form>

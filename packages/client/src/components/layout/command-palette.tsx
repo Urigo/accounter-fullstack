@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react';
 import { Search } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 // Loaded on first open: cmdk, the dialog and the businesses query stay out of the first bundle.
@@ -42,7 +43,7 @@ export function CommandPalette(): ReactElement {
         data-slot="command-palette-trigger"
       >
         <Search className="size-4" />
-        <span className="hidden xl:inline">Search</span>
+        <span className="hidden xl:inline">{t('Search')}</span>
         <kbd className="hidden rounded border bg-muted px-1 text-xs xl:inline">
           {isMac ? '⌘K' : 'Ctrl K'}
         </kbd>

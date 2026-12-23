@@ -6,6 +6,7 @@ import { flexRender, useTable, type ColumnDef } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import { TableDocumentsRowFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import type { RecentBusinessDocsQuery } from '../../../../relay/__generated__/RecentBusinessDocsQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../../relay/section-query.js';
 import { asUrqlFragment } from '../../../../relay/shared-fragment-data.js';
@@ -124,11 +125,11 @@ export function RecentBusinessDocs({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Recent Client Documents</CardTitle>
+        <CardTitle>{t('Recent Client Documents')}</CardTitle>
       </CardHeader>
       <CardContent>
         {fetching && !(pageSize && data) ? (
-          <div>Loading...</div>
+          <div>{t('Loading...')}</div>
         ) : (
           <Table>
             <TableHeader>
@@ -167,7 +168,7 @@ export function RecentBusinessDocs({
               ) : (
                 <TableRow>
                   <TableCell colSpan={table.options.columns.length} className="h-24 text-center">
-                    No results.
+                    {t('No results.')}
                   </TableCell>
                 </TableRow>
               )}
@@ -181,7 +182,7 @@ export function RecentBusinessDocs({
               disabled={fetching}
               onClick={(): void => setShown(shown + pageSize)}
             >
-              {fetching ? 'Loading…' : `Show ${pageSize} more`}
+              {fetching ? t('Loading…') : t('Show {count} more', { count: pageSize })}
             </Button>
           </div>
         ) : null}

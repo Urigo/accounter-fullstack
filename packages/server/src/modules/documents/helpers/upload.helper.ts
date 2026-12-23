@@ -45,6 +45,11 @@ export const uploadToCloudinary = async (
   }
 };
 
+/** The JPEG rendition of a stored file (its first page, for a PDF): the same URL, `.jpg` ending. */
+export function imageUrlOf(fileUrl: string): string {
+  return fileUrl.split('.').slice(0, -1).join('.') + '.jpg';
+}
+
 /**
  * Give the pooled Postgres connection back before a long stretch of external
  * work (download, Cloudinary upload, OCR).
@@ -345,10 +350,14 @@ export function resolveOwnerSideFromUuids(ocrData: OcrData, ownerId: string): vo
   }
 }
 
-/** A document built from an uploaded file, and that upload, to delete if the document is not stored */
+/**
+ * A document built from a file, and the upload made for it, to delete if the document is not
+ * stored. `upload` is `null` for a file that was already in storage (`storedFileUrl`): that file
+ * is the caller's, not this operation's, and is never deleted here.
+ */
 export type DocumentFromFile = {
   document: IInsertDocumentsParams['documents'][number];
-  upload: CloudinaryUpload;
+  upload: CloudinaryUpload | null;
 };
 
 /**
@@ -365,6 +374,11 @@ export async function getDocumentFromFile(
   isSensitive?: boolean | null,
   counterPartyId?: string,
   hash?: number,
+  /**
+   * The file is already in file storage at this URL (a direct upload the caller made, see
+   * `agent-upload.helper.ts`): it is read and recorded, not stored a second time.
+   */
+  storedFileUrl?: string,
 ): Promise<DocumentFromFile> {
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -379,9 +393,12 @@ export async function getDocumentFromFile(
     await releaseDbConnectionForExternalWork(injector);
 
     const cloudinary = injector.get(CloudinaryProvider);
+    const uploading: Promise<CloudinaryUploadResult | null> = storedFileUrl
+      ? Promise.resolve(null)
+      : uploadToCloudinary(injector, multiReadableFile, ownerId);
     const [upload, ocrData, fileHash] = await settleWithUpload(
       cloudinary,
-      uploadToCloudinary(injector, multiReadableFile, ownerId),
+      uploading,
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
     );
@@ -398,10 +415,15 @@ export async function getDocumentFromFile(
       // Resolve isOwnerIssuer and counterpartyId from UUID matches (primary path).
       resolveOwnerSideFromUuids(ocrData, ownerId);
 
+      // `upload` is null only when the file was already stored, under `storedFileUrl`
+      const { fileUrl, imageUrl } = upload ?? {
+        fileUrl: storedFileUrl as string,
+        imageUrl: imageUrlOf(storedFileUrl as string),
+      };
       const document = await getDocumentFromUrlsAndOcrData(
         injector,
-        upload.fileUrl,
-        upload.imageUrl,
+        fileUrl,
+        imageUrl,
         ocrData,
         ownerId,
         chargeId,
@@ -409,7 +431,7 @@ export async function getDocumentFromFile(
       );
       return {
         document,
-        upload: { publicId: upload.publicId, resourceType: upload.resourceType },
+        upload: upload && { publicId: upload.publicId, resourceType: upload.resourceType },
       };
     });
   } catch (e) {

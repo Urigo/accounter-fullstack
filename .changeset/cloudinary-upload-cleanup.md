@@ -12,3 +12,5 @@ issued-document record as separate commits; they now commit together, with the c
 documents when a document is issued. A file that cannot be deleted is logged as orphaned. When v2
 email ingestion loses its connection while committing, so the documents may have been stored, their
 files are kept and logged as possibly orphaned instead of being deleted.
+A file an agent uploaded to storage itself and then attaches by its URL is never deleted when the
+attach fails: it is the agent's, and can be attached again.

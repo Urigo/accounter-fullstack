@@ -5,7 +5,7 @@ import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -175,12 +175,12 @@ RETURNING *;
 
 const insertTaxCategory = sql<IInsertTaxCategoryQuery>`
   INSERT INTO accounter_schema.tax_categories (id, hashavshevet_name, tax_excluded, revalue_at_year_end, owner_id)
-  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId)
+  VALUES ($id, $hashavshevetName, $taxExcluded, COALESCE($revalueAtYearEnd, FALSE), $ownerId!)
   RETURNING *;`;
 
 const insertBusinessTaxCategory = sql<IInsertBusinessTaxCategoryQuery>`
   INSERT INTO accounter_schema.business_tax_category_match (business_id, owner_id, tax_category_id)
-  VALUES ($businessId, $ownerId, $taxCategoryId)
+  VALUES ($businessId!, $ownerId!, $taxCategoryId!)
   RETURNING *;`;
 
 const deleteBusinessTaxCategory = sql<IDeleteBusinessTaxCategoryQuery>`
@@ -234,11 +234,9 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByBusinessIDs(
     businessIds: readonly string[],
   ): Promise<(IGetAllTaxCategoriesResult | undefined)[]> {
-    const BusinessIdsSet = new Set<string | null>(businessIds);
-
     const taxCategories = await getTaxCategoryByBusinessIDs.run(
       {
-        BusinessIds: BusinessIdsSet.size === 0 ? [null] : Array.from(BusinessIdsSet),
+        BusinessIds: Array.from(new Set(businessIds)),
       },
       this.db,
     );
@@ -287,14 +285,10 @@ export class TaxCategoriesProvider {
   private async batchTaxCategoryByFinancialAccountIdsAndCurrencies(
     entries: readonly { financialAccountId: string; currency: Currency }[],
   ): Promise<(AccountCurrencyTaxCategory | undefined)[]> {
-    const FinancialAccountIdsSet = new Set<string | null>(entries.map(e => e.financialAccountId));
-    const CurrenciesSet = new Set<Currency | null>(entries.map(e => e.currency));
-
     const taxCategories = await getTaxCategoryByFinancialAccountIdsAndCurrencies.run(
       {
-        FinancialAccountIds:
-          FinancialAccountIdsSet.size === 0 ? [null] : Array.from(FinancialAccountIdsSet),
-        Currencies: CurrenciesSet.size === 0 ? [null] : Array.from(CurrenciesSet),
+        FinancialAccountIds: Array.from(new Set(entries.map(e => e.financialAccountId))),
+        Currencies: Array.from(new Set(entries.map(e => e.currency))),
       },
       this.db,
     );
@@ -387,7 +381,7 @@ export class TaxCategoriesProvider {
     return updateBusinessTaxCategory.run(params, this.db);
   }
 
-  public async insertTaxCategory(params: IInsertTaxCategoryParams) {
+  public async insertTaxCategory(params: OptionalOwnerId<IInsertTaxCategoryParams>) {
     if (!params.id) {
       throw new Error('Missing required parameters');
     }

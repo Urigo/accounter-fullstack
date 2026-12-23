@@ -3,6 +3,7 @@ import {
   type UnlockDynamicReportTemplateMutation,
   type UnlockDynamicReportTemplateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -30,12 +31,13 @@ export const useUnlockDynamicReportTemplate = (): UseUnlockDynamicReportTemplate
   const { fetching, execute } = useApiMutation({
     document: UnlockDynamicReportTemplateDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Unlocking report template...',
-    errorMessage: variables => `Error unlocking report template "${variables.name}"`,
+    loadingMessage: t('Unlocking report template...'),
+    errorMessage: variables =>
+      t('Error unlocking report template "{name}"', { name: variables.name }),
     select: data => data.unlockDynamicReportTemplate,
     successToast: template => ({
-      title: 'Unlocked',
-      description: `Report template "${template.name}" is now unlocked`,
+      title: t('Unlocked'),
+      description: t('Report template "{name}" is now unlocked', { name: template.name }),
     }),
   });
 

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { useGetTaxCategories } from '../../../hooks/use-get-tax-categories.js';
+import { t } from '../../../i18n/index.js';
 import { InsertTaxCategory, type CreatedTaxCategory } from '../modals/insert-tax-category.js';
 import { ComboBox, type ComboBoxProps } from './combo-box.js';
 
@@ -39,7 +40,7 @@ export function TaxCategorySelect({
   leadingOptions,
   knownTaxCategories,
   disabled,
-  placeholder = creatable ? 'Search or create a tax category' : 'Scroll to see all options',
+  placeholder = creatable ? t('Search or create a tax category') : t('Scroll to see all options'),
   ...comboBoxProps
 }: TaxCategorySelectProps): ReactElement {
   const { selectableTaxCategories, fetching, refresh } = useGetTaxCategories();
@@ -68,7 +69,7 @@ export function TaxCategorySelect({
         // refetch) does not flash the select disabled.
         disabled={disabled || (fetching && options.length === 0)}
         onCreate={creatable ? setNewTaxCategoryName : undefined}
-        createLabel={search => `Create tax category "${search}"`}
+        createLabel={search => t('Create tax category "{search}"', { search })}
       />
       {creatable && (
         <InsertTaxCategory

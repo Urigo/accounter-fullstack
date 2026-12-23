@@ -34,6 +34,8 @@
     "vite.config.ts",
     "build-env.ts",
     "split-graphql-documents.ts",
+    "sync-honeycomb.ts",
+    "hebrew-dictionary.ts",
     "preload-route-chunks.ts",
     "preconnect-hints.ts",
     "relay-compiler-plugin.ts",

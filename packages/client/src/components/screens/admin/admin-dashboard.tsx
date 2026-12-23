@@ -6,6 +6,7 @@ import { formatTimelessDate, type TimelessDateString } from '@/helpers/dates.js'
 import { useAdminTenants, type AdminTenant } from '@/hooks/use-admin-tenants.js';
 import { useSessionViewer } from '@/hooks/use-viewer.js';
 import { AdminTenantInvitationStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
@@ -30,9 +31,9 @@ const COUNTRY_NAMES: Record<string, string> = Object.fromEntries(
 );
 
 const INVITATION_LABELS: Record<AdminTenantInvitationStatus, string> = {
-  [AdminTenantInvitationStatus.Pending]: 'Pending',
-  [AdminTenantInvitationStatus.Accepted]: 'Accepted',
-  [AdminTenantInvitationStatus.Expired]: 'Expired',
+  [AdminTenantInvitationStatus.Pending]: t('Pending'),
+  [AdminTenantInvitationStatus.Accepted]: t('Accepted'),
+  [AdminTenantInvitationStatus.Expired]: t('Expired'),
 };
 
 const INVITATION_VARIANTS: Record<
@@ -68,8 +69,8 @@ function TenantRow({ tenant }: { tenant: AdminTenant }): ReactElement {
         <div className="flex items-center gap-2 font-medium">
           {tenant.name}
           {tenant.viewerIsMember && (
-            <Badge variant="secondary" title="You are a member and can switch to this tenant">
-              Member
+            <Badge variant="secondary" title={t('You are a member and can switch to this tenant')}>
+              {t('Member')}
             </Badge>
           )}
         </div>
@@ -84,11 +85,11 @@ function TenantRow({ tenant }: { tenant: AdminTenant }): ReactElement {
           : '—'}
       </TableCell>
       <TableCell>{formatDateTime(tenant.createdAt)}</TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell className="text-end tabular-nums">
         {tenant.memberCount}
         {tenant.pendingInvitationCount > 0 && (
-          <span className="ml-1 text-xs text-muted-foreground">
-            +{tenant.pendingInvitationCount} invited
+          <span className="ms-1 text-xs text-muted-foreground">
+            {t('+{count} invited', { count: tenant.pendingInvitationCount })}
           </span>
         )}
       </TableCell>
@@ -155,9 +156,9 @@ export function AdminDashboardScreen(): ReactElement {
     return (
       <div className="mx-auto max-w-xl p-4">
         <Alert variant="destructive">
-          <AlertTitle>Super-admin access required</AlertTitle>
+          <AlertTitle>{t('Super-admin access required')}</AlertTitle>
           <AlertDescription>
-            Only platform super-admins can see and create tenants.
+            {t('Only platform super-admins can see and create tenants.')}
           </AlertDescription>
         </Alert>
       </div>
@@ -166,37 +167,42 @@ export function AdminDashboardScreen(): ReactElement {
 
   return (
     <PageLayout
-      title="Super Admin"
-      description="Every tenant on the platform. Create a new one to onboard a client."
+      title={t('Super Admin')}
+      description={t('Every tenant on the platform. Create a new one to onboard a client.')}
       headerActions={
         <Button type="button" onClick={() => setCreateOpen(true)}>
           <Plus className="size-4" />
-          Create tenant
+          {t('Create tenant')}
         </Button>
       }
     >
       <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-4">
           <div className="relative w-full max-w-sm">
-            <Search className="absolute left-2 top-2.5 size-4 text-muted-foreground" />
+            <Search className="absolute start-2 top-2.5 size-4 text-muted-foreground" />
             <Input
-              className="pl-8"
-              placeholder="Search by name, id or invited email"
-              aria-label="Search tenants"
+              className="ps-8"
+              placeholder={t('Search by name, id or invited email')}
+              aria-label={t('Search tenants')}
               value={search}
               onChange={event => setSearch(event.target.value)}
             />
           </div>
           <span className="text-sm text-muted-foreground" data-testid="admin-tenant-count">
             {search.trim()
-              ? `${visibleTenants.length} of ${tenants.length} tenants`
-              : `${tenants.length} ${tenants.length === 1 ? 'tenant' : 'tenants'}`}
+              ? t('{shown} of {total} tenants', {
+                  shown: visibleTenants.length,
+                  total: tenants.length,
+                })
+              : tenants.length === 1
+                ? t('1 tenant')
+                : t('{count} tenants', { count: tenants.length })}
           </span>
         </div>
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Could not load tenants</AlertTitle>
+            <AlertTitle>{t('Could not load tenants')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
@@ -210,19 +216,21 @@ export function AdminDashboardScreen(): ReactElement {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tenant</TableHead>
-                  <TableHead>Country</TableHead>
-                  <TableHead>Registered</TableHead>
-                  <TableHead>Created</TableHead>
-                  <TableHead className="text-right">Members</TableHead>
-                  <TableHead>Latest invitation</TableHead>
+                  <TableHead>{t('Tenant')}</TableHead>
+                  <TableHead>{t('Country')}</TableHead>
+                  <TableHead>{t('Registered')}</TableHead>
+                  <TableHead>{t('Created')}</TableHead>
+                  <TableHead className="text-end">{t('Members')}</TableHead>
+                  <TableHead>{t('Latest invitation')}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visibleTenants.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                      {tenants.length === 0 ? 'No tenants yet.' : 'No tenant matches the search.'}
+                      {tenants.length === 0
+                        ? t('No tenants yet.')
+                        : t('No tenant matches the search.')}
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -244,11 +252,12 @@ export function AdminDashboardScreen(): ReactElement {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="size-5" />
-              Create tenant
+              {t('Create tenant')}
             </DialogTitle>
             <DialogDescription>
-              Creates a new client business with its default tax categories and authorities, and an
-              invitation for its first owner.
+              {t(
+                'Creates a new client business with its default tax categories and authorities, and an invitation for its first owner.',
+              )}
             </DialogDescription>
           </DialogHeader>
           {createOpen && (

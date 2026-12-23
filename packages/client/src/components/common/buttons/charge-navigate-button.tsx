@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Link } from 'react-router';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Button } from '../../ui/button.js';
@@ -10,7 +11,7 @@ export function ChargeNavigateButton(
   props: ComponentProps<typeof Button> & { chargeId: string },
 ): ReactElement {
   return (
-    <Tooltip content="To Charge">
+    <Tooltip content={t('To Charge')}>
       <Link
         to={ROUTES.CHARGES.DETAIL(props.chargeId)}
         target="_blank"

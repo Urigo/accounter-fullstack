@@ -11,6 +11,8 @@ import type {
   IGetAddressSuggestionDismissalsQuery,
   IGetDividendCorrectionTransactionsParams,
   IGetDividendCorrectionTransactionsQuery,
+  IGetInvoicePaymentCandidatesParams,
+  IGetInvoicePaymentCandidatesQuery,
   IGetReferenceMergeCandidatesParams,
   IGetReferenceMergeCandidatesQuery,
   IGetSwiftMergeCandidatesParams,
@@ -170,7 +172,12 @@ const getSwiftMergeCandidates = sql<IGetSwiftMergeCandidatesQuery>`
     f.swift_reference,
     x.charge_id AS transfer_charge_id,
     ABS(x.amount) IN (f.instructed_amount, f.instructed_amount + f.amount) AS amount_match,
-    (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%') AS name_match
+    (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%') AS name_match,
+    EXISTS (
+      SELECT 1
+      FROM swift_fees fee
+      WHERE fee.charge_id = x.charge_id
+    ) AS transfer_has_swift_fee
   FROM swift_only_fees f
   JOIN accounter_schema.transactions x
     ON x.owner_id = f.owner_id
@@ -182,6 +189,75 @@ const getSwiftMergeCandidates = sql<IGetSwiftMergeCandidatesQuery>`
   WHERE ABS(x.amount) IN (f.instructed_amount, f.instructed_amount + f.amount)
     OR (LENGTH(f.party_name) >= 3 AND UPPER(COALESCE(x.source_description, '')) LIKE '%' || f.party_name || '%')
   ORDER BY f.charge_id;`;
+
+/**
+ * Incoming payments whose text names the number of an invoice the owner issued, each with that
+ * invoice, when nothing else is on either side:
+ *
+ * - the invoice is of the payment's exact amount and currency, and dated from a year before the
+ *   payment to a week after it. Its number has at least 4 digits, and stands alone in the text
+ * - the payment has no counterparty, or the invoice's customer. It is the only transaction of its
+ *   charge, fees aside, and that charge has no documents
+ * - the invoice's charge has no transactions, and no other invoice or credit invoice
+ */
+const getInvoicePaymentCandidates = sql<IGetInvoicePaymentCandidatesQuery>`
+  SELECT
+    t.id,
+    t.charge_id,
+    t.business_id,
+    t.currency,
+    t.event_date,
+    t.amount,
+    t.source_description,
+    d.serial_number AS "invoice_number!",
+    d.charge_id AS "invoice_charge_id!",
+    d.debtor_id AS "customer_id!"
+  FROM accounter_schema.transactions t
+  JOIN accounter_schema.documents d
+    ON d.owner_id = t.owner_id
+    AND d.creditor_id = d.owner_id
+    AND d.type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA')
+    AND d.debtor_id IS NOT NULL
+    AND d.debtor_id = COALESCE(t.business_id, d.debtor_id)
+    AND d.charge_id IS NOT NULL
+    AND d.charge_id <> t.charge_id
+    AND d.currency_code = t.currency
+    AND ROUND(d.total_amount::NUMERIC, 2) = t.amount
+    AND d.date BETWEEN t.event_date - 365 AND t.event_date + 7
+    AND CASE
+      WHEN LENGTH(d.serial_number) >= 4 AND d.serial_number !~ '[^0-9]'
+        THEN t.source_description ~ ('(?<![0-9])' || d.serial_number || '(?![0-9])')
+      ELSE FALSE
+    END
+  WHERE t.owner_id = $ownerId!
+    AND t.is_fee IS FALSE
+    AND t.amount > 0
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.documents own
+      WHERE own.charge_id = t.charge_id
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions other
+      WHERE other.charge_id = t.charge_id
+        AND other.id <> t.id
+        AND other.is_fee IS FALSE
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.transactions paid
+      WHERE paid.charge_id = d.charge_id
+    )
+    AND NOT EXISTS (
+      SELECT 1
+      FROM accounter_schema.documents sibling
+      WHERE sibling.charge_id = d.charge_id
+        AND sibling.id <> d.id
+        AND sibling.type IN ('INVOICE', 'INVOICE_RECEIPT', 'CREDIT_INVOICE')
+    )
+  ORDER BY t.event_date, t.id, d.id;
+`;
 
 /**
  * The Poalim ILS rows the transfer-fee merge works from: every transfer/deposit fee
@@ -247,8 +323,8 @@ const getTransferFeeMergeCandidates = sql<IGetTransferFeeMergeCandidatesQuery>`
     c.source_reference,
     c.source_description,
     c.kind,
-    COALESCE(cc.transaction_count, 0)::INT AS charge_transaction_count,
-    COALESCE(rc.transaction_count, 0) > 1 AS reference_shared
+    COALESCE(cc.transaction_count, 0)::INT AS "charge_transaction_count!",
+    COALESCE(rc.transaction_count, 0) > 1 AS "reference_shared!"
   FROM candidates c
   LEFT JOIN charge_counts cc ON cc.charge_id = c.charge_id
   LEFT JOIN reference_counts rc
@@ -401,6 +477,10 @@ export class ManualAutomationsProvider {
 
   public async getSwiftMergeCandidates(params: IGetSwiftMergeCandidatesParams) {
     return getSwiftMergeCandidates.run(params, this.db);
+  }
+
+  public async getInvoicePaymentCandidates(params: IGetInvoicePaymentCandidatesParams) {
+    return getInvoicePaymentCandidates.run(params, this.db);
   }
 
   public async getTransferFeeMergeCandidates(params: IGetTransferFeeMergeCandidatesParams) {

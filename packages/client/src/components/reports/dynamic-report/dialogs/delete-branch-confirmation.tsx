@@ -9,6 +9,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
+import { t } from '../../../../i18n/index.js';
 import { moveBranchToBank } from '../utils/move-branch-to-bank.js';
 import { type CustomData, type FlatNode } from '../utils/types.js';
 
@@ -57,23 +58,23 @@ export const DeleteBranchConfirmation = forwardRef<DeleteBranchConfirmationRef, 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Branch</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete Branch')}</AlertDialogTitle>
             <AlertDialogDescription>
               {(() => {
                 if (!deleteNodeId) return null;
                 const nodeInBank = bankTree.find(n => n.id === deleteNodeId);
                 const node = nodeInBank || reportTree.find(n => n.id === deleteNodeId);
                 if (!node) return null;
-                if (!node.droppable) return 'This leaf will be removed.';
+                if (!node.droppable) return t('This leaf will be removed.');
                 return nodeInBank
-                  ? 'This branch and all its contents will be permanently deleted.'
-                  : 'This branch and all its contents will be moved to the bank.';
+                  ? t('This branch and all its contents will be permanently deleted.')
+                  : t('This branch and all its contents will be moved to the bank.');
               })()}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteConfirm}>Delete</AlertDialogAction>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteConfirm}>{t('Delete')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

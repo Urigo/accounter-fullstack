@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-table';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import { Currency, type BusinessTransactionsFilter } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import type { BusinessExtendedInfoQuery } from '../../relay/__generated__/BusinessExtendedInfoQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { Pagination } from '../common/index.js';
@@ -296,19 +297,19 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-4 flex-wrap">
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-500" />
+            <Search className="absolute start-2.5 top-2.5 h-4 w-4 text-gray-500" />
             <Input
-              placeholder="Search reference, details, business..."
+              placeholder={t('Search reference, details, business...')}
               value={globalFilter ?? ''}
               onChange={e => setGlobalFilter(e.target.value)}
-              className="pl-8"
+              className="ps-8"
             />
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm">
-                <ChevronDown className="mr-2 h-4 w-4" />
-                Columns
+                <ChevronDown className="me-2 h-4 w-4" />
+                {t('Columns')}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="max-h-96 overflow-y-auto">
@@ -360,7 +361,7 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No transactions found.
+                  {t('No transactions found.')}
                 </TableCell>
               </TableRow>
             )}
@@ -370,17 +371,19 @@ export function BusinessExtendedInfo({ businessID, filter }: Props): ReactElemen
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <p className="text-sm text-gray-700">
-            Showing {table.state.pagination.pageIndex * table.state.pagination.pageSize + 1} to{' '}
-            {Math.min(
-              (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
-              table.getFilteredRowModel().rows.length,
-            )}{' '}
-            of {table.getFilteredRowModel().rows.length} transactions
+            {t('Showing {from} to {to} of {total} transactions', {
+              from: table.state.pagination.pageIndex * table.state.pagination.pageSize + 1,
+              to: Math.min(
+                (table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize,
+                table.getFilteredRowModel().rows.length,
+              ),
+              total: table.getFilteredRowModel().rows.length,
+            })}
           </p>
         </div>
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium">Rows per page:</p>
+            <p className="text-sm font-medium">{t('Rows per page:')}</p>
             <Select
               value={String(table.state.pagination.pageSize)}
               onValueChange={value => {

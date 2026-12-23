@@ -9,6 +9,7 @@ import {
   useSecurityExecutionEventDate,
   type SecurityEventDateResult,
 } from '../../hooks/use-security-execution-event-date.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import {
@@ -29,12 +30,12 @@ type EventDate = Pick<SecurityEventDateResult, 'date' | 'source' | 'note' | 'isL
 
 /** Which of the execution's dates the event date is, in words. */
 export const EVENT_DATE_SOURCE_LABELS: Record<SecurityEventDateSource, string> = {
-  TRADE_DATE: 'Trade date',
-  REDEMPTION_DATE: 'Redemption date',
-  PAYMENT_DATE: 'Payment date',
-  VALUE_DATE: 'Value date',
-  DISTRIBUTION_DATE: 'Distribution date',
-  OVERRIDE: 'Corrected',
+  TRADE_DATE: t('Trade date'),
+  REDEMPTION_DATE: t('Redemption date'),
+  PAYMENT_DATE: t('Payment date'),
+  VALUE_DATE: t('Value date'),
+  DISTRIBUTION_DATE: t('Distribution date'),
+  OVERRIDE: t('Corrected'),
 };
 
 interface Props {
@@ -63,7 +64,9 @@ export function SecurityEventDateCell({ executionId, eventDate: initial }: Props
             <Badge variant="secondary">{EVENT_DATE_SOURCE_LABELS.OVERRIDE}</Badge>
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
-            Corrected by hand{eventDate.note ? `: ${eventDate.note}` : ''}
+            {eventDate.note
+              ? t('Corrected by hand: {note}', { note: eventDate.note })
+              : t('Corrected by hand')}
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -75,12 +78,12 @@ export function SecurityEventDateCell({ executionId, eventDate: initial }: Props
         // A locked charge can't be regenerated, so a new date would move filed figures only
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="text-gray-400" aria-label="In the locked period">
+            <span className="text-gray-400" aria-label={t('In the locked period')}>
               <Lock className="size-3" />
             </span>
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
-            In the locked period: its event date can&apos;t be corrected.
+            {t("In the locked period: its event date can't be corrected.")}
           </TooltipContent>
         </Tooltip>
       ) : (
@@ -88,8 +91,8 @@ export function SecurityEventDateCell({ executionId, eventDate: initial }: Props
           variant="ghost"
           size="icon"
           className="size-6"
-          aria-label="Correct the event date"
-          title="Correct the event date"
+          aria-label={t('Correct the event date')}
+          title={t('Correct the event date')}
           onClick={() => setOpen(true)}
         >
           <Pencil className="size-3" />
@@ -113,9 +116,9 @@ export function SecurityEventDateCell({ executionId, eventDate: initial }: Props
 const eventDateFormSchema = z.object({
   date: z
     .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
+    .regex(/^\d{4}-\d{2}-\d{2}$/, t('Pick a date'))
     .transform(value => value as TimelessDateString),
-  note: z.string().trim().min(1, 'Say why the date is corrected, or that it was checked'),
+  note: z.string().trim().min(1, t('Say why the date is corrected, or that it was checked')),
 });
 
 type EventDateFormInput = z.input<typeof eventDateFormSchema>;
@@ -133,6 +136,7 @@ function EventDateDialog({
   onSaved: (eventDate: EventDate) => void;
 }): ReactElement {
   const isOverride = eventDate.source === 'OVERRIDE';
+  const source = EVENT_DATE_SOURCE_LABELS[eventDate.source].toLowerCase();
   const form = useForm<EventDateFormInput, unknown, EventDateForm>({
     resolver: zodResolver(eventDateFormSchema),
     defaultValues: { date: eventDate.date, note: eventDate.note ?? '' },
@@ -152,13 +156,17 @@ function EventDateDialog({
     <Dialog open onOpenChange={next => !next && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Correct the event date</DialogTitle>
+          <DialogTitle>{t('Correct the event date')}</DialogTitle>
           <DialogDescription>
-            The ledger and the capital gain price this execution at the Bank of Israel rate of this
-            date. It is now the {EVENT_DATE_SOURCE_LABELS[eventDate.source].toLowerCase()}
-            {isOverride ? ' entered by hand' : ' read from the bank'}. Save the same date to confirm
-            a date the ledger flagged. The correction is kept apart from the bank&apos;s row, so a
-            re-scrape does not undo it. Regenerate the ledger afterwards to apply it.
+            {t(
+              'The ledger and the capital gain price this execution at the Bank of Israel rate of this date.',
+            )}{' '}
+            {isOverride
+              ? t('It is now the {source} entered by hand.', { source })
+              : t('It is now the {source} read from the bank.', { source })}{' '}
+            {t(
+              "Save the same date to confirm a date the ledger flagged. The correction is kept apart from the bank's row, so a re-scrape does not undo it. Regenerate the ledger afterwards to apply it.",
+            )}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -168,7 +176,7 @@ function EventDateDialog({
               name="date"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Event date</FormLabel>
+                  <FormLabel>{t('Event date')}</FormLabel>
                   <FormControl>
                     <Input type="date" {...field} />
                   </FormControl>
@@ -181,10 +189,10 @@ function EventDateDialog({
               name="note"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Why</FormLabel>
+                  <FormLabel>{t('Why')}</FormLabel>
                   <FormControl>
                     <Textarea
-                      placeholder="Why the bank's date is wrong, or that it was checked"
+                      placeholder={t("Why the bank's date is wrong, or that it was checked")}
                       {...field}
                     />
                   </FormControl>
@@ -199,16 +207,16 @@ function EventDateDialog({
                   variant="outline"
                   disabled={fetching}
                   onClick={clear}
-                  className="mr-auto"
+                  className="me-auto"
                 >
-                  Use the bank&apos;s date
+                  {t("Use the bank's date")}
                 </Button>
               )}
               <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={fetching}>
-                Save
+                {t('Save')}
               </Button>
             </DialogFooter>
           </form>

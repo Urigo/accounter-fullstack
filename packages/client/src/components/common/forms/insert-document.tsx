@@ -3,8 +3,8 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
 import { Currency, DocumentType, type InsertDocumentInput } from '../../../gql/graphql.js';
 import { useInsertDocument } from '../../../hooks/use-insert-document.js';
-import { Form } from '../../ui/form.js';
-import { SimpleGrid } from '../index.js';
+import { t } from '../../../i18n/index.js';
+import { FormPanelForm } from '../form-panel/index.js';
 import { ModifyDocumentFields } from './modify-document-fields.js';
 
 type Props = {
@@ -15,19 +15,14 @@ type Props = {
 
 export const InsertDocument = ({ chargeId, onChange, closeModal }: Props): ReactElement => {
   const formManager = useForm<InsertDocumentInput>();
-  const {
-    handleSubmit,
-    formState: { dirtyFields },
-    setValue,
-    watch,
-  } = formManager;
+  const { setValue, watch } = formManager;
   const { insertDocument, fetching } = useInsertDocument();
   const onSubmit: SubmitHandler<InsertDocumentInput> = async data => {
     if (data && Object.keys(data).length > 0) {
       if (data.vat) {
         if (!data.amount?.currency) {
-          toast.error('Error', {
-            description: "Couldn't figure out the currency of the document",
+          toast.error(t('Error'), {
+            description: t("Couldn't figure out the currency of the document"),
           });
           return;
         }
@@ -58,30 +53,13 @@ export const InsertDocument = ({ chargeId, onChange, closeModal }: Props): React
   }, [setValue, currency]);
 
   return (
-    <div className="px-5 w-max h-max justify-items-center">
-      <Form {...formManager}>
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <SimpleGrid cols={5}>
-            <ModifyDocumentFields formManager={formManager} defaultCurrency={Currency.Ils} />
-          </SimpleGrid>
-          <div className="flex justify-center gap-5 mt-5">
-            <button
-              type="submit"
-              className=" text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-              disabled={fetching || Object.keys(dirtyFields).length === 0}
-            >
-              Accept
-            </button>
-            <button
-              type="button"
-              className=" text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-              onClick={closeModal}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      </Form>
-    </div>
+    <FormPanelForm
+      form={formManager}
+      onSubmit={onSubmit}
+      saving={fetching}
+      submitLabel={t('Add document')}
+    >
+      <ModifyDocumentFields formManager={formManager} defaultCurrency={Currency.Ils} />
+    </FormPanelForm>
   );
 };

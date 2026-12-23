@@ -8,6 +8,7 @@ import { MiscExpensesProvider } from '../../../misc-expenses/providers/misc-expe
 import {
   getCreditPurchaseBookings,
   getReceiptCreditBookings,
+  getZeroFeeInvoiceAwaitingReceiptNote,
   getZeroFeeInvoiceIssue,
   insertDeelMiscExpenses,
   isSameMiscExpense,
@@ -412,6 +413,30 @@ describe('getZeroFeeInvoiceIssue', () => {
     ['a work invoice of 0', { billing_type: 'WORK' as const, total: '0.00' }],
   ])('reports nothing for %s', (_case, overrides) => {
     expect(getZeroFeeInvoiceIssue({ id: 'invoice-2', label: 'INV-0002', ...overrides })).toBeNull();
+  });
+});
+
+describe('getZeroFeeInvoiceAwaitingReceiptNote', () => {
+  it('notes a fee invoice of 0 waiting for its receipt, and asks for no booking by hand', () => {
+    expect(
+      getZeroFeeInvoiceAwaitingReceiptNote({
+        id: 'invoice-2',
+        label: 'INV-0002',
+        billing_type: 'FEE',
+        total: '0.00',
+      }),
+    ).toBe(
+      'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
+    );
+  });
+
+  it.each([
+    ['a fee invoice with a total', { billing_type: 'FEE' as const, total: '450.00' }],
+    ['a work invoice of 0', { billing_type: 'WORK' as const, total: '0.00' }],
+  ])('notes nothing for %s', (_case, overrides) => {
+    expect(
+      getZeroFeeInvoiceAwaitingReceiptNote({ id: 'invoice-2', label: 'INV-0002', ...overrides }),
+    ).toBeNull();
   });
 });
 

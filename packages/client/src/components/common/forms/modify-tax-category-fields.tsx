@@ -4,16 +4,10 @@ import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gq
 import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
-import {
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '../../ui/form.js';
+import { t } from '../../../i18n/index.js';
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
-import { Switch } from '../../ui/switch.js';
+import { SwitchField, SwitchList } from '../form-panel/form-section.js';
 import { IrsCodeSelect } from '../inputs/irs-code-select.js';
 import { IrsCodeSourceNote } from '../inputs/irs-code-source-note.js';
 import { SortCodeSelect } from '../inputs/sort-code-select.js';
@@ -55,11 +49,11 @@ export function ModifyTaxCategoryFields({
         control={control}
         rules={{
           required: 'Required',
-          minLength: { value: 2, message: 'Must be at least 2 characters' },
+          minLength: { value: 2, message: t('Must be at least 2 characters') },
         }}
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('Name')}</FormLabel>
             <FormControl>
               <Input
                 {...field}
@@ -78,7 +72,7 @@ export function ModifyTaxCategoryFields({
         control={control}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel>Sort Code</FormLabel>
+            <FormLabel>{t('Sort Code')}</FormLabel>
             <FormControl>
               <SortCodeSelect
                 ownerId={ownerId}
@@ -111,7 +105,7 @@ export function ModifyTaxCategoryFields({
         control={control}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel>IRS Code</FormLabel>
+            <FormLabel>{t('IRS Code')}</FormLabel>
             <FormControl>
               <IrsCodeSelect
                 value={field.value}
@@ -122,7 +116,9 @@ export function ModifyTaxCategoryFields({
                 placeholder={
                   selectedSortCode?.defaultIrsCode == null
                     ? undefined
-                    : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                    : t('Sort code default: {code}', {
+                        code: formatIrsCode(selectedSortCode.defaultIrsCode),
+                      })
                 }
                 triggerClassName={isInsert ? undefined : dirtyFieldMarker(fieldState)}
               />
@@ -139,56 +135,18 @@ export function ModifyTaxCategoryFields({
         )}
       />
 
-      <FormField
-        control={control}
-        name="taxExcluded"
-        render={({ field }) => (
-          <FormItem className="flex flex-row items-center justify-between">
-            <div className="space-y-0.5">
-              <FormLabel>Tax excluded category</FormLabel>
-            </div>
-            <FormControl>
-              <Switch onCheckedChange={field.onChange} checked={!!field.value} />
-            </FormControl>
-          </FormItem>
-        )}
-      />
-
-      <FormField
-        control={control}
-        name="revalueAtYearEnd"
-        render={({ field }) => (
-          <FormItem className="flex flex-row items-center justify-between">
-            <div className="space-y-0.5">
-              <FormLabel>Revalue at year-end</FormLabel>
-              <FormDescription>
-                The year-end exchange revaluation charge revalues this category&apos;s
-                foreign-currency balance, as it does the accounts&apos;.
-              </FormDescription>
-            </div>
-            <FormControl>
-              <Switch onCheckedChange={field.onChange} checked={!!field.value} />
-            </FormControl>
-          </FormItem>
-        )}
-      />
-
-      {!isInsert && (
-        <FormField
+      <SwitchList>
+        {!isInsert && <SwitchField control={control} name="isActive" label={t('Active')} />}
+        <SwitchField control={control} name="taxExcluded" label={t('Tax excluded category')} />
+        <SwitchField
           control={control}
-          name="isActive"
-          render={({ field }) => (
-            <FormItem className="flex flex-row items-center justify-between">
-              <div className="space-y-0.5">
-                <FormLabel>Active</FormLabel>
-              </div>
-              <FormControl>
-                <Switch onCheckedChange={field.onChange} checked={!!field.value} />
-              </FormControl>
-            </FormItem>
+          name="revalueAtYearEnd"
+          label={t('Revalue at year-end')}
+          description={t(
+            "The year-end exchange revaluation charge revalues this category's foreign-currency balance, as it does the accounts'.",
           )}
         />
-      )}
+      </SwitchList>
     </>
   );
 }

@@ -5,6 +5,7 @@ import {
   SORT_CODE_TAX_TREATMENT_DESCRIPTIONS,
   SORT_CODE_TAX_TREATMENT_LABELS,
 } from '../../../helpers/sort-code-tax-treatment.js';
+import { t } from '../../../i18n/index.js';
 import {
   FormControl,
   FormDescription,
@@ -43,13 +44,13 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         rules={{
           required: 'Required',
           validate: {
-            positive: value => Number(value) > 0 || 'Key must be a positive number',
-            integer: value => Number.isInteger(Number(value)) || 'Key must be an integer',
+            positive: value => Number(value) > 0 || t('Key must be a positive number'),
+            integer: value => Number.isInteger(Number(value)) || t('Key must be an integer'),
           },
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Key</FormLabel>
+            <FormLabel>{t('Key')}</FormLabel>
             <FormControl>
               <NumberInput
                 {...field}
@@ -70,11 +71,11 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         control={control}
         rules={{
           required: 'Required',
-          minLength: { value: 2, message: 'Must be at least 2 characters' },
+          minLength: { value: 2, message: t('Must be at least 2 characters') },
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('Name')}</FormLabel>
             <FormControl>
               <Input {...field} value={field.value ?? undefined} required />
             </FormControl>
@@ -88,7 +89,7 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
         control={control}
         render={({ field }): ReactElement => (
           <FormItem>
-            <FormLabel>Default IRS Code</FormLabel>
+            <FormLabel>{t('Default IRS Code')}</FormLabel>
             <FormControl>
               <IrsCodeSelect
                 value={field.value}
@@ -110,7 +111,7 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
           control={control}
           render={({ field }): ReactElement => (
             <FormItem>
-              <FormLabel>Tax Treatment</FormLabel>
+              <FormLabel>{t('Tax Treatment')}</FormLabel>
               <Select
                 onValueChange={value =>
                   field.onChange(
@@ -125,7 +126,7 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
-                  <SelectItem value={NO_TAX_TREATMENT}>None</SelectItem>
+                  <SelectItem value={NO_TAX_TREATMENT}>{t('None')}</SelectItem>
                   {Object.values(SortCodeTaxTreatment).map(value => (
                     <SelectItem key={value} value={value}>
                       {SORT_CODE_TAX_TREATMENT_LABELS[value]}
@@ -136,8 +137,12 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
               <FormDescription>
                 {field.value
                   ? SORT_CODE_TAX_TREATMENT_DESCRIPTIONS[field.value]
-                  : 'No special treatment in the tax computation.'}{' '}
-                Changing it changes the tax report, the tax-expense charge and 6111 of every year.
+                  : t('No special treatment in the tax computation.')}
+                <span className="mt-1 block">
+                  {t(
+                    'Changing it changes the tax report, the tax-expense charge and 6111 of every year.',
+                  )}
+                </span>
               </FormDescription>
               <FormMessage />
             </FormItem>

@@ -3,6 +3,7 @@ import {
   type DeleteDepreciationRecordMutation,
   type DeleteDepreciationRecordMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -28,10 +29,10 @@ export const useDeleteDepreciationRecord = (): UseDeleteDepreciationRecord => {
   const { fetching, execute } = useApiMutation({
     document: DeleteDepreciationRecordDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.depreciationRecordId}`,
-    loadingMessage: 'Deleting depreciation record',
-    errorMessage: 'Error deleting depreciation record',
+    loadingMessage: t('Deleting depreciation record'),
+    errorMessage: t('Error deleting depreciation record'),
     select: data => data.deleteDepreciationRecord,
-    successToast: { description: 'Depreciation record was deleted' },
+    successToast: { description: t('Depreciation record was deleted') },
   });
 
   return {

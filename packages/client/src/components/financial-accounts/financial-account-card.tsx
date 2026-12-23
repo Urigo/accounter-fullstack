@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { FinancialAccountType } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import type { FinancialAccount } from './types.js';
 import { getAccountIcon, getAccountTypeLabel } from './utils.js';
 
@@ -30,7 +31,7 @@ export function FinancialAccountCard({
       <CardHeader>
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-primary/10 text-primary">
+            <div className="p-2 rounded-lg bg-hc-accent-soft text-hc-on-accent">
               {getAccountIcon(account.type)}
             </div>
             <div>
@@ -40,7 +41,7 @@ export function FinancialAccountCard({
               </CardTitle>
               <CardDescription className="flex items-center gap-2 mt-1">
                 <Badge variant="outline">{getAccountTypeLabel(account.type)}</Badge>
-                {!account.isBusiness && <Badge variant="secondary">Private</Badge>}
+                {!account.isBusiness && <Badge variant="secondary">{t('Private')}</Badge>}
               </CardDescription>
             </div>
           </div>
@@ -49,7 +50,7 @@ export function FinancialAccountCard({
               variant="ghost"
               size="sm"
               onClick={() => handleOpenModal(account)}
-              aria-label={`Edit account ${account.name}`}
+              aria-label={t('Edit account {name}', { name: account.name })}
             >
               <Edit className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -67,7 +68,7 @@ export function FinancialAccountCard({
       <CardContent className="space-y-4">
         {/* Currencies */}
         <div>
-          <h4 className="text-sm font-medium mb-2">Currencies & Tax Categories</h4>
+          <h4 className="text-sm font-medium mb-2">{t('Currencies & Tax Categories')}</h4>
           <div className="flex flex-wrap gap-2">
             {account.currencies?.map(curr => (
               <Link
@@ -92,7 +93,8 @@ export function FinancialAccountCard({
                   onClick={event => event.stopPropagation()}
                 >
                   <Badge variant="outline" className="text-xs">
-                    {curr.currency} Long-Term Investments → {curr.nonTradableTaxCategory.name}
+                    {t('{currency} Long-Term Investments', { currency: curr.currency })} →{' '}
+                    {curr.nonTradableTaxCategory.name}
                   </Badge>
                 </Link>
               ) : null,
@@ -103,74 +105,80 @@ export function FinancialAccountCard({
         {/* Bank-specific fields */}
         {account.type === FinancialAccountType.BankAccount && (
           <div className="border-t pt-4">
-            <h4 className="text-sm font-medium mb-3">Bank Details</h4>
+            <h4 className="text-sm font-medium mb-3">{t('Bank Details')}</h4>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 text-sm">
               <div>
-                <span className="text-muted-foreground text-xs">Bank Number:</span>
+                <span className="text-muted-foreground text-xs">{t('Bank Number:')}</span>
                 <p className="font-medium">{account.bankNumber}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Branch Number:</span>
+                <span className="text-muted-foreground text-xs">{t('Branch Number:')}</span>
                 <p className="font-medium">{account.branchNumber}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Extended Bank Number:</span>
+                <span className="text-muted-foreground text-xs">{t('Extended Bank Number:')}</span>
                 <p className="font-medium">{account.extendedBankNumber}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">IBAN:</span>
+                <span className="text-muted-foreground text-xs">{t('IBAN:')}</span>
                 <p className="font-medium">{account.iban}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Swift Code:</span>
+                <span className="text-muted-foreground text-xs">{t('Swift Code:')}</span>
                 <p className="font-medium">{account.swiftCode}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Party Preferred Indication:</span>
+                <span className="text-muted-foreground text-xs">
+                  {t('Party Preferred Indication:')}
+                </span>
                 <p className="font-medium">{account.partyPreferredIndication}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Party Account Involvement:</span>
+                <span className="text-muted-foreground text-xs">
+                  {t('Party Account Involvement:')}
+                </span>
                 <p className="font-medium">{account.partyAccountInvolvementCode}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Account Deal Date:</span>
+                <span className="text-muted-foreground text-xs">{t('Account Deal Date:')}</span>
                 <p className="font-medium">{account.accountDealDate}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Account Update Date:</span>
+                <span className="text-muted-foreground text-xs">{t('Account Update Date:')}</span>
                 <p className="font-medium">{account.accountUpdateDate}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Meteg Dora Net:</span>
+                <span className="text-muted-foreground text-xs">{t('Meteg Dora Net:')}</span>
                 <p className="font-medium">{account.metegDoarNet}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Kod Harshaot Peilut:</span>
+                <span className="text-muted-foreground text-xs">{t('Kod Harshaot Peilut:')}</span>
                 <p className="font-medium">{account.kodHarshaatPeilut}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Closing Reason Code:</span>
+                <span className="text-muted-foreground text-xs">{t('Closing Reason Code:')}</span>
                 <p className="font-medium">{account.accountClosingReasonCode}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Agreement Opening Date:</span>
+                <span className="text-muted-foreground text-xs">
+                  {t('Agreement Opening Date:')}
+                </span>
                 <p className="font-medium">{account.accountAgreementOpeningDate}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Branch Type Code:</span>
+                <span className="text-muted-foreground text-xs">{t('Branch Type Code:')}</span>
                 <p className="font-medium">{account.branchTypeCode}</p>
               </div>
               <div>
-                <span className="text-muted-foreground text-xs">Mymail Entitlement:</span>
+                <span className="text-muted-foreground text-xs">{t('Mymail Entitlement:')}</span>
                 <p className="font-medium">{account.mymailEntitlementSwitch}</p>
               </div>
               <div className="col-span-2">
-                <span className="text-muted-foreground text-xs">Service Authorization:</span>
+                <span className="text-muted-foreground text-xs">{t('Service Authorization:')}</span>
                 <p className="font-medium">{account.serviceAuthorizationDesc}</p>
               </div>
               <div className="col-span-2">
-                <span className="text-muted-foreground text-xs">Product Label:</span>
+                <span className="text-muted-foreground text-xs">{t('Product Label:')}</span>
                 <p className="font-medium">{account.productLabel}</p>
               </div>
             </div>

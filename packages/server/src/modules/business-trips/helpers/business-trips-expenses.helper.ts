@@ -1,9 +1,13 @@
 import { GraphQLError, GraphQLResolveInfo } from 'graphql';
 import type { Injector } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import type {
   AddBusinessTripTravelAndSubsistenceExpenseInput,
   BusinessTripExpenseCategories,
+  Currency,
 } from '../../../__generated__/types.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import type { AdminContext } from '../../admin-context/types.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
@@ -46,7 +50,12 @@ function validateTransactionAgainstBusinessTripsExpenses(
     0,
   );
 
-  const direction = isSupplementalFeeTransaction(transaction, financialAccounts) ? -1 : 1;
+  // Which way a fee goes only matters for the misc expenses. Asked without any, it fails a fee that
+  // is fully matched when its business is not one of the known fee businesses.
+  const direction =
+    miscExpenses.length > 0 && isSupplementalFeeTransaction(transaction, financialAccounts)
+      ? -1
+      : 1;
 
   const miscExpensesAmount = miscExpenses.reduce(
     (acc, expense) => Number(expense.amount) * direction + acc,
@@ -185,6 +194,50 @@ export async function coreExpenseUpdate(
   return updatedTripExpense;
 }
 
+/** Locks a trip expense, which has to exist, until the `transaction()` scope of `client` ends. */
+export async function lockTripExpense(
+  injector: Injector,
+  businessTripExpenseId: string,
+  client: PoolClient,
+) {
+  const locked = await injector
+    .get(BusinessTripExpensesProvider)
+    .lockBusinessTripExpense(businessTripExpenseId, client);
+  if (!locked) {
+    throw new GraphQLError(`Business trip expense with id ${businessTripExpenseId} not found`);
+  }
+}
+
+/**
+ * Deletes a trip expense with everything that hangs on it: the details of its category, its
+ * transaction matches and its employee payment, when it has one. Call it inside a `transaction()`
+ * scope: these are several writes. The matched transactions become uncategorized again; the charge
+ * generated for an employee payment is left in place.
+ */
+export async function deleteTripExpense(injector: Injector, businessTripExpenseId: string) {
+  const params = { businessTripExpenseId };
+  await injector.get(BusinessTripFlightsExpensesProvider).deleteBusinessTripFlightsExpense(params);
+  await injector
+    .get(BusinessTripAccommodationsExpensesProvider)
+    .deleteBusinessTripAccommodationsExpense(params);
+  await injector.get(BusinessTripOtherExpensesProvider).deleteBusinessTripOtherExpense(params);
+  await injector
+    .get(BusinessTripTravelAndSubsistenceExpensesProvider)
+    .deleteBusinessTripTravelAndSubsistenceExpense(params);
+  await injector
+    .get(BusinessTripCarRentalExpensesProvider)
+    .deleteBusinessTripCarRentalExpense(params);
+  await injector
+    .get(BusinessTripEmployeePaymentsProvider)
+    .deleteBusinessTripEmployeePayment(params);
+  await injector
+    .get(BusinessTripExpensesTransactionsMatchProvider)
+    .deleteBusinessTripExpenseMatch(params);
+
+  // The expense itself last: all of the above reference it
+  await injector.get(BusinessTripExpensesProvider).deleteBusinessTripExpense(params);
+}
+
 export async function generateChargeForEmployeePayment(
   injector: Injector,
   businessTripId: string,
@@ -225,6 +278,9 @@ export const updateExistingTripExpense = async (
   category?: BusinessTripExpenseCategories,
   amount?: number | null,
 ) => {
+  if (amount == null) {
+    throw new GraphQLError(`No amount to match transaction ${transactionId} to the expense`);
+  }
   const updateTransactionMatchPromise = injector
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .insertBusinessTripExpenseMatch({
@@ -267,6 +323,29 @@ export const updateExistingTripExpense = async (
   await Promise.all([updateTransactionMatchPromise, insertToCategoryPromise()]);
 };
 
+/**
+ * The fields of an employee payment that `business_trips_employee_payments` requires: its date,
+ * amount, currency and employee are NOT NULL. Check them before anything is written, so a missing
+ * one fails the mutation with this error, not with a database error after the expense and its
+ * charge were already created.
+ */
+export function requireEmployeePaymentFields(fields: {
+  date?: TimelessDateString | null;
+  valueDate?: TimelessDateString | null;
+  amount?: number | null;
+  currency?: Currency | null;
+  employeeBusinessId?: string | null;
+}) {
+  const { date, amount, currency, employeeBusinessId } = fields;
+  if (date == null || amount == null || currency == null || employeeBusinessId == null) {
+    const missing = Object.entries({ date, amount, currency, employeeBusinessId })
+      .filter(([, value]) => value == null)
+      .map(([name]) => name);
+    throw new GraphQLError(`An expense an employee paid needs ${missing.join(', ')}`);
+  }
+  return { date, valueDate: fields.valueDate ?? null, amount, currency, employeeBusinessId };
+}
+
 export async function createTravelAndSubsistenceExpense(
   context: GraphQLModules.Context,
   fields: AddBusinessTripTravelAndSubsistenceExpenseInput,
@@ -274,6 +353,7 @@ export async function createTravelAndSubsistenceExpense(
   const { injector } = context;
   const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
   const { businessTripTagId } = adminContext.businessTrips;
+  const payment = requireEmployeePaymentFields(fields);
   try {
     const coreExpensePromise = injector
       .get(BusinessTripExpensesProvider)
@@ -305,11 +385,7 @@ export async function createTravelAndSubsistenceExpense(
       injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
         businessTripExpenseId: coreExpense.id,
         chargeId,
-        date: fields.date,
-        valueDate: fields.valueDate,
-        amount: fields.amount,
-        currency: fields.currency,
-        employeeBusinessId: fields.employeeBusinessId,
+        ...payment,
       }),
       businessTripTagId
         ? injector.get(ChargeTagsProvider).insertChargeTag({ chargeId, tagId: businessTripTagId })

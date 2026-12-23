@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -52,7 +52,7 @@ const updateBusinessTripAccommodationsExpense = sql<IUpdateBusinessTripAccommoda
 
 const insertBusinessTripAccommodationsExpense = sql<IInsertBusinessTripAccommodationsExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_accommodations (id, country, nights_count, attendees_stay, owner_id)
-  VALUES($id, $country, $nightsCount, $attendeesStay, $ownerId)
+  VALUES($id!, $country, $nightsCount, $attendeesStay, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripAccommodationsExpense = sql<IDeleteBusinessTripAccommodationsExpenseQuery>`
@@ -117,7 +117,7 @@ export class BusinessTripAccommodationsExpensesProvider {
   }
 
   public async insertBusinessTripAccommodationsExpense(
-    params: IInsertBusinessTripAccommodationsExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripAccommodationsExpenseParams>,
   ) {
     params.attendeesStay ||= [];
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
@@ -131,7 +131,8 @@ export class BusinessTripAccommodationsExpensesProvider {
     params: IDeleteBusinessTripAccommodationsExpenseParams,
   ) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripAccommodationsExpense.run(params, this.db);
   }

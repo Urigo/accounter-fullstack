@@ -109,20 +109,23 @@ function source(serial: string): DocumentSource {
 beforeEach(() => {
   vi.clearAllMocks();
   // The blob's text is the serial; delays and failures are keyed on it.
-  getDocumentFromFileMock.mockImplementation(async (_injector, file, chargeId) => {
-    const serial = await (file as Blob).text();
-    if (serial.startsWith('bad')) {
-      throw new Error('Error extracting document data from file', {
-        cause: new Error('OCR refused'),
-      });
-    }
-    // later inputs finish first, to prove results are not in completion order
-    await new Promise(resolve => setTimeout(resolve, serial === 'one' ? 20 : 0));
-    return {
-      document: { serialNumber: serial, chargeId: chargeId ?? null },
-      upload: { publicId: `upload-${serial}`, resourceType: 'raw' },
-    } as never;
-  });
+  getDocumentFromFileMock.mockImplementation(
+    async (_injector, file, chargeId, _isSensitive, _counterPartyId, _hash, storedFileUrl) => {
+      const serial = await (file as Blob).text();
+      if (serial.startsWith('bad')) {
+        throw new Error('Error extracting document data from file', {
+          cause: new Error('OCR refused'),
+        });
+      }
+      // later inputs finish first, to prove results are not in completion order
+      await new Promise(resolve => setTimeout(resolve, serial === 'one' ? 20 : 0));
+      return {
+        document: { serialNumber: serial, chargeId: chargeId ?? null },
+        // a file already in storage has no upload of its own
+        upload: storedFileUrl ? null : { publicId: `upload-${serial}`, resourceType: 'raw' },
+      } as never;
+    },
+  );
 });
 
 describe('validateUploadTarget', () => {
@@ -209,6 +212,53 @@ describe('uploadDocumentsToCharge', () => {
       expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
       // stored documents keep their files
       expect(discardUploads).not.toHaveBeenCalled();
+    });
+
+    it('records a file already in storage under its URL instead of storing it again', async () => {
+      const { injector } = setup();
+      const storedFileUrl = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+
+      const results = await uploadDocumentsToCharge(injector, {
+        sources: [{ ...source('one'), storedFileUrl }],
+        chargeId: EXISTING_CHARGE_ID,
+        isSensitive: false,
+      });
+
+      expect(getDocumentFromFileMock).toHaveBeenCalledWith(
+        injector,
+        expect.anything(),
+        EXISTING_CHARGE_ID,
+        false,
+        undefined,
+        undefined,
+        storedFileUrl,
+      );
+      expect(results).toEqual([{ document: { id: 'doc-one', charge_id: EXISTING_CHARGE_ID } }]);
+      expect(degradeChargesAccountantApproval).toHaveBeenCalledWith(injector, [EXISTING_CHARGE_ID]);
+    });
+
+    it('keeps a file already in storage when the insert fails, and deletes only its own uploads', async () => {
+      const { injector, discardUploads } = setup({ insertFails: true });
+      const storedFileUrl = 'https://res.cloudinary.com/demo/image/upload/agent-uploads/a/b.pdf';
+
+      const results = await uploadDocumentsToCharge(injector, {
+        sources: [{ ...source('one'), storedFileUrl }, source('two')],
+        chargeId: EXISTING_CHARGE_ID,
+      });
+
+      expect(results).toEqual([
+        {
+          __typename: 'CommonError',
+          message: 'one.pdf: failed storing the processed document: insert exploded',
+        },
+        {
+          __typename: 'CommonError',
+          message: 'two.pdf: failed storing the processed document: insert exploded',
+        },
+      ]);
+      expect(discardUploads).toHaveBeenCalledWith([
+        { publicId: 'upload-two', resourceType: 'raw' },
+      ]);
     });
 
     it('reports an insert failure on every processed position, and deletes their files', async () => {

@@ -39,6 +39,7 @@ import {
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
 import type { BusinessTransactionsFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
 import { FinancialEntityLink } from '../../common/financial-entity-link.js';
 import { DragOverlayContent } from './drag-overlay.js';
@@ -182,8 +183,8 @@ export function TreeNodeRow({
           'flex flex-col',
           isDragging && 'opacity-50',
           isGhost && 'opacity-60',
-          dropIndicator === 'top' && 'border-t-2 border-primary',
-          dropIndicator === 'bottom' && 'border-b-2 border-primary',
+          dropIndicator === 'top' && 'border-t-2 border-hc-accent-line',
+          dropIndicator === 'bottom' && 'border-b-2 border-hc-accent-line',
           dropIndicator === 'child' && 'bg-accent/30',
         )}
       >
@@ -209,32 +210,36 @@ export function TreeNodeRow({
             className="size-6 p-0"
             data-expand-toggle={node.id}
             disabled={isToggleLocked}
-            title={isToggleLocked ? 'Expanded by Needs review' : undefined}
+            title={isToggleLocked ? t('Expanded by Needs review') : undefined}
             onClick={() => onToggleExpand(node.id)}
           >
-            {isExpanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            {isExpanded ? (
+              <ChevronDown className="size-4" />
+            ) : (
+              <ChevronRight className="size-4 rtl:rotate-180" />
+            )}
           </Button>
 
           {isExpanded ? (
-            <FolderOpen className="size-4 text-muted-foreground ml-1" />
+            <FolderOpen className="size-4 text-muted-foreground ms-1" />
           ) : (
-            <Folder className="size-4 text-muted-foreground ml-1" />
+            <Folder className="size-4 text-muted-foreground ms-1" />
           )}
 
-          <span className={cn('ml-2 font-medium truncate', isGhost && 'line-through')}>
+          <span className={cn('ms-2 font-medium truncate', isGhost && 'line-through')}>
             {node.text}
           </span>
 
           {node.data.nodeType === 'sort-code-branch' && node.data.sortCode && (
-            <Badge variant="outline" className="ml-2 text-xs">
-              Sort Code {node.data.sortCode}
+            <Badge variant="outline" className="ms-2 text-xs">
+              {t('Sort Code {code}', { code: node.data.sortCode })}
             </Badge>
           )}
 
           <RowTrailing
             annotations={annotations}
             value={sum}
-            valueTooltip="Total of all descendants"
+            valueTooltip={t('Total of all descendants')}
             withSlots={withSlots}
           >
             {!isExpanded && (
@@ -245,7 +250,7 @@ export function TreeNodeRow({
                       {leafCount}
                     </Badge>
                   </TooltipTrigger>
-                  <TooltipContent>{leafCount} entities</TooltipContent>
+                  <TooltipContent>{t('{count} entities', { count: leafCount })}</TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             )}
@@ -263,13 +268,13 @@ export function TreeNodeRow({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => onRename?.(node.id, node.text)}>
-                    Rename
+                    {t('Rename')}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className="text-destructive"
                     onClick={() => onDelete?.(node.id)}
                   >
-                    Delete
+                    {t('Delete')}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -292,8 +297,8 @@ export function TreeNodeRow({
       className={cn(
         'flex flex-col',
         isDragging && 'opacity-50',
-        dropIndicator === 'top' && 'border-t-2 border-primary',
-        dropIndicator === 'bottom' && 'border-b-2 border-primary',
+        dropIndicator === 'top' && 'border-t-2 border-hc-accent-line',
+        dropIndicator === 'bottom' && 'border-b-2 border-hc-accent-line',
       )}
     >
       <div
@@ -321,13 +326,13 @@ export function TreeNodeRow({
         </div>
 
         {isGhost ? (
-          <span className="ml-2 truncate line-through">{node.text}</span>
+          <span className="ms-2 truncate line-through">{node.text}</span>
         ) : (
           // Opens the entity's own page (a tax category's, or the business page) in a new tab, so
           // the report keeps its unsaved edits and expanded rows.
           <FinancialEntityLink
             entity={{ id: node.id, name: node.text, __typename: node.data.entityTypename }}
-            className="ml-2 min-w-0 font-normal hover:underline"
+            className="ms-2 min-w-0 font-normal hover:underline"
           >
             <span className="truncate">{node.text}</span>
           </FinancialEntityLink>

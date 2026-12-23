@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Building2 } from 'lucide-react';
 import { graphql, useFragment } from 'react-relay';
+import { t } from '../../i18n/index.js';
 import type { BusinessHeader_business$key } from '../../relay/__generated__/BusinessHeader_business.graphql.js';
 import {
   activeStatusBadge,
@@ -48,12 +49,12 @@ export function BusinessHeader({ business: key }: Props): ReactElement {
   // const isWorker = _TBD_;
 
   const badges: EntityPageHeaderBadge[] = [activeStatusBadge(isActive)];
-  if (isAdmin) badges.push({ label: 'Admin', variant: 'outline' });
-  if (isClient) badges.push({ label: 'Client', variant: 'outline' });
+  if (isAdmin) badges.push({ label: t('Admin'), variant: 'outline' });
+  if (isClient) badges.push({ label: t('Client'), variant: 'outline' });
   // if (isWorker) badges.push({ label: 'Worker', variant: 'outline' });
 
   const facts: EntityPageHeaderFact[] = [];
-  if (business.governmentId) facts.push({ label: 'Tax ID', value: business.governmentId });
+  if (business.governmentId) facts.push({ label: t('Tax ID'), value: business.governmentId });
   facts.push(sinceFact(business.createdAt));
 
   return (
@@ -61,7 +62,7 @@ export function BusinessHeader({ business: key }: Props): ReactElement {
       icon={Building2}
       title={business.name}
       badges={badges}
-      subtitle={`Business ID: ${business.id}`}
+      subtitle={t('Business ID: {id}', { id: business.id })}
       facts={facts}
     />
   );

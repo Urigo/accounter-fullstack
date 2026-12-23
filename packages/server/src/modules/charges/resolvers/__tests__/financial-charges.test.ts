@@ -20,9 +20,9 @@ import { financialChargesResolvers } from '../financial-charges.resolver.js';
  * refuse a charge the business already has, `generateFinancialCharges` creates only the missing
  * ones, and two concurrent requests cannot both create the same one.
  *
- * The charges live in an in-memory table here. A charge "with a ledger" is returned by the dated
- * lookup; one without is found only by its tax category and description, as a charge is between
- * its insert and its ledger generation.
+ * The charges live in an in-memory table here. A charge is found by the tax category it was created
+ * with and the period its description names (#5849), whether or not it has a ledger: its ledger's
+ * counterparties and dates are kept only to show that they do not count.
  */
 
 vi.mock(
@@ -106,6 +106,8 @@ const CREATED_WITH: Record<FinancialChargeKind, string> = {
 };
 
 let charges: StoredCharge[];
+/** `year_end_financial_charges`: which charge fills which slot */
+let registry: { charge_id: string; owner_id: string; kind: string; period: string }[];
 let nextId: number;
 const generateCharge = vi.fn();
 const insertChargeTag = vi.fn();
@@ -122,10 +124,25 @@ function chargeId(n: number) {
   return `cc000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 }
 
+const KIND_VALUES: Record<FinancialChargeKind, string> = {
+  revaluation: 'REVALUATION',
+  bankDepositsRevaluation: 'BANK_DEPOSITS_REVALUATION',
+  taxExpenses: 'TAX_EXPENSES',
+  depreciation: 'DEPRECIATION',
+  recoveryReserve: 'RECOVERY_RESERVE',
+  vacationReserve: 'VACATION_RESERVE',
+  securitiesFairValue: 'SECURITIES_FAIR_VALUE',
+};
+
+/**
+ * A charge of a kind. `registered` (the default) also registers it for the slot its description
+ * names, as generating it does; `registered: false` is a charge from before the registry.
+ */
 function storeCharge(
   kind: FinancialChargeKind,
   description: string,
   ledgerDate: string | null,
+  { registered = true }: { registered?: boolean } = {},
 ): StoredCharge {
   const charge: StoredCharge = {
     id: chargeId(nextId++),
@@ -137,31 +154,72 @@ function storeCharge(
     ledgerDate,
   };
   charges.push(charge);
+  if (registered) {
+    const period =
+      kind === 'revaluation'
+        ? description.match(/\d{4}-\d{2}-\d{2}/)![0]
+        : `${description.match(/\d{4}/)![0]}-12-31`;
+    const inserted = insertYearEndFinancialCharge({
+      chargeId: charge.id,
+      ownerId: OWNER_ID,
+      kind: KIND_VALUES[kind],
+      period,
+    });
+    if (!inserted) {
+      throw new Error('test setup: the slot is taken');
+    }
+  }
   return charge;
 }
 
-function getChargesByFilters(filters: {
-  ownerIds: string[];
-  type: string;
-  fromAnyDate?: string;
-  toAnyDate?: string;
-  freeText?: string;
+/** The table's primary key and unique slot constraint, as ON CONFLICT DO NOTHING applies them */
+function insertYearEndFinancialCharge(params: {
+  chargeId: string;
+  ownerId: string;
+  kind: string;
+  period: string;
+}): boolean {
+  if (
+    registry.some(
+      r =>
+        r.charge_id === params.chargeId ||
+        (r.owner_id === params.ownerId && r.kind === params.kind && r.period === params.period),
+    )
+  ) {
+    return false;
+  }
+  registry.push({
+    charge_id: params.chargeId,
+    owner_id: params.ownerId,
+    kind: params.kind,
+    period: params.period,
+  });
+  return true;
+}
+
+function getChargesByFilters(filters: { IDs: string[]; ownerIds: string[] }) {
+  return Promise.resolve(
+    charges.filter(c => filters.IDs.includes(c.id) && filters.ownerIds.includes(c.owner_id)),
+  );
+}
+
+function getFinancialChargesByTaxCategories(params: {
+  ownerId: string;
+  taxCategoryIds: string[];
 }) {
   return Promise.resolve(
-    charges.filter(c => {
-      if (!filters.ownerIds.includes(c.owner_id) || c.type !== filters.type) return false;
-      if (filters.fromAnyDate && (!c.ledgerDate || c.ledgerDate < filters.fromAnyDate)) {
-        return false;
-      }
-      if (filters.toAnyDate && (!c.ledgerDate || c.ledgerDate > filters.toAnyDate)) return false;
-      if (
-        filters.freeText &&
-        !c.user_description.toLowerCase().includes(filters.freeText.toLowerCase())
-      ) {
-        return false;
-      }
-      return true;
-    }),
+    charges
+      .filter(
+        c =>
+          c.owner_id === params.ownerId &&
+          c.type === 'FINANCIAL' &&
+          params.taxCategoryIds.includes(c.tax_category_id),
+      )
+      .map(({ id, tax_category_id, user_description }) => ({
+        id,
+        tax_category_id,
+        user_description,
+      })),
   );
 }
 
@@ -189,6 +247,22 @@ function context() {
       if (token === ChargesProvider) {
         return {
           getChargesByFilters,
+          getFinancialChargesByTaxCategories,
+          getYearEndFinancialCharges: async ({
+            ownerId,
+            periods,
+          }: {
+            ownerId: string;
+            periods: string[];
+          }) => registry.filter(r => r.owner_id === ownerId && periods.includes(r.period)),
+          getYearEndFinancialChargesByChargeIds: async (ids: string[]) =>
+            registry.filter(r => ids.includes(r.charge_id)),
+          insertYearEndFinancialCharge: async (params: {
+            chargeId: string;
+            ownerId: string;
+            kind: string;
+            period: string;
+          }) => insertYearEndFinancialCharge(params),
           lockFinancialChargeGeneration,
           generateCharge,
           getChargeByIdLoader: {
@@ -275,6 +349,7 @@ function kindOfDescription(description: string): FinancialChargeKind {
 
 beforeEach(() => {
   charges = [];
+  registry = [];
   nextId = 1;
   heldLocks = new Map();
   vi.mocked(generateLedgerRecordsForFinancialCharge).mockReset();
@@ -292,7 +367,7 @@ beforeEach(() => {
   generateCharge.mockReset().mockImplementation(
     async (params: { userDescription: string; taxCategoryId: string }) => {
       const kind = kindOfDescription(params.userDescription);
-      return storeCharge(kind, params.userDescription, null);
+      return storeCharge(kind, params.userDescription, null, { registered: false });
     },
   );
   insertChargeTag.mockReset().mockResolvedValue(undefined);
@@ -369,7 +444,7 @@ describe.each(SINGLE_MUTATIONS)('$mutation', ({ kind, mutation, args, descriptio
     expect(charges).toHaveLength(1);
   });
 
-  it('refuses a charge that exists without a ledger, found by its description', async () => {
+  it('refuses a charge that exists without a ledger', async () => {
     const existing = storeCharge(kind, description, null);
 
     const error = (await mutations[mutation]!(null, args, context(), {}).catch(
@@ -555,5 +630,347 @@ describe('annualFinancialCharges', () => {
     expect(result.recoveryReserveCharge?.id).toBe(recovery.id);
     expect(result.revaluationCharge?.id).toBe(revaluation.id);
     expect(result.depreciationCharge ?? null).toBeNull();
+  });
+});
+
+/** A charge made by hand, with its own tax category, description, ledger counterparties and date */
+function storeManualCharge(params: {
+  taxCategoryId: string;
+  description: string;
+  businessArray: string[];
+  ledgerDate: string;
+}): StoredCharge {
+  const charge: StoredCharge = {
+    id: chargeId(nextId++),
+    owner_id: OWNER_ID,
+    type: 'FINANCIAL',
+    tax_category_id: params.taxCategoryId,
+    user_description: params.description,
+    business_array: params.businessArray,
+    ledgerDate: params.ledgerDate,
+  };
+  charges.push(charge);
+  return charge;
+}
+
+type AnnualResult = Record<string, StoredCharge | null | undefined> & {
+  unassignedCharges: { id: string; kind: string; charges: StoredCharge[] }[];
+};
+
+async function annualCharges(year: string): Promise<AnnualResult> {
+  return (await queries.annualFinancialCharges!(
+    null,
+    { ownerId: OWNER_ID, year },
+    context(),
+    {},
+  )) as AnnualResult;
+}
+
+async function assign(chargeIdToAssign: string, kind: string, date = '2025-12-31') {
+  return mutations.assignYearEndFinancialCharge!(
+    null,
+    { chargeId: chargeIdToAssign, kind, date },
+    context(),
+    {},
+  );
+}
+
+const MANUAL_TAX_CATEGORY = 'c0000000-0000-4000-8000-0000000000ff';
+
+describe('generating a charge registers it for its slot', () => {
+  it('writes the slot in the same transaction as the charge', async () => {
+    const charge = (await mutations.generateDepreciationCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    )) as StoredCharge;
+
+    expect(registry).toEqual([
+      { charge_id: charge.id, owner_id: OWNER_ID, kind: 'DEPRECIATION', period: '2025-12-31' },
+    ]);
+  });
+
+  it('registers a revaluation for its date', async () => {
+    const charge = (await mutations.generateRevaluationCharge!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-06-30' },
+      context(),
+      {},
+    )) as StoredCharge;
+
+    expect(registry).toEqual([
+      { charge_id: charge.id, owner_id: OWNER_ID, kind: 'REVALUATION', period: '2025-06-30' },
+    ]);
+  });
+});
+
+describe('annualFinancialCharges reads each slot from the registry (#5849)', () => {
+  it('does not take a manual charge whose ledger lines fall on December 31 of two years', async () => {
+    const depreciation2024 = storeCharge(
+      'depreciation',
+      'Depreciation charge for 2024',
+      '2024-12-31',
+    );
+    // a correction moving depreciation from 2024 to 2025: it books to accumulated depreciation on
+    // 31/12/2024 and on 31/12/2025, and its description names both years
+    storeManualCharge({
+      taxCategoryId: MANUAL_TAX_CATEGORY,
+      description: 'Depreciation catch-up moved from 2024 to 2025',
+      businessArray: [TAX_CATEGORIES.depreciation],
+      ledgerDate: '2025-12-31',
+    });
+
+    const result2024 = await annualCharges('2024-12-31');
+    expect(result2024.depreciationCharge?.id).toBe(depreciation2024.id);
+    expect(result2024.unassignedCharges).toEqual([]);
+
+    const result2025 = await annualCharges('2025-12-31');
+    expect(result2025.depreciationCharge).toBeNull();
+    expect(result2025.unassignedCharges).toEqual([]);
+
+    // and 2025 can be generated
+    await mutations.generateDepreciationCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    );
+    expect((await annualCharges('2025-12-31')).depreciationCharge).toBeTruthy();
+  });
+
+  it('does not fill the bank deposits slot with a revaluation that revalues the deposits too', async () => {
+    const revaluation = storeCharge('revaluation', 'Revaluation charge for 2025-12-31', '2025-12-31');
+    revaluation.business_array = [TAX_CATEGORIES.revaluation, TAX_CATEGORIES.bankDepositBusiness];
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.revaluationCharge?.id).toBe(revaluation.id);
+    expect(result.bankDepositsRevaluationCharge).toBeNull();
+    expect(result.unassignedCharges).toEqual([]);
+  });
+
+  it('keeps a registered charge whatever its description says now', async () => {
+    const tax = storeCharge('taxExpenses', 'Tax expenses charge for 2025', null);
+    tax.user_description = 'Corporate tax after the assessment';
+
+    expect((await annualCharges('2025-12-31')).taxExpensesCharge?.id).toBe(tax.id);
+  });
+
+  it('lists two unregistered charges of one slot and year instead of picking one', async () => {
+    const first = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31', {
+      registered: false,
+    });
+    const second = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.depreciationCharge).toBeNull();
+    expect(result.unassignedCharges).toEqual([
+      {
+        id: '2025-12-31-financial-charges-depreciation',
+        kind: 'DEPRECIATION',
+        charges: [first, second],
+      },
+    ]);
+  });
+
+  it('lists a single unregistered charge too: only the registry fills a slot', async () => {
+    const legacy = storeCharge('vacationReserve', 'Vacation reserves charge for 2025', '2025-12-31', {
+      registered: false,
+    });
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.vacationReserveCharge).toBeNull();
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'VACATION_RESERVE', charges: [legacy] }),
+    ]);
+  });
+
+  it('does not offer a charge for one period that names another', async () => {
+    storeCharge('vacationReserve', 'Vacation reserves charge for 2024', '2025-12-31', {
+      registered: false,
+    });
+    storeCharge('revaluation', 'Revaluation charge for 2025-06-30', '2025-06-30', {
+      registered: false,
+    });
+
+    expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
+  });
+
+  it('lists the duplicates of a slot that has its charge, as their ledgers book the year again', async () => {
+    const registered = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31');
+    const duplicate = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.depreciationCharge?.id).toBe(registered.id);
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'DEPRECIATION', charges: [duplicate] }),
+    ]);
+  });
+
+  it('lists a look-alike made by hand after the slot was registered', async () => {
+    const registered = storeCharge('taxExpenses', 'Tax expenses charge for 2025', '2025-12-31');
+    const manual = storeManualCharge({
+      taxCategoryId: TAX_CATEGORIES.taxExpenses,
+      description: 'Tax expenses 2025, second payment',
+      businessArray: [TAX_CATEGORIES.taxExpenses],
+      ledgerDate: '2025-12-31',
+    });
+
+    const result = await annualCharges('2025-12-31');
+
+    expect(result.taxExpensesCharge?.id).toBe(registered.id);
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'TAX_EXPENSES', charges: [manual] }),
+    ]);
+  });
+
+  it('does not list the registered charge itself, nor a charge registered for another slot', async () => {
+    storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31');
+    // registered for 2024, though its edited description now names 2025
+    const other = storeCharge('depreciation', 'Depreciation charge for 2024', '2024-12-31');
+    other.user_description = 'Depreciation charge for 2025 (moved)';
+
+    expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
+  });
+});
+
+describe('a slot with charges waiting to be assigned', () => {
+  it('refuses generating another one, naming them', async () => {
+    const first = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31', {
+      registered: false,
+    });
+    const second = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31', {
+      registered: false,
+    });
+
+    const error = (await mutations.generateDepreciationCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    ).catch(e => e)) as GraphQLError;
+
+    expect(error.message).toContain('is not assigned to its slot');
+    expect(error.extensions).toMatchObject({
+      code: FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
+      unassigned: true,
+      chargeIds: [first.id, second.id],
+    });
+    expect(generateCharge).not.toHaveBeenCalled();
+  });
+
+  it('is skipped and reported by generateFinancialCharges', async () => {
+    const legacy = storeCharge('depreciation', 'Depreciation charge for 2025', '2025-12-31', {
+      registered: false,
+    });
+
+    const result = (await mutations.generateFinancialCharges!(
+      null,
+      { ownerId: OWNER_ID, date: '2025-12-31' },
+      context(),
+      {},
+    )) as AnnualResult;
+
+    const createdDescriptions = generateCharge.mock.calls.map(
+      ([params]) => (params as { userDescription: string }).userDescription,
+    );
+    expect(createdDescriptions).not.toContain('Depreciation charge for 2025');
+    expect(result.depreciationCharge).toBeNull();
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'DEPRECIATION', charges: [legacy] }),
+    ]);
+  });
+});
+
+describe('assignYearEndFinancialCharge', () => {
+  it('fills the slot with the chosen charge, and keeps listing the others as duplicates', async () => {
+    const other = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
+    const kept = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
+
+    const assigned = (await assign(kept.id, 'DEPRECIATION')) as StoredCharge;
+
+    expect(assigned.id).toBe(kept.id);
+    const result = await annualCharges('2025-12-31');
+    expect(result.depreciationCharge?.id).toBe(kept.id);
+    // the other one still books 2025: it stays listed until it is deleted (#5852 review)
+    expect(result.unassignedCharges).toEqual([
+      expect.objectContaining({ kind: 'DEPRECIATION', charges: [other] }),
+    ]);
+    charges.splice(charges.indexOf(other), 1);
+    expect((await annualCharges('2025-12-31')).unassignedCharges).toEqual([]);
+    // and the slot is closed to generation
+    const error = (await mutations.generateDepreciationCharge!(
+      null,
+      { ownerId: OWNER_ID, year: '2025-12-31' },
+      context(),
+      {},
+    ).catch(e => e)) as GraphQLError;
+    expect(error.extensions).toMatchObject({ chargeId: kept.id });
+  });
+
+  it('takes a date inside the year for a yearly kind', async () => {
+    const charge = storeCharge('recoveryReserve', 'Recovery reserve charge for 2025', null, {
+      registered: false,
+    });
+
+    await assign(charge.id, 'RECOVERY_RESERVE', '2025-03-01');
+
+    expect(registry).toEqual([expect.objectContaining({ period: '2025-12-31' })]);
+  });
+
+  it('refuses a charge created with another tax category', async () => {
+    const manual = storeManualCharge({
+      taxCategoryId: MANUAL_TAX_CATEGORY,
+      description: 'Depreciation charge for 2025',
+      businessArray: [TAX_CATEGORIES.depreciation],
+      ledgerDate: '2025-12-31',
+    });
+
+    await expect(assign(manual.id, 'DEPRECIATION')).rejects.toThrow(
+      'created with the depreciation charge tax category',
+    );
+    expect(registry).toEqual([]);
+  });
+
+  it('refuses a charge whose description names another year', async () => {
+    const charge = storeCharge('depreciation', 'Depreciation charge for 2024', null, {
+      registered: false,
+    });
+
+    await expect(assign(charge.id, 'DEPRECIATION')).rejects.toThrow('must name 2025');
+    expect(registry).toEqual([]);
+  });
+
+  it('refuses a slot that already has a charge', async () => {
+    storeCharge('depreciation', 'Depreciation charge for 2025', null);
+    const other = storeCharge('depreciation', 'Depreciation charge for 2025', null, {
+      registered: false,
+    });
+
+    await expect(assign(other.id, 'DEPRECIATION')).rejects.toThrow(
+      'Depreciation charge for 2025 is already assigned to another charge',
+    );
+  });
+
+  it('refuses a charge that already fills a slot', async () => {
+    const charge = storeCharge('depreciation', 'Depreciation charge for 2025', null);
+
+    await expect(assign(charge.id, 'DEPRECIATION')).rejects.toThrow('already fills the');
+  });
+
+  it('refuses a charge that does not exist', async () => {
+    await expect(assign(chargeId(999), 'DEPRECIATION')).rejects.toThrow('not found');
   });
 });

@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.js';
+
 /**
  * Client-side guards for list-of-string form inputs (emails, auto-match phrases,
  * internal email links), giving the user immediate feedback before a conflicting
@@ -20,7 +22,7 @@ function normalizeEmail(value: string): string {
 export function duplicateEmailError(list: readonly string[], value: string): string | null {
   const candidate = normalizeEmail(value);
   return list.some(item => normalizeEmail(item) === candidate)
-    ? `"${value.trim()}" is already in the list`
+    ? t('"{value}" is already in the list', { value: value.trim() })
     : null;
 }
 
@@ -31,7 +33,7 @@ export function duplicateEmailError(list: readonly string[], value: string): str
 export function duplicateExactError(list: readonly string[], value: string): string | null {
   const candidate = value.trim();
   return list.some(item => item.trim() === candidate)
-    ? `"${candidate}" is already in the list`
+    ? t('"{candidate}" is already in the list', { candidate })
     : null;
 }
 
@@ -52,13 +54,16 @@ export function phraseConflictError(list: readonly string[], value: string): str
       continue;
     }
     if (existing === candidate) {
-      return `"${candidate}" is already in the list`;
+      return t('"{candidate}" is already in the list', { candidate });
     }
     if (candidate.includes(existing)) {
-      return `"${candidate}" is already covered by "${existing}"`;
+      return t('"{candidate}" is already covered by "{existing}"', { candidate, existing });
     }
     if (existing.includes(candidate)) {
-      return `"${candidate}" is broader than "${existing}" — remove "${existing}" first`;
+      return t('"{candidate}" is broader than "{existing}" — remove "{existing}" first', {
+        candidate,
+        existing,
+      });
     }
   }
   return null;

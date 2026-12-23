@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -52,7 +52,7 @@ const updateBusinessTripFlightsExpense = sql<IUpdateBusinessTripFlightsExpenseQu
 
 const insertBusinessTripFlightsExpense = sql<IInsertBusinessTripFlightsExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_flights (id, path, class, attendees, owner_id)
-  VALUES($id, $path, $class, $attendeeIds, $ownerId)
+  VALUES($id!, $path, $class, $attendeeIds, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripFlightsExpense = sql<IDeleteBusinessTripFlightsExpenseQuery>`
@@ -112,7 +112,9 @@ export class BusinessTripFlightsExpensesProvider {
     return updateBusinessTripFlightsExpense.run(params, this.db);
   }
 
-  public async insertBusinessTripFlightsExpense(params: IInsertBusinessTripFlightsExpenseParams) {
+  public async insertBusinessTripFlightsExpense(
+    params: OptionalOwnerId<IInsertBusinessTripFlightsExpenseParams>,
+  ) {
     params.attendeeIds ||= [];
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripFlightsExpense.run(reassureOwnerIdExists(params, ownerId), this.db);
@@ -120,7 +122,8 @@ export class BusinessTripFlightsExpensesProvider {
 
   public async deleteBusinessTripFlightsExpense(params: IDeleteBusinessTripFlightsExpenseParams) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripFlightsExpense.run(params, this.db);
   }

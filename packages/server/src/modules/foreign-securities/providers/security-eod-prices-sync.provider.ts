@@ -134,7 +134,7 @@ const insertEodFetchedRange = sql<IInsertEodFetchedRangeQuery>`
   INSERT INTO accounter_schema.security_eod_fetched_ranges (
     provider, symbol, from_date, to_date, retry_after
   )
-  VALUES ($provider!, $symbol!, $fromDate::date, $toDate::date, $retryAfter::timestamptz);
+  VALUES ($provider!, $symbol!, $fromDate!::date, $toDate!::date, $retryAfter::timestamptz);
 `;
 
 /** Records whose wait is over: they no longer cover anything, so they are dropped */
@@ -149,7 +149,7 @@ const upsertEodPrices = sql<IUpsertEodPricesQuery>`
   INSERT INTO accounter_schema.security_eod_prices (
     provider, symbol, price_date, close, adjusted_close, currency, volume
   )
-  VALUES $$prices(provider, symbol, priceDate, close, adjustedClose, currency, volume)
+  VALUES $$prices(provider!, symbol!, priceDate!, close!, adjustedClose, currency, volume)
   ON CONFLICT (provider, symbol, price_date) DO UPDATE SET
     close = EXCLUDED.close,
     adjusted_close = EXCLUDED.adjusted_close,

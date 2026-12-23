@@ -4,6 +4,7 @@ import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
 import { ChargeDiscussionsDocument, type StartDiscussionInput } from '../../../gql/graphql.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { t } from '../../../i18n/index.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-items.js';
@@ -153,7 +154,7 @@ export function ChargeDiscussionsSection({
       <DiscussionTabs
         businessId={businessId}
         discussions={discussions}
-        scope={itemKey ? 'this item' : 'this charge'}
+        scope={itemKey ? t('this item') : t('this charge')}
         tab={tab}
         onTabChange={setTab}
         onReply={reply}
@@ -166,7 +167,7 @@ export function ChargeDiscussionsSection({
         <AccounterBarSpinner className="my-3 self-center text-gray-900" />
       ) : (
         <p className="py-2 text-sm text-destructive" role="alert">
-          Could not load the discussions of this charge.
+          {t('Could not load the discussions of this charge.')}
         </p>
       );
   }
@@ -183,10 +184,10 @@ export function ChargeDiscussionsSection({
       {itemKey && (
         <div className="flex flex-wrap items-center gap-2 text-sm" data-discussions-item-filter>
           <span>
-            Showing the discussions on <strong>{shownItem?.label ?? 'this item'}</strong>
+            {t('Showing the discussions on')} <strong>{shownItem?.label ?? t('this item')}</strong>
           </span>
           <Button type="button" variant="outline" size="sm" onClick={onClearItem}>
-            Show all
+            {t('Show all')}
           </Button>
         </div>
       )}

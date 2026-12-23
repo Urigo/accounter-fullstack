@@ -21,6 +21,7 @@ import {
   ROUTES,
   type BusinessTab,
 } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 import type { Business_entity$key } from '../../relay/__generated__/Business_entity.graphql.js';
 import {
   EmailLogCard,
@@ -119,7 +120,7 @@ export default function Business({ entity, refetchBusiness }: Props): ReactEleme
         <Suspense fallback={<AccounterBarSpinner />}>
           <LazyEntityChargesSection
             entityId={business.id}
-            description="Recurring and one-time charges for this business"
+            description={t('Recurring and one-time charges for this business')}
           />
         </Suspense>
       ),

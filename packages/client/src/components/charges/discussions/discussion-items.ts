@@ -8,6 +8,7 @@ import {
   type DiscussionItemInput,
 } from '../../../gql/graphql.js';
 import { getFragmentData, isFragmentReady } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { CHARGE_ITEM_LABEL, documentItemLabel, transactionItemLabel } from './discussion-view.js';
 
 /** One thing a discussion can be started on: the charge, or one of its documents or transactions. */
@@ -75,7 +76,7 @@ export function discussionItemsOf(
             documentType: document.documentType,
             serialNumber: 'serialNumber' in document ? document.serialNumber : null,
             date: 'date' in document ? document.date : null,
-          }) || 'Document',
+          }) || t('Document'),
         item: { documentId: document.id },
       });
     }

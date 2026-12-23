@@ -5,6 +5,8 @@ import {
   UpdateSortCodeDocument,
   UpdateTaxCategoryDocument,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 
 /** Businesses are written this many per `batchUpdateBusinesses` call, one call after another. */
 const BUSINESS_CHUNK_SIZE = 25;
@@ -83,10 +85,10 @@ export function useClassifyEntities(): UseClassifyEntities {
           try {
             const res = await batchUpdateBusinesses({ businessIds: chunk, fields });
             if (res.error || !res.data) {
-              fail(chunk, messageOf(res.error, 'No data'));
+              fail(chunk, messageOf(res.error, t('No data')));
             }
           } catch (e) {
-            fail(chunk, e instanceof Error ? e.message : 'Unknown error');
+            fail(chunk, e instanceof Error ? e.message : t('Unknown error'));
           }
         }
       };
@@ -98,12 +100,12 @@ export function useClassifyEntities(): UseClassifyEntities {
             try {
               const res = await updateTaxCategory({ taxCategoryId: id, fields });
               if (res.error || !res.data) {
-                fail([id], messageOf(res.error, 'No data'));
+                fail([id], messageOf(res.error, t('No data')));
               } else if (res.data.updateTaxCategory.__typename === 'CommonError') {
-                fail([id], res.data.updateTaxCategory.message);
+                fail([id], serverText(res.data.updateTaxCategory.message));
               }
             } catch (e) {
-              fail([id], e instanceof Error ? e.message : 'Unknown error');
+              fail([id], e instanceof Error ? e.message : t('Unknown error'));
             }
           }
         };
@@ -117,7 +119,7 @@ export function useClassifyEntities(): UseClassifyEntities {
         if (field !== 'irsCode') {
           fail(
             sortCodes.map(sortCode => sortCode.id),
-            'A sort code cannot be given a sort code',
+            t('A sort code cannot be given a sort code'),
           );
           return;
         }
@@ -130,12 +132,12 @@ export function useClassifyEntities(): UseClassifyEntities {
                 fields: { defaultIrsCode: code },
               });
               if (res.error || !res.data) {
-                fail([item.id], messageOf(res.error, 'No data'));
+                fail([item.id], messageOf(res.error, t('No data')));
               } else if (res.data.updateSortCode !== true) {
-                fail([item.id], `Sort code ${item.key} was not updated`);
+                fail([item.id], t('Sort code {key} was not updated', { key: item.key }));
               }
             } catch (e) {
-              fail([item.id], e instanceof Error ? e.message : 'Unknown error');
+              fail([item.id], e instanceof Error ? e.message : t('Unknown error'));
             }
           }
         };

@@ -6,6 +6,7 @@ import {
   type LogMyLeaveDaysMutationVariables,
   type SubmitMyMonthInputsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -73,10 +74,10 @@ export function useLogMyLeaveDays(): {
   const { fetching, execute } = useApiMutation({
     document: LogMyLeaveDaysDocument,
     notificationId: variables => `logMyLeaveDays-${variables.from}`,
-    loadingMessage: 'Logging your days',
-    errorMessage: 'Error logging your days',
+    loadingMessage: t('Logging your days'),
+    errorMessage: t('Error logging your days'),
     select: data => data.logMyLeaveDays.length,
-    successToast: { description: 'Logged, and sent to your employer for approval' },
+    successToast: { description: t('Logged, and sent to your employer for approval') },
   });
   return {
     fetching,
@@ -91,10 +92,10 @@ export function useRemoveMyLeaveDay(): {
   const { fetching, execute } = useApiMutation({
     document: RemoveMyLeaveDayDocument,
     notificationId: variables => `removeMyLeaveDay-${variables.id}`,
-    loadingMessage: 'Removing the day',
-    errorMessage: 'Error removing the day',
+    loadingMessage: t('Removing the day'),
+    errorMessage: t('Error removing the day'),
     select: data => data.removeMyLeaveDay,
-    successToast: { description: 'Removed' },
+    successToast: { description: t('Removed') },
   });
   return { fetching, removeMyLeaveDay: async id => (await execute({ id })) ?? false };
 }
@@ -106,10 +107,10 @@ export function useSubmitMyMonthInputs(): {
   const { fetching, execute } = useApiMutation({
     document: SubmitMyMonthInputsDocument,
     notificationId: variables => `submitMyMonthInputs-${variables.month}`,
-    loadingMessage: 'Submitting your days',
-    errorMessage: 'Error submitting your days',
+    loadingMessage: t('Submitting your days'),
+    errorMessage: t('Error submitting your days'),
     select: () => true,
-    successToast: { description: 'Submitted for approval' },
+    successToast: { description: t('Submitted for approval') },
   });
   return {
     fetching,
@@ -124,10 +125,10 @@ export function useGiveMyPayslipConsent(): {
   const { fetching, execute } = useApiMutation({
     document: GiveMyPayslipConsentDocument,
     notificationId: 'giveMyPayslipConsent',
-    loadingMessage: 'Recording your consent',
-    errorMessage: 'Error recording your consent',
+    loadingMessage: t('Recording your consent'),
+    errorMessage: t('Error recording your consent'),
     select: () => true,
-    successToast: { description: 'You will receive your payslips digitally' },
+    successToast: { description: t('You will receive your payslips digitally') },
   });
   return { fetching, giveMyPayslipConsent: async () => (await execute({})) ?? false };
 }

@@ -34,3 +34,8 @@ export type {
   IFillSavedBeneficiaryBusinessesFromHistoryResult,
   IFillSavedBeneficiaryBusinessesFromHistoryQuery,
 } from './__generated__/transfer-orders.types.js';
+export type {
+  IGetOwnTransferCandidatesParams,
+  IGetOwnTransferCandidatesResult,
+  IGetOwnTransferCandidatesQuery,
+} from './__generated__/own-transfers.types.js';

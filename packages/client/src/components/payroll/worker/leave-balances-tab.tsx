@@ -12,6 +12,7 @@ import {
   useDeleteEmployeeLeaveBalance,
   useSetEmployeeLeaveBalance,
 } from '../../../hooks/use-employee-leave-balances.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -75,18 +76,23 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-gray-600">
-          Balances at the end of a month, in full working days: for example the opening balance from
-          the previous payroll provider&apos;s last payslip. Needed when salary records start after
-          the start of work{startDate ? ` (${startDate})` : ''}.
+          {startDate
+            ? t(
+                "Balances at the end of a month, in full working days: for example the opening balance from the previous payroll provider's last payslip. Needed when salary records start after the start of work ({startDate}).",
+                { startDate },
+              )
+            : t(
+                "Balances at the end of a month, in full working days: for example the opening balance from the previous payroll provider's last payslip. Needed when salary records start after the start of work.",
+              )}
         </p>
         {canEdit && (
           <Button onClick={() => setEditing({ asOfMonth: '' })}>
             <Plus className="size-4" />
-            Add a balance
+            {t('Add a balance')}
           </Button>
         )}
       </div>
-      <PayrollErrorAlert error={error} subject="the leave balances" />
+      <PayrollErrorAlert error={error} subject={t('the leave balances')} />
       {fetching && !data ? (
         <AccounterBarSpinner />
       ) : (
@@ -94,10 +100,10 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>End of month</TableHead>
-                <TableHead className="text-right">Vacation days</TableHead>
-                <TableHead className="text-right">Sick days</TableHead>
-                <TableHead>Note</TableHead>
+                <TableHead>{t('End of month')}</TableHead>
+                <TableHead className="text-end">{t('Vacation days')}</TableHead>
+                <TableHead className="text-end">{t('Sick days')}</TableHead>
+                <TableHead>{t('Note')}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -105,17 +111,17 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
               {entries.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={5} className="py-6 text-center text-gray-500">
-                    No balances entered
+                    {t('No balances entered')}
                   </TableCell>
                 </TableRow>
               ) : (
                 entries.map(entry => (
                   <TableRow key={entry.id} data-testid="leave-balance-row">
                     <TableCell>{formatMonth(entry.asOfMonth)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {entry.vacationDays == null ? '—' : formatNumber(entry.vacationDays)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {entry.sicknessDays == null ? '—' : formatNumber(entry.sicknessDays)}
                     </TableCell>
                     <TableCell className="max-w-64 text-sm text-gray-600">
@@ -127,7 +133,7 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
                           <Button
                             size="icon"
                             variant="ghost"
-                            aria-label={`Edit ${formatMonth(entry.asOfMonth)}`}
+                            aria-label={t('Edit {name}', { name: formatMonth(entry.asOfMonth) })}
                             onClick={() => setEditing(entry)}
                           >
                             <Pencil className="size-4" />
@@ -136,7 +142,7 @@ export function LeaveBalancesTab({ workerId, startDate, canEdit }: Props): React
                             size="icon"
                             variant="ghost"
                             disabled={deleting}
-                            aria-label={`Remove ${formatMonth(entry.asOfMonth)}`}
+                            aria-label={t('Remove {name}', { name: formatMonth(entry.asOfMonth) })}
                             onClick={async () => {
                               if (
                                 await remove({ employeeId: workerId, asOfMonth: entry.asOfMonth })
@@ -218,16 +224,16 @@ function LeaveBalanceDialog({
       <DialogContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>Leave balance</DialogTitle>
+            <DialogTitle>{t('Leave balance')}</DialogTitle>
             <DialogDescription>
-              The balances at the end of the month, after its accrual and use. Replaces an entry of
-              the same month. An entry in a closed year changes that year&apos;s vacation reserve
-              when its ledger is regenerated.
+              {t(
+                "The balances at the end of the month, after its accrual and use. Replaces an entry of the same month. An entry in a closed year changes that year's vacation reserve when its ledger is regenerated.",
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="leave-month">End of month</Label>
+              <Label htmlFor="leave-month">{t('End of month')}</Label>
               <Input
                 id="leave-month"
                 type="month"
@@ -238,7 +244,7 @@ function LeaveBalanceDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="leave-vacation">Vacation days</Label>
+              <Label htmlFor="leave-vacation">{t('Vacation days')}</Label>
               <Input
                 id="leave-vacation"
                 type="number"
@@ -248,7 +254,7 @@ function LeaveBalanceDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="leave-sick">Sick days</Label>
+              <Label htmlFor="leave-sick">{t('Sick days')}</Label>
               <Input
                 id="leave-sick"
                 type="number"
@@ -259,20 +265,20 @@ function LeaveBalanceDialog({
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="leave-note">Note</Label>
+            <Label htmlFor="leave-note">{t('Note')}</Label>
             <Textarea
               id="leave-note"
-              placeholder="Where the figure came from"
+              placeholder={t('Where the figure came from')}
               value={form.note}
               onChange={event => setForm({ ...form, note: event.target.value })}
             />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={fetching || !valid}>
-              Save
+              {t('Save')}
             </Button>
           </DialogFooter>
         </form>

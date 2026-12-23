@@ -3,6 +3,7 @@ import {
   type UpdateBenefitedIntangibleAssetMutation,
   type UpdateBenefitedIntangibleAssetMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -29,12 +30,12 @@ export const useUpdateBenefitedIntangibleAsset = (): UseUpdateBenefitedIntangibl
   const { fetching, execute } = useApiMutation({
     document: UpdateBenefitedIntangibleAssetDocument,
     notificationId: 'updateBenefitedIntangibleAsset',
-    loadingMessage: 'Saving intangible asset',
-    errorMessage: 'Error saving the intangible asset',
+    loadingMessage: t('Saving intangible asset'),
+    errorMessage: t('Error saving the intangible asset'),
     errorDescription: error =>
-      error instanceof Error ? error.message : 'Error saving the intangible asset',
+      error instanceof Error ? error.message : t('Error saving the intangible asset'),
     select: data => data.updateBenefitedIntangibleAsset,
-    successToast: { description: 'Intangible asset was saved' },
+    successToast: { description: t('Intangible asset was saved') },
   });
 
   return { fetching, updateBenefitedIntangibleAsset: execute };

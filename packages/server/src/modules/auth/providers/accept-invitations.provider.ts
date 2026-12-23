@@ -72,7 +72,7 @@ const getUserIdByAuth0UserId = sql<IGetUserIdByAuth0UserIdQuery>`
 
 const insertAcceptedBusinessUser = sql<IInsertAcceptedBusinessUserQuery>`
   INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-  VALUES ($userId, $auth0UserId, $ownerId, $roleId);
+  VALUES ($userId, $auth0UserId, $ownerId!, $roleId!);
 `;
 
 const updateBusinessUserAuth0Id = sql<IUpdateBusinessUserAuth0IdQuery>`
@@ -89,7 +89,7 @@ const hasPendingInvitationForEmail = sql<IHasPendingInvitationForEmailQuery>`
     WHERE lower(email) = lower($email)
       AND accepted_at IS NULL
       AND expires_at > NOW()
-  ) AS "exists";
+  ) AS "exists!";
 `;
 
 // Removes the pending placeholder membership created alongside the invitation, once

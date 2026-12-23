@@ -1,9 +1,11 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
@@ -15,6 +17,7 @@ import type {
   IGetBusinessTripsExpensesByIdsQuery,
   IInsertBusinessTripExpenseParams,
   IInsertBusinessTripExpenseQuery,
+  ILockBusinessTripExpenseQuery,
   IUpdateBusinessTripExpenseParams,
   IUpdateBusinessTripExpenseQuery,
 } from '../types.js';
@@ -53,8 +56,14 @@ const updateBusinessTripExpense = sql<IUpdateBusinessTripExpenseQuery>`
 
 const insertBusinessTripExpense = sql<IInsertBusinessTripExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions (business_trip_id, category, owner_id)
-  VALUES($businessTripId, $category, $ownerId)
+  VALUES($businessTripId!, $category!, $ownerId!)
   RETURNING *;`;
+
+const lockBusinessTripExpense = sql<ILockBusinessTripExpenseQuery>`
+  SELECT id
+  FROM accounter_schema.business_trips_transactions
+  WHERE id = $businessTripExpenseId!
+  FOR UPDATE;`;
 
 const deleteBusinessTripExpense = sql<IDeleteBusinessTripExpenseQuery>`
   DELETE FROM accounter_schema.business_trips_transactions
@@ -111,7 +120,9 @@ export class BusinessTripExpensesProvider {
     return updateBusinessTripExpense.run(params, this.db);
   }
 
-  public async insertBusinessTripExpense(params: IInsertBusinessTripExpenseParams) {
+  public async insertBusinessTripExpense(
+    params: OptionalOwnerId<IInsertBusinessTripExpenseParams>,
+  ) {
     if (params.businessTripId) {
       this.invalidateByBusinessTripId(params.businessTripId);
     }
@@ -228,9 +239,19 @@ export class BusinessTripExpensesProvider {
       );
   }
 
-  public deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
+  /**
+   * Locks an expense until the `transaction()` scope of `client` ends, so nothing can be matched to
+   * it while the scope decides whether to delete it. False when there is no such expense.
+   */
+  public async lockBusinessTripExpense(businessTripExpenseId: string, client: PoolClient) {
+    const [locked] = await lockBusinessTripExpense.run({ businessTripExpenseId }, client);
+    return !!locked;
+  }
+
+  public async deleteBusinessTripExpense(params: IDeleteBusinessTripExpenseParams) {
     if (params.businessTripExpenseId) {
-      this.invalidateById(params.businessTripExpenseId);
+      // Awaited: a read left running would outlive a caller's transaction, on a released connection
+      await this.invalidateById(params.businessTripExpenseId);
     }
     return deleteBusinessTripExpense.run(params, this.db);
   }

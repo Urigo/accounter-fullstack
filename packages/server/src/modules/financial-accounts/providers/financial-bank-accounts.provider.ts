@@ -181,9 +181,9 @@ const insertBankAccounts = sql<IInsertBankAccountsQuery>`
     owner_id
   )
   VALUES $$bankAccounts(
-    id,
-    bankNumber,
-    branchNumber,
+    id!,
+    bankNumber!,
+    branchNumber!,
     iban,
     swiftCode,
     extendedBankNumber,
@@ -199,7 +199,7 @@ const insertBankAccounts = sql<IInsertBankAccountsQuery>`
     branchTypeCode,
     mymailEntitlementSwitch,
     productLabel,
-    ownerId
+    ownerId!
   )
   RETURNING *;`;
 

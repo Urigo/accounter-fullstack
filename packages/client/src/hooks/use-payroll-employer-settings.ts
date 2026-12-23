@@ -2,6 +2,7 @@ import {
   UpdatePayrollEmployerSettingsDocument,
   type UpdatePayrollEmployerSettingsMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -23,10 +24,10 @@ export function useUpdatePayrollEmployerSettings(): {
   const { fetching, execute } = useApiMutation({
     document: UpdatePayrollEmployerSettingsDocument,
     notificationId: 'updatePayrollEmployerSettings',
-    loadingMessage: 'Saving payroll settings',
-    errorMessage: 'Error saving the payroll settings',
+    loadingMessage: t('Saving payroll settings'),
+    errorMessage: t('Error saving the payroll settings'),
     select: (): true => true,
-    successToast: { description: 'Payroll settings saved' },
+    successToast: { description: t('Payroll settings saved') },
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
 }

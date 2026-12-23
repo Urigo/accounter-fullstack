@@ -34,6 +34,11 @@ export type DocumentSource = {
    */
   isUrl?: boolean;
   load: () => Promise<File | Blob>;
+  /**
+   * The file is already in file storage at this URL (the caller's own direct upload): it is read
+   * for OCR and recorded under this URL instead of being stored again.
+   */
+  storedFileUrl?: string;
 };
 
 export type UploadToChargeResult =
@@ -121,19 +126,24 @@ async function storeUploadedDocuments(
     documents: DocumentRow[];
   },
 ) {
-  // read before the transaction opens, to keep it short
-  const ownerId = chargeId
-    ? null
-    : (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId;
-  const userDescription =
-    newCharge?.userDescription?.trim() || DEFAULT_NEW_UPLOAD_CHARGE_DESCRIPTION;
+  // The existing charge, or the one to create. Read before the transaction opens, to keep it short.
+  const target = chargeId
+    ? { kind: 'existing' as const, chargeId }
+    : {
+        kind: 'new' as const,
+        create: {
+          ownerId: (await injector.get(AdminContextProvider).getVerifiedAdminContext()).ownerId,
+          userDescription:
+            newCharge?.userDescription?.trim() || DEFAULT_NEW_UPLOAD_CHARGE_DESCRIPTION,
+        },
+      };
 
   return injector.get(TenantAwareDBClient).transaction(async client => {
-    let targetChargeId = chargeId;
-    if (!targetChargeId) {
-      const charge = await injector
-        .get(ChargesProvider)
-        .generateCharge({ ownerId, userDescription }, client);
+    let targetChargeId: string;
+    if (target.kind === 'existing') {
+      targetChargeId = target.chargeId;
+    } else {
+      const charge = await injector.get(ChargesProvider).generateCharge(target.create, client);
       if (!charge?.id) {
         throw new Error('Failed to generate new charge for uploaded documents');
       }
@@ -215,12 +225,17 @@ export async function uploadDocumentsToCharge(
     sources.map(async (source, index) => {
       try {
         const file = await source.load();
-        const { document, upload } = await getDocumentFromFile(
-          injector,
-          file,
-          chargeId ?? null,
-          isSensitive,
-        );
+        const { document, upload } = source.storedFileUrl
+          ? await getDocumentFromFile(
+              injector,
+              file,
+              chargeId ?? null,
+              isSensitive,
+              undefined,
+              undefined,
+              source.storedFileUrl,
+            )
+          : await getDocumentFromFile(injector, file, chargeId ?? null, isSensitive);
         return { index, document, upload };
       } catch (error) {
         const errorClass = error instanceof Error ? error.constructor.name : typeof error;
@@ -233,14 +248,15 @@ export async function uploadDocumentsToCharge(
   );
 
   const processed = settled.filter(
-    (entry): entry is { index: number; document: DocumentRow; upload: CloudinaryUpload } =>
+    (entry): entry is { index: number; document: DocumentRow; upload: CloudinaryUpload | null } =>
       'document' in entry,
   );
 
   // The insert is the last step of a job that has already cost a download, an upload and an OCR
   // pass per document, so its failure is reported per position like every other one, rather than
   // as one opaque top-level error. When it fails, the transaction rolls back every row and the
-  // files already uploaded for them are deleted.
+  // files uploaded for them are deleted. A file that was already in storage (`storedFileUrl`) has
+  // no upload here and is kept: it is the caller's, who can attach it again.
   let inserted: IGetAllDocumentsResult[] = [];
   let insertError: string | undefined;
   if (processed.length > 0) {
@@ -248,7 +264,7 @@ export async function uploadDocumentsToCharge(
     try {
       inserted = await discardUploadsOnFailure(
         injector.get(CloudinaryProvider),
-        processed.map(entry => entry.upload),
+        processed.flatMap(entry => (entry.upload ? [entry.upload] : [])),
         () => storeUploadedDocuments(injector, { chargeId, newCharge, tagIds, documents }),
       );
     } catch (error) {

@@ -16,7 +16,10 @@ import {
   filterAndHandleSwiftTransactions,
   getDocumentDateOutOfTransactions,
   getDraftTypeOutOfIssuedDocument,
+  getPaymentsAwaitingReceipt,
+  hasOwnInvoice,
   validateDocumentLinkType,
+  type ChargeReceipt,
 } from './issue-document.helper.js';
 
 // The Green Invoice client pulls in generated mesh artifacts that only exist after
@@ -314,6 +317,134 @@ describe('getDocumentDateOutOfTransactions', () => {
       '2026-03-14',
     );
     expect(getDocumentDateOutOfTransactions([debited(null, '2026-03-14')])).toBe('2026-03-14');
+  });
+});
+
+describe('getPaymentsAwaitingReceipt', () => {
+  const OWNER = 'bb000000-0000-4000-8000-0000000000aa';
+  const CLIENT = 'bb000000-0000-4000-8000-0000000000cc';
+
+  function payment(
+    id: string,
+    amount: string,
+    debitDate: string,
+    currency = 'USD',
+  ): IGetTransactionsByChargeIdsResult {
+    return {
+      id,
+      amount,
+      currency,
+      event_date: debitDate as TimelessDateString,
+      debit_date: debitDate as TimelessDateString,
+      debit_date_override: null,
+    } as IGetTransactionsByChargeIdsResult;
+  }
+  function receipt(total: number | null, currency: string | null = 'USD'): ChargeReceipt {
+    return { type: 'RECEIPT', total_amount: total, currency_code: currency, creditor_id: OWNER };
+  }
+  const ids = (payments: IGetTransactionsByChargeIdsResult[]) => payments.map(p => p.id);
+
+  // A charge paid in two transfers, on different days, with other clients' payments in between:
+  // each gets its own receipt as it arrives
+  const first = payment('first', '1930.41', '2026-12-09');
+  const second = payment('second', '869.59', '2026-12-17');
+
+  it('leaves every payment waiting when there is no receipt, oldest first', () => {
+    expect(ids(getPaymentsAwaitingReceipt([second, first], [second, first], [], OWNER))).toEqual([
+      'first',
+      'second',
+    ]);
+  });
+
+  it('leaves the second payment waiting once the first has its receipt', () => {
+    expect(
+      ids(getPaymentsAwaitingReceipt([first, second], [first, second], [receipt(1930.41)], OWNER)),
+    ).toEqual(['second']);
+  });
+
+  it('matches a receipt to the payment of its amount, whichever was receipted first', () => {
+    expect(
+      ids(getPaymentsAwaitingReceipt([first, second], [first, second], [receipt(869.59)], OWNER)),
+    ).toEqual(['first']);
+  });
+
+  it('leaves nothing waiting once every payment has its receipt, or one receipt covers both', () => {
+    expect(
+      getPaymentsAwaitingReceipt(
+        [first, second],
+        [first, second],
+        [receipt(1930.41), receipt(869.59)],
+        OWNER,
+      ),
+    ).toEqual([]);
+    expect(
+      getPaymentsAwaitingReceipt([first, second], [first, second], [receipt(2800)], OWNER),
+    ).toEqual([]);
+  });
+
+  it('leaves the rest of a payment a receipt only partly covers waiting', () => {
+    const awaiting = getPaymentsAwaitingReceipt(
+      [first, second],
+      [first, second],
+      [receipt(2000)],
+      OWNER,
+    );
+    expect(awaiting.map(p => [p.id, p.amount])).toEqual([['second', '800.00']]);
+  });
+
+  // The payment carries its SWIFT fee added back (the amount the client paid), the bank line does
+  // not (what reached the account); a receipt may have been issued for either
+  it('matches a receipt for the amount before or after the SWIFT fee', () => {
+    const paid = payment('first', '1937.91', '2026-12-09');
+    const booked = payment('first', '1930.41', '2026-12-09');
+    for (const amount of [1937.91, 1930.41]) {
+      expect(
+        ids(getPaymentsAwaitingReceipt([paid, second], [booked, second], [receipt(amount)], OWNER)),
+      ).toEqual(['second']);
+    }
+  });
+
+  it('ignores documents other than receipts, and receipts the owner did not issue', () => {
+    const invoice: ChargeReceipt = { ...receipt(2800), type: 'INVOICE' };
+    const received: ChargeReceipt = { ...receipt(1930.41), creditor_id: CLIENT };
+    expect(
+      ids(getPaymentsAwaitingReceipt([first, second], [first, second], [invoice, received], OWNER)),
+    ).toEqual(['first', 'second']);
+    const invoiceReceipt: ChargeReceipt = { ...receipt(1930.41), type: 'INVOICE_RECEIPT' };
+    expect(
+      ids(getPaymentsAwaitingReceipt([first, second], [first, second], [invoiceReceipt], OWNER)),
+    ).toEqual(['second']);
+  });
+
+  it('counts the charge as covered when a receipt cannot be compared with the payments', () => {
+    for (const unmatched of [receipt(5000, 'ILS'), receipt(null), receipt(1930.41, null)]) {
+      expect(
+        getPaymentsAwaitingReceipt([first, second], [first, second], [unmatched], OWNER),
+      ).toEqual([]);
+    }
+  });
+
+  it('matches receipts per currency', () => {
+    const euros = payment('euros', '500', '2026-12-01', 'EUR');
+    expect(
+      ids(getPaymentsAwaitingReceipt([euros, first], [euros, first], [receipt(1930.41)], OWNER)),
+    ).toEqual(['euros']);
+  });
+});
+
+describe('hasOwnInvoice', () => {
+  const OWNER = 'bb000000-0000-4000-8000-0000000000aa';
+  const doc = (type: string, creditorId: string): ChargeReceipt => ({
+    type,
+    total_amount: 100,
+    currency_code: 'USD',
+    creditor_id: creditorId,
+  });
+
+  it('is true only for an invoice the owner issued', () => {
+    expect(hasOwnInvoice([doc('INVOICE', OWNER)], OWNER)).toBe(true);
+    expect(hasOwnInvoice([doc('INVOICE', 'someone-else')], OWNER)).toBe(false);
+    expect(hasOwnInvoice([doc('RECEIPT', OWNER), doc('PROFORMA', OWNER)], OWNER)).toBe(false);
   });
 });
 

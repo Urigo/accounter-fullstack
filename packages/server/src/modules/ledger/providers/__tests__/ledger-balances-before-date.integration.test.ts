@@ -176,6 +176,39 @@ describe('LedgerProvider.getLedgerBalancesBeforeDate', () => {
     expect(balances.get(DEPOSIT)).toBe(-3150);
   });
 
+  // The trial balance sums the earlier records itself, record by record, and the yearly ledger
+  // report takes this aggregate. Both must give every account the same balance before a year.
+  it.each(['2023-01-01', '2024-01-01', '2025-01-01'])(
+    'agrees with the sum of the records the trial balance reads, before %s',
+    async beforeDate => {
+      const balances = await balancesBefore(beforeDate, OWNER);
+
+      const [year, month, day] = beforeDate.split('-').map(Number);
+      const dayBefore = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
+      const records = await createProvider().getLedgerRecordsByEntities({
+        ownerIds: [OWNER],
+        toDate: dayBefore as TimelessDateString,
+      });
+      const summed = new Map<string, number>();
+      const add = (entity: string | null, amount: string | null, sign: 1 | -1) => {
+        if (entity) {
+          summed.set(entity, (summed.get(entity) ?? 0) + sign * Number(amount ?? '0'));
+        }
+      };
+      for (const r of records) {
+        add(r.credit_entity1, r.credit_local_amount1, 1);
+        add(r.credit_entity2, r.credit_local_amount2, 1);
+        add(r.debit_entity1, r.debit_local_amount1, -1);
+        add(r.debit_entity2, r.debit_local_amount2, -1);
+      }
+
+      expect([...balances.keys()].sort()).toEqual([...summed.keys()].sort());
+      for (const [entity, balance] of summed) {
+        expect(balances.get(entity), entity).toBeCloseTo(balance, 6);
+      }
+    },
+  );
+
   it('is empty before the first record', async () => {
     const balances = await balancesBefore('2023-01-01', OWNER);
 

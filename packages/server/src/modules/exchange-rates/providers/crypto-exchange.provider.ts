@@ -42,7 +42,7 @@ const getStoredUsdRates = sql<IGetStoredUsdRatesQuery>`
 
 const insertRates = sql<IInsertRatesQuery>`
   INSERT INTO accounter_schema.crypto_exchange_rates (date, coin_symbol, value, against, sample_date)
-  VALUES $$rates(date, currency, value, against, sampleDate)
+  VALUES $$rates(date!, currency!, value!, against, sampleDate!)
   ON CONFLICT (date, coin_symbol, against) DO UPDATE
   SET value = EXCLUDED.value
   RETURNING *;

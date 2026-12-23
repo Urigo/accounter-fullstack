@@ -32,6 +32,35 @@ export class CloudinaryProvider {
     });
   }
 
+  /** The configured account's name, or undefined when file storage is not configured. */
+  public get cloudName(): string | undefined {
+    return this.env.cloudinary?.name;
+  }
+
+  /**
+   * What a caller needs to upload to the account directly, with the server's signature: the
+   * account's name and API key, and a signer for upload parameters. The API secret never leaves
+   * the server; it only signs. Undefined when file storage is not configured.
+   */
+  public getSignedUploadAccount():
+    | {
+        cloudName: string;
+        apiKey: string;
+        sign: (params: Record<string, string | number>) => string;
+      }
+    | undefined {
+    const config = this.env.cloudinary;
+    if (!config?.name || !config.apiKey || !config.apiSecret) {
+      return undefined;
+    }
+    const { apiSecret } = config;
+    return {
+      cloudName: config.name,
+      apiKey: config.apiKey,
+      sign: params => cloudinary.utils.api_sign_request(params, apiSecret),
+    };
+  }
+
   /**
    * Upload a document's file. Every upload goes under a folder named after the document's owner, so
    * the files of each owner (tenant) are grouped together in the Cloudinary Media Library.
@@ -128,9 +157,13 @@ type UploadDiscarder = Pick<CloudinaryProvider, 'discardUploads'>;
  * Await a Cloudinary upload together with the work that runs alongside it (OCR, a hash, a lookup),
  * failing as soon as any of them fails. When the upload succeeded but something else failed, the
  * uploaded file is deleted before the error is rethrown: an upload whose document will never be
- * stored must not stay behind.
+ * stored must not stay behind. An upload that resolves to `null` (nothing was uploaded, as for a
+ * file already in storage) is never deleted.
  */
-export async function settleWithUpload<U extends CloudinaryUpload, R extends readonly unknown[]>(
+export async function settleWithUpload<
+  U extends CloudinaryUpload | null,
+  R extends readonly unknown[],
+>(
   cloudinary: UploadDiscarder,
   upload: Promise<U>,
   ...others: { [K in keyof R]: Promise<R[K]> }

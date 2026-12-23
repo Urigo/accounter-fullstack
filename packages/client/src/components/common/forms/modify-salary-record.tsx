@@ -1,12 +1,19 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
+import {
+  useForm,
+  type Control,
+  type ControllerRenderProps,
+  type Path,
+  type SubmitHandler,
+} from 'react-hook-form';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import {
   AllEmployeesByEmployerDocument,
   AllPensionFundsDocument,
   AllTrainingFundsDocument,
+  Currency,
   type SalaryRecordInput,
 } from '../../../gql/graphql.js';
 import {
@@ -16,19 +23,22 @@ import {
   type TimelessDateString,
 } from '../../../helpers/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
 import { MonthPickerInput } from '../../common/inputs/month-picker-input.js';
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
-import { CurrencyInput, SimpleGrid } from '../index.js';
+import { FormPanelForm, FormSection, FULL_ROW } from '../form-panel/index.js';
+import { CurrencyInput } from '../index.js';
 import { NumberInput } from '../inputs/number-input.js';
 
 type Props = {
   isNewInsert: boolean;
   defaultValues?: SalaryRecordInput;
   month?: string;
-  onDone: (salaryRecord?: SalaryRecordInput) => void;
+  /** Saves the record, or closes the form when it is given none. */
+  onDone: (salaryRecord?: SalaryRecordInput) => Promise<void> | void;
   isModifying?: boolean;
 };
 
@@ -70,29 +80,28 @@ export const ModifySalaryRecord = ({
 
   const {
     control,
-    handleSubmit: handleSalaryRecordSubmit,
     formState: { dirtyFields: dirtySalaryRecordFields },
     setValue,
   } = formManager;
 
   useEffect(() => {
     if (pensionFundsError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error fetching pension funds! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error fetching pension funds! 🤥'),
       });
     }
   }, [pensionFundsError]);
   useEffect(() => {
     if (trainingFundsError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error fetching training funds! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error fetching training funds! 🤥'),
       });
     }
   }, [trainingFundsError]);
   useEffect(() => {
     if (employeesError) {
-      toast.error('Error', {
-        description: 'Oh no!, we have an error employees! 🤥',
+      toast.error(t('Error'), {
+        description: t('Oh no!, we have an error employees! 🤥'),
       });
     }
   }, [employeesError]);
@@ -137,18 +146,15 @@ export const ModifySalaryRecord = ({
 
   useEffect(() => {
     if (!defaultValues?.employer && userContext?.context.adminBusinessId) {
-      setValue('employer', userContext.context.adminBusinessId, {
-        shouldDirty: true,
-        shouldTouch: true,
-      });
+      setValue('employer', userContext.context.adminBusinessId);
     }
   }, [setValue, defaultValues?.employer, userContext?.context.adminBusinessId]);
 
-  const onSalaryRecordSubmit: SubmitHandler<SalaryRecordInput> = data => {
-    const dataToUpdate = relevantDataPicker(
-      data,
-      dirtySalaryRecordFields as MakeBoolean<typeof data>,
-    );
+  const onSalaryRecordSubmit: SubmitHandler<SalaryRecordInput> = async data => {
+    // A new record is everything in the form, what it was prefilled with included.
+    const dataToUpdate = isNewInsert
+      ? data
+      : relevantDataPicker(data, dirtySalaryRecordFields as MakeBoolean<typeof data>);
     if (
       isNewInsert &&
       (!dataToUpdate?.directPaymentAmount ||
@@ -167,9 +173,9 @@ export const ModifySalaryRecord = ({
         dataToUpdate.employeeId ??= defaultValues.employeeId;
         dataToUpdate.month ??= defaultValues.month;
       }
-      onDone(dataToUpdate as SalaryRecordInput);
+      await onDone(dataToUpdate as SalaryRecordInput);
     } else {
-      onDone();
+      await onDone();
     }
   };
 
@@ -184,730 +190,336 @@ export const ModifySalaryRecord = ({
   }
 
   return (
-    <Form {...formManager}>
-      <form onSubmit={handleSalaryRecordSubmit(onSalaryRecordSubmit)}>
-        <div className="flex-row px-10 h-max justify-start block">
-          <SimpleGrid cols={4}>
-            <div className="flex-column h-max justify-start block">
-              <MonthPickerInput
-                defaultDate={defaultMonth ? new Date(defaultMonth) : undefined}
-                defaultValue={defaultMonth ? new Date(defaultMonth) : undefined}
-                onChange={onSelectMonth}
-              />
-              <Controller
-                name="employer"
-                control={control}
-                defaultValue={defaultValues?.employer}
-                rules={{
-                  required: 'Required',
-                }}
-                render={({ field, fieldState }): ReactElement => (
-                  <ComboBox
-                    {...field}
-                    data={businesses}
-                    value={field.value}
-                    disabled={fetchingBusinesses}
-                    label="Employer"
-                    placeholder="Scroll to see all options"
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-              <FormField
-                name="chargeId"
-                control={control}
-                defaultValue={defaultValues?.chargeId}
-                rules={{
-                  pattern: { value: UUID_REGEX, message: 'Invalid UUID' },
-                }}
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Charge ID</FormLabel>
-                    <FormControl>
-                      <Input {...field} value={field.value ?? undefined} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <Controller
-                name="employeeId"
-                control={control}
-                defaultValue={defaultValues?.employeeId}
-                rules={{
-                  required: 'Required',
-                }}
-                render={({ field, fieldState }): ReactElement => (
-                  <ComboBox
-                    {...field}
-                    data={employees}
-                    value={field.value}
-                    disabled={employeesFetching}
-                    label="Employee"
-                    placeholder="Scroll to see all options"
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="baseSalary"
-                control={control}
-                defaultValue={defaultValues?.baseSalary}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Base Salary"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="globalAdditionalHours"
-                control={control}
-                defaultValue={defaultValues?.globalAdditionalHours}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Global Additional Hours"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="bonus"
-                control={control}
-                defaultValue={defaultValues?.bonus}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Bonus"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="gift"
-                control={control}
-                defaultValue={defaultValues?.gift}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Gift"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="travelAndSubsistence"
-                control={control}
-                defaultValue={defaultValues?.travelAndSubsistence}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Travel and Subsistence"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="recovery"
-                control={control}
-                defaultValue={defaultValues?.recovery}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Recovery"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="vacationTakeout"
-                control={control}
-                defaultValue={defaultValues?.vacationTakeout}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Vacation Takeout"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="reserveDutyPay"
-                control={control}
-                defaultValue={defaultValues?.reserveDutyPay}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Reserve Duty Pay"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="voluntaryDeductions"
-                control={control}
-                defaultValue={defaultValues?.voluntaryDeductions}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Voluntary Deductions"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="directPaymentAmount"
-                control={control}
-                defaultValue={defaultValues?.directPaymentAmount}
-                rules={{
-                  required: 'Required',
-                }}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Direct Payment"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="pensionFundId"
-                control={control}
-                defaultValue={defaultValues?.pensionFundId}
-                render={({ field, fieldState }): ReactElement => (
-                  <ComboBox
-                    {...field}
-                    data={pensionFunds}
-                    value={field.value}
-                    disabled={fetchingPensionFunds}
-                    label="Pension Fund"
-                    placeholder="Scroll to see all options"
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-              <Controller
-                name="pensionEmployeeAmount"
-                control={control}
-                defaultValue={defaultValues?.pensionEmployeeAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Pension Employee Amount"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="pensionEmployeePercentage"
-                control={control}
-                defaultValue={defaultValues?.pensionEmployeePercentage}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    suffix="%"
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Pension Employee Percentage"
-                  />
-                )}
-              />
-              <Controller
-                name="pensionEmployerAmount"
-                control={control}
-                defaultValue={defaultValues?.pensionEmployerAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Pension Employer Amount"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="pensionEmployerPercentage"
-                control={control}
-                defaultValue={defaultValues?.pensionEmployerPercentage}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    suffix="%"
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Pension Employer Percentage"
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="compensationsEmployerAmount"
-                control={control}
-                defaultValue={defaultValues?.compensationsEmployerAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Compensations Amount"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="compensationsEmployerPercentage"
-                control={control}
-                defaultValue={defaultValues?.compensationsEmployerPercentage}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    suffix="%"
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Compensations Percentage"
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="trainingFundId"
-                control={control}
-                defaultValue={defaultValues?.trainingFundId}
-                render={({ field, fieldState }): ReactElement => (
-                  <ComboBox
-                    {...field}
-                    data={trainingFunds}
-                    value={field.value}
-                    disabled={fetchingTrainingFunds}
-                    label="Training Fund"
-                    placeholder="Scroll to see all options"
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-              <Controller
-                name="trainingFundEmployeeAmount"
-                control={control}
-                defaultValue={defaultValues?.trainingFundEmployeeAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Training Employee Amount"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="trainingFundEmployeePercentage"
-                control={control}
-                defaultValue={defaultValues?.trainingFundEmployeePercentage}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    suffix="%"
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Training Employee Percentage"
-                  />
-                )}
-              />
-              <Controller
-                name="trainingFundEmployerAmount"
-                control={control}
-                defaultValue={defaultValues?.trainingFundEmployerAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Training Employer Amount"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="trainingFundEmployerPercentage"
-                control={control}
-                defaultValue={defaultValues?.trainingFundEmployerPercentage}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    suffix="%"
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Training Employer Percentage"
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="socialSecurityAmountEmployee"
-                control={control}
-                defaultValue={defaultValues?.socialSecurityAmountEmployee}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Social Security - Employee"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="socialSecurityAmountEmployer"
-                control={control}
-                defaultValue={defaultValues?.socialSecurityAmountEmployer}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Social Security - Employer"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="healthPaymentAmount"
-                control={control}
-                defaultValue={defaultValues?.healthPaymentAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Health Insurance"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="taxAmount"
-                control={control}
-                defaultValue={defaultValues?.taxAmount}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Income Tax"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-              <Controller
-                name="zkufot"
-                control={control}
-                defaultValue={defaultValues?.zkufot}
-                render={({ field, fieldState }): ReactElement => (
-                  <CurrencyInput
-                    {...field}
-                    value={field.value ?? undefined}
-                    error={fieldState.error?.message}
-                    decimalScale={0}
-                    label="Notional Expense"
-                    currencyCodeProps={{
-                      value: 'ILS',
-                      label: 'Currency',
-                      disabled: true,
-                    }}
-                  />
-                )}
-              />
-            </div>
-            <div className="flex-row px-10 h-max justify-start block">
-              <Controller
-                name="workDays"
-                control={control}
-                defaultValue={defaultValues?.workDays}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Work Days"
-                  />
-                )}
-              />
-              {/* <Controller
-              name="hours"
-              control={control}
-              defaultValue={defaultValues?.hours}
-              render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                <NumberInput
-                  {...field}
-                  hideControls
-                  decimalScale={2}
-                  value={value ?? undefined}
-                  error={fieldState.error?.message}
-                  label="Hours"
+    <FormPanelForm
+      form={formManager}
+      onSubmit={onSalaryRecordSubmit}
+      saving={!!isModifying}
+      submitLabel={isNewInsert ? t('Add salary record') : undefined}
+    >
+      <FormSection title={t('Employee and month')}>
+        <SalaryChoiceField
+          control={control}
+          name="employeeId"
+          label={t('Employee')}
+          options={employees}
+          disabled={employeesFetching}
+          required
+        />
+        <FormField
+          name="month"
+          control={control}
+          rules={{ required: t('Required') }}
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Month')}</FormLabel>
+              <FormControl>
+                <MonthPickerInput
+                  value={field.value ? new Date(field.value) : null}
+                  onChange={onSelectMonth}
+                  onBlur={field.onBlur}
                 />
-              )}
-            />
-            <Controller
-              name="hourlyRate"
-              control={control}
-              defaultValue={defaultValues?.hourlyRate}
-              render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                <NumberInput
-                  {...field}
-                  hideControls
-                  decimalScale={2}
-                  value={value ?? undefined}
-                  error={fieldState.error?.message}
-                  label="Hourly Rate"
-                />
-              )}
-            /> */}
-              <Controller
-                name="vacationDaysAccrued"
-                control={control}
-                defaultValue={defaultValues?.vacationDaysAccrued}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Vacation Days Accrued"
-                  />
-                )}
-              />
-              <Controller
-                name="vacationDaysTaken"
-                control={control}
-                defaultValue={defaultValues?.vacationDaysTaken}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Vacation Days Taken"
-                  />
-                )}
-              />
-              <Controller
-                name="vacationDaysRedeemed"
-                control={control}
-                defaultValue={defaultValues?.vacationDaysRedeemed}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Vacation Days Redeemed"
-                  />
-                )}
-              />
-              <Controller
-                name="vacationDaysBalance"
-                control={control}
-                defaultValue={defaultValues?.vacationDaysBalance}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Vacation Balance (Month End)"
-                  />
-                )}
-              />
-              <Controller
-                name="sicknessDaysAccrued"
-                control={control}
-                defaultValue={defaultValues?.sicknessDaysAccrued}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Sick Days Accrued"
-                  />
-                )}
-              />
-              <Controller
-                name="sicknessDaysTaken"
-                control={control}
-                defaultValue={defaultValues?.sicknessDaysTaken}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Sick Days Taken"
-                  />
-                )}
-              />
-              <Controller
-                name="sicknessDaysBalance"
-                control={control}
-                defaultValue={defaultValues?.sicknessDaysBalance}
-                render={({ field: { value, ...field }, fieldState }): ReactElement => (
-                  <NumberInput
-                    {...field}
-                    hideControls
-                    decimalScale={2}
-                    value={value ?? undefined}
-                    error={fieldState.error?.message}
-                    label="Sick Balance (Month End)"
-                  />
-                )}
-              />
-            </div>
-          </SimpleGrid>
-        </div>
-        <div className="mt-10 mb-5 flex justify-center gap-5">
-          <button
-            type="submit"
-            className="mt-8 text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            disabled={isModifying || Object.keys(dirtySalaryRecordFields).length === 0}
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            className="mt-8 text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={() => onDone()}
-          >
-            Cancel
-          </button>
-        </div>
-      </form>
-    </Form>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <SalaryChoiceField
+          control={control}
+          name="employer"
+          label={t('Employer')}
+          options={businesses}
+          disabled={fetchingBusinesses}
+          required
+        />
+        <FormField
+          name="chargeId"
+          control={control}
+          rules={{
+            pattern: { value: UUID_REGEX, message: t('Invalid UUID') },
+          }}
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t('Charge ID')}</FormLabel>
+              <FormControl>
+                <Input {...field} value={field.value ?? ''} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </FormSection>
+
+      <FormSection title={t('Pay')}>
+        <SalaryAmountField
+          control={control}
+          name="directPaymentAmount"
+          label={t('Direct Payment')}
+          required
+        />
+        <SalaryAmountField control={control} name="baseSalary" label={t('Base Salary')} />
+        <SalaryAmountField
+          control={control}
+          name="globalAdditionalHours"
+          label={t('Global Additional Hours')}
+        />
+        <SalaryAmountField control={control} name="bonus" label={t('Bonus')} />
+        <SalaryAmountField control={control} name="gift" label={t('Gift')} />
+        <SalaryAmountField
+          control={control}
+          name="travelAndSubsistence"
+          label={t('Travel and Subsistence')}
+        />
+        <SalaryAmountField control={control} name="recovery" label={t('Recovery')} />
+        <SalaryAmountField control={control} name="vacationTakeout" label={t('Vacation Takeout')} />
+        <SalaryAmountField control={control} name="reserveDutyPay" label={t('Reserve Duty Pay')} />
+        <SalaryAmountField
+          control={control}
+          name="voluntaryDeductions"
+          label={t('Voluntary Deductions')}
+        />
+      </FormSection>
+
+      <FormSection title={t('Pension and severance')}>
+        <SalaryChoiceField
+          control={control}
+          name="pensionFundId"
+          label={t('Pension Fund')}
+          options={pensionFunds}
+          disabled={fetchingPensionFunds}
+          fullRow
+        />
+        <SalaryAmountField
+          control={control}
+          name="pensionEmployeeAmount"
+          label={t('Pension Employee Amount')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="pensionEmployeePercentage"
+          label={t('Pension Employee Percentage')}
+          suffix="%"
+        />
+        <SalaryAmountField
+          control={control}
+          name="pensionEmployerAmount"
+          label={t('Pension Employer Amount')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="pensionEmployerPercentage"
+          label={t('Pension Employer Percentage')}
+          suffix="%"
+        />
+        <SalaryAmountField
+          control={control}
+          name="compensationsEmployerAmount"
+          label={t('Compensations Amount')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="compensationsEmployerPercentage"
+          label={t('Compensations Percentage')}
+          suffix="%"
+        />
+      </FormSection>
+
+      <FormSection title={t('Training Fund')}>
+        <SalaryChoiceField
+          control={control}
+          name="trainingFundId"
+          label={t('Training Fund')}
+          options={trainingFunds}
+          disabled={fetchingTrainingFunds}
+          fullRow
+        />
+        <SalaryAmountField
+          control={control}
+          name="trainingFundEmployeeAmount"
+          label={t('Training Employee Amount')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="trainingFundEmployeePercentage"
+          label={t('Training Employee Percentage')}
+          suffix="%"
+        />
+        <SalaryAmountField
+          control={control}
+          name="trainingFundEmployerAmount"
+          label={t('Training Employer Amount')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="trainingFundEmployerPercentage"
+          label={t('Training Employer Percentage')}
+          suffix="%"
+        />
+      </FormSection>
+
+      <FormSection title={t('Taxes and social security')}>
+        <SalaryAmountField control={control} name="taxAmount" label={t('Income Tax')} />
+        <SalaryAmountField
+          control={control}
+          name="healthPaymentAmount"
+          label={t('Health Insurance')}
+        />
+        <SalaryAmountField
+          control={control}
+          name="socialSecurityAmountEmployee"
+          label={t('Social Security - Employee')}
+        />
+        <SalaryAmountField
+          control={control}
+          name="socialSecurityAmountEmployer"
+          label={t('Social Security - Employer')}
+        />
+        <SalaryAmountField
+          control={control}
+          name="zkufot"
+          label={t('Notional Expense')}
+          decimalScale={0}
+        />
+      </FormSection>
+
+      <FormSection title={t('Work, vacation and sick days')}>
+        <SalaryNumberField control={control} name="workDays" label={t('Work Days')} fullRow />
+        <SalaryNumberField
+          control={control}
+          name="vacationDaysAccrued"
+          label={t('Vacation Days Accrued')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="vacationDaysTaken"
+          label={t('Vacation Days Taken')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="vacationDaysRedeemed"
+          label={t('Vacation Days Redeemed')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="vacationDaysBalance"
+          label={t('Vacation Balance (Month End)')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="sicknessDaysAccrued"
+          label={t('Sick Days Accrued')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="sicknessDaysTaken"
+          label={t('Sick Days Taken')}
+        />
+        <SalaryNumberField
+          control={control}
+          name="sicknessDaysBalance"
+          label={t('Sick Balance (Month End)')}
+        />
+      </FormSection>
+    </FormPanelForm>
   );
 };
+
+type SalaryFieldProps = {
+  control: Control<SalaryRecordInput>;
+  name: Exclude<Path<SalaryRecordInput>, 'month'>;
+  label: string;
+  required?: boolean;
+  fullRow?: boolean;
+};
+
+/** A field of the record: the label, the control `children` draws, and what is wrong with it. */
+function SalaryField({
+  control,
+  name,
+  label,
+  required,
+  fullRow,
+  children,
+}: SalaryFieldProps & {
+  children: (field: ControllerRenderProps<SalaryRecordInput>) => ReactElement;
+}): ReactElement {
+  return (
+    <FormField
+      name={name}
+      control={control}
+      rules={required ? { required: t('Required') } : undefined}
+      render={({ field }) => (
+        <FormItem className={fullRow ? FULL_ROW : undefined}>
+          <FormLabel>{label}</FormLabel>
+          {children(field as ControllerRenderProps<SalaryRecordInput>)}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+}
+
+function SalaryAmountField({
+  decimalScale,
+  ...props
+}: SalaryFieldProps & { decimalScale?: number }): ReactElement {
+  return (
+    <SalaryField {...props}>
+      {({ value, ...field }) => (
+        <FormControl>
+          <CurrencyInput
+            {...field}
+            value={(value as number | null) ?? undefined}
+            {...(decimalScale === undefined ? {} : { decimalScale })}
+            currencyCodeProps={{ value: Currency.Ils, label: t('Currency'), disabled: true }}
+          />
+        </FormControl>
+      )}
+    </SalaryField>
+  );
+}
+
+function SalaryNumberField({
+  suffix,
+  ...props
+}: SalaryFieldProps & { suffix?: string }): ReactElement {
+  return (
+    <SalaryField {...props}>
+      {({ value, ...field }) => (
+        <FormControl>
+          <NumberInput
+            {...field}
+            className="text-end tabular-nums"
+            hideControls
+            decimalScale={2}
+            suffix={suffix}
+            value={(value as number | null) ?? undefined}
+          />
+        </FormControl>
+      )}
+    </SalaryField>
+  );
+}
+
+function SalaryChoiceField({
+  options,
+  disabled,
+  ...props
+}: SalaryFieldProps & {
+  options: { value: string; label: string }[];
+  disabled: boolean;
+}): ReactElement {
+  return (
+    <SalaryField {...props}>
+      {field => (
+        <ComboBox
+          {...field}
+          data={options}
+          value={field.value as string | null | undefined}
+          disabled={disabled}
+          placeholder={t('Select')}
+          formPart
+        />
+      )}
+    </SalaryField>
+  );
+}

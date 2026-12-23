@@ -21,9 +21,11 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateSecuritiesContext } from '@/hooks/use-update-securities-context.js';
 import { cn } from '@/lib/utils.js';
 import { UserContext } from '@/providers/index.js';
+import { t } from '../../../i18n/index.js';
 import type { SecuritiesSettingsSectionQuery } from '../../../relay/__generated__/SecuritiesSettingsSectionQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import {
+  SECURITIES_TAX_CATEGORY_DISPLAY_LABELS,
   SECURITIES_TAX_CATEGORY_LABELS,
   SecuritiesTaxCategoryDialog,
 } from '../../charges/securities-tax-category-dialog.js';
@@ -181,7 +183,7 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
   const changedInput = toChangedInput(stored, edits);
   useUnsavedChangesGuard(
     changedInput !== null,
-    'You have unsaved changes in the securities settings. Discard them and leave?',
+    t('You have unsaved changes in the securities settings. Discard them and leave?'),
   );
   const isChanged = (field: keyof SecuritiesContextInput, key?: SecuritiesTaxCategoryKey) =>
     field === 'taxCategories'
@@ -228,18 +230,19 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <CandlestickChart className="h-5 w-5 text-primary" />
-          <CardTitle>Securities</CardTitle>
+          <CandlestickChart className="h-5 w-5 text-hc-accent-fg" />
+          <CardTitle>{t('Securities')}</CardTitle>
         </div>
         <CardDescription>
-          Where securities ledgers book fees, dividends, bond interest, withheld tax and sale gains
-          and losses
+          {t(
+            'Where securities ledgers book fees, dividends, bond interest, withheld tax and sale gains and losses',
+          )}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Error loading the securities settings</AlertTitle>
+            <AlertTitle>{t('Error loading the securities settings')}</AlertTitle>
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         )}
@@ -249,13 +252,14 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
             <Alert>
               <Info className="h-4 w-4" />
               <AlertDescription>
-                Changing a setting does not regenerate existing ledgers. Regenerate the ledgers of
-                the affected charges to apply it to them.
+                {t(
+                  'Changing a setting does not regenerate existing ledgers. Regenerate the ledgers of the affected charges to apply it to them.',
+                )}
               </AlertDescription>
             </Alert>
 
             <SettingRow
-              label="Foreign securities business"
+              label={t('Foreign securities business')}
               changed={isChanged('foreignSecuritiesBusinessId')}
               onClear={
                 businessId
@@ -268,14 +272,14 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
                 data={businessOptions}
                 value={businessId}
                 onChange={value => setEdits(current => ({ ...current, businessId: value }))}
-                placeholder="Choose a business"
+                placeholder={t('Choose a business')}
                 disabled={disabled || fetchingBusinesses}
               />
             </SettingRow>
 
             <SettingRow
-              label="Securities sort code"
-              description="New securities tax categories are created under it"
+              label={t('Securities sort code')}
+              description={t('New securities tax categories are created under it')}
               changed={isChanged('sortCode')}
               onClear={
                 sortCode == null
@@ -288,7 +292,7 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
                 ownerId={adminBusinessId}
                 value={sortCode}
                 onChange={value => setEdits(current => ({ ...current, sortCode: value }))}
-                placeholder="Choose a sort code"
+                placeholder={t('Choose a sort code')}
                 disabled={disabled}
               />
             </SettingRow>
@@ -305,14 +309,14 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
               return (
                 <SettingRow
                   key={key}
-                  label={SECURITIES_TAX_CATEGORY_LABELS[key]}
+                  label={SECURITIES_TAX_CATEGORY_DISPLAY_LABELS[key]}
                   changed={isChanged('taxCategories', key)}
                   onClear={value ? () => setValue(null) : undefined}
                   disabled={disabled}
                   action={
                     <SecuritiesTaxCategoryDialog
                       taxCategoryKey={key}
-                      triggerLabel="Create"
+                      triggerLabel={t('Create')}
                       defaultMode="new"
                       onDone={() => {
                         // the dialog saved this key itself; keep the other unsaved edits
@@ -330,7 +334,7 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
                     data={taxCategoryOptions}
                     value={value}
                     onChange={setValue}
-                    placeholder="Not set"
+                    placeholder={t('Not set')}
                     disabled={disabled || fetchingTaxCategories}
                   />
                 </SettingRow>
@@ -347,11 +351,11 @@ function SecuritiesSettingsCard({ adminBusinessId }: Props): ReactElement {
             disabled={saving || !changedInput}
             onClick={() => setEdits(NO_EDITS)}
           >
-            Discard
+            {t('Discard')}
           </Button>
           <Button type="button" disabled={disabled || !changedInput} onClick={onSave}>
             <Save className="h-4 w-4" />
-            Save Changes
+            {t('Save Changes')}
           </Button>
         </CardFooter>
       )}
@@ -394,7 +398,7 @@ function SettingRow({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={`Clear ${label}`}
+          aria-label={t('Clear {label}', { label })}
           disabled={disabled || !onClear}
           onClick={onClear}
         >

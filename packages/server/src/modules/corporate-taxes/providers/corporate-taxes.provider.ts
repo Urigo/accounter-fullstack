@@ -45,7 +45,7 @@ const updateCorporateTax = sql<IUpdateCorporateTaxQuery>`
 
 const insertCorporateTax = sql<IInsertCorporateTaxQuery>`
   INSERT INTO accounter_schema.corporate_tax_variables (corporate_id, date, tax_rate, original_tax_rate, owner_id)
-  VALUES ($corporateId, $date, $taxRate, $originalTaxRate, $ownerId)
+  VALUES ($corporateId!, $date!, $taxRate!, $originalTaxRate, $ownerId!)
   RETURNING *`;
 
 const deleteCorporateTax = sql<IDeleteCorporateTaxQuery>`
@@ -114,6 +114,16 @@ export class CorporateTaxesProvider {
       );
     },
   );
+
+  /**
+   * The corporate tax rates of `corporateId` in force on `date`: its latest row dated on or before
+   * it. Unlike {@link getCorporateTaxesByDateLoader}, which reads the request's active business,
+   * this reads the business it is given (any business in the read scope).
+   */
+  public async getCorporateTaxByCorporateIdAndDate(corporateId: string, date: TimelessDateString) {
+    const [rate] = await this.batchCorporateTaxesByDates([{ date, corporateId }]);
+    return rate;
+  }
 
   private async batchCorporateTaxesByCorporateIds(corporateIds: readonly string[]) {
     const taxes = await getCorporateTaxesByCorporateIds.run({ corporateIds }, this.db);

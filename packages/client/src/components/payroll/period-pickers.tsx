@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addMonths, toPayrollMonth, type PayrollMonth } from '../../helpers/payroll.js';
+import { t } from '../../i18n/index.js';
 import { MonthPickerInput } from '../common/inputs/month-picker-input.js';
 import { Button } from '../ui/button.js';
 
@@ -46,27 +47,31 @@ type MonthPickerProps = {
 };
 
 /** A month with previous / next steps, the way payroll is worked through. */
-export function MonthStepper({ month, onChange, label = 'Month' }: MonthPickerProps): ReactElement {
+export function MonthStepper({
+  month,
+  onChange,
+  label = t('Month'),
+}: MonthPickerProps): ReactElement {
   return (
     <div role="group" aria-label={label} className="flex items-center gap-1">
       <Button
         variant="outline"
         size="icon"
         className="size-8"
-        aria-label="Previous month"
+        aria-label={t('Previous month')}
         onClick={() => onChange(addMonths(month, -1))}
       >
-        <ChevronLeft className="size-4" />
+        <ChevronLeft className="size-4 rtl:rotate-180" />
       </Button>
       <PayrollMonthInput month={month} onChange={onChange} />
       <Button
         variant="outline"
         size="icon"
         className="size-8"
-        aria-label="Next month"
+        aria-label={t('Next month')}
         onClick={() => onChange(addMonths(month, 1))}
       >
-        <ChevronRight className="size-4" />
+        <ChevronRight className="size-4 rtl:rotate-180" />
       </Button>
     </div>
   );
@@ -84,10 +89,10 @@ export function YearStepper({ year, onChange }: YearPickerProps): ReactElement {
         variant="outline"
         size="icon"
         className="size-8"
-        aria-label="Previous year"
+        aria-label={t('Previous year')}
         onClick={() => onChange(year - 1)}
       >
-        <ChevronLeft className="size-4" />
+        <ChevronLeft className="size-4 rtl:rotate-180" />
       </Button>
       <span className="w-14 text-center font-medium tabular-nums" aria-live="polite">
         {year}
@@ -96,10 +101,10 @@ export function YearStepper({ year, onChange }: YearPickerProps): ReactElement {
         variant="outline"
         size="icon"
         className="size-8"
-        aria-label="Next year"
+        aria-label={t('Next year')}
         onClick={() => onChange(year + 1)}
       >
-        <ChevronRight className="size-4" />
+        <ChevronRight className="size-4 rtl:rotate-180" />
       </Button>
     </div>
   );

@@ -41,7 +41,7 @@ const insertFinancialAccountTaxCategories = sql<IInsertFinancialAccountTaxCatego
         financial_account_id, currency, tax_category_id, non_tradable_tax_category_id, owner_id
       )
       VALUES $$financialAccountsTaxCategories(
-        financialAccountId, currency, taxCategoryId, nonTradableTaxCategoryId, ownerId
+        financialAccountId!, currency!, taxCategoryId!, nonTradableTaxCategoryId, ownerId!
       )
       RETURNING *;`;
 

@@ -1,6 +1,7 @@
 import { useMemo, type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { AnnualAuditStep16Shaam6111ValidationDocument } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
@@ -38,12 +39,15 @@ export function Step16Shaam6111({ adminBusinessId, year, ...props }: Step16Props
   // load), but don't allow marking the step done
   const isKnown = (!!data && !fetching) || failedToCompute;
 
-  let notReadyMessage =
-    'The 6111 report has blocking errors; fix them before marking this step done.';
+  let notReadyMessage = t(
+    'The 6111 report has blocking errors; fix them before marking this step done.',
+  );
   if (fetching) {
-    notReadyMessage = 'Checking the 6111 report…';
+    notReadyMessage = t('Checking the 6111 report…');
   } else if (error) {
-    notReadyMessage = `The 6111 report could not be computed: ${error.message}`;
+    notReadyMessage = t('The 6111 report could not be computed: {message}', {
+      message: error.message,
+    });
   }
 
   return (
@@ -52,8 +56,8 @@ export function Step16Shaam6111({ adminBusinessId, year, ...props }: Step16Props
       stepId="16"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="Generate the 6111 report; it must pass validation with no blocking errors"
-      links={[{ label: 'Open 6111 Report', href }]}
+      description={t('Generate the 6111 report; it must pass validation with no blocking errors')}
+      links={[{ label: t('Open 6111 Report'), href }]}
       ready={!isKnown || (isValid && !failedToCompute)}
       canMarkDone={isKnown && isValid && !failedToCompute}
       notReadyMessage={notReadyMessage}

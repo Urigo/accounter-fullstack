@@ -6,6 +6,7 @@ import { useGetBusinessTrips } from '../../../hooks/use-get-business-trips.js';
 import { useGetFinancialAccounts } from '../../../hooks/use-get-financial-accounts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
 import { useGetTags } from '../../../hooks/use-get-tags.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { accountantApprovalOptions } from '../../common/inputs/update-accountant-status.js';
 import { buildChips, FilterChipList, type ChipLabelSources } from './active-filter-chips.js';
@@ -87,7 +88,7 @@ export function AppliedFilterChips({
   return (
     <FilterChipList
       chips={chips}
-      clearLabel="Reset"
+      clearLabel={t('Reset')}
       onClearAll={(): void =>
         setFilter(
           normalizeFilter(

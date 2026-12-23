@@ -627,6 +627,10 @@ const counterpartySuggestion: ChargesModule.ChargeResolvers['counterpartySuggest
  * counterparty and no documents, so as a derived COMMON charge it is reported as missing both.
  * Booked as COMMON on the general fees tax category it needs neither: suggest that, while the
  * charge's type is still derived.
+ *
+ * A fees-only charge stored as FINANCIAL is offered the same fix, whatever its tax category: that
+ * type is for accounting-only charges with no bank transactions, and on a charge of fees it only
+ * leaves the charge without a ledger.
  */
 const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestion'] = async (
   DbCharge,
@@ -634,7 +638,8 @@ const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestio
   { injector },
 ) => {
   try {
-    if (DbCharge.type) {
+    const wronglyFinancial = DbCharge.type === 'FINANCIAL';
+    if (DbCharge.type && !wronglyFinancial) {
       return null;
     }
     const [transactions, adminContext] = await Promise.all([
@@ -645,7 +650,7 @@ const generalFeesSuggestion: ChargesModule.ChargeResolvers['generalFeesSuggestio
       return null;
     }
     const { generalFeeTaxCategoryId } = adminContext.general.taxCategories;
-    if (DbCharge.tax_category_id === generalFeeTaxCategoryId) {
+    if (DbCharge.tax_category_id === generalFeeTaxCategoryId && !wronglyFinancial) {
       return null;
     }
     const taxCategory = await injector

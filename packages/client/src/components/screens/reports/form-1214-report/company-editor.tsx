@@ -2,6 +2,7 @@ import { useMemo, type ReactElement } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useUpdateReport1214Profile } from '../../../../hooks/use-update-report-1214-profile.js';
+import { t } from '../../../../i18n/index.js';
 import { Form } from '../../../ui/form.js';
 import { Separator } from '../../../ui/separator.js';
 import {
@@ -25,7 +26,7 @@ import {
 } from './profile-forms.js';
 import { useForm1214Report } from './report-context.js';
 
-const FROM_BOOKS = 'From the books';
+const FROM_BOOKS = t('From the books');
 
 /**
  * The company identity overrides of the year's 1214 profile. An empty field leaves the value the
@@ -55,7 +56,7 @@ export function Form1214CompanyEditor({
         year,
         input: { company: companyFormToInput(values) },
       },
-      'company details',
+      t('company details'),
     );
     if (saved) {
       markSaved(values);
@@ -70,57 +71,67 @@ export function Form1214CompanyEditor({
         {/* No edits while a save is in flight: they would be lost when the saved block lands */}
         <fieldset disabled={fetching} className="min-w-0 space-y-4">
           <div>
-            <h3 className="font-semibold">Company details</h3>
+            <h3 className="font-semibold">{t('Company details')}</h3>
             <p className="text-sm text-muted-foreground">
-              Leave a field empty to use the value from the books.
+              {t('Leave a field empty to use the value from the books.')}
             </p>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <TextField
               control={control}
               name="registeredName"
-              label="Registered name"
-              placeholder={`${FROM_BOOKS} (business name)`}
+              label={t('Registered name')}
+              placeholder={t('From the books (business name)')}
             />
             <TextField
               control={control}
               name="withholdingFileNumber"
-              label="Withholding file number"
+              label={t('Withholding file number')}
               placeholder={FROM_BOOKS}
               inputMode="numeric"
             />
-            <PhoneFields control={control} name="phone" label="Phone" placeholder={FROM_BOOKS} />
-            <PhoneFields control={control} name="fax" label="Fax" placeholder="Not reported" />
+            <PhoneFields
+              control={control}
+              name="phone"
+              label={t('Phone')}
+              placeholder={FROM_BOOKS}
+            />
+            <PhoneFields
+              control={control}
+              name="fax"
+              label={t('Fax')}
+              placeholder={t('Not reported')}
+            />
             <TextField
               control={control}
               name="email"
-              label="Email"
+              label={t('Email')}
               placeholder={FROM_BOOKS}
               inputMode="email"
             />
             <TextField
               control={control}
               name="occupationDescription"
-              label="Occupation description"
-              placeholder="Not reported"
+              label={t('Occupation description')}
+              placeholder={t('Not reported')}
             />
             <TextField
               control={control}
               name="mailingAddress"
-              label="Mailing address"
-              placeholder={`${FROM_BOOKS} (business address)`}
+              label={t('Mailing address')}
+              placeholder={t('From the books (business address)')}
             />
             <TextField
               control={control}
               name="businessAddress"
-              label="Business address"
-              placeholder={`${FROM_BOOKS} (business address)`}
+              label={t('Business address')}
+              placeholder={t('From the books (business address)')}
             />
             <TextField
               control={control}
               name="booksAddress"
-              label="Where the books are kept"
-              placeholder="Not reported"
+              label={t('Where the books are kept')}
+              placeholder={t('Not reported')}
             />
           </div>
         </fieldset>
@@ -157,7 +168,7 @@ export function Form1214PreparerEditor({
         year,
         input: { preparer: preparerFormToInput(values) },
       },
-      'preparer details',
+      t('preparer details'),
     );
     if (saved) {
       markSaved(values);
@@ -173,26 +184,27 @@ export function Form1214PreparerEditor({
         <fieldset disabled={fetching} className="min-w-0 space-y-4">
           <Separator />
           <div>
-            <h3 className="font-semibold">Report preparer</h3>
+            <h3 className="font-semibold">{t('Report preparer')}</h3>
             <p className="text-sm text-muted-foreground">
-              The person or office that helped fill in the report. Leave every field empty when
-              there is none.
+              {t(
+                'The person or office that helped fill in the report. Leave every field empty when there is none.',
+              )}
             </p>
           </div>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <TextField control={control} name="officeName" label="Office name" />
-            <TextField control={control} name="contactName" label="Contact person" />
-            <TextField control={control} name="name" label="Preparer name" />
-            <TextField control={control} name="profession" label="Profession" />
+            <TextField control={control} name="officeName" label={t('Office name')} />
+            <TextField control={control} name="contactName" label={t('Contact person')} />
+            <TextField control={control} name="name" label={t('Preparer name')} />
+            <TextField control={control} name="profession" label={t('Profession')} />
             <TextField
               control={control}
               name="licensedDealerNumber"
-              label="Licensed dealer number"
-              placeholder="Up to 9 digits"
+              label={t('Licensed dealer number')}
+              placeholder={t('Up to 9 digits')}
               inputMode="numeric"
             />
-            <TextField control={control} name="address" label="Address" />
-            <PhoneFields control={control} name="phone" label="Phone" />
+            <TextField control={control} name="address" label={t('Address')} />
+            <PhoneFields control={control} name="phone" label={t('Phone')} />
           </div>
         </fieldset>
         <EditorActions isDirty={form.formState.isDirty} saving={fetching} onCancel={cancel} />

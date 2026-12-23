@@ -4,6 +4,7 @@ import { PayrollFormKind, type PayrollPayslipFieldsFragmentDoc } from '../../gql
 import type { FragmentType } from '../../gql/index.js';
 import { formatIls, formatMonth, splitMonth } from '../../helpers/payroll.js';
 import { useDownloadPayrollForm } from '../../hooks/use-download-payroll-form.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import {
@@ -58,19 +59,19 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
         <TableHeader>
           <TableRow>
             <TableHead className="w-8" />
-            <TableHead>Month</TableHead>
-            <TableHead className="text-right">Gross</TableHead>
-            <TableHead className="text-right">Income tax</TableHead>
-            <TableHead className="text-right">Net</TableHead>
-            {showEmployerCost && <TableHead className="text-right">Employer cost</TableHead>}
-            <TableHead className="text-right">PDF</TableHead>
+            <TableHead>{t('Month')}</TableHead>
+            <TableHead className="text-end">{t('Gross')}</TableHead>
+            <TableHead className="text-end">{t('Income tax')}</TableHead>
+            <TableHead className="text-end">{t('Net')}</TableHead>
+            {showEmployerCost && <TableHead className="text-end">{t('Employer cost')}</TableHead>}
+            <TableHead className="text-end">{t('PDF')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {sorted.length === 0 ? (
             <TableRow>
               <TableCell colSpan={columns} className="py-6 text-center text-gray-500">
-                No payslips
+                {t('No payslips')}
               </TableCell>
             </TableRow>
           ) : (
@@ -85,41 +86,53 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
                         size="icon"
                         className="size-7"
                         aria-expanded={isOpen}
-                        aria-label={`${isOpen ? 'Hide' : 'Show'} the payslip of ${formatMonth(payslip.month)}`}
+                        aria-label={
+                          isOpen
+                            ? t('Hide the payslip of {month}', {
+                                month: formatMonth(payslip.month),
+                              })
+                            : t('Show the payslip of {month}', {
+                                month: formatMonth(payslip.month),
+                              })
+                        }
                         onClick={() => setOpen(isOpen ? null : payslip.id)}
                       >
-                        {isOpen ? <ChevronDown /> : <ChevronRight />}
+                        {isOpen ? <ChevronDown /> : <ChevronRight className="rtl:rotate-180" />}
                       </Button>
                     </TableCell>
                     <TableCell>
                       {formatMonth(payslip.month)}
                       {payslip.warnings.length > 0 && (
-                        <Badge variant="outline" className="ml-2 border-amber-300 text-amber-800">
-                          {payslip.warnings.length} warning{payslip.warnings.length > 1 ? 's' : ''}
+                        <Badge variant="outline" className="ms-2 border-amber-300 text-amber-800">
+                          {payslip.warnings.length > 1
+                            ? t('{count} warnings', { count: payslip.warnings.length })
+                            : t('1 warning')}
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatIls(payslip.gross)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className="text-end tabular-nums">
                       {formatIls(payslip.incomeTax)}
                     </TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">
+                    <TableCell className="text-end font-medium tabular-nums">
                       {formatIls(payslip.net)}
                     </TableCell>
                     {showEmployerCost && (
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className="text-end tabular-nums">
                         {formatIls(payslip.employerCost)}
                       </TableCell>
                     )}
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <Button
                         variant="ghost"
                         size="icon"
                         className="size-7"
                         disabled={downloading}
-                        aria-label={`Download the payslip of ${formatMonth(payslip.month)}`}
+                        aria-label={t('Download the payslip of {month}', {
+                          month: formatMonth(payslip.month),
+                        })}
                         onClick={() => download(payslip.month)}
                       >
                         <FileDown className="size-4" />
@@ -142,18 +155,18 @@ export function PayslipList({ workerId, payslips, showEmployerCost = true }: Pro
           <TableFooter>
             <TableRow>
               <TableCell />
-              <TableCell>Total ({sorted.length} months)</TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell>{t('Total ({count} months)', { count: sorted.length })}</TableCell>
+              <TableCell className="text-end tabular-nums">
                 {formatIls(sorted.reduce((total, payslip) => total + payslip.gross, 0))}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(sorted.reduce((total, payslip) => total + payslip.incomeTax, 0))}
               </TableCell>
-              <TableCell className="text-right tabular-nums">
+              <TableCell className="text-end tabular-nums">
                 {formatIls(sorted.reduce((total, payslip) => total + payslip.net, 0))}
               </TableCell>
               {showEmployerCost && (
-                <TableCell className="text-right tabular-nums">
+                <TableCell className="text-end tabular-nums">
                   {formatIls(sorted.reduce((total, payslip) => total + payslip.employerCost, 0))}
                 </TableCell>
               )}

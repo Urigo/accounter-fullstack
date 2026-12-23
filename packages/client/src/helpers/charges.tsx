@@ -13,6 +13,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { ChargeType as ChargeTypeInput } from '@/gql/graphql';
+import { t } from '../i18n/index.js';
 
 export type ChargeType =
   | 'CommonCharge'
@@ -28,21 +29,21 @@ export type ChargeType =
   | 'FinancialCharge';
 
 export const CHARGE_TYPE_NAME: Record<ChargeType, string> = {
-  CommonCharge: 'Common',
-  BusinessTripCharge: 'Business Trip',
-  DividendCharge: 'Dividend',
-  ConversionCharge: 'Conversion',
-  SalaryCharge: 'Salary',
-  InternalTransferCharge: 'Internal Transfer',
-  MonthlyVatCharge: 'Monthly VAT',
-  BankDepositCharge: 'Bank Deposit',
-  ForeignSecuritiesCharge: 'Foreign Securities',
-  CreditcardBankCharge: 'Credit Card Bank Charge',
-  FinancialCharge: 'Financial Charge',
+  CommonCharge: t('Common'),
+  BusinessTripCharge: t('Business Trip'),
+  DividendCharge: t('Dividend'),
+  ConversionCharge: t('Conversion'),
+  SalaryCharge: t('Salary'),
+  InternalTransferCharge: t('Internal Transfer'),
+  MonthlyVatCharge: t('Monthly VAT'),
+  BankDepositCharge: t('Bank Deposit'),
+  ForeignSecuritiesCharge: t('Foreign Securities'),
+  CreditcardBankCharge: t('Credit Card Bank Charge'),
+  FinancialCharge: t('Financial Charge'),
 };
 
 export const getChargeTypeName = (type?: ChargeType): string =>
-  type && type in CHARGE_TYPE_NAME ? CHARGE_TYPE_NAME[type] : 'Unknown';
+  type && type in CHARGE_TYPE_NAME ? CHARGE_TYPE_NAME[type] : t('Unknown');
 
 const ICON_MAP: Record<ChargeType, ReactElement> = {
   CommonCharge: <Coins />,

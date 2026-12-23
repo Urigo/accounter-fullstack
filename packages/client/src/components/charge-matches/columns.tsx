@@ -1,6 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import type { ChargeType, TimelessDateString } from '@/helpers/index.js';
 import type { TableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { DataTableColumnHeader, Score } from '../common/index.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Business } from './cells/business.js';
@@ -20,7 +21,7 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
           row.original.selectCharge(value ? row.original.id : null);
           return value;
         }}
-        aria-label="Select charge"
+        aria-label={t('Select charge')}
       />
     ),
     enableSorting: false,
@@ -28,7 +29,7 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   },
   {
     accessorKey: 'confidenceScore',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Score" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Score')} />,
     cell: ({ row }) => {
       const confidenceScore = row.getValue<number>('confidenceScore');
       return <Score value={confidenceScore * 100} size="sm" />;
@@ -36,17 +37,17 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   },
   {
     accessorKey: 'type',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Type')} />,
     cell: ({ row }) => <TypeCell type={row.getValue<ChargeType>('type')} />,
   },
   {
     accessorKey: 'date',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Date" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Date')} />,
     cell: ({ row }) => <DateCell date={row.getValue<TimelessDateString | undefined>('date')} />,
   },
   {
     accessorKey: 'amountRaw',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Amount" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Amount')} />,
     cell: ({ row }) => {
       const amount = row.original.amountFormatted;
       return <p className="text-sm font-medium">{amount}</p>;
@@ -54,7 +55,7 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   },
   {
     accessorKey: 'vatAmountRaw',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="VAT" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('VAT')} />,
     cell: ({ row }) => {
       const vatAmount = row.original.vatAmountFormatted;
       return <p className="text-sm font-medium">{vatAmount}</p>;
@@ -63,12 +64,12 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   {
     id: 'businessName',
     accessorFn: row => row.business?.name,
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Main Business" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Main Business')} />,
     cell: ({ row }) => <Business business={row.original.business} />,
   },
   {
     accessorKey: 'description',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Description')} />,
     cell: ({ row }) => {
       const description = row.getValue<string>('description');
       return <p className="text-sm font-medium max-w-100 whitespace-normal">{description}</p>;
@@ -76,13 +77,13 @@ export const columns: ColumnDef<TableFeaturesConfig, ChargeMatchRow>[] = [
   },
   {
     accessorKey: 'tags',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Tags" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Tags')} />,
     cell: ({ row }) => <Tags tags={row.getValue('tags')} />,
     enableSorting: false,
   },
   {
     accessorKey: 'taxCategoryName',
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Tax Category" />,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={t('Tax Category')} />,
     cell: ({ row }) => (
       <TaxCategory
         taxCategory={{

@@ -20,6 +20,7 @@ import {
   type NewDocumentDraftFragment,
 } from '../../../gql/graphql.js';
 import type { CountryCode } from '../../../helpers/countries.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -169,11 +170,12 @@ export function convertNewDocumentDraftFragmentIntoPreviewDocumentInput(
   let remarks: string | undefined = undefined;
   if (documentDraft.remarks) {
     remarks = documentDraft.remarks;
-    if (documentTypeOverride === DocumentType.CreditInvoice) {
-      remarks = remarks.replace(
-        getDocumentNameFromType(DocumentType.Receipt),
-        getDocumentNameFromType(DocumentType.CreditInvoice),
-      );
+    // A receipt's remarks name it ("Receipt for Tax Invoice N"): a credit invoice drafted from
+    // them names itself instead. Only that leading name changes, not a "Receipt" in the name of
+    // the document it credits, such as "Invoice / Receipt"
+    const receiptPrefix = `${getDocumentNameFromType(DocumentType.Receipt)} `;
+    if (documentTypeOverride === DocumentType.CreditInvoice && remarks.startsWith(receiptPrefix)) {
+      remarks = `${getDocumentNameFromType(DocumentType.CreditInvoice)} ${remarks.slice(receiptPrefix.length)}`;
     }
   }
 
@@ -357,7 +359,7 @@ export function PreviewDocumentModal({
             </DialogTrigger>
           </TooltipTrigger>
           <TooltipContent>
-            <p>{tooltip || 'Issue new document'}</p>
+            <p>{tooltip || t('Issue new document')}</p>
           </TooltipContent>
         </Tooltip>
       )}
@@ -366,7 +368,7 @@ export function PreviewDocumentModal({
         onClick={e => e.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>Issue New Document</DialogTitle>
+          <DialogTitle>{t('Issue New Document')}</DialogTitle>
         </DialogHeader>
         {fetchingByCharge || fetchingByDocument ? (
           <AccounterSpinner />

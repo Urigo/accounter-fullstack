@@ -9,6 +9,7 @@ import type {
 import { toast, type ExternalToast } from 'sonner';
 import { handleCommonErrors, type NonCommonError } from '../../helpers/error-handling.js';
 import type { SuccessToast } from '../../hooks/use-api-mutation.js';
+import { t } from '../../i18n/index.js';
 
 /** A constant, or a value derived from the mutation variables. */
 type FromVariables<TVariables, TValue> = TValue | ((variables: TVariables) => TValue);
@@ -140,13 +141,17 @@ export function useRelayApiMutation<
         const selected = select ? select(data, variables) : (data as unknown as TResult);
         const successOptions = resolve(successToast, selected, variables);
         if (successOptions !== false) {
-          const { title = 'Success', variant = 'success', ...toastOptions } = successOptions ?? {};
+          const {
+            title = t('Success'),
+            variant = 'success',
+            ...toastOptions
+          } = successOptions ?? {};
           toast[variant](title, { ...toastOptions, id: notificationId });
         }
         return selected;
       } catch (e) {
         console.error(`${errorMessage}:`, e);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           description: errorDescription ? errorDescription(e, variables) : errorMessage,
           ...ERROR_TOAST_DEFAULTS,
           id: notificationId,

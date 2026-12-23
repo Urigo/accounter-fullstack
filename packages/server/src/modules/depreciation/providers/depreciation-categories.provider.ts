@@ -42,7 +42,7 @@ const updateDepreciationCategory = sql<IUpdateDepreciationCategoryQuery>`
 
 const insertDepreciationCategory = sql<IInsertDepreciationCategoryQuery>`
   INSERT INTO accounter_schema.depreciation_categories (name, percentage)
-  VALUES ($name, $percentage)
+  VALUES ($name!, $percentage!)
   RETURNING *`;
 
 const deleteDepreciationCategory = sql<IDeleteDepreciationCategoryQuery>`

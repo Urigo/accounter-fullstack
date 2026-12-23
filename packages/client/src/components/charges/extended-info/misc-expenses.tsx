@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { TableMiscExpensesFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { DeleteMiscExpenseButton } from '../../common/buttons/delete-misc-expense-button.js';
 import { EditMiscExpenseModal } from '../../common/index.js';
 
@@ -44,13 +45,13 @@ export const ChargeMiscExpensesTable = ({ miscExpensesData, onChange }: Props): 
     <table className="w-full h-full">
       <thead>
         <tr>
-          <th>Creditor</th>
-          <th>Debtor</th>
-          <th>Amount</th>
-          <th>Invoice Date</th>
-          <th>Value Date</th>
-          <th>Description</th>
-          <th>Actions</th>
+          <th>{t('Creditor')}</th>
+          <th>{t('Debtor')}</th>
+          <th>{t('Amount')}</th>
+          <th>{t('Invoice Date')}</th>
+          <th>{t('Value Date')}</th>
+          <th>{t('Description')}</th>
+          <th>{t('Actions')}</th>
         </tr>
       </thead>
       <tbody>

@@ -524,6 +524,16 @@ export function assessYearEndHoldings(
   );
 }
 
+/** A holding the fair value measurement left out because it has no usable 31/12 price */
+export type SecurityMissingFairValuePrice = {
+  securityBusinessId: string;
+  name: string;
+  /** Why the bank's price cannot stand in for it */
+  reason: string;
+  /** The measurement's error for it, as listed among the charge's ledger errors */
+  error: string;
+};
+
 /** One security measured at fair value on the measurement date */
 export type SecurityFairValueMeasurement = {
   securityBusinessId: string;
@@ -564,10 +574,16 @@ export function measureSecuritiesFairValue(params: {
   measurementDate: TimelessDateString;
   /** Rates to the local currency on the measurement date, by holding currency */
   rates: ReadonlyMap<Currency, number>;
-}): { measurements: SecurityFairValueMeasurement[]; errors: string[]; missingPriceCount: number } {
+}): {
+  measurements: SecurityFairValueMeasurement[];
+  errors: string[];
+  missingPriceCount: number;
+  /** The holdings left out for want of a price, each with its error (also in `errors`) */
+  missingPrices: SecurityMissingFairValuePrice[];
+} {
   const measurements: SecurityFairValueMeasurement[] = [];
   const errors: string[] = [];
-  let missingPriceCount = 0;
+  const missingPrices: SecurityMissingFairValuePrice[] = [];
 
   for (const { input, currency, units, costForeign, issue } of assessYearEndHoldings(
     params.inputs,
@@ -584,10 +600,14 @@ export function measureSecuritiesFairValue(params: {
     }
     const price = pickFairValuePrice(input, params.measurementDate);
     if ('issue' in price) {
-      missingPriceCount += 1;
-      errors.push(
-        `${describeHolding}: no price is set for ${params.measurementDate}, and ${price.issue}. Set it on the year-end prices screen`,
-      );
+      const error = `${describeHolding}: no price is set for ${params.measurementDate}, and ${price.issue}. Set it on the year-end prices screen`;
+      missingPrices.push({
+        securityBusinessId: input.securityBusinessId,
+        name: input.name,
+        reason: price.issue,
+        error,
+      });
+      errors.push(error);
       continue;
     }
     if (price.currency !== currency) {
@@ -626,7 +646,7 @@ export function measureSecuritiesFairValue(params: {
   }
 
   // already in name order: the holdings are
-  return { measurements, errors, missingPriceCount };
+  return { measurements, errors, missingPriceCount: missingPrices.length, missingPrices };
 }
 
 function formatUnits(units: number): string {
@@ -703,4 +723,96 @@ export function buildFairValueLedgerEntries(params: {
   }
 
   return [...measurementEntries, ...reversalEntries];
+}
+
+/** What a fair value charge's stored ledger differs from a fresh generation in */
+export type FairValueLedgerDrift = {
+  /** The stored ledger matches a fresh generation record for record */
+  upToDate: boolean;
+  /** Securities a fresh generation books that the stored ledger does not, by name */
+  addedSecurities: string[];
+  /** Securities the stored ledger books that a fresh generation does not, by name */
+  removedSecurities: string[];
+  /** Securities both book, at other amounts or prices, by name */
+  changedSecurities: string[];
+  /** Records of no security differ: the charge's misc expenses */
+  otherChanges: boolean;
+};
+
+const MEASUREMENT_DESCRIPTION_PATTERN = new RegExp(
+  `^${SECURITIES_FAIR_VALUE_LEDGER_DESCRIPTION} "(.*)" on \\d{4}-\\d{2}-\\d{2} \\(`,
+);
+const REVERSAL_DESCRIPTION_PATTERN = new RegExp(
+  `^${SECURITIES_FAIR_VALUE_REVERSAL_LEDGER_DESCRIPTION} "(.*)" of \\d{4}-\\d{2}-\\d{2}$`,
+);
+
+/** The security a fair value ledger record books, from its description; null for any other record */
+export function fairValueSecurityOfDescription(description: string | null): string | null {
+  if (!description) {
+    return null;
+  }
+  return (
+    MEASUREMENT_DESCRIPTION_PATTERN.exec(description)?.[1] ??
+    REVERSAL_DESCRIPTION_PATTERN.exec(description)?.[1] ??
+    null
+  );
+}
+
+/**
+ * Sorts the records the stored ledger and a fresh generation do not share into securities added,
+ * removed and changed, by the security each record names. A security with unmatched records on
+ * both sides, or on one side while the other side still books it, has changed.
+ */
+export function describeFairValueLedgerDrift(params: {
+  isFullyMatched: boolean;
+  storedDescriptions: readonly (string | null)[];
+  freshDescriptions: readonly (string | null)[];
+  unmatchedStoredDescriptions: readonly (string | null)[];
+  unmatchedFreshDescriptions: readonly (string | null)[];
+}): FairValueLedgerDrift {
+  if (params.isFullyMatched) {
+    return {
+      upToDate: true,
+      addedSecurities: [],
+      removedSecurities: [],
+      changedSecurities: [],
+      otherChanges: false,
+    };
+  }
+  const securitiesOf = (descriptions: readonly (string | null)[]) =>
+    new Set(
+      descriptions
+        .map(fairValueSecurityOfDescription)
+        .filter((name): name is string => name != null),
+    );
+  const stored = securitiesOf(params.storedDescriptions);
+  const fresh = securitiesOf(params.freshDescriptions);
+  const unmatched = securitiesOf([
+    ...params.unmatchedStoredDescriptions,
+    ...params.unmatchedFreshDescriptions,
+  ]);
+
+  const added: string[] = [];
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const name of unmatched) {
+    if (stored.has(name) && fresh.has(name)) {
+      changed.push(name);
+    } else if (stored.has(name)) {
+      removed.push(name);
+    } else {
+      added.push(name);
+    }
+  }
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  return {
+    upToDate: false,
+    addedSecurities: added.sort(byName),
+    removedSecurities: removed.sort(byName),
+    changedSecurities: changed.sort(byName),
+    otherChanges: [
+      ...params.unmatchedStoredDescriptions,
+      ...params.unmatchedFreshDescriptions,
+    ].some(description => fairValueSecurityOfDescription(description) == null),
+  };
 }

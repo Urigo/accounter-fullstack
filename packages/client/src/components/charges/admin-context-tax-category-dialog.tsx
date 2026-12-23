@@ -11,6 +11,7 @@ import {
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
 import { useUpdateAdminContextTaxCategory } from '../../hooks/use-update-admin-context-tax-category.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
 import { ModifyTaxCategoryFields } from '../common/forms/modify-tax-category-fields.js';
 import { ComboBox } from '../common/index.js';
@@ -59,16 +60,18 @@ type RoleConfig = {
 
 export const ADMIN_CONTEXT_TAX_CATEGORY_ROLES: Record<AdminContextTaxCategoryRole, RoleConfig> = {
   DEFERRED_TAX_ASSET: {
-    label: 'Deferred taxes receivable',
-    description:
+    label: t('Deferred taxes receivable'),
+    description: t(
       'The balance sheet tax category a tax-loss year debits with its deferred tax asset, and a later profitable year credits as the loss is used. It belongs under the debtors sort code.',
+    ),
     field: 'deferredTaxAssetTaxCategoryId',
     sortCodeOfTaxExpenses: false,
   },
   DEFERRED_TAX_EXPENSES: {
-    label: 'Deferred tax expenses',
-    description:
+    label: t('Deferred tax expenses'),
+    description: t(
       'The tax category the deferred tax asset is credited against in a tax-loss year, and debited against as the loss is used. It must be on the same sort code as the tax expenses.',
+    ),
     field: 'deferredTaxExpensesTaxCategoryId',
     sortCodeOfTaxExpenses: true,
   },
@@ -100,15 +103,19 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">
-          Set {label}
+          {t('Set {label}', { label })}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg" onClick={event => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>
-            {description} It is saved in the business settings
-            {chargeId ? "; regenerate this charge's ledger to apply it" : ''}.
+            {description}{' '}
+            {chargeId
+              ? t(
+                  "It is saved in the business settings; regenerate this charge's ledger to apply it.",
+                )
+              : t('It is saved in the business settings.')}
           </DialogDescription>
         </DialogHeader>
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
@@ -197,8 +204,8 @@ function AdminContextTaxCategoryForm({
   return (
     <Tabs value={mode} onValueChange={value => setMode(value as Mode)}>
       <TabsList className="w-full">
-        <TabsTrigger value="existing">Choose existing</TabsTrigger>
-        <TabsTrigger value="new">Create new</TabsTrigger>
+        <TabsTrigger value="existing">{t('Choose existing')}</TabsTrigger>
+        <TabsTrigger value="new">{t('Create new')}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="existing" className="flex flex-col gap-4 pt-4">
@@ -206,7 +213,7 @@ function AdminContextTaxCategoryForm({
           data={selectableTaxCategories}
           value={selectedTaxCategoryId}
           onChange={setSelectedTaxCategoryId}
-          placeholder="Choose a tax category"
+          placeholder={t('Choose a tax category')}
           disabled={fetchingTaxCategories}
         />
         <DialogFooter>
@@ -214,7 +221,7 @@ function AdminContextTaxCategoryForm({
             disabled={!selectedTaxCategoryId || !adminBusinessId || busy}
             onClick={() => selectedTaxCategoryId && assign(selectedTaxCategoryId)}
           >
-            Save
+            {t('Save')}
           </Button>
         </DialogFooter>
       </TabsContent>
@@ -236,7 +243,7 @@ function AdminContextTaxCategoryForm({
             />
             <DialogFooter>
               <Button type="submit" disabled={busy || fetchingSortCodes || !adminBusinessId}>
-                {createdTaxCategoryId ? 'Retry saving' : 'Create and save'}
+                {createdTaxCategoryId ? t('Retry saving') : t('Create and save')}
               </Button>
             </DialogFooter>
           </form>

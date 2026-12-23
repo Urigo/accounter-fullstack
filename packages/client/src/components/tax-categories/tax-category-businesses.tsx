@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
+import { t } from '../../i18n/index.js';
 
 interface Props {
   businesses: readonly { id: string; name: string }[];
@@ -12,7 +13,9 @@ interface Props {
 /** The businesses a tax category is the default for, each linking to its page. */
 export const TaxCategoryBusinesses = ({ businesses, className }: Props): ReactElement => {
   if (businesses.length === 0) {
-    return <span className="text-sm text-muted-foreground">No businesses use this default</span>;
+    return (
+      <span className="text-sm text-muted-foreground">{t('No businesses use this default')}</span>
+    );
   }
 
   return (
@@ -20,12 +23,12 @@ export const TaxCategoryBusinesses = ({ businesses, className }: Props): ReactEl
     // first line, so a line break cannot be mistaken for the next business.
     <ul
       className={cn(
-        'list-disc list-outside space-y-1 py-1 pl-12 marker:text-muted-foreground',
+        'list-disc list-outside space-y-1 py-1 ps-12 marker:text-muted-foreground',
         className,
       )}
     >
       {businesses.map(business => (
-        <li key={business.id} className="pl-1">
+        <li key={business.id} className="ps-1">
           <Link
             to={ROUTES.BUSINESSES.DETAIL(business.id)}
             target="_blank"

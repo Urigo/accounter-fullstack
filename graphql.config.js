@@ -1,9 +1,6 @@
 export default {
   schema: 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
-  documents: [
-    'packages/client/src/**/*.{,c,m}{j,t}s{,x}',
-    'packages/gmail-listener/src/server-requests.ts',
-  ],
+  documents: ['packages/client/src/**/*.{,c,m}{j,t}s{,x}'],
   extensions: {
     // What the ESLint GraphQL processor reads from a source file: the client's urql documents (marked
     // with a GraphQL comment) and the server's typeDefs (`gql` from graphql-modules). The client

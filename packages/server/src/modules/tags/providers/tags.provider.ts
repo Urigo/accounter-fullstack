@@ -2,7 +2,7 @@ import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { findByKeys } from '../../../shared/helpers/batch-results.js';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -21,23 +21,23 @@ import type {
 } from '../types.js';
 
 const getAllTags = sql<IGetAllTagsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags;
 `;
 
 const getTagsByIDs = sql<IGetTagsByIDsQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE id in $$tagIDs;`;
 
 const getTagsByNames = sql<IGetTagsByNamesQuery>`
-  SELECT *
+  SELECT id AS "id!", parent, name AS "name!", names_path, ids_path, owner_id AS "owner_id!"
   FROM accounter_schema.extended_tags
   WHERE name in $$tagNames;`;
 
 const addNewTag = sql<IAddNewTagQuery>`
   INSERT INTO accounter_schema.tags (name, parent, owner_id)
-  VALUES ($name, $parentId, $ownerId)
+  VALUES ($name!, $parentId, $ownerId!)
   RETURNING *;
 `;
 
@@ -107,7 +107,7 @@ export class TagsProvider {
     this.batchTagsByNames(keys),
   );
 
-  public async addNewTag(params: IAddNewTagParams) {
+  public async addNewTag(params: OptionalOwnerId<IAddNewTagParams>) {
     this.clearCache();
 
     // TODO(multi-business): accept an explicit target business once the addTag

@@ -1,12 +1,14 @@
-import { useMemo, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router';
+import { usePaysThroughDeel } from '../../hooks/use-pays-through-deel.js';
+import { t } from '../../i18n/index.js';
 import {
   daysUntil,
   describeDaysUntil,
   formatDayMonth,
-  upcomingFilingDeadlines,
-} from '../../lib/filing-deadlines.js';
+  upcomingDeadlines,
+} from '../../lib/monthly-deadlines.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import {
@@ -20,13 +22,17 @@ import {
 
 /** Within this many days a deadline is shown in amber. */
 const SOON_DAYS = 3;
+/** Enough for every kind of deadline to be listed at least once. */
+const LISTED_DEADLINES = 6;
 
-/** The next statutory filing date, with the ones after it in a menu. */
+/** The next monthly filing or salary payment, with the ones after it in a menu. */
 export function NextDeadline(): ReactElement | null {
+  // Asked once the menu is aimed at, not on every page load. The button does not need the answer:
+  // Deel salaries are due with a VAT report, which comes first.
+  const [wanted, setWanted] = useState(false);
+  const paysThroughDeel = usePaysThroughDeel(wanted);
   const today = new Date();
-  const dayKey = today.toDateString();
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- recomputed once a day, not per render
-  const deadlines = useMemo(() => upcomingFilingDeadlines(today, 4), [dayKey]);
+  const deadlines = upcomingDeadlines(today, LISTED_DEADLINES, { paysThroughDeel });
   const next = deadlines[0];
   if (!next) {
     return null;
@@ -34,7 +40,7 @@ export function NextDeadline(): ReactElement | null {
   const days = daysUntil(next.dueDate, today);
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={open => open && setWanted(true)}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -43,18 +49,23 @@ export function NextDeadline(): ReactElement | null {
             'h-8 gap-1.5 px-2 font-normal',
             days <= SOON_DAYS ? 'text-amber-700' : 'text-muted-foreground',
           )}
-          title={`${next.title}: due ${formatDayMonth(next.dueDate)}`}
+          title={t('{title}: due {date}', {
+            title: next.title,
+            date: formatDayMonth(next.dueDate),
+          })}
           data-slot="next-deadline"
+          onPointerEnter={() => setWanted(true)}
+          onFocus={() => setWanted(true)}
         >
           <CalendarClock className="size-4" />
           <span className="hidden xl:inline">
-            {next.shortTitle} due {describeDaysUntil(days)}
+            {t('{title} due {when}', { title: next.shortTitle, when: describeDaysUntil(days) })}
           </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-96">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Upcoming filing deadlines
+          {t('Upcoming deadlines')}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {deadlines.map(deadline => (
@@ -69,8 +80,9 @@ export function NextDeadline(): ReactElement | null {
         ))}
         <DropdownMenuSeparator />
         <p className="px-2 py-1.5 text-xs text-muted-foreground">
-          Statutory dates for a monthly VAT reporter. A date on a weekend or holiday usually moves
-          to the next working day.
+          {t(
+            'Filing dates are for a monthly VAT reporter, and usually move to the next working day from a weekend or holiday. Pay salaries before one.',
+          )}
         </p>
       </DropdownMenuContent>
     </DropdownMenu>

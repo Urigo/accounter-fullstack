@@ -11,6 +11,8 @@ import {
 } from 'relay-runtime';
 import { toast } from 'sonner';
 import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
+import { t } from '../i18n/index.js';
+import { translateErrors, withServerText } from '../i18n/server-text.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -21,6 +23,7 @@ import {
   createIncrementalReader,
   errorsOf,
   INCREMENTAL_ACCEPT,
+  mapErrors,
   type GraphQLError,
   type ResponsePart,
 } from './incremental-delivery.js';
@@ -48,16 +51,16 @@ function reportGraphQLErrors(errors: GraphQLError[], isMutation: boolean): void 
     return;
   }
   console.error('GraphQL Error:', first);
-  toast.error('Operation Error', {
-    description: first.message || 'An error occurred while processing your request.',
+  toast.error(t('Operation Error'), {
+    description: first.message || t('An error occurred while processing your request.'),
     duration: 5000,
   });
 }
 
 function reportNetworkError(error: unknown): void {
   console.error('Network Error:', error);
-  toast.error('Network Error', {
-    description: 'Failed to connect to the server. Please check your connection.',
+  toast.error(t('Network Error'), {
+    description: t('Failed to connect to the server. Please check your connection.'),
     duration: 5000,
   });
 }
@@ -172,10 +175,11 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
       for (;;) {
         let emitted = false;
         try {
-          const response = await send();
+          const response = await withServerText(send());
           const toRelayResponses = createIncrementalReader();
           let retry = false;
-          for await (const part of readParts(response)) {
+          for await (const received of readParts(response)) {
+            const part = mapErrors(received, translateErrors);
             const errors = errorsOf(part);
             // The token expired: get a new one and send the operation again, once. Nothing has
             // been handed to Relay yet, since the server refuses before it executes anything.

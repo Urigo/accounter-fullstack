@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/alert-dialog.js';
 import { DynamicReportThreadCountDocument } from '../../../../gql/graphql.js';
 import { useDeleteDynamicReportTemplate } from '../../../../hooks/use-delete-dynamic-report-template.js';
+import { t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 // Only the ids: the count needs nothing else, so the server never resolves the messages.
@@ -25,7 +26,9 @@ import { type Template } from '../utils/types.js';
 `;
 
 function threadsLabel(count: number): string {
-  return count === 1 ? 'Its discussion thread' : `Its ${count} discussion threads`;
+  return count === 1
+    ? t('Its discussion thread will be deleted with it.')
+    : t('Its {count} discussion threads will be deleted with it.', { count });
 }
 
 export interface DeleteTemplateConfirmationRef {
@@ -102,20 +105,22 @@ export const DeleteTemplateConfirmation = forwardRef<DeleteTemplateConfirmationR
       <AlertDialog open={deleteTemplateDialogOpen} onOpenChange={setDeleteTemplateDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete Template</AlertDialogTitle>
+            <AlertDialogTitle>{t('Delete Template')}</AlertDialogTitle>
             <AlertDialogDescription>
-              Are you sure you want to delete &quot;{templateToDelete?.name}&quot;?
+              {t('Are you sure you want to delete "{name}"?', {
+                name: templateToDelete?.name ?? '',
+              })}
               {threadCount ? (
-                <span data-thread-count={threadCount}>
-                  {` ${threadsLabel(threadCount)} will be deleted with it.`}
-                </span>
+                <span data-thread-count={threadCount}>{` ${threadsLabel(threadCount)}`}</span>
               ) : null}{' '}
-              This action cannot be undone.
+              {t('This action cannot be undone.')}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteTemplateConfirm}>Delete</AlertDialogAction>
+            <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteTemplateConfirm}>
+              {t('Delete')}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

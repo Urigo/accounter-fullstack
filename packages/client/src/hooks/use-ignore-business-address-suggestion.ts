@@ -2,6 +2,7 @@ import {
   IgnoreBusinessAddressSuggestionDocument,
   type IgnoreBusinessAddressSuggestionMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -27,10 +28,10 @@ export const useIgnoreBusinessAddressSuggestion = (): UseIgnoreBusinessAddressSu
   const { fetching, execute } = useApiMutation({
     document: IgnoreBusinessAddressSuggestionDocument,
     notificationId: variables => `ignoreBusinessAddressSuggestion-${variables.businessId}`,
-    loadingMessage: 'Ignoring the bank address',
-    errorMessage: 'Could not ignore the bank address',
+    loadingMessage: t('Ignoring the bank address'),
+    errorMessage: t('Could not ignore the bank address'),
     select: data => data.ignoreBusinessAddressSuggestion,
-    successToast: { description: 'This bank address will not be offered again' },
+    successToast: { description: t('This bank address will not be offered again') },
   });
 
   return { fetching, ignoreBusinessAddressSuggestion: execute };

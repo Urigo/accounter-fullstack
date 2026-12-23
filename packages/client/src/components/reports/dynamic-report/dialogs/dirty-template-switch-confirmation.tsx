@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog.js';
+import { t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 type Props = {
@@ -37,9 +38,9 @@ export function DirtyTemplateSwitchConfirmation({
     <AlertDialog open={templateSwitchDialogOpen} onOpenChange={setTemplateSwitchDialogOpen}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Unsaved changes</AlertDialogTitle>
+          <AlertDialogTitle>{t('Unsaved changes')}</AlertDialogTitle>
           <AlertDialogDescription>
-            Loading a template will discard your unsaved changes. Continue?
+            {t('Loading a template will discard your unsaved changes. Continue?')}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -49,9 +50,11 @@ export function DirtyTemplateSwitchConfirmation({
               setPendingTemplate(null);
             }}
           >
-            Cancel
+            {t('Cancel')}
           </AlertDialogCancel>
-          <AlertDialogAction onClick={handleTemplateSwitchConfirm}>Continue</AlertDialogAction>
+          <AlertDialogAction onClick={handleTemplateSwitchConfirm}>
+            {t('Continue')}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

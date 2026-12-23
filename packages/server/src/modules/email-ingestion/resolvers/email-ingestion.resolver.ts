@@ -101,7 +101,9 @@ const insertEmailDocuments: EmailIngestionModule.MutationResolvers['insertEmailD
           businessId ?? undefined,
           hash,
         );
-        uploads.push(upload);
+        if (upload) {
+          uploads.push(upload);
+        }
         newDocuments.push({ ...newDocument, remarks: userDescription });
       }),
     );

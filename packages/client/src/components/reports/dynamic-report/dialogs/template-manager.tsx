@@ -25,6 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
+import { dateLocale, t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 interface TemplateManagerProps {
@@ -78,7 +79,7 @@ export function TemplateManager({
     () =>
       columnHelper.columns([
         columnHelper.accessor('name', {
-          header: 'Name',
+          header: t('Name'),
           cell: info => {
             const template = info.row.original;
             if (editingId === template.id) {
@@ -113,12 +114,12 @@ export function TemplateManager({
           },
         }),
         columnHelper.accessor('lastUpdated', {
-          header: 'Last Updated',
+          header: t('Last Updated'),
           cell: info => {
             const date = info.getValue();
             return (
               <span className="text-muted-foreground text-sm">
-                {date.toLocaleDateString('en-US', {
+                {date.toLocaleDateString(dateLocale, {
                   year: 'numeric',
                   month: 'short',
                   day: 'numeric',
@@ -128,7 +129,7 @@ export function TemplateManager({
           },
         }),
         columnHelper.accessor('isLocked', {
-          header: 'Locked',
+          header: t('Locked'),
           cell: info =>
             info.getValue() ? (
               <TooltipProvider>
@@ -136,14 +137,14 @@ export function TemplateManager({
                   <TooltipTrigger>
                     <Lock className="size-4 text-muted-foreground" />
                   </TooltipTrigger>
-                  <TooltipContent>This template is locked</TooltipContent>
+                  <TooltipContent>{t('This template is locked')}</TooltipContent>
                 </Tooltip>
               </TooltipProvider>
             ) : null,
         }),
         columnHelper.display({
           id: 'actions',
-          header: 'Actions',
+          header: t('Actions'),
           cell: info => {
             const template = info.row.original;
             const isEditing = editingId === template.id;
@@ -166,7 +167,7 @@ export function TemplateManager({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {template.isLocked ? 'Load template (read-only)' : 'Load template'}
+                      {template.isLocked ? t('Load template (read-only)') : t('Load template')}
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -185,7 +186,9 @@ export function TemplateManager({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {template.isLocked ? 'Cannot rename locked template' : 'Rename template'}
+                      {template.isLocked
+                        ? t('Cannot rename locked template')
+                        : t('Rename template')}
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -203,7 +206,7 @@ export function TemplateManager({
                         <Copy className="size-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Duplicate template</TooltipContent>
+                    <TooltipContent>{t('Duplicate template')}</TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
 
@@ -221,7 +224,9 @@ export function TemplateManager({
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent>
-                      {template.isLocked ? 'Cannot delete locked template' : 'Delete template'}
+                      {template.isLocked
+                        ? t('Cannot delete locked template')
+                        : t('Delete template')}
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -248,13 +253,15 @@ export function TemplateManager({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Template Manager</DialogTitle>
-          <DialogDescription>Select a template to load, duplicate, or delete.</DialogDescription>
+          <DialogTitle>{t('Template Manager')}</DialogTitle>
+          <DialogDescription>
+            {t('Select a template to load, duplicate, or delete.')}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
           <Input
-            placeholder="Filter templates..."
+            placeholder={t('Filter templates...')}
             value={globalFilter}
             onChange={e => setGlobalFilter(e.target.value)}
             className="max-w-sm"
@@ -292,7 +299,7 @@ export function TemplateManager({
                       colSpan={columns.length}
                       className="h-24 text-center text-muted-foreground"
                     >
-                      No templates found.
+                      {t('No templates found.')}
                     </TableCell>
                   </TableRow>
                 )}

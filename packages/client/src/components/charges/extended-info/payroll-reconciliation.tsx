@@ -10,6 +10,8 @@ import {
   type SalaryChargePayrollQuery,
 } from '../../../gql/graphql.js';
 import { formatIls, formatMonth } from '../../../helpers/payroll.js';
+import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import { getFinancialEntityHref, ROUTES } from '../../../router/routes.js';
 import { PayrollErrorAlert } from '../../payroll/payroll-error.js';
@@ -80,13 +82,13 @@ import { SalaryChargeReimbursements } from './salary-reimbursements.js';
 `;
 
 const KIND_LABELS: Record<PayrollReconciliationKind, string> = {
-  [PayrollReconciliationKind.NetSalary]: 'Net salary',
-  [PayrollReconciliationKind.PensionFund]: 'Pension fund',
-  [PayrollReconciliationKind.TrainingFund]: 'Training fund',
-  [PayrollReconciliationKind.Funds]: 'Pension and training funds',
-  [PayrollReconciliationKind.SocialSecurity]: 'Bituach Leumi',
-  [PayrollReconciliationKind.IncomeTax]: 'Income tax',
-  [PayrollReconciliationKind.Unexpected]: 'Unexpected payment',
+  [PayrollReconciliationKind.NetSalary]: t('Net salary'),
+  [PayrollReconciliationKind.PensionFund]: t('Pension fund'),
+  [PayrollReconciliationKind.TrainingFund]: t('Training fund'),
+  [PayrollReconciliationKind.Funds]: t('Pension and training funds'),
+  [PayrollReconciliationKind.SocialSecurity]: t('Bituach Leumi'),
+  [PayrollReconciliationKind.IncomeTax]: t('Income tax'),
+  [PayrollReconciliationKind.Unexpected]: t('Unexpected payment'),
 };
 
 type SalaryChargeData = Extract<SalaryChargePayrollQuery['charge'], { __typename: 'SalaryCharge' }>;
@@ -110,7 +112,13 @@ export function ReconciliationTable({
             data-testid="reconciliation-balanced"
           >
             <CheckCircle2 className="size-4" />
-            Every payment matches the {expectedLabel}
+            {expectedLabel === 'approved run'
+              ? t('Every payment matches the approved run')
+              : expectedLabel === 'calculated payroll'
+                ? t('Every payment matches the calculated payroll')
+                : expectedLabel === 'salary records'
+                  ? t('Every payment matches the salary records')
+                  : t('Every payment matches the {expected}', { expected: expectedLabel })}
           </span>
         ) : (
           <span
@@ -118,9 +126,11 @@ export function ReconciliationTable({
             data-testid="reconciliation-unbalanced"
           >
             <XCircle className="size-4" />
-            {reconciliation.lines.filter(line => !line.matched).length} line
-            {reconciliation.lines.filter(line => !line.matched).length === 1 ? '' : 's'} do not
-            match
+            {reconciliation.lines.filter(line => !line.matched).length === 1
+              ? t('1 line does not match')
+              : t('{count} lines do not match', {
+                  count: reconciliation.lines.filter(line => !line.matched).length,
+                })}
           </span>
         )}
       </div>
@@ -128,11 +138,11 @@ export function ReconciliationTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Paid to</TableHead>
-              <TableHead>For</TableHead>
-              <TableHead className="text-right">Expected</TableHead>
-              <TableHead className="text-right">Paid</TableHead>
-              <TableHead className="text-right">Difference</TableHead>
+              <TableHead>{t('Paid to')}</TableHead>
+              <TableHead>{t('For')}</TableHead>
+              <TableHead className="text-end">{t('Expected')}</TableHead>
+              <TableHead className="text-end">{t('Paid')}</TableHead>
+              <TableHead className="text-end">{t('Difference')}</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
@@ -140,7 +150,7 @@ export function ReconciliationTable({
             {reconciliation.lines.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center text-gray-500">
-                  No salary records or payments yet
+                  {t('No salary records or payments yet')}
                 </TableCell>
               </TableRow>
             ) : (
@@ -159,17 +169,17 @@ export function ReconciliationTable({
                         {line.counterparty.name}
                       </Link>
                     ) : (
-                      <span className="text-gray-500">Unknown</span>
+                      <span className="text-gray-500">{t('Unknown')}</span>
                     )}
                   </TableCell>
                   <TableCell>{KIND_LABELS[line.kind] ?? line.kind}</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                  <TableCell className="text-end tabular-nums">
                     {formatIls(line.expected)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{formatIls(line.paid)}</TableCell>
+                  <TableCell className="text-end tabular-nums">{formatIls(line.paid)}</TableCell>
                   <TableCell
                     className={cn(
-                      'text-right tabular-nums',
+                      'text-end tabular-nums',
                       !line.matched && 'font-medium text-red-800',
                     )}
                   >
@@ -177,14 +187,14 @@ export function ReconciliationTable({
                   </TableCell>
                   <TableCell>
                     {line.deferred ? (
-                      <Badge variant="outline" title="Paid with the next month's payroll">
-                        Next month
+                      <Badge variant="outline" title={t("Paid with the next month's payroll")}>
+                        {t('Next month')}
                       </Badge>
                     ) : line.matched ? (
-                      <CheckCircle2 className="size-4 text-green-700" aria-label="Matched" />
+                      <CheckCircle2 className="size-4 text-green-700" aria-label={t('Matched')} />
                     ) : (
                       <Badge variant="outline" className="border-red-300 text-red-800">
-                        Mismatch
+                        {t('Mismatch')}
                       </Badge>
                     )}
                   </TableCell>
@@ -209,7 +219,7 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
     return <AccounterBarSpinner />;
   }
   if (error) {
-    return <PayrollErrorAlert error={error} subject="the payroll reconciliation" />;
+    return <PayrollErrorAlert error={error} subject={t('the payroll reconciliation')} />;
   }
   const charge = data?.charge;
   if (charge?.__typename !== 'SalaryCharge') {
@@ -223,7 +233,7 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {run ? (
           <>
-            <span>Filled from the payroll run of</span>
+            <span>{t('Filled from the payroll run of')}</span>
             <Link
               className="font-medium text-blue-700 hover:underline"
               to={ROUTES.PAYROLL.MONTH(run.month)}
@@ -232,15 +242,18 @@ export function SalaryChargePayroll({ chargeId }: { chargeId: string }): ReactEl
             </Link>
             <RunStatusBadge status={run.status} />
             <span className="text-gray-500">
-              {run.totals.workerCount} employees, net {formatIls(run.totals.net)}
+              {t('{count} employees, net {net}', {
+                count: run.totals.workerCount,
+                net: formatIls(run.totals.net),
+              })}
             </span>
           </>
         ) : calculated.status === ChargePayrollStatus.HasRecords ? (
           <span className="text-gray-500">
-            Not linked to a payroll run (imported from a file or entered by hand).
+            {t('Not linked to a payroll run (imported from a file or entered by hand).')}
           </span>
         ) : (
-          <span className="text-gray-500">No salary records yet.</span>
+          <span className="text-gray-500">{t('No salary records yet.')}</span>
         )}
       </div>
       {calculated.status === ChargePayrollStatus.HasRecords ? (
@@ -266,27 +279,40 @@ type Calculated = SalaryChargeData['calculatedPayroll'];
  */
 function CalculatedPayroll({ calculated }: { calculated: Calculated }): ReactElement {
   const month = calculated.month ? formatMonth(calculated.month) : null;
-  const what =
-    calculated.source === ChargePayrollSource.ApprovedRun
-      ? `the approved payroll run of ${month}`
-      : `the payroll Accounter calculates for ${month}`;
+  const approved = calculated.source === ChargePayrollSource.ApprovedRun;
   return (
     <div className="flex flex-col gap-2" data-testid="calculated-payroll">
       {calculated.status === ChargePayrollStatus.Matches && (
         <p className="text-sm">
-          The payments match {what}. Generating the ledger of this charge writes its salary records.
+          {approved
+            ? t(
+                'The payments match the approved payroll run of {month}. Generating the ledger of this charge writes its salary records.',
+                { month: month ?? '' },
+              )
+            : t(
+                'The payments match the payroll Accounter calculates for {month}. Generating the ledger of this charge writes its salary records.',
+                { month: month ?? '' },
+              )}
         </p>
       )}
       {calculated.status === ChargePayrollStatus.Differs && (
         <p className="text-sm text-red-800" data-testid="calculated-payroll-differs">
-          The payments do not match {what}, so no salary records were written. Fix the workers&apos;
-          facts or the earlier months, or enter the records from the payroll accountant&apos;s
-          report.
+          {approved
+            ? t(
+                "The payments do not match the approved payroll run of {month}, so no salary records were written. Fix the workers' facts or the earlier months, or enter the records from the payroll accountant's report.",
+                { month: month ?? '' },
+              )
+            : t(
+                "The payments do not match the payroll Accounter calculates for {month}, so no salary records were written. Fix the workers' facts or the earlier months, or enter the records from the payroll accountant's report.",
+                { month: month ?? '' },
+              )}
         </p>
       )}
       {calculated.status !== ChargePayrollStatus.Matches &&
         calculated.status !== ChargePayrollStatus.Differs &&
-        calculated.reason && <p className="text-sm text-gray-600">{calculated.reason}</p>}
+        calculated.reason && (
+          <p className="text-sm text-gray-600">{serverText(calculated.reason)}</p>
+        )}
       {calculated.reconciliation && (
         <ReconciliationTable
           reconciliation={calculated.reconciliation}

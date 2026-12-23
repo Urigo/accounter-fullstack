@@ -8,6 +8,7 @@ import {
   Shaam6111ValidationIssuesFragmentDoc,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Button } from '../../../ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { BalanceSheetTab } from './balance-sheet-tab.js';
@@ -56,7 +57,7 @@ export function Shaam6111ReportContent({
   const { isValid, issues } = getFragmentData(Shaam6111ValidationIssuesFragmentDoc, validation);
   const headerWarnings = issues
     .filter(issue => issue.path?.startsWith('header'))
-    .map(issue => issue.message);
+    .map(issue => serverText(issue.message));
   const year = Number.parseInt(selectedYear, 10);
   const referenceReportData = getFragmentData(Shaam6111DataContentFragmentDoc, referenceData);
   const [activeTab, setActiveTab] = useState('header');

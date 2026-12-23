@@ -33,6 +33,7 @@ import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard.js';
 import { useUpdateBusiness } from '@/hooks/use-update-business.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
 import { UserContext } from '@/providers/user-provider.js';
+import { t } from '../../i18n/index.js';
 import type {
   ContactInfoSection_business$data,
   ContactInfoSection_business$key,
@@ -72,8 +73,8 @@ const businessFragment = graphql`
 `;
 
 const contactInfoSchema = z.object({
-  businessName: z.string().min(1, 'Business name is required'),
-  locality: z.string().min(1, 'Locality is required'),
+  businessName: z.string().min(1, t('Business name is required')),
+  locality: z.string().min(1, t('Locality is required')),
   localName: z.string().optional(),
   govId: z.string().optional(),
   address: z.string().optional(),
@@ -81,14 +82,14 @@ const contactInfoSchema = z.object({
   zipCode: z.string().optional(),
   localAddress: z.string().optional(),
   phone: z.string().optional(),
-  website: z.url('Invalid URL').optional().or(z.literal('')),
+  website: z.url(t('Invalid URL')).optional().or(z.literal('')),
   generalContacts: z
     .array(z.email())
-    .refine(hasNoDuplicateEmails, { message: 'Contacts must be unique' })
+    .refine(hasNoDuplicateEmails, { message: t('Contacts must be unique') })
     .optional(),
   billingEmails: z
     .array(z.email())
-    .refine(hasNoDuplicateEmails, { message: 'Billing emails must be unique' })
+    .refine(hasNoDuplicateEmails, { message: t('Billing emails must be unique') })
     .optional(),
 });
 
@@ -160,7 +161,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
   });
   useUnsavedChangesGuard(
     Object.keys(form.formState.dirtyFields).length > 0,
-    'You have unsaved changes in the contact info. Discard them and leave?',
+    t('You have unsaved changes in the contact info. Discard them and leave?'),
   );
 
   // handle countries
@@ -309,8 +310,8 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Contact Information</CardTitle>
-        <CardDescription>Business contact details and address information</CardDescription>
+        <CardTitle>{t('Contact Information')}</CardTitle>
+        <CardDescription>{t('Business contact details and address information')}</CardDescription>
       </CardHeader>
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -321,7 +322,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 name="businessName"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Business Name</FormLabel>
+                    <FormLabel>{t('Business Name')}</FormLabel>
                     <FormControl>
                       <Input {...field} className={dirtyFieldMarker(fieldState)} />
                     </FormControl>
@@ -335,7 +336,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 name="locality"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Locality / Country</FormLabel>
+                    <FormLabel>{t('Locality / Country')}</FormLabel>
                     <ComboBox
                       onChange={field.onChange}
                       data={countries.map(country => ({
@@ -344,7 +345,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                       }))}
                       value={field.value}
                       disabled={fetchingCountries}
-                      placeholder="Scroll to see all options"
+                      placeholder={t('Scroll to see all options')}
                       formPart
                       triggerProps={{
                         className: dirtyFieldMarker(fieldState),
@@ -361,11 +362,11 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                   name="localName"
                   render={({ field, fieldState }) => (
                     <FormItem>
-                      <FormLabel>Local Name</FormLabel>
+                      <FormLabel>{t('Local Name')}</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
-                          placeholder="Business name in local language"
+                          placeholder={t('Business name in local language')}
                           className={dirtyFieldMarker(fieldState)}
                         />
                       </FormControl>
@@ -380,11 +381,11 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 name="govId"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Government ID</FormLabel>
+                    <FormLabel>{t('Government ID')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter Government ID"
+                        placeholder={t('Enter Government ID')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -402,13 +403,13 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                   <FormItem className="md:col-span-2">
                     <FormLabel className="flex items-center gap-2">
                       <MapPin className="h-4 w-4" />
-                      Address
+                      {t('Address')}
                     </FormLabel>
                     <FormControl>
                       <Textarea
                         {...field}
                         rows={3}
-                        placeholder="Enter business address"
+                        placeholder={t('Enter business address')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -422,11 +423,11 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 name="city"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>City</FormLabel>
+                    <FormLabel>{t('City')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter City"
+                        placeholder={t('Enter City')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -440,11 +441,11 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 name="zipCode"
                 render={({ field, fieldState }) => (
                   <FormItem>
-                    <FormLabel>Zip Code</FormLabel>
+                    <FormLabel>{t('Zip Code')}</FormLabel>
                     <FormControl>
                       <Input
                         {...field}
-                        placeholder="Enter Zip Code"
+                        placeholder={t('Enter Zip Code')}
                         className={dirtyFieldMarker(fieldState)}
                       />
                     </FormControl>
@@ -461,13 +462,13 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                     <FormItem className="md:col-span-2">
                       <FormLabel className="flex items-center gap-2">
                         <MapPin className="h-4 w-4" />
-                        Local Address
+                        {t('Local Address')}
                       </FormLabel>
                       <FormControl>
                         <Textarea
                           {...field}
                           rows={3}
-                          placeholder="Enter address in local language"
+                          placeholder={t('Enter address in local language')}
                           className={dirtyFieldMarker(fieldState)}
                         />
                       </FormControl>
@@ -484,7 +485,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                   <FormItem>
                     <FormLabel className="flex items-center gap-2">
                       <Phone className="h-4 w-4" />
-                      Phone
+                      {t('Phone')}
                     </FormLabel>
                     <FormControl>
                       <Input
@@ -506,7 +507,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                   <FormItem>
                     <FormLabel className="flex items-center gap-2">
                       <Globe className="h-4 w-4" />
-                      Website
+                      {t('Website')}
                     </FormLabel>
                     <FormControl>
                       <Input
@@ -528,7 +529,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                   <FormItem className="md:col-span-2">
                     <FormLabel className="flex items-center gap-2">
                       <Mail className="h-4 w-4" />
-                      General Contacts
+                      {t('General Contacts')}
                     </FormLabel>
                     <FormControl>
                       <div className="space-y-2">
@@ -538,12 +539,12 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                           }
                         >
                           {field.value?.map((contact, index) => (
-                            <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                            <Badge key={index} variant="secondary" className="gap-1 pe-1">
                               {contact}
                               <button
                                 type="button"
                                 onClick={() => removeGeneralContact(field.value ?? [], index)}
-                                className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                className="ms-1 hover:bg-muted rounded-sm p-0.5"
                               >
                                 <X className="h-3 w-3" />
                               </button>
@@ -560,7 +561,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                                 addGeneralContact(field.value ?? []);
                               }
                             }}
-                            placeholder="Add contact email"
+                            placeholder={t('Add contact email')}
                             type="email"
                           />
                           <Button
@@ -588,7 +589,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                     <FormItem className="md:col-span-2">
                       <FormLabel className="flex items-center gap-2">
                         <Mail className="h-4 w-4" />
-                        Billing Emails
+                        {t('Billing Emails')}
                       </FormLabel>
                       <FormControl>
                         <div className="space-y-2">
@@ -598,12 +599,12 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                             }
                           >
                             {field.value?.map((email, index) => (
-                              <Badge key={index} variant="secondary" className="gap-1 pr-1">
+                              <Badge key={index} variant="secondary" className="gap-1 pe-1">
                                 {email}
                                 <button
                                   type="button"
                                   onClick={() => removeBillingEmail(field.value ?? [], index)}
-                                  className="ml-1 hover:bg-muted rounded-sm p-0.5"
+                                  className="ms-1 hover:bg-muted rounded-sm p-0.5"
                                 >
                                   <X className="h-3 w-3" />
                                 </button>
@@ -620,7 +621,7 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                                   addBillingEmail(field.value ?? []);
                                 }
                               }}
-                              placeholder="Add billing email"
+                              placeholder={t('Add billing email')}
                               type="email"
                             />
                             <Button
@@ -651,8 +652,8 @@ export function ContactInfoSection({ business: businessKey, refetchBusiness }: P
                 Object.keys(form.formState.dirtyFields).length === 0
               }
             >
-              <Save className="h-4 w-4 mr-2" />
-              Save Changes
+              <Save className="h-4 w-4 me-2" />
+              {t('Save Changes')}
             </Button>
           </CardFooter>
         </form>

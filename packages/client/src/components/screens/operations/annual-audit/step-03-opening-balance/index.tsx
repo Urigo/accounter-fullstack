@@ -8,6 +8,7 @@ import {
   AnnualAuditStepStatus,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
@@ -92,34 +93,35 @@ export function Step03OpeningBalance(props: Step03Props) {
           <CollapsibleContent className="space-y-2 pt-2">
             {/* ── ERROR ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Error && (
-              <Alert variant="destructive" className="ml-8">
+              <Alert variant="destructive" className="ms-8">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Configuration Error</AlertTitle>
+                <AlertTitle>{t('Configuration Error')}</AlertTitle>
                 <AlertDescription>{statusInfo.errorMessage}</AlertDescription>
               </Alert>
             )}
 
             {/* ── NEW ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.New && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
-                <AlertTitle>No Opening Balance Required</AlertTitle>
+                <AlertTitle>{t('No Opening Balance Required')}</AlertTitle>
                 <AlertDescription>
-                  First year of both business establishment and Accounter usage — opening balance is
-                  not required.
+                  {t(
+                    'First year of both business establishment and Accounter usage — opening balance is not required.',
+                  )}
                 </AlertDescription>
               </Alert>
             )}
 
             {/* ── Missing config ── */}
             {!statusInfo && !fetching && (
-              <Alert className="ml-8">
+              <Alert className="ms-8">
                 <Info className="h-4 w-4" />
-                <AlertTitle>Configuration Incomplete</AlertTitle>
+                <AlertTitle>{t('Configuration Incomplete')}</AlertTitle>
                 <AlertDescription>
-                  Could not determine user type. Please verify the admin context&apos;s{' '}
-                  <strong>initialAccounterYear</strong> is set, and the business&apos;s{' '}
-                  <strong>registration date</strong> on its Admin tab.
+                  {t("Could not determine user type. Please verify the admin context's")}{' '}
+                  <strong>initialAccounterYear</strong> {t("is set, and the business's")}{' '}
+                  <strong>{t('registration date')}</strong> {t('on its Admin tab.')}
                 </AlertDescription>
               </Alert>
             )}
@@ -133,7 +135,7 @@ export function Step03OpeningBalance(props: Step03Props) {
                   balanceChargeId={statusInfo.balanceChargeId ?? null}
                 />
 
-                <div className="pl-8">
+                <div className="ps-8">
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
@@ -149,12 +151,13 @@ export function Step03OpeningBalance(props: Step03Props) {
             {/* ── CONTINUING: review link + approval ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Continuing && (
               <>
-                <Alert className="ml-8">
+                <Alert className="ms-8">
                   <Info className="h-4 w-4" />
-                  <AlertTitle>Verify Prior-Year Closing Balance</AlertTitle>
+                  <AlertTitle>{t('Verify Prior-Year Closing Balance')}</AlertTitle>
                   <AlertDescription className="pb-4">
-                    Prior-year closing balances are already in the system. Review the prior-year
-                    data and approve once confirmed.
+                    {t(
+                      'Prior-year closing balances are already in the system. Review the prior-year data and approve once confirmed.',
+                    )}
                   </AlertDescription>
                   <a
                     href={ROUTES.REPORTS.TRIAL_BALANCE({
@@ -164,12 +167,12 @@ export function Step03OpeningBalance(props: Step03Props) {
                     target="_blank"
                     rel="noreferrer"
                     onClick={event => event.stopPropagation()}
-                    className="text-sm text-primary underline-offset-4 hover:underline"
+                    className="text-sm text-hc-accent-fg underline-offset-4 hover:underline"
                   >
-                    View prior-year ({year - 1}) trial balance →
+                    {t('View prior-year ({year}) trial balance →', { year: year - 1 })}
                   </a>
                 </Alert>
-                <div className="pl-8">
+                <div className="ps-8">
                   <ApprovalControl
                     ownerId={adminBusinessId}
                     year={year}
