@@ -37,20 +37,25 @@ import type { LedgerGenerator } from '../../../types.js';
 export const DEFERRED_TAX_BASKET_REFERENCES = {
   PREFERRED_RATE: 'deferred-tax:preferred-rate',
   REGULAR_RATE: 'deferred-tax:regular-rate',
+  CAPITAL: 'deferred-tax:capital-loss',
 } as const satisfies Partial<Record<TaxBasketKey, string>>;
 
 const DEFERRED_TAX_BASKET_LABELS: Record<TaxBasketKey, string> = {
   ALL: '',
   PREFERRED_RATE: ' (preferred rate income)',
   REGULAR_RATE: ' (regular rate income)',
+  CAPITAL: ' (capital loss, against capital gains only)',
 };
 
+const DEFERRED_TAX_BASKET_BY_REFERENCE = new Map<string, TaxBasketKey>(
+  Object.entries(DEFERRED_TAX_BASKET_REFERENCES).map(([basket, reference]) => [
+    reference,
+    basket as TaxBasketKey,
+  ]),
+);
+
 const deferredTaxBasketOf = (reference: string | null | undefined): TaxBasketKey =>
-  reference === DEFERRED_TAX_BASKET_REFERENCES.PREFERRED_RATE
-    ? 'PREFERRED_RATE'
-    : reference === DEFERRED_TAX_BASKET_REFERENCES.REGULAR_RATE
-      ? 'REGULAR_RATE'
-      : 'ALL';
+  (reference && DEFERRED_TAX_BASKET_BY_REFERENCE.get(reference)) || 'ALL';
 
 const deferredTaxEntries = (amounts: DeferredTaxByBasket) =>
   (Object.entries(amounts) as [TaxBasketKey, number][]).filter(([, amount]) => amount > 0);

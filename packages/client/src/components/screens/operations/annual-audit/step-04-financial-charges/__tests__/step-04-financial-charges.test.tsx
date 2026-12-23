@@ -243,10 +243,10 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     expand();
 
     expect(container!.querySelectorAll('li')).toHaveLength(0);
-    expect(rowOf('Tax Expenses Charge').textContent).not.toContain('A loss year books no tax');
+    expect(rowOf('Tax Expenses Charge').textContent).not.toContain('A loss books no tax');
 
     const row = openRow('Tax Expenses Charge');
-    expect(row.textContent).toContain('A loss year books no tax');
+    expect(row.textContent).toContain('A loss books no tax');
     expect(rowOf('Depreciation Charge').querySelectorAll('li')).toHaveLength(0);
 
     act(() =>
@@ -257,7 +257,7 @@ describe('Step04FinancialCharges, charge descriptions', () => {
 
   it.each([
     ['Revaluation Charge', 'exchange revaluation tax category'],
-    ['Tax Expenses Charge', 'A loss year books no tax'],
+    ['Tax Expenses Charge', 'A loss books no tax'],
     ['Securities Fair Value Charge', 'Reverses every entry on 1/1'],
     ['Bank Deposits Revaluation Charge', 'foreign-currency bank deposits'],
     ['Depreciation Charge', 'accumulated depreciation tax category'],
