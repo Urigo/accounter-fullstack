@@ -39,6 +39,8 @@ type TaxCategoryFormProps = {
   taxCategory: TaxCategoryFormData;
   /** Called with the saved tax category's id once the update succeeded. */
   onSaved?: (taxCategoryId: string) => void;
+  /** Offers a Cancel button next to Save, for a form in a dialog. */
+  onCancel?: () => void;
   /** Shows the values without letting them be edited, and offers no way to save. */
   readOnly?: boolean;
 };
@@ -46,6 +48,7 @@ type TaxCategoryFormProps = {
 export function TaxCategoryForm({
   taxCategory,
   onSaved,
+  onCancel,
   readOnly = false,
 }: TaxCategoryFormProps): ReactElement {
   const storedValues: UpdateTaxCategoryInput = {
@@ -89,7 +92,7 @@ export function TaxCategoryForm({
       <form onSubmit={readOnly ? event => event.preventDefault() : handleSubmit(onSubmit)}>
         {/* A disabled fieldset disables every control inside it, the custom ones included. */}
         <fieldset disabled={readOnly} className="min-w-0">
-          <div className="flex flex-col gap-4 my-4">
+          <div className="flex flex-col gap-5">
             <ModifyTaxCategoryFields
               isInsert={false}
               formManager={useFormManager}
@@ -101,9 +104,14 @@ export function TaxCategoryForm({
         </fieldset>
 
         {!readOnly && (
-          <div className="flex justify-end mt-4">
+          <div className="mt-6 flex justify-end gap-3">
+            {onCancel && (
+              <Button type="button" variant="outline" onClick={onCancel}>
+                {t('Cancel')}
+              </Button>
+            )}
             <Button type="submit" disabled={updatingInProcess || fetching}>
-              {t('Update')}
+              {t('Save')}
             </Button>
           </div>
         )}

@@ -135,6 +135,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - Return type: `ReactElement`.
 - shadcn/ui components imported from `./ui/<component>.js`.
 - Prefer core Tailwind utility classes over arbitrary values.
+- A form with more than a few fields opens in the side panel of `src/components/common/form-panel`:
+  `FormPanel` in the modal, `FormPanelForm` around the fields, and `FormSection` for each group. The
+  panel owns Cancel, Save, the ⌘/Ctrl+Enter shortcut and the question about unsaved changes. The
+  submit handler closes it only after the save succeeded. A form of a few fields stays a `Dialog`.
 
 ## Testing
 

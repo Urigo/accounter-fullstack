@@ -1,11 +1,7 @@
 import type { ReactElement } from 'react';
 import { t } from '../../../i18n/index.js';
-import {
-  CopyToClipboardButton,
-  EditTransaction,
-  PopUpDrawer,
-  UnlinkTransactionButton,
-} from '../index.js';
+import { FormPanel, RecordId } from '../form-panel/index.js';
+import { EditTransaction, UnlinkTransactionButton } from '../index.js';
 
 interface Props {
   transactionID?: string;
@@ -20,29 +16,22 @@ export const EditTransactionModal = ({
 }: Props): ReactElement | null => {
   if (!transactionID) return null;
   return (
-    <PopUpDrawer
-      modalSize="fit-content"
-      position="bottom"
-      title={
-        <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">{t('Edit Transaction:')}</h1>
-          <div className="flex flex-row gap-2">
-            {t('ID:')} {transactionID}
-            <CopyToClipboardButton content={transactionID} />
-            <UnlinkTransactionButton
-              transactionId={transactionID}
-              onChange={() => {
-                onChange();
-                close();
-              }}
-            />
-          </div>
-        </div>
-      }
-      opened={!!transactionID}
+    <FormPanel
+      key={transactionID}
       onClose={close}
+      title={t('Edit Transaction')}
+      description={<RecordId id={transactionID} />}
+      actions={
+        <UnlinkTransactionButton
+          transactionId={transactionID}
+          onChange={() => {
+            onChange();
+            close();
+          }}
+        />
+      }
     >
       <EditTransaction transactionID={transactionID} onDone={close} onChange={onChange} />
-    </PopUpDrawer>
+    </FormPanel>
   );
 };

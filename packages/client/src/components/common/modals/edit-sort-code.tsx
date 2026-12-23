@@ -2,7 +2,6 @@ import { useState, type ReactElement } from 'react';
 import { Edit } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
-import { toast } from 'sonner';
 import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateSortCode } from '../../../hooks/use-update-sort-code.js';
@@ -10,6 +9,7 @@ import { t } from '../../../i18n/index.js';
 import type { EditSortCodeQuery } from '../../../relay/__generated__/EditSortCodeQuery.graphql.js';
 import { useFormQuery } from '../../../relay/form-query.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -47,11 +47,11 @@ export function EditSortCode({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="icon">
+        <Button variant="outline" size="icon" aria-label={t('Edit Sort Code')}>
           <Edit />
         </Button>
       </DialogTrigger>
-      <DialogContent className="w-[400px] max-w-screen-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t('Edit Sort Code')}</DialogTitle>
         </DialogHeader>
@@ -81,19 +81,20 @@ function ModalContent({ sortCodeKey, ownerId, close, onAdd }: ModalContentProps)
 
   const sortCode = data?.sortCode;
 
-  if (!sortCode && !fetching) {
-    toast.error(t('Error'), {
-      description: t("Couldn't find sort code"),
-    });
+  if (fetching) {
+    return <AccounterSpinner className="mx-auto my-8" />;
   }
 
-  return fetching ? (
-    <AccounterSpinner />
-  ) : sortCode ? (
-    <EditSortCodeForm sortCode={sortCode} close={close} onAdd={onAdd} />
-  ) : (
-    <div>{t('Sort code not found')}</div>
-  );
+  if (!sortCode) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>{t('Error')}</AlertTitle>
+        <AlertDescription>{t("Couldn't find sort code")}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  return <EditSortCodeForm sortCode={sortCode} close={close} onAdd={onAdd} />;
 }
 
 export type EditSortCodeVariables = Partial<Omit<AddSortCodeMutationVariables, 'key'>> &
@@ -149,13 +150,19 @@ function EditSortCodeForm({ sortCode, close, onAdd }: EditSortCodeFormProps): Re
   return (
     <Form {...useFormManager}>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <div className="flex flex-col gap-4 my-4">
+        <div className="flex flex-col gap-5">
           <ModifySortCodeFields isInsert={false} formManager={useFormManager} />
         </div>
 
-        <div className="flex justify-end mt-4">
-          <Button type="submit" disabled={updatingInProcess}>
-            {t('Update')}
+        <div className="mt-6 flex justify-end gap-3">
+          <Button type="button" variant="outline" onClick={close}>
+            {t('Cancel')}
+          </Button>
+          <Button
+            type="submit"
+            disabled={updatingInProcess || Object.keys(dirtyBusinessFields).length === 0}
+          >
+            {t('Save')}
           </Button>
         </div>
       </form>
