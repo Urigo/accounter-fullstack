@@ -1,3 +1,4 @@
+import { GraphQLError } from 'graphql';
 import type { BusinessTripAttendeeStayInput } from '../../../__generated__/types.js';
 import { IGetBusinessesByIdsResult } from '../../financial-entities/types.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
@@ -8,35 +9,44 @@ import type { BusinessTripsModule } from '../types.js';
 export const businessTripAttendeesResolvers: BusinessTripsModule.Resolvers = {
   Mutation: {
     insertBusinessTripAttendee: async (_, { fields }, { injector }) => {
-      return injector
+      const [attendee] = await injector
         .get(BusinessTripAttendeesProvider)
         .addBusinessTripAttendees({
           businessId: fields.attendeeId,
           businessTripId: fields.businessTripId,
           arrival: fields.arrivalDate,
           departure: fields.departureDate,
-        })
-        .then(res => res[0].attendee_business_id);
+        });
+      if (!attendee) {
+        throw new GraphQLError('Attendee is already part of this business trip');
+      }
+      return attendee.attendee_business_id;
     },
     updateBusinessTripAttendee: async (_, { fields }, { injector }) => {
-      return injector
+      const [attendee] = await injector
         .get(BusinessTripAttendeesProvider)
         .updateBusinessTripAttendee({
           attendeeBusinessId: fields.attendeeId,
           businessTripId: fields.businessTripId,
           arrival: fields.arrivalDate,
           departure: fields.departureDate,
-        })
-        .then(res => res[0].attendee_business_id);
+        });
+      if (!attendee) {
+        throw new GraphQLError('Attendee not found on this business trip');
+      }
+      return attendee.attendee_business_id;
     },
     deleteBusinessTripAttendee: async (_, { fields }, { injector }) => {
-      return injector
+      const [attendee] = await injector
         .get(BusinessTripAttendeesProvider)
         .removeBusinessTripAttendees({
           businessId: fields.attendeeId,
           businessTripId: fields.businessTripId,
-        })
-        .then(res => !!res[0].attendee_business_id);
+        });
+      if (!attendee) {
+        throw new GraphQLError('Attendee not found on this business trip');
+      }
+      return true;
     },
   },
   BusinessTripAttendee: {
