@@ -127,6 +127,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.Running,
           affectedCount: null,
           errors: null,
+          notes: null,
         },
         {
           __typename: 'OwnTransferCounterpartySet',
@@ -147,6 +148,7 @@ describe('ManualAutomations screen', () => {
           state: ManualAutomationStepState.CompletedWithErrors,
           affectedCount: 2,
           errors: [leftToMerge],
+          notes: null,
         },
       ],
     });
