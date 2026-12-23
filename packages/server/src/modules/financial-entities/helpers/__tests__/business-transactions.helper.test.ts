@@ -3,6 +3,7 @@ import { Currency } from '../../../../shared/enums.js';
 import type { RawBusinessTransactionsSum } from '../../../../shared/types/index.js';
 import {
   applyOpeningBalances,
+  closeProfitLossBalances,
   handleBusinessLedgerRecord,
   isProfitLossSortCode,
 } from '../business-transactions.helper.js';
@@ -117,5 +118,31 @@ describe('applyOpeningBalances', () => {
     expect(priorYearsResult).toBe(800);
     const closingTotal = Object.values(sums).reduce((total, sum) => total + closing(sum), 0);
     expect(closingTotal + priorYearsResult).toBeCloseTo(0);
+  });
+});
+
+describe('closeProfitLossBalances', () => {
+  const isProfitLoss = (id: string) => PROFIT_LOSS.has(id);
+
+  it('keeps balance-sheet balances and sums profit and loss balances into the prior years result', () => {
+    const { openingBalances, priorYearsResult } = closeProfitLossBalances(
+      [
+        [BANK, -400],
+        [CUSTOMER, -400],
+        [REVENUE, 1000],
+        [EXPENSE, -200],
+      ],
+      isProfitLoss,
+    );
+
+    expect(Object.fromEntries(openingBalances)).toEqual({ [BANK]: -400, [CUSTOMER]: -400 });
+    expect(priorYearsResult).toBe(800);
+  });
+
+  it('returns nothing for books with no earlier records', () => {
+    const { openingBalances, priorYearsResult } = closeProfitLossBalances([], isProfitLoss);
+
+    expect(openingBalances.size).toBe(0);
+    expect(priorYearsResult).toBe(0);
   });
 });
