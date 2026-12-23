@@ -3,7 +3,9 @@ import { Currency } from '../../../../shared/enums.js';
 import {
   balancePeriodKey,
   balancePeriodsBetween,
+  sumBankBalances,
   summarizeBalanceReport,
+  type AccountBalanceRow,
   type BalanceReportRow,
 } from '../balance-report.helper.js';
 
@@ -78,5 +80,47 @@ describe('summarizeBalanceReport', () => {
 
   it('refuses a transaction outside the dates instead of dropping it', () => {
     expect(() => summarizeBalanceReport([row(4, '1', '1')], range)).toThrow('2026-04');
+  });
+});
+
+describe('sumBankBalances', () => {
+  const held = (currency: Currency, balance: string, event_date: string): AccountBalanceRow =>
+    ({ currency, balance, event_date }) as AccountBalanceRow;
+  // Shekels per unit.
+  const rates = { exchange_date: '2026-01-30', usd: '3.7', eur: '4.07', gbp: null } as never;
+
+  it('adds up the accounts in dollars and per currency, as of the newest report', () => {
+    expect(
+      sumBankBalances(
+        [
+          held(Currency.Ils, '370', '2026-01-10'),
+          held(Currency.Usd, '50', '2026-01-28'),
+          held(Currency.Eur, '100', '2025-12-01'),
+          held(Currency.Usd, '-20', '2026-01-05'),
+          held(Currency.Gbp, '0', '2026-01-02'),
+        ],
+        rates,
+      ),
+    ).toEqual({
+      usd: expect.closeTo(100 + 30 + 110, 6),
+      byCurrency: new Map([
+        [Currency.Ils, 370],
+        [Currency.Usd, 30],
+        [Currency.Eur, 100],
+      ]),
+      asOfDate: '2026-01-28',
+      unconvertedCurrencies: [],
+    });
+  });
+
+  it('names what it cannot convert instead of counting it as nothing', () => {
+    const rows = [held(Currency.Gbp, '5', '2026-01-02'), held(Currency.Usd, '7', '2026-01-02')];
+    expect(sumBankBalances(rows, rates)).toMatchObject({ usd: 7, unconvertedCurrencies: ['GBP'] });
+    expect(sumBankBalances(rows, null)).toMatchObject({ usd: 7, unconvertedCurrencies: ['GBP'] });
+  });
+
+  it('tells no reported balance from a balance of zero', () => {
+    expect(sumBankBalances([], rates)).toBeNull();
+    expect(sumBankBalances([held(Currency.Usd, '0', '2026-01-02')], rates)).toMatchObject({ usd: 0 });
   });
 });

@@ -5,12 +5,13 @@ import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import type { ChartConfig } from '../../../ui/chart.js';
 
-/** The report's four figures. One name and one colour each, in the chart, the tiles and the table. */
+/** The report's figures. One name and one colour each, in the chart, the tiles and the table. */
 export const SERIES = {
   income: { label: t('Income'), color: 'var(--hc-meadow-clover)' },
   expense: { label: t('Expense'), color: 'var(--hc-meadow-propolis)' },
   net: { label: t('Net'), color: 'var(--hc-text-primary)' },
-  cumulativeNet: { label: t('Running net'), color: 'var(--hc-meadow-borage)' },
+  bankBalance: { label: t('Bank balance'), color: 'var(--hc-meadow-borage)' },
+  cumulativeNet: { label: t('Running net'), color: 'var(--hc-meadow-honey)' },
 } satisfies ChartConfig;
 
 export type SeriesKey = keyof typeof SERIES;

@@ -10,14 +10,13 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IDeleteFinancialAccountParams,
   IDeleteFinancialAccountQuery,
+  IGetAccountBalancesAtDatesQuery,
   IGetAllFinancialAccountsQuery,
   IGetAllFinancialAccountsResult,
   IGetFinancialAccountsByAccountIDsQuery,
   IGetFinancialAccountsByAccountNumbersQuery,
   IGetFinancialAccountsByOwnerIdsQuery,
   IGetLastImportedAtByAccountIdsQuery,
-  IGetLatestAccountBalancesParams,
-  IGetLatestAccountBalancesQuery,
   IInsertFinancialAccountsParams,
   IInsertFinancialAccountsQuery,
   IUpdateFinancialAccountParams,
@@ -97,7 +96,8 @@ const deleteFinancialAccount = sql<IDeleteFinancialAccountQuery>`
       `;
 
 /**
- * The newest balance each bank reported, per (account, currency).
+ * The newest balance each bank reported on or before each of the given days, per (account,
+ * currency). A day before an account's first reported balance has no row for it.
  *
  * `transactions.current_balance` cannot be read on its own: the column is NOT
  * NULL, so every ingestion trigger that has no balance to store writes `0`
@@ -123,6 +123,11 @@ const deleteFinancialAccount = sql<IDeleteFinancialAccountQuery>`
  * - Otsar Hahayal foreign currency: only rows whose `balance` the bank filled
  *   in. The statement carries no ordering, so two such rows on one day fall
  *   through to insertion time.
+ * - Payoneer: rows with `balance`, which Payoneer states after its fee; the time of the activity
+ *   orders the day. The fee transaction shares the raw row, so either one carries that balance.
+ *
+ * `spans` then says from which day until which day each day's closing balance stood, so many days
+ * are answered by one pass over the balances.
  *
  * The join back to `transactions` supplies the account, the owner and RLS.
  * The raw tables are under RLS themselves and read through the request's
@@ -130,7 +135,7 @@ const deleteFinancialAccount = sql<IDeleteFinancialAccountQuery>`
  *
  * A new source that reports balances is a new branch here.
  */
-const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
+const getAccountBalancesAtDates = sql<IGetAccountBalancesAtDatesQuery>`
   WITH observations AS (
     SELECT rl.id AS source_id, 'POALIM_ILS' AS source, src.current_balance::NUMERIC AS balance, src.serial_number::BIGINT AS day_sequence
     FROM accounter_schema.poalim_ils_account_transactions src
@@ -154,30 +159,57 @@ const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
     FROM accounter_schema.otsar_hahayal_foreign_account_transactions src
     JOIN accounter_schema.transactions_raw_list rl ON rl.otsar_hahayal_foreign_id = src.id
     WHERE src.balance IS NOT NULL
+    UNION ALL
+    SELECT rl.id, 'PAYONEER', src.balance::NUMERIC, (EXTRACT(EPOCH FROM src.activity_date) * 1000)::BIGINT
+    FROM accounter_schema.payoneer_transactions src
+    JOIN accounter_schema.transactions_raw_list rl ON rl.payoneer_id = src.id
+    WHERE src.balance IS NOT NULL
+  ),
+  closings AS (
+    SELECT DISTINCT ON (t.account_id, t.currency, t.event_date)
+      t.id AS transaction_id,
+      t.account_id,
+      t.owner_id,
+      t.currency,
+      o.balance,
+      o.source,
+      t.event_date,
+      t.debit_date
+    FROM observations o
+    JOIN accounter_schema.transactions t ON t.source_id = o.source_id
+    JOIN accounter_schema.financial_accounts fa ON fa.id = t.account_id
+    WHERE fa.type = 'BANK_ACCOUNT'
+      AND ($accountIds::UUID[] IS NULL OR t.account_id = ANY($accountIds::UUID[]))
+      AND ($ownerIds::UUID[] IS NULL OR t.owner_id = ANY($ownerIds::UUID[]))
+    ORDER BY
+      t.account_id,
+      t.currency,
+      t.event_date,
+      o.day_sequence DESC NULLS LAST,
+      t.created_at DESC,
+      t.id DESC
+  ),
+  spans AS (
+    SELECT
+      closings.*,
+      LEAD(event_date) OVER (PARTITION BY account_id, currency ORDER BY event_date) AS next_event_date
+    FROM closings
   )
-  SELECT DISTINCT ON (t.account_id, t.currency)
-    t.id AS transaction_id,
-    t.account_id,
-    t.owner_id,
-    t.currency::TEXT AS currency,
-    o.balance AS "balance!",
-    o.source AS "source!",
-    t.event_date,
-    t.debit_date
-  FROM observations o
-  JOIN accounter_schema.transactions t ON t.source_id = o.source_id
-  JOIN accounter_schema.financial_accounts fa ON fa.id = t.account_id
-  WHERE fa.type = 'BANK_ACCOUNT'
-    AND ($accountIds::UUID[] IS NULL OR t.account_id = ANY($accountIds::UUID[]))
-    AND ($ownerIds::UUID[] IS NULL OR t.owner_id = ANY($ownerIds::UUID[]))
-    AND ($asOfDate ::TEXT IS NULL OR t.event_date <= $asOfDate ::DATE)
-  ORDER BY
-    t.account_id,
-    t.currency,
-    t.event_date DESC,
-    o.day_sequence DESC NULLS LAST,
-    t.created_at DESC,
-    t.id DESC;`;
+  SELECT
+    days.as_of::TEXT AS "as_of!",
+    s.transaction_id,
+    s.account_id,
+    s.owner_id,
+    s.currency::TEXT AS currency,
+    s.balance AS "balance!",
+    s.source AS "source!",
+    s.event_date,
+    s.debit_date
+  FROM unnest($asOfDates!::TEXT[]::DATE[]) AS days (as_of)
+  JOIN spans s
+    ON s.event_date <= days.as_of
+    AND (s.next_event_date IS NULL OR s.next_event_date > days.as_of)
+  ORDER BY days.as_of, s.account_id, s.currency;`;
 
 @Injectable({
   scope: Scope.Operation,
@@ -258,19 +290,34 @@ export class FinancialAccountsProvider {
     return result;
   }
 
-  public async getLatestAccountBalances(params: {
+  /** The balances that stood at the end of each day of `asOfDates`; `as_of` names the day. */
+  public async getAccountBalancesAtDates(params: {
     accountIds?: readonly string[] | null;
     /** Owning businesses to restrict to; defense in depth on top of RLS. */
     ownerIds?: readonly string[] | null;
+    asOfDates: readonly string[];
+  }) {
+    return getAccountBalancesAtDates.run(
+      {
+        // An empty list means no filter, as a missing one does.
+        accountIds: params.accountIds?.length ? [...params.accountIds] : null,
+        ownerIds: params.ownerIds?.length ? [...params.ownerIds] : null,
+        asOfDates: [...params.asOfDates],
+      },
+      this.db,
+    );
+  }
+
+  /** The newest balances, or the ones that stood at the end of `asOfDate`. */
+  public async getLatestAccountBalances({
+    asOfDate,
+    ...params
+  }: {
+    accountIds?: readonly string[] | null;
+    ownerIds?: readonly string[] | null;
     asOfDate?: string | null;
   }) {
-    const queryParams: IGetLatestAccountBalancesParams = {
-      // An empty list means no filter, as a missing one does.
-      accountIds: params.accountIds?.length ? [...params.accountIds] : null,
-      ownerIds: params.ownerIds?.length ? [...params.ownerIds] : null,
-      asOfDate: params.asOfDate ?? null,
-    };
-    return getLatestAccountBalances.run(queryParams, this.db);
+    return this.getAccountBalancesAtDates({ ...params, asOfDates: [asOfDate ?? 'infinity'] });
   }
 
   public async updateFinancialAccount(params: IUpdateFinancialAccountParams) {

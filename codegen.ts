@@ -85,6 +85,8 @@ const config: CodegenConfig = {
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
+          BalanceReport: '../modules/reports/types.js#BalanceReportProto',
+          BalanceReportBankBalance: '../modules/reports/types.js#BalanceReportBankBalanceProto',
           BalanceReportPeriod: '../modules/reports/types.js#BalanceReportPeriodProto',
           BalanceReportTotals: '../modules/reports/types.js#BalanceReportTotalsProto',
           BalanceTransactions:
@@ -172,7 +174,7 @@ const config: CodegenConfig = {
             '../modules/financial-entities/types.js#IGetFinancialEntitiesByIdsResult',
           ForeignSecuritiesCharge: '../modules/charges/types.js#IGetChargesByIdsResult',
           FinancialAccountBalance:
-            '../modules/financial-accounts/types.js#IGetLatestAccountBalancesResult',
+            '../modules/financial-accounts/types.js#IGetAccountBalancesAtDatesResult',
           ForeignSecuritiesFinancialAccount:
             '../modules/financial-accounts/types.js#IGetFinancialAccountsByOwnerIdsResult',
           GreenInvoiceClient: 'string',

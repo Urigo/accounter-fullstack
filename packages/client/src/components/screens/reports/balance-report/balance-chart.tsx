@@ -31,8 +31,9 @@ type Props = {
 };
 
 /**
- * Money in above the line and out below it, on one bar a period, with the period's net and the
- * running net as lines over them. Everything is in USD, on one axis.
+ * Money in above the line and out below it, on one bar a period, with the period's net and what the
+ * bank accounts held at its end as lines over them. The running net starts hidden: it takes the
+ * balance's place only where no bank reports one. Everything is in USD, on one axis.
  */
 export function BalanceChart({
   report,
@@ -61,31 +62,40 @@ export function BalanceChart({
           cumulativeNet {
             raw
           }
+          bankBalance {
+            total {
+              raw
+            }
+          }
         }
       }
     `,
     report,
   );
-  const [hidden, setHidden] = useState<ReadonlySet<SeriesKey>>(new Set());
+  const hasBankBalance = periods.some(({ bankBalance }) => bankBalance);
+  const seriesKeys = SERIES_KEYS.filter(series => series !== 'bankBalance' || hasBankBalance);
+  // Null until a series is switched on or off: what starts hidden depends on the report shown.
+  const [chosen, setChosen] = useState<ReadonlySet<SeriesKey> | null>(null);
+  const hidden = chosen ?? new Set<SeriesKey>(hasBankBalance ? ['cumulativeNet'] : []);
   const rows = useMemo(
     () =>
-      periods.map(({ key, totals, cumulativeNet }) => ({
+      periods.map(({ key, totals, cumulativeNet, bankBalance }) => ({
         key,
         income: totals.income.raw,
         expense: totals.expense.raw,
         net: totals.net.raw,
         cumulativeNet: cumulativeNet.raw,
+        bankBalance: bankBalance?.total.raw ?? null,
       })),
     [periods],
   );
-  const toggle = (series: SeriesKey): void =>
-    setHidden(previous => {
-      const next = new Set(previous);
-      if (!next.delete(series)) {
-        next.add(series);
-      }
-      return next;
-    });
+  const toggle = (series: SeriesKey): void => {
+    const next = new Set(hidden);
+    if (!next.delete(series)) {
+      next.add(series);
+    }
+    setChosen(next);
+  };
 
   const pointed = useRef<string | null>(null);
   const aim = (key: string | null): void => {
@@ -103,12 +113,14 @@ export function BalanceChart({
   };
 
   const bars = (['income', 'expense'] as const).filter(series => !hidden.has(series));
-  const lines = (['net', 'cumulativeNet'] as const).filter(series => !hidden.has(series));
+  const lines = (['net', 'bankBalance', 'cumulativeNet'] as const).filter(
+    series => seriesKeys.includes(series) && !hidden.has(series),
+  );
 
   return (
     <div className="space-y-3">
       <div role="group" aria-label={t('Shown in the chart')} className="flex flex-wrap gap-2">
-        {SERIES_KEYS.map(series => (
+        {seriesKeys.map(series => (
           <button
             key={series}
             type="button"
@@ -189,6 +201,7 @@ export function BalanceChart({
               dataKey={series}
               stroke={`var(--color-${series})`}
               strokeWidth={2}
+              strokeDasharray={series === 'cumulativeNet' ? '5 4' : undefined}
               dot={{ r: 3, fill: `var(--color-${series})`, strokeWidth: 0 }}
               activeDot={{ r: 5 }}
               isAnimationActive={false}

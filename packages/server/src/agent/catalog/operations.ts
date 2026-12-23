@@ -1114,7 +1114,8 @@ query vatReportSummary($businessId: UUID!, $monthDate: TimelessDate!) {
     document: `
 """
 Cash flow per month (or quarter, half year, year): money in, money out, the net and the running net
-of each period, in USD and per original currency. Bank and card transactions, not the books.
+of each period, in USD and per original currency, and what the bank accounts held at its end
+(bankBalance). Bank and card transactions, not the books.
 Transfers between the business's own accounts are left out. Prefer this over adding up
 balanceReportTransactions.
 """
@@ -1131,7 +1132,9 @@ query balanceReport($filters: BalanceReportFilters!) {
         transactionsCount
       }
       cumulativeNet { raw currency }
+      bankBalance { total { raw currency } asOfDate }
     }
+    openingBankBalance { total { raw currency } asOfDate }
     total {
       income { raw currency }
       expense { raw currency }
