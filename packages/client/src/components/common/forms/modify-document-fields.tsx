@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { format } from 'date-fns';
-import { Controller, type UseFormReturn } from 'react-hook-form';
+import { Controller, useWatch, type UseFormReturn } from 'react-hook-form';
 import {
   Currency,
   DocumentType,
@@ -18,6 +18,15 @@ import { Input } from '../../ui/input.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../ui/select.js';
 import { ComboBox, CurrencyInput, DatePickerInput, NumberInput } from '../index.js';
 
+/** The types whose financial fields (date, parties, amounts) are shown for editing. */
+const FINANCIAL_DOCUMENT_TYPES: ReadonlySet<DocumentType> = new Set([
+  DocumentType.Invoice,
+  DocumentType.Receipt,
+  DocumentType.InvoiceReceipt,
+  DocumentType.Proforma,
+  DocumentType.CreditInvoice,
+]);
+
 export interface ModifyDocumentFieldsProps {
   formManager: UseFormReturn<
     UpdateDocumentFieldsInput | InsertDocumentInput,
@@ -33,8 +42,7 @@ export const ModifyDocumentFields = ({
   document,
   defaultCurrency,
 }: ModifyDocumentFieldsProps): ReactElement => {
-  const { control, watch, trigger } = formManager;
-  const [showExtendedFields, setShowExtendedFields] = useState<boolean>(false);
+  const { control, trigger } = formManager;
   // These fields render inside PopUpDrawer, whose focus-trapping dialog blocks interaction with
   // anything portaled to `document.body`. See `usePortalContainer`.
   const portalContainer = usePortalContainer();
@@ -49,19 +57,10 @@ export const ModifyDocumentFields = ({
   // switching to a financial type instead of showing empty fields.
   const processedDoc = document ?? undefined;
 
-  const type = watch('documentType');
-
-  // auto update vat currency according to amount currency
-  useEffect(() => {
-    setShowExtendedFields(
-      !!type &&
-        (type === DocumentType.Invoice ||
-          type === DocumentType.Receipt ||
-          type === DocumentType.InvoiceReceipt ||
-          type === DocumentType.Proforma ||
-          type === DocumentType.CreditInvoice),
-    );
-  }, [type]);
+  // `useWatch` rather than `watch`: the form is created before the document loads, so the type is
+  // only known once the field below registers its default, and `watch` does not re-render for that.
+  const type = useWatch({ control, name: 'documentType' }) ?? document?.documentType;
+  const showExtendedFields = !!type && FINANCIAL_DOCUMENT_TYPES.has(type);
 
   return (
     <>
