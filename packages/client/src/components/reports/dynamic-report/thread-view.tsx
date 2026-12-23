@@ -25,7 +25,7 @@ import { Label } from '@/components/ui/label.js';
 import { Switch } from '@/components/ui/switch.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { cn } from '@/lib/utils.js';
-import { t, tc } from '../../../i18n/index.js';
+import { dateLocale, t, tc } from '../../../i18n/index.js';
 import {
   isSamePeriod,
   isSendable,
@@ -48,7 +48,7 @@ function DefaultTitle({ className, children }: { className?: string; children?: 
 const numberFormatter = new Intl.NumberFormat();
 
 export function formatCommentDate(value: Date | string): string {
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

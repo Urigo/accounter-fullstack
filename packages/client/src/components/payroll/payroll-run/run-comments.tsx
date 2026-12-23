@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useCommentOnPayrollRun } from '../../../hooks/use-payroll-run-mutations.js';
-import { t } from '../../../i18n/index.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.js';
@@ -78,7 +78,7 @@ export function RunComments({ month, comments, workers, onChange }: Props): Reac
                   <span className="font-medium text-gray-800">
                     {ROLE_LABELS[comment.authorRole ?? ''] ?? comment.authorRole ?? t('Someone')}
                   </span>
-                  <span>{new Date(comment.createdAt).toLocaleString()}</span>
+                  <span>{new Date(comment.createdAt).toLocaleString(numericDateLocale)}</span>
                   {comment.workerId && (
                     <Badge variant="outline">{names.get(comment.workerId) ?? t('Employee')}</Badge>
                   )}

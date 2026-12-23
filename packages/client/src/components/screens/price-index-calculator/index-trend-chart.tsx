@@ -70,7 +70,7 @@ export function IndexTrendChart({ values, endpoints, fetching }: Props): ReactEl
                 axisLine={false}
                 tickMargin={8}
                 minTickGap={32}
-                tickFormatter={period => formatPeriod(String(period), "MMM ''yy")}
+                tickFormatter={period => formatPeriod(String(period), 'compact')}
               />
               <YAxis
                 domain={['auto', 'auto']}

@@ -10,7 +10,7 @@ import {
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { getDocumentNameFromType } from '../../../helpers/documents.js';
-import { t, tc } from '../../../i18n/index.js';
+import { dateLocale, t, tc } from '../../../i18n/index.js';
 import {
   DiscussionActionsBar,
   MessageActions,
@@ -84,7 +84,7 @@ type Person = DiscussionViewFieldsFragment['startedBy'];
 type Message = DiscussionViewFieldsFragment['messages'][number];
 
 export function formatDiscussionDate(value: Date | string): string {
-  return new Date(value).toLocaleString(undefined, {
+  return new Date(value).toLocaleString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

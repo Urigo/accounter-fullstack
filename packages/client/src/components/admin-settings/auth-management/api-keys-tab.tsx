@@ -44,7 +44,7 @@ import { ListApiKeysDocument, type ListApiKeysQuery } from '@/gql/graphql.js';
 import { writeToClipboard } from '@/helpers/clipboard.js';
 import { useGenerateApiKey } from '@/hooks/use-generate-api-key.js';
 import { useRevokeApiKey } from '@/hooks/use-revoke-api-key.js';
-import { t, tc } from '../../../i18n/index.js';
+import { numericDateLocale, t, tc } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
@@ -143,9 +143,13 @@ export function ApiKeysTab(): ReactElement {
                   {API_KEY_ROLES.find(role => role.value === key.roleId)?.label ?? key.roleId}
                 </TableCell>
                 <TableCell>
-                  {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : t('Never')}
+                  {key.lastUsedAt
+                    ? new Date(key.lastUsedAt).toLocaleString(numericDateLocale)
+                    : t('Never')}
                 </TableCell>
-                <TableCell>{new Date(key.createdAt).toLocaleDateString()}</TableCell>
+                <TableCell>
+                  {new Date(key.createdAt).toLocaleDateString(numericDateLocale)}
+                </TableCell>
                 <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(key.id)}

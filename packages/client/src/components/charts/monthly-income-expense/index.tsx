@@ -5,6 +5,7 @@ import {
   MonthlyIncomeExpenseChartDocument,
   type IncomeExpenseChartFilters,
 } from '../../../gql/graphql.js';
+import { formatMonthYear } from '../../../helpers/dates.js';
 import { currencyCodeToSymbol, type TimelessDateString } from '../../../helpers/index.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
 import { t } from '../../../i18n/index.js';
@@ -64,8 +65,8 @@ export const MonthlyIncomeExpenseChart = (): ReactElement => {
   const description = data?.incomeExpenseChart
     ? t('Total Income and Expense, currency {currency}, {from} - {to}', {
         currency: currencyCodeToSymbol(data.incomeExpenseChart.currency),
-        from: format(new Date(data.incomeExpenseChart.fromDate), "MMM ''yy"),
-        to: format(new Date(data.incomeExpenseChart.toDate), "MMM ''yy"),
+        from: formatMonthYear(new Date(data.incomeExpenseChart.fromDate), 'compact'),
+        to: formatMonthYear(new Date(data.incomeExpenseChart.toDate), 'compact'),
       })
     : t('Total Income and Expense per Month');
 

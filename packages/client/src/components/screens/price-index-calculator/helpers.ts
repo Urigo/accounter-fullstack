@@ -1,6 +1,7 @@
-import { format, subYears } from 'date-fns';
+import { subYears } from 'date-fns';
 import { z } from 'zod';
 import { PriceIndexMode } from '../../../gql/graphql.js';
+import { formatMonthYear } from '../../../helpers/dates.js';
 import {
   formatStringifyAmount,
   formatTimelessDateString,
@@ -65,12 +66,12 @@ export const PRICE_INDEX_MODE_LABELS: Record<PriceIndexMode, { label: string; hi
 };
 
 /** `2025-01` → `Jan 2025`; anything that isn't a `YYYY-MM` period is returned as is */
-export function formatPeriod(period: string, pattern: 'MMM yyyy' | "MMM ''yy" = 'MMM yyyy') {
+export function formatPeriod(period: string, style: 'short' | 'compact' = 'short') {
   if (!YEAR_MONTH_REGEX.test(period)) {
     return period;
   }
   const [year, month] = period.split('-').map(Number);
-  return format(new Date(year, month - 1, 1), pattern);
+  return formatMonthYear(new Date(year, month - 1, 1), style);
 }
 
 /** Prefixes a sign by the value as displayed, so a value that rounds to zero carries none */

@@ -49,6 +49,24 @@ if (typeof document !== 'undefined') {
   document.documentElement.dir = direction;
 }
 
+/**
+ * The locale for dates that spell out a month or a weekday, so the words are in the interface's
+ * language: `toLocaleDateString(dateLocale, { month: 'short', … })`. In English it is the browser's
+ * own when that is an English one, which keeps the reader's regional order.
+ */
+export const dateLocale: string | undefined =
+  language === 'he'
+    ? 'he-IL'
+    : typeof navigator === 'undefined' || navigator.language.startsWith('en')
+      ? undefined
+      : 'en-GB';
+
+/**
+ * The locale for dates in digits. Hebrew takes the `dd/MM/yyyy` of the app's tables, where `he-IL`
+ * would write `15.1.2026`; English follows the browser.
+ */
+export const numericDateLocale: string | undefined = language === 'he' ? 'en-GB' : undefined;
+
 const PLACEHOLDER = /\{(\w+)\}/g;
 
 /** The text in the interface language. `source` is the English, word for word as in `he/*.json`. */

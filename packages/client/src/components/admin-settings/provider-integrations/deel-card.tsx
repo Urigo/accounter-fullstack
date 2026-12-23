@@ -50,7 +50,7 @@ import { useGetBusinesses } from '@/hooks/use-get-businesses.js';
 import { useSetDeelCredentials } from '@/hooks/use-set-deel-credentials.js';
 import { useSetProviderBusiness } from '@/hooks/use-set-provider-business.js';
 import { useSetProviderTaxCategories } from '@/hooks/use-set-provider-tax-categories.js';
-import { t } from '../../../i18n/index.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 
 type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
 type CurrentBusiness = StatusEntry['business'];
@@ -388,7 +388,7 @@ export function DeelCard({
             </Badge>
             <p className="text-sm text-gray-500">
               {t('Since {date}', {
-                date: new Date(status.configuredAt).toLocaleDateString('en-US'),
+                date: new Date(status.configuredAt).toLocaleDateString(numericDateLocale),
               })}
             </p>
             {status.business ? (

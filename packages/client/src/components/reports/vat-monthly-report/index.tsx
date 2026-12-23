@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { format } from 'date-fns';
 import { graphql } from 'react-relay';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
+import { formatMonthYear } from '../../../helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext } from '../../../providers/user-provider.js';
@@ -167,7 +167,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
       title={
         filter.monthDate
           ? t('VAT Monthly Report, {month}', {
-              month: format(new Date(filter.monthDate), 'MMMM yyyy'),
+              month: formatMonthYear(new Date(filter.monthDate), 'long'),
             })
           : t('VAT Monthly Report')
       }

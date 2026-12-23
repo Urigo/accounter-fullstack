@@ -11,7 +11,7 @@ import {
   standardPlan,
 } from '@/helpers/index.js';
 import { formatCompactNumber } from '@/helpers/numbers.js';
-import { t } from '../../../i18n/index.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 import type { ContractsSectionQuery } from '../../../relay/__generated__/ContractsSectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
@@ -165,8 +165,8 @@ function ContractCard({
             {t('Contract Period')}
           </p>
           <p className="text-sm font-medium">
-            {new Date(contract.startDate).toLocaleDateString()} →{' '}
-            {new Date(contract.endDate).toLocaleDateString()}
+            {new Date(contract.startDate).toLocaleDateString(numericDateLocale)} →{' '}
+            {new Date(contract.endDate).toLocaleDateString(numericDateLocale)}
           </p>
         </div>
 

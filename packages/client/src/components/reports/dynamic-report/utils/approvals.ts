@@ -1,5 +1,5 @@
 import { AccountantStatus, type DynamicReportLeafApprovalInput } from '../../../../gql/graphql.js';
-import { t } from '../../../../i18n/index.js';
+import { dateLocale, t } from '../../../../i18n/index.js';
 import { rollup } from './rollup.js';
 import {
   getDescendantIds,
@@ -304,7 +304,7 @@ export function branchStatus(counts: ApprovalCounts | undefined): AccountantStat
 }
 
 export function formatApprovalDate(date: Date | string): string {
-  return new Date(date).toLocaleDateString(undefined, {
+  return new Date(date).toLocaleDateString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

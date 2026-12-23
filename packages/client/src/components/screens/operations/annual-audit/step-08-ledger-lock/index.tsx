@@ -1,5 +1,4 @@
 import { useCallback, useContext, useEffect, useState, type ReactElement } from 'react';
-import { format } from 'date-fns';
 import { useQuery } from 'urql';
 import { ConfirmationModal } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
@@ -18,6 +17,7 @@ import { useLedgerLock } from '@/hooks/use-ledger-lock.js';
 import { useLedgerUnlock } from '@/hooks/use-ledger-unlock.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { AdminLedgerLockDateDocument } from '../../../../../gql/graphql.js';
+import { formatLongDate } from '../../../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
@@ -122,7 +122,7 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
       <ConfirmationModal
         onConfirm={onLedgerLockClicked}
         title={t('Are you sure you want to lock all ledger records until {date}?', {
-          date: format(new Date(ledgerLockDate), 'MMMM do, yyy'),
+          date: formatLongDate(new Date(ledgerLockDate)),
         })}
         open={open}
         setOpen={setOpen}

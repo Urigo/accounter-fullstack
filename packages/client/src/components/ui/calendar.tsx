@@ -1,8 +1,42 @@
 import React from 'react';
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
-import { DayButton, DayPicker, getDefaultClassNames } from 'react-day-picker';
+import { DayButton, DayPicker, getDefaultClassNames, type DayPickerProps } from 'react-day-picker';
 import { Button, buttonVariants } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
+import { formatMonthYear } from '../../helpers/dates.js';
+import { dateLocale, direction, language, t } from '../../i18n/index.js';
+
+/*
+ * The calendar's own words come from date-fns in English. In Hebrew, `Intl` and the dictionary
+ * replace them, so no date-fns locale table is bundled for either language.
+ */
+const hebrewFormatters: DayPickerProps['formatters'] =
+  language === 'he'
+    ? {
+        formatCaption: date => formatMonthYear(date, 'long'),
+        formatWeekdayName: date => date.toLocaleDateString(dateLocale, { weekday: 'narrow' }),
+      }
+    : undefined;
+
+const hebrewLabels: DayPickerProps['labels'] =
+  language === 'he'
+    ? {
+        labelDayButton: (date, { today, selected }) =>
+          [
+            today && t('Today'),
+            date.toLocaleDateString(dateLocale, { dateStyle: 'full' }),
+            selected && t('Selected'),
+          ]
+            .filter(Boolean)
+            .join(', '),
+        labelGrid: date => formatMonthYear(date, 'long'),
+        labelNext: () => t('Next month'),
+        labelPrevious: () => t('Previous month'),
+        labelWeekday: date => date.toLocaleDateString(dateLocale, { weekday: 'long' }),
+        labelMonthDropdown: () => t('Month'),
+        labelYearDropdown: () => t('Year'),
+      }
+    : undefined;
 
 function Calendar({
   className,
@@ -28,8 +62,11 @@ function Calendar({
         className,
       )}
       captionLayout={captionLayout}
+      dir={direction}
+      labels={hebrewLabels}
       formatters={{
-        formatMonthDropdown: date => date.toLocaleString('default', { month: 'short' }),
+        formatMonthDropdown: date => date.toLocaleString(dateLocale, { month: 'short' }),
+        ...hebrewFormatters,
         ...formatters,
       }}
       classNames={{

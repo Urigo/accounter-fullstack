@@ -44,7 +44,7 @@ import {
 import { ListInvitationsDocument, type ListInvitationsQuery } from '@/gql/graphql.js';
 import { useCreateInvitation } from '@/hooks/use-create-invitation.js';
 import { useRevokeInvitation } from '@/hooks/use-revoke-invitation.js';
-import { t, tc } from '../../../i18n/index.js';
+import { numericDateLocale, t, tc } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
@@ -156,7 +156,9 @@ export function InvitationsTab(): ReactElement {
                 <TableCell>
                   <Badge variant="secondary">{roleLabel(invitation.roleId)}</Badge>
                 </TableCell>
-                <TableCell>{new Date(invitation.expiresAt).toLocaleDateString()}</TableCell>
+                <TableCell>
+                  {new Date(invitation.expiresAt).toLocaleDateString(numericDateLocale)}
+                </TableCell>
                 <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(invitation.id)}

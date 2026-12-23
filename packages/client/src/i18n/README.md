@@ -58,6 +58,15 @@ Do not wrap:
   each literal in the map: `{ PAID: t('Paid') }`.
 - Keep English wording as it is. Do not rewrite it while wrapping it.
 
+## Dates
+
+- A date that spells out a month or a weekday uses the interface's language: `formatMonthYear` and
+  `formatLongDate` from `src/helpers/dates.ts`, or `toLocaleDateString(dateLocale, …)`.
+- A date in digits uses `formatTimelessDate`, or `toLocaleDateString(numericDateLocale)`.
+- Do not show a month name from date-fns' `format`: it is English in both languages.
+- Never parse a displayed date back, or use one as a key. Group and sort by `yyyy-MM`.
+- The browser's own date fields (`<input type="date">`) follow the browser's language, not ours.
+
 ## Right-to-left
 
 - Use direction-aware classes: `ms-*`/`me-*`, `ps-*`/`pe-*`, `start-*`/`end-*`, `text-start`/

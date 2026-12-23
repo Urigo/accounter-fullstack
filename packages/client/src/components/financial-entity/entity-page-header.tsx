@@ -1,8 +1,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { VariantProps } from 'class-variance-authority';
-import { format } from 'date-fns';
 import type { LucideIcon } from 'lucide-react';
 import { Badge, type badgeVariants } from '@/components/ui/badge.js';
+import { formatMonthYear } from '../../helpers/dates.js';
 import { t } from '../../i18n/index.js';
 
 export interface EntityPageHeaderBadge {
@@ -24,7 +24,7 @@ export function activeStatusBadge(isActive: boolean): EntityPageHeaderBadge {
 
 /** The month the entity was created in */
 export function sinceFact(createdAt: Date | string): EntityPageHeaderFact {
-  return { label: t('Since'), value: format(new Date(createdAt), 'MMM yyyy') };
+  return { label: t('Since'), value: formatMonthYear(new Date(createdAt)) };
 }
 
 export interface EntityPageHeaderProps {

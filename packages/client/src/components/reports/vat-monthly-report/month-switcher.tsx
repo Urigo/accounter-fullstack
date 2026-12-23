@@ -2,11 +2,10 @@ import { useCallback, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
 import type { VatReportFilter } from '../../../gql/graphql.js';
+import { formatMonthYear } from '../../../helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { shiftVatReportMonth, vatReportHref, vatReportMonth } from './utils.js';
-
-const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 
 /**
  * The previous and next month, one click each. The pointer reaching a button fetches that month's
@@ -58,7 +57,7 @@ export function MonthSwitcher({
         </Link>
       </Button>
       <span className="min-w-32 text-center text-sm font-medium">
-        {monthLabel.format(new Date(year, monthNumber - 1, 1))}
+        {formatMonthYear(new Date(year, monthNumber - 1, 1), 'long')}
       </span>
       <Button
         asChild

@@ -8,6 +8,7 @@ import {
   type ChargeFilter,
   type IncomeChargesChartQuery,
 } from '../../gql/graphql.js';
+import { formatMonthYear, formatTimelessDateString } from '../../helpers/dates.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
@@ -115,9 +116,7 @@ export const ChartPage = (): ReactElement => {
       transactions.reduce(
         (acc, transaction) => {
           const date = new Date(transaction.effectiveDate || transaction.eventDate);
-          const month = date.toLocaleString('default', { month: 'long' });
-          const year = date.getFullYear();
-          const key = `${month} ${year}`;
+          const key = formatTimelessDateString(date).slice(0, 7);
           acc[key] ||= [];
           acc[key].push(transaction);
           return acc;
@@ -215,7 +214,7 @@ export const ChartPage = (): ReactElement => {
         [0, 0],
       );
       return {
-        date: item.month,
+        month: item.month,
         income,
         expenses,
       };
@@ -223,19 +222,13 @@ export const ChartPage = (): ReactElement => {
 
     // take the incomeAndExpenses array and sort it by month and return the total income and expenses for month and the month name and year
     return incomeAndExpenses
-      .sort((a, b) => {
-        const aDate = new Date(a.date);
-        const bDate = new Date(b.date);
-        return aDate.getTime() - bDate.getTime();
-      })
-      .map(item => {
-        const date = new Date(item.date);
-        const month = date.toLocaleString('default', { month: 'long' });
-        const year = date.getFullYear();
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map(({ month, income, expenses }) => {
+        const [year, monthNumber] = month.split('-').map(Number);
         return {
-          date: month + ' ' + year,
-          income: item.income,
-          expenses: item.expenses,
+          date: formatMonthYear(new Date(year, monthNumber - 1, 1), 'long'),
+          income,
+          expenses,
         };
       });
   }, [data]);

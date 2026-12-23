@@ -51,6 +51,33 @@ describe('the Hebrew dictionary script', () => {
   });
 });
 
+describe('dates in Hebrew', () => {
+  it('spell out the month in Hebrew, and keep digits as dd/MM/yyyy', async () => {
+    localStorage.setItem('accounter-lang', 'he');
+    run(dictionaryScript(directory));
+    vi.resetModules();
+    const { dateLocale, numericDateLocale } = await import('../i18n/index.js');
+    const { formatLongDate, formatMonthYear } = await import('../helpers/dates.js');
+    const day = new Date(2026, 9, 5);
+    expect(formatMonthYear(day, 'long')).toBe('אוקטובר 2026');
+    expect(formatLongDate(day)).toBe('5 באוקטובר 2026');
+    expect(day.toLocaleDateString(dateLocale, { weekday: 'long' })).toBe('יום שני');
+    expect(day.toLocaleDateString(numericDateLocale)).toBe('05/10/2026');
+  });
+});
+
+describe('dates in English', () => {
+  it('read as they did', async () => {
+    const { formatLongDate, formatMonthYear } = await import('../helpers/dates.js');
+    const day = new Date(2026, 9, 5);
+    expect(formatMonthYear(day)).toBe('Oct 2026');
+    expect(formatMonthYear(day, 'long')).toBe('October 2026');
+    expect(formatMonthYear(day, 'compact')).toBe("Oct '26");
+    // The order of day and month is the reader's own region's.
+    expect(formatLongDate(day)).toMatch(/^(October 5, 2026|5 October 2026)$/);
+  });
+});
+
 describe('the page script that loads it', () => {
   const script = loaderScript('/assets/he-1234.js');
 

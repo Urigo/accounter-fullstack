@@ -37,7 +37,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import type { TimelessDateString } from '@/helpers/index.js';
-import { t, tc } from '../../../i18n/index.js';
+import { dateLocale, t, tc } from '../../../i18n/index.js';
 import { formatApprovalProgress, type ApprovalSummary } from './utils/approvals.js';
 import { saveActions } from './utils/save-actions.js';
 import { type Owner, type Template } from './utils/types.js';
@@ -163,7 +163,7 @@ export function Toolbar({
     hasTemplate && approvalSummary ? formatApprovalProgress(approvalSummary) : null;
 
   const baselineLabel = (snapshot: { id: string; createdAt: Date | string }): string => {
-    const when = new Date(snapshot.createdAt).toLocaleDateString(undefined, {
+    const when = new Date(snapshot.createdAt).toLocaleDateString(dateLocale, {
       day: 'numeric',
       month: 'short',
       year: 'numeric',

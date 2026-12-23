@@ -11,7 +11,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
-import { t } from '../../../i18n/index.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -166,7 +166,7 @@ export function TermsTab({ workerId, history, canEdit, onChange }: Props): React
                         : `${formatIls(version.globalOvertimeAmount)}${version.globalOvertimePensionable ? ` (${t('pensionable')})` : ''}`}
                     </Term>
                     <Term label={t('Recorded')}>
-                      {new Date(version.createdAt).toLocaleDateString()}
+                      {new Date(version.createdAt).toLocaleDateString(numericDateLocale)}
                     </Term>
                   </div>
                   {version.allowances.length > 0 && (

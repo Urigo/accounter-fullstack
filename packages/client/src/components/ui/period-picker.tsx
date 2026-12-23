@@ -2,7 +2,7 @@ import React from 'react';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
-import { t } from '../../i18n/index.js';
+import { dateLocale, t } from '../../i18n/index.js';
 
 /**
  * Month and year grids, the two pickers `ui/calendar.tsx` does not cover — react-day-picker
@@ -52,7 +52,7 @@ function withinBounds(
 }
 
 const MONTH_LABELS = Array.from({ length: 12 }, (_, month) =>
-  new Date(2000, month, 1).toLocaleString('default', { month: 'short' }),
+  new Date(2000, month, 1).toLocaleString(dateLocale, { month: 'short' }),
 );
 
 type GridButtonProps = {

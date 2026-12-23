@@ -45,7 +45,7 @@ import { Input } from '@/components/ui/input.js';
 import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useSetGreenInvoiceCredentials } from '@/hooks/use-set-green-invoice-credentials.js';
-import { t } from '../../../i18n/index.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 
 type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
 
@@ -103,7 +103,7 @@ export function GreenInvoiceCard({
             </Badge>
             <p className="text-sm text-gray-500">
               {t('Since {date}', {
-                date: new Date(status.configuredAt).toLocaleDateString('en-US'),
+                date: new Date(status.configuredAt).toLocaleDateString(numericDateLocale),
               })}
             </p>
           </div>

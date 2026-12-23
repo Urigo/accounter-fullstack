@@ -18,7 +18,7 @@ import {
   useSubmitMyMonthInputs,
 } from '../../../hooks/use-payroll-self-service.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
-import { t } from '../../../i18n/index.js';
+import { dateLocale, numericDateLocale, t } from '../../../i18n/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
@@ -99,7 +99,7 @@ function today(): string {
 }
 
 function formatDay(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
+  return new Date(`${date}T00:00:00`).toLocaleDateString(dateLocale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -169,7 +169,9 @@ function MyPayrollContent({
               <p className="flex items-center gap-2 text-green-800" data-testid="consent-given">
                 <ShieldCheck className="size-4" />
                 {t('You receive payslips digitally (since {date})', {
-                  date: new Date(worker.payslipConsent.consentedAt).toLocaleDateString(),
+                  date: new Date(worker.payslipConsent.consentedAt).toLocaleDateString(
+                    numericDateLocale,
+                  ),
                 })}
               </p>
             ) : (

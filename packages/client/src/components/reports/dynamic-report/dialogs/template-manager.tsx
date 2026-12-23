@@ -25,7 +25,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
-import { t } from '../../../../i18n/index.js';
+import { dateLocale, t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 interface TemplateManagerProps {
@@ -119,7 +119,7 @@ export function TemplateManager({
             const date = info.getValue();
             return (
               <span className="text-muted-foreground text-sm">
-                {date.toLocaleDateString('en-US', {
+                {date.toLocaleDateString(dateLocale, {
                   year: 'numeric',
                   month: 'short',
                   day: 'numeric',
