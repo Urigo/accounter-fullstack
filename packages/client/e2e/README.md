@@ -118,9 +118,18 @@ client from the pull request and from its base (`e2e/bench/build-client.sh`), se
 one server and the e2e database, and runs 10 rounds with the CPU slowed 4×: All Charges, and the
 business page landing on its Charges tab and on its Transactions tab. Each page runs in a job of its
 own, on its own runner, so the three run at the same time without timing on one machine. Each page's
-table lands in its job's summary. A job fails when a gated metric (the first four) is slower by more
-than 15% and 50 ms, and a one-sided Mann-Whitney test over every run says the difference is unlikely
-to be noise (p < 0.05), or when the pull request's build sent more GraphQL requests on every load.
+table lands in its job's summary. A gated metric (the first four) is slower when its median is
+slower by more than 15% and 50 ms, and a one-sided Mann-Whitney test over every run says the
+difference is unlikely to be noise (p < 0.05). What a pass finds slower is measured again, with 10
+more rounds, and the job fails only when the second pass finds it slower too: its summary then has
+both tables. A metric the second pass clears is marked ⚠️ and passes. A job also fails when the pull
+request's build sent more GraphQL requests on every load.
+
+One pass is not enough because blocking time is noisy: two identical builds' medians land 15% apart
+often enough that one pass failed about 2.7% of pull requests with nothing to find, and two passes
+that must agree fail about 0.05%. The measurements are next to `SIGNIFICANCE` in the script. A job
+that fails has therefore measured the regression twice; re-running it is not the way to get it
+green.
 
 The All Charges job also compares the two builds' first download: what `index.html` loads before any
 screen (its module script, the modules it preloads and its stylesheets), gzipped
