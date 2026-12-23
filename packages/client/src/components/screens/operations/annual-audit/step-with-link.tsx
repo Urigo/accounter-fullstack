@@ -16,6 +16,15 @@ interface StepWithLinkProps extends BaseStepProps {
   year: number;
   /** The screens to review for this step, each opened in a new tab */
   links: StepLink[];
+  /**
+   * Whether the step's own check passes. Until it does, the step can't be marked done, and a step
+   * marked done earlier shows as in progress.
+   */
+  ready?: boolean;
+  /** Shown while "Mark as Done" is disabled */
+  notReadyMessage?: string;
+  /** Whether "Mark as Done" is enabled; defaults to `ready` (e.g. false while the check loads) */
+  canMarkDone?: boolean;
 }
 
 export function StepWithLink({
@@ -23,13 +32,23 @@ export function StepWithLink({
   adminBusinessId,
   year,
   links,
+  ready = true,
+  notReadyMessage,
+  canMarkDone = ready,
   ...props
 }: StepWithLinkProps): ReactElement {
-  const { status, saving, fetchingStatus, handleMarkDone, handleUnmark } = useAnnualAuditStep({
+  const {
+    status: manualStatus,
+    saving,
+    fetchingStatus,
+    handleMarkDone,
+    handleUnmark,
+  } = useAnnualAuditStep({
     stepId,
     adminBusinessId,
     year,
   });
+  const status = !ready && manualStatus === 'completed' ? 'in-progress' : manualStatus;
 
   const { onStatusChange, id } = props;
   useEffect(() => onStatusChange?.(id, status), [status, onStatusChange, id]);
@@ -47,16 +66,24 @@ export function StepWithLink({
                 </a>
               </Button>
             ))}
-            {status === 'completed' ? (
+            {manualStatus === 'completed' ? (
               <Button variant="ghost" size="sm" disabled={saving} onClick={handleUnmark}>
                 {t('Unmark')}
               </Button>
             ) : (
-              <Button variant="outline" size="sm" disabled={saving} onClick={handleMarkDone}>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving || !canMarkDone}
+                onClick={handleMarkDone}
+              >
                 {t('Mark as Done')}
               </Button>
             )}
           </div>
+          {!canMarkDone && notReadyMessage && (
+            <p className="mt-2 text-sm text-muted-foreground">{notReadyMessage}</p>
+          )}
         </div>
       )}
     </BaseStepCard>

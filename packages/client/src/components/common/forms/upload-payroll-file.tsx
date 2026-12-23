@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactElement } from 'react';
 import { useUploadPayrollFile } from '../../../hooks/use-upload-payroll-file.js';
 import { t } from '../../../i18n/index.js';
+import { Button } from '../../ui/button.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
@@ -41,14 +42,9 @@ export const UploadPayrollFile = ({ chargeId, onDone }: Props): ReactElement => 
         {fetching && <Spinner className="size-4 shrink-0 text-gray-500" />}
       </div>
       <div className="flex justify-center gap-5 mt-5">
-        <button
-          type="submit"
-          className=" text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          disabled={fetching || !value}
-          onClick={onSubmit}
-        >
+        <Button type="submit" disabled={fetching || !value} onClick={onSubmit}>
           {t('Accept')}
-        </button>
+        </Button>
       </div>
     </div>
   );

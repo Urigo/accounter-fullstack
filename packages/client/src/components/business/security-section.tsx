@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useCallback, useState, type ReactElement } from 'react';
 import { graphql } from 'react-relay';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Label } from '@/components/ui/label.js';
@@ -14,9 +14,15 @@ import { t } from '../../i18n/index.js';
 import type { SecuritySectionQuery } from '../../relay/__generated__/SecuritySectionQuery.graphql.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../relay/section-query.js';
 import { asUrqlFragment } from '../../relay/shared-fragment-data.js';
+import { DownloadCSVButton } from '../common/index.js';
 import { SecurityAccountSelect } from '../securities/security-account-select.js';
 import { SecurityDescriptorBadges } from '../securities/security-descriptor-badges.js';
 import {
+  securityExecutionsCsv,
+  securityExecutionsFileName,
+} from '../securities/security-executions-csv.js';
+import {
+  formatCostOfHolding,
   formatSecurityDate,
   formatSecurityDecimal,
   SecurityExecutionsTable,
@@ -72,6 +78,14 @@ const securitySectionQuery = graphql`
         totalSold {
           formatted
         }
+        costBasis {
+          id
+          amount {
+            formatted
+          }
+          coveredQuantity
+          unknownCostQuantity
+        }
         historyStartDate
         lastExecutionDate
       }
@@ -83,6 +97,39 @@ const securitySectionQuery = graphql`
         execution {
           id
           ...sharedFragments_SecurityExecutionFields @relay(mask: false)
+          # Raw amounts and currencies, for the CSV export
+          tradeGrossValue {
+            raw
+            currency
+          }
+          netValue {
+            raw
+            currency
+          }
+          netValueIls {
+            raw
+            currency
+          }
+          tradeCommission {
+            raw
+            currency
+          }
+          managementFees {
+            raw
+            currency
+          }
+          israelTaxValue {
+            currency
+          }
+          foreignTaxValue {
+            currency
+          }
+          israelTaxValueByPayments {
+            currency
+          }
+          capitalTaxValue {
+            currency
+          }
         }
       }
     }
@@ -119,13 +166,27 @@ export function SecuritySection({ businessId }: Props): ReactElement {
   const { fetching: updatingTradability, updateSecurityBusinessTradability } =
     useUpdateSecurityBusinessTradability();
 
+  const history = data?.securityBusinessHistory;
+  // The export is what the table shows: the executions of the account picked, oldest first.
+  const createExecutionsFile = useCallback(async () => {
+    const { security, executions = [], accounts = [] } = history ?? {};
+    return {
+      fileContent: securityExecutionsCsv(
+        executions.map(row => ({ execution: row.execution, chargeId: row.charge?.id })),
+      ),
+      fileName: securityExecutionsFileName(
+        security?.symbol ?? security?.isin ?? businessId,
+        accounts.find(account => account.id === accountId)?.name,
+      ),
+    };
+  }, [history, accountId, businessId]);
+
   // Only the first load replaces the section: a refetch for another account keeps the picker
   // mounted and the previous numbers in place until the new ones land.
   if (fetching && !data) {
     return <div>{t('Loading security history...')}</div>;
   }
 
-  const history = data?.securityBusinessHistory;
   if (!history) {
     return <div>{t('No security details found for this business')}</div>;
   }
@@ -182,6 +243,7 @@ export function SecuritySection({ businessId }: Props): ReactElement {
             <Stat label={t('Average cost')} value={position.averageCost?.formatted ?? '—'} />
             <Stat label={t('Total bought')} value={position.totalBought?.formatted ?? '—'} />
             <Stat label={t('Total sold')} value={position.totalSold?.formatted ?? '—'} />
+            <Stat label={t('Cost of holding')} value={formatCostOfHolding(position.costBasis)} />
           </div>
           <div className="text-xs text-gray-400">
             {accountName && `${t('In {account} only.', { account: accountName })} `}
@@ -214,15 +276,22 @@ export function SecuritySection({ businessId }: Props): ReactElement {
       />
 
       <Card>
-        <CardHeader>
-          <CardTitle>{t('Execution history')}</CardTitle>
-          <CardDescription>
-            {accountName
-              ? t('Every ingested action in this security in {account}, oldest first', {
-                  account: accountName,
-                })
-              : t('Every ingested action in this security, oldest first')}
-          </CardDescription>
+        <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
+          <div className="flex flex-col gap-1.5">
+            <CardTitle>{t('Execution history')}</CardTitle>
+            <CardDescription>
+              {accountName
+                ? t('Every ingested action in this security in {account}, oldest first', {
+                    account: accountName,
+                  })
+                : t('Every ingested action in this security, oldest first')}
+            </CardDescription>
+          </div>
+          <DownloadCSVButton
+            createFileVariables={createExecutionsFile}
+            label={t('Download execution history CSV')}
+            buttonProps={{ size: 'icon', disabled: executions.length === 0 }}
+          />
         </CardHeader>
         <CardContent>
           <div className="rounded-md border">

@@ -1,6 +1,6 @@
-import type { LoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router-dom';
-import { canSendAuthenticatedRequests } from '../../providers/urql.js';
+import type { LoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router';
 import { decodeFilters } from '../routes.js';
+import { startQuery } from './start-query.js';
 
 /**
  * All Charges route loader: starts the screen's first query as soon as the router matches the
@@ -8,8 +8,7 @@ import { decodeFilters } from '../routes.js';
  *
  * The screen reads through Relay, and Relay, the screen and its query ship in one chunk that only
  * this route loads. So the loader fetches that chunk (the route's `lazy()` shares the import) and
- * asks it to start the query. It does not wait for the result: the screen reads the same query
- * with the same variables and joins the request in flight.
+ * asks it to start the query (see `startQuery`).
  */
 
 /** The screen's chunk; shared with the route's `lazy()` so the two load it once. */
@@ -28,26 +27,20 @@ function loadFilterSchema() {
 
 export function allChargesLoader({ request }: LoaderFunctionArgs): null {
   const url = new URL(request.url);
-  void Promise.all([loadAllChargesScreen(), loadFilterSchema()])
-    .then(async ([screen, { chargeFilterUrlSchema, CHARGES_FILTER_PARAM }]) => {
+  return startQuery(
+    Promise.all([loadAllChargesScreen(), loadFilterSchema()]),
+    ([screen, { chargeFilterUrlSchema, CHARGES_FILTER_PARAM }]) => {
       // The filter the screen will read from this URL (see `useChargesFilter`).
       const filter = decodeFilters(
         url.searchParams.get(CHARGES_FILTER_PARAM),
         chargeFilterUrlSchema,
       );
       // The screen fetches nothing until a filter is applied.
-      if (Object.keys(filter).length === 0) {
-        return;
-      }
-      // Without a session the request would only start the re-login flow, for a screen that has
-      // not asked for anything yet; the screen then makes its own request as usual.
-      if (await canSendAuthenticatedRequests()) {
+      if (Object.keys(filter).length > 0) {
         screen.preloadAllCharges(filter);
       }
-    })
-    // A chunk that failed to load is the route's `lazy()` to report.
-    .catch(() => undefined);
-  return null;
+    },
+  );
 }
 
 /**

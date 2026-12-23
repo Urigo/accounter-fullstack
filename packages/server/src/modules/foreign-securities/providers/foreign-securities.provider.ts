@@ -31,6 +31,7 @@ import { extractTransactionSecurityKeys } from '../helpers/security-key.helper.j
 import type {
   ChargeSecurityProto,
   IGetFilteredSecurityExecutionsQuery,
+  IGetOwnerSecurityExecutionsByPostingDatesQuery,
   IGetOwnerSecurityExecutionsByTradeDatesQuery,
   IGetSecuritiesByKeysQuery,
   IGetSecurityExecutionsByBusinessIdsQuery,
@@ -247,15 +248,15 @@ const getFilteredSecurityExecutions = sql<IGetFilteredSecurityExecutionsQuery>`
     t.trade_gross_value_nis,
     t.personal_currency_rate,
     si.business_id AS security_business_id,
-    COUNT(*) OVER () AS total_count
+    COUNT(*) OVER ()::int AS "total_count!"
   FROM accounter_schema.poalim_securities_transactions t
   INNER JOIN accounter_schema.security_identifiers si
     ON si.owner_id = t.owner_id
     AND si.identifier_type = 'POALIM_SECURITY_KEY'
     AND si.identifier_value = t.security
   WHERE si.business_id IN $$businessIds
-    AND ($isTradeTypes = 0 OR t.trade_type IN $$tradeTypes)
-    AND ($isTransactionTypes = 0 OR t.transaction_type IN $$transactionTypes)
+    AND ($tradeTypes::TEXT[] IS NULL OR t.trade_type = ANY($tradeTypes::TEXT[]))
+    AND ($transactionTypes::TEXT[] IS NULL OR t.transaction_type = ANY($transactionTypes::TEXT[]))
     AND ($fromTradeDate::DATE IS NULL OR t.trade_date >= $fromTradeDate)
     AND ($toTradeDate::DATE IS NULL OR t.trade_date <= $toTradeDate)
   ORDER BY t.trade_date DESC, t.id DESC
@@ -321,6 +322,63 @@ const getOwnerSecurityExecutionsByTradeDates = sql<IGetOwnerSecurityExecutionsBy
   WHERE t.owner_id = $ownerId!
     AND t.trade_date >= $fromDate!
     AND t.trade_date <= $toDate!
+    AND t.trade_type IN $$tradeTypes
+  ORDER BY t.trade_date, t.id;`;
+
+/**
+ * The same rows as `getOwnerSecurityExecutionsByTradeDates`, by the day the bank posted them: the
+ * settlement date, else the value date, else the trade date. A correction of a dividend's
+ * withholding keeps the original payment's trade date and is posted months later.
+ */
+const getOwnerSecurityExecutionsByPostingDates = sql<IGetOwnerSecurityExecutionsByPostingDatesQuery>`
+  SELECT
+    t.id,
+    t.owner_id,
+    t.security,
+    t.bank_number,
+    t.branch_number,
+    t.account_number,
+    t.trade_date,
+    t.value_date,
+    t.settlement_date,
+    t.payment_date,
+    t.trade_type,
+    t.transaction_type,
+    t.nv,
+    t.trade_price,
+    t.trade_gross_value_trade_currency,
+    t.net_value_trade_currency,
+    t.net_value_settlement_currency,
+    t.net_value_nis,
+    t.trade_currency,
+    t.settlement_currency,
+    t.trade_commission_value_trade_currency,
+    t.trade_commission_value_nis,
+    t.commissions_currency,
+    t.management_fees_value_trade_currency,
+    t.israe_tax_value,
+    t.nominal_profit_loss_nis,
+    t.nominal_profit_loss_linkage,
+    t.real_profit_loss_nis,
+    t.payment_type,
+    t.symbol,
+    t.isin,
+    t.issuer_country_code,
+    t.foreign_tax_value_settlement_currency,
+    t.israel_tax_value_by_payments_settlement_currency,
+    t.capital_tax_value_settlement_currency,
+    t.is_cancel_transaction,
+    t.trade_gross_value_nis,
+    t.personal_currency_rate,
+    si.business_id AS "security_business_id?"
+  FROM accounter_schema.poalim_securities_transactions t
+  LEFT JOIN accounter_schema.security_identifiers si
+    ON si.owner_id = t.owner_id
+    AND si.identifier_type = 'POALIM_SECURITY_KEY'
+    AND si.identifier_value = t.security
+  WHERE t.owner_id = $ownerId!
+    AND COALESCE(t.settlement_date, t.value_date, t.trade_date) >= $fromDate!
+    AND COALESCE(t.settlement_date, t.value_date, t.trade_date) <= $toDate!
     AND t.trade_type IN $$tradeTypes
   ORDER BY t.trade_date, t.id;`;
 
@@ -632,11 +690,9 @@ export class ForeignSecuritiesProvider {
     ownerId: string,
   ): Promise<Map<string, SecurityExecutionRow>> {
     const cacheKey = ownedKey(ownerId, chargeId);
-    let cached = this.chargeExecutionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.loadChargeExecutionsByTransactionId(chargeId, ownerId);
-      this.chargeExecutionsCache.set(cacheKey, cached);
-    }
+    const cached = this.chargeExecutionsCache.getOrInsertComputed(cacheKey, () =>
+      this.loadChargeExecutionsByTransactionId(chargeId, ownerId),
+    );
     return cached;
   }
 
@@ -771,13 +827,11 @@ export class ForeignSecuritiesProvider {
     }
 
     const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerHistoryCache.get(cacheKey);
-    if (!cached) {
-      cached = getSecurityExecutionsByBusinessIds
+    const cached = this.ownerHistoryCache.getOrInsertComputed(cacheKey, () =>
+      getSecurityExecutionsByBusinessIds
         .run({ businessIds: [securityBusiness.id] }, this.db)
-        .then(executions => executions.filter(row => row.owner_id === ownerId));
-      this.ownerHistoryCache.set(cacheKey, cached);
-    }
+        .then(executions => executions.filter(row => row.owner_id === ownerId)),
+    );
     return cached;
   }
 
@@ -806,38 +860,28 @@ export class ForeignSecuritiesProvider {
     );
   }
 
-  /** Memo for {@link getSecurityOwnerTransactionsByExecutionId}; the provider lives for one operation. */
-  private ownerTransactionsCache = new Map<string, Promise<Map<string, MatchedTransaction>>>();
-
   /**
-   * The cash transaction each of the owner's executions of an execution's security was paired
-   * with, by execution id — the movement a purchase's cost was booked from, and so the rate it was
-   * booked at. Pairs the same way the security's own page does (see
-   * {@link getSecurityBusinessHistory}). Empty when the key belongs to no security business.
+   * The owner's executions of the given trade types posted between two dates (inclusive), by
+   * settlement date, else value date, else trade date. See `postingDate`.
    */
-  public async getSecurityOwnerTransactionsByExecutionId(
-    execution: Pick<SecurityExecutionRow, 'security'>,
-    ownerId: string,
-  ): Promise<Map<string, MatchedTransaction>> {
-    const securityBusiness =
-      await this.securityBusinessesProvider.getSecurityBusinessByIdentifierLoader.load({
-        ownerId,
-        type: 'POALIM_SECURITY_KEY',
-        value: execution.security,
-      });
-    if (!securityBusiness) {
-      return new Map();
+  public async getOwnerExecutionsByPostingDates(params: {
+    ownerId: string;
+    fromDate: TimelessDateString;
+    toDate: TimelessDateString;
+    tradeTypes: readonly SecurityTradeType[];
+  }): Promise<(SecurityExecutionRow & { security_business_id: string | null })[]> {
+    if (params.tradeTypes.length === 0) {
+      return [];
     }
-
-    const cacheKey = `${ownerId}:${securityBusiness.id}`;
-    let cached = this.ownerTransactionsCache.get(cacheKey);
-    if (!cached) {
-      cached = this.getSecurityBusinessHistory(securityBusiness).then(
-        ({ transactionByExecutionId }) => transactionByExecutionId,
-      );
-      this.ownerTransactionsCache.set(cacheKey, cached);
-    }
-    return cached;
+    return getOwnerSecurityExecutionsByPostingDates.run(
+      {
+        ownerId: params.ownerId,
+        fromDate: params.fromDate,
+        toDate: params.toDate,
+        tradeTypes: [...new Set(params.tradeTypes.map(tradeType => tradeTypeToRaw[tradeType]))],
+      },
+      this.db,
+    );
   }
 
   /**
@@ -1002,12 +1046,9 @@ export class ForeignSecuritiesProvider {
     const rows = await getFilteredSecurityExecutions.run(
       {
         businessIds: securityBusinesses.map(securityBusiness => securityBusiness.id),
-        isTradeTypes: rawTradeTypes.length ? 1 : 0,
-        isTransactionTypes: rawTransactionTypes.length ? 1 : 0,
-        // pgtyped requires a non-empty array for `IN $$list`; the matching `is*` flag
-        // short-circuits the predicate, so the placeholder is never compared.
-        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : [null],
-        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : [null],
+        // A NULL list means no filter.
+        tradeTypes: rawTradeTypes.length ? [...rawTradeTypes] : null,
+        transactionTypes: rawTransactionTypes.length ? [...rawTransactionTypes] : null,
         fromTradeDate: filters.fromTradeDate ?? null,
         toTradeDate: filters.toTradeDate ?? null,
         limit,
@@ -1018,7 +1059,7 @@ export class ForeignSecuritiesProvider {
 
     return {
       // `COUNT(*) OVER ()` is identical on every row of the page.
-      totalRecords: rows.length ? Number(rows[0].total_count) : 0,
+      totalRecords: rows[0]?.total_count ?? 0,
       currentPage: page,
       pageSize: limit,
       // The security business comes off the join, so it is known for every row rather than

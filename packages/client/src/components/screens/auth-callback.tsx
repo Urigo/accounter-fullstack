@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { t } from '../../i18n/index.js';
 import { getAuth0ErrorMessage, isNetworkError } from '../../lib/auth0-errors.js';

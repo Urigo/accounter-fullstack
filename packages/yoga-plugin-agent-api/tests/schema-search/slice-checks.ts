@@ -45,6 +45,10 @@ export function sliceProblemsBesidesMissingQuery(sdl: string): string[] {
   return sliceProblems(sdl).filter(problem => problem !== MISSING_QUERY_ROOT);
 }
 
+/** The default value as the document wrote it (every schema in these tests is built from SDL). */
+const writtenDefault = ({ astNode }: GraphQLArgument | GraphQLInputField): string | null =>
+  astNode?.defaultValue ? print(astNode.defaultValue) : null;
+
 /**
  * Whether the slice wrote the default value the schema has. Compared as written, not as built: a
  * default such as `{field: DATE, descending: true}` cannot be built against an input type the
@@ -54,10 +58,15 @@ const sameDefault = (
   sliced: GraphQLArgument | GraphQLInputField,
   original: GraphQLArgument | GraphQLInputField,
 ) => {
-  const written = sliced.astNode?.defaultValue;
-  const expected =
+  const written = writtenDefault(sliced);
+  if (written === writtenDefault(original)) {
+    return true;
+  }
+  // graphql 16 has only the coerced default, with the defaults of the input type's own fields
+  // filled in. Always empty in 17.
+  const coerced =
     original.defaultValue === undefined ? null : astFromValue(original.defaultValue, original.type);
-  return (written ? print(written) : null) === (expected ? print(expected) : null);
+  return coerced ? written === print(coerced) : false;
 };
 
 /**
@@ -173,7 +182,7 @@ export function subsetProblems(slice: GraphQLSchema, full: GraphQLSchema): strin
       problems.push(`${where} differs in locations`);
     }
     const signature = (args: readonly GraphQLArgument[]) =>
-      args.map(arg => `${arg.name}: ${arg.type} = ${JSON.stringify(arg.defaultValue)}`).join(', ');
+      args.map(arg => `${arg.name}: ${arg.type} = ${writtenDefault(arg)}`).join(', ');
     if (signature(directive.args) !== signature(original.args)) {
       problems.push(`${where} differs in arguments`);
     }

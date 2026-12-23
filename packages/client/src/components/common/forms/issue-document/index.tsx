@@ -43,7 +43,7 @@ export * from './utils/enum-helpers.js';
 export * from './utils/link-type.js';
 export * from './types/document.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ClientInfoForDocumentIssuing($businessId: UUID!) {
     client(businessId: $businessId) {

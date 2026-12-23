@@ -7,7 +7,7 @@ import {
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpsertSecurityPrice(
     $businessId: UUID!
@@ -21,7 +21,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteSecurityPrice($businessId: UUID!, $date: TimelessDate!) {
     deleteSecurityPrice(businessId: $businessId, date: $date) {

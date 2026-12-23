@@ -14,7 +14,7 @@ import { AddCarRentalExpense } from '../buttons/add-car-rental-expense.js';
 import { CarRentalRow } from './car-rental-row.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportCarRentalFields on BusinessTrip {
     id

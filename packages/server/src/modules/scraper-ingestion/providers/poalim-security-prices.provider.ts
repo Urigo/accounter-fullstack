@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type {
@@ -128,13 +128,13 @@ const upsertPoalimSecurityPrices = sql<IUpsertPoalimSecurityPricesQuery>`
     fetched_at
   )
   VALUES $$prices(
-    ownerId,
-    securityKey,
-    priceDate,
-    closePrice,
+    ownerId!,
+    securityKey!,
+    priceDate!,
+    closePrice!,
     currencyCode,
     currencyDivider,
-    source,
+    source!,
     basisRestatementId,
     fetchedAt
   )
@@ -182,13 +182,13 @@ const insertPoalimSecurityPriceRestatements = sql<IInsertPoalimSecurityPriceRest
     last_detected_at
   )
   VALUES $$restatements(
-    ownerId,
-    securityKey,
-    firstChangedDate,
-    lastChangedDate,
-    changedCount,
+    ownerId!,
+    securityKey!,
+    firstChangedDate!,
+    lastChangedDate!,
+    changedCount!,
     impliedRatio,
-    changes,
+    changes!,
     firstDetectedAt,
     lastDetectedAt
   )
@@ -233,7 +233,7 @@ const getOpenPoalimSecurityPriceRestatements = sql<IGetOpenPoalimSecurityPriceRe
 
 /** Every restatement of the keys, open or applied, in detection order. */
 const getPoalimSecurityPriceRestatementsByKeys = sql<IGetPoalimSecurityPriceRestatementsByKeysQuery>`
-  SELECT id, security_key, applied_at IS NULL AS open
+  SELECT id, security_key, applied_at IS NULL AS "open!"
   FROM accounter_schema.poalim_security_price_restatements
   WHERE owner_id = $ownerId!
     AND security_key = ANY($securityKeys!)

@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
 import { graphql } from 'react-relay';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
@@ -198,6 +198,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 
@@ -208,6 +209,7 @@ const VatMonthlyReportScreen = (): ReactElement => {
                   toggleMergeCharge={toggleMergeCharge}
                   mergeSelectedCharges={mergeSelectedChargesSet}
                   rowFilter={rowFilter}
+                  onReportChanged={refetchReport}
                 />
               )}
 

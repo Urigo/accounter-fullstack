@@ -1,6 +1,6 @@
 import { lazy, Suspense, useContext, useState, type JSX } from 'react';
 import { CircleCheckBig, FileDown, KeyRound, Shield, User2Icon } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';

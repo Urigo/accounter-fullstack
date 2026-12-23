@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import type { SalaryScreenRecordsQuery } from '../../gql/graphql.js';

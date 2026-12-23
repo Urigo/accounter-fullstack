@@ -8,7 +8,11 @@ import {
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { SecurityExecutionRow } from '../types.js';
 import { executionAccountKey } from './security-account.helper.js';
-import { pairCancellations, type CancellableExecution } from './security-cancellations.helper.js';
+import {
+  pairCancellations,
+  pairSameDayReversals,
+  type CancellableExecution,
+} from './security-cancellations.helper.js';
 import { TRANSFER_PAIRING_WINDOW_DAYS } from './security-cost-basis.helper.js';
 import {
   tradeTypeToRaw,
@@ -423,10 +427,12 @@ function mergeAccountSplits(accountSplits: AccountSplit[]): SplitDetection {
  * Every split the owner's executions record, oldest first, and the splits rejected because their
  * ratio cannot be read for certain. Pass one owner's executions of one security business (every
  * key and every account): a split is detected per key, and an account's holding is replayed from
- * its own executions. Cancelled executions and their cancellations are left out.
+ * its own executions. Cancelled executions and their cancellations are left out, and so are a
+ * same-day reversed buy and the unflagged sale that undoes it.
  */
 export function detectSecuritySplitEvents(executions: readonly SplitExecution[]): SplitDetection {
-  const { live } = pairCancellations(executions);
+  // as the FIFO replay has it: a same-day reversed buy and its sale drop out too
+  const { live } = pairSameDayReversals(pairCancellations(executions).live);
 
   const byKey = new Map<string, SplitExecution[]>();
   for (const execution of live) {

@@ -20,7 +20,7 @@ import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expen
 import { CoreExpenseRow } from './core-expense-row.js';
 import { FlightPathInput } from './flight-path-input.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportFlightsRowFields on BusinessTripFlightExpense {
     id

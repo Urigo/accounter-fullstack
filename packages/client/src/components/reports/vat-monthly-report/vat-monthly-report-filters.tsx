@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
@@ -145,26 +145,13 @@ function VatMonthlyReportFilterForm({
           onChange={onSelectDate}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            {t('Filter')}
-          </button>
-          <button
-            type="button"
-            className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-            onClick={clearFilter}
-          >
+          <Button type="submit">{t('Filter')}</Button>
+          <Button type="button" variant="outline" onClick={clearFilter}>
             {t('Clear')}
-          </button>
-          <button
-            type="button"
-            className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={closeModal}
-          >
+          </Button>
+          <Button type="button" variant="outline" onClick={closeModal}>
             {t('Cancel')}
-          </button>
+          </Button>
         </div>
       </form>
     </>
@@ -190,7 +177,7 @@ export function VatMonthlyReportFilter({
       monthDate: getDefaultVatReportMonth(),
     };
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
     }
   }

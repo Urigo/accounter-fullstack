@@ -15,7 +15,7 @@ import { Spinner } from '../../../../ui/spinner.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 import { SETUP_TARGET_LABELS, setupTargetHref } from './setup-links.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditSetupChecks($ownerId: UUID!, $year: Int!) {
     annualAuditSetupChecks(ownerId: $ownerId, year: $year) {

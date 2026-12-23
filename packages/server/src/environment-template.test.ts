@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 /** Read by the server or a library it runs, but not declared in the zod schema. */
 const SERVER_TEMPLATE_EXTRAS: Record<string, string> = {
   NODE_ENV: 'standard Node variable; defaults OTEL_DEPLOYMENT_ENV and is read by libraries',
-  RELEASE: 'read in environment.ts before the schema runs, to silence dotenv debug output',
+  RELEASE: 'stamped on every log line as `release` by the logger',
   TEST_ENV_FILE: 'read in environment.ts before any .env file is loaded, to choose which one',
   DEBUG: 'read by debug-based libraries; the server itself ignores it',
   ANTHROPIC_API_KEY: 'read directly by @ai-sdk/anthropic',

@@ -82,6 +82,7 @@ export async function buildAdminContextFromDb(
         developmentForeignTaxCategoryId: dbContext.development_foreign_tax_category_id,
         developmentLocalTaxCategoryId: dbContext.development_local_tax_category_id,
         salaryExcessExpensesTaxCategoryId: dbContext.salary_excess_expenses_tax_category_id,
+        donationsTaxCategoryId: dbContext.donations_tax_category_id ?? null,
       },
     },
     crossYear: {
@@ -135,6 +136,10 @@ export async function buildAdminContextFromDb(
       recoveryReserveTaxCategoryId: null,
       vacationReserveExpensesTaxCategoryId: null,
       vacationReserveTaxCategoryId: null,
+      vacationReserveDivisorFiveDayWeek: null,
+      vacationReserveDivisorSixDayWeek: null,
+      vacationReserveEmployerCostRate: null,
+      vacationReserveIncludeEmployerCosts: false,
     },
     businessTrips: { 
       businessTripTaxCategoryId: null, 

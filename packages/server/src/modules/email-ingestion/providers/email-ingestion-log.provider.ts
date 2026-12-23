@@ -33,7 +33,7 @@ const listEmailIngestionLog = sql<IListEmailIngestionLogQuery>`
 `;
 
 const countEmailIngestionLog = sql<ICountEmailIngestionLogQuery>`
-  SELECT count(*)::int AS total
+  SELECT count(*)::int AS "total!"
     FROM accounter_schema.email_ingestion_log
    WHERE owner_id = ANY($ownerIds::uuid[])
      AND received_at >= now() - make_interval(days => $retentionDays::int)

@@ -7,6 +7,7 @@ import type {
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import { TagsProvider } from '../../tags/providers/tags.provider.js';
 import { normalizeSenderRuleEmail } from '../helpers/email-ingestion-classify.helper.js';
+import { emailIngestionServerFault } from '../helpers/email-ingestion-server-fault.helper.js';
 import { EmailIngestionSenderTagRulesProvider } from '../providers/email-ingestion-sender-tag-rules.provider.js';
 
 const emailIngestionSenderTagRules: QueryResolvers['emailIngestionSenderTagRules'] = async (
@@ -42,9 +43,7 @@ const createEmailIngestionSenderTagRule: MutationResolvers['createEmailIngestion
       }
       return { __typename: 'EmailIngestionSenderTagRule', ...result.rule };
     } catch (err) {
-      throw new GraphQLError('Failed to create sender tag rule', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR', cause: err },
-      });
+      throw emailIngestionServerFault('Failed to create sender tag rule', err);
     }
   };
 
@@ -61,9 +60,7 @@ const setEmailIngestionSenderTagRuleActive: MutationResolvers['setEmailIngestion
       }
       return { __typename: 'EmailIngestionSenderTagRule', ...result.rule };
     } catch (err) {
-      throw new GraphQLError('Failed to update sender tag rule', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR', cause: err },
-      });
+      throw emailIngestionServerFault('Failed to update sender tag rule', err);
     }
   };
 
@@ -72,9 +69,7 @@ const deleteEmailIngestionSenderTagRule: MutationResolvers['deleteEmailIngestion
     try {
       return await injector.get(EmailIngestionSenderTagRulesProvider).deleteRule(id);
     } catch (err) {
-      throw new GraphQLError('Failed to delete sender tag rule', {
-        extensions: { code: 'INTERNAL_SERVER_ERROR', cause: err },
-      });
+      throw emailIngestionServerFault('Failed to delete sender tag rule', err);
     }
   };
 

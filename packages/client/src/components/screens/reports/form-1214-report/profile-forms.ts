@@ -255,7 +255,10 @@ type DeclarationField = {
   /** Field number(s) on the form (record 1000 positions). */
   field: string;
   label: string;
-  /** The form's wording, verbatim from the generator's layout (`nameHe`). */
+  /**
+   * The wording printed on form 1214 itself (part A of the 2025 form), not the SHAAM layout's
+   * field name. 833 and 1064 have no item on the printed form and keep the layout's `nameHe`.
+   */
   labelHe: string;
 };
 
@@ -265,43 +268,45 @@ export const REQUIRED_DECLARATIONS = [
     key: 'hasTaxPlanningAction',
     field: '878',
     label: t('The company took a tax planning action'),
-    labelHe: 'קיימת פעולת תכנון מס',
+    labelHe: 'קיימת פעולה שהיא תכנון מס החייב בדיווח מכוח סעיף 131(ז) לפקודה',
   },
   {
     key: 'hadRelatedPartyTransactions',
     field: '879',
     label: t('The company had transactions with related parties'),
-    labelHe: 'סימון לחברה היו עסקאות עם צדדים קשורים',
+    labelHe: 'לחברה היו עסקאות עם צדדים קשורים בחו"ל כמשמעותן בסעיף 85א',
   },
   {
     key: 'controlsBodyOfPersons',
     field: '880',
     label: t('The company controls a body of persons'),
-    labelHe: 'החברה בעלת שליטה בחבר בני אדם',
+    labelHe: 'החברה בעלת שליטה בחבר בני אדם תושב חוץ נסחר בחו"ל',
   },
   {
     key: 'holdsRightsInBodyOfPersons',
     field: '881',
     label: t('The company holds rights in a body of persons'),
-    labelHe: 'החברה בעלת זכויות בחבר בני אדם',
+    labelHe: 'החברה בעלת זכויות בחבר בני אדם תושב חוץ שאינו נסחר',
   },
   {
     key: 'appliesAccountingStandards',
     field: '882',
     label: t('The company applies accounting standards'),
-    labelHe: 'סימון תקנים חשבונאים',
+    labelHe:
+      'החברה ישמה בדוחותיה הכספיים תקני דיווח בינלאומיים (IFRS) ו/או תקני חשבונאות ישראלים המבוססים עליהם',
   },
   {
     key: 'directorsReceivedOpinion',
     field: '1029',
     label: t("Directors' declaration: the company received an opinion"),
-    labelHe: 'הצהרת מנהלי החברה – החברה קבלה "חוות דעת"',
+    labelHe: 'החברה קיבלה "חוות דעת" חייבת בדיווח המאפשרת יתרון מס, כאמור בסעיף 131ד לפקודה',
   },
   {
     key: 'tookReportablePosition',
     field: '1030',
     label: t('The company took a reportable position'),
-    labelHe: 'החברה נקטה בעמדה חייבת בדיווח',
+    labelHe:
+      'החברה נקטה בעמדה חייבת בדיווח הכלולה ברשימה שפרסמה רשות המסים כאמור בסעיף 131ה לפקודה',
   },
 ] as const satisfies readonly DeclarationField[];
 
@@ -311,19 +316,35 @@ export const OPTIONAL_YES_NO_DECLARATIONS = [
     key: 'requestsAdvancePayments',
     field: '883',
     label: t('The company requests advance payments'),
-    labelHe: 'סימון החברה דורשת מקדמות',
+    labelHe: 'החברה דורשת מקדמות בגין הוצאות עודפות ששולמו בשנים קודמות וטרם קוזזו מהמס',
   },
   {
     key: 'hasBuildingIncome',
     field: '884',
     label: t('The company has income from a building'),
-    labelHe: 'לחברה יש הכנסות מבניין',
+    labelHe: 'חברה שיש לה הכנסות מבנין לפי סעיף 8א(ג) לפקודה: דיווח על סיום בניית הפרוייקט',
   },
   {
     key: 'partOfMultinationalGroup',
     field: '1033',
     label: t('The company is part of a multinational group'),
-    labelHe: 'סימון החברה היא חלק מקבוצה רב לאומית',
+    labelHe: 'החברה היא חלק מקבוצה רב לאומית כמשמעותה בסעיף 85א',
+  },
+  // A mark in tax year 2024 ("no" is written like blank); a required yes/no from tax year 2025
+  {
+    key: 'fewMembersCompany62A',
+    field: '1032',
+    label: t('Company of few members (section 62A); required from tax year 2025'),
+    labelHe: 'החברה היא חברת מעטים שחל עליה סעיף 62א לפקודה',
+  },
+  // The form has this field from tax year 2025; the report of an earlier year leaves it out
+  {
+    key: 'undistributedProfitsSection6Applies',
+    field: '1103',
+    label: t(
+      'Section 6 of the temporary order on undistributed profits applies to the company in the tax year (from tax year 2025)',
+    ),
+    labelHe: 'בשנת המס חל על החברה סעיף 6 להוראת השעה רווחים לא מחולקים',
   },
 ] as const satisfies readonly DeclarationField[];
 
@@ -333,79 +354,75 @@ export const OPTIONAL_FLAG_DECLARATIONS = [
     key: 'financialStatementsAttached',
     field: '835',
     label: t('Financial statements and reconciliation report attached'),
-    labelHe: 'סימון צורפו לדו"ח דוחות כספיים ודו"ח התאמה',
+    labelHe: 'צורפו לדוח דוחות כספיים ודו"ח התאמה לצרכי מס ודוחות נוספים כנדרש בחוק ובתקנות',
   },
   {
     key: 'isHouseCompany',
     field: '846',
     label: t('House company'),
-    labelHe: 'סימון חברת בית',
+    labelHe: 'החברה היא "חברת בית" לפי סעיף 64 לפקודה. יש לצרף טופס 246/א',
   },
   {
     key: 'form1343Attached',
     field: '847',
     label: t('Form 1343 attached'),
-    labelHe: 'סימון טופס – 1343',
+    labelHe: 'הוגש טופס 1343 - ניכוי נוסף בשל פחת, בהתאם להוראות ממשיכות לחוק התיאומים',
   },
   {
     key: 'form1344Attached',
     field: '848',
     label: t('Form 1344 attached'),
-    labelHe: 'סימון טופס – 1344',
+    labelHe: 'הוגש טופס 1344 - הפסדים מועברים',
   },
   {
     key: 'claimsCapitalInvestmentLawBenefits',
     field: '849',
     label: t('Claims benefits under the Law for the Encouragement of Capital Investments'),
-    labelHe: 'סימון נתבעות הטבות לפי חוק לעידוד השקעות הון',
+    labelHe:
+      'נתבעות הטבות לפי חוק לעידוד השקעות הון, התשי"ט-1959, יש לצרף טפסים ואישורי ביצוע כנדרש בחוק',
   },
   {
     key: 'preferredEnterprise',
     field: '850',
     label: t('Preferred enterprise'),
-    labelHe: 'סימון במפעל מועדף',
+    labelHe: 'במפעל מועדף/טכנולוגי, יש לצרף טופס 901א וכן טופס 973 בכל אחת משנות ההטבה',
   },
   {
     key: 'dividendDistributed',
     field: '862',
     label: t('Dividend distributed'),
-    labelHe: 'סימון חולק דיבידנד',
+    labelHe: 'חולק דיבידנד בשנת המס. יש למלא דוח על חלוקת דיבידנד על גבי טופס 1214ב',
   },
   {
     key: 'foreignInvestors',
     field: '874',
     label: t('Foreign investors'),
-    labelHe: 'סימון משקיעי חוץ',
+    labelHe: 'החברה היא חברת משקיעי חוץ המנהלת ספרים עפ"י התקנות הדולריות',
   },
   {
     key: 'partnerInPartnership',
     field: '876',
     label: t('The company is a partner in a partnership'),
-    labelHe: 'סימון התאגיד שותף בשותפות',
+    labelHe: 'התאגיד שותף בשותפות. יש לצרף טופס 1504',
   },
   {
     key: 'isKibbutz',
     field: '877',
     label: t('Kibbutz'),
-    labelHe: 'סימון קיבוץ',
+    labelHe: 'קיבוץ - יש לצרף טופס 1228, קיבוץ מתחדש - יצרף בנוסף טופס 1229 ו-1229א',
   },
   {
     key: 'isTrustBeneficiary',
     field: '886',
     label: t('The company is a trust beneficiary'),
-    labelHe: 'סימון החברה היא נהנה בנאמנות',
+    labelHe:
+      'החברה היא נהנה בנאמנות שממנה היו לה חלוקות (פטורות/חייבות) בשנת המס כהגדרתן בסעיף 75ג, הרשומות בדוח זה בשדה 271',
   },
   {
     key: 'nonDeductibleSalaryExpenses',
     field: '1031',
     label: t('There are salary expenses not allowed as a deduction'),
-    labelHe: 'סימון קיימות הוצאות שכר שלא מותרות בניכוי',
-  },
-  {
-    key: 'fewMembersCompany62A',
-    field: '1032',
-    label: t('Company of few members (section 62A)'),
-    labelHe: "סימון חברת מעטים לפי סעיף 62א'",
+    labelHe: 'קיימות הוצאות שכר שלא מותרות בניכוי לפי סעיף 32(17) לפקודה, מצ"ב טופס 1347',
   },
   {
     key: 'noBankAccount',

@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { taxCategoryQuery } from '../../../components/screens/tax-categories/tax-category.js';
 import { FAILURE_REPORTED_BY_CALLER } from '../../../relay/network.js';

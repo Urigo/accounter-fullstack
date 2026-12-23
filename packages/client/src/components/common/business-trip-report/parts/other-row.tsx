@@ -18,7 +18,7 @@ import { CategorizeIntoExistingExpense } from '../buttons/categorize-into-existi
 import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expense.js';
 import { CoreExpenseRow } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportOtherRowFields on BusinessTripOtherExpense {
     id

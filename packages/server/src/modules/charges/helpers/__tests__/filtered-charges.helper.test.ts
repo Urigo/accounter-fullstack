@@ -36,7 +36,7 @@ const injector = {
 } as unknown as Injector;
 
 function rows(ids: string[], total: number) {
-  return ids.map(id => ({ id, total_count: String(total) }));
+  return ids.map(id => ({ id, total_count: total }));
 }
 
 beforeEach(() => {

@@ -15,7 +15,7 @@ import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Switch } from '../ui/switch.js';
 import { BusinessTripsRow } from './business-trips-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessTripsScreen {
     allBusinessTrips {

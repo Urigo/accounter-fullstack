@@ -1,8 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports -- type-only, for the transaction client
+// oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import type { OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { salaryMonthYear } from '../helpers/employer-cost.helper.js';
@@ -79,7 +81,12 @@ const getPayrollRunStatusesForMonths = sql<IGetPayrollRunStatusesForMonthsQuery>
 const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
   INSERT INTO accounter_schema.salaries (
     owner_id,
-    added_vacation_days,
+    source,
+    vacation_days_accrued,
+    vacation_days_taken,
+    vacation_days_redeemed,
+    sickness_days_accrued,
+    sickness_days_taken,
     base_salary,
     bonus,
     charge_id,
@@ -119,24 +126,29 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
     work_days,
     zkufot)
   VALUES $$salaryRecords(
-    ownerId,
-    addedVacationDays,
+    ownerId!,
+    source,
+    vacationDaysAccrued,
+    vacationDaysTaken,
+    vacationDaysRedeemed,
+    sicknessDaysAccrued,
+    sicknessDaysTaken,
     baseSalary,
     bonus,
     chargeId,
     compensationsEmployerAmount,
     compensationsEmployerPercentage,
-    directPaymentAmount,
+    directPaymentAmount!,
     employee,
-    employeeId,
-    employer,
+    employeeId!,
+    employer!,
     gift,
     globalAdditionalHours,
     healthPaymentAmount,
     hourlyRate,
     hours,
     jobPercentage,
-    month,
+    month!,
     pensionEmployeeAmount,
     pensionEmployeePercentage,
     pensionEmployerAmount,
@@ -165,9 +177,29 @@ const insertSalaryRecords = sql<IInsertSalaryRecordsQuery>`
 const updateSalaryRecord = sql<IUpdateSalaryRecordQuery>`
   UPDATE accounter_schema.salaries
   SET
-    added_vacation_days = COALESCE(
-      $addedVacationDays,
-      added_vacation_days
+    vacation_days_accrued = COALESCE(
+      $vacationDaysAccrued,
+      vacation_days_accrued
+    ),
+    vacation_days_taken = COALESCE(
+      $vacationDaysTaken,
+      vacation_days_taken
+    ),
+    vacation_days_redeemed = COALESCE(
+      $vacationDaysRedeemed,
+      vacation_days_redeemed
+    ),
+    sickness_days_accrued = COALESCE(
+      $sicknessDaysAccrued,
+      sickness_days_accrued
+    ),
+    sickness_days_taken = COALESCE(
+      $sicknessDaysTaken,
+      sickness_days_taken
+    ),
+    source = COALESCE(
+      source,
+      $source
     ),
     base_salary = COALESCE(
       $baseSalary,
@@ -358,7 +390,7 @@ export class SalariesProvider {
 
   private async batchGetSalaryRecordsByChargeIds(chargeIds: stringArray) {
     const salaries = await getSalaryRecordsByChargeIds.run({ chargeIds }, this.db);
-    return chargeIds.map(id => salaries.filter(record => record.charge_id === id));
+    return filterByKeys(chargeIds, salaries, record => record.charge_id);
   }
 
   public getSalaryRecordsByChargeIdLoader = new DataLoader((chargeIds: readonly string[]) =>
@@ -459,7 +491,12 @@ export class SalariesProvider {
    * inside a caller's transaction (`finalizePayrollRun` does: its run is still APPROVED at that
    * point, so the check passes, and it is marked FINALIZED only afterwards).
    */
-  public async insertSalaryRecords(params: IInsertSalaryRecordsParams, client?: PoolClient) {
+  public async insertSalaryRecords(
+    params: {
+      salaryRecords: OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][number]>[];
+    },
+    client?: PoolClient,
+  ) {
     this.clearCache();
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const salaryRecords = params.salaryRecords.map(record => ({

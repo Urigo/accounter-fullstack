@@ -13,7 +13,7 @@ import {
 } from '../../ui/dialog.js';
 import { InsertMiscExpense, Tooltip } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MiscExpenseTransactionFields($transactionId: UUID!) {
     transactionsByIDs(transactionIDs: [$transactionId]) {

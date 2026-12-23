@@ -11,6 +11,7 @@ import {
   AllSortCodesForScreenDocument,
   type AllSortCodesForScreenQuery,
 } from '../../../gql/graphql.js';
+import { SORT_CODE_TAX_TREATMENT_LABELS } from '../../../helpers/sort-code-tax-treatment.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { DataTablePagination, EditSortCode, InsertSortCode } from '../../common/index.js';
@@ -20,7 +21,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllSortCodesForScreen {
     allSortCodes {
@@ -29,6 +30,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
       key
       name
       defaultIrsCode
+      taxTreatment
     }
   }
 `;
@@ -79,6 +81,16 @@ const columns: ColumnDef<PaginatedTableFeaturesConfig, RowType>[] = [
       </TableCell>
     ),
     header: t('Default IRS Code'),
+  },
+  {
+    id: 'taxTreatment',
+    accessorKey: 'taxTreatment',
+    cell: ({ row }) => (
+      <TableCell>
+        {row.original.taxTreatment ? SORT_CODE_TAX_TREATMENT_LABELS[row.original.taxTreatment] : ''}
+      </TableCell>
+    ),
+    header: t('Tax Treatment'),
   },
   {
     id: 'edit',

@@ -1,20 +1,19 @@
 import path from 'node:path';
-import { config as dotenv } from 'dotenv';
 import relay from 'rolldown-plugin-relay';
 import { defineConfig } from 'vite';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { loadEnvFiles } from '../migrations/src/env-files.js';
 import { clientBuildEnvDefines } from './build-env.js';
+import { hebrewDictionary } from './hebrew-dictionary.js';
 import { preconnectHints } from './preconnect-hints.js';
 import { preloadRouteChunks } from './preload-route-chunks.js';
 import { relayCompiler } from './relay-compiler-plugin.js';
 import { splitGraphqlDocuments } from './split-graphql-documents.js';
 
 // Fills `process.env` for `clientBuildEnvDefines`: `packages/client/.env` first, then the root `.env`.
-dotenv({
-  path: [`.env`, `../../.env`],
-});
+loadEnvFiles(['.env', '../../.env']);
 
 // Relay's documents live under `src/relay` and compile to artifacts next to them (`relay.config.json`).
 const relayArtifacts = path.resolve(import.meta.dirname, './src/relay/__generated__');
@@ -32,6 +31,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     splitGraphqlDocuments(),
+    // The Hebrew interface text, loaded before the app and only in Hebrew.
+    hebrewDictionary(path.resolve(import.meta.dirname, './src/i18n/he')),
     // The API and Auth0 are other hosts: their connections open while the app's code downloads.
     preconnectHints(),
     // All Charges is where the app opens: its chunks download with the page, not after it. The

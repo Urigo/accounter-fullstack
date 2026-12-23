@@ -10,7 +10,6 @@ import {
 } from '../../gql/graphql.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateAdminContextTaxCategory } from '../../hooks/use-update-admin-context-tax-category.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
@@ -29,7 +28,7 @@ import {
 import { Form } from '../ui/form.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AdminContextTaxCategoryDialog {
     adminContext {
@@ -82,15 +81,19 @@ type Mode = 'existing' | 'new';
 
 type Props = {
   role: AdminContextTaxCategoryRole;
-  /** The charge whose ledger asked for the tax category; its ledger is regenerated once it is set. */
+  /**
+   * The charge whose ledger asked for the tax category. Its ledger is not regenerated here: the
+   * ledger section shows what the new setting changes, and the user regenerates it from there.
+   */
   chargeId?: string;
   onDone?: () => void;
 };
 
 /**
  * Sets one of the admin context's tax category roles from a ledger error: pick an existing tax
- * category, or create one. The choice is saved to the admin context, and the asking charge's
- * ledger, if any, is regenerated with it.
+ * category, or create one. The choice is saved to the admin context. No ledger is regenerated: the
+ * asking charge's ledger section, refetched by `onDone`, shows the change, and the user regenerates
+ * it.
  */
 export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props): ReactElement {
   const { label, description } = ADMIN_CONTEXT_TAX_CATEGORY_ROLES[role];
@@ -110,7 +113,7 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
             {description}{' '}
             {chargeId
               ? t(
-                  "It is saved in the business settings, and this charge's ledger is regenerated with it.",
+                  "It is saved in the business settings; regenerate this charge's ledger to apply it.",
                 )
               : t('It is saved in the business settings.')}
           </DialogDescription>
@@ -118,7 +121,6 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
         <AdminContextTaxCategoryForm
           role={role}
-          chargeId={chargeId}
           onSaved={() => {
             setOpen(false);
             onDone?.();
@@ -131,9 +133,8 @@ export function AdminContextTaxCategoryDialog({ role, chargeId, onDone }: Props)
 
 function AdminContextTaxCategoryForm({
   role,
-  chargeId,
   onSaved,
-}: Omit<Props, 'onDone'> & { onSaved: () => void }): ReactElement {
+}: Omit<Props, 'onDone' | 'chargeId'> & { onSaved: () => void }): ReactElement {
   const { label, field, sortCodeOfTaxExpenses } = ADMIN_CONTEXT_TAX_CATEGORY_ROLES[role];
   const [mode, setMode] = useState<Mode>('existing');
   const [selectedTaxCategoryId, setSelectedTaxCategoryId] = useState<string | null>(null);
@@ -152,8 +153,7 @@ function AdminContextTaxCategoryForm({
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();
   const { updateAdminContextTaxCategory, fetching: saving } = useUpdateAdminContextTaxCategory();
-  const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
-  const busy = inserting || saving || regenerating;
+  const busy = inserting || saving;
 
   const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
   const { handleSubmit, setValue, getFieldState } = formManager;
@@ -176,11 +176,8 @@ function AdminContextTaxCategoryForm({
     const saved = await updateAdminContextTaxCategory({
       context: { ownerId: adminBusinessId, [field]: taxCategoryId },
     });
-    if (!saved) {
-      return;
-    }
     // stay open on failure, so the user can retry; the hook already reported the error
-    if (chargeId && !(await regenerateLedgerRecords([chargeId]))) {
+    if (!saved) {
       return;
     }
     onSaved();

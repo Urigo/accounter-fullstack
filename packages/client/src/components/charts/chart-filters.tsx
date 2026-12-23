@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -95,26 +95,13 @@ function ChargeFilterForm({ filter, setFilter, closeModal }: ChargeFilterFormPro
           )}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            {t('Filter')}
-          </button>
-          <button
-            type="button"
-            className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-            onClick={clearFilter}
-          >
+          <Button type="submit">{t('Filter')}</Button>
+          <Button type="button" variant="outline" onClick={clearFilter}>
             {t('Clear')}
-          </button>
-          <button
-            type="button"
-            className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={closeModal}
-          >
+          </Button>
+          <Button type="button" variant="outline" onClick={closeModal}>
             {t('Cancel')}
-          </button>
+          </Button>
         </div>
       </form>
     </Form>
@@ -136,7 +123,7 @@ export function ChargeFilterFilter({ filter, setFilter }: ChargeFilterProps): Re
       toDate: format(new Date(), 'yyyy-MM-DD') as TimelessDateString,
     };
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
     }
   }

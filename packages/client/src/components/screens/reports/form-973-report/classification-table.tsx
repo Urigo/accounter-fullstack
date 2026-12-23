@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { t } from '../../../../i18n/index.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Badge } from '../../../ui/badge.js';

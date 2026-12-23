@@ -19,7 +19,7 @@ import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
 import { Spinner } from '../../ui/spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessPhrasesForDialog($businessId: UUID!) {
     business(id: $businessId) {

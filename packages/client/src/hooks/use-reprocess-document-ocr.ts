@@ -15,7 +15,7 @@ import {
 } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation ReprocessDocumentOcr($documentId: UUID!) {
     reprocessDocumentOcr(documentId: $documentId) {
@@ -33,7 +33,7 @@ import { t } from '../i18n/index.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation BatchReprocessDocumentsOcr($documentIds: [UUID!]!) {
     batchReprocessDocumentsOcr(documentIds: $documentIds) {

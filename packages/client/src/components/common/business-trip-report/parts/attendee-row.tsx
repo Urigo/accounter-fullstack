@@ -26,7 +26,7 @@ import { DeleteAttendee } from '../buttons/delete-attendee.js';
 import { AccommodationsTable } from './accommodations-table.js';
 import { FlightsTable } from './flights-table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAttendeeRowFields on BusinessTripAttendee {
     id

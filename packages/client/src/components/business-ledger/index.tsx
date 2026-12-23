@@ -25,7 +25,7 @@ import { Table, TableBody, TableHead, TableHeader, TableRow } from '../ui/table.
 import { BusinessExtendedInfo } from './business-extended-info.js';
 import { BusinessLedgerRecordsFilters } from './business-ledger-filters.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BusinessLedgerRecordsSummery($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {

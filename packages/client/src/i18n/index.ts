@@ -8,11 +8,11 @@
  *
  * `t` is a plain function, not a hook, so it also works in column definitions, constants, toasts
  * and validation messages. That is possible because the language is fixed for the life of the
- * page: this module finishes loading (top-level `await`) only once the Hebrew dictionary is in, so
- * every module that imports `t` runs after it, and changing the language reloads the page.
+ * page: in Hebrew, the page loads the dictionary before the app's code (`hebrew-dictionary.ts`, a
+ * Vite plugin), and changing the language reloads the page.
  *
- * The Hebrew lives in `he/*.json`, one file per area of the app, loaded as one chunk and only when
- * the language is Hebrew. See README.md in this folder.
+ * The Hebrew lives in `he/*.json`, one file per area of the app, loaded as one script and only
+ * when the language is Hebrew. See README.md in this folder.
  */
 
 export type Language = 'en' | 'he';
@@ -33,12 +33,16 @@ function readStoredLanguage(): Language {
   }
 }
 
-export const language: Language = readStoredLanguage();
+/** The Hebrew, as the page's own script left it: see `hebrew-dictionary.ts`. Unset in English. */
+const hebrew = (globalThis as { __accounterHebrew?: Readonly<Record<string, string>> })
+  .__accounterHebrew;
+
+/** Hebrew only with its dictionary: if that failed to load, a readable English page. */
+export const language: Language = hebrew && readStoredLanguage() === 'he' ? 'he' : 'en';
 
 export const direction: 'ltr' | 'rtl' = language === 'he' ? 'rtl' : 'ltr';
 
-const dictionary: Readonly<Record<string, string>> =
-  language === 'he' ? (await import('./he/index.js')).hebrew : {};
+const dictionary: Readonly<Record<string, string>> = language === 'he' && hebrew ? hebrew : {};
 
 if (typeof document !== 'undefined') {
   document.documentElement.lang = language;

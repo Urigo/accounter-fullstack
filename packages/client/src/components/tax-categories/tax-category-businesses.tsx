@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';

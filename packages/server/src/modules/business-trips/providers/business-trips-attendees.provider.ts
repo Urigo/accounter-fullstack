@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -47,7 +48,7 @@ const getLastFlightByDateAndAttendeeId = sql<IGetLastFlightByDateAndAttendeeIdQu
 
 const addBusinessTripAttendees = sql<IAddBusinessTripAttendeesQuery>`
   INSERT INTO accounter_schema.business_trips_attendees (business_trip_id, attendee_business_id, arrival, departure, owner_id)
-  VALUES ($businessTripId, $businessId, $arrival, $departure, $ownerId)
+  VALUES ($businessTripId!, $businessId!, $arrival, $departure, $ownerId!)
   ON CONFLICT DO NOTHING
   RETURNING *;`;
 
@@ -104,13 +105,12 @@ export class BusinessTripAttendeesProvider {
               record => !(record instanceof Error),
             ) as IGetBusinessTripsAttendeesByBusinessTripIdsResult[],
       );
-    return chargeIds.map(id =>
-      businessTripsMatches
-        .filter(record => record.charge_id === id)
-        .map(match =>
-          businessTripsAttendees.filter(attendee => attendee.business_trip_id === match.id),
-        )
-        .flat(),
+    const attendeesByBusinessTripId = Map.groupBy(
+      businessTripsAttendees,
+      attendee => attendee.business_trip_id,
+    );
+    return filterByKeys(chargeIds, businessTripsMatches, record => record.charge_id).map(matches =>
+      matches.flatMap(match => attendeesByBusinessTripId.get(match.id) ?? []),
     );
   }
 
@@ -128,9 +128,7 @@ export class BusinessTripAttendeesProvider {
       },
       this.db,
     );
-    return businessTripIds.map(id =>
-      businessTrips.filter(record => record.business_trip_id === id),
-    );
+    return filterByKeys(businessTripIds, businessTrips, record => record.business_trip_id);
   }
 
   public getBusinessTripsAttendeesByBusinessTripIdLoader = new DataLoader(
@@ -148,7 +146,7 @@ export class BusinessTripAttendeesProvider {
     return getLastFlightByDateAndAttendeeId.run(params, this.db);
   }
 
-  public async addBusinessTripAttendees(params: IAddBusinessTripAttendeesParams) {
+  public async addBusinessTripAttendees(params: OptionalOwnerId<IAddBusinessTripAttendeesParams>) {
     if (params.businessTripId) {
       this.getBusinessTripsAttendeesByBusinessTripIdLoader.clear(params.businessTripId);
     }

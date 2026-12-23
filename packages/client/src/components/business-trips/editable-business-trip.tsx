@@ -15,7 +15,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '..
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Card } from '../ui/card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditableBusinessTrip($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {

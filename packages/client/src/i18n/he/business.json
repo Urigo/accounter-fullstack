@@ -579,5 +579,8 @@
   "{currency} Debit / Credit": "חובה / זכות {currency}",
   "{currency} Long-Term Investments": "השקעות לטווח ארוך {currency}",
   "{currency} Total": "סה\"כ {currency}",
-  "{currency} is already listed": "{currency} כבר ברשימה"
+  "{currency} is already listed": "{currency} כבר ברשימה",
+  "Cost of holding": "עלות האחזקה",
+  "Download execution history CSV": "הורדת היסטוריית הביצועים כ-CSV",
+  "Industry code must be 4 digits": "מספר הענף חייב להיות בן 4 ספרות"
 }

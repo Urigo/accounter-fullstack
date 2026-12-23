@@ -3,7 +3,7 @@ import { RegenerateLedgerDocument, type RegenerateLedgerMutation } from '../gql/
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RegenerateLedger($chargeIds: [UUID!]!) {
     regenerateLedgerRecords(chargeIds: $chargeIds) {

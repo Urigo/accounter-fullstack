@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
 import {
   BusinessTripUncategorizedTransactionsFieldsFragmentDoc,
@@ -29,7 +29,7 @@ import {
 import { Tooltip } from '../../tooltip.js';
 import { CategorizeExpense } from '../buttons/categorize-expense.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripUncategorizedTransactionsFields on BusinessTrip {
     id
@@ -65,7 +65,7 @@ export const UncategorizedTransactions = ({ data, onChange }: Props): ReactEleme
   );
 
   if (!uncategorizedTransactions?.length) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
 
@@ -131,7 +131,7 @@ export const UncategorizedTransactions = ({ data, onChange }: Props): ReactEleme
   );
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment UncategorizedTransactionsTableAmountFields on UncategorizedTransaction {
     transaction {

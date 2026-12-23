@@ -1,10 +1,10 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "erasableSyntaxOnly": true,
+    "target": "ES2025",
+    "lib": ["es2025"],
     "module": "esnext",
     "rootDir": "./",
-    "esModuleInterop": true,
-    "allowSyntheticDefaultImports": true,
     "importHelpers": true,
     "allowJs": true,
     "skipLibCheck": true,
@@ -14,7 +14,6 @@
     "declaration": true,
     "resolveJsonModule": true,
     "moduleResolution": "bundler",
-    "strict": true,
     "types": ["node"]
   },
   "include": ["src"]

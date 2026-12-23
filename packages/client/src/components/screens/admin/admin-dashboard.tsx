@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { Building2, Plus, Search } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { CountryCode } from '@/helpers/countries.js';
 import { formatTimelessDate, type TimelessDateString } from '@/helpers/dates.js';
 import { useAdminTenants, type AdminTenant } from '@/hooks/use-admin-tenants.js';

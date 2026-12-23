@@ -46,7 +46,7 @@ export const membershipsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to resolve memberships', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'MEMBERSHIPS_RESOLUTION_FAILED' },
         });
       }

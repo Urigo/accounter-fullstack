@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState, type ReactElement } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, FileDown } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { flexRender, useTable, type ColumnDef, type SortingState } from '@tanstack/react-table';
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../../ui/table.js';
 import { PayslipView } from '../payslip-view.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment PayrollMonthPayslipFields on Payslip {
     id

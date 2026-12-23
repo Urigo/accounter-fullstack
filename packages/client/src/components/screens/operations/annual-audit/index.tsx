@@ -10,7 +10,7 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { AnnualAuditStepsStatusDocument } from '@/gql/graphql.js';
 import { ROUTES } from '@/router/routes.js';
@@ -37,13 +37,14 @@ import { Step10ExportTrialBalance } from './step-10-export-trial-balance/index.j
 import { Step11DepreciationReport } from './step-11-depreciation-report/index.js';
 import { Step13TaxReport } from './step-13-tax-report/index.js';
 import { Step14TaxComplianceReport } from './step-14-tax-compliance-report/index.js';
+import { Step16Shaam6111 } from './step-16-shaam-6111/index.js';
 import { Step18Form1214 } from './step-18-form-1214/index.js';
 import type { StepStatus } from './step-base.js';
 import { SimpleStep } from './step-simple.js';
 import { isLoadingStepStatuses } from './step-statuses-loading.js';
 import { YearPicker } from './year-picker.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AnnualAuditStepsStatus($ownerId: UUID!, $year: Int!) {
     annualAuditStepStatuses(ownerId: $ownerId, year: $year) {
@@ -429,13 +430,14 @@ export const AnnualAuditFlow = (): ReactNode => {
               ]}
             />
 
-            <SimpleStep
+            <Step16Shaam6111
               id="16"
               title={t('Generate 6111 Report')}
               icon={<FileText className="h-4 w-4" />}
+              year={year}
+              adminBusinessId={adminBusinessId}
               onStatusChange={handleStatusChange}
               manualData={data?.annualAuditStepStatuses}
-              actions={[auditLinkAction('SHAAM_6111', t('Generate 6111'), year)]}
             />
 
             <SimpleStep

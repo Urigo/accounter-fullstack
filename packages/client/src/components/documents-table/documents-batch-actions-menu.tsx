@@ -30,7 +30,7 @@ import type { DocumentsTableRowType } from './columns.js';
  */
 const MAX_OCR_BATCH = 20;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DeleteDocumentsDiscussions($documentIds: [UUID!]!) {
     documentsByIds(documentIds: $documentIds) {

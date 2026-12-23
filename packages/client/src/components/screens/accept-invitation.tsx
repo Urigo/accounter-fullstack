@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useAcceptInvitation } from '@/hooks/use-accept-invitation.js';
 import { useLogout } from '@/hooks/use-logout.js';

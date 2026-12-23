@@ -11,7 +11,7 @@ import {
 import { t } from '../../i18n/index.js';
 import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-category-dialog.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearEndChargesContext($ownerId: UUID) {
     adminContext(ownerId: $ownerId) {
@@ -104,7 +104,7 @@ import { SECURITIES_TAX_CATEGORY_DISPLAY_LABELS } from './securities-tax-categor
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query YearEndRevaluedTaxCategories {
     taxCategories {
@@ -222,6 +222,9 @@ export const CHARGE_EXPLANATIONS: Record<
           'The gap between the carried local balance and the foreign balance at the 31/12 rate is one entry between the account and the exchange revaluation tax category. Gaps below 0.005 are skipped.',
         ),
         t(
+          "The foreign securities account's tax categories, Long-Term Investments included, are revalued against the securities exchange revaluation tax category instead: the currency revaluation of investments, and its reversal in a later year, is left out of taxable income. Until that tax category is set in the securities settings they stay on the general one, and the charge reports it.",
+        ),
+        t(
           'An account currency with no exchange rate on 31/12 fails the whole charge. A currency held only by a tax category marked "revalue at year end" is reported on that tax category, which is skipped, and the rest are still revalued.',
         ),
       ],
@@ -231,9 +234,17 @@ export const CHARGE_EXPLANATIONS: Record<
           entity: adminContext?.exchangeRateRevaluationTaxCategory,
           kind: 'taxCategory',
           usage: t(
-            'the other side of every entry: income when a balance rose, expense when it fell',
+            "the other side of every entry but the securities accounts': income when a balance rose, expense when it fell",
           ),
           identifiesCharge: true,
+        },
+        {
+          role: SECURITIES_TAX_CATEGORY_DISPLAY_LABELS.FOREIGN_SECURITIES_EXCHANGE_REVALUATION,
+          entity: securitiesTaxCategory(adminContext, 'FOREIGN_SECURITIES_EXCHANGE_REVALUATION'),
+          kind: 'taxCategory',
+          usage: t(
+            "the other side of the securities accounts' entries; left out of taxable income",
+          ),
         },
       ],
       extraAccounts: <RevaluedTaxCategories ownerId={ownerId} />,
@@ -320,7 +331,7 @@ export const CHARGE_EXPLANATIONS: Record<
         'Covers each Marketable (tradable) security the business holds on 31/12. Long-term investments are not revalued.',
       ),
       t(
-        "Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for {year}, else the bank's market price on or before 31/12.",
+        "Compares each holding's value on 31/12 with its FIFO cost. The price is the one set on the year-end prices screen for {year}, else the bank's market price on or before 31/12, else the EODHD close of the last trading day on or before 31/12.",
         { year },
       ),
       t(
@@ -522,10 +533,14 @@ export const CHARGE_EXPLANATIONS: Record<
         { year },
       ),
       t(
-        'Counts the vacation days earned by seniority at 31/12 (12 a year for the first 5 years, 17 a year for years 6 to 8, 23 a year from the 9th) together with the vacation day balances on the payslips.',
+        'Walks each vacation balance forward to 31/12 from the latest known balance (a payslip balance, an opening balance or the start of work), adding the statutory accrual by seniority and job share and subtracting the days taken and redeemed.',
       ),
       t(
-        "Scales them by the employee's average job percentage over all payslips, and values them at the daily salary: the last month's base salary and global overtime (or hourly rate times average monthly hours), over average monthly work days.",
+        "Values the days at a full-time day's wage, checked against the December {year} salary record: the regular monthly pay (base salary and global overtime) over the job share and the month's working days (21.67 for a 5-day week, 25 for a 6-day week, unless set), or for hourly staff the higher of the 3-month and 12-month average hourly pay times a full day.",
+        { year },
+      ),
+      t(
+        "When the business turns them on in its admin context, adds the employer's costs on that pay (Bituach Leumi, pension, severance under section 14, training fund), from each employee's December record or a flat rate; otherwise the reserve is the vacation pay alone.",
       ),
       t(
         'Books only the change from the reserve already in the ledger before 31/12: an increase debits the vacation reserve expenses and credits the reserve, a decrease does the reverse.',

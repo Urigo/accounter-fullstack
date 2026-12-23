@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useContext, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import {
   Shaam6111ReportScreenDocument,
@@ -14,7 +14,7 @@ import { Shaam6111Filters } from './shaam-6111-filters.js';
 import { Shaam6111ReportContent } from './shaam-6111-report-content.js';
 import { getShaam6111AvailableYears } from './years.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Shaam6111ReportScreen($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {
@@ -30,6 +30,10 @@ import { getShaam6111AvailableYears } from './years.js';
       }
       validation {
         ...Shaam6111ValidationIssues
+      }
+      taxAdjustmentOverrides {
+        code
+        amount
       }
     }
   }
@@ -94,7 +98,7 @@ export function Shaam6111Report() {
     [updateSearchParam],
   );
 
-  const [{ data, fetching, error }] = useQuery({
+  const [{ data, fetching, error }, refetch] = useQuery({
     query: Shaam6111ReportScreenDocument,
     variables: {
       year: selectedYear ? Number.parseInt(selectedYear, 10) : 0,
@@ -165,6 +169,7 @@ export function Shaam6111Report() {
             selectedBusiness={selectedBusiness}
             selectedYear={selectedYear}
             referenceYear={loadedReference ? referenceYear : undefined}
+            onSettingsSaved={() => refetch({ requestPolicy: 'network-only' })}
           />
         </CardContent>
       </Card>
@@ -181,6 +186,7 @@ function Content({
   selectedBusiness,
   selectedYear,
   referenceYear,
+  onSettingsSaved,
 }: {
   fetching: boolean;
   errorMessage?: string;
@@ -190,6 +196,7 @@ function Content({
   selectedBusiness?: string;
   selectedYear?: string;
   referenceYear?: string;
+  onSettingsSaved?: () => void;
 }) {
   if (fetching) {
     return (
@@ -231,6 +238,8 @@ function Content({
         selectedBusiness={selectedBusiness}
         selectedYear={selectedYear}
         referenceYear={referenceYear}
+        taxAdjustmentOverrides={data.shaam6111.taxAdjustmentOverrides}
+        onSettingsSaved={onSettingsSaved}
       />
     </>
   );

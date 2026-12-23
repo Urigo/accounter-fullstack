@@ -121,7 +121,6 @@
   "Cum. VAT ₪": "מע\"מ מצטבר ₪",
   "Filed VAT, this row and the rows above it": "מע\"מ שהוגש, שורה זו והשורות שמעליה",
   "Approval": "אישור",
-  "Open the charge beside the report": "פתיחת החיוב לצד הדו\"ח",
   "Expand all accounts": "הרחבת כל החשבונות",
   "Trial Balance Report": "מאזן בוחן",
   "Trial balance report for all businesses": "דו\"ח מאזן בוחן לכל העסקים",
@@ -166,7 +165,6 @@
   "Salary Excess Expenses": "חריגת הוצאות שכר",
   "Reserves": "הפרשות",
   "Nontaxable Linkage": "הפרשי הצמדה שאינם חייבים במס",
-  "Securities Fair Value (unrealized)": "שווי הוגן של ניירות ערך (לא ממומש)",
   "Taxable Income": "הכנסה חייבת",
   "Tax Rate": "שיעור מס",
   "Income with Special Tax Rate": "הכנסה בשיעור מס מיוחד",
@@ -383,5 +381,9 @@
   "Drop entities here to build your report": "גררו לכאן ישויות כדי לבנות את הדו\"ח",
   "No activity in this period": "אין פעילות בתקופה הזו",
   "Removed from the report since the last save": "הוסרה מהדו\"ח מאז השמירה האחרונה",
-  "Not in the report": "לא בדו\"ח"
+  "Not in the report": "לא בדו\"ח",
+  "Securities fair value and currency revaluation (unrealized)": "שווי הוגן והערכה מחדש של מטבע בניירות ערך (לא ממומש)",
+  "No movements in the year": "אין תנועות בשנה",
+  "Deductible expenses": "הוצאות מוכרות",
+  "Select the charge for merging": "בחירת החיוב למיזוג"
 }

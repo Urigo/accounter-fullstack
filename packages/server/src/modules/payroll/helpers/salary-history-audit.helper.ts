@@ -127,8 +127,8 @@ const COMPARED_FIELDS = [
   'training_fund_employer_amount',
   'zkufot',
   'work_days',
-  'vacation_days_balance',
-  'sickness_days_balance',
+  'vacation_days_taken',
+  'sickness_days_taken',
 ] as const satisfies readonly (keyof ComparedSalaryRow)[];
 
 /** Amounts that seldom repeat from one month to the next: one of them repeating is a tell. */
@@ -139,8 +139,8 @@ const ONE_OFF_FIELDS = [
   'vacation_takeout',
   'reserve_duty_pay',
   'voluntary_deductions',
-  'vacation_days_balance',
-  'sickness_days_balance',
+  'vacation_days_taken',
+  'sickness_days_taken',
 ] as const satisfies readonly (keyof ComparedSalaryRow)[];
 
 /**

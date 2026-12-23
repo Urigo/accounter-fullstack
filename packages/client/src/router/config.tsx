@@ -1,5 +1,5 @@
 import { Suspense, type ComponentType, type ReactElement } from 'react';
-import { Navigate, type Params, type RouteObject } from 'react-router-dom';
+import { Navigate, type Params, type RouteObject } from 'react-router';
 import { ErrorBoundary } from '../components/error-boundary.js';
 import { PageSkeleton, ReportSkeleton, TableSkeleton } from '../components/layout/page-skeleton.js';
 import type { TaxCategoryScreenData } from '../components/screens/tax-categories/tax-category.js';

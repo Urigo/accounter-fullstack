@@ -9,7 +9,7 @@ import {
 import { describePayrollError, downloadEncodedFile } from '../helpers/payroll.js';
 import { t } from '../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollForm($workerId: UUID, $form: PayrollFormKind!, $year: Int!, $month: Int) {
     payrollForm(workerId: $workerId, form: $form, year: $year, month: $month) {
@@ -64,7 +64,7 @@ export function useDownloadPayrollForm(): {
   return { downloading, downloadForm };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollForm126File($year: Int!) {
     payrollForm126File(year: $year) {

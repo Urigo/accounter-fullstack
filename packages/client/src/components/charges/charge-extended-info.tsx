@@ -65,7 +65,7 @@ import { ChargeMiscExpensesTable } from './extended-info/misc-expenses.js';
 import { SalariesTable } from './extended-info/salaries-info.js';
 import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query FetchCharge($chargeId: UUID!) {
     charge(chargeId: $chargeId) {
@@ -75,7 +75,7 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeExpansionFields on Charge {
     id
@@ -92,6 +92,9 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
       depreciationDisposalsCount
       isLedgerLocked
       openDocuments
+      paymentsAwaitingReceipt {
+        id
+      }
     }
     totalAmount {
       raw
@@ -120,7 +123,7 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TableDocumentsFields on Charge {
     id
@@ -135,7 +138,7 @@ import { YearEndChargeInfo } from './extended-info/year-end-charge-info.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeLedgerRecordsTableFields on Charge {
     id
@@ -346,6 +349,10 @@ export function ChargeExtendedInfoView({
   const hasDepreciationDisposals = !!charge?.metadata?.depreciationDisposalsCount;
   const hasOpenDocuments = charge?.metadata?.openDocuments;
   const isIncomeNoDocsCharge = (charge?.totalAmount?.raw ?? 0) > 0 && !hasReceipts;
+  // Income paid in parts gets a receipt per payment, so one can have a receipt and still wait for
+  // another: the issue button stays until every payment has its receipt
+  const awaitsReceipt =
+    isIncomeNoDocsCharge || (charge?.metadata?.paymentsAwaitingReceipt.length ?? 0) > 0;
   const hasAccountingDocs = hasInvoices || hasReceipts;
   const missingMatches = !hasAccountingDocs || !hasTransactions;
   const discussionSummary = charge?.discussionSummary ?? { total: 0, open: 0 };
@@ -605,7 +612,7 @@ export function ChargeExtendedInfoView({
                 <AccordionTrigger disabled={!hasTransactions}>
                   <div className="flex flex-row items-center gap-2 justify-between w-full">
                     {t('Transactions')}
-                    {isIncomeNoDocsCharge && (
+                    {awaitsReceipt && (
                       <PreviewDocumentModal chargeId={charge!.id} onIssued={onExtendedChange} />
                     )}
                   </div>

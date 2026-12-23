@@ -26,7 +26,20 @@ import {
   FormMessage,
 } from '@/components/ui/form.js';
 import { Input } from '@/components/ui/input.js';
-import type { UpdateAdminBusinessInput } from '@/gql/graphql.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select.js';
+import {
+  AccountingMethod,
+  AccountingSystem,
+  BusinessType,
+  ReportingMethod,
+  type UpdateAdminBusinessInput,
+} from '@/gql/graphql.js';
 import {
   dirtyFieldMarker,
   formatTimelessDateString,
@@ -41,6 +54,12 @@ import type {
   AdminBusinessSection_business$data,
   AdminBusinessSection_business$key,
 } from '../../../relay/__generated__/AdminBusinessSection_business.graphql.js';
+import {
+  getAccountingMethodText,
+  getAccountingSystemText,
+  getBusinessTypeText,
+  getReportingMethodText,
+} from '../../screens/reports/shaam-6111-report/header-labels.js';
 import { Label } from '../../ui/label';
 import { Separator } from '../../ui/separator';
 
@@ -73,6 +92,11 @@ const businessFragment = graphql`
         taxAssessingOffice
         taxRepresentativeName
         taxRepresentativeLicense
+        industryCode
+        businessType
+        reportingMethod
+        accountingMethod
+        accountingSystem
       }
     }
   }
@@ -108,7 +132,45 @@ const adminBusinessFormSchema = z.object({
   taxAssessingOffice: z.string().trim().optional(),
   taxRepresentativeName: z.string().trim().optional(),
   taxRepresentativeLicense: z.string().trim().optional(),
+  // SHAAM 6111 header facts of the business; '' is not set
+  industryCode: z
+    .string()
+    .trim()
+    .regex(/^(\d{4})?$/, { message: t('Industry code must be 4 digits') })
+    .optional(),
+  businessType: z.union([z.enum(BusinessType), z.literal('')]).optional(),
+  reportingMethod: z.union([z.enum(ReportingMethod), z.literal('')]).optional(),
+  accountingMethod: z.union([z.enum(AccountingMethod), z.literal('')]).optional(),
+  accountingSystem: z.union([z.enum(AccountingSystem), z.literal('')]).optional(),
 });
+
+/** The SHAAM 6111 header facts set on the business, each with its options and Hebrew labels */
+const SHAAM6111_ENUM_FIELDS = [
+  {
+    name: 'businessType',
+    label: 'סוג העסק / Business type',
+    options: Object.values(BusinessType),
+    getText: (value: string) => getBusinessTypeText(value as BusinessType),
+  },
+  {
+    name: 'reportingMethod',
+    label: 'שיטת דיווח / Reporting method (accrual if not set)',
+    options: Object.values(ReportingMethod),
+    getText: (value: string) => getReportingMethodText(value as ReportingMethod),
+  },
+  {
+    name: 'accountingMethod',
+    label: 'שיטת חשבונאות / Accounting method (double-entry if not set)',
+    options: Object.values(AccountingMethod),
+    getText: (value: string) => getAccountingMethodText(value as AccountingMethod),
+  },
+  {
+    name: 'accountingSystem',
+    label: 'הנהלת חשבונות / Accounting system (computerized if not set)',
+    options: Object.values(AccountingSystem),
+    getText: (value: string) => getAccountingSystemText(value as AccountingSystem),
+  },
+] as const;
 
 const INTEGRATION_LINKS = {
   WITHHOLDING_TAX: 'https://secapp.taxes.gov.il/NikPay/StartPage.aspx#/Home',
@@ -177,6 +239,11 @@ function BusinessAdminSectionFragmentToFormValues(
     taxAssessingOffice: admin.adminInfo.taxAssessingOffice ?? '',
     taxRepresentativeName: admin.adminInfo.taxRepresentativeName ?? '',
     taxRepresentativeLicense: admin.adminInfo.taxRepresentativeLicense ?? '',
+    industryCode: admin.adminInfo.industryCode ?? '',
+    businessType: admin.adminInfo.businessType ?? '',
+    reportingMethod: admin.adminInfo.reportingMethod ?? '',
+    accountingMethod: admin.adminInfo.accountingMethod ?? '',
+    accountingSystem: admin.adminInfo.accountingSystem ?? '',
   };
 }
 
@@ -199,6 +266,12 @@ function convertFormDataToUpdateAdminBusinessInput(
     taxAssessingOffice: formData.taxAssessingOffice,
     taxRepresentativeName: formData.taxRepresentativeName,
     taxRepresentativeLicense: formData.taxRepresentativeLicense,
+    industryCode: formData.industryCode,
+    // an enum can't be '': null clears it
+    businessType: formData.businessType === '' ? null : formData.businessType,
+    reportingMethod: formData.reportingMethod === '' ? null : formData.reportingMethod,
+    accountingMethod: formData.accountingMethod === '' ? null : formData.accountingMethod,
+    accountingSystem: formData.accountingSystem === '' ? null : formData.accountingSystem,
   };
 }
 
@@ -568,6 +641,64 @@ export function AdminBusinessSection({
                           className={dirtyFieldMarker(fieldState)}
                         />
                       </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ))}
+
+              <Separator className="md:col-span-2" />
+
+              <h3
+                id="shaam-6111-header"
+                className="text-sm font-semibold text-foreground md:col-span-2"
+              >
+                SHAAM 6111 header / כותרת טופס 6111
+              </h3>
+
+              <FormField
+                control={form.control}
+                name="industryCode"
+                render={({ field, fieldState }) => (
+                  <FormItem>
+                    <FormLabel>מספר ענף / Industry code (4 digits)</FormLabel>
+                    <FormControl>
+                      <Input
+                        dir="ltr"
+                        inputMode="numeric"
+                        placeholder="6201"
+                        {...field}
+                        value={field.value ?? ''}
+                        className={dirtyFieldMarker(fieldState)}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {SHAAM6111_ENUM_FIELDS.map(({ name, label, options, getText }) => (
+                <FormField
+                  key={name}
+                  control={form.control}
+                  name={name}
+                  render={({ field, fieldState }) => (
+                    <FormItem>
+                      <FormLabel>{label}</FormLabel>
+                      <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger className={dirtyFieldMarker(fieldState)} dir="rtl">
+                            <SelectValue placeholder="לא הוגדר" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent dir="rtl">
+                          {options.map(option => (
+                            <SelectItem key={option} value={option}>
+                              {getText(option)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                     </FormItem>
                   )}

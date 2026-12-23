@@ -5,7 +5,7 @@ import { formatTimelessDate } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
 import { TableCell } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TransactionsTableDebitDateFields on Transaction {
     id

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { ROUTES } from '@/router/routes.js';
 import { t } from '../../i18n/index.js';
 import { TaxCategoryBusinesses } from '../tax-categories/tax-category-businesses.js';

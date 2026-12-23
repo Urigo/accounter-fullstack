@@ -9,7 +9,7 @@ import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { notifyDocumentIssued } from './use-on-document-issued.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation IssueGreenInvoiceDocument(
     $input: DocumentIssueInput!

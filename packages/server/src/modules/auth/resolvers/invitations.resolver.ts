@@ -17,7 +17,7 @@ export const invitationsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to list invitations', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'INVITATION_LIST_FAILED' },
         });
       }
@@ -106,7 +106,7 @@ export const invitationsResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to revoke invitation', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'INVITATION_REVOCATION_FAILED' },
         });
       }

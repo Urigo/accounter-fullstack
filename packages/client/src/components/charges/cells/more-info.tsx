@@ -14,7 +14,7 @@ import { Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
 import { DiscussionCounter, type DiscussionCounts } from '../discussions/discussion-counter.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableMoreInfoFields on Charge {
     id

@@ -21,7 +21,7 @@ import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation CreatePayrollRun($month: String!) {
     createPayrollRun(month: $month) {
@@ -32,7 +32,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SubmitPayrollRunForReview($month: String!) {
     submitPayrollRunForReview(month: $month) {
@@ -43,7 +43,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation CommentOnPayrollRun($month: String!, $text: String!, $workerId: UUID) {
     commentOnPayrollRun(month: $month, text: $text, workerId: $workerId) {
@@ -56,7 +56,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation ApprovePayrollRun($month: String!) {
     approvePayrollRun(month: $month) {
@@ -67,7 +67,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation FinalizePayrollRun($month: String!, $chargeId: UUID!) {
     finalizePayrollRun(month: $month, chargeId: $chargeId) {
@@ -81,7 +81,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation GeneratePayrollRunFiles($month: String!, $paymentDate: TimelessDate) {
     generatePayrollRunFiles(month: $month, paymentDate: $paymentDate) {
@@ -102,7 +102,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SetPayrollMonthInputs(
     $workerId: UUID!
@@ -116,7 +116,7 @@ import { useApiMutation } from './use-api-mutation.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation ApproveMonthInputs($month: String!, $workerIds: [UUID!]) {
     approveMonthInputs(month: $month, workerIds: $workerIds) {

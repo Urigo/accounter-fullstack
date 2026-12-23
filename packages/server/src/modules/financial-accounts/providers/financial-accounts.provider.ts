@@ -1,8 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -85,7 +86,7 @@ const insertFinancialAccounts = sql<IInsertFinancialAccountsQuery>`
         account_number, account_name, private_business, owner, type, owner_id
       )
       VALUES $$bankAccounts(
-        accountNumber, name, privateBusiness, ownerId, type, ownerId
+        accountNumber!, name, privateBusiness, ownerId!, type!, ownerId
       )
       RETURNING *;`;
 
@@ -167,8 +168,8 @@ const getLatestAccountBalances = sql<IGetLatestAccountBalancesQuery>`
   JOIN accounter_schema.transactions t ON t.source_id = o.source_id
   JOIN accounter_schema.financial_accounts fa ON fa.id = t.account_id
   WHERE fa.type = 'BANK_ACCOUNT'
-    AND ($isAccountIds = 0 OR t.account_id IN $$accountIds)
-    AND ($isOwnerIds = 0 OR t.owner_id IN $$ownerIds)
+    AND ($accountIds::UUID[] IS NULL OR t.account_id = ANY($accountIds::UUID[]))
+    AND ($ownerIds::UUID[] IS NULL OR t.owner_id = ANY($ownerIds::UUID[]))
     AND ($asOfDate ::TEXT IS NULL OR t.event_date <= $asOfDate ::DATE)
   ORDER BY
     t.account_id,
@@ -195,7 +196,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return ownerIds.map(ownerId => accounts.filter(charge => charge.owner === ownerId));
+    return filterByKeys(ownerIds, accounts, charge => charge.owner);
   }
 
   public getFinancialAccountsByOwnerIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -209,9 +210,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return accountNumbers.map(accountNumber =>
-      accounts.find(charge => charge.account_number === accountNumber),
-    );
+    return findByKeys(accountNumbers, accounts, charge => charge.account_number);
   }
 
   public getFinancialAccountByAccountNumberLoader = new DataLoader((keys: readonly string[]) =>
@@ -225,7 +224,7 @@ export class FinancialAccountsProvider {
       },
       this.db,
     );
-    return accountIDs.map(id => accounts.find(account => account.id === id));
+    return findByKeys(accountIDs, accounts, account => account.id);
   }
 
   public getFinancialAccountByAccountIDLoader = new DataLoader((keys: readonly string[]) =>
@@ -265,13 +264,10 @@ export class FinancialAccountsProvider {
     ownerIds?: readonly string[] | null;
     asOfDate?: string | null;
   }) {
-    const accountIds = params.accountIds?.length ? [...params.accountIds] : [null];
-    const ownerIds = params.ownerIds?.length ? [...params.ownerIds] : [null];
     const queryParams: IGetLatestAccountBalancesParams = {
-      accountIds,
-      isAccountIds: params.accountIds?.length ? 1 : 0,
-      ownerIds,
-      isOwnerIds: params.ownerIds?.length ? 1 : 0,
+      // An empty list means no filter, as a missing one does.
+      accountIds: params.accountIds?.length ? [...params.accountIds] : null,
+      ownerIds: params.ownerIds?.length ? [...params.ownerIds] : null,
       asOfDate: params.asOfDate ?? null,
     };
     return getLatestAccountBalances.run(queryParams, this.db);

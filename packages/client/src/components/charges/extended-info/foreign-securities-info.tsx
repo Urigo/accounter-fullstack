@@ -16,7 +16,7 @@ import { SecurityHeading } from '../../securities/security-heading.js';
 import { Badge } from '../../ui/badge.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ForeignSecuritiesChargeInfo on Charge {
     id

@@ -30,7 +30,7 @@ import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { suggestDepositName } from './bank-deposit-name.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BankDepositInfo($chargeId: UUID!) {
     depositByCharge(chargeId: $chargeId) {
@@ -52,7 +52,7 @@ import { suggestDepositName } from './bank-deposit-name.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query BankDepositNameSuggestion($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

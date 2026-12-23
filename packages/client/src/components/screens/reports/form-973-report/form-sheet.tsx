@@ -64,7 +64,7 @@ import { BoxOption, NBSP, Value } from './sheet-cells.js';
 // The only place the screen reads `Report973`: the cells are read by `buildForm973View`, and this
 // fragment is all that changes with the server's schema. (It lives in a .tsx file, where the
 // codegen looks for documents.)
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form973Cell on Report973Cell {
     id
@@ -81,7 +81,7 @@ import { BoxOption, NBSP, Value } from './sheet-cells.js';
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form973Sheet on Report973 {
     id

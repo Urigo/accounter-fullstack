@@ -4,7 +4,7 @@ import { RevokeInvitationDocument, type RevokeInvitationMutation } from '../gql/
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RevokeInvitation($id: ID!) {
     revokeInvitation(id: $id)

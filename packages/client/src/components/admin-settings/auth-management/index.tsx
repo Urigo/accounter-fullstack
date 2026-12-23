@@ -1,5 +1,5 @@
 import { useContext, type ReactElement } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs.js';
 import { UserContext } from '@/providers/index.js';
 import { ROUTES } from '@/router/routes.js';

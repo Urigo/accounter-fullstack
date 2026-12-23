@@ -7,7 +7,7 @@ import { t, tc } from '../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeBankValueDateRestatements($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

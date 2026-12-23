@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
 import { tokenizeDiscussionText } from './discussion-text-tokens.js';

@@ -23,7 +23,7 @@ import {
 import { Form } from '../../ui/form.js';
 import { ModifySortCodeFields } from '../forms/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SortCodeToUpdate($key: Int!, $ownerId: String!) {
     sortCode(key: $key, ownerId: $ownerId) {
@@ -31,6 +31,7 @@ import { ModifySortCodeFields } from '../forms/index.js';
       key
       name
       defaultIrsCode
+      taxTreatment
     }
   }
 `;
@@ -122,11 +123,14 @@ function EditSortCodeForm({ sortCode, close, onAdd }: EditSortCodeFormProps): Re
   const { updateSortCode, fetching: updatingInProcess } = useUpdateSortCode();
 
   const onSubmit: SubmitHandler<EditSortCodeVariables> = ({ key: _, ...fields }) => {
-    const dataToUpdate = relevantDataPicker(
-      fields,
-      dirtyBusinessFields as MakeBoolean<typeof fields>,
-    );
-    if (dataToUpdate && Object.keys(dataToUpdate).length > 0) {
+    const dataToUpdate = {
+      ...relevantDataPicker(fields, dirtyBusinessFields as MakeBoolean<typeof fields>),
+    };
+    // a cleared tax treatment is sent as null, which the picker would drop
+    if (dirtyBusinessFields.taxTreatment) {
+      dataToUpdate.taxTreatment = fields.taxTreatment ?? null;
+    }
+    if (Object.keys(dataToUpdate).length > 0) {
       let defaultIrsCode: number | undefined = undefined;
       if (dataToUpdate.defaultIrsCode) {
         const code = dataToUpdate.defaultIrsCode;

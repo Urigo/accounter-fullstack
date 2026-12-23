@@ -6,7 +6,7 @@ import { t } from '../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { formatFormAmount, formatFormPercent, FormIssues } from '../tax-form-print-kit/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form901aIssues on Report901a {
     id

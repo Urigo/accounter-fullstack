@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { t } from '../../../i18n/index.js';
 import { GenerateDocument } from '../../common/documents/issue-document/index.js';
 import { PreviewDocumentModal } from '../../common/modals/preview-document-modal.js';

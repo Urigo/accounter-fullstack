@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { MessageSquareWarning } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { useOpenIssuesCount } from '../../hooks/use-open-issues-count.js';
 import { t } from '../../i18n/index.js';

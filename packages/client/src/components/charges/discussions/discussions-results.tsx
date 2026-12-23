@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ArrowRight, Receipt, Unlink } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { useQuery } from 'urql';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';
@@ -16,7 +16,7 @@ import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
 import { DiscussionView } from './discussion-view.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DiscussionsPage($filter: DiscussionFilter!, $first: Int!, $after: String) {
     discussions(filter: $filter, first: $first, after: $after) {

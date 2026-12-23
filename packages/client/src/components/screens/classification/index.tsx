@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { ClassificationDataDocument } from '../../../gql/graphql.js';
 import { parseUsedInYear, withUsedInYear } from '../../../helpers/used-in-year.js';
 import { t } from '../../../i18n/index.js';
-import { UserContext } from '../../../providers/index.js';
+import { FiltersContext, UserContext } from '../../../providers/index.js';
 import { UsedInYearSelect } from '../../common/inputs/used-in-year-select.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
@@ -25,7 +25,7 @@ import {
   type ClassificationTab,
 } from './utils/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ClassificationData($ownerId: String!, $usedInYear: Int) {
     allSortCodesByBusiness(ownerId: $ownerId) {
@@ -56,6 +56,11 @@ type Selection = { tab: ClassificationTab; ids: ReadonlySet<string> };
 
 export function Classification(): ReactElement {
   const { userContext } = useContext(UserContext);
+  const { setFiltersContext } = useContext(FiltersContext);
+  // This screen has no footer bar of its own: drop the one the previous screen left behind.
+  useEffect(() => {
+    setFiltersContext(null);
+  }, [setFiltersContext]);
   const ownerId = userContext?.context.adminBusinessId;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: ClassificationTab = searchParams.get('tab') === 'sort' ? 'sort' : 'irs';

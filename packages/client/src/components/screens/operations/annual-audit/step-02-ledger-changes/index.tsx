@@ -20,7 +20,7 @@ import {
   type StepStatus,
 } from '../step-base.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query LedgerValidationStatus($limit: Int, $filters: ChargeFilter) {
     chargesWithLedgerChanges(limit: $limit, filters: $filters) {

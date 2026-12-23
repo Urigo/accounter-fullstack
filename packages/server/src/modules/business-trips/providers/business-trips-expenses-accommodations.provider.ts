@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -51,7 +52,7 @@ const updateBusinessTripAccommodationsExpense = sql<IUpdateBusinessTripAccommoda
 
 const insertBusinessTripAccommodationsExpense = sql<IInsertBusinessTripAccommodationsExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_accommodations (id, country, nights_count, attendees_stay, owner_id)
-  VALUES($id, $country, $nightsCount, $attendeesStay, $ownerId)
+  VALUES($id!, $country, $nightsCount, $attendeesStay, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripAccommodationsExpense = sql<IDeleteBusinessTripAccommodationsExpenseQuery>`
@@ -80,8 +81,10 @@ export class BusinessTripAccommodationsExpensesProvider {
         },
         this.db,
       );
-    return businessTripIds.map(id =>
-      businessTripsAccommodationsExpenses.filter(record => record.business_trip_id === id),
+    return filterByKeys(
+      businessTripIds,
+      businessTripsAccommodationsExpenses,
+      record => record.business_trip_id,
     );
   }
 
@@ -97,9 +100,7 @@ export class BusinessTripAccommodationsExpensesProvider {
         },
         this.db,
       );
-    return expenseIds.map(id =>
-      businessTripsAccommodationsExpenses.find(record => record.id === id),
-    );
+    return findByKeys(expenseIds, businessTripsAccommodationsExpenses, record => record.id);
   }
 
   public getBusinessTripsAccommodationsExpensesByIdLoader = new DataLoader(
@@ -116,7 +117,7 @@ export class BusinessTripAccommodationsExpensesProvider {
   }
 
   public async insertBusinessTripAccommodationsExpense(
-    params: IInsertBusinessTripAccommodationsExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripAccommodationsExpenseParams>,
   ) {
     params.attendeesStay ||= [];
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();

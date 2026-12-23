@@ -1,4 +1,4 @@
-/* eslint-disable jsx-a11y/heading-has-content */
+/* oxlint-disable jsx-a11y/heading-has-content */
 import React from 'react';
 import { cn } from './utils.js';
 

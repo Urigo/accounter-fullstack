@@ -51,6 +51,7 @@ export const chargeFilterFormSchema = z
 
     withoutInvoice: z.boolean().optional(),
     withoutReceipt: z.boolean().optional(),
+    withPaymentsAwaitingReceipt: z.boolean().optional(),
     withoutDocuments: z.boolean().optional(),
     withoutTransactions: z.boolean().optional(),
     withoutLedger: z.boolean().optional(),
@@ -119,6 +120,7 @@ export const chargeFilterUrlSchema: z.ZodType<ChargeFilter> = z.object({
   withIncompleteTransfers: z.boolean().optional(),
   withOpenDocuments: z.boolean().optional(),
   withOpenIssues: z.boolean().optional(),
+  withPaymentsAwaitingReceipt: z.boolean().optional(),
   withoutDocuments: z.boolean().optional(),
   withoutInvoice: z.boolean().optional(),
   withoutLedger: z.boolean().optional(),
@@ -197,6 +199,7 @@ export function formValuesToFilter(values: ChargeFilterFormValues): ChargeFilter
 
     withoutInvoice: flag(values.withoutInvoice),
     withoutReceipt: flag(values.withoutReceipt),
+    withPaymentsAwaitingReceipt: flag(values.withPaymentsAwaitingReceipt),
     withoutDocuments: flag(values.withoutDocuments),
     withoutTransactions: flag(values.withoutTransactions),
     withoutLedger: flag(values.withoutLedger),

@@ -1,9 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import { LedgerLockError } from '../../../shared/errors.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -13,7 +14,7 @@ import { validateLedgerRecordParams } from '../helpers/ledger-validation.helper.
 import type {
   IDeleteLedgerRecordsByChargeIdsQuery,
   IDeleteLedgerRecordsQuery,
-  IGetLedgerBalanceToDateQuery,
+  IGetLedgerBalancesBeforeDateQuery,
   IGetLedgerRecordsByChargesIdsQuery,
   IGetLedgerRecordsByChargesIdsResult,
   IGetLedgerRecordsByDatesParams,
@@ -80,13 +81,13 @@ const getLedgerRecordsByEntities = sql<IGetLedgerRecordsByEntitiesQuery>`
 const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE ($isChargeIds = 0 OR charge_id IN $$chargeIds)
-      AND ($isOwnerIds = 0 OR owner_id IN $$ownerIds)
-      AND ($isFinancialEntityIds = 0 OR (
-            ($matchDebit1 = 1 AND debit_entity1 IN $$financialEntityIds)
-         OR ($matchDebit2 = 1 AND debit_entity2 IN $$financialEntityIds)
-         OR ($matchCredit1 = 1 AND credit_entity1 IN $$financialEntityIds)
-         OR ($matchCredit2 = 1 AND credit_entity2 IN $$financialEntityIds)
+    WHERE ($chargeIds::UUID[] IS NULL OR charge_id = ANY($chargeIds::UUID[]))
+      AND ($ownerIds::UUID[] IS NULL OR owner_id = ANY($ownerIds::UUID[]))
+      AND ($financialEntityIds::UUID[] IS NULL OR (
+            ($matchDebit1 = 1 AND debit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchDebit2 = 1 AND debit_entity2 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit1 = 1 AND credit_entity1 = ANY($financialEntityIds::UUID[]))
+         OR ($matchCredit2 = 1 AND credit_entity2 = ANY($financialEntityIds::UUID[]))
       ))
       AND ($fromInvoiceDate::DATE IS NULL OR invoice_date >= $fromInvoiceDate)
       AND ($toInvoiceDate::DATE IS NULL OR invoice_date <= $toInvoiceDate)
@@ -120,24 +121,28 @@ const getLedgerRecordsByFilters = sql<IGetLedgerRecordsByFiltersQuery>`
 
 // Every one of the four entity slots contributes to the balance, so all four are
 // summed. UNION ALL rather than UNION: two ledger sides that happen to share an
-// entity, amount and date are two real movements, and deduplicating them would
-// drop one of them from the sum.
-const getLedgerBalanceToDate = sql<IGetLedgerBalanceToDateQuery>`
-    WITH grouped_entities AS (SELECT credit_entity1 AS entity_id, credit_local_amount1 AS amount, invoice_date
-                              FROM accounter_schema.ledger_records
+// entity and an amount are two real movements, and deduplicating them would
+// drop one of them from the sum. The owner filter is explicit: the request's RLS
+// read scope can span several businesses, and their books must not be added up.
+const getLedgerBalancesBeforeDate = sql<IGetLedgerBalancesBeforeDateQuery>`
+    WITH owner_records AS (SELECT *
+                           FROM accounter_schema.ledger_records
+                           WHERE owner_id = $ownerId
+                             AND invoice_date < $beforeDate),
+         grouped_entities AS (SELECT credit_entity1 AS entity_id, credit_local_amount1 AS amount
+                              FROM owner_records
                               UNION ALL
-                              SELECT credit_entity2, credit_local_amount2, invoice_date
-                              FROM accounter_schema.ledger_records
+                              SELECT credit_entity2, credit_local_amount2
+                              FROM owner_records
                               UNION ALL
-                              SELECT debit_entity1, debit_local_amount1 * -1, invoice_date
-                              FROM accounter_schema.ledger_records
+                              SELECT debit_entity1, debit_local_amount1 * -1
+                              FROM owner_records
                               UNION ALL
-                              SELECT debit_entity2, debit_local_amount2 * -1, invoice_date
-                              FROM accounter_schema.ledger_records)
+                              SELECT debit_entity2, debit_local_amount2 * -1
+                              FROM owner_records)
     SELECT entity_id, sum(amount)
     FROM grouped_entities
-    WHERE invoice_date < $date
-      AND entity_id IS NOT NULL
+    WHERE entity_id IS NOT NULL
     GROUP BY entity_id;`;
 
 const updateLedgerRecord = sql<IUpdateLedgerRecordQuery>`
@@ -244,14 +249,14 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     value_date
   )
   VALUES $$ledgerRecords(
-    chargeId,
+    chargeId!,
     creditEntity1,
     creditEntity2,
     creditForeignAmount1,
     creditForeignAmount2,
     creditLocalAmount1,
     creditLocalAmount2,
-    currency,
+    currency!,
     debitEntity1,
     debitEntity2,
     debitForeignAmount1,
@@ -259,10 +264,10 @@ const insertLedgerRecords = sql<IInsertLedgerRecordsQuery>`
     debitLocalAmount1,
     debitLocalAmount2,
     description,
-    invoiceDate,
-    ownerId,
+    invoiceDate!,
+    ownerId!,
     reference,
-    valueDate
+    valueDate!
   )
   RETURNING *;
 `;
@@ -371,7 +376,7 @@ export class LedgerProvider {
       },
       this.db,
     );
-    return ids.map(id => ledgerRecords.find(record => record.id === id));
+    return findByKeys(ids, ledgerRecords, record => record.id);
   }
 
   public getLedgerRecordsByIdLoader = new DataLoader((ledgerIds: readonly string[]) =>
@@ -387,7 +392,7 @@ export class LedgerProvider {
       },
       this.db,
     );
-    return ids.map(id => ledgerRecords.filter(record => record.charge_id === id));
+    return filterByKeys(ids, ledgerRecords, record => record.charge_id);
   }
 
   public getLedgerRecordsByChargesIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -463,16 +468,11 @@ export class LedgerProvider {
       : LEDGER_RECORD_ACCOUNTS;
 
     const fullParams: IGetLedgerRecordsByFiltersParams = {
-      isChargeIds: isChargeIds ? 1 : 0,
-      isOwnerIds: isOwnerIds ? 1 : 0,
-      isFinancialEntityIds: isFinancialEntityIds ? 1 : 0,
-      // pgtyped requires a non-empty array for `IN $$list`; the matching `is*`
-      // flag short-circuits the predicate, so the placeholder is never compared.
-      // Spread rather than pass the caller's readonly arrays straight through:
+      // A NULL list means no filter. Spread rather than pass the caller's readonly arrays straight through:
       // the generated params take mutable arrays.
-      chargeIds: isChargeIds ? [...params.chargeIds!] : [null],
-      ownerIds: isOwnerIds ? [...params.ownerIds!] : [null],
-      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : [null],
+      chargeIds: isChargeIds ? [...params.chargeIds!] : null,
+      ownerIds: isOwnerIds ? [...params.ownerIds!] : null,
+      financialEntityIds: isFinancialEntityIds ? [...params.financialEntityIds!] : null,
       matchDebit1: accounts.includes('DEBIT_ACCOUNT_1') ? 1 : 0,
       matchDebit2: accounts.includes('DEBIT_ACCOUNT_2') ? 1 : 0,
       matchCredit1: accounts.includes('CREDIT_ACCOUNT_1') ? 1 : 0,
@@ -493,8 +493,18 @@ export class LedgerProvider {
     });
   }
 
-  public getLedgerBalanceToDate(date: TimelessDateString) {
-    return getLedgerBalanceToDate.run({ date }, this.db);
+  /**
+   * Each account's balance (credit minus debit, in local currency) from the owner's ledger records
+   * dated strictly before `beforeDate`. For an opening balance on 1 January pass that 1 January:
+   * a record dated 31 December of the year before, the day year-end revaluations and accruals are
+   * booked, belongs to the opening. The owner defaults to the admin context's.
+   */
+  public async getLedgerBalancesBeforeDate(params: {
+    beforeDate: TimelessDateString;
+    ownerId?: string | null;
+  }) {
+    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+    return getLedgerBalancesBeforeDate.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
 
   /**
@@ -662,11 +672,9 @@ export class LedgerProvider {
    * generation instead of running its own.
    */
   public generateInitialLedgerOnce(chargeId: string, generate: () => Promise<void>): Promise<void> {
-    let generation = this.initialLedgerGenerations.get(chargeId);
-    if (!generation) {
-      generation = generate();
-      this.initialLedgerGenerations.set(chargeId, generation);
-    }
+    const generation = this.initialLedgerGenerations.getOrInsertComputed(chargeId, () =>
+      generate(),
+    );
     return generation;
   }
 

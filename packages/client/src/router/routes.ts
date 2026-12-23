@@ -216,6 +216,7 @@ export const WORKER_TABS = [
   'funds',
   'tax',
   'inputs',
+  'leave',
   'payslips',
   'pension',
 ] as const;
@@ -227,6 +228,7 @@ export const WORKER_TAB_LABELS: Record<WorkerTab, string> = {
   funds: t('Funds'),
   tax: t('Tax profile'),
   inputs: t('Monthly inputs'),
+  leave: t('Leave balances'),
   payslips: t('Payslips'),
   pension: t('Pension'),
 };

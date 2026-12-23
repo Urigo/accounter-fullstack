@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Yearly ledger report (כרטסת, the general ledger account cards) of the request's business: for every account, business or tax category, that has a ledger record with an invoice date in the year, its opening balance, the year's movements with a running balance, and the closing balance. Amounts are in the local currency, credit positive and debit negative. Accounts without a record in the year are left out, even with an opening balance. Fails when a ledger record of the year is not balanced or fills all four account slots "
+    " Yearly ledger report (כרטסת, the general ledger account cards) of the request's business: for every account, business or tax category, that has an opening balance or a ledger record with an invoice date in the year, its opening balance, the year's movements with a running balance, and the closing balance. An account with an opening balance and no movement in the year has a card of its own with no records, so the openings of all the cards add up to zero. Amounts are in the local currency, credit positive and debit negative. Fails when a ledger record of the year is not balanced or fills all four account slots "
     yearlyLedgerReport(
       " the calendar year: invoice dates from 1 January to 31 December "
       year: Int!
@@ -13,7 +13,7 @@ export default gql`
   type YearlyLedgerReport {
     id: ID!
     year: Int!
-    " the accounts with movements in the year, sorted by sort code, then by name "
+    " the accounts with an opening balance or movements in the year, sorted by sort code, then by name "
     financialEntitiesInfo: [YearlyLedgerReportFinancialEntityInfo!]!
   }
 
@@ -21,13 +21,13 @@ export default gql`
   type YearlyLedgerReportFinancialEntityInfo {
     " the account: a business or a tax category "
     entity: FinancialEntity!
-    " the account's balance (credit minus debit) from the ledger records with an invoice date before 31 December of the previous year "
+    " the account's balance (credit minus debit) from the business's ledger records with an invoice date before 1 January of the year, 31 December of the previous year included "
     openingBalance: FinancialAmount!
     " sum of the year's credit movements, as a positive amount "
     totalCredit: FinancialAmount!
     " sum of the year's debit movements, as a positive amount "
     totalDebit: FinancialAmount!
-    " the running balance after the year's last movement "
+    " the running balance after the year's last movement, or the opening balance when the account has no movement in the year "
     closingBalance: FinancialAmount!
     " the year's movements on the account, ordered by invoice date, then by ID "
     records: [SingleSidedLedgerRecord!]!

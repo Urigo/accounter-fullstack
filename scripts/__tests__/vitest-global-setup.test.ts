@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * - the test database is created if needed, then migrated, then given its reference data;
  * - a local database that is not running is a warning, so mocked unit tests run without one.
  *
- * Nothing here connects: the harness helpers are replaced, and `dotenv` is replaced by a
+ * Nothing here connects: the harness helpers are replaced, and the env-file loader is replaced by a
  * stand-in that plays the root `.env` from `rootDotenv` instead of reading a file on this
  * machine.
  */
@@ -29,11 +29,11 @@ const harness = vi.hoisted(() => ({
   seedCountries: vi.fn(async () => {}),
 }));
 
-vi.mock('dotenv', () => ({
-  // Like dotenv: fill in what the environment does not already set, override nothing.
-  config: vi.fn(() => {
+vi.mock('../../packages/server/src/shared/helpers/env-files.js', () => ({
+  // Like the real loader: fill in what the environment does not already set, override nothing.
+  loadEnvFiles: vi.fn(() => {
     for (const [name, value] of Object.entries(rootDotenv.values)) process.env[name] ??= value;
-    return { parsed: rootDotenv.values };
+    return rootDotenv.values;
   }),
 }));
 vi.mock('../../packages/server/src/__tests__/helpers/ensure-test-database.js', () => ({
@@ -132,7 +132,7 @@ describe('vitest global setup', () => {
     });
 
     it('and the root .env cannot be what opts it in', async () => {
-      // dotenv copies the file into the environment, where this would read as typed for the
+      // The loader copies the file into the environment, where this would read as typed for the
       // command. The whole run stops instead, a local target included.
       rootDotenv.values = { POSTGRES_HOST: 'localhost', ALLOW_REMOTE_DB: '1' };
 

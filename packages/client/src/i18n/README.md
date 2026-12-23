@@ -19,6 +19,10 @@ import { t } from '../../i18n/index.js';
   reloads.
 - The Hebrew is in `he/*.json`, one file per area of the app: `{ "Save": "שמירה" }`. The key is the
   English exactly as passed to `t`, placeholders included. The files share one namespace.
+- In Hebrew the page loads the dictionary as a script of its own, before the app's code
+  (`hebrew-dictionary.ts` in the package root, a Vite plugin). In English nothing of it is loaded.
+  Do not import a dictionary from the app, and keep top-level `await` out of `index.ts`: it splits
+  the entry chunk into dozens of files.
 - A sentence with no Hebrew falls back to English, so nothing breaks when a translation is missing.
   `__tests__/dictionary.test.ts` lists what is missing and fails on it.
 

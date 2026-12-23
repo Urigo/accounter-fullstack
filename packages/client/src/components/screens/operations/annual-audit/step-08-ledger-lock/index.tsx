@@ -22,7 +22,7 @@ import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AdminLedgerLockDate($ownerId: UUID) {
     adminContext(ownerId: $ownerId) {

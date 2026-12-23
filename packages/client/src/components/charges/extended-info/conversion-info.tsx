@@ -6,7 +6,7 @@ import { t } from '../../../i18n/index.js';
 import { Badge } from '../../ui/badge.js';
 import { Card } from '../../ui/card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ConversionChargeInfo on Charge {
     id
@@ -60,7 +60,7 @@ type Props = {
 export const ConversionInfo = ({ chargeProps }: Props): ReactElement => {
   const charge = getFragmentData(ConversionChargeInfoFragmentDoc, chargeProps);
   if (charge.__typename !== 'ConversionCharge') {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return <></>;
   }
 

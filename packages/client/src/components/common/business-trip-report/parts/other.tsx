@@ -14,7 +14,7 @@ import { AddOtherExpense } from '../buttons/add-other-expense.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 import { OtherRow } from './other-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportOtherFields on BusinessTrip {
     id

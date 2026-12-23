@@ -9,7 +9,7 @@ import type { TrialBalanceReportFilters } from './trial-balance-report-filters.j
 import { TrialBalanceReportGroup } from './trial-balance-report-group.js';
 import type { ExtendedSortCode } from './trial-balance-report-sort-code.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TrialBalanceTableFields on BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     businessTransactionsSum {
@@ -57,18 +57,16 @@ type Props = {
   isAllOpened: boolean;
 };
 
+const MISC_SORT_CODE = { id: '-999', key: -999, name: t('Misc') };
+
 export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactElement => {
   const { businessTransactionsSum } = getFragmentData(TrialBalanceTableFieldsFragmentDoc, data);
   const sortCodesGroups = useMemo(() => {
     const adjustedSortCodes: Record<number, SortCodeGroup> = {};
 
     for (const record of businessTransactionsSum) {
-      // use default group if no sort code
-      record.business.sortCode ??= {
-        id: '-999',
-        key: -999,
-        name: t('Misc'),
-      };
+      // use default group if no sort code (without writing it into the query result)
+      const recordSortCode = record.business.sortCode ?? MISC_SORT_CODE;
       // ignore if no total sum
       const sumIsZero =
         !record.total.raw || (record.total.raw < 0.001 && record.total.raw > -0.001);
@@ -76,7 +74,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
         continue;
       }
 
-      const groupCode = roundNearest100(record.business.sortCode.key);
+      const groupCode = roundNearest100(recordSortCode.key);
       adjustedSortCodes[groupCode] ??= {
         sortCodes: {},
         totalCredit: 0,
@@ -87,8 +85,8 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
       };
       const group = adjustedSortCodes[groupCode];
 
-      group.sortCodes[record.business.sortCode.key] ??= {
-        ...record.business.sortCode,
+      group.sortCodes[recordSortCode.key] ??= {
+        ...recordSortCode,
         totalCredit: 0,
         totalDebit: 0,
         records: [],
@@ -96,7 +94,7 @@ export const TrialBalanceTable = ({ data, filter, isAllOpened }: Props): ReactEl
         debit: 0,
         sum: 0,
       };
-      const sortCode = group.sortCodes[record.business.sortCode.key];
+      const sortCode = group.sortCodes[recordSortCode.key];
 
       sortCode.totalCredit += record.credit.raw;
       sortCode.totalDebit += record.debit.raw;

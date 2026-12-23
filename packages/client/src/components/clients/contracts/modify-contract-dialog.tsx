@@ -56,7 +56,7 @@ import { useCreateContract } from '@/hooks/use-create-contract.js';
 import { useUpdateContract } from '@/hooks/use-update-contract.js';
 import { t } from '../../../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ContractsEditModal($contractId: UUID!) {
     contractsById(id: $contractId) {
@@ -238,7 +238,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
         operationsLimit: BigInt(contractInfo.operationsLimit),
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [contractInfoString, form.reset]); // contractInfoString to avoid object reference issues
 
   const onSubmit = useCallback(

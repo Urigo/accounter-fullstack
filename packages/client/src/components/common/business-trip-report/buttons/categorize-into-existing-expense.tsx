@@ -15,7 +15,7 @@ import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
 import { NumberInput } from '../../inputs/number-input.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query UncategorizedTransactionsByBusinessTrip($businessTripId: UUID!) {
     businessTrip(id: $businessTripId) {
@@ -204,12 +204,7 @@ function ModalContent({
           )}
         />
         <div className="flex justify-center gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            {t('Confirm')}
-          </button>
+          <Button type="submit">{t('Confirm')}</Button>
         </div>
       </form>
       <LoadingOverlay visible={updatingInProcess} blur={1} />

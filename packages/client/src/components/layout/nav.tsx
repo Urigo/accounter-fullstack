@@ -1,6 +1,6 @@
 import { type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { direction } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button, buttonVariants } from '../ui/button.js';

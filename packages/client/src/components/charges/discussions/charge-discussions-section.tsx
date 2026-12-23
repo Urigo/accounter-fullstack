@@ -11,7 +11,7 @@ import { discussionItemKeyOf, type DiscussionItemOption } from './discussion-ite
 import { DiscussionTabs, type DiscussionsTab } from './discussion-tabs.js';
 import { useDiscussionActions } from './use-discussion-actions.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargeDiscussions($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

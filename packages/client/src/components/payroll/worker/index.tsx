@@ -1,5 +1,5 @@
 import { useCallback, type ReactElement } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { PayrollWorkerDocument, WorkerEmploymentType } from '../../../gql/graphql.js';
 import {
@@ -22,6 +22,7 @@ import { Badge } from '../../ui/badge.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/tabs.js';
 import { PayrollErrorAlert } from '../payroll-error.js';
 import { FundsTab } from './funds-tab.js';
+import { LeaveBalancesTab } from './leave-balances-tab.js';
 import { MonthInputsTab } from './month-inputs-tab.js';
 import { PayslipsTab } from './payslips-tab.js';
 import { PensionTab } from './pension-tab.js';
@@ -30,7 +31,7 @@ import { TaxProfileTab } from './tax-profile-tab.js';
 import { TermsTab } from './terms-tab.js';
 import { WorkerActions } from './worker-actions.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query PayrollWorker($id: UUID!, $inputsFrom: String) {
     worker(id: $id) {
@@ -345,6 +346,13 @@ export function WorkerScreen(): ReactElement {
                 inputs={worker.monthInputs}
                 canEdit={isOwner}
                 onChange={onChange}
+              />
+            </TabsContent>
+            <TabsContent value="leave">
+              <LeaveBalancesTab
+                workerId={worker.id}
+                startDate={worker.startDate}
+                canEdit={isOwner}
               />
             </TabsContent>
             <TabsContent value="payslips">

@@ -32,7 +32,7 @@ import { columns } from './columns.js';
 import { ContractsFilter } from './contracts-filter.js';
 import { IssueDocumentsModal } from './issue-documents-modal.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ContractForContractsTableFields on Contract {
     id

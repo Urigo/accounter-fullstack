@@ -3,7 +3,7 @@ import { UpdateSortCodeDocument, type UpdateSortCodeMutationVariables } from '..
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateSortCode($key: Int!, $fields: UpdateSortCodeFieldsInput!) {
     updateSortCode(key: $key, fields: $fields)

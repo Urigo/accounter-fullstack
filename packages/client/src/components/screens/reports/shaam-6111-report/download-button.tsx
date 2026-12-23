@@ -9,7 +9,7 @@ import { SUPPRESS_ERROR_TOAST_CONTEXT } from '../../../../providers/urql-error-h
 import { Button } from '../../../ui/button.js';
 import { Spinner } from '../../../ui/spinner.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query Shaam6111File($year: Int!, $businessId: UUID) {
     shaam6111(year: $year, businessId: $businessId) {

@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { getCacheInstance } from '../../../shared/helpers/index.js';
 import { DBProvider } from '../../app-providers/db.provider.js';
 import type {
@@ -41,7 +42,7 @@ const updateDepreciationCategory = sql<IUpdateDepreciationCategoryQuery>`
 
 const insertDepreciationCategory = sql<IInsertDepreciationCategoryQuery>`
   INSERT INTO accounter_schema.depreciation_categories (name, percentage)
-  VALUES ($name, $percentage)
+  VALUES ($name!, $percentage!)
   RETURNING *`;
 
 const deleteDepreciationCategory = sql<IDeleteDepreciationCategoryQuery>`
@@ -81,7 +82,7 @@ export class DepreciationCategoriesProvider {
       },
       this.dbProvider,
     );
-    return depreciationCategoriesIds.map(id => categories.find(category => category.id === id));
+    return findByKeys(depreciationCategoriesIds, categories, category => category.id);
   }
 
   public getDepreciationCategoriesByIdLoader = new DataLoader(

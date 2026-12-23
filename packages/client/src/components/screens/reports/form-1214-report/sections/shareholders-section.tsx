@@ -5,7 +5,7 @@ import { t } from '../../../../../i18n/index.js';
 import { ShareholdersEditor } from '../shareholders-editor.js';
 import { Section } from './section-layout.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214ShareholdersSection on Report1214 {
     id

@@ -1,4 +1,4 @@
-import { redirect, replace } from 'react-router-dom';
+import { redirect, replace } from 'react-router';
 import { BUSINESS_TABS, ROUTES, TAX_CATEGORY_TABS, type FinancialEntityRef } from '../routes.js';
 import { isUrlShown } from './is-url-shown.js';
 

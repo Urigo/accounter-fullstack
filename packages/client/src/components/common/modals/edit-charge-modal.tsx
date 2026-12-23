@@ -6,7 +6,7 @@ import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { CopyToClipboardButton, EditCharge, PopUpDrawer } from '../index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query EditCharge($chargeId: UUID!) {
     charge(chargeId: $chargeId) {

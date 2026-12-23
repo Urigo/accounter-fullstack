@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
+/* oxlint-disable @typescript-eslint/no-unused-expressions -- used by codegen */
 import { useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMutation, type OperationResult } from 'urql';
@@ -114,6 +114,10 @@ type Variables<T extends FinancialChargeEnum> = {
 
 type UseGenerateFinancialCharge = {
   fetching: boolean;
+  /**
+   * Resolves `true` when the charge exists once the call is over, so the caller should refresh:
+   * it was created, or the server refused it because the business already had it for the period.
+   */
   generateFinancialCharge: (variables: Variables<FinancialChargeEnum>) => Promise<boolean>;
 };
 
@@ -151,6 +155,29 @@ export function getSecuritiesSettingsMissing(
     return null;
   }
   return { message: graphqlError.message, ownerId };
+}
+
+/**
+ * The server's `extensions.code` when the business already has the charge for the period
+ * (`FINANCIAL_CHARGE_ALREADY_EXISTS_CODE` in the server's financial charge lookup helper)
+ */
+const FINANCIAL_CHARGE_ALREADY_EXISTS_CODE = 'FINANCIAL_CHARGE_ALREADY_EXISTS';
+
+/**
+ * The explanation and the existing charge of an "already exists" rejection, or `null` for any
+ * other result. The server refuses before creating anything.
+ */
+export function getFinancialChargeAlreadyExists(
+  res: Pick<OperationResult, 'error'>,
+): { message: string; chargeId: string } | null {
+  const graphqlError = res.error?.graphQLErrors?.find(
+    error => error.extensions?.code === FINANCIAL_CHARGE_ALREADY_EXISTS_CODE,
+  );
+  const chargeId = graphqlError?.extensions?.chargeId;
+  if (!graphqlError || typeof chargeId !== 'string') {
+    return null;
+  }
+  return { message: graphqlError.message, chargeId };
 }
 
 export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
@@ -191,9 +218,9 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
       const message = t('Error generating financial charge [{type}]', { type });
       const notificationId = `${NOTIFICATION_ID}-${type}`;
 
-      // Every call inserts a new charge, with no check for an existing one, so a repeat is
-      // blocked for the window. These mutations have no `CommonError` result: any failure may
-      // have run, so the window is always kept.
+      // The server refuses a charge the business already has, but a repeat is still blocked for
+      // the window, so a double click shows no error. These mutations have no `CommonError`
+      // result: any other failure may have run, so the window is kept.
       const release = claimMutationCall(
         FINANCIAL_CHARGE_DOCUMENTS[type],
         variables,
@@ -210,44 +237,92 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
 
       let charge: { id: string } | undefined;
       let keepDedupeWindow = true;
+
+      /**
+       * Explains a rejection of a charge the business already has, with a link to it. Nothing was
+       * created, so the guard is released at once.
+       */
+      const alreadyExists = (res: Pick<OperationResult, 'error'>): boolean => {
+        const existing = getFinancialChargeAlreadyExists(res);
+        if (!existing) {
+          return false;
+        }
+        toast.info(t('Charge already exists'), {
+          id: notificationId,
+          description: existing.message,
+          action: {
+            label: t('Open charge'),
+            onClick: () =>
+              window.open(ROUTES.CHARGES.DETAIL(existing.chargeId), '_blank', 'noopener'),
+          },
+          duration: 100_000,
+          closeButton: true,
+        });
+        keepDedupeWindow = false;
+        return true;
+      };
       try {
         switch (type) {
-          case FinancialChargeEnum.Revaluation:
-            charge = await mutateRevaluationCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateRevaluationCharge;
-            });
+          case FinancialChargeEnum.Revaluation: {
+            const res = await mutateRevaluationCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(res, message, notificationId)?.generateRevaluationCharge;
             break;
-          case FinancialChargeEnum.BankDeposits:
-            charge = await mutateBankDepositsRevaluationCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateBankDepositsRevaluationCharge;
-            });
+          }
+          case FinancialChargeEnum.BankDeposits: {
+            const res = await mutateBankDepositsRevaluationCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(
+              res,
+              message,
+              notificationId,
+            )?.generateBankDepositsRevaluationCharge;
             break;
-          case FinancialChargeEnum.TaxExpenses:
-            charge = await mutateTaxExpensesCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateTaxExpensesCharge;
-            });
+          }
+          case FinancialChargeEnum.TaxExpenses: {
+            const res = await mutateTaxExpensesCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(res, message, notificationId)?.generateTaxExpensesCharge;
             break;
-          case FinancialChargeEnum.Depreciation:
-            charge = await mutateDepreciationCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateDepreciationCharge;
-            });
+          }
+          case FinancialChargeEnum.Depreciation: {
+            const res = await mutateDepreciationCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(res, message, notificationId)?.generateDepreciationCharge;
             break;
-          case FinancialChargeEnum.RecoveryReserve:
-            charge = await mutateRecoveryReserveCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateRecoveryReserveCharge;
-            });
+          }
+          case FinancialChargeEnum.RecoveryReserve: {
+            const res = await mutateRecoveryReserveCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(
+              res,
+              message,
+              notificationId,
+            )?.generateRecoveryReserveCharge;
             break;
-          case FinancialChargeEnum.VacationReserve:
-            charge = await mutateVacationReserveCharge(variables).then(res => {
-              const data = handleCommonErrors(res, message, notificationId);
-              return data?.generateVacationReserveCharge;
-            });
+          }
+          case FinancialChargeEnum.VacationReserve: {
+            const res = await mutateVacationReserveCharge(variables);
+            if (alreadyExists(res)) {
+              return true;
+            }
+            charge = handleCommonErrors(
+              res,
+              message,
+              notificationId,
+            )?.generateVacationReserveCharge;
             break;
+          }
           case FinancialChargeEnum.SecuritiesFairValue: {
             const res = await mutateSecuritiesFairValueCharge(variables);
             const settingsMissing = getSecuritiesSettingsMissing(res);
@@ -272,6 +347,9 @@ export const useGenerateFinancialCharge = (): UseGenerateFinancialCharge => {
               // rejected before anything was created: let the user retry once the settings are saved
               keepDedupeWindow = false;
               return false;
+            }
+            if (alreadyExists(res)) {
+              return true;
             }
             const data = handleCommonErrors(res, message, notificationId);
             charge = data?.generateSecuritiesFairValueCharge;

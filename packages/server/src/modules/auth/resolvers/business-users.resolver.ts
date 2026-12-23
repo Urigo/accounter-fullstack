@@ -13,7 +13,7 @@ export const businessUsersResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to list business users', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'BUSINESS_USER_LIST_FAILED' },
         });
       }
@@ -29,7 +29,7 @@ export const businessUsersResolvers: AuthModule.Resolvers = {
         }
 
         throw new GraphQLError('Failed to remove business user', {
-          originalError: error instanceof Error ? error : undefined,
+          cause: error,
           extensions: { code: 'BUSINESS_USER_REMOVAL_FAILED' },
         });
       }

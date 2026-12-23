@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from 'react';
-import type { BlockerFunction } from 'react-router-dom';
+import type { BlockerFunction } from 'react-router';
 import { t } from '../i18n/index.js';
 
 type Guard = { isUnsaved: () => boolean; message: string };

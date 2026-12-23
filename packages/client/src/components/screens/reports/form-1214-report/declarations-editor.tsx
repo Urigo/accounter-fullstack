@@ -302,19 +302,19 @@ const FAMILY_COMPANY = {
   key: 'familyCompany',
   field: '836',
   label: t('Family company'),
-  labelHe: 'סימון החברה חברה משפחתית',
+  labelHe: 'החברה היא חברה משפחתית לפי סעיף 64א לפקודה',
 };
 const BENEFICIARY_ENTERPRISE = {
   key: 'beneficiaryEnterprise',
   field: '851',
   label: t('Beneficiary enterprise'),
-  labelHe: 'סימון במפעל מוטב',
+  labelHe: 'במפעל מוטב יש לצרף טופסי 900 ו-901 בשנת הבחירה וטופס 901 בכל אחת משנות ההטבה',
 };
 const SPECIAL_YEAR = {
   key: 'specialYear',
   field: '863',
   label: t('Special (non-calendar) tax year'),
-  labelHe: 'סימון שנה מיוחדת',
+  labelHe: 'אושרה לחברה שנת מס מיוחדת',
 };
 
 /**

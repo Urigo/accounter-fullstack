@@ -3,7 +3,7 @@ import { UpdateTagDocument, type UpdateTagMutationVariables } from '../gql/graph
 import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateTag($tagId: UUID!, $fields: UpdateTagFieldsInput!) {
     updateTag(id: $tagId, fields: $fields)

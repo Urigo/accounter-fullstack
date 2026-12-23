@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
 import { ArrowUpDown, ChevronDown, ChevronRight } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { useQuery } from 'urql';
 import {
@@ -43,7 +43,7 @@ import {
 } from './table-state.js';
 import { TaxCategoryBusinesses } from './tax-category-businesses.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllTaxCategoriesForScreen($usedInYear: Int) {
     taxCategories(usedInYear: $usedInYear) {

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { PrintToPdfButton } from '@/components/common/index.js';
 import { ProfitAndLossReportDocument } from '../../../gql/graphql.js';
@@ -27,7 +27,7 @@ import { ProfitAndLossReportFilter } from './profit-and-loss-report-filters.js';
 // document on each render just to arrive at the same operation key.
 const profitAndLossReportQuery = dedupeFragments(ProfitAndLossReportDocument);
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ProfitAndLossReport($reportYear: Int!, $referenceYears: [Int!]!) {
     profitAndLossReport(reportYear: $reportYear, referenceYears: $referenceYears) {

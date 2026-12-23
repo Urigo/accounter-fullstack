@@ -25,7 +25,7 @@ import { ReportControls } from './report-controls.js';
 import { ReportIssues } from './report-issues.js';
 import { SalesAppendix } from './sales-appendix.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SecuritiesSemiAnnualReportScreen(
     $year: Int!

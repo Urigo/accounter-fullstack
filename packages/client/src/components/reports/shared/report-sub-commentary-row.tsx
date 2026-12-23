@@ -9,7 +9,7 @@ import { ToggleExpansionButton } from '../../common/index.js';
 import { LedgerTable } from '../../ledger-table/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ReportSubCommentaryTableFields on ReportCommentarySubRecord {
     financialEntity {

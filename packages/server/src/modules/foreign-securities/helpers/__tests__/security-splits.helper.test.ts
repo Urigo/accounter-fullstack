@@ -114,6 +114,33 @@ describe('detectSecuritySplits', () => {
     ]);
   });
 
+  it('leaves out a same-day reversed buy and the unflagged sale that undoes it', () => {
+    // the sale is booked ahead of the buy it undoes, with nothing held before them
+    const reversal = sell('2026-01-05', 5, {
+      net_value_trade_currency: '500',
+      net_value_settlement_currency: '500',
+      trade_gross_value_trade_currency: '500',
+    });
+    const undone = buy('2026-01-05', 5, {
+      net_value_trade_currency: '-500',
+      net_value_settlement_currency: '-500',
+      trade_gross_value_trade_currency: '500',
+    });
+    const booking = splitIn('2026-06-10', 30);
+
+    expect(
+      detectSecuritySplitEvents([reversal, undone, buy('2026-01-05', 10), booking]),
+    ).toEqual({
+      splits: [
+        expect.objectContaining({
+          ratio: 4,
+          bookings: [expect.objectContaining({ unitsUncertainFrom: null })],
+        }),
+      ],
+      rejected: [],
+    });
+  });
+
   it('counts the units held before the booking date, after buys and sales', () => {
     const splits = detectSecuritySplits([
       buy('2026-01-05', 30),

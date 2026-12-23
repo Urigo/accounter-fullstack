@@ -1,6 +1,6 @@
 import { Suspense, useContext, useMemo, useState, type ReactElement } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { AccounterBarSpinner } from '@/components/ui/accounter-spinner.js';
 import { Button } from '@/components/ui/button.js';

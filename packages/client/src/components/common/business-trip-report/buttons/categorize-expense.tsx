@@ -120,12 +120,7 @@ function ModalContent({
         />
 
         <div className="flex justify-center gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            {t('Confirm')}
-          </button>
+          <Button type="submit">{t('Confirm')}</Button>
         </div>
       </form>
       <LoadingOverlay visible={updatingInProcess} blur={1} />

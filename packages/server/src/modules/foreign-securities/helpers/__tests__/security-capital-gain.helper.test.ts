@@ -13,6 +13,11 @@ import {
 } from '../../../price-indexes/helpers/price-index.helper.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
 import { ForeignSecuritiesProvider } from '../../providers/foreign-securities.provider.js';
+import {
+  securityExecutionEventDate,
+  type SecurityEventDateOverride,
+} from '../../helpers/security-event-date.helper.js';
+import { SecurityEventDatesProvider } from '../../providers/security-event-dates.provider.js';
 import { foreignSecuritiesResolvers } from '../../resolvers/foreign-securities.resolver.js';
 import type { SecurityExecutionRow } from '../../types.js';
 import {
@@ -103,15 +108,46 @@ const sale = execution({
   net_value_settlement_currency: '1100',
 });
 
-function makeInjector(params: { history: SecurityExecutionRow[]; series?: PriceIndexSeries }) {
-  const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6 };
+function makeInjector(params: {
+  history: SecurityExecutionRow[];
+  series?: PriceIndexSeries;
+  /** Every execution of the owner, when the history spans more than one security */
+  portfolio?: SecurityExecutionRow[];
+  /** Rates of other days than the lot's and the sale's */
+  rates?: Record<string, number>;
+  /** Corrected event dates entered by hand, by execution id */
+  overrides?: Record<string, SecurityEventDateOverride>;
+}) {
+  const rates: Record<string, number> = { [LOT_DAY]: 3.5, [SALE_DAY]: 3.6, ...params.rates };
   const series = params.series ?? cpiSeries();
   const providers = new Map<unknown, unknown>([
+    [
+      SecurityEventDatesProvider,
+      {
+        getEventDate: async (row: SecurityExecutionRow) =>
+          securityExecutionEventDate(row, params.overrides?.[row.id]),
+      },
+    ],
     [
       AdminContextProvider,
       { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
     ],
-    [ForeignSecuritiesProvider, { getSecurityOwnerHistory: vi.fn(async () => params.history) }],
+    [
+      ForeignSecuritiesProvider,
+      {
+        getSecurityOwnerHistory: vi.fn(async (row: Pick<SecurityExecutionRow, 'security'>) =>
+          params.portfolio
+            ? params.portfolio.filter(other => other.security === row.security)
+            : params.history,
+        ),
+        getOwnerExecutionsByTradeDates: vi.fn(
+          async ({ fromDate, toDate }: { fromDate: string; toDate: string }) =>
+            (params.portfolio ?? params.history).filter(
+              row => row.trade_date >= fromDate && row.trade_date <= toDate,
+            ),
+        ),
+      },
+    ],
     [
       ExchangeProvider,
       {
@@ -161,6 +197,107 @@ describe('getSecurityCapitalGain', () => {
     // 3,500 × 0.5% of the gain is exempt
     expect(gain!.inflationaryAmount).toBeCloseTo(17.5, 6);
     expect(gain!.realGain).toBeCloseTo(442.5, 6);
+  });
+
+  it('costs a new fund series at the purchase of the old one it was exchanged for', async () => {
+    const exchangeDay: TimelessDateString = '2025-02-10';
+    const noCashLeg = (id: string, tradeType: string, security: string, price: string) =>
+      execution({
+        id,
+        security,
+        isin: null,
+        trade_type: tradeType,
+        transaction_type: 'תשלומים ואירועי חברה',
+        payment_type: 'הצעת רכש כפויה',
+        trade_date: exchangeDay,
+        value_date: exchangeDay,
+        nv: '10',
+        trade_price: price,
+        trade_gross_value_trade_currency: '0',
+        net_value_trade_currency: '0',
+        net_value_settlement_currency: '0',
+      });
+    const NEW_SERIES = '7654322';
+    const oldBuy = { ...buy, isin: null };
+    const newRedemption = execution({
+      ...sale,
+      id: 'execution-redemption',
+      security: NEW_SERIES,
+      isin: null,
+      trade_type: 'פדיון',
+    });
+    const portfolio = [
+      oldBuy,
+      noCashLeg('execution-out', 'העברה לחובת הפקדון', oldBuy.security, '0'),
+      noCashLeg('execution-in', 'העברה לזכות הפקדון', NEW_SERIES, '105'),
+      newRedemption,
+    ];
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [], portfolio }),
+      newRedemption,
+    );
+
+    expect(gain!.cost).toBeCloseTo(1000, 6);
+    expect(gain!.nominalGain).toBeCloseTo(460, 6);
+    expect(gain!.lots).toEqual([
+      expect.objectContaining({
+        purchaseExecutionId: 'execution-buy',
+        purchaseDate: LOT_DAY,
+        purchaseRate: 3.5,
+      }),
+    ]);
+  });
+
+  it("prices a sale at its trade date, not the day its cash settled", async () => {
+    const settledLater: SecurityExecutionRow = {
+      ...sale,
+      value_date: '2025-03-13',
+      settlement_date: '2025-03-13',
+    };
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [buy, settledLater], rates: { '2025-03-13': 3.7 } }),
+      settledLater,
+    );
+
+    expect(gain!.saleRate).toBe(3.6);
+  });
+
+  it('prices a redemption at its redemption date', async () => {
+    const redemption = execution({
+      ...sale,
+      id: 'execution-redemption',
+      trade_type: 'פדיון',
+      payment_type: 'פידיון',
+      trade_date: '2025-03-10',
+      payment_date: SALE_DAY,
+    });
+
+    const gain = await getSecurityCapitalGain(
+      makeInjector({ history: [buy, redemption], rates: { '2025-03-10': 3.4 } }),
+      redemption,
+    );
+
+    expect(gain!.saleRate).toBe(3.6);
+    expect(gain!.exchangeRateGain).toBeCloseTo(100, 6);
+  });
+
+  it('prices a lot at a corrected event date entered by hand', async () => {
+    const gain = await getSecurityCapitalGain(
+      makeInjector({
+        history: [buy, sale],
+        rates: { '2025-01-17': 3.4 },
+        overrides: { [buy.id]: { eventDate: '2025-01-17', note: 'dated late by the bank' } },
+      }),
+      sale,
+    );
+
+    // 1,000 × (3.60 − 3.40)
+    expect(gain!.lots[0]!.purchaseRate).toBe(3.4);
+    expect(gain!.exchangeRateGain).toBeCloseTo(200, 6);
+    // the lot's dates for the CPI stay its trade date
+    expect(gain!.lots[0]!.purchaseDate).toBe(LOT_DAY);
   });
 
   it('is null for an execution that is not a disposal', async () => {

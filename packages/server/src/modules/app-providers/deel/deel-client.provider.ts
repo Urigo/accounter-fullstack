@@ -1,9 +1,8 @@
 import { GraphQLError } from 'graphql';
-import { Inject, Injectable, Scope } from 'graphql-modules';
+import { Injectable, Scope } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { addYearsToTimelessDate, todayTimelessDate } from '../../../shared/helpers/index.js';
-import { ENVIRONMENT } from '../../../shared/tokens.js';
-import type { Environment, TimelessDateString } from '../../../shared/types/index.js';
+import type { TimelessDateString } from '../../../shared/types/index.js';
 import { ProviderCredentialsProvider } from '../../provider-credentials/providers/provider-credentials.provider.js';
 import {
   ContractSchema,
@@ -52,10 +51,7 @@ export class DeelClientProvider {
   private host = 'https://api.letsdeel.com/rest/v2';
   private tokenPromise: Promise<string> | null = null;
 
-  constructor(
-    @Inject(ENVIRONMENT) private env: Environment,
-    private credentialsProvider: ProviderCredentialsProvider,
-  ) {}
+  constructor(private credentialsProvider: ProviderCredentialsProvider) {}
 
   private getApiToken(): Promise<string> {
     this.tokenPromise ??= this._fetchToken();

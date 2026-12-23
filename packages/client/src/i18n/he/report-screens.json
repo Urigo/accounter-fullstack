@@ -364,7 +364,6 @@
   "Kibbutz": "סימון קיבוץ",
   "The company is a trust beneficiary": "סימון החברה היא נהנה בנאמנות",
   "There are salary expenses not allowed as a deduction": "סימון קיימות הוצאות שכר שלא מותרות בניכוי",
-  "Company of few members (section 62A)": "סימון חברת מעטים לפי סעיף 62א'",
   "The company has no bank account": "סימון – לא קיים חשבון בנק",
   "Force \"capital-gains appendix exists\" (otherwise derived from the appendices and the untransmitted count)": "סימון קיום נספח רווח הון (אחרת נגזר מהנספחים ומספר הנספחים שלא הועברו)",
   "Family company": "סימון החברה חברה משפחתית",
@@ -557,5 +556,8 @@
   "This report is consolidated under section 23": "דו\"ח זה מאוחד לפי סעיף 23",
   "The company consolidates with its parent": "החברה מתאחדת עם חברת האם",
   "1 to 9 digits": "1 עד 9 ספרות",
-  "A whole number from 1 to 999": "מספר שלם מ-1 עד 999"
+  "A whole number from 1 to 999": "מספר שלם מ-1 עד 999",
+  "Header fields to set": "שדות כותרת להגדרה",
+  "Company of few members (section 62A); required from tax year 2025": "חברת מעטים (סעיף 62א); חובה משנת המס 2025",
+  "Section 6 of the temporary order on undistributed profits applies to the company in the tax year (from tax year 2025)": "סעיף 6 להוראת השעה בנושא רווחים לא מחולקים חל על החברה בשנת המס (משנת המס 2025)"
 }

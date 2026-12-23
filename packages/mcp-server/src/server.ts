@@ -267,7 +267,7 @@ export function start(): Server {
       upstream: env.upstream.graphqlUrl,
       listenHost: LOCAL_DEV_AUTH_LISTEN_HOST,
     });
-    // eslint-disable-next-line no-console
+    // oxlint-disable-next-line no-console
     console.warn(localDevAuthBanner(localDevAuth.userId, env.upstream.graphqlUrl));
   }
 

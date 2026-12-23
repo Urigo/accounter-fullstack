@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* oxlint-disable @typescript-eslint/no-explicit-any */
 import { Injectable, Scope } from 'graphql-modules';
 import { Pool, type QueryResultBase, type QueryResultRow } from 'pg';
 import 'reflect-metadata';

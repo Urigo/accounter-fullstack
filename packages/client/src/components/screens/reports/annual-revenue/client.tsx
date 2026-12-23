@@ -12,7 +12,7 @@ import { t } from '../../../../i18n/index.js';
 import { AnnualRevenueRecord } from './record.js';
 import { formatCurrency } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment AnnualRevenueReportClient on AnnualRevenueReportCountryClient {
     id

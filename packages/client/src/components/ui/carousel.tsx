@@ -169,7 +169,7 @@ function CarouselIndicators({ className, ...props }: React.ComponentProps<'div'>
     >
       {scrollSnaps.map((_, index) => (
         <button
-          // eslint-disable-next-line react/no-array-index-key -- slides are positional
+          // oxlint-disable-next-line react/no-array-index-key -- slides are positional
           key={index}
           type="button"
           aria-label={t('Go to slide {number}', { number: index + 1 })}

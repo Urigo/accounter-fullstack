@@ -9,7 +9,6 @@ import {
 } from '../../gql/graphql.js';
 import { useGetTaxCategories } from '../../hooks/use-get-tax-categories.js';
 import { useInsertTaxCategory } from '../../hooks/use-insert-tax-category.js';
-import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateSecuritiesContext } from '../../hooks/use-update-securities-context.js';
 import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/index.js';
@@ -30,7 +29,7 @@ import { Form } from '../ui/form.js';
 import { Label } from '../ui/label.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query SecuritiesTaxCategoryDialog {
     adminContext {
@@ -65,6 +64,8 @@ export const SECURITIES_TAX_CATEGORY_LABELS: Record<SecuritiesTaxCategoryKey, st
   FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: 'Fair value adjustment of marketable securities',
   FOREIGN_SECURITIES_FAIR_VALUE_GAIN: 'Unrealized gain from fair value of marketable securities',
   FOREIGN_SECURITIES_FAIR_VALUE_LOSS: 'Unrealized loss from fair value of marketable securities',
+  FOREIGN_SECURITIES_EXCHANGE_REVALUATION: 'Exchange rate revaluation of investments (non-taxable)',
+  FOREIGN_SECURITIES_CLEARING: 'Foreign securities clearing account',
   FINANCIAL_CONSULTANCY: 'Financial consultancy',
 };
 
@@ -86,6 +87,10 @@ export const SECURITIES_TAX_CATEGORY_DISPLAY_LABELS: Record<SecuritiesTaxCategor
   FOREIGN_SECURITIES_FAIR_VALUE_ADJUSTMENT: t('Fair value adjustment of marketable securities'),
   FOREIGN_SECURITIES_FAIR_VALUE_GAIN: t('Unrealized gain from fair value of marketable securities'),
   FOREIGN_SECURITIES_FAIR_VALUE_LOSS: t('Unrealized loss from fair value of marketable securities'),
+  FOREIGN_SECURITIES_EXCHANGE_REVALUATION: t(
+    'Exchange rate revaluation of investments (non-taxable)',
+  ),
+  FOREIGN_SECURITIES_CLEARING: t('Foreign securities clearing account'),
   FINANCIAL_CONSULTANCY: t('Financial consultancy'),
 };
 
@@ -94,8 +99,9 @@ type Mode = 'existing' | 'new';
 type Props = {
   taxCategoryKey: SecuritiesTaxCategoryKey;
   /**
-   * The charge whose ledger asked for the category; its ledger is regenerated once it is set.
-   * Omitted when no ledger is waiting on it (a report asked).
+   * The charge whose ledger asked for the category. Its ledger is not regenerated here: the ledger
+   * section shows what the new setting changes, and the user regenerates it from there. Omitted
+   * when no ledger is waiting on it (a report asked).
    */
   chargeId?: string;
   /** The trigger button's text; `Set <label>` by default. */
@@ -108,7 +114,8 @@ type Props = {
 /**
  * Sets one of the tenant's securities tax categories, from a ledger error or a report issue: pick
  * an existing tax category, or create one under the securities sort code. The choice is stored for
- * every future securities ledger, and the asking charge's ledger, if any, is regenerated with it.
+ * every future securities ledger. No ledger is regenerated: the asking charge's ledger section,
+ * refetched by `onDone`, shows the change, and the user regenerates it.
  */
 export function SecuritiesTaxCategoryDialog({
   taxCategoryKey,
@@ -133,7 +140,7 @@ export function SecuritiesTaxCategoryDialog({
           <DialogDescription>
             {chargeId
               ? t(
-                  'The tax category securities ledgers book "{label}" to. It is saved for all future securities charges, and this charge\'s ledger is regenerated with it.',
+                  'The tax category securities ledgers book "{label}" to. It is saved for all future securities charges; regenerate this charge\'s ledger to apply it.',
                   { label },
                 )
               : t(
@@ -145,7 +152,6 @@ export function SecuritiesTaxCategoryDialog({
         {/* mounted only while open, so a closed button queries nothing and reopening starts fresh */}
         <SecuritiesTaxCategoryForm
           taxCategoryKey={taxCategoryKey}
-          chargeId={chargeId}
           defaultMode={defaultMode}
           onSaved={() => {
             setOpen(false);
@@ -159,10 +165,9 @@ export function SecuritiesTaxCategoryDialog({
 
 function SecuritiesTaxCategoryForm({
   taxCategoryKey,
-  chargeId,
   defaultMode,
   onSaved,
-}: Omit<Props, 'onDone' | 'triggerLabel' | 'defaultMode'> & {
+}: Omit<Props, 'onDone' | 'triggerLabel' | 'defaultMode' | 'chargeId'> & {
   defaultMode: Mode;
   onSaved: () => void;
 }): ReactElement {
@@ -181,8 +186,7 @@ function SecuritiesTaxCategoryForm({
 
   const { insertTaxCategory, fetching: inserting } = useInsertTaxCategory();
   const { updateSecuritiesContext, fetching: saving } = useUpdateSecuritiesContext();
-  const { regenerateLedgerRecords, fetching: regenerating } = useRegenerateLedgerRecords();
-  const busy = inserting || saving || regenerating;
+  const busy = inserting || saving;
 
   const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
   const { handleSubmit, setValue, getFieldState, control } = formManager;
@@ -204,11 +208,8 @@ function SecuritiesTaxCategoryForm({
         ...(newSortCode == null ? {} : { sortCode: newSortCode }),
       },
     });
-    if (!saved) {
-      return;
-    }
     // stay open on failure, so the user can retry; the hook already reported the error
-    if (chargeId && !(await regenerateLedgerRecords([chargeId]))) {
+    if (!saved) {
       return;
     }
     onSaved();

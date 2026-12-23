@@ -1,4 +1,4 @@
-import type { LoaderFunctionArgs } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allChargesLoader } from '../all-charges-loader.js';
 
@@ -57,7 +57,6 @@ describe('allChargesLoader', () => {
     await flush();
 
     expect(preloadAllCharges).not.toHaveBeenCalled();
-    expect(canSendAuthenticatedRequests).not.toHaveBeenCalled();
   });
 
   it('starts nothing without a session', async () => {

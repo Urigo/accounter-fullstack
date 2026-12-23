@@ -14,7 +14,7 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { ChartFilter } from './chart-filter.js';
 import { Chart } from './chart.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query MonthlyIncomeExpenseChart($filters: IncomeExpenseChartFilters!) {
     incomeExpenseChart(filters: $filters) {

@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react';
 import { graphql } from 'react-relay';
-import { useLoaderData, useParams } from 'react-router-dom';
+import { useLoaderData, useParams } from 'react-router';
 import { prefetchDocumentsSection } from '@/components/business/documents-section.js';
 import Business from '@/components/business/index.js';
 import { prefetchTransactionsSection } from '@/components/business/transactions-section.js';

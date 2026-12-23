@@ -13,7 +13,7 @@ import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
 import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment TaxCategoryFormFields on TaxCategory {
     id

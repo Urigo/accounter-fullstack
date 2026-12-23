@@ -35,6 +35,20 @@ export function isDataModifyingQuery(text: string): boolean {
 const MAX_ABORTED_SESSION_RETRIES = 5;
 
 /** Postgres 25P02: a statement ran in a transaction that an earlier statement had already failed. */
+/**
+ * The statement's first non-blank line, cut to 120 characters, for the leak watchdog. Unlike
+ * `text.trim().split('\n')[0]` it copies only that line, not the whole statement.
+ */
+function firstLine(text: string): string {
+  let start = 0;
+  while (start < text.length && text.charCodeAt(start) <= 32) {
+    start++;
+  }
+  const newline = text.indexOf('\n', start);
+  const end = Math.min(newline === -1 ? text.length : newline, start + 120);
+  return text.slice(start, end).trimEnd();
+}
+
 function isAbortedTransactionError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === '25P02';
 }
@@ -417,7 +431,7 @@ export class TenantAwareDBClient {
   /** Records query activity so the watchdog can tell a busy client from a leaked one. */
   private markActivity(text: string): void {
     this.lastActivityAt = Date.now();
-    this.lastQuery = text.trim().split('\n')[0]?.slice(0, 120) ?? null;
+    this.lastQuery = firstLine(text);
   }
 
   /**

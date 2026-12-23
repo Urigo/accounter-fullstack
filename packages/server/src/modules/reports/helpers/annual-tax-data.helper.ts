@@ -4,6 +4,7 @@ import {
   getTimelessDateYear,
   timelessDateFromParts,
 } from '../../../shared/helpers/index.js';
+import type { AdminContext } from '../../admin-context/types.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../financial-entities/types.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
@@ -93,18 +94,16 @@ export async function loadOwnerLedger(
  * Loads a business's books up to the end of a tax year and runs the same P&L and tax computation
  * as the tax report. Shared by the annual reports built from those books (6111, 1214).
  *
- * Only the ledger query is scoped to `ownerId`. Financial entities and sort codes are read
- * unfiltered, and `calculateTaxAmounts` reads the session's admin context (tax categories) and the
- * year's business trips without an owner filter. The result is therefore only consistent for the
- * session's active owner: for any other `ownerId`, its ledger is combined with the active owner's
- * tax settings and the trips of every business in the session's scope.
+ * The ledger query and the sort codes' tax treatments are scoped to `ownerId`. Financial entities
+ * and the sort code names are read unfiltered, and `calculateTaxAmounts` reads the year's business
+ * trips without an owner filter.
+ * Its tax categories come from `adminContext`, or the session's admin context when that is not
+ * given. The result is therefore only fully consistent for the session's active owner: for any
+ * other `ownerId`, its ledger is combined with the trips of every business in the session's scope.
  *
  * The 1214 report only calls this for the active owner, through `withActiveOwnerBooks`
- * (`active-owner-books.helper.ts`, which also explains why). The 6111 report does not yet guard
- * against it: it accepts any business in the read scope, as it did before this function was
- * extracted.
- * Making the result correct for any owner means passing `ownerId` on to `calculateTaxAmounts`
- * (`AdminContextProvider.adminContextByOwnerIdLoader`, business trips filtered by owner).
+ * (`active-owner-books.helper.ts`, which also explains why). The 6111 report accepts any business
+ * in the read scope, and passes that business's admin context.
  *
  * The year is not validated here: callers must check it (e.g. 2000–2100) before calling.
  */
@@ -114,6 +113,8 @@ export async function loadAnnualTaxData(
   year: number,
   /** The owner's ledger when the caller already read it (`loadOwnerLedger`), to read it once. */
   ledger?: OwnerLedger,
+  /** The owner's admin context (tax categories); defaults to the session's */
+  adminContext?: AdminContext,
 ): Promise<AnnualTaxData> {
   const { ledgerRecords, ledgerByYear, financialEntities, financialEntitiesById, sortCodes } =
     ledger ?? (await loadOwnerLedger(injector, ownerId, year));
@@ -139,6 +140,8 @@ export async function loadAnnualTaxData(
     year,
     decoratedLedgerByYear,
     profitLossByYear,
+    adminContext,
+    ownerId,
   );
   const { researchAndDevelopmentAddBack, taxableCumulativeResearchAndDevelopment } = taxAmounts;
 

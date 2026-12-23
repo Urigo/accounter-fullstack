@@ -6,7 +6,7 @@ import { ContractsScreenDocument } from '@/gql/graphql.js';
 import { UserContext } from '@/providers/index.js';
 import { t } from '../../../../../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ContractsScreen($adminId: UUID!) {
     contractsByAdmin(adminId: $adminId) {

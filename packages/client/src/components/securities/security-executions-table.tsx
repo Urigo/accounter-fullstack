@@ -9,8 +9,9 @@ import { t } from '../../i18n/index.js';
 import { ChargeNavigateButton } from '../common/buttons/charge-navigate-button.js';
 import { Badge } from '../ui/badge.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table.js';
+import { SecurityEventDateCell } from './security-event-date-cell.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment SecurityExecutionFields on SecurityExecution {
     id
@@ -50,6 +51,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
       raw
       formatted
     }
+    eventDate {
+      id
+      date
+      source
+      note
+      isLocked
+    }
   }
 `;
 
@@ -65,6 +73,32 @@ const securityDecimalFormat = new Intl.NumberFormat('en-US', {
  */
 export const formatSecurityDecimal = (value: number | null | undefined): string =>
   value == null ? '' : securityDecimalFormat.format(value);
+
+/**
+ * The FIFO cost of a holding, as a security's summary and the holdings table show it. Units with
+ * no known cost are said out loud: shown as a plain amount they would read as costing nothing.
+ */
+export function formatCostOfHolding(
+  costBasis:
+    | {
+        amount: { formatted: string };
+        coveredQuantity: number;
+        unknownCostQuantity: number;
+      }
+    | null
+    | undefined,
+): string {
+  if (!costBasis) {
+    return '—';
+  }
+  if (costBasis.unknownCostQuantity <= 0) {
+    return costBasis.amount.formatted;
+  }
+  const unknown = t('{quantity} units at unknown cost', {
+    quantity: formatSecurityDecimal(costBasis.unknownCostQuantity),
+  });
+  return costBasis.coveredQuantity > 0 ? `${costBasis.amount.formatted} + ${unknown}` : unknown;
+}
 
 /** `YYYY-MM-DD` and nothing else, as a `TimelessDate` field hands it over. */
 const timelessDatePattern = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -171,6 +205,9 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
         <TableRow>
           <TableHead>{t('Trade Date')}</TableHead>
           <TableHead>{t('Value Date')}</TableHead>
+          <TableHead title={t('The date the ledger and the capital gain price this execution at')}>
+            {t('Event Date')}
+          </TableHead>
           <TableHead>{t('Type')}</TableHead>
           <TableHead>{t('Quantity')}</TableHead>
           <TableHead>{t('Price')}</TableHead>
@@ -194,6 +231,9 @@ export function SecurityExecutionsTable({ rows, withChargeLink }: Props): ReactE
               </TableCell>
               <TableCell className="whitespace-nowrap">
                 {formatSecurityDate(execution.valueDate ?? execution.settlementDate)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                <SecurityEventDateCell executionId={execution.id} eventDate={execution.eventDate} />
               </TableCell>
               <TableCell>
                 <div className="flex flex-row flex-wrap items-center gap-1">

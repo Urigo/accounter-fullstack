@@ -6,7 +6,7 @@ import { t } from '../../../../i18n/index.js';
 import { DocumentsTable } from '../../../documents-table/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query RecentIssuedDocumentsOfSameType($documentType: DocumentType!) {
     recentIssuedDocumentsByType(documentType: $documentType) {
