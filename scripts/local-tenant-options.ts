@@ -1,7 +1,7 @@
 /**
  * Argument and connection handling for `yarn local:tenant` (`scripts/local-tenant.ts`).
  *
- * Kept apart from the script and free of side effects (no dotenv, no `pg`, no server imports),
+ * Kept apart from the script and free of side effects (no .env loading, no `pg`, no server imports),
  * so the unit test can exercise it without anything that reads `.env` or opens a connection.
  */
 import { parseArgs } from 'node:util';
@@ -32,7 +32,7 @@ export const DOCKER_COMPOSE_DEFAULTS = {
 } as const;
 
 export const USAGE = `Usage: ${LOCAL_TENANT_COMMAND} [--name <business name>] [--government-id <id>]
-       [--registration-date <YYYY-MM-DD>] [--rotate-api-key]
+       [--registration-date <YYYY-MM-DD>] [--rotate-api-key] [--json]
 
 Creates, in a LOCAL database only, a tenant ready to receive a scrape: the business with its
 admin context, an owner user, the owner's membership, and a scraper-role API key. Prints the ids,
@@ -47,6 +47,7 @@ Options:
                       The business's registration date (default: January 1 of this year).
                       Both are set only on a tenant that does not have them yet.
   --rotate-api-key    Revoke this tenant's local scraper key and print a new one.
+  --json              Print the result as one JSON object instead (for scripts, e.g. yarn stack).
   -h, --help          Show this help.
 
 Connection: POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD and
@@ -60,6 +61,7 @@ export type LocalTenantArgs = {
   governmentId: string;
   registrationDate: string;
   rotateApiKey: boolean;
+  json: boolean;
 };
 
 /** Parse the script's own arguments (`process.argv.slice(2)`). Throws on anything unknown. */
@@ -71,6 +73,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
       'government-id': { type: 'string' },
       'registration-date': { type: 'string' },
       'rotate-api-key': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: true,
@@ -102,6 +105,7 @@ export function parseLocalTenantArgs(argv: readonly string[]): LocalTenantArgs {
     governmentId,
     registrationDate,
     rotateApiKey: values['rotate-api-key'] ?? false,
+    json: values.json ?? false,
   };
 }
 

@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 import { BusinessTripReportFlightsTableFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -13,7 +14,7 @@ import { AddFlightExpense } from '../buttons/add-flight-expense.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 import { FlightsRow } from './flights-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportFlightsTableFields on BusinessTripFlightExpense {
     id
@@ -36,7 +37,7 @@ export const FlightsTable = ({
   onChange,
 }: Props): ReactElement => {
   if (!expenses?.length) {
-    // eslint-disable-next-line react/jsx-no-useless-fragment
+    // oxlint-disable-next-line react/jsx-no-useless-fragment
     return onChange ? <AddFlightExpense businessTripId={businessTripId} onAdd={onChange} /> : <></>;
   }
 
@@ -50,8 +51,8 @@ export const FlightsTable = ({
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Flight</TableHead>
-            <TableHead>Attendees</TableHead>
+            <TableHead>{t('Flight')}</TableHead>
+            <TableHead>{t('Attendees')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

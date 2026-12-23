@@ -2,7 +2,7 @@ import { CountryCode } from '../enums.js';
 
 /**
  * ISO 3166-1 alpha-3 (how countries are stored: `countries.code`, `businesses.country`,
- * `user_context.locality`) to alpha-2 (how most external sources spell them: ISINs, bank feeds,
+ * `businesses_admin.locality`) to alpha-2 (how most external sources spell them: ISINs, bank feeds,
  * Green Invoice). Complete over `CountryCode`, so a new country fails to compile until mapped.
  */
 export const COUNTRY_CODE_TO_ALPHA2 = {

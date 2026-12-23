@@ -37,6 +37,11 @@ export const synonyms: Record<string, readonly string[]> = {
   currency: ['exchangeRate'],
   pnl: ['profitAndLoss'],
   profit: ['profitAndLoss'],
+  comment: ['discussion'],
+  question: ['discussion', 'issue'],
+  note: ['discussion'],
+  thread: ['discussion'],
+  conversation: ['discussion'],
   // Verbs of change: the catalog says update, delete, merge and create.
   change: ['update'],
   edit: ['update'],

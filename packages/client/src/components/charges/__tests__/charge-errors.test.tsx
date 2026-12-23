@@ -1,8 +1,21 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeErrors, describeRateGap } from '../charge-errors.js';
+
+const { updateCharge, regenerateLedgerRecords } = vi.hoisted(() => ({
+  updateCharge: vi.fn(async (_variables: unknown): Promise<{ id: string } | void> => ({
+    id: 'charge-1',
+  })),
+  regenerateLedgerRecords: vi.fn(async (_chargeIds: string[]) => []),
+}));
+vi.mock('../../../hooks/use-update-charge.js', () => ({
+  useUpdateCharge: () => ({ updateCharge, fetching: false }),
+}));
+vi.mock('../../../hooks/use-regenerate-ledger-records.js', () => ({
+  useRegenerateLedgerRecords: () => ({ regenerateLedgerRecords, fetching: false }),
+}));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -18,13 +31,23 @@ function chargeData(
   missingSecuritiesTaxCategories: string[] = [],
   missingFinancialAccountTaxCategories: MissingAccountTaxCategory[] = [],
   exchangeRateGaps: ReturnType<typeof rateGap>[] = [],
+  missingSecurityPrices: { year: number; count: number } | null = null,
+  missingAdminContextTaxCategories: string[] = [],
+  generalFeesSuggestion: { taxCategory: { id: string; name: string } } | null = null,
 ) {
   // fragment masking is type-only: the component reads the plain object
   return {
     id: 'charge-1',
+    generalFeesSuggestion,
     errorsLedger: {
       exchangeRateGaps,
-      validate: { errors, missingSecuritiesTaxCategories, missingFinancialAccountTaxCategories },
+      validate: {
+        errors,
+        missingSecuritiesTaxCategories,
+        missingFinancialAccountTaxCategories,
+        missingSecurityPrices,
+        missingAdminContextTaxCategories,
+      },
     },
   } as never;
 }
@@ -58,6 +81,7 @@ describe('ChargeErrors', () => {
   let root: Root;
 
   beforeEach(() => {
+    vi.clearAllMocks();
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -68,11 +92,11 @@ describe('ChargeErrors', () => {
     container.remove();
   });
 
-  const render = (data: never) =>
+  const render = (data: never, onChange?: () => void) =>
     act(() =>
       root.render(
         <MemoryRouter>
-          <ChargeErrors data={data} />
+          <ChargeErrors data={data} onChange={onChange} />
         </MemoryRouter>,
       ),
     );
@@ -103,6 +127,30 @@ describe('ChargeErrors', () => {
       'Set Foreign dividend income',
       'Set Foreign dividend withholding tax',
     ]);
+  });
+
+  it('offers to set each missing deferred tax category of a tax-loss year', () => {
+    render(
+      chargeData(
+        [
+          '2025 is a tax loss year: set deferredTaxAssetTaxCategory and deferredTaxExpensesTaxCategory in the admin context to book its deferred tax asset',
+        ],
+        [],
+        [],
+        [],
+        null,
+        ['DEFERRED_TAX_ASSET', 'DEFERRED_TAX_EXPENSES'],
+      ),
+    );
+
+    expect(buttons()).toEqual(['Set Deferred taxes receivable', 'Set Deferred tax expenses']);
+  });
+
+  it('shows the error card for a missing admin context tax category alone', () => {
+    render(chargeData([], [], [], [], null, ['DEFERRED_TAX_EXPENSES']));
+
+    expect(container.textContent).toContain('Errors:');
+    expect(buttons()).toEqual(['Set Deferred tax expenses']);
   });
 
   it("links to the account's settings to add each missing currency tax category", () => {
@@ -164,5 +212,62 @@ describe('ChargeErrors', () => {
     render(chargeData([], [], [], [rateGap(1.2, false)]));
 
     expect(container.innerHTML).toBe('');
+  });
+
+  it('links to the year-end prices screen of the year when securities prices are missing', () => {
+    render(
+      chargeData(
+        ['10 units of "ACME" held on 2025-12-31: no price is set for 2025-12-31'],
+        [],
+        [],
+        [],
+        { year: 2025, count: 3 },
+      ),
+    );
+
+    const link = container.querySelector<HTMLAnchorElement>('a[href*="year-end-prices"]');
+    expect(link?.textContent).toBe('Set 3 missing 31/12/2025 prices');
+    expect(link?.getAttribute('href')).toBe('/securities/year-end-prices?year=2025');
+  });
+
+  describe('general fees suggestion', () => {
+    const generalFees = { taxCategory: { id: 'general-fees', name: 'General Fees' } };
+    const feesOnly = () => chargeData([], [], [], [], null, [], generalFees);
+
+    it('offers to book a fees-only charge as general fees, even with no ledger errors', () => {
+      render(feesOnly());
+
+      expect(container.textContent).toContain('Only fee transactions');
+      expect(buttons()).toEqual(['Book as General Fees']);
+    });
+
+    it('sets the tax category and the COMMON type, regenerates the ledger and refetches', async () => {
+      const onChange = vi.fn();
+      render(feesOnly(), onChange);
+
+      await act(async () => {
+        container.querySelector('button')!.click();
+      });
+
+      expect(updateCharge).toHaveBeenCalledWith({
+        chargeId: 'charge-1',
+        fields: { type: 'COMMON', defaultTaxCategoryID: 'general-fees' },
+      });
+      expect(regenerateLedgerRecords).toHaveBeenCalledWith(['charge-1']);
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops when the charge update fails', async () => {
+      updateCharge.mockResolvedValueOnce(undefined);
+      const onChange = vi.fn();
+      render(feesOnly(), onChange);
+
+      await act(async () => {
+        container.querySelector('button')!.click();
+      });
+
+      expect(regenerateLedgerRecords).not.toHaveBeenCalled();
+      expect(onChange).not.toHaveBeenCalled();
+    });
   });
 });

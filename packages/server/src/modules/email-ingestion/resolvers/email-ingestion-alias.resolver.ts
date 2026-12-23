@@ -1,6 +1,6 @@
-import { GraphQLError } from 'graphql';
 import type { MutationResolvers, QueryResolvers } from '../../../__generated__/types.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
+import { emailIngestionServerFault } from '../helpers/email-ingestion-server-fault.helper.js';
 import { EmailIngestionAliasProvider } from '../providers/email-ingestion-alias.provider.js';
 import type { IGetAliasesResult } from '../types.js';
 
@@ -48,9 +48,7 @@ const createEmailIngestionAlias: MutationResolvers['createEmailIngestionAlias'] 
     }
     return mapAlias(result.alias);
   } catch (err) {
-    throw new GraphQLError('Failed to create email alias', {
-      extensions: { code: 'INTERNAL_SERVER_ERROR', cause: err },
-    });
+    throw emailIngestionServerFault('Failed to create email alias', err);
   }
 };
 
@@ -68,9 +66,7 @@ const setEmailIngestionAliasActive: MutationResolvers['setEmailIngestionAliasAct
     }
     return mapAlias(result.alias);
   } catch (err) {
-    throw new GraphQLError('Failed to update email alias', {
-      extensions: { code: 'INTERNAL_SERVER_ERROR', cause: err },
-    });
+    throw emailIngestionServerFault('Failed to update email alias', err);
   }
 };
 

@@ -1,4 +1,3 @@
-import { ClientError } from 'graphql-request';
 import { z } from 'zod';
 import {
   isSameMissingAccount,
@@ -7,24 +6,29 @@ import {
   type MissingAccounts,
 } from '../../shared/ws-protocol.js';
 import type { ScraperUploadResult } from './client.js';
+import { GraphQLRequestError } from './http.js';
 
 /**
  * A failed upload to the Accounter server, with a message meant for the task row.
  *
- * `graphql-request`'s own `ClientError` embeds the whole request — query and every
- * transaction in the variables — in its message, which buries the one line that
- * matters (the server's error) under kilobytes of JSON. This keeps the server's
- * message and code, and nothing of the payload.
+ * It keeps the server's message and code, and nothing of the payload: no query and none of
+ * the uploaded transactions (account numbers, amounts, balances, descriptions), which a log
+ * that prints an error with its cause (`console.error({ err })` does) would write out.
  *
- * Nor is the `ClientError` kept as the `cause`: it holds that same request, so any log
- * that prints the error with its cause (`console.error({ err })` does) would write every
- * uploaded transaction (account numbers, amounts, balances, descriptions) to the log.
+ * Nor is the {@link GraphQLRequestError} kept as the `cause`: it holds the raw response body,
+ * which can be a whole HTML page.
  */
 export class UploadError extends Error {
   override name = 'UploadError';
 
   /** The accounts the server refused the upload for because they aren't set up in Accounter. */
   readonly missingAccounts?: MissingAccounts;
+
+  /** The server's error code (`extensions.code` of its first error that has one), if it sent one. */
+  readonly code?: string;
+
+  /** The server's own message, without the operation name: what it refused, and why. */
+  readonly serverMessage?: string;
 
   /**
    * What the task uploaded before it failed, when some of its uploads went through: the run's
@@ -36,10 +40,17 @@ export class UploadError extends Error {
     message: string,
     /** Supporting lines (error code, server hint, affected table); no payload data. */
     readonly details?: string,
-    options?: { cause?: unknown; missingAccounts?: MissingAccounts },
+    options?: {
+      cause?: unknown;
+      missingAccounts?: MissingAccounts;
+      code?: string;
+      serverMessage?: string;
+    },
   ) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     if (options?.missingAccounts) this.missingAccounts = options.missingAccounts;
+    if (options?.code) this.code = options.code;
+    if (options?.serverMessage) this.serverMessage = options.serverMessage;
   }
 }
 
@@ -120,7 +131,7 @@ type ServerErrorExtensions = {
   constraint?: unknown;
 };
 
-function describeClientError(error: ClientError, operation: string): UploadError {
+function describeRequestError(error: GraphQLRequestError, operation: string): UploadError {
   const { status, errors } = error.response;
 
   if (status === 401 || status === 403) {
@@ -136,9 +147,13 @@ function describeClientError(error: ClientError, operation: string): UploadError
 
   const message = errors.map(e => e.message).join('; ');
   const details = new Set<string>();
+  let code: string | undefined;
   for (const e of errors) {
     const ext = (e.extensions ?? {}) as ServerErrorExtensions;
-    if (typeof ext.code === 'string') details.add(`Code: ${ext.code}`);
+    if (typeof ext.code === 'string') {
+      details.add(`Code: ${ext.code}`);
+      code ??= ext.code;
+    }
     if (typeof ext.hint === 'string') details.add(`Hint: ${ext.hint}`);
     if (typeof ext.table === 'string') details.add(`Table: ${ext.table}`);
     if (typeof ext.constraint === 'string') details.add(`Constraint: ${ext.constraint}`);
@@ -149,18 +164,18 @@ function describeClientError(error: ClientError, operation: string): UploadError
     // The server already prefixes its own messages with the operation name.
     message.startsWith(operation) ? message : `${operation} failed: ${message}`,
     details.size > 0 ? [...details].join('\n') : undefined,
-    missingAccounts ? { missingAccounts } : undefined,
+    { ...(missingAccounts && { missingAccounts }), ...(code && { code }), serverMessage: message },
   );
 }
 
 /**
- * Turns anything thrown by a `graphql-request` call into an {@link UploadError}.
+ * Turns anything thrown by a `requestGraphQL` call into an {@link UploadError}.
  * `serverUrl` is only used to say where the request was headed when it never got
  * a response.
  */
 export function toUploadError(error: unknown, operation: string, serverUrl: string): UploadError {
   if (error instanceof UploadError) return error;
-  if (error instanceof ClientError) return describeClientError(error, operation);
+  if (error instanceof GraphQLRequestError) return describeRequestError(error, operation);
 
   const reason = error instanceof Error ? error.message : String(error);
   const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : null;

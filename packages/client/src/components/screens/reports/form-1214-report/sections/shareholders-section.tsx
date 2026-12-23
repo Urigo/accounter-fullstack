@@ -1,10 +1,11 @@
 import type { ReactElement } from 'react';
 import { Form1214ShareholdersSectionFragmentDoc } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { ShareholdersEditor } from '../shareholders-editor.js';
 import { Section } from './section-layout.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214ShareholdersSection on Report1214 {
     id
@@ -36,7 +37,7 @@ type Props = {
 export function Form1214ShareholdersSection({ data }: Props): ReactElement {
   const { owner, shareholders } = getFragmentData(Form1214ShareholdersSectionFragmentDoc, data);
   return (
-    <Section id="shareholders" title="Shareholders">
+    <Section id="shareholders" title={t('Shareholders')}>
       <ShareholdersEditor ownerId={owner.id} shareholders={shareholders} />
     </Section>
   );

@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -51,7 +52,7 @@ const updateBusinessTripFlightsExpense = sql<IUpdateBusinessTripFlightsExpenseQu
 
 const insertBusinessTripFlightsExpense = sql<IInsertBusinessTripFlightsExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_flights (id, path, class, attendees, owner_id)
-  VALUES($id, $path, $class, $attendeeIds, $ownerId)
+  VALUES($id!, $path, $class, $attendeeIds, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripFlightsExpense = sql<IDeleteBusinessTripFlightsExpenseQuery>`
@@ -79,8 +80,10 @@ export class BusinessTripFlightsExpensesProvider {
       },
       this.db,
     );
-    return businessTripIds.map(id =>
-      businessTripsFlightsExpenses.filter(record => record.business_trip_id === id),
+    return filterByKeys(
+      businessTripIds,
+      businessTripsFlightsExpenses,
+      record => record.business_trip_id,
     );
   }
 
@@ -95,7 +98,7 @@ export class BusinessTripFlightsExpensesProvider {
       },
       this.db,
     );
-    return expenseIds.map(id => businessTripsFlightsExpenses.find(record => record.id === id));
+    return findByKeys(expenseIds, businessTripsFlightsExpenses, record => record.id);
   }
 
   public getBusinessTripsFlightsExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -109,7 +112,9 @@ export class BusinessTripFlightsExpensesProvider {
     return updateBusinessTripFlightsExpense.run(params, this.db);
   }
 
-  public async insertBusinessTripFlightsExpense(params: IInsertBusinessTripFlightsExpenseParams) {
+  public async insertBusinessTripFlightsExpense(
+    params: OptionalOwnerId<IInsertBusinessTripFlightsExpenseParams>,
+  ) {
     params.attendeeIds ||= [];
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripFlightsExpense.run(reassureOwnerIdExists(params, ownerId), this.db);

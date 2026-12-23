@@ -1,11 +1,12 @@
 import { useState, type ReactElement } from 'react';
 import { ReportCommentaryTableFieldsFragmentDoc } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
 import { ReportSubCommentaryRow } from './report-sub-commentary-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ReportCommentaryTableFields on ReportCommentary {
     records {
@@ -46,11 +47,11 @@ export const ReportCommentaryRow = ({ commentaryData, dataRow }: Props): ReactEl
             {/* Mantine's `striped`, whose selector was `> tbody > tr:nth-of-type(odd)`. The
                 child combinators matter: these tables nest, and a descendant selector would
                 stripe the inner table's rows from the outer table's rule as well. */}
-            <Table className="ml-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
+            <Table className="ms-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Sort Code</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('Sort Code')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>

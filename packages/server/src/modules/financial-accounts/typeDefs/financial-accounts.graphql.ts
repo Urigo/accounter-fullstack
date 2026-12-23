@@ -88,6 +88,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
   }
 
   " The tax category a financial account posts to in one currency "
@@ -110,6 +112,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
     " the external identifier of the card "
     number: String!
     " the stored card number, same value as number "
@@ -125,6 +129,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
     " the external identifier of the wallet "
     number: String!
   }
@@ -138,6 +144,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
     number: String!
   }
 
@@ -150,6 +158,8 @@ export default gql`
     privateOrBusiness: PrivateOrBusinessType!
     " the tax category (bookkeeping account) the account posts to in the ledger, one entry per configured currency "
     accountTaxCategories: [CurrencyTaxCategory!]!
+    " when the newest transaction of this account was imported into Accounter (by a scrape or an upload), not its bank date; null when the account has no transactions. A scrape that finds nothing new leaves it unchanged "
+    lastImportedAt: DateTime
     number: String!
   }
 

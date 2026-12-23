@@ -22,6 +22,10 @@ export type AdminContext = {
     propertyOutputVatTaxCategoryId: string | null;
     taxBusinessId: string;
     taxExpensesTaxCategoryId: string;
+    /** deferred taxes receivable: the balance sheet side of the deferred tax asset of a tax loss */
+    deferredTaxAssetTaxCategoryId: string | null;
+    /** deferred tax expenses: the profit and loss side, on the sort code of the tax expenses */
+    deferredTaxExpensesTaxCategoryId: string | null;
     socialSecurityBusinessId: string;
     vatReportExcludedBusinessNames: string[];
   };
@@ -38,6 +42,8 @@ export type AdminContext = {
       developmentForeignTaxCategoryId: string;
       developmentLocalTaxCategoryId: string;
       salaryExcessExpensesTaxCategoryId: string;
+      /** Donations (SHAAM 6111 tax-adjustment line 183); not deductible as an expense */
+      donationsTaxCategoryId: string | null;
     };
   };
   crossYear: {
@@ -100,6 +106,14 @@ export type AdminContext = {
     recoveryReserveTaxCategoryId: string | null;
     vacationReserveExpensesTaxCategoryId: string | null;
     vacationReserveTaxCategoryId: string | null;
+    /** Working days in a month for the reserve's daily wage, 5-day week; null: 21.67. */
+    vacationReserveDivisorFiveDayWeek: number | null;
+    /** Working days in a month for the reserve's daily wage, 6-day week; null: 25. */
+    vacationReserveDivisorSixDayWeek: number | null;
+    /** Flat employer cost rate on the reserve, in percent; null or 0: derived per employee. */
+    vacationReserveEmployerCostRate: number | null;
+    /** Add employer costs to the reserve; false: vacation pay only. */
+    vacationReserveIncludeEmployerCosts: boolean;
   };
   businessTrips: {
     businessTripTaxCategoryId: string | null;

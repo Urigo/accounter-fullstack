@@ -1,22 +1,31 @@
 import { useContext, type ReactElement } from 'react';
+import { graphql, useFragment } from 'react-relay';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { UserContext } from '@/providers/index.js';
-import { TaxCategoryFormFieldsFragmentDoc } from '../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
+import type { DetailsSection_taxCategory$key } from '../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
 import { TaxCategoryForm } from '../common/forms/tax-category-form.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card.js';
 
 /** The roles `updateTaxCategory` admits */
 const EDITOR_ROLES = new Set(['business_owner', 'accountant']);
 
+// Unmasked: the form takes its fields as plain data (see `taxCategoryFormFragment`).
+const taxCategoryFragment = graphql`
+  fragment DetailsSection_taxCategory on TaxCategory {
+    ownerId
+    ...taxCategoryForm_taxCategory @relay(mask: false)
+  }
+`;
+
 interface Props {
-  data: FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>;
+  taxCategory: DetailsSection_taxCategory$key;
   /** Called once a save went through, so the page can reload what it shows. */
   onSaved: () => void;
 }
 
-export function DetailsSection({ data, onSaved }: Props): ReactElement {
-  const taxCategory = getFragmentData(TaxCategoryFormFieldsFragmentDoc, data);
+export function DetailsSection({ taxCategory: key, onSaved }: Props): ReactElement {
+  const taxCategory = useFragment(taxCategoryFragment, key);
   const { userContext } = useContext(UserContext);
 
   // The role is the user's in the category's owner. The server's `@requiresAnyRole` checks the role
@@ -29,11 +38,11 @@ export function DetailsSection({ data, onSaved }: Props): ReactElement {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Details</CardTitle>
-        <CardDescription>Name, sort code and IRS code of this tax category</CardDescription>
+        <CardTitle>{t('Details')}</CardTitle>
+        <CardDescription>{t('Name, sort code and IRS code of this tax category')}</CardDescription>
       </CardHeader>
       <CardContent>
-        <TaxCategoryForm data={data} readOnly={!canEdit} onSaved={onSaved} />
+        <TaxCategoryForm taxCategory={taxCategory} readOnly={!canEdit} onSaved={onSaved} />
       </CardContent>
     </Card>
   );

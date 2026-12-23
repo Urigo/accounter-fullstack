@@ -12,6 +12,7 @@ import { tableFeaturesConfig } from '@/lib/table-features.js';
 import type { NamedFinancialEntityRef } from '@/router/routes.js';
 import { ChargeMatchesTableFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import { MergeChargesButton } from '../common/index.js';
 import { Button } from '../ui/button.js';
 import {
@@ -24,7 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { ChargeMatchesRow } from './charge-matches-row.js';
 import { columns } from './columns.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargeMatchesTableFields on ChargeMatch {
     charge {
@@ -183,9 +184,9 @@ export const ChargeMatchesTable = ({
           resetMergeList={() => setSelectedChargeId(null)}
         />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild className="ml-auto">
+          <DropdownMenuTrigger asChild className="ms-auto">
             <Button variant="outline">
-              Columns <ChevronDown />
+              {t('Columns')} <ChevronDown />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -229,7 +230,7 @@ export const ChargeMatchesTable = ({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No results.
+                  {t('No results.')}
                 </TableCell>
               </TableRow>
             )}

@@ -32,9 +32,29 @@ on:
       - 'docker/pgconfig.json'
       - '.github/workflows/server-tests.yml'
 
+# A new push to a pull request cancels the runs of its older commits, so they don't hold runners
+# that the new run waits for. Every other run (a push to main or prod, a manual run) gets a group of
+# its own and is never cancelled.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
+    # On a pull request the suite is split across four runners with vitest's `--shard`, each
+    # with a Postgres of its own, so every test still runs and none shares a database with
+    # another runner. A push to main keeps one runner (shard 0) for the full run, demo seed
+    # and coverage included. The checks that need to run once (the typechecks and the
+    # migration verification) run on shard 0 or 1 only.
+    name: ${{ matrix.shard == 0 && 'test' || format('test ({0}/4)', matrix.shard) }}
     runs-on: ubuntu-latest
+    strategy:
+      # Let every shard finish, so one failure doesn't hide the others.
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || '[1, 2, 3, 4]') }}
     services:
       postgres:
         image: postgres:18-alpine
@@ -53,15 +73,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: '.node-version'
-          cache: 'yarn'
-
-      - name: Install Dependencies
-        run: |
-          yarn install --immutable
+      # The workspace's own composite action: restores node_modules when nothing that decides the
+      # install changed, otherwise installs.
+      - name: Setup Node and Install Dependencies
+        uses: ./.github/actions/install-dependencies
 
       - name: Wait for Postgres
         run: |
@@ -72,6 +87,17 @@ jobs:
           done
           echo "Postgres failed to start" >&2
           exit 1
+
+      # The test database never has to survive a crash: a runner that dies is thrown away with it.
+      # Without the flushes to disk on every commit, each write the tests make returns sooner. These
+      # three settings take effect on a reload, so no restart is needed.
+      - name: Tune Postgres for Tests
+        env:
+          PGPASSWORD: postgres
+        run: >
+          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET
+          fsync = off" -c "ALTER SYSTEM SET synchronous_commit = off" -c "ALTER SYSTEM SET
+          full_page_writes = off" -c "SELECT pg_reload_conf()" -c "SHOW fsync"
 
       - name: Run Migrations (Up)
         env:
@@ -98,7 +124,6 @@ jobs:
             packages/server/src/modules/**/__generated__
             packages/client/src/gql
             packages/client/src/relay/__generated__
-            packages/gmail-listener/src/gql
             packages/email-ingestion-gateway/src/gql
             packages/mcp-server/src/gql
             packages/scraper-app/src/server/gql
@@ -119,7 +144,7 @@ jobs:
             'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
             'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',
             'packages/client/relay.config.json', 'packages/client/src/relay/**/*.ts',
-            'packages/client/src/relay/**/*.tsx', 'packages/gmail-listener/src/server-requests.ts',
+            'packages/client/src/relay/**/*.tsx',
             'packages/scraper-app/src/server/graphql/mutations.ts',
             'packages/email-ingestion-gateway/src/graphql/mutations.ts',
             'packages/mcp-server/src/upstream/*.ts') }}
@@ -142,8 +167,11 @@ jobs:
       # so a schema/parser drift like the `forwardedBlocks[].date` one would
       # otherwise reach production unopposed.
       - name: Typecheck email-ingestion-gateway
+        if: matrix.shard <= 1
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
 
+      # The key includes the migrations: pgtyped types carry the database's enums and column types,
+      # so a migration that changes them (with no provider change) must not reuse a stale entry.
       - name: Cache PgTyped Generated Types
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pgtyped-cache
@@ -158,7 +186,8 @@ jobs:
             pgtyped-${{ runner.os }}-${{ hashFiles('docker/pgconfig.json',
             'packages/server/pgconfig.json', 'yarn.lock',
             'packages/server/src/**/providers/*.provider.ts',
-            'packages/server/src/plugins/admin-context-plugin.ts') }}
+            'packages/server/src/plugins/admin-context-plugin.ts',
+            'packages/migrations/src/actions/*.ts') }}
           restore-keys: |
             pgtyped-${{ runner.os }}-
 
@@ -174,21 +203,23 @@ jobs:
         shell: bash
         run: yarn generate:sql
 
-      # The server resolves these six sibling packages through their `dist`, so `tsc` can't
+      # The server resolves these nine sibling packages through their `dist`, so `tsc` can't
       # type-resolve it until they are built (see packages/server/README.md). Same list as
       # the server's `server:build:prod`.
       - name: Build Server Workspace Generators
         run:
           yarn workspaces foreach --all --parallel --include @accounter/green-invoice-graphql
-          --include @accounter/opcn1214-generator --include @accounter/pcn874-generator --include
-          @accounter/shaam-uniform-format-generator --include @accounter/shaam6111-generator
-          --include @accounter/yoga-plugin-agent-api run build
+          --include @accounter/israeli-payroll --include @accounter/israeli-payroll-forms --include
+          @accounter/masav-generator --include @accounter/opcn1214-generator --include
+          @accounter/pcn874-generator --include @accounter/shaam-uniform-format-generator --include
+          @accounter/shaam6111-generator --include @accounter/yoga-plugin-agent-api run build
 
       # The server's `yarn build` compiles through `tsconfig.build.json`, which leaves tests out,
       # and lint and vitest both skip type checking, so nothing else in CI typechecks the
       # server's test files: type errors in them used to reach main unnoticed (#4769). This
       # runs `tsconfig.json`, which covers all of `src`, tests included.
       - name: Typecheck server
+        if: matrix.shard <= 1
         run: yarn workspace @accounter/server typecheck
 
       - name: Run Server Tests (Integration)
@@ -202,8 +233,12 @@ jobs:
           POSTGRES_SSL: '0'
           CREDENTIALS_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
           DEBUG: ''
+          # How long each file took, for refreshing scripts/vitest-durations.json; see
+          # scripts/vitest-durations-reporter.ts.
+          VITEST_DURATIONS_FILE: ${{ runner.temp }}/vitest-durations-${{ matrix.shard }}.json
         run: |
-          yarn test:integration --reporter=default --coverage
+          yarn test:integration --reporter=default \
+            --reporter=./scripts/vitest-durations-reporter.ts --shard=${{ matrix.shard }}/4
       - name: Run Server Tests (All)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -219,15 +254,26 @@ jobs:
         run: |
           yarn vitest run --project unit --project client --project integration --project demo-seed --reporter=default --coverage
 
+      - name: Upload Test Durations
+        if: always() && matrix.shard > 0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vitest-durations-${{ matrix.shard }}
+          path: ${{ runner.temp }}/vitest-durations-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Coverage gates nothing (there is no threshold), so it is collected only on main, where
+      # it costs no pull request any time.
       - name: Upload Coverage
-        if: always()
+        if: always() && matrix.shard == 0
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage
           path: coverage
 
       - name: Fail if Latest Migration Missing
-        if: always()
+        if: always() && matrix.shard <= 1
         env:
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432

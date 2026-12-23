@@ -6,7 +6,13 @@ import {
 } from '../../../../gql/graphql.js';
 import { isObjectEmpty } from '../../../../helpers/form.js';
 import { useUrlFilterState } from '../../../../hooks/use-url-filter-state.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
+import { itemDiscussionsOf } from '../../../charges/discussions/discussion-counter.js';
+import {
+  ItemDiscussionsDialog,
+  type DiscussionTarget,
+} from '../../../charges/discussions/item-discussions-dialog.js';
 import {
   DataTablePagination,
   EditDocumentModal,
@@ -25,11 +31,15 @@ import {
 import { DOCUMENTS_FILTER_PARAM, documentsFilterUrlSchema } from './documents-filter-schema.js';
 import { DocumentsFilters } from './documents-filters.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DocumentsScreen($filters: DocumentsFilters!) {
     documentsByFilters(filters: $filters) {
       id
+      discussionSummary {
+        total
+        open
+      }
       ...TableDocumentsRowFields
     }
   }
@@ -72,11 +82,25 @@ export const DocumentsReport = (): ReactElement => {
     [refetchDocuments],
   );
 
+  // The counter on a row opens that document's discussions. The dialog lives here, not in the
+  // table: the table gives way to a spinner while the documents are read again.
+  const [discussionTarget, setDiscussionTarget] = useState<DiscussionTarget | null>(null);
+  const openDocumentDiscussions = useCallback(
+    (documentId: string): void => setDiscussionTarget({ kind: 'document', id: documentId }),
+    [],
+  );
+  const closeDiscussions = useCallback((): void => setDiscussionTarget(null), []);
+  const discussions = useMemo(
+    () => itemDiscussionsOf(documentsProps, openDocumentDiscussions),
+    [documentsProps, openDocumentDiscussions],
+  );
+
   const { table, editDocumentId, closeEditDocument } = usePaginatedDocumentsTable({
     documentsProps,
     onChange: onDocumentChange,
     withChargeLink: true,
     withSelection: true,
+    discussions,
     // This screen hosts a `DataTablePagination`, so it is one of the few documents tables that
     // opts into paging. 100 is the largest size that bar offers, so its size `Select` renders the
     // value rather than showing blank.
@@ -114,13 +138,13 @@ export const DocumentsReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Documents"
-      description="All documents"
+      title={t('Documents')}
+      description={t('All documents')}
       headerActions={
         <div className="flex items-center py-4 gap-4">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="ml-auto">Columns</Button>
+              <Button className="ms-auto">{t('Columns')}</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {table
@@ -140,7 +164,7 @@ export const DocumentsReport = (): ReactElement => {
                 })}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button onClick={() => setUploadModalOpen(true)}>Upload Documents</Button>
+          <Button onClick={() => setUploadModalOpen(true)}>{t('Upload Documents')}</Button>
         </div>
       }
     >
@@ -152,6 +176,11 @@ export const DocumentsReport = (): ReactElement => {
       <EditDocumentModal
         documentId={editDocumentId}
         onDone={closeEditDocument}
+        onChange={onDocumentChange}
+      />
+      <ItemDiscussionsDialog
+        target={discussionTarget}
+        onClose={closeDiscussions}
         onChange={onDocumentChange}
       />
       {fetching ? (

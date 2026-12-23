@@ -1,5 +1,5 @@
-import { config } from 'dotenv';
 import pg from 'pg';
+import { loadEnvFiles } from '../packages/migrations/src/env-files.js';
 import {
   assertLocalDatabase,
   assertOptInsNotInEnvFile,
@@ -27,7 +27,7 @@ import {
   resetDemoSeedTables,
 } from './demo-seed-guard.js';
 
-const loadedEnv = config();
+const loadedEnv = loadEnvFiles('.env');
 
 /**
  * Custom error class for demo seeding failures
@@ -205,12 +205,12 @@ function refusing(guard: () => void): void {
 async function seedDemoData() {
   // 1. Guard checks. Each refusal is thrown and printed once, at the bottom of this file.
   //
-  // First, before any gate below reads its opt-in: `config()` above has already copied .env
+  // First, before any gate below reads its opt-in: `loadEnvFiles()` above has already copied .env
   // into process.env, so an ALLOW_DEMO_SEED or ALLOW_REMOTE_DB left in that file would satisfy
   // those gates for every run without anyone typing it.
-  refusing(() => assertOptInsNotInEnvFile(loadedEnv.parsed, '.env'));
+  refusing(() => assertOptInsNotInEnvFile(loadedEnv, '.env'));
   // The same for the files test-db-config.ts loaded: it is imported (via fixture-loader) before
-  // the `config()` above runs, and it also loads ../../.env, which that call never parses.
+  // the `loadEnvFiles()` above runs, and it also loads ../../.env, which that call never parses.
   refusing(() => assertOptInsNotInTestEnvFiles());
 
   if (process.env.NODE_ENV === 'production') {

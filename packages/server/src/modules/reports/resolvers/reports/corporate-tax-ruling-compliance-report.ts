@@ -29,6 +29,8 @@ import { FinancialEntitiesProvider } from '../../../financial-entities/providers
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { ledgerGenerationByCharge } from '../../../ledger/helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import { isRevenueSortCode } from '../../helpers/profit-and-loss.helper.js';
+import { RndExpenseType, rndTaxCategoryType } from '../../helpers/rnd-classification.helper.js';
 
 type ReportYearlyInfo = {
   totalIncome: number;
@@ -38,32 +40,6 @@ type ReportYearlyInfo = {
   businessTripRndExpenses: number;
   chargeIds: Set<string>;
 };
-
-enum ExpenseType {
-  Operating = 'OPERATING',
-  DevOps = 'DEV_OPS',
-  RndTrips = 'RND_TRIPS',
-  Salaries = 'SALARIES',
-}
-
-function rndTaxCategoryType(sortCode?: number | null): ExpenseType | null {
-  if (!sortCode) {
-    return null;
-  }
-  if ([920, 922, 923, 924, 925].includes(sortCode)) {
-    // R&D expenses
-    return ExpenseType.DevOps;
-  }
-  if (sortCode === 921) {
-    // R&D expenses
-    return ExpenseType.RndTrips;
-  }
-  if (sortCode === 930 || sortCode === 931) {
-    // salary expenses
-    return ExpenseType.Salaries;
-  }
-  return null;
-}
 
 function handleLedgerSingleSide(
   reportAmounts: ReportYearlyInfo,
@@ -84,7 +60,8 @@ function handleLedgerSingleSide(
 
   const sortCode = financialEntity.sort_code;
 
-  if (sortCode && Math.floor(sortCode / 100) === 8) {
+  // total income is the Revenue line of the P&L
+  if (isRevenueSortCode(sortCode)) {
     reportAmounts.totalIncome += amount;
   }
 
@@ -93,7 +70,7 @@ function handleLedgerSingleSide(
     // if R&D expense
     reportAmounts.researchAndDevelopmentExpenses -= amount;
 
-    if (rndType === ExpenseType.DevOps) {
+    if (rndType === RndExpenseType.DevOps) {
       if (financialEntityId === developmentForeignTaxCategoryId) {
         reportAmounts.foreignDevelopmentExpenses -= amount;
       } else if (financialEntityId === developmentLocalTaxCategoryId) {
@@ -101,7 +78,7 @@ function handleLedgerSingleSide(
       }
     }
 
-    if (rndType === ExpenseType.RndTrips) {
+    if (rndType === RndExpenseType.RndTrips) {
       reportAmounts.businessTripRndExpenses -= amount;
     }
   }

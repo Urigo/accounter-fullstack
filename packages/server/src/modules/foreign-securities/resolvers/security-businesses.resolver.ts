@@ -2,24 +2,39 @@ import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
 import { Currency } from '../../../shared/enums.js';
 import { formatFinancialAmount } from '../../../shared/helpers/amount.js';
-import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { FinancialAccountsProvider } from '../../financial-accounts/providers/financial-accounts.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
+import type { AccountTuple } from '../helpers/match-security-executions.helper.js';
 import {
-  distinctExecutionAccountKeys,
+  accountTupleKey,
   filterExecutionsByAccount,
-  type AccountedExecution,
+  ownedExecutionAccountKey,
+  type OwnedAccountedExecution,
 } from '../helpers/security-account.helper.js';
 import {
+  currencyOfSecurityLabel,
   tradeTypeToRaw,
   transactionTypeToRaw,
 } from '../helpers/security-execution-enums.helper.js';
-import { calculateSecurityPosition, isOpenPosition } from '../helpers/security-position.helper.js';
+import {
+  calculatePositionCostBasis,
+  calculateSecurityPosition,
+  isOpenPosition,
+} from '../helpers/security-position.helper.js';
+import {
+  ownerSeriesExchangeSource,
+  resolveSeriesExchanges,
+} from '../helpers/security-series-exchange.helper.js';
 import { ForeignSecuritiesProvider } from '../providers/foreign-securities.provider.js';
 import { SecurityBusinessesProvider } from '../providers/security-businesses.provider.js';
 import { SecurityExecutionChargesProvider } from '../providers/security-execution-charges.provider.js';
-import type { ForeignSecuritiesModule, SecurityHoldingProto } from '../types.js';
+import { SecurityPricesProvider } from '../providers/security-prices.provider.js';
+import type {
+  ForeignSecuritiesModule,
+  SecurityHoldingProto,
+  SecurityPositionWithIdProto,
+} from '../types.js';
 
 /**
  * Falls back to the schema default, which graphql-js applies for an omitted argument but not for
@@ -31,35 +46,61 @@ const DEFAULT_SECURITY_EXECUTIONS_LIMIT = 100;
 const positionAmount = (value: number | null, currency: string | null) =>
   value == null || currency == null ? null : formatFinancialAmount(value, currency);
 
+type AccountFilter = {
+  /** The executions of the account asked for; all of them when none is */
+  filter: <T extends OwnedAccountedExecution>(executions: readonly T[]) => readonly T[];
+  /** Whether an account is the one asked for; every account is when none is */
+  includesAccount: (account: AccountTuple) => boolean;
+};
+
 /**
  * Narrows executions to one financial account, or leaves them be when none is asked for. An
  * account that cannot stand for an execution's account (unknown, not a bank account, a
  * non-numeric number) narrows to nothing rather than erroring — it simply holds nothing here.
+ *
+ * An execution is the account's only when it is of the account's own owner as well. Its bank,
+ * branch and account number alone do not say so: in a read scope that spans several businesses,
+ * another business can have an account with the same three.
  */
 async function executionAccountFilter(
   injector: Injector,
   financialAccountId: string | null | undefined,
-): Promise<<T extends AccountedExecution>(executions: readonly T[]) => readonly T[]> {
+): Promise<AccountFilter> {
   if (!financialAccountId) {
-    return executions => executions;
+    return { filter: executions => executions, includesAccount: () => true };
   }
   const tuple = (
     await injector.get(ForeignSecuritiesProvider).getAccountTuples([financialAccountId])
   ).get(financialAccountId);
   if (!tuple) {
-    return () => [];
+    return { filter: () => [], includesAccount: () => false };
   }
-  return executions => filterExecutionsByAccount(executions, tuple);
+  const key = accountTupleKey(tuple);
+  return {
+    filter: executions =>
+      filterExecutionsByAccount(
+        executions.filter(execution => execution.owner_id === tuple.ownerId),
+        tuple,
+      ),
+    includesAccount: account => accountTupleKey(account) === key,
+  };
 }
 
-/** The financial accounts the executions were traded in, by name */
-async function accountsOfExecutions(injector: Injector, executions: Iterable<AccountedExecution>) {
-  const accountIdByTuple = await injector
+/**
+ * The financial accounts the executions were traded in, by name. Each execution resolves against
+ * its own owner's accounts only: in a read scope that spans several businesses, another owner can
+ * have an account with the same bank, branch and number.
+ */
+async function accountsOfExecutions(
+  injector: Injector,
+  executions: Iterable<OwnedAccountedExecution>,
+) {
+  const accountIdByOwnedTuple = await injector
     .get(ForeignSecuritiesProvider)
-    .getFinancialAccountIdsByTuple();
+    .getFinancialAccountIdsByOwnedTuple();
   const accountIds = new Set<string>();
-  for (const key of distinctExecutionAccountKeys(executions)) {
-    const accountId = accountIdByTuple.get(key);
+  for (const execution of executions) {
+    const accountId = accountIdByOwnedTuple.get(ownedExecutionAccountKey(execution));
     if (accountId) {
       accountIds.add(accountId);
     }
@@ -104,8 +145,15 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
 
       const holdings: SecurityHoldingProto[] = [];
       for (const securityBusiness of securityBusinesses) {
-        const executions = byAccount(executionsByBusinessId.get(securityBusiness.id) ?? []);
-        const position = { id: securityBusiness.id, ...calculateSecurityPosition(executions) };
+        const history = executionsByBusinessId.get(securityBusiness.id) ?? [];
+        const executions = byAccount.filter(history);
+        const position: SecurityPositionWithIdProto = {
+          id: securityBusiness.id,
+          ...calculateSecurityPosition(executions),
+          executions,
+          history,
+          includesAccount: byAccount.includesAccount,
+        };
 
         // Closed positions are the bulk of a long-lived portfolio, so the screen asks for them
         // explicitly. Across every account, a security with nothing ingested against it reads as
@@ -140,20 +188,25 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         throw new GraphQLError(`Business ID="${businessId}" is not a security`);
       }
 
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const [{ executions: allExecutions, transactionByExecutionId }, byAccount] =
         await Promise.all([
-          injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(businessId, ownerId),
+          injector.get(ForeignSecuritiesProvider).getSecurityBusinessHistory(securityBusiness),
           executionAccountFilter(injector, financialAccountId),
         ]);
       // Narrowed only after the pairing: the match is greedy over the security's whole history,
       // so an account's executions keep exactly the charges the unfiltered view gives them.
-      const executions = byAccount(allExecutions);
+      const executions = byAccount.filter(allExecutions);
 
       return {
         id: businessId,
         security: securityBusiness,
-        position: { id: businessId, ...calculateSecurityPosition(executions) },
+        position: {
+          id: businessId,
+          ...calculateSecurityPosition(executions),
+          executions,
+          history: allExecutions,
+          includesAccount: byAccount.includesAccount,
+        },
         allExecutions,
         executions: executions.map(execution => ({
           id: execution.id,
@@ -163,11 +216,8 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         })),
       };
     },
-    securityExecutions: async (_, { filters, page, limit, includeCharges }, { injector }) => {
-      const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-      return injector.get(ForeignSecuritiesProvider).getSecurityExecutionsPage({
-        ownerId,
+    securityExecutions: async (_, { filters, page, limit, includeCharges }, { injector }) =>
+      injector.get(ForeignSecuritiesProvider).getSecurityExecutionsPage({
         page: page ?? 0,
         limit: limit ?? DEFAULT_SECURITY_EXECUTIONS_LIMIT,
         includeCharges: includeCharges ?? false,
@@ -184,8 +234,7 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
             transactionType => transactionTypeToRaw[transactionType],
           ),
         },
-      });
-    },
+      }),
   },
   Mutation: {
     updateSecurityBusinessTradability: async (_, { businessId, isTradable }, { injector }) => {
@@ -196,6 +245,31 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
         throw new GraphQLError(`Security business ID="${businessId}" not found`);
       }
       return updated;
+    },
+    upsertSecurityPrice: async (_, { businessId, date, price, currency }, { injector }) => {
+      if (!Number.isFinite(price) || price < 0) {
+        throw new GraphQLError('A security price must be a non-negative number');
+      }
+      const securityBusiness = await injector
+        .get(SecurityBusinessesProvider)
+        .getSecurityBusinessByIdLoader.load(businessId);
+      if (!securityBusiness) {
+        throw new GraphQLError(`Business ID="${businessId}" is not a security`);
+      }
+      await injector
+        .get(SecurityPricesProvider)
+        .upsertPrice({ securityBusinessId: businessId, date, price, currency });
+      return securityBusiness;
+    },
+    deleteSecurityPrice: async (_, { businessId, date }, { injector }) => {
+      const securityBusiness = await injector
+        .get(SecurityBusinessesProvider)
+        .getSecurityBusinessByIdLoader.load(businessId);
+      if (!securityBusiness) {
+        throw new GraphQLError(`Business ID="${businessId}" is not a security`);
+      }
+      await injector.get(SecurityPricesProvider).deletePrice(businessId, date);
+      return securityBusiness;
     },
   },
   PaginatedSecurityExecutions: {
@@ -251,6 +325,39 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     totalSold: position => positionAmount(position.totalSold, position.currency),
     historyStartDate: position => position.historyStartDate,
     lastExecutionDate: position => position.lastExecutionDate,
+    costBasis: async (position, _, { injector }) => {
+      // units that came from a fund series exchange carry the old series' lots
+      const currency = currencyOfSecurityLabel(position.currency);
+      const ownerId = position.history[0]?.owner_id;
+      const seriesExchanges =
+        currency && ownerId
+          ? await resolveSeriesExchanges(
+              position.history,
+              currency,
+              ownerSeriesExchangeSource(injector, ownerId),
+            )
+          : undefined;
+      const costBasis = calculatePositionCostBasis(
+        position.history,
+        position.currency,
+        execution =>
+          position.includesAccount({
+            bankNumber: execution.bank_number,
+            branchNumber: execution.branch_number,
+            accountNumber: execution.account_number,
+          }),
+        seriesExchanges,
+      );
+      return (
+        costBasis && {
+          id: position.id,
+          amount: formatFinancialAmount(costBasis.amount, costBasis.currency),
+          coveredQuantity: costBasis.coveredQuantity,
+          unknownCostQuantity: costBasis.unknownCostQuantity,
+          openingPositionUnknown: costBasis.openingPositionUnknown,
+        }
+      );
+    },
   },
   LtdFinancialEntity: {
     securityInfo: async (business, _, { injector }) =>
@@ -288,6 +395,13 @@ export const securityBusinessesResolvers: ForeignSecuritiesModule.Resolvers = {
     isForeign: securityBusiness => securityBusiness.is_foreign,
     issuerCountryCode: securityBusiness => securityBusiness.issuer_country_code,
     isTradable: securityBusiness => securityBusiness.is_tradable,
+    prices: async (securityBusiness, _, { injector }) =>
+      injector.get(SecurityPricesProvider).getPricesByBusinessIdLoader.load(securityBusiness.id),
+  },
+  SecurityPrice: {
+    id: price => price.id,
+    date: price => price.date,
+    price: price => formatFinancialAmount(Number(price.price), price.currency),
   },
   SecurityIdentifier: {
     id: identifier => identifier.id,

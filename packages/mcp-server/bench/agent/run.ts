@@ -1,4 +1,4 @@
-/* eslint-disable no-console */
+/* oxlint-disable no-console */
 import { writeFileSync } from 'node:fs';
 import { discover, scenarios, type Params, type Scenario } from './scenarios.js';
 import { McpSession, type RecordedCall } from './session.js';

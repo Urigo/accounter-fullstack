@@ -10,6 +10,8 @@ export default gql`
       page: Int
       " page size. Omit to get every entity in one page "
       limit: Int
+      " only the entities in use in this calendar year: a debit or credit entity of a ledger record by invoice date, the business of a transaction by event date, or the debtor or creditor of a document by its date or of a misc expense by its invoice date. Omit for every entity "
+      usedInYear: Int
     ): PaginatedFinancialEntities @requiresAuth
   }
 
@@ -22,8 +24,9 @@ export default gql`
   }
 
   " Anything that can sit on the debit or credit side of a ledger record: a business (a real party) or a tax category (a bookkeeping account) "
-  interface FinancialEntity {
-    id: UUID!
+  interface FinancialEntity implements Node {
+    " a UUID; also the id of the Node interface: the object can be fetched again with node(id:) "
+    id: ID!
     " the owning business whose books this record belongs to "
     ownerId: UUID
     name: String!

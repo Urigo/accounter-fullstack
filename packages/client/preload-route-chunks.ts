@@ -1,7 +1,10 @@
 import path from 'node:path';
 import type { Plugin } from 'vite';
 
-/** A route whose screen loads from a chunk of its own, and the module that chunk starts from. */
+/**
+ * A route whose screen loads from a chunk of its own, and the module that chunk starts from. A
+ * `:name` segment of the path stands for an id (a UUID), as in `/businesses/:businessId`.
+ */
 export type PreloadedRoute = { path: string; module: string };
 
 type BundleChunk = {
@@ -96,10 +99,31 @@ export function screenChunks(bundle: Bundle, module: string): string[] {
   return [...withStaticImports(chunks, [screen.fileName])].filter(file => !loadedByEntry.has(file));
 }
 
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+/** A route path as a regular expression, each `:name` segment matching a UUID. */
+function pathPattern(routePath: string): string {
+  const segments = routePath
+    .split('/')
+    .map(segment =>
+      segment.startsWith(':') ? UUID : segment.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&'),
+    );
+  return `^${segments.join('/')}$`;
+}
+
 /**
  * The page's script: at one of the paths (a trailing slash ignored), a `modulepreload` link for
  * each of its files.
  */
 export function preloadScript(files: Record<string, string[]>): string {
-  return `(function(){var f=${JSON.stringify(files)}[location.pathname.replace(/\\/+$/,'')];if(f)for(var i=0;i<f.length;i++){var l=document.createElement('link');l.rel='modulepreload';l.href=f[i];document.head.appendChild(l)}})()`;
+  const exact: Record<string, string[]> = {};
+  const patterns: [string, string[]][] = [];
+  for (const [routePath, routeFiles] of Object.entries(files)) {
+    if (routePath.includes(':')) {
+      patterns.push([pathPattern(routePath), routeFiles]);
+    } else {
+      exact[routePath] = routeFiles;
+    }
+  }
+  return `(function(){var p=location.pathname.replace(/\\/+$/,''),f=${JSON.stringify(exact)}[p],r=${JSON.stringify(patterns)};for(var i=0;!f&&i<r.length;i++)if(new RegExp(r[i][0]).test(p))f=r[i][1];if(f)for(var j=0;j<f.length;j++){var l=document.createElement('link');l.rel='modulepreload';l.href=f[j];document.head.appendChild(l)}})()`;
 }

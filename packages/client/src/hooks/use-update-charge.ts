@@ -3,9 +3,10 @@ import {
   type UpdateChargeMutation,
   type UpdateChargeMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation UpdateCharge($chargeId: UUID!, $fields: UpdateChargeInput!) {
     updateCharge(chargeId: $chargeId, fields: $fields) {
@@ -42,11 +43,12 @@ export const useUpdateCharge = (): UseUpdateCharge => {
   const { fetching, execute } = useApiMutation({
     document: UpdateChargeDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.chargeId}`,
-    loadingMessage: 'Updating charge',
-    errorMessage: variables => `Error updating charge ID [${variables.chargeId}]`,
+    loadingMessage: t('Updating charge'),
+    errorMessage: variables =>
+      t('Error updating charge ID [{chargeId}]', { chargeId: variables.chargeId }),
     commonErrorPath: 'updateCharge',
     select: data => data.updateCharge.charge,
-    successToast: { description: 'Charge updated' },
+    successToast: { description: t('Charge updated') },
   });
 
   return {

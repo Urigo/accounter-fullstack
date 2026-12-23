@@ -1,5 +1,4 @@
 import type { Page } from 'playwright';
-import { v4 as uuidv4 } from 'uuid';
 
 // The in-page helpers below call `page.evaluate` with one serializable argument (an object for
 // several values), which is all Playwright's `evaluate` accepts.
@@ -99,6 +98,26 @@ export class MytradeSessionTimeoutError extends Error {
   override name = 'MytradeSessionTimeoutError';
 }
 
+/**
+ * The mytrade tab closed, or its browser did, before the SPA issued its API call: a closed target,
+ * not a slow SPA, so it is not retried. The message starts with Playwright's own wording for a
+ * closed target ("Target page, context or browser has been closed"), so a caller that tells a gone
+ * browser by it (scraper-app's `isBrowserGone`) stops the scrape, as it does for Playwright's
+ * `TargetClosedError`, which Playwright does not export.
+ */
+export class MytradePageClosedError extends Error {
+  override name = 'MytradePageClosedError';
+}
+
+/**
+ * A mytrade response said the SPA's session is no longer valid (`InvalidSessionException`), so
+ * every later call on it would fail the same way. Thrown by callers that make many calls on one
+ * session, to stop rather than collect one identical error per call.
+ */
+export class MytradeSessionEndedError extends Error {
+  override name = 'MytradeSessionEndedError';
+}
+
 /** Session headers the mytrade SPA attaches to its own API calls. */
 export type MytradeSession = {
   /** Server-issued session key. Generating one yields `InvalidSessionException`. */
@@ -133,11 +152,17 @@ export function captureMytradeSession(page: Page, timeoutMs = 30_000): Promise<M
       );
     }, timeoutMs);
 
-    // A page that closes first (its navigation failed, so the caller closed it) will never issue
-    // the request: settle now instead of leaving the timer pending.
+    // A page that closes first will never issue the request: settle now instead of leaving the
+    // timer pending. A browser that goes away closes its pages, so this is reported as a closed
+    // target, like Playwright's own errors. (When the caller closes the tab after a failed `goto`,
+    // the caller has already rejected with the `goto` error and this rejection goes unobserved.)
     function onClose() {
       stop();
-      reject(new Error('The mytrade page closed before it issued an API request.'));
+      reject(
+        new MytradePageClosedError(
+          'Target page, context or browser has been closed: the mytrade page closed before it issued an API request.',
+        ),
+      );
     }
 
     // `headers()` leaves out security-related headers (cookies, for one) but has the custom
@@ -225,7 +250,7 @@ export async function fetchPoalimXSRFWithinPage<TResult>(
     headers['X-XSRF-TOKEN'] = xsrfToken;
   }
   headers['pageUuid'] = pageUuid;
-  headers['uuid'] = uuidv4();
+  headers['uuid'] = crypto.randomUUID();
   headers['Content-Type'] = 'application/json;charset=UTF-8';
   return fetchPostWithinPage(page, url, {}, headers);
 }
@@ -246,7 +271,7 @@ export async function fetchPoalimXSRFGetWithinPage<TResult>(
   const xsrfToken = await getXsrfToken(page);
   const headers: Record<string, string> = {
     pageUuid,
-    uuid: uuidv4(),
+    uuid: crypto.randomUUID(),
     Accept: 'application/json, text/plain, */*',
   };
   if (xsrfToken != null) {

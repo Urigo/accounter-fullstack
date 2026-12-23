@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* oxlint-disable @typescript-eslint/no-explicit-any */
 import { Injectable, Scope } from 'graphql-modules';
 import { Pool, type QueryResultBase, type QueryResultRow } from 'pg';
 import 'reflect-metadata';
@@ -91,6 +91,19 @@ export class DBProvider {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Whether the role the pool connects as skips row-level security: a superuser or a `BYPASSRLS`
+   * role. For such a role Postgres ignores every tenant-isolation policy, `FORCE` or not, so each
+   * request sees every tenant's rows whatever business scope it sets. Production connects as a
+   * role that does not; the dev database and the tests connect as `postgres`, which does.
+   */
+  public async connectedRoleBypassesRls(): Promise<boolean> {
+    const result = await this.pool.query<{ bypasses: boolean }>(
+      `SELECT rolsuper OR rolbypassrls AS bypasses FROM pg_roles WHERE rolname = current_user`,
+    );
+    return result.rows[0]?.bypasses === true;
   }
 
   /**

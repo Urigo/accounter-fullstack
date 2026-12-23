@@ -7,6 +7,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { useUpdateBusinessTripOtherExpense } from '../../../../hooks/use-update-business-trip-other-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../ui/form.js';
 import { Input } from '../../../ui/input.js';
@@ -17,7 +18,7 @@ import { CategorizeIntoExistingExpense } from '../buttons/categorize-into-existi
 import { DeleteBusinessTripExpense } from '../buttons/delete-business-trip-expense.js';
 import { CoreExpenseRow } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportOtherRowFields on BusinessTripOtherExpense {
     id
@@ -88,7 +89,7 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
               />
             ) : (
               <div className={otherExpense.description ? undefined : 'text-red-500'}>
-                {otherExpense.description ?? 'Missing'}
+                {otherExpense.description ?? t('Missing')}
               </div>
             )}
           </form>
@@ -118,16 +119,16 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
           ) : (
             <div className={otherExpense.deductibleExpense ? undefined : 'text-red-500'}>
               {otherExpense.deductibleExpense === true
-                ? 'Yes'
+                ? t('Yes')
                 : otherExpense.deductibleExpense === false
-                  ? 'No'
-                  : 'Missing'}
+                  ? t('No')
+                  : t('Missing')}
             </div>
           )}
         </div>
       </TableCell>
       <TableCell>
-        <Tooltip content="Edit">
+        <Tooltip content={t('Edit')}>
           <Button
             disabled={updatingInProcess}
             variant={isEditMode ? 'default' : 'outline'}
@@ -142,7 +143,7 @@ export const OtherRow = ({ data, businessTripId, onChange }: Props): ReactElemen
           </Button>
         </Tooltip>
         {isEditMode && (
-          <Tooltip content="Confirm Changes">
+          <Tooltip content={t('Confirm Changes')}>
             <Button
               type="submit"
               form={`form ${otherExpense.id}`}

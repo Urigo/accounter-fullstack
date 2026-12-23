@@ -29,8 +29,9 @@ other design docs that describe them are kept as history and say so at their top
 - **No rule here.** Which mutations an agent may call, dry runs, atomic batches, confirmations and
   limits are enforced by the GraphQL server: the generic rules are the plugins of
   `packages/yoga-plugin-agent-api`, and `packages/server` wires them to Accounter
-  (`src/plugins/agent-plugins.ts`, `src/agent/`, `src/modules/agent/`). If a change needs a safety
-  rule, it goes there, where every agent client is held to it.
+  (`packages/server/src/plugins/agent-plugins.ts`, `packages/server/src/agent/`,
+  `packages/server/src/modules/agent/`). If a change needs a safety rule, it goes there, where every
+  agent client is held to it.
 - **What a mutation does is told to agents by the server**: its schema descriptions and the
   catalog's operations and notes. Read the resolver end to end before you write one of those (see
   `packages/server/CLAUDE.md`, "Agent surface"); this package describes the tools, not the data.
@@ -48,7 +49,7 @@ other design docs that describe them are kept as history and say so at their top
 
 ## Before opening a PR
 
-1. `tsc --noEmit` (and `tsc -p tsconfig.bench.json`), `eslint`, `prettier --check`, `vitest run` in
+1. `tsc --noEmit` (and `tsc -p tsconfig.bench.json`), `oxlint`, `prettier --check`, `vitest run` in
    this package.
 2. Add a changeset under `.changeset/` (`'@accounter/mcp-server': minor|patch`).
 3. Re-read every tool description and instruction you changed against what the tools and the server

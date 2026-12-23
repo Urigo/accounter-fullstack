@@ -94,6 +94,42 @@ export async function dropClone(target: ServerTarget, source: string, clone: str
   );
 }
 
+/**
+ * Where a database keeps each owner's admin context (its settings, ledger lock included), which
+ * depends on the migrations it ran, not on the code running the replay: the base and the head
+ * clones can differ. `2026-12-14T12-00-00.admin-context-on-businesses-admin` moved it from
+ * `user_context` (one row per owner) onto the owner's `businesses_admin` row, where a row has a
+ * context when `default_tax_category_id` is set.
+ */
+type AdminContextTables = {
+  /** Where to read the context: `businesses_admin` once migrated, even while `user_context` is left. */
+  current: { table: string; ownerColumn: string; hasContext: string };
+  /** Every table with a `ledger_lock` column, so a clone can be unlocked for any server. */
+  withLedgerLock: string[];
+};
+
+async function adminContextTables(client: pg.Client): Promise<AdminContextTables> {
+  const { rows } = await client.query<{ table_name: string; column_name: string }>(
+    `SELECT table_name, column_name FROM information_schema.columns
+     WHERE table_schema = 'accounter_schema'
+       AND table_name IN ('businesses_admin', 'user_context')
+       AND column_name IN ('default_tax_category_id', 'ledger_lock')`,
+  );
+  const has = (table: string, column: string) =>
+    rows.some(row => row.table_name === table && row.column_name === column);
+  const current = has('businesses_admin', 'default_tax_category_id')
+    ? {
+        table: 'accounter_schema.businesses_admin',
+        ownerColumn: 'id',
+        hasContext: 'default_tax_category_id IS NOT NULL',
+      }
+    : { table: 'accounter_schema.user_context', ownerColumn: 'owner_id', hasContext: 'TRUE' };
+  const withLedgerLock = ['businesses_admin', 'user_context']
+    .filter(table => has(table, 'ledger_lock'))
+    .map(table => `accounter_schema.${table}`);
+  return { current, withLedgerLock };
+}
+
 /** The owners (tenants) in a database, those named in `only` if given. */
 export async function listOwners(
   target: ServerTarget,
@@ -101,10 +137,12 @@ export async function listOwners(
   only: string[] | null,
 ): Promise<string[]> {
   return withClient(target, database, async client => {
+    const { table, ownerColumn, hasContext } = (await adminContextTables(client)).current;
     const { rows } = await client.query<{ owner_id: string }>(
-      `SELECT owner_id FROM accounter_schema.user_context
-       WHERE $1::uuid[] IS NULL OR owner_id = ANY($1::uuid[])
-       ORDER BY owner_id`,
+      `SELECT ${ownerColumn} AS owner_id FROM ${table}
+       WHERE ${hasContext}
+         AND ($1::uuid[] IS NULL OR ${ownerColumn} = ANY($1::uuid[]))
+       ORDER BY ${ownerColumn}`,
       [only],
     );
     return rows.map(row => row.owner_id);
@@ -116,7 +154,9 @@ export async function listOwners(
  * - the replay role can read and write it, through row-level security;
  * - the replay user is a business owner of every owner in `owners`;
  * - nothing is locked, so every charge's ledger can be generated again. What was locked in the
- *   source is read before this, with the facts.
+ *   source is read before this, with the facts. A clone migrated past the move of the admin
+ *   context still has `user_context` until it is dropped, and a server older than the move reads
+ *   the lock there, so the lock is cleared wherever there is one.
  */
 export async function prepareClone(
   target: ServerTarget,
@@ -162,7 +202,9 @@ export async function prepareClone(
        ON CONFLICT (user_id, business_id) DO NOTHING`,
       [REPLAY_USER_ID, owners],
     );
-    await client.query(`UPDATE accounter_schema.user_context SET ledger_lock = NULL`);
+    for (const table of (await adminContextTables(client)).withLedgerLock) {
+      await client.query(`UPDATE ${table} SET ledger_lock = NULL WHERE ledger_lock IS NOT NULL`);
+    }
     await client.query(
       `UPDATE accounter_schema.ledger_records SET locked = FALSE WHERE locked IS TRUE`,
     );
@@ -262,6 +304,7 @@ export async function readFacts(
     }
     // isChargeLocked: the charge's earliest date (ledger, transactions, documents) is on or before
     // its owner's ledger lock.
+    const { table, ownerColumn } = (await adminContextTables(client)).current;
     const locked = await client.query<{ charge_id: string }>(
       `WITH dates AS (
          SELECT charge_id, invoice_date AS d FROM accounter_schema.ledger_records
@@ -272,11 +315,11 @@ export async function readFacts(
        )
        SELECT c.id AS charge_id
        FROM accounter_schema.charges c
-       JOIN accounter_schema.user_context uc ON uc.owner_id = c.owner_id
+       JOIN ${table} ac ON ac.${ownerColumn} = c.owner_id
        JOIN dates ON dates.charge_id = c.id
-       WHERE c.owner_id = ANY($1::uuid[]) AND uc.ledger_lock IS NOT NULL
-       GROUP BY c.id, uc.ledger_lock
-       HAVING min(dates.d) <= uc.ledger_lock`,
+       WHERE c.owner_id = ANY($1::uuid[]) AND ac.ledger_lock IS NOT NULL
+       GROUP BY c.id, ac.ledger_lock
+       HAVING min(dates.d) <= ac.ledger_lock`,
       [owners],
     );
     for (const row of locked.rows) {

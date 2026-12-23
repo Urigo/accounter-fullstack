@@ -3,6 +3,7 @@ import {
   Report1214RelatedCompanyRelationType,
   type Report1214RelatedCompanyInput,
 } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import {
   addRowIssues,
   digitsDescription,
@@ -19,14 +20,16 @@ export const RELATED_COMPANIES_FORM_LIMIT = 3;
 
 /** Readable names of the record 1010 relation types, in the form's order. */
 export const RELATION_TYPE_LABELS: Record<Report1214RelatedCompanyRelationType, string> = {
-  [Report1214RelatedCompanyRelationType.Parent]: 'Parent company',
-  [Report1214RelatedCompanyRelationType.Subsidiary]: 'Subsidiary',
-  [Report1214RelatedCompanyRelationType.Partnership]: 'Partnership',
-  [Report1214RelatedCompanyRelationType.KibbutzRelatedCorporation]: 'Kibbutz-related corporation',
-  [Report1214RelatedCompanyRelationType.JointlyControlled]: 'Jointly controlled',
-  [Report1214RelatedCompanyRelationType.Granddaughter]: 'Granddaughter company',
-  [Report1214RelatedCompanyRelationType.Grandmother]: 'Grandmother company',
-  [Report1214RelatedCompanyRelationType.Other]: 'Other',
+  [Report1214RelatedCompanyRelationType.Parent]: t('Parent company'),
+  [Report1214RelatedCompanyRelationType.Subsidiary]: t('Subsidiary'),
+  [Report1214RelatedCompanyRelationType.Partnership]: t('Partnership'),
+  [Report1214RelatedCompanyRelationType.KibbutzRelatedCorporation]: t(
+    'Kibbutz-related corporation',
+  ),
+  [Report1214RelatedCompanyRelationType.JointlyControlled]: t('Jointly controlled'),
+  [Report1214RelatedCompanyRelationType.Granddaughter]: t('Granddaughter company'),
+  [Report1214RelatedCompanyRelationType.Grandmother]: t('Grandmother company'),
+  [Report1214RelatedCompanyRelationType.Other]: t('Other'),
 };
 
 export const RELATION_TYPES = Object.keys(
@@ -79,16 +82,18 @@ export type RelatedCompanyRowErrors = Partial<Record<RelatedCompanyField, string
 export function validateRelatedCompanyRow(row: RelatedCompanyRow): RelatedCompanyRowErrors {
   const errors: RelatedCompanyRowErrors = {};
   if (!row.companyName.trim()) {
-    errors.companyName = 'Enter the company name';
+    errors.companyName = t('Enter the company name');
   }
   if (!row.relationType) {
-    errors.relationType = 'Choose the relation type';
+    errors.relationType = t('Choose the relation type');
   }
   if (parseOptionalDigits(row.companyFileNumber, 1, 9) === undefined) {
-    errors.companyFileNumber = `The file number is ${digitsDescription(1, 9)}`;
+    errors.companyFileNumber = t('The file number is {digits}', {
+      digits: digitsDescription(1, 9),
+    });
   }
   if (parseOptionalCount(row.assessingOfficeCode) === undefined) {
-    errors.assessingOfficeCode = 'The assessing office code is a whole number, 0 or more';
+    errors.assessingOfficeCode = t('The assessing office code is a whole number, 0 or more');
   }
   return errors;
 }
@@ -104,7 +109,9 @@ export function relatedCompanyRowsToInput(
   for (const [index, row] of rows.entries()) {
     const firstError = Object.values(validateRelatedCompanyRow(row))[0];
     if (firstError || !row.relationType) {
-      return parseError(`Related company ${index + 1}: ${firstError}`);
+      return parseError(
+        t('Related company {n}: {error}', { n: index + 1, error: firstError ?? '' }),
+      );
     }
     input.push({
       companyName: row.companyName.trim(),

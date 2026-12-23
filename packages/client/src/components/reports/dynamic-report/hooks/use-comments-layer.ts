@@ -10,6 +10,7 @@ import { useAddDynamicReportComment } from '../../../../hooks/use-add-dynamic-re
 import { useDeleteDynamicReportComment } from '../../../../hooks/use-delete-dynamic-report-comment.js';
 import { useEditDynamicReportComment } from '../../../../hooks/use-edit-dynamic-report-comment.js';
 import { useSetDynamicReportThreadResolved } from '../../../../hooks/use-set-dynamic-report-thread-resolved.js';
+import { t } from '../../../../i18n/index.js';
 import type { RowComments } from '../comment-indicator.js';
 import {
   buildCommentStats,
@@ -131,11 +132,13 @@ const NO_GHOSTS: readonly FlatNode<CustomData>[] = [];
 const SHOW_EVERY_ROW: RowVisibility = { visibleIds: null, forceOpenIds: new Set() };
 const NO_IDS: ReadonlySet<string> = new Set();
 
-const REMOVED_SINCE_SAVE =
-  'This row was removed from the report since the last save. Add it back to continue the discussion.';
-const NOT_IN_REPORT =
-  'This row is no longer in the report. Add it back to continue the discussion.';
-const SEND_FAILED = 'Your message wasn’t sent. It is kept here so you can try again.';
+const REMOVED_SINCE_SAVE = t(
+  'This row was removed from the report since the last save. Add it back to continue the discussion.',
+);
+const NOT_IN_REPORT = t(
+  'This row is no longer in the report. Add it back to continue the discussion.',
+);
+const SEND_FAILED = t('Your message wasn’t sent. It is kept here so you can try again.');
 
 /** Finds a report row by node id; ids may hold characters a CSS selector would need escaped. */
 function findReportRow(nodeId: string): HTMLElement | undefined {

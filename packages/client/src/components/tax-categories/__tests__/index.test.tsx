@@ -3,8 +3,9 @@
 import { useState, type ReactElement } from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { AllTaxCategoriesForScreenDocument } from '../../../gql/graphql.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { TaxCategories } from '../index.js';
 
@@ -61,9 +62,15 @@ vi.mock('../../common/index.js', async () => {
 const taxCategories = Array.from({ length: 45 }, (_, index) => ({
   id: `tax-category-${index}`,
   name: `Tax Category ${index}`,
-  sortCode: { id: `sort-code-${index}`, key: index, name: `Sort Code ${index}` },
+  sortCode: {
+    id: `sort-code-${index}`,
+    key: index,
+    name: `Sort Code ${index}`,
+    defaultIrsCode: null,
+  },
   irsCode: index,
   taxExcluded: index % 2 === 0,
+  revalueAtYearEnd: false,
   // Every third category is some business's default; the rest have nothing to expand.
   businesses:
     index % 3 === 0
@@ -166,6 +173,42 @@ describe('TaxCategories screen', () => {
 
     expect(renderCount).toBeLessThan(MAX_RENDERS);
     expect(container.textContent).toContain('Tax Categories (45)');
+  });
+
+  describe('used in year', () => {
+    /** The variables of the screen's own query; the year select runs another one */
+    function screenQueryVariables(): unknown {
+      const calls = useQueryMock.mock.calls.filter(
+        ([options]) => options.query === AllTaxCategoriesForScreenDocument,
+      );
+      return calls.at(-1)?.[0].variables;
+    }
+
+    it('lists every tax category without a year', () => {
+      act(() => root.render(<Harness />));
+
+      expect(screenQueryVariables()).toEqual({ usedInYear: undefined });
+      expect(container.textContent).toContain('All tax categories');
+      expect(container.querySelector('[aria-label="Used in year"]')?.textContent).toBe('Any year');
+    });
+
+    it('asks the server for the tax categories of the linked year', () => {
+      act(() => root.render(<Harness initialEntry="/tax-categories?usedInYear=2025" />));
+
+      expect(screenQueryVariables()).toEqual({ usedInYear: 2025 });
+      expect(container.textContent).toContain('Tax categories in the ledger of 2025');
+      expect(container.querySelector('[aria-label="Used in year"]')?.textContent).toBe('2025');
+    });
+
+    it('says when nothing was used in the year', () => {
+      useQueryMock.mockReturnValue([
+        { data: { taxCategories: [] }, fetching: false, error: undefined },
+        refetchMock,
+      ]);
+      act(() => root.render(<Harness initialEntry="/tax-categories?usedInYear=2025" />));
+
+      expect(container.textContent).toContain('No tax categories used in 2025');
+    });
   });
 
   it('publishes the pagination bar into the filters context', () => {

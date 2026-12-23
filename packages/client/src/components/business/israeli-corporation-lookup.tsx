@@ -1,21 +1,18 @@
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { BadgeCheck, CircleAlert, Landmark, MapPin, SearchX, WandSparkles } from 'lucide-react';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
 import { Badge } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Spinner } from '@/components/ui/spinner.js';
-import {
-  IsraeliCorporationLookupDocument,
-  type IsraeliCorporationLookupQuery,
-} from '@/gql/graphql.js';
 import { formatTimelessDate } from '@/helpers/dates.js';
 import { isValidIsraeliId, normalizeIsraeliId } from '@/helpers/israeli-id.js';
 import { cn } from '@/lib/utils.js';
-import { SUPPRESS_ERROR_TOAST_CONTEXT } from '@/providers/urql-error-handler.js';
+import { useSectionQuery } from '@/relay/section-query.js';
+import { t } from '../../i18n/index.js';
+import type { IsraeliCorporationLookupQuery } from '../../relay/__generated__/IsraeliCorporationLookupQuery.graphql.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query IsraeliCorporationLookup($corporationNumber: String!) {
+const israeliCorporationLookupQuery = graphql`
+  query IsraeliCorporationLookupQuery($corporationNumber: String!) {
     israeliCorporation(corporationNumber: $corporationNumber) {
       id
       name
@@ -45,7 +42,9 @@ const LOOKUP_DEBOUNCE_MS = 500;
 /** The registry's status for an active company */
 const ACTIVE_STATUS = 'פעילה';
 
-type IsraeliCorporation = NonNullable<IsraeliCorporationLookupQuery['israeliCorporation']>;
+type IsraeliCorporation = NonNullable<
+  IsraeliCorporationLookupQuery['response']['israeliCorporation']
+>;
 
 /** Business form fields that can be filled from the registry */
 export const REGISTRY_FORM_FIELDS = ['localName', 'address', 'city', 'zipCode'] as const;
@@ -73,17 +72,17 @@ function formatAddress(address: IsraeliCorporation['address']): string | null {
 /** Validation feedback for a number we won't look up */
 function invalidIdMessage(id: string): string | null {
   if (!/^\d+$/.test(id)) {
-    return 'An Israeli company number has digits only.';
+    return t('An Israeli company number has digits only.');
   }
   if (id.length < 9) {
     // Still typing
     return null;
   }
   if (id.length > 9) {
-    return 'An Israeli company number has 9 digits.';
+    return t('An Israeli company number has 9 digits.');
   }
   if (!isValidIsraeliId(id)) {
-    return "This number's check digit doesn't match — it may contain a typo.";
+    return t("This number's check digit doesn't match — it may contain a typo.");
   }
   return null;
 }
@@ -142,7 +141,7 @@ function CorporationCard({
           <BadgeCheck className="mt-0.5 size-4 shrink-0 text-green-600" aria-hidden />
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">
-              Found in the Israeli Corporations Registry
+              {t('Found in the Israeli Corporations Registry')}
             </p>
             <p className="truncate font-medium">
               <span dir="rtl">{corporation.name}</span>
@@ -167,7 +166,7 @@ function CorporationCard({
           {corporation.isGovernmental && (
             <Badge variant="outline">
               <Landmark aria-hidden />
-              Governmental
+              {t('Governmental')}
             </Badge>
           )}
           {corporation.violations && (
@@ -180,17 +179,17 @@ function CorporationCard({
 
       <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
         {kind && (
-          <Detail label="Type">
+          <Detail label={t('Type')}>
             <span dir="rtl">{kind}</span>
           </Detail>
         )}
         {corporation.registrationDate && (
-          <Detail label="Registered">
+          <Detail label={t('Registered')}>
             {formatTimelessDate(corporation.registrationDate, 'dd/MM/yyyy')}
           </Detail>
         )}
         {corporation.lastAnnualReport != null && (
-          <Detail label="Last annual report">{corporation.lastAnnualReport}</Detail>
+          <Detail label={t('Last annual report')}>{corporation.lastAnnualReport}</Detail>
         )}
       </dl>
 
@@ -207,7 +206,7 @@ function CorporationCard({
             )}
             {corporation.purpose && (
               <p className="truncate" title={corporation.purpose}>
-                Purpose: <span dir="rtl">{corporation.purpose}</span>
+                {t('Purpose:')} <span dir="rtl">{corporation.purpose}</span>
               </p>
             )}
           </div>
@@ -220,7 +219,7 @@ function CorporationCard({
               onClick={() => onApply(registryToFormFields(corporation))}
             >
               <WandSparkles className="size-3.5" aria-hidden />
-              Fill empty fields
+              {t('Fill empty fields')}
             </Button>
           )}
         </div>
@@ -255,13 +254,15 @@ export function IsraeliCorporationLookup({
     };
   }, [lookupId]);
 
-  const [{ data, fetching, error }] = useQuery({
-    query: IsraeliCorporationLookupDocument,
-    variables: { corporationNumber: debouncedId ?? '' },
-    pause: !debouncedId || debouncedId !== lookupId,
-    // The component shows its own notice when the registry can't be reached
-    context: SUPPRESS_ERROR_TOAST_CONTEXT,
-  });
+  const [{ data, fetching, error }] = useSectionQuery<IsraeliCorporationLookupQuery>(
+    israeliCorporationLookupQuery,
+    { corporationNumber: debouncedId ?? '' },
+    {
+      pause: !debouncedId || debouncedId !== lookupId,
+      // The component shows its own notice when the registry can't be reached
+      quiet: true,
+    },
+  );
 
   if (invalidMessage) {
     return (
@@ -288,23 +289,25 @@ export function IsraeliCorporationLookup({
   if (isPending) {
     return (
       <Notice tone="muted" icon={<Spinner className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Checking the Israeli Corporations Registry…
+        {t('Checking the Israeli Corporations Registry…')}
       </Notice>
     );
   }
   if (error) {
     return (
       <Notice tone="muted" icon={<CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        Couldn&apos;t reach the Israeli Corporations Registry right now. You can still save the
-        business.
+        {t(
+          "Couldn't reach the Israeli Corporations Registry right now. You can still save the business.",
+        )}
       </Notice>
     );
   }
   if (!corporation) {
     return (
       <Notice tone="warning" icon={<SearchX className="mt-0.5 size-3.5 shrink-0" aria-hidden />}>
-        No company with this number in the Israeli Corporations Registry. Sole proprietors,
-        partnerships and non-profits aren&apos;t listed there — you can still save the business.
+        {t(
+          "No company with this number in the Israeli Corporations Registry. Sole proprietors, partnerships and non-profits aren't listed there — you can still save the business.",
+        )}
       </Notice>
     );
   }

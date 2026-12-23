@@ -5,9 +5,10 @@ import {
   type SyncGreenInvoiceDocumentsMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation SyncGreenInvoiceDocuments($ownerId: UUID!) {
     syncGreenInvoiceDocuments(ownerId: $ownerId) {
@@ -36,8 +37,9 @@ export const useSyncGreenInvoiceDocuments = (): UseSyncGreenInvoiceDocuments => 
     document: SyncGreenInvoiceDocumentsDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Syncing Documents',
-    errorMessage: variables => `Error syncing documents owned by [${variables.ownerId}]`,
+    loadingMessage: t('Syncing Documents'),
+    errorMessage: variables =>
+      t('Error syncing documents owned by [{ownerId}]', { ownerId: variables.ownerId }),
     select: data => data.syncGreenInvoiceDocuments,
     // The list of new documents stays up until dismissed; "nothing new" can time out on its own.
     successToast: documents =>
@@ -47,7 +49,7 @@ export const useSyncGreenInvoiceDocuments = (): UseSyncGreenInvoiceDocuments => 
             duration: Infinity,
             closeButton: true,
           }
-        : { description: 'No new documents found', duration: 5000, closeButton: false },
+        : { description: t('No new documents found'), duration: 5000, closeButton: false },
   });
 
   return {

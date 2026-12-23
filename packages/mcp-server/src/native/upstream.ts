@@ -1,6 +1,7 @@
 import { withDevAuthHeader } from '../auth/local-dev-auth.js';
 import { env, type AppConfig } from '../config/env.js';
 import { withSpan } from '../observability/tracing.js';
+import type { BlobPart, FetchBody } from '../upstream/fetch-types.js';
 import {
   AGENT_CLIENT_HEADER,
   AGENT_CONFIRM_HEADER,
@@ -154,7 +155,7 @@ export class NativeUpstream {
       ? Math.max(this.config.longRunningTimeoutMs ?? 0, this.config.timeoutMs)
       : this.config.timeoutMs;
     const payload = { query: request.query, variables: request.variables ?? {} };
-    const build = (): { headers: Record<string, string>; body: BodyInit } => {
+    const build = (): { headers: Record<string, string>; body: FetchBody } => {
       const headers: Record<string, string> = { Accept: 'application/json' };
       if (request.confirm) {
         headers[AGENT_CONFIRM_HEADER] = request.confirm;
@@ -276,7 +277,7 @@ export class NativeUpstream {
     url: string,
     method: 'GET' | 'POST',
     headers: Record<string, string>,
-    body: BodyInit | undefined,
+    body: FetchBody | undefined,
     context: UpstreamRequestContext,
     options: { timeoutMs: number },
   ): Promise<Response> {

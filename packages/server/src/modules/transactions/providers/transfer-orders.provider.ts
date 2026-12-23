@@ -1,8 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
-// eslint-disable-next-line no-restricted-imports
+// oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IFillBusinessDetailsFromTransferOrderParams,
@@ -159,7 +160,7 @@ const getBusinessEnrichmentCandidates = sql<IGetBusinessEnrichmentCandidatesQuer
     o.beneficiary_city,
     o.beneficiary_zip_code,
     o.beneficiary_country,
-    c.code AS beneficiary_country_code,
+    c.code AS "beneficiary_country_code?",
     b.address AS business_address,
     b.city AS business_city,
     b.zip_code AS business_zip_code,
@@ -208,7 +209,9 @@ export class TransferOrdersProvider {
 
   private async batchTransferOrdersByTransactionIds(transactionIds: readonly string[]) {
     const orders = await getTransferOrdersByTransactionIds.run({ transactionIds }, this.db);
-    return transactionIds.map(id => orders.find(order => order.transaction_id === id) ?? null);
+    return findByKeys(transactionIds, orders, order => order.transaction_id).map(
+      order => order ?? null,
+    );
   }
 
   /** The transfer order a transaction is the statement row of, or null. */
@@ -221,11 +224,9 @@ export class TransferOrdersProvider {
 
   /** Earlier orders of the owner whose transaction has a counterparty, cached per operation. */
   public getBeneficiaryHistory(ownerId: string) {
-    let history = this.beneficiaryHistoryCache.get(ownerId);
-    if (!history) {
-      history = getBeneficiaryHistory.run({ ownerId }, this.db);
-      this.beneficiaryHistoryCache.set(ownerId, history);
-    }
+    const history = this.beneficiaryHistoryCache.getOrInsertComputed(ownerId, () =>
+      getBeneficiaryHistory.run({ ownerId }, this.db),
+    );
     return history;
   }
 
@@ -271,11 +272,9 @@ export class TransferOrdersProvider {
 
   /** The saved beneficiaries that have a business set, cached per operation. */
   public getSavedBeneficiaryBusinesses(ownerId: string) {
-    let saved = this.savedBeneficiaryBusinessesCache.get(ownerId);
-    if (!saved) {
-      saved = getSavedBeneficiaryBusinesses.run({ ownerId }, this.db);
-      this.savedBeneficiaryBusinessesCache.set(ownerId, saved);
-    }
+    const saved = this.savedBeneficiaryBusinessesCache.getOrInsertComputed(ownerId, () =>
+      getSavedBeneficiaryBusinesses.run({ ownerId }, this.db),
+    );
     return saved;
   }
 

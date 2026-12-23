@@ -10,11 +10,12 @@ import {
 import type { TimelessDateString } from '../../../helpers/dates.js';
 import { isObjectEmpty } from '../../../helpers/form.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { buildEmptyFormValues } from './constants.js';
 
 const timelessDate = z
   .string()
-  .regex(TIMELESS_DATE_REGEX, 'Date must be in format yyyy-mm-dd')
+  .regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd'))
   .optional();
 
 const idList = z.array(z.string()).optional();
@@ -24,7 +25,7 @@ const searchText = z
   .optional()
   .refine(
     value => !value || value.trim().length === 0 || value.trim().length >= 2,
-    'Must be at least 2 characters',
+    t('Must be at least 2 characters'),
   );
 
 export const chargeFilterFormSchema = z
@@ -50,12 +51,15 @@ export const chargeFilterFormSchema = z
 
     withoutInvoice: z.boolean().optional(),
     withoutReceipt: z.boolean().optional(),
+    withPaymentsAwaitingReceipt: z.boolean().optional(),
     withoutDocuments: z.boolean().optional(),
     withoutTransactions: z.boolean().optional(),
     withoutLedger: z.boolean().optional(),
     withoutTags: z.boolean().optional(),
     withOpenDocuments: z.boolean().optional(),
+    withOpenIssues: z.boolean().optional(),
     withMissingCounterparty: z.boolean().optional(),
+    withIncompleteTransfers: z.boolean().optional(),
     unbalanced: z.boolean().optional(),
     missingInfo: z.array(z.enum(MissingChargeInfo)).optional(),
 
@@ -65,7 +69,7 @@ export const chargeFilterFormSchema = z
     }),
   })
   .refine(value => !value.fromAnyDate || !value.toAnyDate || value.fromAnyDate <= value.toAnyDate, {
-    message: 'From date must not be after To date',
+    message: t('From date must not be after To date'),
     path: ['fromAnyDate'],
   });
 
@@ -113,7 +117,10 @@ export const chargeFilterUrlSchema: z.ZodType<ChargeFilter> = z.object({
   toDate: timelessDateString.optional(),
   unbalanced: z.boolean().optional(),
   withMissingCounterparty: z.boolean().optional(),
+  withIncompleteTransfers: z.boolean().optional(),
   withOpenDocuments: z.boolean().optional(),
+  withOpenIssues: z.boolean().optional(),
+  withPaymentsAwaitingReceipt: z.boolean().optional(),
   withoutDocuments: z.boolean().optional(),
   withoutInvoice: z.boolean().optional(),
   withoutLedger: z.boolean().optional(),
@@ -192,12 +199,15 @@ export function formValuesToFilter(values: ChargeFilterFormValues): ChargeFilter
 
     withoutInvoice: flag(values.withoutInvoice),
     withoutReceipt: flag(values.withoutReceipt),
+    withPaymentsAwaitingReceipt: flag(values.withPaymentsAwaitingReceipt),
     withoutDocuments: flag(values.withoutDocuments),
     withoutTransactions: flag(values.withoutTransactions),
     withoutLedger: flag(values.withoutLedger),
     withoutTags: flag(values.withoutTags),
     withOpenDocuments: flag(values.withOpenDocuments),
+    withOpenIssues: flag(values.withOpenIssues),
     withMissingCounterparty: flag(values.withMissingCounterparty),
+    withIncompleteTransfers: flag(values.withIncompleteTransfers),
     unbalanced: flag(values.unbalanced),
     missingInfo: list(values.missingInfo) as MissingChargeInfo[] | undefined,
 

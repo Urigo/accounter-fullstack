@@ -9,6 +9,7 @@ import { BusinessTripsProvider } from '../modules/business-trips/providers/busin
 import { ChargeSpreadProvider } from '../modules/charges/providers/charge-spread.provider.js';
 import { ChargesAuthorizationProvider } from '../modules/charges/providers/charges-authorization.provider.js';
 import { ChargesProvider } from '../modules/charges/providers/charges.provider.js';
+import { AuditLogsProvider } from '../modules/common/providers/audit-logs.provider.js';
 import { DepreciationCategoriesProvider } from '../modules/depreciation/providers/depreciation-categories.provider.js';
 import { DepreciationDisposalsProvider } from '../modules/depreciation/providers/depreciation-disposals.provider.js';
 import { DepreciationProvider } from '../modules/depreciation/providers/depreciation.provider.js';
@@ -23,9 +24,11 @@ import { FinancialEntitiesProvider } from '../modules/financial-entities/provide
 import { TaxCategoriesProvider } from '../modules/financial-entities/providers/tax-categories.provider.js';
 import { SecurityBusinessesProvider } from '../modules/foreign-securities/providers/security-businesses.provider.js';
 import { BalanceCancellationProvider } from '../modules/ledger/providers/balance-cancellation.provider.js';
+import { LedgerRecordsLockProvider } from '../modules/ledger/providers/ledger-records-lock.provider.js';
 import { LedgerProvider } from '../modules/ledger/providers/ledger.provider.js';
 import { UnbalancedBusinessesProvider } from '../modules/ledger/providers/unbalanced-businesses.provider.js';
 import { MiscExpensesProvider } from '../modules/misc-expenses/providers/misc-expenses.provider.js';
+import { SalaryReimbursementsProvider } from '../modules/payroll/providers/salary-reimbursements.provider.js';
 import { ProviderCredentialsProvider } from '../modules/provider-credentials/providers/provider-credentials.provider.js';
 import { TransactionsProvider } from '../modules/transactions/providers/transactions.provider.js';
 import { VatProvider } from '../modules/vat/providers/vat.provider.js';
@@ -94,7 +97,12 @@ export function createLedgerTestContext(options: {
   const tenantAwareDB = new TenantAwareDBClient(dbProvider, authContextProvider);
 
   // Create AdminContextProvider for providers that need it
-  const adminContextProvider = new AdminContextProvider(authContextProvider, tenantAwareDB);
+  const adminContextProvider = new AdminContextProvider(
+    authContextProvider,
+    tenantAwareDB,
+    new AuditLogsProvider(tenantAwareDB),
+    new LedgerRecordsLockProvider(tenantAwareDB),
+  );
 
   const injector = new SimpleInjector(token => {
     switch (token) {
@@ -126,12 +134,16 @@ export function createLedgerTestContext(options: {
         }
         return exchangeProvider;
       }
+      case TenantAwareDBClient:
+        return tenantAwareDB;
       case LedgerProvider:
         return new LedgerProvider(tenantAwareDB, adminContextProvider);
       case UnbalancedBusinessesProvider:
         return new UnbalancedBusinessesProvider(tenantAwareDB, adminContextProvider);
       case BalanceCancellationProvider:
         return new BalanceCancellationProvider(tenantAwareDB);
+      case SalaryReimbursementsProvider:
+        return new SalaryReimbursementsProvider(tenantAwareDB);
       case MiscExpensesProvider:
         return new MiscExpensesProvider(tenantAwareDB, adminContextProvider);
       case DepreciationDisposalsProvider:

@@ -429,9 +429,11 @@ describe('input schema (SPEC §7.1, §9.2 stage 2)', () => {
     ]);
   });
 
-  it('shares one schema between the supported years', () => {
-    expect(schemaFor(2025)).toBe(schemaFor(2024));
-    expect(schemaFor(2024)).toBe(report1214InputSchema);
+  it('has a schema per year: 2024 has no 1000@1103 (SPEC §14)', () => {
+    expect(schemaFor(2025)).toBe(report1214InputSchema);
+    const input = minimalInput({ declarations: { undistributedProfitsSection6Applies: true } });
+    expect(schemaFor(2025).safeParse({ ...input, taxYear: 2025 }).success).toBe(true);
+    expect(shapePaths(input)).toEqual(['declarations.undistributedProfitsSection6Applies']);
   });
 
   it('Report1214Input is assignable to the schema input (one direction only)', () => {

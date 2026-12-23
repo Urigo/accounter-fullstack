@@ -18,6 +18,11 @@ export type RawBusinessTransactionsSum = Record<Currency, CurrencySum> & {
   businessId: string;
   /** Ledger fingerprint tuples collected from the records behind this sum */
   fingerprintTuples: string[];
+  /**
+   * Local-currency balance (credit minus debit) before the period, set only when opening balances
+   * were requested. Profit & loss accounts open at zero.
+   */
+  openingBalance?: number;
 };
 
 export type VatExtendedCharge = IGetChargesByIdsResult & {
@@ -169,6 +174,14 @@ export type AccounterContext = YogaInitialContext & {
  * would cap the years it can hold.
  */
 export declare type TimelessDateString = `${number}-${number}-${number}`;
+
+/**
+ * The value of a Postgres `bit(1)` column, as node-pg reads it and as it must be sent: `'1'` or
+ * `'0'`. A JS boolean is sent as `t` / `f`, which `bit` rejects. pgtyped types `bit` as `boolean`
+ * by default; `typesOverrides` in `pgconfig.json` maps it to this type instead. Every `bit` column
+ * in the schema is `bit(1)`.
+ */
+export declare type BitString = '0' | '1';
 
 export type * from './ledger.js';
 export type * from './utils.js';

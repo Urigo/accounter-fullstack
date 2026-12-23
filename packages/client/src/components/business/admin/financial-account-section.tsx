@@ -2,14 +2,13 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
-import { useQuery } from 'urql';
+import { graphql } from 'react-relay';
+import { useSearchParams } from 'react-router';
 import { Button } from '@/components/ui/button.js';
-import {
-  AdminFinancialAccountsSectionDocument,
-  PrivateOrBusinessType,
-  type AdminFinancialAccountsSectionQuery,
-} from '@/gql/graphql.js';
+import { PrivateOrBusinessType } from '@/gql/graphql.js';
+import { t } from '../../../i18n/index.js';
+import type { FinancialAccountSectionQuery } from '../../../relay/__generated__/FinancialAccountSectionQuery.graphql.js';
+import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import {
   parseAccountPrefill,
   parseEditAccountLink,
@@ -22,9 +21,8 @@ import {
 } from '../../financial-accounts/modify-financial-account-dialog.js';
 import type { FinancialAccount } from '../../financial-accounts/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  query AdminFinancialAccountsSection($adminId: UUID!) {
+const financialAccountSectionQuery = graphql`
+  query FinancialAccountSectionQuery($adminId: UUID!) {
     financialAccountsByOwner(ownerId: $adminId) {
       id
       __typename
@@ -68,7 +66,7 @@ import type { FinancialAccount } from '../../financial-accounts/types.js';
 `;
 
 function convertFinancialAccountDataToFormValues(
-  account: AdminFinancialAccountsSectionQuery['financialAccountsByOwner'][number],
+  account: FinancialAccountSectionQuery['response']['financialAccountsByOwner'][number],
 ): FinancialAccount {
   return {
     id: account.id,
@@ -112,15 +110,22 @@ interface Props {
   adminId: string;
 }
 
+/** Fetches the owner's financial accounts before the tab opens (see `prefetchSectionQuery`). */
+export function prefetchFinancialAccountsSection(adminId: string): Promise<void> | null {
+  return prefetchSectionQuery<FinancialAccountSectionQuery>(financialAccountSectionQuery, {
+    adminId,
+  });
+}
+
 export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
   const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
 
-  const [{ data, fetching }, refetch] = useQuery({
-    query: AdminFinancialAccountsSectionDocument,
-    variables: {
+  const [{ data, fetching }, refetch] = useSectionQuery<FinancialAccountSectionQuery>(
+    financialAccountSectionQuery,
+    {
       adminId,
     },
-  });
+  );
 
   useEffect(() => {
     if (data?.financialAccountsByOwner) {
@@ -169,23 +174,23 @@ export function FinancialAccountsSection({ adminId }: Props): JSX.Element {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-semibold tracking-tight">Financial Accounts</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">{t('Financial Accounts')}</h2>
           <p className="text-sm text-muted-foreground">
-            Manage bank accounts, credit cards, and crypto wallets
+            {t('Manage bank accounts, credit cards, and crypto wallets')}
           </p>
         </div>
-        <Button onClick={() => handleOpenModal()} aria-label="Create new financial account">
-          <Plus className="h-4 w-4 mr-2" aria-hidden="true" />
-          New Account
+        <Button onClick={() => handleOpenModal()} aria-label={t('Create new financial account')}>
+          <Plus className="h-4 w-4 me-2" aria-hidden="true" />
+          {t('New Account')}
         </Button>
       </div>
 
       {fetching ? (
-        <p>Loading...</p>
+        <p>{t('Loading...')}</p>
       ) : (
         <div className="grid gap-4">
           {accounts.length === 0 && (
-            <p className="text-sm text-muted-foreground">No financial accounts added yet.</p>
+            <p className="text-sm text-muted-foreground">{t('No financial accounts added yet.')}</p>
           )}
           {accounts.map(account => (
             <FinancialAccountCard

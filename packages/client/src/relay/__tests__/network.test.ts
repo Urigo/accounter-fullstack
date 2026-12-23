@@ -1,13 +1,15 @@
 import type { GraphQLResponse, RequestParameters } from 'relay-runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import filteredChargesQuery from '../__generated__/FilteredChargesQuery.graphql.js';
+import taxCategoryQuery from '../__generated__/TaxCategoryQuery.graphql.js';
+import { INCREMENTAL_ACCEPT, type ResponsePart } from '../incremental-delivery.js';
 import {
+  FAILURE_REPORTED_BY_CALLER,
   fetchGraphQL,
   forgetSent,
   lastSentAt,
   noteFetched,
   wasSentRecently,
-  toRelayResponses,
-  type ResponsePart,
 } from '../network.js';
 
 const { getAuthHeaders, refreshAuth, toastError } = vi.hoisted(() => ({
@@ -51,10 +53,10 @@ function multipart(parts: ResponsePart[]): Response {
 type Outcome = { responses: GraphQLResponse[]; error?: Error; completed: boolean };
 
 /** Runs an operation to its end and collects what Relay would receive. */
-function run(request: RequestParameters = QUERY): Promise<Outcome> {
+function run(request: RequestParameters = QUERY, cacheConfig: object = {}): Promise<Outcome> {
   return new Promise(resolve => {
     const outcome: Outcome = { responses: [], completed: false };
-    const observable = fetchGraphQL(request, { first: 30 }, {}) as unknown as {
+    const observable = fetchGraphQL(request, { first: 30 }, cacheConfig) as unknown as {
       subscribe(observer: {
         next: (response: GraphQLResponse) => void;
         error: (error: Error) => void;
@@ -82,48 +84,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('toRelayResponses', () => {
-  it('passes a response that arrives whole through as it is', () => {
-    expect(toRelayResponses({ data: { charges: { totalCount: 3 } } })).toEqual([
-      { data: { charges: { totalCount: 3 } }, errors: undefined, extensions: undefined },
-    ]);
-  });
-
-  it('does not call the first part of a deferred response final', () => {
-    const [first] = toRelayResponses({ data: { charges: {} }, hasNext: true });
-    expect(first?.extensions).toBeUndefined();
-  });
-
-  it('hands over each deferred fragment with its path and label, the last one as final', () => {
-    const responses = toRelayResponses({
-      hasNext: false,
-      incremental: [
-        { data: { a: 1 }, path: ['charges', 'edges', 0, 'node'], label: 'Q$defer$F' },
-        { data: { a: 2 }, path: ['charges', 'edges', 1, 'node'], label: 'Q$defer$F' },
-      ],
-    });
-    expect(responses).toEqual([
-      { data: { a: 1 }, path: ['charges', 'edges', 0, 'node'], label: 'Q$defer$F' },
-      {
-        data: { a: 2 },
-        path: ['charges', 'edges', 1, 'node'],
-        label: 'Q$defer$F',
-        extensions: { is_final: true },
-      },
-    ]);
-  });
-
-  it('leaves out a deferred fragment that failed, and an empty closing part', () => {
-    expect(
-      toRelayResponses({
-        hasNext: true,
-        incremental: [{ data: null, path: ['a'], errors: [{ message: 'boom' }] }],
-      }),
-    ).toEqual([]);
-    expect(toRelayResponses({ hasNext: false })).toEqual([]);
-  });
-});
-
 describe('fetchGraphQL', () => {
   it('posts the operation with the session headers', async () => {
     fetchMock.mockResolvedValue(json({ data: { charges: { totalCount: 3 } } }));
@@ -138,6 +98,7 @@ describe('fetchGraphQL', () => {
     expect(init.headers).toMatchObject({
       Authorization: 'Bearer token-1',
       'content-type': 'application/json',
+      accept: INCREMENTAL_ACCEPT,
     });
     expect(JSON.parse(init.body as string)).toEqual({
       operationName: 'ListQuery',
@@ -159,8 +120,62 @@ describe('fetchGraphQL', () => {
     expect(outcome.completed).toBe(true);
     expect(outcome.responses).toEqual([
       { data: { charges: { totalCount: 3 } }, errors: undefined, extensions: undefined },
-      { data: { a: 1 }, path: ['charges'], label: 'L', extensions: { is_final: true } },
+      {
+        data: { a: 1 },
+        path: ['charges'],
+        label: 'L',
+        errors: undefined,
+        extensions: { is_final: true },
+      },
     ]);
+  });
+
+  it('hands over a fragment of a response in the newer format once it is complete', async () => {
+    fetchMock.mockResolvedValue(
+      multipart([
+        {
+          data: { charge: { id: '1', metadata: { a: 1 } } },
+          hasNext: true,
+          pending: [
+            { id: '0', path: ['charge'], label: 'L' },
+            { id: '1', path: ['charge', 'metadata'], label: 'L' },
+          ],
+        },
+        { hasNext: true, incremental: [{ id: '1', data: { b: 2 } }], completed: [{ id: '1' }] },
+        { hasNext: false, incremental: [{ id: '0', data: { c: 3 } }], completed: [{ id: '0' }] },
+      ]),
+    );
+
+    const outcome = await run();
+
+    expect(outcome.completed).toBe(true);
+    expect(outcome.responses).toEqual([
+      { data: { charge: { id: '1', metadata: { a: 1 } } }, errors: undefined, extensions: undefined },
+      {
+        data: { id: '1', metadata: { a: 1, b: 2 }, c: 3 },
+        path: ['charge'],
+        label: 'L',
+        extensions: { is_final: true },
+      },
+    ]);
+  });
+
+  it('raises the error toast for a deferred fragment that failed', async () => {
+    fetchMock.mockResolvedValue(
+      multipart([
+        { data: { charge: { id: '1' } }, hasNext: true, pending: [{ id: '0', path: ['charge'] }] },
+        { hasNext: false, completed: [{ id: '0', errors: [{ message: 'slow field failed' }] }] },
+      ]),
+    );
+
+    const outcome = await run();
+
+    expect(outcome.completed).toBe(true);
+    expect(outcome.responses).toHaveLength(1);
+    expect(toastError).toHaveBeenCalledWith(
+      'Operation Error',
+      expect.objectContaining({ description: 'slow field failed' }),
+    );
   });
 
   it('refreshes the session and sends the operation again when the token was refused', async () => {
@@ -214,6 +229,27 @@ describe('fetchGraphQL', () => {
     await run();
 
     expect(toastError).not.toHaveBeenCalled();
+  });
+
+  // A route loader's failure is its error page or 404; an error beside data still needs the toast.
+  it('leaves a failure without data to a caller that reports it, but reports errors beside data', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(json({ data: null, errors: [{ message: 'Not found' }] }));
+    await run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const failing = run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    await vi.runAllTimersAsync();
+    await failing;
+    expect(toastError).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(
+      json({ data: { charges: null }, errors: [{ message: 'Tag not found' }] }),
+    );
+    await run(QUERY, FAILURE_REPORTED_BY_CALLER);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith(
+      'Operation Error',
+      expect.objectContaining({ description: 'Tag not found' }),
+    );
   });
 
   it('sends a query again when the connection failed, and reports it when it keeps failing', async () => {
@@ -279,34 +315,54 @@ describe('fetchGraphQL', () => {
 });
 
 describe('lastSentAt', () => {
-  it('remembers when an operation was sent, whatever the order of its variables', async () => {
-    expect(lastSentAt('FreshQuery', { filters: { a: 1, b: 2 } })).toBeUndefined();
-    fetchMock.mockResolvedValue(json({ data: {} }));
-    const before = Date.now();
+  const listParams = filteredChargesQuery.params as RequestParameters;
 
-    await new Promise<void>(resolve => {
-      const observable = fetchGraphQL(
-        { ...QUERY, name: 'FreshQuery' } as RequestParameters,
-        { filters: { b: 2, a: 1 } },
-        {},
-      ) as unknown as { subscribe(observer: { complete: () => void }): unknown };
+  function send(params: RequestParameters, variables: Record<string, unknown>): Promise<void> {
+    fetchMock.mockResolvedValue(json({ data: {} }));
+    return new Promise<void>(resolve => {
+      const observable = fetchGraphQL(params, variables, {}) as unknown as {
+        subscribe(observer: { complete: () => void }): unknown;
+      };
       observable.subscribe({ complete: resolve });
     });
+  }
 
-    expect(lastSentAt('FreshQuery', { filters: { a: 1, b: 2 } })).toBeGreaterThanOrEqual(before);
-    expect(lastSentAt('FreshQuery', { filters: { a: 1, b: 3 } })).toBeUndefined();
+  it('remembers when a query was sent, whatever the order of its variables', async () => {
+    const variables = { filters: { fromDate: '2025-01-01', toDate: '2025-12-31' }, first: 30 };
+    expect(lastSentAt(filteredChargesQuery, variables)).toBeUndefined();
+    const before = Date.now();
+
+    await send(listParams, { filters: { toDate: '2025-12-31', fromDate: '2025-01-01' }, first: 30 });
+
+    expect(lastSentAt(filteredChargesQuery, variables)).toBeGreaterThanOrEqual(before);
+    expect(
+      lastSentAt(filteredChargesQuery, { filters: { fromDate: '2025-01-01' }, first: 30 }),
+    ).toBeUndefined();
+  });
+
+  // Relay sends a variable left out, or undefined, as null. A caller holding the variables it built
+  // itself must find that send: two keys for one request made a tab ask again for what its
+  // prefetch had just fetched.
+  it('finds a send whose variable was null under that variable left out or undefined', async () => {
+    await send(listParams, { filters: null, first: 20 });
+
+    expect(wasSentRecently(filteredChargesQuery, { first: 20 })).toBe(true);
+    expect(wasSentRecently(filteredChargesQuery, { filters: undefined, first: 20 })).toBe(true);
+    expect(wasSentRecently(filteredChargesQuery, { filters: null, first: 20 })).toBe(true);
+    expect(wasSentRecently(filteredChargesQuery, { filters: {}, first: 20 })).toBe(false);
   });
 
   it('takes a note that the data was fetched another way', () => {
-    noteFetched('NotedQuery', { first: 30 });
-    expect(lastSentAt('NotedQuery', { first: 30 })).toBeTypeOf('number');
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'noted' });
+    expect(lastSentAt(taxCategoryQuery, { taxCategoryId: 'noted' })).toBeTypeOf('number');
   });
 
   it('forgets a send, so the data no longer counts as recent', () => {
-    noteFetched('EditedQuery', { id: 'charge-1' });
-    noteFetched('EditedQuery', { id: 'charge-2' });
-    forgetSent('EditedQuery', { id: 'charge-1' });
-    expect(wasSentRecently('EditedQuery', { id: 'charge-1' })).toBe(false);
-    expect(wasSentRecently('EditedQuery', { id: 'charge-2' })).toBe(true);
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'edited-1' });
+    noteFetched(taxCategoryQuery, { taxCategoryId: 'edited-2' });
+    forgetSent(taxCategoryQuery, { taxCategoryId: 'edited-1' });
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'edited-1' })).toBe(false);
+    expect(wasSentRecently(taxCategoryQuery, { taxCategoryId: 'edited-2' })).toBe(true);
   });
 });
+

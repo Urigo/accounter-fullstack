@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { ToggleGroup } from 'radix-ui';
 import type { Control, FieldPath, FieldValues, UseFormReturn } from 'react-hook-form';
+import { t } from '../../../../i18n/index.js';
 import { cn } from '../../../../lib/utils.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -49,7 +50,7 @@ export function useResetAfterSave<T extends FieldValues>(
       form.reset(defaults);
     }
     // Only a new stored block resets the form; becoming clean (Cancel, a save) resets it already
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [defaults, form]);
 
   const markSaved = useCallback((values: T) => form.reset(values), [form]);
@@ -140,8 +141,8 @@ export function PhoneFields<T extends FieldValues>({
                 onValueChange={value => field.onChange(value === UNSET_OPTION ? '' : value)}
               >
                 <FormControl>
-                  <SelectTrigger aria-label={`${label} prefix`}>
-                    <SelectValue placeholder="Prefix" />
+                  <SelectTrigger aria-label={t('{label} prefix', { label })}>
+                    <SelectValue placeholder={t('Prefix')} />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
@@ -166,9 +167,9 @@ export function PhoneFields<T extends FieldValues>({
                 <Input
                   {...field}
                   value={(field.value as string | undefined) ?? ''}
-                  aria-label={`${label} number`}
+                  aria-label={t('{label} number', { label })}
                   inputMode="numeric"
-                  placeholder={placeholder ?? '7 digits'}
+                  placeholder={placeholder ?? t('7 digits')}
                 />
               </FormControl>
               <FormMessage />
@@ -181,9 +182,9 @@ export function PhoneFields<T extends FieldValues>({
 }
 
 const TRI_STATE_OPTIONS = [
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
-  { value: 'unanswered', label: 'Not answered' },
+  { value: 'yes', label: t('Yes') },
+  { value: 'no', label: t('No') },
+  { value: 'unanswered', label: t('Not answered') },
 ] as const;
 
 function toToggleValue(value: TriState): string {
@@ -235,7 +236,7 @@ export function TriStateControl({
           value={option.value}
           className={cn(
             toggleVariants({ variant: 'outline', size: 'sm' }),
-            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 dark:data-[state=on]:bg-gray-50 dark:data-[state=on]:text-gray-900',
+            'px-3 data-[state=on]:bg-gray-900 data-[state=on]:text-gray-50 ',
           )}
         >
           {option.label}
@@ -261,15 +262,15 @@ export function EditorActions({
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {isDirty ? (
-        <Badge variant="outline">Unsaved changes</Badge>
+        <Badge variant="outline">{t('Unsaved changes')}</Badge>
       ) : (
-        <span className="text-sm text-muted-foreground">No changes to save</span>
+        <span className="text-sm text-muted-foreground">{t('No changes to save')}</span>
       )}
       <Button type="button" variant="outline" disabled={!isDirty || saving} onClick={onCancel}>
-        Cancel
+        {t('Cancel')}
       </Button>
       <Button type="submit" disabled={!isDirty || saving}>
-        {saving ? 'Saving…' : 'Save'}
+        {saving ? t('Saving…') : t('Save')}
       </Button>
     </div>
   );

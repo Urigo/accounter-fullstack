@@ -44,20 +44,34 @@ export default gql`
     reserves: ReportCommentary!
     " non-taxable linkage differences: sort code 990 accounts that are tax-excluded, with the sign reversed "
     nontaxableLinkage: ReportCommentary!
+    " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
+    securitiesFairValue: ReportCommentary!
 
+    " adjusted profit for tax purposes (רווח מתואם לצורכי מס), the subtotal before the income is split by tax rate: profitBeforeTax plus every adjustment above, which equals taxableIncome plus specialTaxableIncome; negative in a loss "
+    adjustedProfit: FinancialAmount!
     " taxable income outside sort code 991, taxed at taxRate; negative in a loss "
     taxableIncome: FinancialAmount!
     " tax rate of the income outside sort code 991: the preferred rate under a tax incentive regime, otherwise the regular rate "
     taxRate: Float!
-    " sort code 991 income (such as capital gains on fixed assets), taxed apart at specialTaxRate "
+    " income taxed apart at specialTaxRate: the sort code 991 income (such as capital gains on fixed assets, interest and dividends) and the realized gain or loss of securities sales with the securities expenses (trading fees, investment management), whatever sort code they are booked on; negative in a loss. Without the unrealized securities amounts of securitiesFairValue, which are income of neither rate "
     specialTaxableIncome: ReportCommentary!
     " regular (non-preferred) tax rate, applied to the sort code 991 income "
     specialTaxRate: Float!
-    " current tax for the year; never negative (0 in a loss year) "
+    " current tax for the year, before a loss carried from earlier years is used and before foreignTaxCredit; never negative (0 in a loss year). When taxRate and specialTaxRate differ, the two incomes are taxed apart: each rate on its own profit, and a loss in one lowers nothing of the other "
     annualTaxExpense: FinancialAmount!
-    " total taxable loss for the year as a positive amount, or 0 "
+    " total taxable loss for the year as a positive amount, or 0: taxableIncomeLoss plus specialTaxableIncomeLoss plus capitalLoss "
     taxableLoss: FinancialAmount!
-    " the income outside sort code 991 (taxed at taxRate, the year's possibly preferred rate) and the sort code 991 income (taxed at specialTaxRate, the regular rate) have opposite signs, so the tax nets a loss against a profit at different rates; confirm with the accountant "
+    " loss of the income outside sort code 991, as a positive amount, or 0. When the two rates differ it is carried forward against that income only (קיזוז הפסדים); with one rate it is the loss of the whole year, after the sort code 991 income "
+    taxableIncomeLoss: FinancialAmount!
+    " loss of the income taxed at specialTaxRate, without the capital loss, as a positive amount, or 0, carried forward against that income only; always 0 when the two rates are the same "
+    specialTaxableIncomeLoss: FinancialAmount!
+    " capital loss of the year's securities sales, with the securities expenses (trading fees, investment management), that was offset against the securities dividends and interest of the same year (הפסד הון שוטף), as a positive amount, or 0. Interest on bank deposits is not offset, nor is the income whose tax foreignTaxCredit covers "
+    capitalLossOffset: FinancialAmount!
+    " capital loss of the year's securities sales left after that offset (הפסד הון מועבר), as a positive amount, or 0: carried forward against capital gains only, never against other income "
+    capitalLoss: FinancialAmount!
+    " foreign tax withheld on the year's foreign dividends and bond interest (זיכוי מס זר) that is credited against annualTaxExpense, as a positive amount, or 0: never more than the tax on that income. The tax still to pay is annualTaxExpense less this "
+    foreignTaxCredit: FinancialAmount!
+    " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!
   }
 

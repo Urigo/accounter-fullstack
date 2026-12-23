@@ -3,6 +3,7 @@ import { Info } from 'lucide-react';
 import { ChargeMatchQueueMode, ChargeMatchQueueSortBy } from '../../gql/graphql.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
+import { t } from '../../i18n/index.js';
 import { ComboBox } from '../common/index.js';
 import { Alert, AlertDescription } from '../ui/alert.js';
 import { Input } from '../ui/input.js';
@@ -107,7 +108,7 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
       <div className="flex flex-wrap items-end gap-4">
         {/* Filters group */}
         <div className="flex flex-col gap-1">
-          <Label htmlFor="charge-matching-mode">Mode</Label>
+          <Label htmlFor="charge-matching-mode">{t('Mode')}</Label>
           <Select
             value={filters.mode ?? MODE_ALL}
             onValueChange={value =>
@@ -115,17 +116,19 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
             }
           >
             <SelectTrigger id="charge-matching-mode" className="w-44">
-              <SelectValue placeholder="All" />
+              <SelectValue placeholder={t('All')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={MODE_ALL}>All</SelectItem>
-              <SelectItem value={ChargeMatchQueueMode.DocBase}>Doc Base</SelectItem>
-              <SelectItem value={ChargeMatchQueueMode.TransactionBase}>Transaction Base</SelectItem>
+              <SelectItem value={MODE_ALL}>{t('All')}</SelectItem>
+              <SelectItem value={ChargeMatchQueueMode.DocBase}>{t('Doc Base')}</SelectItem>
+              <SelectItem value={ChargeMatchQueueMode.TransactionBase}>
+                {t('Transaction Base')}
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="flex flex-col gap-1">
-          <Label htmlFor="charge-matching-from-date">From</Label>
+          <Label htmlFor="charge-matching-from-date">{t('From')}</Label>
           <Input
             id="charge-matching-from-date"
             type="date"
@@ -138,7 +141,7 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
           />
         </div>
         <div className="flex flex-col gap-1">
-          <Label htmlFor="charge-matching-to-date">To</Label>
+          <Label htmlFor="charge-matching-to-date">{t('To')}</Label>
           <Input
             id="charge-matching-to-date"
             type="date"
@@ -151,26 +154,26 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
           />
         </div>
         <div className="flex flex-col gap-1 min-w-52">
-          <Label>Business</Label>
+          <Label>{t('Business')}</Label>
           <ComboBox
             data={selectableBusinesses}
             disabled={fetchingBusinesses}
-            placeholder="All businesses"
+            placeholder={t('All businesses')}
             value={filters.businessId}
             onChange={businessId => update({ businessId })}
           />
         </div>
 
         {/* Sort toggle group (separate from the mode filter) */}
-        <div className="flex flex-col gap-1 ml-auto">
-          <Label>Sort by</Label>
+        <div className="flex flex-col gap-1 ms-auto">
+          <Label>{t('Sort by')}</Label>
           <Tabs
             value={filters.sortBy}
             onValueChange={value => update({ sortBy: value as ChargeMatchQueueSortBy })}
           >
             <TabsList>
-              <TabsTrigger value={ChargeMatchQueueSortBy.ByDate}>Date</TabsTrigger>
-              <TabsTrigger value={ChargeMatchQueueSortBy.ByScore}>Match Score</TabsTrigger>
+              <TabsTrigger value={ChargeMatchQueueSortBy.ByDate}>{t('Date')}</TabsTrigger>
+              <TabsTrigger value={ChargeMatchQueueSortBy.ByScore}>{t('Match Score')}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -180,8 +183,9 @@ export const ChargeMatchingHeader = ({ filters, onFiltersChange }: Props): React
         <Alert>
           <Info className="size-4" />
           <AlertDescription>
-            Note: Score-based sorting currently evaluates only the 100 most recent unmatched
-            charges.
+            {t(
+              'Note: Score-based sorting currently evaluates only the 100 most recent unmatched charges.',
+            )}
           </AlertDescription>
         </Alert>
       )}

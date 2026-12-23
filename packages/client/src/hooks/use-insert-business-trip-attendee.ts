@@ -3,9 +3,10 @@ import {
   type InsertBusinessTripAttendeeMutation,
   type InsertBusinessTripAttendeeMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation InsertBusinessTripAttendee($fields: InsertBusinessTripAttendeeInput!) {
     insertBusinessTripAttendee(fields: $fields)
@@ -28,10 +29,10 @@ export const useInsertBusinessTripAttendee = (): UseInsertBusinessTripAttendee =
   const { fetching, execute } = useApiMutation({
     document: InsertBusinessTripAttendeeDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Adding attendee',
-    errorMessage: 'Error adding attendee to business trip',
+    loadingMessage: t('Adding attendee'),
+    errorMessage: t('Error adding attendee to business trip'),
     select: data => data.insertBusinessTripAttendee,
-    successToast: { description: 'Attendee was added to the business trip' },
+    successToast: { description: t('Attendee was added to the business trip') },
   });
 
   return {

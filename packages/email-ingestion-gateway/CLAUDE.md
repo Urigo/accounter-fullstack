@@ -61,7 +61,7 @@ gateway.
 - `src/gql/` is **generated** by `graphql-codegen` (root `yarn generate:graphql`) and git-ignored.
   Never edit it by hand. `server-client.ts` imports its operation types from `./gql/index.js`.
 - After changing the server's email-ingestion typeDefs or the mutation documents in
-  `graphql/mutations.ts`, re-run `yarn generate:graphql`.
+  `src/graphql/mutations.ts`, re-run `yarn generate:graphql`.
 
 ## Contract parity with the server
 
@@ -83,15 +83,22 @@ read back from the grant.
   sender-controlled `Message-ID`.
 - Internal-link fetching keeps the SSRF guard stack in `link-fetcher.ts` (host/path allowlist,
   private-IP + resolved-IP block, http(s)-only, `redirect: 'error'`, content-type allowlist,
-  streamed size cap). Don't loosen any of these without review.
+  streamed size cap). Don't loosen any of these without review. The one redirect it reads is that of
+  an invoice platform's click-tracking link on the fixed `DOCUMENT_TRACKERS` list (Morning's
+  `api.morning.co/communication/t/`, exact origin), when no link in the body matches directly and
+  the configured link is on the tracker's target host. It asks at most `MAX_TRACKER_LINKS` (3) per
+  configured link, takes the `Location` header only, and uses the target only if it matches the
+  business's configured link, which is then fetched with all the guards above.
 - Stripe fetching (`stripe-links.ts`) needs no per-business config, so its host list is fixed in
   code: `*.stripe.com` and Stripe's `stripe-upload-api` S3 bucket, https only. It follows redirects
   by hand (`redirect: 'manual'`, at most 4 hops), re-checking every hop against that list and the
   private-IP guards, and keeps a file only if it starts with `%PDF-`.
-- Body HTML renders with `javaScriptEnabled: false`, with all remote subresources aborted via
-  `page.route()` and with `inline-css`'s `applyLinkTags` off — an untrusted body must not cause any
-  outbound fetch. Waits are `domcontentloaded` + best-effort `load`, never `networkidle`, each
-  capped at `RENDER_TIMEOUT_MS`.
+- Body HTML renders with `javaScriptEnabled: false`, in an `offline: true` context and with all
+  remote subresources aborted via `page.route()` (which alone misses `<link rel="prefetch">`) — an
+  untrusted body must not cause any outbound fetch. Chromium gets the body as it was sent: don't
+  parse or inline its CSS in the gateway's own process, where a small hostile body can block the
+  event loop for seconds. Waits are `domcontentloaded` + best-effort `load`, never `networkidle`,
+  each capped at `RENDER_TIMEOUT_MS`.
 - `CF_WEBHOOK_SECRET` is required in production (`index.ts` throws on startup if missing).
 
 ## Testing

@@ -20,6 +20,7 @@ import { getFragmentData, type FragmentType } from '@/gql/index.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { paginatedTableFeaturesConfig } from '@/lib/table-features.js';
 import type { BillingCycle, Product, SubscriptionPlan } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -31,7 +32,7 @@ import { columns } from './columns.js';
 import { ContractsFilter } from './contracts-filter.js';
 import { IssueDocumentsModal } from './issue-documents-modal.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ContractForContractsTableFields on Contract {
     id
@@ -176,7 +177,7 @@ export const ContractsTable = ({ data }: Props): ReactElement => {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline">
-              Columns <ChevronDown />
+              {t('Columns')} <ChevronDown />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -198,8 +199,8 @@ export const ContractsTable = ({ data }: Props): ReactElement => {
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <div className="ml-auto">
-          <IssueDocumentsModal contractIds={selectedContractIds} className="ml-auto" />
+        <div className="ms-auto">
+          <IssueDocumentsModal contractIds={selectedContractIds} className="ms-auto" />
         </div>
       </div>
       <div className="overflow-hidden rounded-md border">
@@ -231,7 +232,7 @@ export const ContractsTable = ({ data }: Props): ReactElement => {
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No results.
+                  {t('No results.')}
                 </TableCell>
               </TableRow>
             )}
@@ -240,8 +241,10 @@ export const ContractsTable = ({ data }: Props): ReactElement => {
       </div>
       <div className="flex items-center justify-end space-x-2 py-4">
         <div className="text-muted-foreground flex-1 text-sm">
-          {table.getFilteredSelectedRowModel().rows.length} of{' '}
-          {table.getFilteredRowModel().rows.length} row(s) selected.
+          {t('{selected} of {total} row(s) selected.', {
+            selected: table.getFilteredSelectedRowModel().rows.length,
+            total: table.getFilteredRowModel().rows.length,
+          })}
         </div>
         <Pagination
           className="w-fit mx-0"

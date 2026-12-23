@@ -1,6 +1,6 @@
-import { LegacyLogger, Logger, type LogLevel } from '@graphql-hive/logger';
+import { Logger, type LogLevel } from '@graphql-hive/logger';
 import { getSdkRequesterForUnifiedGraph } from '@graphql-mesh/fusion-runtime';
-import * as restTransport from '@graphql-mesh/transport-rest';
+import connectTransport from '@graphql-mesh/transport-connect';
 import { getSdk, type Sdk } from './__generated__/sdk.js';
 import supergraph from './__generated__/supergraph.js';
 import { isUnauthorizedError, type GreenInvoiceTokenSource } from './access-token.js';
@@ -32,25 +32,14 @@ function resolveLogLevel(raw = process.env['GREEN_INVOICE_LOG_LEVEL']): LogLevel
 }
 
 /**
- * The REST transport logs every upstream request at debug level, headers (`Authorization: Bearer
- * <token>`) and response bodies included. A Hive `Logger` with no explicit level follows the
- * generic `DEBUG` / `LOG_LEVEL` env vars, and fusion-runtime's fallback when no logger is passed has
- * changed between releases, so the level is set explicitly, from `GREEN_INVOICE_LOG_LEVEL` only.
- * `debug` and `trace` print the bearer token and response bodies: local troubleshooting only.
+ * At debug level the connect transport logs each upstream request's method and URL (no headers and
+ * no body; `mesh-client-logging.test.ts` checks that). A Hive `Logger` with no explicit level
+ * follows the generic `DEBUG` / `LOG_LEVEL` env vars, and fusion-runtime's fallback when no logger is
+ * passed has changed between releases, so the level is set explicitly, from
+ * `GREEN_INVOICE_LOG_LEVEL` only. URLs carry ids and search parameters: keep `debug` and `trace` for
+ * local troubleshooting.
  */
 const log = new Logger({ level: resolveLogLevel() });
-
-type RequesterOptions = Parameters<typeof getSdkRequesterForUnifiedGraph>[0];
-
-/**
- * `@graphql-mesh/transport-rest` 0.12.x is built against `transport-common` 1.x, which still reads
- * the legacy `logger` from the transport context (`httpOperation` calls `logger.child(...)`, so a
- * missing one throws). `fusion-runtime` 2 dropped `TransportContext.logger` from its types but still
- * spreads the whole context into `getSubgraphExecutor`, so passing it keeps working at runtime. It
- * is a variable, not a literal, to get past the excess-property check. Drop the `logger`, and the
- * transport cast below, once a `transport-rest` release supports `transport-common` 2.
- */
-const transportContext = { log, logger: LegacyLogger.from(log) };
 
 /**
  * Executes operations in-process against the composed supergraph, with no gateway server. Built once
@@ -61,8 +50,8 @@ const requester = getSdkRequesterForUnifiedGraph({
   getUnifiedGraph: () => supergraph,
   // Passed explicitly: otherwise the runtime resolves it with a name-based dynamic import
   // (`@graphql-mesh/transport-${kind}`), which only works if the package happens to be hoisted.
-  transports: { rest: restTransport } as unknown as RequesterOptions['transports'],
-  transportContext,
+  transports: { connect: connectTransport },
+  transportContext: { log },
 });
 
 /**

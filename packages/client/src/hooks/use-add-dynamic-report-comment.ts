@@ -5,9 +5,10 @@ import {
   type AddDynamicReportCommentMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation AddDynamicReportComment($input: AddDynamicReportCommentInput!) {
     addDynamicReportComment(input: $input) {
@@ -34,10 +35,11 @@ export const useAddDynamicReportComment = (): UseAddDynamicReportComment => {
     document: AddDynamicReportCommentDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `${NOTIFICATION_ID}-${variables.input.nodeId}`,
-    loadingMessage: 'Posting comment',
-    errorMessage: 'Error posting comment',
+    loadingMessage: t('Posting comment'),
+    errorMessage: t('Error posting comment'),
     // Surface the server's reason (e.g. "Template not found") rather than a generic line.
-    errorDescription: error => (error instanceof Error ? error.message : 'Error posting comment'),
+    errorDescription: error =>
+      error instanceof Error ? error.message : t('Error posting comment'),
     select: data => data.addDynamicReportComment,
     // A conversation shouldn't raise a toast per message: the message showing up is the feedback.
     successToast: false,

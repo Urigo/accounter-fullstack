@@ -69,7 +69,7 @@ const checkIdempotencyKeyForIngest = sql<ICheckIdempotencyKeyForIngestQuery>`
 const insertIdempotencyKeyForIngest = sql<IInsertIdempotencyKeyForIngestQuery>`
   INSERT INTO accounter_schema.email_ingestion_idempotency_keys
     (idempotency_key, owner_id, outcome, ingest_id, audit_id)
-  VALUES ($idempotencyKey, $ownerId, $outcome, $ingestId, $auditId)
+  VALUES ($idempotencyKey!, $ownerId!, $outcome!, $ingestId, $auditId!)
   ON CONFLICT (idempotency_key, owner_id) DO NOTHING
   RETURNING id, idempotency_key, owner_id, outcome, ingest_id, audit_id, created_at
 `;
@@ -85,7 +85,7 @@ const checkDedupFingerprintForIngest = sql<ICheckDedupFingerprintForIngestQuery>
 const insertDedupFingerprintForIngest = sql<IInsertDedupFingerprintForIngestQuery>`
   INSERT INTO accounter_schema.email_ingestion_dedup_fingerprints
     (owner_id, fingerprint, outcome, ingest_id, correlation_id)
-  VALUES ($ownerId, $fingerprint, $outcome, $ingestId, $correlationId)
+  VALUES ($ownerId!, $fingerprint!, $outcome!, $ingestId, $correlationId)
   ON CONFLICT (owner_id, fingerprint) DO NOTHING
   RETURNING id, owner_id, fingerprint, outcome, ingest_id, correlation_id, created_at
 `;
@@ -93,7 +93,7 @@ const insertDedupFingerprintForIngest = sql<IInsertDedupFingerprintForIngestQuer
 const insertQuarantineForIngest = sql<IInsertQuarantineForIngestQuery>`
   INSERT INTO accounter_schema.email_ingestion_quarantine
     (reason_code, tenant_candidate, message_id, raw_message_hash, correlation_id)
-  VALUES ($reasonCode, $tenantCandidate, $messageId, $rawMessageHash, $correlationId)
+  VALUES ($reasonCode!, $tenantCandidate, $messageId, $rawMessageHash, $correlationId!)
   RETURNING id
 `;
 
@@ -116,8 +116,9 @@ const getBusinessesForIngestMatching = sql<IGetBusinessesForIngestMatchingQuery>
 // the same reason as above (AdminContextProvider is auth-coupled).
 const getOwnerLocalityForIngest = sql<IGetOwnerLocalityForIngestQuery>`
   SELECT locality
-    FROM accounter_schema.user_context
-   WHERE owner_id = $ownerId
+    FROM accounter_schema.businesses_admin
+   WHERE id = $ownerId
+     AND locality IS NOT NULL
    LIMIT 1
 `;
 
@@ -132,7 +133,7 @@ const checkDocumentByHashForIngest = sql<ICheckDocumentByHashForIngestQuery>`
 const insertIngestCharge = sql<IInsertIngestChargeQuery>`
   INSERT INTO accounter_schema.charges
     (owner_id, type, accountant_status, user_description, tax_category_id, optional_vat, documents_optional_flag, is_property)
-  VALUES ($ownerId, NULL, $accountantStatus, $userDescription, NULL, FALSE, FALSE, FALSE)
+  VALUES ($ownerId!, NULL, $accountantStatus, $userDescription, NULL, FALSE, FALSE, FALSE)
   RETURNING id
 `;
 
@@ -153,7 +154,7 @@ const insertIngestDocumentFull = sql<IInsertIngestDocumentFullQuery>`
     (owner_id, charge_id, type, file_url, image_url, file_hash, serial_number, date,
      total_amount, currency_code, vat_amount, vat_report_date_override, no_vat_amount,
      allocation_number, exchange_rate_override, description, remarks, creditor_id, debtor_id)
-  VALUES ($ownerId, $chargeId, $documentType, $fileUrl, $imageUrl, $fileHash, $serialNumber, $date,
+  VALUES ($ownerId!, $chargeId, $documentType, $fileUrl, $imageUrl, $fileHash, $serialNumber, $date,
      $amount, $currencyCode, $vat, $vatReportDateOverride, $noVatAmount,
      $allocationNumber, $exchangeRateOverride, $description, $remarks, $creditorId, $debtorId)
   RETURNING id
@@ -851,7 +852,7 @@ export class EmailIngestionIngestProvider {
 
     // Conflict: a concurrent request inserted the idempotency record first.
     // Fetch the stored record so we return the IDs that were actually persisted.
-    const existing = await insertIdempotencyKeyForIngest.run(
+    const existing = await checkIdempotencyKeyForIngest.run(
       { idempotencyKey, ownerId: tenantId },
       client,
     );

@@ -8,8 +8,8 @@ Each run:
 1. drops and recreates the e2e database (`accounter_e2e` by default), migrates it to the latest
    migration and seeds it (`seed-database.ts`, data in `data.ts`);
 2. starts the server (`packages/server/dist`) against it, with dev auth (`ALLOW_DEV_AUTH=1`);
-3. builds the client into `dist-e2e` with `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves
-   it with `vite preview`;
+3. builds the client into `dist-e2e` (`dist-e2e-<port>` for a non-default `E2E_SERVER_PORT`) with
+   `VITE_DEV_AUTH_USER_ID` set to the seeded user, and serves it with `vite preview`;
 4. runs `*.e2e.ts` in Chromium.
 
 Nothing reads the root `.env` (which may point at production): the database comes from `E2E_*`
@@ -41,13 +41,31 @@ yarn test:e2e
 Ports 4000 (server) and 4183 (client) must be free: neither server is reused, so a dev server
 pointed at another database can't be picked up by mistake.
 
+### Beside a dev server
+
+When something already holds 4000 (your own `yarn server:dev`, say), move the suite to other ports:
+
+```bash
+E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e
+```
+
+`E2E_SERVER_PORT` is passed to the server as `SERVER_PORT` and into the client build as its GraphQL
+URL. The client is built into `dist-e2e-<port>` for any port but 4000 (`dist-e2e` keeps the
+default), because the API URL is inlined into the bundle: `E2E_SKIP_CLIENT_BUILD=1` therefore never
+serves a build aimed at another server. Pick ports outside the ones `yarn stack` hands out (servers
+on 4010–4090, clients on 3011–3091), the benchmark previews (4191, 4192) and the default pair; 4100
+and 4283 are clear of all of them. The suite does not take its ports from `yarn stack`: a stack's
+ports belong to its running server and client, and the suite always starts its own on a database of
+its own.
+
 Useful while iterating:
 
-- `E2E_SKIP_CLIENT_BUILD=1` serves the last `dist-e2e` build instead of building again (rebuild
-  after changing the client).
+- `E2E_SKIP_CLIENT_BUILD=1` serves the last build for the same server port (`dist-e2e`, or
+  `dist-e2e-<port>`) instead of building again (rebuild after changing the client).
 - `yarn test:e2e -g "back and forward"` runs matching tests; `--headed` or `--ui` shows the browser.
 - `E2E_POSTGRES_HOST`, `E2E_POSTGRES_PORT`, `E2E_POSTGRES_USER`, `E2E_POSTGRES_PASSWORD`,
-  `E2E_POSTGRES_DB` point at another local database; `E2E_CLIENT_PORT` moves the client.
+  `E2E_POSTGRES_DB` point at another local database; `E2E_SERVER_PORT` and `E2E_CLIENT_PORT` move
+  the server and the client.
 
 ## Writing tests
 
@@ -75,26 +93,58 @@ order, and reports the median of each metric:
 
 - first rows: the first row of charges is on screen;
 - settled: no GraphQL request has been in flight for a second (the deferred row fields and every
-  lookup the screen makes are in);
+  lookup the screen makes are in), timed by the screen's last answer. The header's and sidebar's own
+  reads (counts and badges), which the app sends only once the page has loaded, are counted as
+  requests but do not move it;
 - blocking time: main-thread time beyond 50 ms per task until then;
 - next window on scroll: scrolling to the end of the list until more rows show;
-- GraphQL requests, DOM nodes and JS heap, which are reported but do not fail a comparison.
+- GraphQL requests, DOM nodes and JS heap. The timings are compared statistically (below); the
+  request count fails a comparison only when every load of one build sent more requests than every
+  load of the other, since the same build sends the same requests.
 
 It reads the page only through what every version of the screen has (table rows and the "Showing N
 of M charges" line), so an older build can run against a newer server.
 
+`--path` loads another screen that shows a table, such as a tab of the business page. `{business}`
+in the path stands for the id of the seeded business `--business` names, and `--name` titles the
+table:
+
+```bash
+yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191 --target head=http://localhost:4192 --compare base,head --name 'Business page, Charges tab' --business 'Globex Media' --path '/businesses/{business}?tab=charges'
+```
+
 On every pull request that touches the client, `.github/workflows/client-bench.yml` builds the
-client from the pull request and from its base, serves both against one server and the e2e database,
-and runs 10 rounds with the CPU slowed 4×. The table lands in the job summary. The job fails when a
-gated metric (the first four) is slower by more than 15% and 50 ms, and a one-sided Mann-Whitney
-test over every run says the difference is unlikely to be noise (p < 0.05). The base build runs
-against the pull request's server, so a pull request that removes a field the base client still
+client from the pull request and from its base (`e2e/bench/build-client.sh`), serves both against
+one server and the e2e database, and runs 10 rounds with the CPU slowed 4×: All Charges, and the
+business page landing on its Charges tab and on its Transactions tab. Each page runs in a job of its
+own, on its own runner, so the three run at the same time without timing on one machine. Each page's
+table lands in its job's summary. A gated metric (the first four) is slower when its median is
+slower by more than 15% and 50 ms, and a one-sided Mann-Whitney test over every run says the
+difference is unlikely to be noise (p < 0.05). What a pass finds slower is measured again, with 10
+more rounds, and the job fails only when the second pass finds it slower too: its summary then has
+both tables. A metric the second pass clears is marked ⚠️ and passes. A job also fails when the pull
+request's build sent more GraphQL requests on every load.
+
+One pass is not enough because blocking time is noisy: two identical builds' medians land 15% apart
+often enough that one pass failed about 2.7% of pull requests with nothing to find, and two passes
+that must agree fail about 0.05%. The measurements are next to `SIGNIFICANCE` in the script. A job
+that fails has therefore measured the regression twice; re-running it is not the way to get it
+green.
+
+The All Charges job also compares the two builds' first download: what `index.html` loads before any
+screen (its module script, the modules it preloads and its stylesheets), gzipped
+(`e2e/bench/bundle-size.ts`). It fails when the pull request's is larger by more than 10 KB and 3%.
+A static import in a layout or the router lands there, and every screen waits for it. The base build
+is made once per commit on main, by the workflow's `base-client` job, and cached under that commit:
+a pull request based on it restores it, and builds it only when it is not there yet. The base build
+runs against the pull request's server, so a pull request that removes a field the base client still
 queries fails the benchmark too; that is expected, and the job's other results still say whether the
 screen got slower.
 
-To compare two builds locally, build each with dev auth against the same server, serve each with
-`vite preview` from its own checkout (Vite allows one preview per project folder), and pass them as
-targets:
+The benchmark does not use `E2E_SERVER_PORT`: it takes the URLs of the previews you pass as targets,
+and the server port is whatever you inlined into each build with `GRAPHQL_URL`. To compare two
+builds locally, build each with dev auth against the same server, serve each with `vite preview`
+from its own checkout (Vite allows one preview per project folder), and pass them as targets:
 
 ```bash
 ALLOW_DEV_AUTH=1 DEV_AUTH_USER_ID=00000000-0000-4000-8000-00000000e2e1 GRAPHQL_URL=http://localhost:4000/graphql yarn workspace @accounter/client vite build --outDir dist-bench

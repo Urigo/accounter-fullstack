@@ -1,6 +1,9 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -40,13 +43,13 @@ const getTransactionsByFilters = sql<IGetTransactionsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.transactions
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromEventDate ::TEXT IS NULL OR event_date >= $fromEventDate ::DATE)
     AND ($toEventDate ::TEXT IS NULL OR event_date <= $toEventDate ::DATE)
     AND ($fromDebitDate ::TEXT IS NULL OR COALESCE(debit_date_override, debit_date) >= $fromDebitDate ::DATE)
     AND ($toDebitDate ::TEXT IS NULL OR COALESCE(debit_date_override, debit_date) <= $toDebitDate ::DATE)
-    AND ($isBusinessIDs = 0 OR business_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
+    AND ($businessIDs::UUID[] IS NULL OR business_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY event_date DESC;
 `;
 
@@ -55,10 +58,10 @@ const getTransactionsByExtendedFilters = sql<IGetTransactionsByExtendedFiltersQu
   FROM accounter_schema.transactions t
   LEFT JOIN accounter_schema.financial_entities fe ON fe.id = t.business_id
   WHERE
-    ($isIDs = 0 OR t.id IN $$IDs)
-    AND ($isChargeIDs = 0 OR t.charge_id IN $$chargeIDs)
-    AND ($isOwnerIDs = 0 OR t.owner_id IN $$ownerIDs)
-    AND ($isCounterpartyIDs = 0 OR t.business_id IN $$counterpartyIDs)
+    ($IDs::UUID[] IS NULL OR t.id = ANY($IDs::UUID[]))
+    AND ($chargeIDs::UUID[] IS NULL OR t.charge_id = ANY($chargeIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR t.owner_id = ANY($ownerIDs::UUID[]))
+    AND ($counterpartyIDs::UUID[] IS NULL OR t.business_id = ANY($counterpartyIDs::UUID[]))
     AND ($fromEventDate ::TEXT IS NULL OR t.event_date >= $fromEventDate ::DATE)
     AND ($toEventDate ::TEXT IS NULL OR t.event_date <= $toEventDate ::DATE)
     AND ($fromDebitDate ::TEXT IS NULL OR COALESCE(t.debit_date_override, t.debit_date) >= $fromDebitDate ::DATE)
@@ -87,7 +90,7 @@ const getTransactionsByExtendedFilters = sql<IGetTransactionsByExtendedFiltersQu
       OR t.counter_account ILIKE '%' || $freeText || '%'
       OR t.origin_key ILIKE '%' || $freeText || '%'
       OR fe.name ILIKE '%' || $freeText || '%'
-      -- match transaction amount. $freeTextNumeric has thousands separators stripped
+      -- match transaction amount. freeTextNumeric has thousands separators stripped
       -- so both "1,234.56" and "1234.56" match the plain value stored in the DB.
       OR ($freeTextNumeric ::TEXT IS NOT NULL
           AND (t.amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
@@ -166,8 +169,8 @@ const getUncategorizedTransactionGroups = sql<IGetUncategorizedTransactionGroups
   SELECT
     g.*,
     t.totals,
-    COUNT(*) OVER ()::int AS total_groups,
-    (SUM(g.transaction_count) OVER ())::int AS total_transactions
+    COUNT(*) OVER ()::int AS "total_groups!",
+    (SUM(g.transaction_count) OVER ())::int AS "total_transactions!"
   FROM groups g
   JOIN totals t ON t.key = g.key
   ORDER BY g.transaction_count DESC, g.key
@@ -217,7 +220,7 @@ const updateTransactions = sql<IUpdateTransactionsQuery>`
 type IGetAdjustedTransactionsByFiltersParams = Optional<
   Omit<
     IGetTransactionsByFiltersParams,
-    'isIDs' | 'fromEventDate' | 'toEventDate' | 'fromDebitDate' | 'toDebitDate'
+    'fromEventDate' | 'toEventDate' | 'fromDebitDate' | 'toDebitDate'
   >,
   'IDs' | 'businessIDs'
 > & {
@@ -230,10 +233,6 @@ type IGetAdjustedTransactionsByFiltersParams = Optional<
 type IGetAdjustedTransactionsByExtendedFiltersParams = Optional<
   Omit<
     IGetTransactionsByExtendedFiltersParams,
-    | 'isIDs'
-    | 'isChargeIDs'
-    | 'isOwnerIDs'
-    | 'isCounterpartyIDs'
     | 'fromEventDate'
     | 'toEventDate'
     | 'fromDebitDate'
@@ -243,9 +242,17 @@ type IGetAdjustedTransactionsByExtendedFiltersParams = Optional<
     | 'freeTextNumeric'
     | 'withMissingCounterparty'
     | 'withMissingInfo'
+    | 'IDs'
+    | 'chargeIDs'
+    | 'ownerIDs'
+    | 'counterpartyIDs'
   >,
-  'IDs' | 'chargeIDs' | 'ownerIDs' | 'counterpartyIDs' | 'freeText'
+  'freeText'
 > & {
+  IDs?: readonly string[] | null;
+  chargeIDs?: readonly string[] | null;
+  ownerIDs?: readonly string[] | null;
+  counterpartyIDs?: readonly string[] | null;
   fromEventDate?: TimelessDateString | null;
   toEventDate?: TimelessDateString | null;
   fromDebitDate?: TimelessDateString | null;
@@ -271,13 +278,9 @@ export class TransactionsProvider {
       },
       this.db,
     );
-    return ids.map(id => {
-      const transaction = transactions.find(transaction => transaction.id === id);
-      if (!transaction) {
-        return new Error(`Transaction ID="${id}" not found`);
-      }
-      return transaction;
-    });
+    return findByKeys(ids, transactions, transaction => transaction.id).map(
+      (transaction, index) => transaction ?? new Error(`Transaction ID="${ids[index]}" not found`),
+    );
   }
 
   public transactionByIdLoader = new DataLoader((keys: readonly string[]) =>
@@ -303,7 +306,7 @@ export class TransactionsProvider {
     transactions.map(t => {
       this.transactionByIdLoader.prime(t.id, t);
     });
-    return chargeIds.map(id => transactions.filter(transaction => transaction.charge_id === id));
+    return filterByKeys(chargeIds, transactions, transaction => transaction.charge_id);
   }
 
   public transactionsByChargeIDLoader = new DataLoader((keys: readonly string[]) =>
@@ -316,19 +319,23 @@ export class TransactionsProvider {
     const isOwnerIDs = !!params?.ownerIDs?.length;
 
     const fullParams: IGetTransactionsByFiltersParams = {
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromEventDate: null,
       toEventDate: null,
       fromDebitDate: null,
       toDebitDate: null,
       ...params,
-      IDs: isIDs ? params.IDs! : [null],
-      businessIDs: isBusinessIDs ? params.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
+      IDs: isIDs ? params.IDs! : null,
+      businessIDs: isBusinessIDs ? params.businessIDs! : null,
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : null,
     };
-    return getTransactionsByFilters.run(fullParams, this.db);
+    // The rows are whole transactions: prime the id loader, so a caller that
+    // resolves them field by field does not read them again.
+    return getTransactionsByFilters.run(fullParams, this.db).then(res =>
+      res.map(t => {
+        this.transactionByIdLoader.prime(t.id, t);
+        return t;
+      }),
+    );
   }
 
   public getTransactionsByExtendedFilters(params: IGetAdjustedTransactionsByExtendedFiltersParams) {
@@ -345,14 +352,11 @@ export class TransactionsProvider {
       fromAnyDate: null,
       toAnyDate: null,
       ...params,
-      isIDs: isIDs ? 1 : 0,
-      isChargeIDs: isChargeIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
-      isCounterpartyIDs: isCounterpartyIDs ? 1 : 0,
-      IDs: isIDs ? params.IDs! : [null],
-      chargeIDs: isChargeIDs ? params.chargeIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
-      counterpartyIDs: isCounterpartyIDs ? params.counterpartyIDs! : [null],
+      // A NULL list means no filter. Spread: the generated params take mutable arrays.
+      IDs: isIDs ? [...params.IDs!] : null,
+      chargeIDs: isChargeIDs ? [...params.chargeIDs!] : null,
+      ownerIDs: isOwnerIDs ? [...params.ownerIDs!] : null,
+      counterpartyIDs: isCounterpartyIDs ? [...params.counterpartyIDs!] : null,
       withMissingCounterparty: params.withMissingCounterparty ?? false,
       withMissingInfo: params.withMissingInfo ?? false,
       freeText: params.freeText ?? null,
@@ -377,14 +381,17 @@ export class TransactionsProvider {
     }
   }
 
-  public async replaceTransactionsChargeId(params: IReplaceTransactionsChargeIdParams) {
+  public async replaceTransactionsChargeId(
+    params: IReplaceTransactionsChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.replaceChargeID) {
       await this.invalidateTransactionByChargeID(params.replaceChargeID);
     }
     if (params.assertChargeID) {
       await this.invalidateTransactionByChargeID(params.assertChargeID);
     }
-    return replaceTransactionsChargeId.run(params, this.db);
+    return replaceTransactionsChargeId.run(params, client ?? this.db);
   }
 
   public getUncategorizedTransactionGroups(params: IGetUncategorizedTransactionGroupsParams) {

@@ -65,7 +65,7 @@ export const IsracardAmexAccountSchema = z.object({
       acceptedCardNumbers: z.array(z.string()).optional(),
       /** @deprecated Moved into the Accounts tab when the vault opens (`legacy-account-filters.ts`). */
       ignoredCardNumbers: z.array(z.string()).optional(),
-      /** @deprecated Ported from `scraper-local-app` and kept so saving a source keeps it; nothing reads it. */
+      /** @deprecated Ported from the CLI scraper that came before this app, and kept so saving a source keeps it; nothing reads it. */
       cardNumberMapping: z.record(z.string(), z.string()).optional(),
     })
     .optional(),
@@ -138,7 +138,8 @@ export const SettingsSchema = z.object({
   showBrowser: z.boolean().default(false),
   // `fetchBankOfIsraelRates` was dropped when the server took over the BOI exchange-rates sync;
   // old vaults still holding it parse, since `z.object` strips unknown keys.
-  concurrentScraping: z.boolean().default(false),
+  // Different banks at the same time; one bank's sources still one after another (see runTasks).
+  concurrentScraping: z.boolean().default(true),
   defaultDateRangeMonths: z.number().int().positive().default(3),
   // Run history is kept in memory for the session; writing it to `historyFilePath` is opt-in.
   // (Replaces the old `saveHistory` key, which defaulted to on — old vaults have it stripped.)
@@ -194,7 +195,7 @@ export const VaultSchema = z.object({
   accountRecords: z.array(AccountRecordSchema).default([]),
   settings: SettingsSchema.default({
     showBrowser: false,
-    concurrentScraping: false,
+    concurrentScraping: true,
     defaultDateRangeMonths: 3,
     persistHistory: false,
     historyFilePath: './history.json',

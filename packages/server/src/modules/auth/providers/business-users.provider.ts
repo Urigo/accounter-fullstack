@@ -3,12 +3,14 @@ import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
 import { UUID_REGEX } from '../../../shared/constants.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import type { AuthContext, BusinessMembership, TenantContext } from '../../../shared/types/auth.js';
 import type { NoOptionalField } from '../../../shared/types/index.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import type {
   IDeleteBusinessUserQuery,
+  IGetBusinessMembersByBusinessIdsQuery,
   IGetBusinessUserIdentitiesQuery,
   IGetBusinessUsersByAuth0IdsQuery,
   IInsertBusinessUserParams,
@@ -85,12 +87,26 @@ const getBusinessUserIdentities = sql<IGetBusinessUserIdentitiesQuery>`
     AND bu.business_id IN $$businessIds;
 `;
 
+// Every membership of the businesses, oldest first, for listing who belongs to a business.
+const getBusinessMembersByBusinessIds = sql<IGetBusinessMembersByBusinessIdsQuery>`
+  SELECT user_id, business_id, role_id
+  FROM accounter_schema.business_users
+  WHERE business_id IN $$businessIds
+  ORDER BY created_at, user_id;
+`;
+
+/** A user's membership of a business, with the role they hold in it. */
+export type BusinessMemberRole = { userId: string; roleId: string };
+
 /** A user id within the business whose records name it. */
 export type BusinessUserKey = { userId: string; businessId: string };
 
+/** A current member of a business, with their display name (null when none is known). */
+export type BusinessMemberName = { name: string | null };
+
 const insertBusinessUser = sql<IInsertBusinessUserQuery>`
   INSERT INTO accounter_schema.business_users (user_id, auth0_user_id, business_id, role_id)
-    VALUES ($userId, $auth0UserId, $ownerId, $roleId)
+    VALUES ($userId, $auth0UserId, $ownerId!, $roleId!)
     ON CONFLICT (user_id, business_id) DO NOTHING
     RETURNING *;
 `;
@@ -150,18 +166,16 @@ export class BusinessUsersProvider {
       },
       this.db,
     );
-    return auth0UserIds.map(auth0UserId =>
-      businessUsers.filter(t => t.auth0_user_id === auth0UserId),
-    );
+    return filterByKeys(auth0UserIds, businessUsers, t => t.auth0_user_id);
   }
 
   public getBusinessUsersByAuth0IdsLoader = new DataLoader((auth0UserIds: readonly string[]) =>
     this.batchBusinessUsersByAuth0Ids(auth0UserIds),
   );
 
-  private async batchUserDisplayNames(
+  private async batchMemberNames(
     keys: readonly BusinessUserKey[],
-  ): Promise<(string | null)[]> {
+  ): Promise<(BusinessMemberName | null)[]> {
     // Both columns are uuids: a malformed id cannot match, and would fail the whole query's cast.
     const valid = keys.filter(
       key => UUID_REGEX.test(key.userId) && UUID_REGEX.test(key.businessId),
@@ -184,7 +198,7 @@ export class BusinessUsersProvider {
       requested.has(businessUserKey({ userId: row.user_id, businessId: row.business_id })),
     );
 
-    const displayNames = new Map<string, string | null>();
+    const members = new Map<string, BusinessMemberName>();
     await mapWithConcurrency(matches, AUTH0_LOOKUP_CONCURRENCY, async row => {
       let profile: { email: string | null; name: string | null } | null = null;
       if (row.auth0_user_id) {
@@ -194,21 +208,58 @@ export class BusinessUsersProvider {
           // Auth0 unavailable or unconfigured: fall back to what the database knows.
         }
       }
-      displayNames.set(
-        businessUserKey({ userId: row.user_id, businessId: row.business_id }),
-        profile?.name || profile?.email || row.fallback_email || null,
-      );
+      members.set(businessUserKey({ userId: row.user_id, businessId: row.business_id }), {
+        name: profile?.name || profile?.email || row.fallback_email || null,
+      });
     });
 
-    return keys.map(key => displayNames.get(businessUserKey(key)) ?? null);
+    return keys.map(key => members.get(businessUserKey(key)) ?? null);
   }
 
   /**
+   * Whether a user is a member of a business now, and their display name there (Auth0 name, else
+   * email, else the invitation email). Resolves to null for a user who is not, or no longer, a
+   * member; to `{ name: null }` for a member with no known name.
+   */
+  public getMemberNamesLoader = new DataLoader(
+    (keys: readonly BusinessUserKey[]) => this.batchMemberNames(keys),
+    { cacheKeyFn: businessUserKey },
+  );
+
+  private async batchMembersByBusinessIds(
+    businessIds: readonly string[],
+  ): Promise<BusinessMemberRole[][]> {
+    // A malformed id cannot match, and would fail the whole query's cast.
+    const valid = [...new Set(businessIds.filter(id => UUID_REGEX.test(id)))];
+    if (valid.length === 0) {
+      return businessIds.map(() => []);
+    }
+    const rows = await getBusinessMembersByBusinessIds.run({ businessIds: valid }, this.db);
+    return businessIds.map(businessId =>
+      rows
+        .filter(row => row.business_id === businessId.toLowerCase())
+        .map(row => ({ userId: row.user_id, roleId: row.role_id })),
+    );
+  }
+
+  /**
+   * The current members of a business, each with their role there, oldest membership first. The
+   * caller decides whether the business is one the request may see.
+   */
+  public getMembersByBusinessIdLoader = new DataLoader((businessIds: readonly string[]) =>
+    this.batchMembersByBusinessIds(businessIds),
+  );
+
+  /**
    * Display name (Auth0 name, else email, else the invitation email) of a user within a business.
-   * Resolves to null for a user who is not, or no longer, a member of that business.
+   * Resolves to null for a user who is not, or no longer, a member of that business, and for a
+   * member with no known name. Shares its lookups with `getMemberNamesLoader`.
    */
   public getUserDisplayNamesLoader = new DataLoader(
-    (keys: readonly BusinessUserKey[]) => this.batchUserDisplayNames(keys),
+    async (keys: readonly BusinessUserKey[]) => {
+      const members = await this.getMemberNamesLoader.loadMany(keys);
+      return members.map(member => (member instanceof Error ? member : (member?.name ?? null)));
+    },
     { cacheKeyFn: businessUserKey },
   );
 

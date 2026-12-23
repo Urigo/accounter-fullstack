@@ -1,24 +1,24 @@
 import { GraphQLError, type GraphQLResolveInfo } from 'graphql';
 import { type Injector } from 'graphql-modules';
 import { Repeater } from 'graphql-yoga';
-import {
-  ChargeSortByField,
-  type Resolvers,
-  type ResolversTypes,
-} from '../../../__generated__/types.js';
+import type { Resolvers, ResolversTypes } from '../../../__generated__/types.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { EMPTY_UUID } from '../../../shared/constants.js';
 import type { Currency } from '../../../shared/enums.js';
 import { compareTimelessDates, formatFinancialAmount } from '../../../shared/helpers/index.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
+import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { ScopeProvider } from '../../auth/providers/scope.provider.js';
 import {
   getChargeBusinesses,
   getChargeDocumentsMeta,
   getChargeTransactionsMeta,
 } from '../../charges/helpers/common.helper.js';
+import { fetchAllFilteredCharges } from '../../charges/helpers/filtered-charges.helper.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
-import { accountant_statusArray, type IGetChargesByIdsResult } from '../../charges/types.js';
+import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import {
@@ -42,6 +42,8 @@ import type {
   LedgerModule,
 } from '../types.js';
 import { commonChargeLedgerResolver } from './common.resolver.js';
+
+const { error: logError } = getLogger(import.meta.url);
 
 // Resolve a ledger record's local currency from its OWNING business, so
 // multi-business reads format each record in the right currency. Falls back to
@@ -204,9 +206,10 @@ async function regenerateSingleChargeLedgerRecords(
       };
     }
 
+    // Generated without storing: the comparison below stores what is missing, under the lock.
     const generated = await ledgerGenerationByCharge(
       charge,
-      { insertLedgerRecordsIfNotExists: true },
+      { insertLedgerRecordsIfNotExists: false },
       context,
       info,
     );
@@ -216,105 +219,86 @@ async function regenerateSingleChargeLedgerRecords(
     }
 
     const records = generated.records as IGetLedgerRecordsByChargesIdsResult[];
+    const ledgerProvider = injector.get(LedgerProvider);
 
-    const storageLedgerRecords = await injector
-      .get(LedgerProvider)
-      .getLedgerRecordsByChargesIdLoader.load(chargeId);
+    // Compared and written in one transaction, under the charge's lock: two regenerations of one
+    // charge at once (or one beside a first read that stores the ledger) would otherwise both
+    // compare against the same stored records and both write.
+    const outcome = await injector
+      .get(TenantAwareDBClient)
+      .transaction(async client => {
+        const storageLedgerRecords = await ledgerProvider.lockChargeLedger(chargeId, client);
+        if (!storageLedgerRecords) {
+          throw new GraphQLError(`Charge with id ${chargeId} not found`);
+        }
 
-    const fullMatching = ledgerRecordsGenerationFullMatchComparison(storageLedgerRecords, records);
+        const fullMatching = ledgerRecordsGenerationFullMatchComparison(
+          storageLedgerRecords,
+          records,
+        );
+        if (fullMatching.isFullyMatched) {
+          return { changed: false, records: storageLedgerRecords };
+        }
 
-    if (fullMatching.isFullyMatched) {
+        const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
+          fullMatching.unmatchedStorageRecords,
+          fullMatching.unmatchedNewRecords,
+        );
+
+        // A changed record is replaced: its stored version is deleted and the new one inserted.
+        const deletedIds = new Set([
+          ...toUpdate.filter(record => record.id !== EMPTY_UUID).map(record => record.id),
+          ...toRemove.map(record => record.id),
+        ]);
+        await ledgerProvider.deleteLedgerRecordsOnClient(
+          storageLedgerRecords.filter(record => deletedIds.has(record.id)),
+          client,
+        );
+        await ledgerProvider.insertLedgerRecords(
+          {
+            ledgerRecords: toUpdate.map(record => ({
+              ...(convertLedgerRecordToInput(
+                record,
+                ownerId,
+              ) as IInsertLedgerRecordsParams['ledgerRecords'][number]),
+              chargeId,
+            })),
+          },
+          client,
+        );
+        return { changed: true, records: toUpdate };
+      })
+      .catch(error => {
+        // A GraphQLError (a record locked by the ledger lock, a charge that is gone) is meant for the
+        // caller. Anything else is a storage failure: logged here, and answered with a generic message
+        // so database details (constraint and column names) stay out of the response.
+        if (error instanceof GraphQLError) {
+          throw error;
+        }
+        logError('Failed to store regenerated ledger records', {
+          chargeId,
+          error: serializeError(error),
+        });
+        throw new Error(`Failed to update ledger records for charge ID="${chargeId}"`);
+      });
+
+    if (!outcome.changed) {
       return {
-        records: storageLedgerRecords,
+        records: outcome.records,
         charge,
         balance: generated.balance,
         errors: generated.errors,
       };
     }
 
-    const { toUpdate, toRemove } = ledgerRecordsGenerationPartialMatchComparison(
-      fullMatching.unmatchedStorageRecords,
-      fullMatching.unmatchedNewRecords,
-    );
-
-    const [newRecords, recordsToUpdate] = toUpdate.reduce(
-      (acc, record) => {
-        if (record.id === EMPTY_UUID) {
-          acc[0].push(record);
-        } else {
-          acc[1].push(record);
-        }
-        return acc;
-      },
-      [[], []] as [IGetLedgerRecordsByChargesIdsResult[], IGetLedgerRecordsByChargesIdsResult[]],
-    );
-
-    const updatePromise = injector
-      .get(LedgerProvider)
-      .deleteLedgerRecordsByIdLoader.loadMany(recordsToUpdate.map(r => r.id))
-      .catch(e => {
-        const message = `Failed to delete ledger records for charge ID="${chargeId}"`;
-        console.error(`${message}: ${e}`);
-        if (e instanceof GraphQLError) {
-          throw e;
-        }
-        throw new Error(message);
-      })
-      .then(() =>
-        injector.get(LedgerProvider).insertLedgerRecords({
-          ledgerRecords: recordsToUpdate
-            .map(record => convertLedgerRecordToInput(record, ownerId))
-            .map(record => {
-              record.chargeId = chargeId;
-              return record as IInsertLedgerRecordsParams['ledgerRecords'][number];
-            }),
-        }),
-      )
-      .catch(e => {
-        if (e instanceof GraphQLError) {
-          throw e;
-        }
-        const message = `Failed to update ledger records for charge ID="${chargeId}"`;
-        console.error(`${message}: ${e}`);
-        throw new Error(message);
-      });
-    const insertPromise =
-      newRecords.length > 0
-        ? injector
-            .get(LedgerProvider)
-            .insertLedgerRecords({
-              ledgerRecords: newRecords.map(record =>
-                convertLedgerRecordToInput(record, ownerId),
-              ) as IInsertLedgerRecordsParams['ledgerRecords'],
-            })
-            .catch(e => {
-              const message = `Failed to insert new ledger records for charge ID="${chargeId}"`;
-              console.error(`${message}: ${e}`);
-              if (e instanceof GraphQLError) {
-                throw e;
-              }
-              throw new Error(message);
-            })
-        : Promise.resolve();
-    const removePromises = toRemove.map(record =>
-      injector
-        .get(LedgerProvider)
-        .deleteLedgerRecordsByIdLoader.load(record.id)
-        .catch(e => {
-          const message = `Failed to delete ledger records for charge ID="${chargeId}"`;
-          console.error(`${message}: ${e}`);
-          if (e instanceof GraphQLError) {
-            throw e;
-          }
-          throw new Error(message);
-        }),
-    );
-    await Promise.all([updatePromise, insertPromise, ...removePromises]);
+    // The writes cleared the record cache before they committed: a read in between may have cached
+    // the records as they were.
+    ledgerProvider.clearCache();
 
     const degradedCharges = await degradeChargesAccountantApproval(injector, [chargeId]);
 
     return {
-      records: toUpdate,
+      records: outcome.records,
       charge: degradedCharges.get(chargeId) ?? charge,
       balance: generated.balance,
       errors: generated.errors,
@@ -380,45 +364,15 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       const { injector } = context;
       const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-      // handle sort column
-      let sortColumn: 'event_date' | 'event_amount' | 'abs_event_amount' = 'event_date';
-      switch (filters?.sortBy?.field) {
-        case ChargeSortByField.Amount:
-          sortColumn = 'event_amount';
-          break;
-        case ChargeSortByField.AbsAmount:
-          sortColumn = 'abs_event_amount';
-          break;
-        case ChargeSortByField.Date:
-          sortColumn = 'event_date';
-          break;
-      }
-
-      const charges = await injector
-        .get(ChargesProvider)
-        .getChargesByFilters({
-          ownerIds: filters?.byOwners,
-          fromDate: filters?.fromDate,
-          toDate: filters?.toDate,
+      // The same filter set as the charge lists, so a filter the screen offers (charge types,
+      // exclusions, free text, ...) is never silently ignored here.
+      const charges = await fetchAllFilteredCharges(injector, {
+        filters: {
+          ...filters,
           // The ledger lock bounds `fromAnyDate`, not `fromDate`: see the helper.
           fromAnyDate: getLedgerValidationFromAnyDate(ledgerLock, filters?.fromAnyDate),
-          toAnyDate: filters?.toAnyDate,
-          sortColumn,
-          asc: filters?.sortBy?.asc !== false,
-          chargeType: filters?.chargesType,
-          businessIds: filters?.byBusinesses,
-          withoutInvoice: filters?.withoutInvoice,
-          withoutReceipt: filters?.withoutReceipt,
-          withoutDocuments: filters?.withoutDocuments,
-          withoutLedger: filters?.withoutLedger,
-          tags: filters?.byTags,
-          accountantStatuses: filters?.accountantStatus as accountant_statusArray | undefined,
-        })
-        .catch(e => {
-          const message = 'Error fetching charges';
-          console.error(`${message}: ${e}`);
-          throw new Error(message);
-        });
+        },
+      });
 
       const limitedCharges = limit ? charges.slice(0, limit) : charges;
 
@@ -561,35 +515,21 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       return results;
     },
     lockLedgerRecords: async (_, { date }, { injector }) => {
-      try {
-        const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-        const lockByRecords = injector
-          .get(LedgerProvider)
-          .lockLedgerRecords(date)
-          .catch(e => {
-            console.error(`Error locking ledger records for ${date}: ${e}`);
-            throw new Error(`Error locking ledger records for ${date}`);
-          });
-        const lockByDate = injector
-          .get(AdminContextProvider)
-          .updateAdminContext({
-            ownerId,
-            ledgerLock: date,
-          })
-          .catch(e => {
-            console.error(`Error locking ledger by date ${date}: ${e}`);
-            throw new Error(`Error locking ledger by date ${date}`);
-          });
-        await Promise.all([lockByRecords, lockByDate]);
-
-        return true;
-      } catch (error) {
-        console.error(`Error locking ledger for ${date}: ${error}`);
-        // Thrown, not answered with false: a caller that reads only "no errors", and an @atomic
-        // operation deciding whether to commit, would both take false for a lock that happened.
-        throw new GraphQLError(`Error locking ledger for ${date}`);
-      }
+      await injector.get(AdminContextProvider).moveLedgerLock({
+        action: 'LOCK',
+        date,
+        userId: await getActingUserId(injector),
+      });
+      return true;
+    },
+    unlockLedger: async (_, { date, reason }, { injector }) => {
+      await injector.get(AdminContextProvider).moveLedgerLock({
+        action: 'UNLOCK',
+        date,
+        reason,
+        userId: await getActingUserId(injector),
+      });
+      return true;
     },
   },
   ProposedLedgerRecord: {
@@ -637,15 +577,18 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: records.map(r => r.id),
           errors: [],
           missingSecuritiesTaxCategories: [],
+          missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
         };
       }
       const currencyDiffErrors = await getInvoicePaymentCurrencyDiffErrors(charge, injector);
 
       try {
+        // A pure read: storing the first ledger is Charge.ledger(generateIfMissing:)'s job, done
+        // before `records` was read, so the records compared here are the stored ones.
         const generated = await ledgerGenerationByCharge(
           charge,
-          { insertLedgerRecordsIfNotExists: records.length === 0 },
+          { insertLedgerRecordsIfNotExists: false },
           context,
           info,
         );
@@ -657,11 +600,13 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: [],
             errors: [...currencyDiffErrors],
             missingSecuritiesTaxCategories: [],
+            missingAdminContextTaxCategories: [],
             missingFinancialAccountTaxCategories: [],
           };
         }
 
         const missingSecuritiesTaxCategories = generated.missingSecuritiesTaxCategories ?? [];
+        const missingAdminContextTaxCategories = generated.missingAdminContextTaxCategories ?? [];
         const missingFinancialAccountTaxCategories = await getMissingFinancialAccountTaxCategories(
           injector,
           charge,
@@ -679,7 +624,9 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
             matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
             errors: [...generated.errors, ...currencyDiffErrors],
             missingSecuritiesTaxCategories,
+            missingAdminContextTaxCategories,
             missingFinancialAccountTaxCategories,
+            missingSecurityPrices: generated.missingSecurityPrices ?? null,
           };
         }
 
@@ -698,7 +645,9 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: Array.from(fullMatching.fullMatches.values()).filter(Boolean) as string[],
           errors: [...generated.errors, ...currencyDiffErrors],
           missingSecuritiesTaxCategories,
+          missingAdminContextTaxCategories,
           missingFinancialAccountTaxCategories,
+          missingSecurityPrices: generated.missingSecurityPrices ?? null,
         };
       } catch (err) {
         console.error(err);
@@ -709,6 +658,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           matches: [],
           errors: [...currencyDiffErrors],
           missingSecuritiesTaxCategories: [],
+          missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
         };
       }

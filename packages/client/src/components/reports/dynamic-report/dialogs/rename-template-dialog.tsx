@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { useUpdateDynamicReportTemplateName } from '../../../../hooks/use-update-dynamic-report-template-name.js';
+import { t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 export interface RenameTemplateDialogRef {
@@ -72,26 +73,38 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
       <Dialog open={templateRenameDialogOpen} onOpenChange={setTemplateRenameDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename Template</DialogTitle>
-            <DialogDescription>Enter a new name for this template.</DialogDescription>
+            <DialogTitle>{t('Rename Template')}</DialogTitle>
+            <DialogDescription>{t('Enter a new name for this template.')}</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="template-rename-input">Name</Label>
-            <Input
-              id="template-rename-input"
-              value={templateRenameValue}
-              onChange={e => setTemplateRenameValue(e.target.value)}
-              className="mt-2"
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplateRenameDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleRenameTemplateSubmit} disabled={!templateRenameValue.trim()}>
-              Save
-            </Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={e => {
+              e.preventDefault();
+              void handleRenameTemplateSubmit();
+            }}
+          >
+            <div className="py-4">
+              <Label htmlFor="template-rename-input">{t('Name')}</Label>
+              <Input
+                id="template-rename-input"
+                value={templateRenameValue}
+                onChange={e => setTemplateRenameValue(e.target.value)}
+                className="mt-2"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTemplateRenameDialogOpen(false)}
+              >
+                {t('Cancel')}
+              </Button>
+              <Button type="submit" disabled={!templateRenameValue.trim()}>
+                {t('Save')}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     );

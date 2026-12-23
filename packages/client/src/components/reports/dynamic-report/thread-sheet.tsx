@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet.js';
+import { t } from '../../../i18n/index.js';
 import { DiscussionsList } from './discussions-list.js';
 import type { CommentsLayer } from './hooks/use-comments-layer.js';
 import { ThreadView } from './thread-view.js';
@@ -28,7 +29,7 @@ export function ThreadSheet({ layer }: { layer: CommentsLayer }): ReactElement {
             labelOf={layer.threadLabel}
             pathOf={layer.threadPath}
             isLoading={layer.threadsFetching}
-            error={layer.threadsError ? 'The discussions couldn’t be loaded.' : null}
+            error={layer.threadsError ? t('The discussions couldn’t be loaded.') : null}
             Title={SheetTitle}
           />
         ) : activeNode ? (
@@ -57,7 +58,7 @@ export function ThreadSheet({ layer }: { layer: CommentsLayer }): ReactElement {
           />
         ) : (
           // Radix needs a title even for the instant the sheet closes on a template switch.
-          <SheetTitle className="sr-only">Discussion</SheetTitle>
+          <SheetTitle className="sr-only">{t('Discussion')}</SheetTitle>
         )}
       </SheetContent>
     </Sheet>

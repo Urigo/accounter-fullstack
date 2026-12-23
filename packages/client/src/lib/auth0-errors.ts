@@ -1,10 +1,12 @@
+import { t } from '../i18n/index.js';
+
 export const AUTH0_ERROR_MESSAGES: Record<string, string> = {
-  access_denied: 'Login was cancelled or permissions were not granted.',
-  unauthorized: 'Invalid email or password. Please try again.',
-  too_many_attempts: 'Too many login attempts. Your account is temporarily blocked.',
-  consent_required: 'Additional permissions are required to continue.',
-  login_required: 'Please log in to continue.',
-  invalid_token: 'Your session has expired. Please log in again.',
+  access_denied: t('Login was cancelled or permissions were not granted.'),
+  unauthorized: t('Invalid email or password. Please try again.'),
+  too_many_attempts: t('Too many login attempts. Your account is temporarily blocked.'),
+  consent_required: t('Additional permissions are required to continue.'),
+  login_required: t('Please log in to continue.'),
+  invalid_token: t('Your session has expired. Please log in again.'),
 };
 
 // Auth0 error codes that mean the user must authenticate interactively again:
@@ -32,7 +34,7 @@ export function getAuth0ErrorMessage(error: Error & { error?: string }): string 
     return AUTH0_ERROR_MESSAGES[error.error];
   }
   if (isNetworkError(error)) {
-    return 'Network error — please check your connection and try again.';
+    return t('Network error — please check your connection and try again.');
   }
-  return 'An unexpected error occurred. Please try again.';
+  return t('An unexpected error occurred. Please try again.');
 }

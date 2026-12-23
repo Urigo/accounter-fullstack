@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { extractInstruction } from '@atlaskit/pragmatic-drag-and-drop-hitbox/tree-item';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
@@ -24,8 +24,10 @@ import type { TimelessDateString } from '../../../helpers/dates.js';
 import { useCaptureDynamicReportBaseline } from '../../../hooks/use-capture-dynamic-report-baseline.js';
 import { useGetAdminBusinesses } from '../../../hooks/use-get-admin-businesses.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateDynamicReportTemplateName } from '../../../hooks/use-update-dynamic-report-template-name.js';
 import { useUpdateDynamicReportTemplate } from '../../../hooks/use-update-dynamic-report-template.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { ChangePeriodDialog, type ChangePeriodDialogRef } from './dialogs/change-period-dialog.js';
 import {
@@ -52,6 +54,7 @@ import { TemplateManager } from './dialogs/template-manager.js';
 import { useApprovalLayer } from './hooks/use-approval-layer.js';
 import { useBaselineDiff } from './hooks/use-baseline-diff.js';
 import { useCommentsLayer } from './hooks/use-comments-layer.js';
+import { useIrsCodesLayer, useSortCodesLayer } from './hooks/use-entity-code-layers.js';
 import { LegacyBanner } from './legacy-banner.js';
 import { ThreadSheet } from './thread-sheet.js';
 import { Toolbar } from './toolbar.js';
@@ -80,7 +83,7 @@ import {
   type Template,
 } from './utils/types.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllDynamicReports {
     allDynamicReports {
@@ -94,7 +97,7 @@ import {
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DynamicReport($filters: BusinessTransactionsFilter) {
     businessTransactionsSumFromLedgerRecords(filters: $filters) {
@@ -105,6 +108,7 @@ import {
             id
             __typename
             name
+            irsCode
             sortCode {
               id
               key
@@ -133,7 +137,7 @@ import {
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DynamicReportTemplate($name: String!) {
     dynamicReport(name: $name) {
@@ -166,7 +170,7 @@ import {
   }
 `;
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DynamicReportSnapshot($id: UUID!) {
     dynamicReportSnapshot(id: $id) {
@@ -205,7 +209,7 @@ import {
 
 // Comment threads come through their own query, never as a field of DynamicReportTemplate:
 // refetching that one rebuilds both trees (Effect 1) and would wipe unsaved drags and renames.
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query DynamicReportThreads($templateName: String!) {
     dynamicReportThreads(templateName: $templateName) {
@@ -270,6 +274,8 @@ export function DynamicReport() {
   const selectedOwner = searchParams.get('owner') ?? adminBusinessId;
   const showZeroed = searchParams.get('zeroed') === '1';
   const reviewOnly = searchParams.get('review') === '1';
+  const showSortCodes = searchParams.get('sortcodes') === '1';
+  const showIrsCodes = searchParams.get('irs') === '1';
   const selectedTemplateName = searchParams.get('template');
   const selectedBaselineId = searchParams.get('baseline');
 
@@ -305,6 +311,14 @@ export function DynamicReport() {
     (v: boolean) => updateSearchParams(p => p.set('zeroed', v ? '1' : '0')),
     [updateSearchParams],
   );
+  const setShowSortCodes = useCallback(
+    (v: boolean) => updateSearchParams(p => writeParam(p, 'sortcodes', v ? '1' : null)),
+    [updateSearchParams],
+  );
+  const setShowIrsCodes = useCallback(
+    (v: boolean) => updateSearchParams(p => writeParam(p, 'irs', v ? '1' : null)),
+    [updateSearchParams],
+  );
   const setReviewOnly = useCallback(
     (v: boolean) => updateSearchParams(p => writeParam(p, 'review', v ? '1' : null)),
     [updateSearchParams],
@@ -329,6 +343,12 @@ export function DynamicReport() {
   );
   const hasStagedApprovals = approvalOverrides.size > 0;
   const hasUnsavedChanges = isDirty || hasStagedApprovals;
+  // Leaving the page, reloading it or closing the tab would drop them: ask first. Period, owner and
+  // baseline changes stay on the page and ask through guardScopeChange below
+  useUnsavedChangesGuard(
+    hasUnsavedChanges,
+    t('You have unsaved changes in the dynamic report. Discard them and leave?'),
+  );
   // A period, owner or baseline change waiting on the discard prompt. Wrapped in an object because
   // useState would call a bare function as an updater.
   const [pendingScopeChange, setPendingScopeChange] = useState<{ apply: () => void } | null>(null);
@@ -471,10 +491,11 @@ export function DynamicReport() {
     [fromDate, toDate, scopeOwnerId],
   );
 
-  const [{ data: businessSumsData, fetching: businessSumsFetching }] = useQuery({
-    query: DynamicReportDocument,
-    variables: { filters: ledgerFilter },
-  });
+  const [{ data: businessSumsData, fetching: businessSumsFetching }, refetchBusinessSums] =
+    useQuery({
+      query: DynamicReportDocument,
+      variables: { filters: ledgerFilter },
+    });
 
   // Derive business sums array
   const businessSums = useMemo(() => {
@@ -562,6 +583,27 @@ export function DynamicReport() {
     scopeOwnerId,
     owners,
     reviewVisibility,
+  });
+
+  // ── Sort codes and IRS codes ──────────────────────────────────────────────
+  // Hidden by default. A changed code is written to the entity straight away, like a comment: it is
+  // not part of the template, so it never makes the draft dirty. A sort code change fetches the
+  // figures again, since the bank tree is grouped by sort code.
+  const refreshFigures = useCallback(
+    () => refetchBusinessSums({ requestPolicy: 'network-only' }),
+    [refetchBusinessSums],
+  );
+  const sortCodesLayer = useSortCodesLayer({
+    enabled: showSortCodes,
+    businessSums,
+    ownerId: scopeOwnerId,
+    sortCodes,
+    onSaved: refreshFigures,
+  });
+  const irsCodes = useIrsCodesLayer({
+    enabled: showIrsCodes,
+    businessSums,
+    ownerId: scopeOwnerId,
   });
 
   // Derive template list for TemplateManager
@@ -998,6 +1040,10 @@ export function DynamicReport() {
         ownerDisabled={!!soleAdminBusinessId}
         showZeroed={showZeroed}
         onShowZeroedChange={setShowZeroed}
+        showSortCodes={showSortCodes}
+        onShowSortCodesChange={setShowSortCodes}
+        showIrsCodes={showIrsCodes}
+        onShowIrsCodesChange={setShowIrsCodes}
         reviewOnly={reviewOnly}
         onReviewOnlyChange={setReviewOnly}
         editMode={editMode}
@@ -1035,9 +1081,12 @@ export function DynamicReport() {
         }}
         diffSuspendedReason={
           snapshots.length === 0
-            ? 'No baseline yet — save this draft to start tracking changes'
+            ? t('No baseline yet — save this draft to start tracking changes')
             : baselineSnapshot && !isBaselineComparable
-              ? `Baseline covers ${baselineSnapshot.fromDate} to ${baselineSnapshot.toDate} — changes are hidden`
+              ? t('Baseline covers {from} to {to} — changes are hidden', {
+                  from: baselineSnapshot.fromDate,
+                  to: baselineSnapshot.toDate,
+                })
               : null
         }
       />
@@ -1050,10 +1099,10 @@ export function DynamicReport() {
         <div className="flex gap-4 h-full">
           <TreePanel
             treeId="bank"
-            title="Bank"
+            title={t('Bank')}
             nodes={bankTree}
             editMode={editMode}
-            emptyMessage="No entities remaining"
+            emptyMessage={t('No entities remaining')}
             isCollapsed={collapsedPanel === 'bank'}
             onToggleCollapse={() => handleToggleCollapse('bank')}
             onAddBranch={() => handleAddBranch('bank')}
@@ -1062,14 +1111,16 @@ export function DynamicReport() {
             onDelete={handleDeleteBranch}
             newEntityIds={newEntityIds}
             ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
+            irsCodes={irsCodes}
           />
 
           <TreePanel
             treeId="report"
-            title="Report"
+            title={t('Report')}
             nodes={reportTree}
             editMode={editMode}
-            emptyMessage="Drop entities here to build your report"
+            emptyMessage={t('Drop entities here to build your report')}
             isCollapsed={collapsedPanel === 'report'}
             onToggleCollapse={() => handleToggleCollapse('report')}
             onAddBranch={() => handleAddBranch('report')}
@@ -1086,6 +1137,8 @@ export function DynamicReport() {
             reviewVisibility={comments.visibility}
             lockedOpenIds={comments.lockedOpenIds}
             ledgerFilter={ledgerFilter}
+            sortCodes={sortCodesLayer}
+            irsCodes={irsCodes}
           />
         </div>
       </div>

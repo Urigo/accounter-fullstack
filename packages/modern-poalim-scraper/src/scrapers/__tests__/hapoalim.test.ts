@@ -9,6 +9,7 @@ vi.mock('../../utils/playwright-browser.js', () => ({
 }));
 
 import { openScraperTab } from '../../utils/playwright-browser.js';
+import { MytradePageClosedError, MytradeSessionTimeoutError } from '../../utils/fetch.js';
 import { hapoalim } from '../hapoalim.js';
 
 const BIZ = 'https://biz2.bankhapoalim.co.il';
@@ -42,17 +43,29 @@ const cookies = [{ name: 'XSRF-TOKEN', value: 'poalim-token', domain: '.bankhapo
 /**
  * A fake mytrade tab (a page of the same context). `goto` makes the SPA issue its first API call,
  * carrying the session headers, unless `emitSession` is false. `evaluate` stands in for the
- * in-page `fetch` and answers with `response`.
+ * in-page `fetch` and answers with `response`, or with what `respond` returns for the request's
+ * URL when it is given. `closeAfterGoto` lets the page load reach DOMContentLoaded with no API call
+ * and then closes the tab, as a browser that goes away during the SPA's boot does.
  */
 function fakeTab({
   emitSession = true,
+  closeAfterGoto = false,
   gotoError = undefined as Error | undefined,
   evaluateError = undefined as Error | undefined,
   response = { Account: { Execution: [], PageState: null } } as unknown,
+  respond = undefined as ((url: string) => unknown) | undefined,
 } = {}) {
   const listeners = { request: new Set<(request: unknown) => void>(), close: new Set<() => void>() };
   let url = 'about:blank';
+  let closed = false;
+  const closeNow = () => {
+    closed = true;
+    for (const listener of [...listeners.close]) {
+      listener();
+    }
+  };
   const tab = {
+    isClosed: () => closed,
     on: vi.fn((event: 'request' | 'close', listener: (arg?: unknown) => void) => {
       listeners[event].add(listener);
       return tab;
@@ -68,6 +81,11 @@ function fakeTab({
       if (gotoError) {
         throw gotoError;
       }
+      if (closeAfterGoto) {
+        // After the load has resolved: only the session capture is still waiting.
+        void Promise.resolve().then(closeNow);
+        return null;
+      }
       if (emitSession) {
         for (const listener of [...listeners.request]) {
           listener({
@@ -78,16 +96,14 @@ function fakeTab({
       }
       return null;
     }),
-    evaluate: vi.fn(async (_fn: unknown, _arg: unknown) => {
+    evaluate: vi.fn(async (_fn: unknown, arg: unknown) => {
       if (evaluateError) {
         throw evaluateError;
       }
-      return response;
+      return respond ? respond((arg as { url: string }).url) : response;
     }),
     close: vi.fn(async () => {
-      for (const listener of [...listeners.close]) {
-        listener();
-      }
+      closeNow();
     }),
   };
   return tab;
@@ -338,12 +354,12 @@ describe('hapoalim: business login', () => {
     expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
   });
 
-  it('presses Enter in the code field when the form has not submitted itself after 5s', async () => {
+  it('presses Enter in the code field when the form has not submitted itself after 1.5s', async () => {
     vi.useFakeTimers();
     const { page, calls, locator } = fakePage({ otpAutoSubmit: false, otpEnterSubmits: true });
 
     const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(locator(OTP_INPUT).press).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -361,14 +377,14 @@ describe('hapoalim: business login', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('clicks the dialog\'s button when the form is still there 5s after Enter', async () => {
+  it('clicks the dialog\'s button when the form is still there 1.5s after Enter', async () => {
     vi.useFakeTimers();
     const { page, calls, locator } = fakePage({ otpAutoSubmit: false });
 
     const login = hapoalim(page, credentials, { ...business, otpCallback: async () => '123456' });
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(1500);
     expect(locator(OTP_INPUT).press).toHaveBeenCalledWith('Enter', { timeout: 30_000 });
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(locator(OTP_SUBMIT).click).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
@@ -887,6 +903,99 @@ describe('hapoalim: data calls', () => {
   });
 });
 
+describe('hapoalim: two-tier REST getters', () => {
+  const login = async (dataResponse: unknown) => {
+    const { page } = fakePage({ dataResponse });
+    const scraper = await hapoalim(page, credentials, {
+      ...business,
+      otpCallback: async () => '1',
+      validateSchema: true,
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    return scraper;
+  };
+
+  it('returns no data for the unreachable error body of the ILS statement, describing it', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    await expect(scraper.getILSTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data for the unreachable error body of the foreign statement, keeping its history note', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+  });
+
+  it('returns no data and readable lines for an ILS statement the core cannot read', async () => {
+    const scraper = await login({ transactions: 'none' });
+
+    const result = await scraper.getILSTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors).toContain(
+      'transactions: Invalid input: expected array, received string',
+    );
+  });
+  it('returns the unreachable error body of transfer orders and beneficiaries as no data', async () => {
+    const scraper = await login({ messageCode: 0, severity: 'E' });
+    const unreachable = {
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    };
+
+    await expect(scraper.getForeignTransferOrder(account, 101)).resolves.toEqual(unreachable);
+    await expect(scraper.getForeignTransferBeneficiaries(account)).resolves.toEqual(unreachable);
+  });
+
+  it('returns no data for a foreign statement with no content, saying so', async () => {
+    const scraper = await login(null);
+
+    const result = await scraper.getForeignTransactions(account, false);
+
+    expect(result).toMatchObject({
+      data: null,
+      isValid: false,
+      errors: ['the bank returned no content'],
+    });
+  });
+
+  it('returns readable lines when the foreign deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getForeignDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(Array.isArray(result.errors)).toBe(true);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+
+  it('returns readable lines when the deposits fail their schema', async () => {
+    const scraper = await login({ list: 'none' });
+
+    const result = await scraper.getDeposits(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.every(line => typeof line === 'string')).toBe(true);
+    expect(result.errors?.length).toBeGreaterThan(0);
+  });
+});
+
 describe('hapoalim: mytrade securities', () => {
   const login = async (fake: ReturnType<typeof fakePage>, options = {}) => {
     const scraper = await hapoalim(fake.page, credentials, {
@@ -953,14 +1062,33 @@ describe('hapoalim: mytrade securities', () => {
     });
   });
 
-  it('closes the tab after success', async () => {
+  it('boots the SPA once and keeps its tab for the next calls', async () => {
     const tab = fakeTab();
     const fake = fakePage({ tabs: [tab] });
     const scraper = await login(fake);
 
     await scraper.getSecuritiesInfo(account);
+    await scraper.getSecuritiesInfo(account);
 
-    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    expect(tab.goto).toHaveBeenCalledTimes(1);
+    expect(tab.evaluate).toHaveBeenCalledTimes(2);
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
+  it('boots a fresh session, and retries once, when the body says the session ended', async () => {
+    const ended = { Exception: { '-ExceptionType': 'InvalidSessionException', Message: 'x' } };
+    const stale = fakeTab({ response: ended });
+    const fresh = fakeTab({ response: { Account: {} } });
+    const fake = fakePage({ tabs: [stale, fresh] });
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+      data: { Account: {} },
+      isValid: null,
+    });
+    expect(stale.close).toHaveBeenCalledTimes(1);
+    expect(fresh.evaluate).toHaveBeenCalledTimes(1);
   });
 
   it('closes the tab, and rethrows, when the page load fails; the capture rejects with no unhandled rejection', async () => {
@@ -992,7 +1120,7 @@ describe('hapoalim: mytrade securities', () => {
     await expect(result).resolves.toEqual({ data: { Account: {} }, isValid: null });
     expect(silent.close).toHaveBeenCalledTimes(1);
     expect(silent.evaluate).not.toHaveBeenCalled();
-    expect(working.close).toHaveBeenCalledTimes(1);
+    expect(working.close).not.toHaveBeenCalled();
     expect(working.evaluate).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tab at ${BIZ}/mytrade/app`));
     warn.mockRestore();
@@ -1020,6 +1148,48 @@ describe('hapoalim: mytrade securities', () => {
     warn.mockRestore();
   });
 
+  it.each(['getSecuritiesInfo', 'getSecuritiesTransactions'] as const)(
+    '%s fails at once, as a closed target, when the tab closes during the boot, and does not retry it',
+    async getter => {
+      const tab = fakeTab({ closeAfterGoto: true });
+      const fake = fakePage({ tabs: [tab, fakeTab()] });
+      const scraper = await login(fake);
+      // After the login, whose fake waits use real timers. No time is advanced: the call has to
+      // settle on the close, not at the capture's 30-second timeout.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const tracker = trackUnhandledRejections();
+
+      const error = await scraper[getter](account).catch((e: unknown) => e);
+
+      // In Playwright's words, so the scraper-app stops the scrape as for any closed browser.
+      expect(error).toBeInstanceOf(MytradePageClosedError);
+      expect((error as Error).message).toMatch(new RegExp(`^${CLOSED}: `));
+      expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+      expect(tab.off).toHaveBeenCalledWith('request', expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+      // The tracker waits on real timers.
+      vi.useRealTimers();
+      await tracker.expectNone();
+    },
+  );
+
+  it('fails a boot that timed out with the tabs still open as an ordinary error, not a closed target', async () => {
+    const tabs = [fakeTab({ emitSession: false }), fakeTab({ emitSession: false })];
+    const fake = fakePage({ tabs: [...tabs] });
+    const scraper = await login(fake);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = scraper.getSecuritiesInfo(account).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(60_000);
+    const error = await result;
+
+    expect(error).toBeInstanceOf(MytradeSessionTimeoutError);
+    expect(error).not.toBeInstanceOf(MytradePageClosedError);
+    expect((error as Error).message).not.toContain(CLOSED);
+    warn.mockRestore();
+  });
+
   it('does not retry a page load that fails', async () => {
     const tab = fakeTab({ gotoError: new Error('net::ERR_CONNECTION_RESET'), emitSession: false });
     const fake = fakePage({ tabs: [tab] });
@@ -1040,24 +1210,402 @@ describe('hapoalim: mytrade securities', () => {
     expect(tab.close).toHaveBeenCalledTimes(1);
   });
 
-  it('opens one tab per page of executions, GETs each, and closes each', async () => {
-    const first = fakeTab({
-      response: { Account: { Execution: [], PageState: 'cursor+/=' } },
+  describe('getSecuritiesInfo validation', () => {
+    const meta = { '-AsOfDate': '2026-01-08T18:00:00+02:00', Security: [] };
+    const row = {
+      EquityNumber: '99000001',
+      BaseRate: 100,
+      LastRate: 100,
+      MorningNV: 10,
+      MorningVL: 1000,
+      OnlineNV: 10,
+      OnlineVL: 1000,
+      OnlineNisVL: 4000,
+      AvailableNV: 10,
+      AveragePrice: 90,
+      MorningAveragePrice: 90,
+      AveragePriceVL: 900,
+      IsAdjustedAvgPrice: false,
+      CurrencyCode: 'USD',
+      Source: 'FN',
+      SubAccount: '0',
+      DelayInMin: 0,
+      ProfitLoss: 100,
+      LienNv: 0,
+      LoanNv: 0,
+      Key: null,
+      ExpiryDate: null,
+      ValueDate: null,
+      Product: null,
+      Group: null,
+      BaseRateChangePercentage: 1,
+      Rating: null,
+      RatingVL: null,
+      SubAccountName: null,
+      AveragePriceProfitLoss: 115.5,
+      AveragePriceProfitLossNis: 400,
+      AveragePriceProfitLossPercentage: 12.22,
+      OnlinePercentage: 100,
+    };
+    const view = (balance: unknown) => ({
+      View: { Meta: meta, Account: { AccountPosition: { Balance: [balance] } } },
     });
-    const second = fakeTab({ response: { Account: { Execution: [], PageState: null } } });
-    const fake = fakePage({ tabs: [first, second] });
+
+    it('returns the data of a holding with an unknown field, flagged invalid, naming it', async () => {
+      const raw = view({ ...row, NewField: 1 });
+      const fake = fakePage({ tabs: [fakeTab({ response: raw })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesInfo(account);
+
+      expect(result).toEqual({
+        data: raw,
+        isValid: false,
+        errors: ['View.Account.AccountPosition.Balance[0].NewField: unrecognized key'],
+      });
+    });
+
+    it('returns valid data with no errors for a full holding', async () => {
+      const fake = fakePage({ tabs: [fakeTab({ response: view(row) })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+        data: view(row),
+        isValid: true,
+        errors: null,
+      });
+    });
+
+    it('keeps Meta and nulls View.Account for a holding with a numeric EquityNumber', async () => {
+      const raw = {
+        View: {
+          Meta: meta,
+          Account: { AccountPosition: { Balance: [{ ...row, EquityNumber: 99000001 }] } },
+        },
+      };
+      const fake = fakePage({ tabs: [fakeTab({ response: raw })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesInfo(account);
+
+      expect(result.isValid).toBe(false);
+      expect(result.data).toEqual({ View: { Meta: raw.View.Meta, Account: null } });
+      expect(result.errors).toEqual([
+        'View.Account: the holdings could not be read, so View.Account is null and this response carries no holdings.',
+        'View.Account.AccountPosition.Balance[0].EquityNumber: Invalid input: expected string, received number',
+      ]);
+    });
+
+    it('returns no data for an error body, describing it', async () => {
+      const fake = fakePage({
+        tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+      });
+      const scraper = await login(fake, { validateSchema: true });
+
+      await expect(scraper.getSecuritiesInfo(account)).resolves.toEqual({
+        data: null,
+        isValid: false,
+        errors: ['Poalim mytrade error (SomeException): demo'],
+      });
+    });
+  });
+
+  it('returns no data for an error page of the executions, describing it', async () => {
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    await expect(scraper.getSecuritiesTransactions(account)).resolves.toEqual({
+      data: null,
+      isValid: false,
+      errors: ['Poalim mytrade error (SomeException): demo'],
+    });
+  });
+
+  it('returns no data for executions missing a required field, in readable lines', async () => {
+    const execution = { Security: '99000001', TradeDate: '2026-01-05T00:00:00.0000000+02:00' };
+    const fake = fakePage({
+      tabs: [fakeTab({ response: { Account: { Execution: [execution], PageState: null } } })],
+    });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result.data).toBeNull();
+    expect(result.isValid).toBe(false);
+    expect(result.errors?.some(line => line.includes('TradeType: '))).toBe(true);
+    expect(result.errors?.some(line => /(\w+): \1: /.test(line))).toBe(false);
+  });
+
+  it.each([
+    ['renamed', { Executions: [], PageState: null }],
+    ['not a list', { Execution: { Row: {} }, PageState: null }],
+  ])(
+    'returns no data, rather than an empty list, when the execution list is %s',
+    async (_label, firstAccount) => {
+      const fake = fakePage({ tabs: [fakeTab({ response: { Account: firstAccount } })] });
+      const scraper = await login(fake, { validateSchema: true });
+
+      const result = await scraper.getSecuritiesTransactions(account);
+
+      expect(result.data).toBeNull();
+      expect(result.isValid).toBe(false);
+    },
+  );
+
+  it('reads a first page with nothing but its cursor as no activity', async () => {
+    const fake = fakePage({ tabs: [fakeTab({ response: { Account: { PageState: null } } })] });
+    const scraper = await login(fake, { validateSchema: true });
+
+    const result = await scraper.getSecuritiesTransactions(account);
+
+    expect(result).toMatchObject({ data: { Account: { Execution: [] } }, isValid: true });
+  });
+
+  it('GETs every page of executions on one tab', async () => {
+    const pages = [
+      { Account: { Execution: [], PageState: 'cursor+/=' } },
+      { Account: { Execution: [], PageState: null } },
+    ];
+    const tab = fakeTab({ respond: () => pages.shift() });
+    const fake = fakePage({ tabs: [tab] });
     const scraper = await login(fake);
 
     await scraper.getSecuritiesTransactions(account);
 
-    expect(fake.context.newPage).toHaveBeenCalledTimes(2);
-    expect(first.close).toHaveBeenCalledTimes(1);
-    expect(second.close).toHaveBeenCalledTimes(1);
-    for (const tab of [first, second]) {
-      expect(tab.evaluate.mock.calls[0]![1]).toMatchObject({ method: 'GET' });
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    expect(tab.evaluate).toHaveBeenCalledTimes(2);
+    for (const call of tab.evaluate.mock.calls) {
+      expect(call[1]).toMatchObject({ method: 'GET' });
     }
-    expect((second.evaluate.mock.calls[0]![1] as { url: string }).url).toContain(
+    expect((tab.evaluate.mock.calls[1]![1] as { url: string }).url).toContain(
       '&pageState=cursor%2B%2F%3D',
     );
+  });
+});
+
+describe('hapoalim: security prices', () => {
+  // Demo keys only.
+  const KEY_A = '99000001';
+  const KEY_B = '99000002';
+  const MARKET = `${BIZ}/ServerServices/mytrade/api/v2/json2/market`;
+  const targets = [
+    { key: KEY_A, fromDate: new Date(2026, 0, 1) },
+    { key: KEY_B, fromDate: new Date(2026, 0, 5) },
+  ];
+  const toDate = new Date(2026, 0, 8);
+
+  /** Answers like the market API: a history for the key asked for, a table for the keys asked for. */
+  const market = (url: string) => {
+    const params = new URL(url).searchParams;
+    if (url.startsWith(`${MARKET}/history?`)) {
+      return {
+        History: {
+          '-AsOfDate': '2026-01-08T18:00:00+02:00',
+          '-Key': params.get('key'),
+          '-LastDayBaseRate': 0,
+          '-LastDayLockRate': 0,
+          '-FirstDayBaseRate': 0,
+          '-FirstDayLockRate': 0,
+          '-AverageNIS': 0,
+          '-AverageTurnover': 0,
+          '-Yield': 0,
+          '-StandardDeviation': 0,
+        },
+      };
+    }
+    if (url.startsWith(`${MARKET}/table/page?`)) {
+      const keys = params.get('securities')!.split(',');
+      return {
+        Table: {
+          '-AsOfDate': '2026-01-08T13:52:00+02:00',
+          '-Total': keys.length,
+          Security: keys.map(key => ({ '-Key': key })),
+        },
+      };
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+
+  const login = async (fake: ReturnType<typeof fakePage>) => {
+    const scraper = await hapoalim(fake.page, credentials, {
+      ...business,
+      validateSchema: true,
+      otpCallback: async () => '1',
+    });
+    if (scraper === 'Unknown Error') throw new Error('unexpected');
+    return scraper;
+  };
+
+  const requestsOf = (tab: ReturnType<typeof fakeTab>) =>
+    tab.evaluate.mock.calls.map(([, arg]) => arg as { url: string; method: string });
+
+  it('boots one tab and makes every call from it with GET, then closes it once', async () => {
+    const tab = fakeTab({ respond: market });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    const result = await scraper.getSecurityPrices(targets, { toDate });
+
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+    expect(tab.goto).toHaveBeenCalledTimes(1);
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(requestsOf(tab)).toEqual([
+      expect.objectContaining({
+        url: `${MARKET}/history?key=${KEY_A}&fromDate=01012026&toDate=08012026`,
+        method: 'GET',
+        headers: expect.objectContaining({ session: 'server-issued-key' }),
+      }),
+      expect.objectContaining({
+        url: `${MARKET}/history?key=${KEY_B}&fromDate=05012026&toDate=08012026`,
+        method: 'GET',
+      }),
+      expect.objectContaining({
+        url: `${MARKET}/table/page?securities=${KEY_A},${KEY_B}&fields=LastKnownRate,LastKnownRateDate,CurrencyDivider,CurrencyCode,ItemType`,
+        method: 'GET',
+      }),
+    ]);
+    expect(result.history.map(({ key, isValid }) => ({ key, isValid }))).toEqual([
+      { key: KEY_A, isValid: true },
+      { key: KEY_B, isValid: true },
+    ]);
+    expect(result.table).toHaveLength(1);
+    expect(result.table[0]).toMatchObject({ keys: [KEY_A, KEY_B], isValid: true });
+  });
+
+  it('defaults toDate to the day of the call', async () => {
+    const tab = fakeTab({ respond: market });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+    const today = new Date();
+    const ddmmyyyy = `${String(today.getDate()).padStart(2, '0')}${String(today.getMonth() + 1).padStart(2, '0')}${today.getFullYear()}`;
+
+    await scraper.getSecurityPrices([{ key: KEY_A, fromDate: new Date(2026, 0, 1) }]);
+
+    expect(requestsOf(tab)[0]?.url).toContain(`&toDate=${ddmmyyyy}`);
+  });
+
+  it('opens no tab when there is nothing to fetch', async () => {
+    const fake = fakePage();
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecurityPrices([])).resolves.toEqual({ history: [], table: [] });
+    expect(fake.context.newPage).not.toHaveBeenCalled();
+  });
+
+  it('opens no tab for bad input', async () => {
+    const fake = fakePage();
+    const scraper = await login(fake);
+
+    await expect(
+      scraper.getSecurityPrices([...targets, targets[0]!], { toDate }),
+    ).rejects.toThrow(RangeError);
+    expect(fake.context.newPage).not.toHaveBeenCalled();
+  });
+
+  it('retries the boot in a fresh tab and makes every call from the second', async () => {
+    const silent = fakeTab({ emitSession: false });
+    const working = fakeTab({ respond: market });
+    const fake = fakePage({ tabs: [silent, working] });
+    const scraper = await login(fake);
+    // After the login, whose fake waits use real timers.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const result = scraper.getSecurityPrices(targets, { toDate });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await result;
+
+    expect(silent.evaluate).not.toHaveBeenCalled();
+    expect(silent.close).toHaveBeenCalledTimes(1);
+    expect(working.evaluate).toHaveBeenCalledTimes(3);
+    expect(working.close).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`tab at ${BIZ}/mytrade/app`));
+    warn.mockRestore();
+  });
+
+  it('closes the tab, and rethrows, when a fetch fails mid-run, without retrying it', async () => {
+    let calls = 0;
+    const tab = fakeTab({
+      respond: url => {
+        calls += 1;
+        if (calls === 2) throw new Error('Failed to fetch');
+        return market(url);
+      },
+    });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecurityPrices(targets, { toDate })).rejects.toThrow(
+      'Failed to fetch',
+    );
+
+    expect(tab.evaluate).toHaveBeenCalledTimes(2);
+    expect(tab.close).toHaveBeenCalledTimes(1);
+    expect(fake.context.newPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops at a dead session, closing the tab, and makes no further calls', async () => {
+    const tab = fakeTab({
+      respond: () => ({
+        Exception: { '-ExceptionType': 'InvalidSessionException', Message: 'demo' },
+      }),
+    });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    await expect(scraper.getSecurityPrices(targets, { toDate })).rejects.toThrow(
+      /session ended.*history of key 99000001.*InvalidSessionException/,
+    );
+
+    expect(tab.evaluate).toHaveBeenCalledTimes(1);
+    expect(tab.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps going past an error that is about one security', async () => {
+    const tab = fakeTab({
+      respond: url =>
+        url.includes(`key=${KEY_A}`)
+          ? { Exception: { '-ExceptionType': 'SomeException', Message: 'demo' } }
+          : market(url),
+    });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    const result = await scraper.getSecurityPrices(targets, { toDate });
+
+    expect(result.history[0]).toMatchObject({
+      key: KEY_A,
+      data: null,
+      isValid: false,
+      errors: ['Poalim mytrade error (SomeException): demo'],
+    });
+    expect(result.history[1]).toMatchObject({ key: KEY_B, isValid: true });
+    expect(result.table[0]).toMatchObject({ isValid: true });
+  });
+
+  it('records the "unreachable" error shape on its key and carries on', async () => {
+    const tab = fakeTab({
+      respond: url =>
+        url.includes(`key=${KEY_A}`) ? { messageCode: 0, severity: 'E' } : market(url),
+    });
+    const fake = fakePage({ tabs: [tab] });
+    const scraper = await login(fake);
+
+    const result = await scraper.getSecurityPrices(targets, { toDate });
+
+    expect(result.history[0]).toEqual({
+      key: KEY_A,
+      fromDate: targets[0]!.fromDate,
+      toDate,
+      data: null,
+      isValid: false,
+      errors: ['Data seems unreachable. Is the account active?'],
+    });
+    expect(result.history[1]).toMatchObject({ key: KEY_B, isValid: true });
+    expect(result.table[0]).toMatchObject({ isValid: true });
+    expect(tab.evaluate).toHaveBeenCalledTimes(3);
   });
 });

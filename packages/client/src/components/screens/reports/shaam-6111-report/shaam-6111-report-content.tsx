@@ -8,6 +8,7 @@ import {
   Shaam6111ValidationIssuesFragmentDoc,
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Button } from '../../../ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../../ui/tabs.js';
 import { BalanceSheetTab } from './balance-sheet-tab.js';
@@ -17,7 +18,7 @@ import { ProfitAndLossTab } from './profit-and-loss-tab.js';
 import { TaxAdjustmentTab } from './tax-adjustment-tab.js';
 import { Shaam6111ValidationIssues } from './validation-issues.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Shaam6111DataContent on Shaam6111Data {
     id
@@ -36,6 +37,9 @@ type Shaam6111ReportContentProps = {
   selectedBusiness: string;
   selectedYear: string;
   referenceYear?: string;
+  taxAdjustmentOverrides: { code: number; amount: number }[];
+  /** Reloads the report after its settings change */
+  onSettingsSaved?: () => void;
 };
 
 export function Shaam6111ReportContent({
@@ -46,9 +50,15 @@ export function Shaam6111ReportContent({
   selectedBusiness,
   selectedYear,
   referenceYear,
+  taxAdjustmentOverrides,
+  onSettingsSaved,
 }: Shaam6111ReportContentProps) {
   const reportData = getFragmentData(Shaam6111DataContentFragmentDoc, data);
-  const { isValid } = getFragmentData(Shaam6111ValidationIssuesFragmentDoc, validation);
+  const { isValid, issues } = getFragmentData(Shaam6111ValidationIssuesFragmentDoc, validation);
+  const headerWarnings = issues
+    .filter(issue => issue.path?.startsWith('header'))
+    .map(issue => serverText(issue.message));
+  const year = Number.parseInt(selectedYear, 10);
   const referenceReportData = getFragmentData(Shaam6111DataContentFragmentDoc, referenceData);
   const [activeTab, setActiveTab] = useState('header');
   const [showEmptyFields, setShowEmptyFields] = useState(true);
@@ -73,11 +83,7 @@ export function Shaam6111ReportContent({
           </div>
         </div>
         <div className="flex gap-2">
-          <Shaam6111DownloadButton
-            year={Number.parseInt(selectedYear, 10)}
-            businessId={selectedBusiness}
-            disabled={!isValid}
-          />
+          <Shaam6111DownloadButton year={year} businessId={selectedBusiness} disabled={!isValid} />
         </div>
       </div>
       <Shaam6111ValidationIssues validation={validation} />
@@ -89,7 +95,14 @@ export function Shaam6111ReportContent({
           <TabsTrigger value="balanceSheet">מאזן</TabsTrigger>
         </TabsList>
 
-        <HeaderTab data={reportData} businessInfo={businessInfo} />
+        <HeaderTab
+          data={reportData}
+          businessInfo={businessInfo}
+          businessId={selectedBusiness}
+          year={year}
+          warnings={headerWarnings}
+          onSettingsSaved={onSettingsSaved}
+        />
 
         <ProfitAndLossTab
           selectedYear={selectedYear}
@@ -103,6 +116,10 @@ export function Shaam6111ReportContent({
           data={reportData}
           referenceData={referenceReportData}
           showEmptyFields={showEmptyFields}
+          businessId={selectedBusiness}
+          year={year}
+          overrides={taxAdjustmentOverrides}
+          onOverridesSaved={onSettingsSaved}
         />
 
         <BalanceSheetTab

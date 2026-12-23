@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import type { DynamicReportSnapshotInput } from '../../../../gql/graphql.js';
 import { useInsertDynamicReportTemplate } from '../../../../hooks/use-insert-dynamic-report-template.js';
+import { t } from '../../../../i18n/index.js';
 import { serializeReportTree } from '../utils/template-serialization.js';
 import { type CustomData, type FlatNode, type Template } from '../utils/types.js';
 
@@ -48,7 +49,7 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
     const { insertDynamicReportTemplate } = useInsertDynamicReportTemplate();
 
     const handleDuplicateTemplate = useCallback((template: Template) => {
-      setSaveAsName(`Copy of ${template.name}`);
+      setSaveAsName(t('Copy of {name}', { name: template.name }));
       setSaveAsDialogOpen(true);
     }, []);
 
@@ -89,27 +90,35 @@ export const SaveAsNewTemplateDialog = forwardRef<SaveAsNewTemplateDialogRef, Pr
       <Dialog open={saveAsDialogOpen} onOpenChange={setSaveAsDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Save as New Template</DialogTitle>
-            <DialogDescription>Enter a name for the new template.</DialogDescription>
+            <DialogTitle>{t('Save as New Template')}</DialogTitle>
+            <DialogDescription>{t('Enter a name for the new template.')}</DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label htmlFor="save-as-name">Template Name</Label>
-            <Input
-              id="save-as-name"
-              value={saveAsName}
-              onChange={e => setSaveAsName(e.target.value)}
-              className="mt-2"
-              placeholder="Enter template name..."
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSaveAsDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleSaveAsSubmit} disabled={!saveAsName.trim()}>
-              Save
-            </Button>
-          </DialogFooter>
+          <form
+            className="grid gap-4"
+            onSubmit={e => {
+              e.preventDefault();
+              void handleSaveAsSubmit();
+            }}
+          >
+            <div className="py-4">
+              <Label htmlFor="save-as-name">{t('Template Name')}</Label>
+              <Input
+                id="save-as-name"
+                value={saveAsName}
+                onChange={e => setSaveAsName(e.target.value)}
+                className="mt-2"
+                placeholder={t('Enter template name...')}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setSaveAsDialogOpen(false)}>
+                {t('Cancel')}
+              </Button>
+              <Button type="submit" disabled={!saveAsName.trim()}>
+                {t('Save')}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     );

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { format } from 'date-fns';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -8,6 +8,7 @@ import type { ChargeFilter } from '../../gql/graphql.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
 import { TIMELESS_DATE_REGEX } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { PopUpModal } from '../common/index.js';
 import { DatePickerInput } from '../common/inputs/date-picker-input.js';
 import { Button } from '../ui/button.js';
@@ -46,12 +47,12 @@ function ChargeFilterForm({ filter, setFilter, closeModal }: ChargeFilterFormPro
           rules={{
             pattern: {
               value: TIMELESS_DATE_REGEX,
-              message: 'Date must be in format yyyy-mm-dd',
+              message: t('Date must be in format yyyy-mm-dd'),
             },
           }}
           render={({ field, fieldState }): ReactElement => (
             <FormItem className="h-min">
-              <FormLabel htmlFor="from-any-date">From Date</FormLabel>
+              <FormLabel htmlFor="from-any-date">{t('From Date')}</FormLabel>
               <FormControl>
                 <DatePickerInput
                   id="from-any-date"
@@ -73,12 +74,12 @@ function ChargeFilterForm({ filter, setFilter, closeModal }: ChargeFilterFormPro
           rules={{
             pattern: {
               value: TIMELESS_DATE_REGEX,
-              message: 'Date must be in format yyyy-mm-dd',
+              message: t('Date must be in format yyyy-mm-dd'),
             },
           }}
           render={({ field, fieldState }): ReactElement => (
             <FormItem className="h-min">
-              <FormLabel htmlFor="to-any-date">To Date</FormLabel>
+              <FormLabel htmlFor="to-any-date">{t('To Date')}</FormLabel>
               <FormControl>
                 <DatePickerInput
                   id="to-any-date"
@@ -94,26 +95,13 @@ function ChargeFilterForm({ filter, setFilter, closeModal }: ChargeFilterFormPro
           )}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            Filter
-          </button>
-          <button
-            type="button"
-            className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-            onClick={clearFilter}
-          >
-            Clear
-          </button>
-          <button
-            type="button"
-            className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={closeModal}
-          >
-            Cancel
-          </button>
+          <Button type="submit">{t('Filter')}</Button>
+          <Button type="button" variant="outline" onClick={clearFilter}>
+            {t('Clear')}
+          </Button>
+          <Button type="button" variant="outline" onClick={closeModal}>
+            {t('Cancel')}
+          </Button>
         </div>
       </form>
     </Form>
@@ -135,7 +123,7 @@ export function ChargeFilterFilter({ filter, setFilter }: ChargeFilterProps): Re
       toDate: format(new Date(), 'yyyy-MM-DD') as TimelessDateString,
     };
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
     }
   }

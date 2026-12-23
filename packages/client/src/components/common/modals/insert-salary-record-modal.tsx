@@ -1,7 +1,9 @@
 import { useCallback, type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import type { SalaryRecordInput } from '../../../gql/graphql.js';
 import { useInsertSalaryRecord } from '../../../hooks/use-insert-salary-record.js';
-import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
+import { t } from '../../../i18n/index.js';
+import { FormPanel } from '../form-panel/index.js';
+import { ModifySalaryRecord } from '../index.js';
 
 interface Props {
   insertSalaryRecordParams: { month?: string };
@@ -15,11 +17,10 @@ export const InsertSalaryRecordModal = ({
   const { insertSalaryRecord, fetching } = useInsertSalaryRecord();
 
   const doUpdate = useCallback(
-    (salaryRecord?: SalaryRecordInput) => {
-      if (salaryRecord) {
-        insertSalaryRecord({
-          salaryRecords: [salaryRecord],
-        });
+    async (salaryRecord?: SalaryRecordInput) => {
+      if (salaryRecord && !(await insertSalaryRecord({ salaryRecords: [salaryRecord] }))) {
+        // The hook has reported it: the form stays open with what was entered.
+        return;
       }
       setInsertSalaryRecord(undefined);
     },
@@ -27,23 +28,13 @@ export const InsertSalaryRecordModal = ({
   );
 
   return (
-    <PopUpDrawer
-      modalSize="40%"
-      position="bottom"
-      title={
-        <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Insert Salary Record:</h1>
-        </div>
-      }
-      opened={!!insertSalaryRecordParams}
-      onClose={(): void => setInsertSalaryRecord(undefined)}
-    >
+    <FormPanel onClose={() => setInsertSalaryRecord(undefined)} title={t('Add salary record')}>
       <ModifySalaryRecord
         isNewInsert
         onDone={doUpdate}
         isModifying={fetching}
         month={insertSalaryRecordParams.month}
       />
-    </PopUpDrawer>
+    </FormPanel>
   );
 };

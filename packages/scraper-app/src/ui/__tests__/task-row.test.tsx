@@ -49,6 +49,98 @@ describe('TaskRow — completed run details', () => {
   });
 });
 
+describe('TaskRow — links to the charges in Accounter', () => {
+  const linkedState = {
+    status: 'done',
+    inserted: 2,
+    skipped: 0,
+    insertedTransactions: [
+      { id: 'new-1', description: 'Coffee', chargeId: 'charge-1' },
+      { id: 'new-2', description: 'Tea', chargeId: null },
+    ],
+    changedTransactions: [
+      { id: 'changed-1', chargeId: 'charge-2', changedFields: [{ field: 'x', newValue: '1' }] },
+      { id: 'changed-2', changedFields: [{ field: 'y', newValue: '2' }] },
+    ],
+  } as TaskState;
+
+  async function openLinkedDetails(accounterWebUrl?: string) {
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={linkedState}
+        accounterWebUrl={accounterWebUrl}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+    await userEvent.click(screen.getByRole('button', { name: /changed transactions/i }));
+  }
+
+  it('links a new or changed row to its charge, in a new tab', async () => {
+    await openLinkedDetails('https://www.accounter.tax');
+    const links = screen.getAllByRole('link');
+    expect(links.map(l => l.getAttribute('href'))).toEqual([
+      'https://www.accounter.tax/charges/charge-1',
+      'https://www.accounter.tax/charges/charge-2',
+    ]);
+    expect(links.every(l => l.getAttribute('target') === '_blank')).toBe(true);
+    expect(screen.getByRole('link', { name: 'changed-1' })).toBeTruthy();
+    // A row without a charge keeps its id as plain text.
+    expect(screen.getByText('changed-2').closest('a')).toBeNull();
+  });
+
+  it('links nothing when the Accounter address is not set', async () => {
+    await openLinkedDetails();
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(screen.getByText('changed-1')).toBeTruthy();
+  });
+});
+
+describe('TaskRow — value dates restated after the ledger', () => {
+  it('lists them first, open, with what moved and a link to the charge', async () => {
+    const restatedState = {
+      status: 'done',
+      inserted: 0,
+      skipped: 2,
+      changedTransactions: [
+        {
+          id: 'exec-1',
+          chargeId: 'charge-9',
+          changedFields: [{ field: 'value_date', oldValue: '2026-11-10', newValue: '2026-11-12' }],
+          valueDateRestatement: {
+            oldValueDate: '2026-11-10',
+            newValueDate: '2026-11-12',
+            ledgerBuilt: true,
+            inLockedPeriod: false,
+          },
+        },
+        { id: 'other-1', changedFields: [{ field: 'x', newValue: '1' }] },
+      ],
+    } as TaskState;
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={restatedState}
+        accounterWebUrl="https://www.accounter.tax"
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /details/i }));
+
+    const group = screen.getByRole('button', { name: /value dates restated after the ledger \(1\)/i });
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      screen.getByText(
+        'Value date moved from 2026-11-10 to 2026-11-12; the ledger was built with the old date.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'exec-1' }).getAttribute('href')).toBe(
+      'https://www.accounter.tax/charges/charge-9',
+    );
+  });
+});
+
 describe('TaskRow — accounts not set up in Accounter', () => {
   const missingState = {
     status: 'error',
@@ -319,6 +411,24 @@ describe('TaskRow — restated transactions to review', () => {
     expect(updates.map(r => r.checked)).toEqual([true, true]);
   });
 
+  it('gives each open review its own radio groups, so two reviews never share one', async () => {
+    // Two tasks can wait at once; the same restatement id would otherwise name one page-wide group.
+    render(
+      <>
+        <TaskRow sourceId="otsar-1" nickname="Otsar" state={reviewState} />
+        <TaskRow sourceId="otsar-2" nickname="Otsar 2" state={reviewState} />
+      </>,
+    );
+    const radios = screen.getAllByRole('radio', { name: /update/i }) as HTMLInputElement[];
+    expect(radios).toHaveLength(4);
+    expect(new Set(radios.map(radio => radio.name)).size).toBe(4);
+
+    // Skipping in one review leaves the other as it was.
+    await userEvent.click(screen.getAllByRole('radio', { name: /skip/i })[0]!);
+    const updates = screen.getAllByRole('radio', { name: /update/i }) as HTMLInputElement[];
+    expect(updates.map(radio => radio.checked)).toEqual([false, true, true, true]);
+  });
+
   it('applies only the changes left on update, once', async () => {
     const sent: string[][] = [];
     render(
@@ -386,5 +496,75 @@ describe('TaskRow — account warnings', () => {
       ),
     ).toBeTruthy();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  });
+});
+
+describe('TaskRow — rewritten price histories to review', () => {
+  // Invented keys and prices.
+  const priceState = {
+    status: 'restatements-pending',
+    restatementsKind: 'security-prices',
+    pendingRestatements: [
+      {
+        id: '99000001',
+        title: 'Security 99000001',
+        note: '1 date up to 2026-11-18, new ÷ stored ≈ 0.5 (looks like a 2-for-1 split)',
+        changedFields: [{ field: '2026-11-18', oldValue: '40', newValue: '20' }],
+      },
+    ],
+  } as TaskState;
+
+  it('names the security, its ratio and the changed dates, and sends its key', async () => {
+    const sent: string[][] = [];
+    render(
+      <TaskRow
+        sourceId="poalim-1"
+        nickname="Poalim"
+        state={priceState}
+        onSubmitRestatements={ids => sent.push(ids)}
+      />,
+    );
+
+    expect(screen.getByText(/rewrote the price history of a security/i)).toBeTruthy();
+    expect(screen.getByText('Security 99000001')).toBeTruthy();
+    expect(screen.getByText(/looks like a 2-for-1 split/)).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Stored' })).toBeTruthy();
+    expect(screen.getByText('2026-11-18')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /apply \(1 to update\)/i }));
+    expect(sent).toEqual([['99000001']]);
+  });
+});
+
+describe('TaskRow — source step warnings', () => {
+  it('lists the warnings of a source step next to the account ones, in a Steps table', async () => {
+    const stepState = {
+      status: 'done',
+      inserted: 0,
+      skipped: 0,
+      accountSteps: [
+        {
+          accountId: '600-100000',
+          securityBalances: { phase: 'done', inserted: 0, skipped: 0, warning: 'NOT uploaded' },
+        },
+      ],
+      monthSteps: [{ month: 'security prices', phase: 'uploaded', inserted: 4, skipped: 1 }],
+      stepWarnings: [
+        { step: 'security prices', message: '1 date came back with two different closes' },
+      ],
+    } as TaskState;
+    render(<TaskRow sourceId="poalim-1" nickname="Poalim" state={stepState} />);
+
+    expect(screen.getByRole('button', { name: /steps \(1\)/i })).toBeTruthy();
+    expect(screen.getByText('⚠ 600-100000 · Holdings: NOT uploaded')).toBeTruthy();
+    expect(
+      screen.getByText('⚠ security prices: 1 date came back with two different closes'),
+    ).toBeTruthy();
+
+    // The price steps are steps counted in prices, not months of transactions.
+    await userEvent.click(screen.getByRole('button', { name: /steps \(1\)/i }));
+    const headings = screen.getAllByRole('columnheader').map(th => th.textContent);
+    expect(headings).toEqual(expect.arrayContaining(['Step', 'Prices']));
+    expect(headings).not.toContain('Month');
+    expect(headings).not.toContain('Transactions');
   });
 });

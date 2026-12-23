@@ -8,6 +8,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { useGetBusinesses } from '../../../../hooks/use-get-businesses.js';
 import { useSetTransferBeneficiaryBusiness } from '../../../../hooks/use-set-transfer-beneficiary-business.js';
+import { t } from '../../../../i18n/index.js';
 import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../../common/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
@@ -23,7 +24,7 @@ import {
   TableRow,
 } from '../../../ui/table.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TransferBeneficiariesForScreen {
     bankTransferBeneficiaries {
@@ -75,11 +76,11 @@ function BusinessCell({
     return (
       <div className="flex items-center gap-2">
         <FinancialEntityLink entity={beneficiary.business} />
-        <Tooltip content="Clear the business">
+        <Tooltip content={t('Clear the business')}>
           <Button
             variant="ghost"
             size="icon"
-            aria-label={`Clear the business of ${beneficiary.name}`}
+            aria-label={t('Clear the business of {name}', { name: beneficiary.name })}
             disabled={fetching}
             onClick={() => save(null)}
           >
@@ -98,14 +99,14 @@ function BusinessCell({
         onChange={setSelected}
         search={search}
         onSearchChange={setSearch}
-        placeholder="Choose a business"
-        empty={<span className="p-2 text-sm text-muted-foreground">No business found</span>}
+        placeholder={t('Choose a business')}
+        empty={<span className="p-2 text-sm text-muted-foreground">{t('No business found')}</span>}
       />
-      <Tooltip content="Save">
+      <Tooltip content={t('Save')}>
         <Button
           variant="outline"
           size="icon"
-          aria-label={`Save the business of ${beneficiary.name}`}
+          aria-label={t('Save the business of {name}', { name: beneficiary.name })}
           disabled={fetching || loadingOptions || !selected}
           onClick={() => selected && save(selected)}
         >
@@ -131,7 +132,7 @@ export const TransferBeneficiaries = (): ReactElement => {
   useEffect(() => {
     if (error) {
       console.error('Error fetching transfer beneficiaries', error);
-      toast.error('Error', { description: 'Error fetching transfer beneficiaries' });
+      toast.error(t('Error'), { description: t('Error fetching transfer beneficiaries') });
     }
   }, [error]);
 
@@ -142,8 +143,10 @@ export const TransferBeneficiaries = (): ReactElement => {
 
   return (
     <PageLayout
-      title={`Transfer Beneficiaries (${all.length})`}
-      description="The payees your bank keeps on file for foreign transfers. Set the business each one is, and later transfers to it get that business as their counterparty."
+      title={t('Transfer Beneficiaries ({count})', { count: all.length })}
+      description={t(
+        'The payees your bank keeps on file for foreign transfers. Set the business each one is, and later transfers to it get that business as their counterparty.',
+      )}
       headerActions={
         <div className="flex items-center gap-2">
           <Switch
@@ -152,7 +155,7 @@ export const TransferBeneficiaries = (): ReactElement => {
             onCheckedChange={setOnlyWithoutBusiness}
           />
           <Label htmlFor="only-without-business">
-            Without a business only ({withoutBusinessCount})
+            {t('Without a business only ({count})', { count: withoutBusinessCount })}
           </Label>
         </div>
       }
@@ -166,12 +169,12 @@ export const TransferBeneficiaries = (): ReactElement => {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Beneficiary</TableHead>
-                <TableHead>Account</TableHead>
-                <TableHead>Bank</TableHead>
-                <TableHead>Country</TableHead>
-                <TableHead>Last transfer</TableHead>
-                <TableHead>Business</TableHead>
+                <TableHead>{t('Beneficiary')}</TableHead>
+                <TableHead>{t('Account')}</TableHead>
+                <TableHead>{t('Bank')}</TableHead>
+                <TableHead>{t('Country')}</TableHead>
+                <TableHead>{t('Last transfer')}</TableHead>
+                <TableHead>{t('Business')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -179,8 +182,8 @@ export const TransferBeneficiaries = (): ReactElement => {
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center">
                     {all.length === 0
-                      ? 'No saved beneficiaries yet. They come in with the bank scrape.'
-                      : 'Every beneficiary has a business.'}
+                      ? t('No saved beneficiaries yet. They come in with the bank scrape.')
+                      : t('Every beneficiary has a business.')}
                   </TableCell>
                 </TableRow>
               ) : (

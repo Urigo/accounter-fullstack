@@ -11,13 +11,37 @@ import type {
 import { formatFinancialAmount } from '../../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import {
+  closeProfitLossBalances,
+  isProfitLossSortCode,
+} from '../../../financial-entities/helpers/business-transactions.helper.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
-import type {
-  IGetAllFinancialEntitiesResult,
-  IGetFinancialEntitiesByIdsResult,
-} from '../../../financial-entities/types.js';
+import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
+import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
 import { sortEntityRecordsAndAddBalance } from '../../helpers/yearly-ledger-report.helper.js';
+
+/** A ledger record whose sides differ by more than this (half an agora) is not balanced. */
+const IMBALANCE_TOLERANCE = 0.005;
+
+/**
+ * An opening balance smaller than one agora is a rounding remainder, not a balance: an account
+ * with no movement in the year and such an opening gets no card. Its opening would show as
+ * 0.00 or -0.01 on a card of its own.
+ */
+const MIN_OPENING_BALANCE = 0.01;
+
+type CardRecord = Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
+  counterParty?: IGetAllFinancialEntitiesResult;
+};
+
+interface Card {
+  entity: IGetAllFinancialEntitiesResult;
+  openingBalance: FinancialAmount;
+  records: CardRecord[];
+}
+
+type Slot = 'debit1' | 'debit2' | 'credit1' | 'credit2';
 
 export const yearlyLedgerReport: ResolverFn<
   ResolversTypes['YearlyLedgerReport'],
@@ -28,261 +52,154 @@ export const yearlyLedgerReport: ResolverFn<
   const { ownerId, defaultLocalCurrency } = await injector
     .get(AdminContextProvider)
     .getVerifiedAdminContext();
-  const financialEntitiesPromise = injector
-    .get(FinancialEntitiesProvider)
-    .getAllFinancialEntities();
-  const ledgerRecordsPromise = injector.get(LedgerProvider).getLedgerRecordsByDates({
-    fromDate: `${year}-01-01` as TimelessDateString,
-    toDate: `${year}-12-31` as TimelessDateString,
-    ownerId,
-  });
-  const ledgerOpeningBalance = injector
-    .get(LedgerProvider)
-    .getLedgerBalanceToDate(`${year - 1}-12-31` as TimelessDateString);
+  const firstDayOfYear = `${year}-01-01` as TimelessDateString;
 
-  const [financialEntities, ledgerRecords, ledgerBalance] = await Promise.all([
-    financialEntitiesPromise,
-    ledgerRecordsPromise,
-    ledgerOpeningBalance,
+  const [financialEntities, ledgerRecords, openingBalances] = await Promise.all([
+    injector.get(FinancialEntitiesProvider).getAllFinancialEntities(),
+    injector.get(LedgerProvider).getLedgerRecordsByDates({
+      fromDate: firstDayOfYear,
+      toDate: `${year}-12-31` as TimelessDateString,
+      ownerId,
+    }),
+    // Everything dated before 1 January, so 31 December of the year before is in the opening:
+    // that is the day year-end revaluations and accruals are booked.
+    injector.get(LedgerProvider).getLedgerBalancesBeforeDate({
+      beforeDate: firstDayOfYear,
+      ownerId,
+    }),
   ]);
 
   const financialEntitiesMap = new Map(financialEntities.map(entity => [entity.id, entity]));
-
-  const financialEntityInfoMap = new Map<
-    string,
-    {
-      entity: IGetAllFinancialEntitiesResult;
-      records: (Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
-        counterParty?: IGetFinancialEntitiesByIdsResult;
-      })[];
-      openingBalance: FinancialAmount;
+  const getEntity = (id: string): IGetAllFinancialEntitiesResult => {
+    const entity = financialEntitiesMap.get(id);
+    if (!entity) {
+      throw new Error(`Financial entity ${id} not found`);
     }
-  >();
+    return entity;
+  };
 
-  for (const record of ledgerRecords) {
-    const ledgerRecordBalance = Math.abs(
-      Number(record.credit_local_amount1 ?? '0') +
-        Number(record.credit_local_amount2 ?? '0') -
-        Number(record.debit_local_amount1 ?? '0') -
-        Number(record.debit_local_amount2 ?? '0'),
-    );
-    if (ledgerRecordBalance > 0.005) {
-      throw new GraphQLError(`Ledger record is not balanced (ID: ${record.id})`);
-    }
-
-    if (
-      record.debit_entity1 &&
-      record.debit_entity2 &&
-      record.credit_entity1 &&
-      record.credit_entity2
-    ) {
-      throw new GraphQLError(`Ledger record has more than 3 entities (ID: ${record.id})`);
-    }
-
-    const debit1FinancialEntity = financialEntitiesMap.get(record.debit_entity1 ?? '');
-    const debit2FinancialEntity = financialEntitiesMap.get(record.debit_entity2 ?? '');
-    const credit1FinancialEntity = financialEntitiesMap.get(record.credit_entity1 ?? '');
-    const credit2FinancialEntity = financialEntitiesMap.get(record.credit_entity2 ?? '');
-
-    if (record.debit_entity1) {
-      if (!debit1FinancialEntity) {
-        throw new Error(`Financial entity ${record.debit_entity1} not found`);
-      }
-
-      let financialEntityInfo = financialEntityInfoMap.get(debit1FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
-          entity: debit1FinancialEntity,
-          openingBalance: formatFinancialAmount(
-            Number(ledgerBalance.find(r => r.entity_id === debit1FinancialEntity.id)?.sum ?? '0'),
-            defaultLocalCurrency,
-          ),
-          records: [],
-        };
-        financialEntityInfoMap.set(debit1FinancialEntity.id, financialEntityInfo);
-      }
-
-      const amount = Number(record.debit_local_amount1 ?? '0') * -1;
-
-      const coreInfo: Omit<
-        SingleSidedLedgerRecord,
-        'amount' | 'localCurrencyAmount' | 'counterParty' | 'balance'
-      > = {
-        id: record.id,
-        invoiceDate: record.invoice_date,
-        valueDate: record.value_date,
-        description: record.description,
-        reference: record.reference1,
-      };
-
-      const entityRecord: Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
-        counterParty?: IGetFinancialEntitiesByIdsResult;
-      } = {
-        ...coreInfo,
-        id: `${record.id}-debit1`,
-        amount: formatFinancialAmount(amount, defaultLocalCurrency),
-        counterParty: credit1FinancialEntity,
-      };
-
-      financialEntityInfo.records.push(entityRecord);
-    }
-
-    if (record.debit_entity2) {
-      if (!debit2FinancialEntity) {
-        throw new Error(`Financial entity ${record.debit_entity2} not found`);
-      }
-
-      let financialEntityInfo = financialEntityInfoMap.get(debit2FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
-          entity: debit2FinancialEntity,
-          openingBalance: formatFinancialAmount(
-            Number(ledgerBalance.find(r => r.entity_id === debit2FinancialEntity.id)?.sum ?? '0'),
-            defaultLocalCurrency,
-          ),
-          records: [],
-        };
-        financialEntityInfoMap.set(debit2FinancialEntity.id, financialEntityInfo);
-      }
-
-      const amount = Number(record.debit_local_amount2 ?? '0') * -1;
-
-      const coreInfo: Omit<
-        SingleSidedLedgerRecord,
-        'amount' | 'localCurrencyAmount' | 'counterParty' | 'balance'
-      > = {
-        id: record.id,
-        invoiceDate: record.invoice_date,
-        valueDate: record.value_date,
-        description: record.description,
-        reference: record.reference1,
-      };
-
-      const entityRecord: Omit<SingleSidedLedgerRecord, 'balance' | 'counterParty'> & {
-        counterParty?: IGetAllFinancialEntitiesResult;
-      } = {
-        ...coreInfo,
-        id: `${record.id}-debit2`,
-        amount: formatFinancialAmount(amount, defaultLocalCurrency),
-        counterParty: credit1FinancialEntity,
-      };
-
-      financialEntityInfo.records.push(entityRecord);
-    }
-
-    if (record.credit_entity1) {
-      if (!credit1FinancialEntity) {
-        throw new Error(`Financial entity ${record.credit_entity1} not found`);
-      }
-
-      let financialEntityInfo = financialEntityInfoMap.get(credit1FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
-          entity: credit1FinancialEntity,
-          openingBalance: formatFinancialAmount(
-            Number(ledgerBalance.find(r => r.entity_id === credit1FinancialEntity.id)?.sum ?? '0'),
-            defaultLocalCurrency,
-          ),
-          records: [],
-        };
-        financialEntityInfoMap.set(credit1FinancialEntity.id, financialEntityInfo);
-      }
-
-      const amount = Number(record.credit_local_amount1 ?? '0');
-
-      const coreInfo: Omit<
-        SingleSidedLedgerRecord,
-        'amount' | 'localCurrencyAmount' | 'counterParty' | 'balance'
-      > = {
-        id: record.id,
-        invoiceDate: record.invoice_date,
-        valueDate: record.value_date,
-        description: record.description,
-        reference: record.reference1,
-      };
-
-      const entityRecord: Omit<SingleSidedLedgerRecord, 'balance' | 'counterParty'> & {
-        counterParty?: IGetAllFinancialEntitiesResult;
-      } = {
-        ...coreInfo,
-        id: `${record.id}-credit1`,
-        amount: formatFinancialAmount(amount, defaultLocalCurrency),
-        counterParty: debit1FinancialEntity,
-      };
-
-      financialEntityInfo.records.push(entityRecord);
-    }
-
-    if (record.credit_entity2) {
-      if (!credit2FinancialEntity) {
-        throw new Error(`Financial entity ${record.credit_entity2} not found`);
-      }
-
-      let financialEntityInfo = financialEntityInfoMap.get(credit2FinancialEntity.id);
-
-      if (!financialEntityInfo) {
-        financialEntityInfo = {
-          entity: credit2FinancialEntity,
-          openingBalance: formatFinancialAmount(
-            Number(ledgerBalance.find(r => r.entity_id === credit2FinancialEntity.id)?.sum ?? '0'),
-            defaultLocalCurrency,
-          ),
-          records: [],
-        };
-        financialEntityInfoMap.set(credit2FinancialEntity.id, financialEntityInfo);
-      }
-
-      const amount = Number(record.credit_local_amount2 ?? '0');
-
-      const coreInfo: Omit<SingleSidedLedgerRecord, 'amount' | 'counterParty' | 'balance'> = {
-        id: record.id,
-        invoiceDate: record.invoice_date,
-        valueDate: record.value_date,
-        description: record.description,
-        reference: record.reference1,
-      };
-
-      const entityRecord: Omit<SingleSidedLedgerRecord, 'counterParty' | 'balance'> & {
-        counterParty?: IGetFinancialEntitiesByIdsResult;
-      } = {
-        ...coreInfo,
-        id: `${record.id}-credit2`,
-        amount: formatFinancialAmount(amount, defaultLocalCurrency),
-        counterParty: debit1FinancialEntity,
-      };
-
-      financialEntityInfo.records.push(entityRecord);
+  const balancesBeforeYear: [entityId: string, balance: number][] = [];
+  for (const { entity_id, sum } of openingBalances) {
+    if (entity_id) {
+      balancesBeforeYear.push([entity_id, Number(sum ?? '0')]);
     }
   }
-  const report: ResolversTypes['YearlyLedgerReport'] = {
+
+  // The same rule as the trial balance: a profit and loss account (by sort code) opens the year at
+  // zero, and what those accounts accumulated in the earlier years is one figure, the prior years'
+  // result. An account with no sort code is carried forward as a balance-sheet account.
+  const { openingBalances: openingByEntity, priorYearsResult } = closeProfitLossBalances(
+    balancesBeforeYear,
+    entityId => isProfitLossSortCode(financialEntitiesMap.get(entityId)?.sort_code),
+  );
+
+  // A card always opens at the account's exact opening balance, a remainder under one agora
+  // included, so that its running and closing balances agree with the trial balance: the full
+  // balance before the year for a balance-sheet account, zero for a profit and loss account.
+  const cards = new Map<string, Card>();
+  const cardOf = (entity: IGetAllFinancialEntitiesResult): Card => {
+    let card = cards.get(entity.id);
+    if (!card) {
+      card = {
+        entity,
+        openingBalance: formatFinancialAmount(
+          openingByEntity.get(entity.id) ?? 0,
+          defaultLocalCurrency,
+        ),
+        records: [],
+      };
+      cards.set(entity.id, card);
+    }
+    return card;
+  };
+
+  // Every account with an opening balance gets a card, with or without movements in the year,
+  // so that the openings of all the cards and the prior years' result add up to zero.
+  for (const [entityId, balance] of openingByEntity) {
+    if (Math.abs(balance) >= MIN_OPENING_BALANCE) {
+      cardOf(getEntity(entityId));
+    }
+  }
+
+  for (const record of ledgerRecords) {
+    assertRecordShape(record);
+
+    const debit1 = record.debit_entity1 ? getEntity(record.debit_entity1) : undefined;
+    const credit1 = record.credit_entity1 ? getEntity(record.credit_entity1) : undefined;
+
+    const addMovement = (
+      entityId: string | null,
+      slot: Slot,
+      amount: number,
+      counterParty: IGetAllFinancialEntitiesResult | undefined,
+    ) => {
+      if (!entityId) {
+        return;
+      }
+      cardOf(getEntity(entityId)).records.push({
+        id: `${record.id}-${slot}`,
+        invoiceDate: record.invoice_date,
+        valueDate: record.value_date,
+        description: record.description,
+        reference: record.reference1,
+        amount: formatFinancialAmount(amount, defaultLocalCurrency),
+        counterParty,
+      });
+    };
+
+    addMovement(
+      record.debit_entity1,
+      'debit1',
+      -Number(record.debit_local_amount1 ?? '0'),
+      credit1,
+    );
+    addMovement(
+      record.debit_entity2,
+      'debit2',
+      -Number(record.debit_local_amount2 ?? '0'),
+      credit1,
+    );
+    addMovement(
+      record.credit_entity1,
+      'credit1',
+      Number(record.credit_local_amount1 ?? '0'),
+      debit1,
+    );
+    addMovement(
+      record.credit_entity2,
+      'credit2',
+      Number(record.credit_local_amount2 ?? '0'),
+      debit1,
+    );
+  }
+
+  return {
     id: `${year}-ledger-report`,
     year,
-    financialEntitiesInfo: Array.from(financialEntityInfoMap.values())
+    priorYearsResult: formatFinancialAmount(priorYearsResult, defaultLocalCurrency),
+    financialEntitiesInfo: Array.from(cards.values())
       .map(({ entity, openingBalance, records: unsortedRecords }) => {
         const records = sortEntityRecordsAndAddBalance(openingBalance.raw, unsortedRecords);
         let totalCreditAmount = 0;
         let totalDebitAmount = 0;
-        records.map(r => {
+        for (const r of records) {
           if (r.amount.raw > 0) {
             totalCreditAmount += r.amount.raw;
           } else {
             totalDebitAmount -= r.amount.raw;
           }
-        });
-        const closingBalance = formatFinancialAmount(
-          records[records.length - 1].balance,
-          defaultLocalCurrency,
-        );
+        }
+        // An account with no movement in the year closes where it opened.
+        const closingBalance = records.length
+          ? records[records.length - 1].balance
+          : openingBalance.raw;
         return {
           entity,
           openingBalance,
           totalCredit: formatFinancialAmount(totalCreditAmount, defaultLocalCurrency),
           totalDebit: formatFinancialAmount(totalDebitAmount, defaultLocalCurrency),
-          closingBalance,
-          records: sortEntityRecordsAndAddBalance(openingBalance.raw, records),
+          closingBalance: formatFinancialAmount(closingBalance, defaultLocalCurrency),
+          records,
         };
       })
       .sort((a, b) => {
@@ -293,6 +210,24 @@ export const yearlyLedgerReport: ResolverFn<
         return diff;
       }),
   };
-
-  return report;
 };
+
+function assertRecordShape(record: IGetLedgerRecordsByDatesResult): void {
+  const imbalance = Math.abs(
+    Number(record.credit_local_amount1 ?? '0') +
+      Number(record.credit_local_amount2 ?? '0') -
+      Number(record.debit_local_amount1 ?? '0') -
+      Number(record.debit_local_amount2 ?? '0'),
+  );
+  if (imbalance > IMBALANCE_TOLERANCE) {
+    throw new GraphQLError(`Ledger record is not balanced (ID: ${record.id})`);
+  }
+  if (
+    record.debit_entity1 &&
+    record.debit_entity2 &&
+    record.credit_entity1 &&
+    record.credit_entity2
+  ) {
+    throw new GraphQLError(`Ledger record has more than 3 entities (ID: ${record.id})`);
+  }
+}

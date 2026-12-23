@@ -1,4 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
@@ -45,10 +46,10 @@ export function AccounterTableRow<T, U>(props: AccountTableRow<T, U>): ReactElem
         {props.moreInfo && (
           <TableCell>
             {moreInfoValue === null ? (
-              <p>No Data Related</p>
+              <p>{t('No Data Related')}</p>
             ) : (
-              <Button onClick={(): void => setOpened(!opened)} className="ml-auto">
-                More Info
+              <Button onClick={(): void => setOpened(!opened)} className="ms-auto">
+                {t('More Info')}
               </Button>
             )}
           </TableCell>
@@ -78,7 +79,7 @@ export function AccounterTable<T, U>(props: AccounterTableProps<T, U>): ReactNod
               setIsShowAll(prev => !prev);
             }}
           >
-            {isShowAll ? 'Hide All' : 'Show All'}
+            {isShowAll ? t('Hide All') : t('Show All')}
           </Button>
         ) : null}
       </div>
@@ -89,11 +90,11 @@ export function AccounterTable<T, U>(props: AccounterTableProps<T, U>): ReactNod
           tables nest a table in their "More Info" row. */}
       <Table className={cn(props.striped && '[&>tbody>tr:nth-child(odd)]:bg-gray-50')}>
         <TableHeader className={cn(props.stickyHeader && 'sticky top-0 z-20')}>
-          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-tl rounded-bl">
+          <TableRow className="px-10 py-10 title-font tracking-wider font-medium text-gray-900 text-sm bg-gray-100 rounded-ss rounded-es">
             {props.columns.map((c, index) =>
               c.disabled ? null : <TableHead key={String(index)}>{c.title}</TableHead>,
             )}
-            {props.moreInfo && <TableHead>More Info</TableHead>}
+            {props.moreInfo && <TableHead>{t('More Info')}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>

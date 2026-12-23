@@ -19,15 +19,18 @@ import {
   isOriginalGraphQLError,
   isUnexpectedGraphQLError,
 } from '../observability/graphql-errors.js';
+import { attachRequestLog } from '../observability/log-context.js';
 import {
+  getLogger,
   isGraphQLError,
-  log,
   markLogged,
   serializeError,
   wasLogged,
 } from '../observability/log.js';
 import type { AccounterContext, RequestLogState } from '../shared/types/index.js';
 import { correlationIdOf, requestIdOf } from './correlation-id-plugin.js';
+
+const { log } = getLogger(import.meta.url);
 
 /** `msg` of the one line written per GraphQL operation. */
 export const OPERATION_LOG_MSG = 'graphql-operation';
@@ -86,6 +89,8 @@ export function requestLogPlugin(): Plugin<AccounterContext> {
       // Yoga hands this same object to envelop as the operation's context, so `onExecute` and
       // `onExecutionResult` find the state on it.
       (context as Partial<AccounterContext>).requestLog = state;
+      // And on the request's log context, so every line written while handling it carries its ids.
+      attachRequestLog(state);
     },
     onParse({ context }) {
       return ({ result }) => {
@@ -268,19 +273,18 @@ function recordExecutionErrors(state: RequestLogState, result: ExecutionResult):
     return;
   }
 
-  let groups = errorGroups.get(state);
-  if (!groups) {
-    groups = new Map();
-    errorGroups.set(state, groups);
-  }
+  const groups = errorGroups.getOrInsertComputed(state, () => new Map());
   for (const { error, code, unexpected } of countErrors(state, errors)) {
     markLogged(error);
     const key = `${code ?? ''}\u0000${error.message}`;
-    let group = groups.get(key);
-    if (!group) {
-      group = { error, code, unexpected, detailLogged: chainWasLogged(error), count: 0, paths: [] };
-      groups.set(key, group);
-    }
+    const group = groups.getOrInsertComputed(key, () => ({
+      error,
+      code,
+      unexpected,
+      detailLogged: chainWasLogged(error),
+      count: 0,
+      paths: [],
+    }));
     group.count += 1;
     if (error.path && group.paths.length < MAX_LOGGED_PATHS) {
       group.paths.push(error.path.join('.'));

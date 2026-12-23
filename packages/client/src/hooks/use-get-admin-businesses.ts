@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from 'urql';
 import { AllAdminBusinessesDocument, type AllAdminBusinessesQuery } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useQueryErrorToast } from './use-query-error-toast.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query AllAdminBusinesses {
     allAdminBusinesses {
@@ -38,7 +39,7 @@ export const useGetAdminBusinesses = ({
     pause,
   });
 
-  useQueryErrorToast(error, 'admin businesses');
+  useQueryErrorToast(error, t('admin businesses'));
 
   const adminBusinesses = useMemo(() => {
     return data?.allAdminBusinesses?.slice().sort((a, b) => a.name.localeCompare(b.name)) ?? [];
@@ -56,7 +57,8 @@ export const useGetAdminBusinesses = ({
 
   return {
     fetching,
-    refresh: () => fetch(),
+    // Past the lookup cache (`lookupCacheExchange`): a refresh asks the server.
+    refresh: () => fetch({ requestPolicy: 'network-only' }),
     adminBusinesses,
     selectableAdminBusinesses,
     soleAdminBusinessId,

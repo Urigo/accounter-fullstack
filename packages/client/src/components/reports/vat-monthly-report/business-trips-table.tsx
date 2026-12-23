@@ -1,59 +1,42 @@
-import { useState, type ReactElement } from 'react';
-import { PanelTopClose, PanelTopOpen } from 'lucide-react';
-import type { OnChangeFn, RowSelectionState } from '@tanstack/react-table';
-import { Card } from '@/components/ui/card.js';
-import { VatReportBusinessTripsFieldsFragmentDoc } from '../../../gql/graphql.js';
-import { getFragmentData, type FragmentType } from '../../../gql/index.js';
-import { ChargesTable } from '../../charges/charges-table.js';
-import { Button } from '../../ui/button.js';
+import { useCallback, type ReactElement } from 'react';
+import { graphql } from 'react-relay';
+import type { VatReportFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
+import type { BusinessTripsTableQuery } from '../../../relay/__generated__/BusinessTripsTableQuery.graphql.js';
+import type { ChargesSectionProps } from './charges-section.js';
+import { LazyChargesSection } from './lazy-charges-section.js';
+import { vatReportVariables } from './utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
-/* GraphQL */ `
-  fragment VatReportBusinessTripsFields on VatReportResult {
-    businessTrips {
-      id
-      ...ChargeForChargesTableFields
+const businessTripsTableQuery = graphql`
+  query BusinessTripsTableQuery($filters: VatReportFilter!) {
+    vatReport(filters: $filters) {
+      businessTrips {
+        id
+        ...ChargeRowsTable_charges
+      }
     }
   }
 `;
 
-interface Props {
-  data?: FragmentType<typeof VatReportBusinessTripsFieldsFragmentDoc>;
-  rowSelection: RowSelectionState;
-  onRowSelectionChange: OnChangeFn<RowSelectionState>;
-}
-
+/** Charges of the month that belong to a business trip, fetched when the section opens. */
 export const BusinessTripsTable = ({
-  data,
-  rowSelection,
-  onRowSelectionChange,
-}: Props): ReactElement => {
-  const chargesData = getFragmentData(VatReportBusinessTripsFieldsFragmentDoc, data);
-  const [isOpened, setIsOpened] = useState(true);
-
+  filter,
+  ...props
+}: ChargesSectionProps & { filter: VatReportFilter }): ReactElement => {
+  const selectCharges = useCallback(
+    (data: BusinessTripsTableQuery['response']) => data.vatReport.businessTrips,
+    [],
+  );
   return (
-    <Card className="p-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-7.5"
-            onClick={(): void => setIsOpened(i => !i)}
-            disabled={!chargesData || chargesData.businessTrips.length === 0}
-          >
-            {isOpened ? <PanelTopClose className="size-5" /> : <PanelTopOpen className="size-5" />}
-          </Button>
-          Business Trips
-        </h2>
-      </div>
-      {isOpened && chargesData && (
-        <ChargesTable
-          data={chargesData.businessTrips}
-          rowSelection={rowSelection}
-          onRowSelectionChange={onRowSelectionChange}
-        />
+    <LazyChargesSection<BusinessTripsTableQuery>
+      title={t('Business trips')}
+      description={t(
+        'Charges of the month attached to a business trip. Their VAT is reported through the trip.',
       )}
-    </Card>
+      query={businessTripsTableQuery}
+      variables={vatReportVariables(filter)}
+      selectCharges={selectCharges}
+      {...props}
+    />
   );
 };

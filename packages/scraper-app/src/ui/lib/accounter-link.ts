@@ -1,10 +1,10 @@
 import type { MissingAccount } from '../../shared/ws-protocol.js';
 
 /**
- * The business's accounts tab in the Accounter web app, or `null` when `accounterWebUrl` isn't a
- * usable http(s) address.
+ * `path` inside the Accounter web app, or `null` when `accounterWebUrl` isn't a usable http(s)
+ * address.
  */
-function accountsTabUrl(accounterWebUrl: string, businessId: string): URL | null {
+function accounterPageUrl(accounterWebUrl: string, path: string): URL | null {
   let base: URL;
   try {
     base = new URL(accounterWebUrl);
@@ -12,15 +12,33 @@ function accountsTabUrl(accounterWebUrl: string, businessId: string): URL | null
     return null;
   }
   if (base.protocol !== 'http:' && base.protocol !== 'https:') return null;
-  // A trailing slash on the path makes the business path relative to all of it, so an Accounter
+  // A trailing slash on the path makes the page path relative to all of it, so an Accounter
   // served under a sub-path keeps it. A query or fragment in the address has no place in the link.
   base.search = '';
   base.hash = '';
   if (!base.pathname.endsWith('/')) base.pathname = `${base.pathname}/`;
+  return new URL(path, base);
+}
 
-  const url = new URL(`businesses/${encodeURIComponent(businessId)}`, base);
+/**
+ * The business's accounts tab in the Accounter web app, or `null` when `accounterWebUrl` isn't a
+ * usable http(s) address.
+ */
+function accountsTabUrl(accounterWebUrl: string, businessId: string): URL | null {
+  const url = accounterPageUrl(accounterWebUrl, `businesses/${encodeURIComponent(businessId)}`);
+  if (!url) return null;
   url.search = new URLSearchParams({ tab: 'accounts' }).toString();
   return url;
+}
+
+/**
+ * The charge's page in the Accounter web app, where a scraped row can be seen with the rest of its
+ * charge. `null` when the address isn't usable.
+ */
+export function buildChargeUrl(accounterWebUrl: string, chargeId: string): string | null {
+  return (
+    accounterPageUrl(accounterWebUrl, `charges/${encodeURIComponent(chargeId)}`)?.toString() ?? null
+  );
 }
 
 /**

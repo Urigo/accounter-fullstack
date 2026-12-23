@@ -3,6 +3,7 @@ import { Controller, type UseFormReturn } from 'react-hook-form';
 import { type InsertMiscExpenseInput, type UpdateMiscExpenseInput } from '../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX } from '../../../helpers/consts.js';
 import { useGetFinancialEntities } from '../../../hooks/use-get-financial-entities.js';
+import { t } from '../../../i18n/index.js';
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { ComboBox, CurrencyInput, DatePickerInput, DateTimePickerInput } from '../index.js';
@@ -31,17 +32,17 @@ export const ModifyMiscExpenseFields = ({
         name="creditorId"
         control={control}
         rules={{
-          required: isInsert ? 'Required' : undefined,
+          required: isInsert ? t('Required') : undefined,
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Creditor</FormLabel>
+            <FormLabel>{t('Creditor')}</FormLabel>
             <ComboBox
               {...field}
               data={financialEntities}
               value={field.value ?? undefined}
               disabled={fetchingFinancialEntities}
-              placeholder="Select creditor"
+              placeholder={t('Select creditor')}
               formPart
             />
             <FormMessage />
@@ -52,17 +53,17 @@ export const ModifyMiscExpenseFields = ({
         name="debtorId"
         control={control}
         rules={{
-          required: isInsert ? 'Required' : undefined,
+          required: isInsert ? t('Required') : undefined,
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Debtor</FormLabel>
+            <FormLabel>{t('Debtor')}</FormLabel>
             <ComboBox
               {...field}
               data={financialEntities}
               value={field.value ?? undefined}
               disabled={fetchingFinancialEntities}
-              placeholder="Select debtor"
+              placeholder={t('Select debtor')}
               formPart
             />
             <FormMessage />
@@ -73,14 +74,14 @@ export const ModifyMiscExpenseFields = ({
         name="amount"
         control={control}
         rules={{
-          required: isInsert ? 'Required' : undefined,
+          required: isInsert ? t('Required') : undefined,
         }}
         render={({ field: amountField, fieldState: amountFieldState }): ReactElement => (
           <Controller
             name="currency"
             control={control}
             rules={{
-              required: isInsert ? 'Required' : undefined,
+              required: isInsert ? t('Required') : undefined,
             }}
             render={({
               field: currencyCodeField,
@@ -91,11 +92,11 @@ export const ModifyMiscExpenseFields = ({
                 required={isInsert}
                 value={amountField.value ?? undefined}
                 error={amountFieldState.error?.message || currencyCodeFieldState.error?.message}
-                label="Amount"
+                label={t('Amount')}
                 currencyCodeProps={{
                   ...currencyCodeField,
                   required: isInsert,
-                  label: 'Currency',
+                  label: t('Currency'),
                 }}
               />
             )}
@@ -109,12 +110,12 @@ export const ModifyMiscExpenseFields = ({
           ...(isInsert ? { required: 'Required' } : {}),
           pattern: {
             value: TIMELESS_DATE_REGEX,
-            message: 'Date must be in format yyyy-mm-dd',
+            message: t('Date must be in format yyyy-mm-dd'),
           },
         }}
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel htmlFor="misc-expense-invoice-date">Invoice Date</FormLabel>
+            <FormLabel htmlFor="misc-expense-invoice-date">{t('Invoice Date')}</FormLabel>
             <FormControl>
               <DatePickerInput
                 id="misc-expense-invoice-date"
@@ -137,12 +138,12 @@ export const ModifyMiscExpenseFields = ({
           ...(isInsert ? { required: 'Required' } : {}),
           validate: (value?: Date | null) => {
             if (!value) return true;
-            return !Number.isNaN(value.getTime()) || 'Invalid date and time format';
+            return !Number.isNaN(value.getTime()) || t('Invalid date and time format');
           },
         }}
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel htmlFor="misc-expense-value-date">Value Date</FormLabel>
+            <FormLabel htmlFor="misc-expense-value-date">{t('Value Date')}</FormLabel>
             <FormControl>
               <DateTimePickerInput
                 id="misc-expense-value-date"
@@ -163,11 +164,11 @@ export const ModifyMiscExpenseFields = ({
         name="description"
         control={control}
         rules={{
-          required: isInsert ? 'Required' : undefined,
+          required: isInsert ? t('Required') : undefined,
         }}
         render={({ field }) => (
           <FormItem>
-            <FormLabel>Description</FormLabel>
+            <FormLabel>{t('Description')}</FormLabel>
             <FormControl>
               <Input {...field} required={isInsert} value={field.value ?? undefined} />
             </FormControl>

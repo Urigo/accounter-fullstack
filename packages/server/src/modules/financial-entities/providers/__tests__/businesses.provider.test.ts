@@ -83,9 +83,8 @@ describe('BusinessesProvider.getBusinessesByFilters', () => {
 
     expect(query).toHaveBeenCalledTimes(1);
     const [, values] = query.mock.calls[0];
-    expect(values).toContain('ISR');
-    expect(values).toContain('USA');
-    expect(values).not.toContain('isr');
+    // The country codes go to Postgres as one array parameter.
+    expect(values).toContainEqual(['ISR', 'USA']);
     expect(values).not.toContain('   ');
   });
 

@@ -27,6 +27,7 @@ import type { IGetTransactionsByChargeIdsResult } from '../../../../transactions
 import { ledgerEntryFromDocument } from '../../../helpers/common-charge-ledger.helper.js';
 import { generateDepreciationDisposalsLedger } from '../../../helpers/depreciation-disposal-ledger.helper.js';
 import { BalanceCancellationProvider } from '../../../providers/balance-cancellation.provider.js';
+import { SalaryReimbursementsProvider } from '../../../../payroll/providers/salary-reimbursements.provider.js';
 import { UnbalancedBusinessesProvider } from '../../../providers/unbalanced-businesses.provider.js';
 import { generateLedgerRecordsForCommonCharge } from '../common-ledger-generation.resolver.js';
 import {
@@ -253,6 +254,7 @@ function makeInjector(options: {
         BalanceCancellationProvider,
         { getBalanceCancellationByChargesIdLoader: { load: async () => [] } },
       ],
+      [SalaryReimbursementsProvider, { getByReimbursedChargeId: async () => [] }],
       [
         BusinessesProvider,
         {

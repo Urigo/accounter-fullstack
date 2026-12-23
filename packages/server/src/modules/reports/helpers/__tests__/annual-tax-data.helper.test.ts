@@ -1,18 +1,23 @@
 import type { Injector } from 'graphql-modules';
+import type { AdminContext } from '../../../admin-context/types.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { CorporateTaxesProvider } from '../../../corporate-taxes/providers/corporate-taxes.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import type { IGetAllFinancialEntitiesResult } from '../../../financial-entities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import type { IGetLedgerRecordsByDatesResult } from '../../../ledger/types.js';
+import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { SortCodesProvider } from '../../../sort-codes/providers/sort-codes.provider.js';
 import type { IGetAllSortCodesResult } from '../../../sort-codes/types.js';
 import { loadAnnualTaxData } from '../annual-tax-data.helper.js';
-import { calculateTaxAmounts } from '../tax.helper.js';
+import { calculateYearTax } from '../tax.helper.js';
 
-vi.mock('../tax.helper.js', async importOriginal => ({
-  ...(await importOriginal<typeof import('../tax.helper.js')>()),
-  calculateTaxAmounts: vi.fn(async () => ({ taxableIncomeAmount: 1234 })),
-}));
+vi.mock('../tax.helper.js', async importOriginal => {
+  const original = await importOriginal<typeof import('../tax.helper.js')>();
+  return { ...original, calculateYearTax: vi.fn(original.calculateYearTax) };
+});
 
 const OWNER_ID = 'owner';
 
@@ -58,7 +63,41 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
   const providers = new Map<unknown, unknown>([
     [LedgerProvider, { getLedgerRecordsByDates }],
     [FinancialEntitiesProvider, { getAllFinancialEntities: async () => FINANCIAL_ENTITIES }],
-    [SortCodesProvider, { getAllSortCodes: async () => SORT_CODES }],
+    [
+      SortCodesProvider,
+      {
+        getAllSortCodes: async () => SORT_CODES,
+        // the tax treatments of the owner's sort codes, read by the tax computation
+        getSortCodesByOwnerIdLoader: { load: async () => SORT_CODES },
+      },
+    ],
+    // read by the tax computation (`calculateTaxAmounts`)
+    [
+      AdminContextProvider,
+      {
+        // the session's active business is another one: its settings must never be read
+        getVerifiedAdminContext: vi.fn(async () => ({
+          ownerId: 'active-business',
+          general: { taxCategories: {} },
+          foreignSecurities: { taxCategories: {} },
+        })),
+        adminContextByOwnerIdLoader: {
+          load: vi.fn(async (ownerId: string) => ({
+            ownerId,
+            general: { taxCategories: {} },
+            foreignSecurities: { taxCategories: {} },
+          })),
+        },
+      },
+    ],
+    [
+      CorporateTaxesProvider,
+      {
+        getCorporateTaxByCorporateIdAndDate: async () => ({ tax_rate: '23', original_tax_rate: '23' }),
+      },
+    ],
+    [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],
+    [TaxCategoriesProvider, { getAllTaxCategories: async () => [] }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   return { injector, getLedgerRecordsByDates };
@@ -66,7 +105,7 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
 
 describe('loadAnnualTaxData', () => {
   beforeEach(() => {
-    vi.mocked(calculateTaxAmounts).mockClear();
+    vi.mocked(calculateYearTax).mockClear();
   });
 
   it("reads the owner's books up to the end of the year", async () => {
@@ -138,15 +177,53 @@ describe('loadAnnualTaxData', () => {
     const { injector } = fakeInjector();
     const data = await loadAnnualTaxData(injector, OWNER_ID, 2025);
 
-    expect(calculateTaxAmounts).toHaveBeenCalledOnce();
-    expect(calculateTaxAmounts).toHaveBeenCalledWith(
+    expect(calculateYearTax).toHaveBeenCalledOnce();
+    expect(calculateYearTax).toHaveBeenCalledWith(
       injector,
       2025,
-      data.decoratedLedgerRecords,
-      900,
-      -600,
-      4100,
+      data.decoratedLedgerByYear,
+      data.profitLossByYear,
+      undefined,
+      OWNER_ID,
     );
-    expect(data.taxAmounts).toEqual({ taxableIncomeAmount: 1234 });
+    // 4100 profit + 900 R&D add-back − 600 (a third of the three years' R&D)
+    expect(data.taxAmounts.taxableIncomeAmount).toBe(4400);
+  });
+
+  it("uses the given admin context instead of the session's", async () => {
+    const { injector } = fakeInjector();
+    const getVerifiedAdminContext = vi.spyOn(
+      injector.get(AdminContextProvider),
+      'getVerifiedAdminContext',
+    );
+    const adminContext = {
+      ownerId: OWNER_ID,
+      general: { taxCategories: {} },
+      foreignSecurities: { taxCategories: {} },
+    } as unknown as AdminContext;
+    await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);
+
+    expect(vi.mocked(calculateYearTax).mock.calls[0]?.[4]).toBe(adminContext);
+    expect(getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it("reads the owner's own admin context when none is given, never the session's", async () => {
+    const { injector } = fakeInjector();
+    const provider = injector.get(AdminContextProvider);
+    await loadAnnualTaxData(injector, OWNER_ID, 2025);
+
+    expect(provider.adminContextByOwnerIdLoader.load).toHaveBeenCalledWith(OWNER_ID);
+    expect(provider.getVerifiedAdminContext).not.toHaveBeenCalled();
+  });
+
+  it('refuses an owner without an admin context instead of using the session settings', async () => {
+    const { injector } = fakeInjector();
+    vi.mocked(injector.get(AdminContextProvider).adminContextByOwnerIdLoader.load).mockResolvedValue(
+      null,
+    );
+
+    await expect(loadAnnualTaxData(injector, OWNER_ID, 2025)).rejects.toThrow(
+      /has no admin context/,
+    );
   });
 });

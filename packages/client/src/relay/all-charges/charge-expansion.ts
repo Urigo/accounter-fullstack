@@ -42,6 +42,7 @@ export const chargeExpansionFragment = graphql`
   fragment ChargeExpansion_charge on Charge {
     id
     __typename
+    ownerId
     metadata {
       transactionsCount
       documentsCount
@@ -53,9 +54,16 @@ export const chargeExpansionFragment = graphql`
       depreciationDisposalsCount
       isLedgerLocked
       openDocuments
+      paymentsAwaitingReceipt {
+        id
+      }
     }
     totalAmount {
       raw
+    }
+    discussionSummary {
+      total
+      open
     }
     ...ChargeExpansionDocumentsGalleryFields_charge @defer
     ...ChargeExpansionTableDocumentsFields_charge @defer
@@ -127,6 +135,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         additionalDocuments {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Document {
             id
             documentType
@@ -213,7 +225,7 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionChargeLedgerRecordsTableFields_charge on Charge {
         id
-        ledger {
+        ledger(generateIfMissing: true) {
           __typename
           records {
             id
@@ -366,9 +378,17 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
         id
         transactions {
           id
+          discussionSummary {
+            total
+            open
+          }
           ... on Transaction {
             id
             isFee
+            swiftStatus {
+              state
+              description
+            }
             chargeId
             eventDate
             effectiveDate
@@ -439,6 +459,10 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
             ... on Transaction {
               id
               isFee
+              swiftStatus {
+                state
+                description
+              }
               chargeId
               eventDate
               effectiveDate
@@ -565,6 +589,13 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   raw
                   formatted
                 }
+                eventDate {
+                  id
+                  date
+                  source
+                  note
+                  isLocked
+                }
               }
             }
           }
@@ -679,7 +710,13 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
     fragment: graphql`
       fragment ChargeExpansionChargesTableErrorsFields_charge on Charge {
         id
-        errorsLedger: ledger {
+        generalFeesSuggestion {
+          taxCategory {
+            id
+            name
+          }
+        }
+        errorsLedger: ledger(generateIfMissing: true) {
           exchangeRateGaps {
             entity {
               id
@@ -699,6 +736,11 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
           validate {
             errors
             missingSecuritiesTaxCategories
+            missingAdminContextTaxCategories
+            missingSecurityPrices {
+              year
+              count
+            }
             missingFinancialAccountTaxCategories {
               currency
               ownerId

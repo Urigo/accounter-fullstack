@@ -1,10 +1,14 @@
 import { useMemo, type ReactElement } from 'react';
 import { Fullscreen } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { Button } from '@/components/ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { encodeFilters } from '@/router/routes.js';
-import { BusinessExtendedInfo } from '../../business-ledger/business-extended-info.js';
+import { t } from '../../../i18n/index.js';
+import {
+  BusinessExtendedInfo,
+  prefetchBusinessExtendedInfo,
+} from '../../business-ledger/business-extended-info.js';
 import { EntityYearFilter } from '../entity-year-filter.js';
 import { useEntityYear, type EntityYear, type EntityYearRange } from '../use-entity-year.js';
 import { useOwnerScopeIds } from '../use-owner-scope-ids.js';
@@ -19,6 +23,20 @@ function getFullscreenHref(path: string, range: EntityYearRange | null): string 
     return path;
   }
   return `${path}?${new URLSearchParams({ [LEDGER_FILTERS_PARAM]: filters })}`;
+}
+
+/** The table's filter for the year range (null for all years). Its prefetch builds the same one. */
+function balanceFilter(ownerIds: string[] | undefined, range: EntityYearRange | null) {
+  return { ownerIds, fromDate: range?.fromDate, toDate: range?.toDate };
+}
+
+/** Fetches the section for a year range (null for all years) before it opens. */
+export function prefetchBalanceSection(
+  entityId: string,
+  ownerIds: string[] | undefined,
+  range: EntityYearRange | null,
+): Promise<void> | null {
+  return prefetchBusinessExtendedInfo(entityId, balanceFilter(ownerIds, range));
 }
 
 interface Props {
@@ -57,20 +75,17 @@ export function BalanceSection({
 
   const { year, setYear, range, ...bounds } = useEntityYear(defaultYear, { minYear, maxYear });
 
-  const filter = useMemo(
-    () => ({ ownerIds, fromDate: range?.fromDate, toDate: range?.toDate }),
-    [ownerIds, range],
-  );
+  const filter = useMemo(() => balanceFilter(ownerIds, range), [ownerIds, range]);
 
   return (
     <Card>
       <CardHeader className="flex w-full flex-row flex-wrap items-center justify-between gap-y-2 space-y-0">
         <div>
-          <CardTitle>Balance</CardTitle>
+          <CardTitle>{t('Balance')}</CardTitle>
           <CardDescription>
             {year === 'all'
-              ? 'Balance overview of all years'
-              : `Movements in ${year} (opening balance not included)`}
+              ? t('Balance overview of all years')
+              : t('Movements in {year} (opening balance not included)', { year })}
           </CardDescription>
         </div>
         <div className="flex items-end gap-2">
@@ -84,7 +99,7 @@ export function BalanceSection({
           <Button asChild variant="outline" size="icon">
             <Link
               to={getFullscreenHref(fullscreenHref, range)}
-              aria-label="Open full-screen ledger"
+              aria-label={t('Open full-screen ledger')}
             >
               <Fullscreen />
             </Link>

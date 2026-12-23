@@ -1,4 +1,4 @@
-import { matchRoutes } from 'react-router-dom';
+import { matchRoutes } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { routes } from '@/router/config.js';
 import { ROUTES } from '@/router/routes.js';
@@ -38,6 +38,15 @@ describe('annual-audit links', () => {
     expect(ROUTES.REPORTS.FORM_901A()).toBe('/reports/901a');
     expect(auditLinkAction('FORM_901A', 'Generate 901א', YEAR)).toMatchObject({
       href: '/reports/901a?year=2025',
+      unavailable: false,
+    });
+  });
+
+  it('builds Form 973 from ROUTES and links it to its registered screen', () => {
+    expect(ROUTES.REPORTS.FORM_973(YEAR)).toBe('/reports/973?year=2025');
+    expect(ROUTES.REPORTS.FORM_973()).toBe('/reports/973');
+    expect(auditLinkAction('FORM_973', 'Generate 973', YEAR)).toMatchObject({
+      href: '/reports/973?year=2025',
       unavailable: false,
     });
   });

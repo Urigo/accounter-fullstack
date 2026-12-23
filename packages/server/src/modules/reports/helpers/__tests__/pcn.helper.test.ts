@@ -9,6 +9,7 @@ import {
   getTotalVAT,
   getVatIdForTransaction,
   getVatReportSummaryRecords,
+  isSamePcn874Content,
   transactionsFromVatReportRecords,
 } from '../pcn.helper.js';
 import { EntryType, validatePcn874 } from '@accounter/pcn874-generator';
@@ -1703,5 +1704,58 @@ describe('pcn.helper', () => {
 
   it('should load test file', () => {
     expect(true).toBe(true);
+  });
+});
+
+describe('PCN874 record order', () => {
+  // Documents of one day, as a month often has: several suppliers, two of them with the same
+  // amount, and a sale. Each permutation stands for another order the tax adjustments finished in.
+  const sameDay = [
+    createMockVatRecord({ documentId: 'doc-a', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '511111111', documentSerial: '100', localAmountBeforeVAT: 500 }),
+    createMockVatRecord({ documentId: 'doc-b', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '511111111', documentSerial: '100', localAmountBeforeVAT: 500 }),
+    createMockVatRecord({ documentId: 'doc-c', isExpense: true, pcn874RecordType: EntryType.INPUT_REGULAR, vatNumber: '522222222', documentSerial: '7', localAmountBeforeVAT: 300 }),
+    createMockVatRecord({ documentId: 'doc-d', documentSerial: '42', localAmountBeforeVAT: 1000 }),
+  ];
+  const permutations = <T,>(items: T[]): T[][] =>
+    items.length <= 1
+      ? [items]
+      : items.flatMap((item, index) =>
+          permutations([...items.slice(0, index), ...items.slice(index + 1)]).map(rest => [item, ...rest]),
+        );
+
+  it('gives the same lines in the same order whatever order the records arrive in', () => {
+    const results = permutations(sameDay).map(records =>
+      JSON.stringify(transactionsFromVatReportRecords(records)),
+    );
+    expect(new Set(results).size).toBe(1);
+  });
+
+  it('still orders records by invoice date first', () => {
+    const transactions = transactionsFromVatReportRecords([
+      createMockVatRecord({ documentId: 'late', documentDate: '2024-01-20' }),
+      createMockVatRecord({ documentId: 'early', documentDate: '2024-01-03' }),
+    ]);
+    expect(transactions.map(t => t.invoiceDate)).toEqual(['20240103', '20240120']);
+  });
+});
+
+describe('isSamePcn874Content', () => {
+  const header = 'O123456789202401';
+  const file = (...lines: string[]) => [header, ...lines, 'X123456789'].join('\r\n');
+
+  it('treats the same lines in another order as the same file', () => {
+    expect(isSamePcn874Content(file('S1', 'T2', 'T3'), file('T3', 'S1', 'T2'))).toBe(true);
+  });
+
+  it('sees a changed, added or missing line', () => {
+    expect(isSamePcn874Content(file('S1', 'T2'), file('S1', 'T9'))).toBe(false);
+    expect(isSamePcn874Content(file('S1', 'T2'), file('S1', 'T2', 'T3'))).toBe(false);
+    expect(isSamePcn874Content(file('S1', 'T2', 'T2'), file('S1', 'T2', 'S1'))).toBe(false);
+  });
+
+  it('sees a changed header', () => {
+    expect(isSamePcn874Content(file('S1'), file('S1').replace(header, 'O123456789202402'))).toBe(
+      false,
+    );
   });
 });

@@ -3,7 +3,6 @@ import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decode } from 'iconv-lite';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
@@ -47,6 +46,10 @@ const CHARGE_ID = makeUUID('charge', 'shaam6111-charge');
 /** A valid company number (51…) and withholding file number (9…), check digits included */
 const COMPANY_NUMBER = '516123452';
 const WITHHOLDING_FILE_NUMBER = '937000008';
+/** The header's business description comes from the year's form 1214 profile */
+const BUSINESS_DESCRIPTION = 'פיתוח תוכנה לבדיקות';
+/** The industry code (מספר ענף) set on the admin business */
+const INDUSTRY_CODE = '6201';
 
 const entityId = (name: string) => makeUUID('tax-category', `shaam6111-${name}`);
 const ENTITIES = {
@@ -82,6 +85,12 @@ const SHAAM_6111_QUERY = /* GraphQL */ `
         header {
           taxYear
           withholdingTaxFileNumber
+          businessDescription
+          industryCode
+          businessType
+          auditOpinionType
+          ifrsReportingOption
+          isPartnership
           profitLossEntryCount
           taxAdjustmentEntryCount
           balanceSheetEntryCount
@@ -147,6 +156,12 @@ type Shaam6111Response = {
         profitLossEntryCount: number;
         taxAdjustmentEntryCount: number;
         balanceSheetEntryCount: number;
+        businessDescription: string | null;
+        industryCode: string;
+        businessType: string | null;
+        auditOpinionType: string | null;
+        ifrsReportingOption: string;
+        isPartnership: boolean;
       };
       profitAndLoss: Entry[];
       taxAdjustment: Entry[];
@@ -226,6 +241,14 @@ async function removeFixture() {
       CHARGE_ID,
     ]);
     await client.query(`DELETE FROM ${qualifyTable('charges')} WHERE id = $1`, [CHARGE_ID]);
+    await client.query(
+      `DELETE FROM ${qualifyTable('report_1214_profiles')} WHERE owner_id = $1 AND year = 2025`,
+      [ADMIN_ID],
+    );
+    await client.query(
+      `DELETE FROM ${qualifyTable('shaam6111_settings')} WHERE owner_id = $1 AND year = 2025`,
+      [ADMIN_ID],
+    );
     await client.query(`DELETE FROM ${qualifyTable('financial_entities')} WHERE id = ANY($1)`, [
       Object.keys(ENTITIES).map(name => entityId(name)),
     ]);
@@ -254,11 +277,20 @@ async function seedFixture() {
     await client.query("SELECT set_config('app.current_business_id', $1, true)", [ADMIN_ID]);
     // The seeded admin's `businesses_admin` row is shared with other suites running in parallel,
     // which may create or delete it: ensure it before every test, and never delete it.
+    // the 6111 header facts that live on the admin business (industry code, business type, methods)
     await client.query(
-      `INSERT INTO ${qualifyTable('businesses_admin')} (id, owner_id, company_tax_id)
-       VALUES ($1, $1, $2)
-       ON CONFLICT (id) DO UPDATE SET company_tax_id = EXCLUDED.company_tax_id`,
-      [ADMIN_ID, WITHHOLDING_FILE_NUMBER],
+      `INSERT INTO ${qualifyTable('businesses_admin')}
+         (id, owner_id, company_tax_id, industry_code, business_type, reporting_method,
+          accounting_method, accounting_system)
+       VALUES ($1, $1, $2, $3, 'SERVICE', 'ACCRUAL', 'DOUBLE_ENTRY', 'COMPUTERIZED')
+       ON CONFLICT (id) DO UPDATE SET
+         company_tax_id = EXCLUDED.company_tax_id,
+         industry_code = EXCLUDED.industry_code,
+         business_type = EXCLUDED.business_type,
+         reporting_method = EXCLUDED.reporting_method,
+         accounting_method = EXCLUDED.accounting_method,
+         accounting_system = EXCLUDED.accounting_system`,
+      [ADMIN_ID, WITHHOLDING_FILE_NUMBER, INDUSTRY_CODE],
     );
     // deleting the row cascades to `business_users`, so the dev-bypass user is re-linked too
     await client.query(
@@ -269,6 +301,22 @@ async function seedFixture() {
     await client.query(
       `INSERT INTO ${qualifyTable('charges')} (id, owner_id, user_description) VALUES ($1, $2, $3)`,
       [CHARGE_ID, ADMIN_ID, '6111 books'],
+    );
+    // 882 (accounting standards) and 876 (partnership) are answered in the year's 1214 profile
+    await client.query(
+      `INSERT INTO ${qualifyTable('report_1214_profiles')} (owner_id, year, company, declarations)
+       VALUES ($1, 2025, $2, $3)`,
+      [
+        ADMIN_ID,
+        JSON.stringify({ occupationDescription: BUSINESS_DESCRIPTION }),
+        JSON.stringify({ appliesAccountingStandards: false, partnerInPartnership: false }),
+      ],
+    );
+    // the audit opinion is the 6111's own, set every year
+    await client.query(
+      `INSERT INTO ${qualifyTable('shaam6111_settings')} (owner_id, year, header)
+       VALUES ($1, 2025, $2)`,
+      [ADMIN_ID, JSON.stringify({ auditOpinionType: 'UNQUALIFIED' })],
     );
     for (const { key, name, defaultIrsCode } of SORT_CODES) {
       await client.query(
@@ -352,10 +400,10 @@ beforeAll(async () => {
         sort_code: number | null;
         irs_code: number | null;
       }>(
-        `SELECT uc.untaxable_gifts_tax_category_id, fe.sort_code, fe.irs_code
-         FROM ${qualifyTable('user_context')} uc
-         JOIN ${qualifyTable('financial_entities')} fe ON fe.id = uc.untaxable_gifts_tax_category_id
-         WHERE uc.owner_id = $1`,
+        `SELECT ba.untaxable_gifts_tax_category_id, fe.sort_code, fe.irs_code
+         FROM ${qualifyTable('businesses_admin')} ba
+         JOIN ${qualifyTable('financial_entities')} fe ON fe.id = ba.untaxable_gifts_tax_category_id
+         WHERE ba.id = $1`,
         [ADMIN_ID],
       );
       giftsEntityId = gifts.rows[0].untaxable_gifts_tax_category_id;
@@ -398,9 +446,13 @@ afterAll(async () => {
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
-    // Restore the shared row's withholding file number; the row itself stays (see seedFixture)
+    // Restore the shared row's withholding file number and clear the 6111 header facts; the row
+    // itself stays (see seedFixture)
     await client.query(
-      `UPDATE ${qualifyTable('businesses_admin')} SET company_tax_id = $2 WHERE id = $1`,
+      `UPDATE ${qualifyTable('businesses_admin')}
+       SET company_tax_id = $2, industry_code = NULL, business_type = NULL,
+           reporting_method = NULL, accounting_method = NULL, accounting_system = NULL
+       WHERE id = $1`,
       [ADMIN_ID, originalCompanyTaxId],
     );
   });
@@ -414,11 +466,21 @@ describe('SHAAM 6111 report', () => {
     });
     const { data, validation } = shaam6111;
 
-    expect(validation.issues).toEqual([]);
+    // INFO only: the shared admin context may have no dividend category (585)
+    expect(validation.issues.filter(issue => issue.severity !== 'INFO')).toEqual([]);
     expect(validation.isValid).toBe(true);
     expect(data.individualOrCompany).toBe('COMPANY');
     expect(data.header.taxYear).toBe('2025');
     expect(data.header.withholdingTaxFileNumber).toBe(WITHHOLDING_FILE_NUMBER);
+    expect(data.header.businessDescription).toBe(BUSINESS_DESCRIPTION);
+    // each header fact from its home: the admin business, the 1214 profile, the 6111 settings
+    expect(data.header).toMatchObject({
+      industryCode: INDUSTRY_CODE,
+      businessType: 'SERVICE',
+      auditOpinionType: 'UNQUALIFIED',
+      ifrsReportingOption: 'NONE',
+      isPartnership: false,
+    });
 
     // P&L: only 2025
     expect(amountOf(data.profitAndLoss, 1040)).toBe(100_000);
@@ -427,12 +489,14 @@ describe('SHAAM 6111 report', () => {
     expect(amountOf(data.profitAndLoss, 6666)).toBe(38_000);
     expect(amountOf(data.profitAndLoss, 5610)).toBe(9000);
 
-    // Tax adjustment: gifts are added back as excess expenses
+    // Tax adjustment: gifts are added back with the other additions (190)
     expect(amountOf(data.taxAdjustment, 100)).toBe(38_000);
-    expect(amountOf(data.taxAdjustment, 110)).toBe(2000);
+    expect(amountOf(data.taxAdjustment, 110)).toBe(0);
+    expect(amountOf(data.taxAdjustment, 190)).toBe(2000);
     expect(amountOf(data.taxAdjustment, 370)).toBe(2000);
     expect(amountOf(data.taxAdjustment, 400)).toBe(40_000);
     expect(amountOf(data.taxAdjustment, 500)).toBe(40_000);
+    expect(amountOf(data.taxAdjustment, 585) ?? 0).toBe(0);
 
     // Balance sheet: cumulative, with the bank on its sort code's default IRS code (7110)
     expect(amountOf(data.balanceSheet, 7110)).toBe(100_000 - 60_000 - 2000);
@@ -472,7 +536,7 @@ describe('SHAAM 6111 report', () => {
     const bytes = Buffer.from(encodedContent, 'base64');
     expect(bytes).toHaveLength(8612 + 3);
     expect([...bytes.subarray(-3)]).toEqual([0x0d, 0x0a, 0x1a]);
-    expect(decode(bytes.subarray(0, 8612), 'windows-1255')).toBe(reportContent);
+    expect(new TextDecoder('windows-1255').decode(bytes.subarray(0, 8612))).toBe(reportContent);
     expect(reportContent.slice(0, 9)).toBe(COMPANY_NUMBER);
     expect(reportContent.slice(9, 13)).toBe('2025');
   });

@@ -4,7 +4,7 @@ import { DEFAULT_OPERATION_LIMITS } from './plugins/operation-limit-defaults.js'
 
 /**
  * `environment.ts` reads `process.env` at import time, so each case needs a
- * fresh module registry. dotenv does not override variables already present in
+ * fresh module registry. The env-file loader does not override variables already present in
  * `process.env`, so the values set here win over any local `.env`.
  */
 async function loadEnv(overrides: Record<string, string>) {
@@ -228,12 +228,22 @@ describe('watchdogCeilingProblems', () => {
 });
 
 describe('server log level', () => {
-  const KEYS = ['SERVER_LOG_LEVEL', 'DEBUG', ...Object.keys(REQUIRED)];
+  const KEYS = [
+    'SERVER_LOG_LEVEL',
+    'SERVER_LOG_LEVEL_OVERRIDES',
+    'RELEASE',
+    'RENDER_GIT_COMMIT',
+    'DEBUG',
+    ...Object.keys(REQUIRED),
+  ];
   let original: Record<string, string | undefined>;
 
   beforeEach(() => {
     original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
     delete process.env['SERVER_LOG_LEVEL'];
+    delete process.env['SERVER_LOG_LEVEL_OVERRIDES'];
+    delete process.env['RELEASE'];
+    delete process.env['RENDER_GIT_COMMIT'];
     delete process.env['DEBUG'];
   });
 
@@ -261,6 +271,11 @@ describe('server log level', () => {
     expect(env.logging.level).toBe('info');
   });
 
+  it('accepts silent', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'silent' });
+    expect(env.logging.level).toBe('silent');
+  });
+
   it('accepts an explicit level', async () => {
     const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'debug' });
     expect(env.logging.level).toBe('debug');
@@ -269,6 +284,37 @@ describe('server log level', () => {
   it('rejects an unknown level at startup', async () => {
     await expect(loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL: 'verbose' })).rejects.toBeDefined();
   });
+
+  it.each([
+    ['neither is set', {}, undefined],
+    ['only Render sets the commit', { RENDER_GIT_COMMIT: 'abc123' }, 'abc123'],
+    ['RELEASE is set', { RELEASE: 'v1.2.3', RENDER_GIT_COMMIT: 'abc123' }, 'v1.2.3'],
+  ])(
+    'takes release from RELEASE, else RENDER_GIT_COMMIT, when %s',
+    async (_, overrides, release) => {
+      const env = await loadEnv({ ...REQUIRED, ...overrides });
+      expect(env.logging.release).toBe(release);
+    },
+  );
+
+  it('has no per-module levels by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: '' });
+    expect(env.logging.moduleLevels).toEqual({});
+  });
+
+  it('parses per-module levels', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: 'deel=debug, db=warn,' });
+    expect(env.logging.moduleLevels).toEqual({ deel: 'debug', db: 'warn' });
+  });
+
+  it.each(['deel', 'deel=verbose', '=debug', 'deel=debug=warn'])(
+    'rejects the malformed per-module level %s at startup',
+    async value => {
+      await expect(
+        loadEnv({ ...REQUIRED, SERVER_LOG_LEVEL_OVERRIDES: value }),
+      ).rejects.toBeDefined();
+    },
+  );
 });
 
 describe('dev auth bypass', () => {
@@ -306,6 +352,40 @@ describe('dev auth bypass', () => {
 
   it('rejects any other value at startup', async () => {
     await expect(loadEnv({ ...REQUIRED, ALLOW_DEV_AUTH: 'true' })).rejects.toBeDefined();
+  });
+});
+
+describe('server port', () => {
+  const KEYS = ['SERVER_PORT', ...Object.keys(REQUIRED)];
+  let original: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    original = Object.fromEntries(KEYS.map(key => [key, process.env[key]]));
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    vi.resetModules();
+  });
+
+  it('listens on 4000 by default', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '' });
+    expect(env.general.serverPort).toBe(4000);
+  });
+
+  it('honours an explicit port', async () => {
+    const env = await loadEnv({ ...REQUIRED, SERVER_PORT: '4020' });
+    expect(env.general.serverPort).toBe(4020);
+  });
+
+  it.each(['0', '65536', 'abc', '40.5'])('rejects SERVER_PORT=%s at startup', async value => {
+    await expect(loadEnv({ ...REQUIRED, SERVER_PORT: value })).rejects.toBeDefined();
   });
 });
 

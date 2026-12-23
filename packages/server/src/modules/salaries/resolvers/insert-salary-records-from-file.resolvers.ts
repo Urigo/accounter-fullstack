@@ -1,7 +1,9 @@
 import { GraphQLError } from 'graphql';
 import xlsx from 'node-xlsx';
+import type { OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
+import { isFinalizedMonthsError } from '../helpers/finalized-month-lock.helper.js';
 import { EmployeesProvider } from '../providers/employees.provider.js';
 import { FundsProvider } from '../providers/funds.provider.js';
 import { SalariesProvider } from '../providers/salaries.provider.js';
@@ -102,6 +104,29 @@ function validateNumericCell(
   return cell;
 }
 
+/**
+ * A number from a row the sheet may not have: null when the row or the cell is missing. Used for
+ * figures that older sheets do not carry, such as the month-end vacation balance.
+ */
+function optionalNumericCell(
+  salaryData: ReturnType<typeof xlsx.parse<unknown[]>>[number]['data'],
+  category: string,
+  columnNum: number,
+): number | null {
+  const row = salaryData.find(row => Array.isArray(row) && row[1] === category);
+  if (!Array.isArray(row)) {
+    return null;
+  }
+  const cell = row[columnNum];
+  if (cell == null || cell === '') {
+    return null;
+  }
+  if (typeof cell !== 'number') {
+    throw new SalaryError(`Invalid ${category} in column ${columnNum + 1}: ${cell}`);
+  }
+  return cell;
+}
+
 export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['insertSalaryRecordsFromFile'] =
   async (_, { file, chargeId }, { injector }) => {
     try {
@@ -121,6 +146,9 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
 
       const rawSalaryMonth = salaryRawData[1][3];
       const salaryMonth = getFormattedSalaryMonth(rawSalaryMonth);
+
+      // Refuse the whole file before anything is created when its month is locked
+      await injector.get(SalariesProvider).assertSalaryMonthsEditable([salaryMonth]);
 
       const salaryData = validateGenericSalaryData(salaryRawData);
 
@@ -161,7 +189,8 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         throw new SalaryError('Failed to get or generate salary charge');
       }
 
-      const salaryRecords: Array<IInsertSalaryRecordsParams['salaryRecords'][0]> = [];
+      const salaryRecords: Array<OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][0]>> =
+        [];
 
       for (const [nationalId, employeeColumn] of employeesNationalIds) {
         const employee = allEmployees.find(
@@ -169,6 +198,10 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         );
         if (!employee) {
           throw new SalaryError(`Employee with national id ${nationalId} not found`);
+        }
+        const { employer } = employee;
+        if (!employer) {
+          throw new SalaryError(`Employee with national id ${nationalId} has no employer`);
         }
 
         function validateNumericCellWrapper(category: string, nullable?: boolean) {
@@ -201,12 +234,12 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
           return fundId;
         }
 
-        const record: IInsertSalaryRecordsParams['salaryRecords'][number] = {
+        const record: OptionalOwnerId<IInsertSalaryRecordsParams['salaryRecords'][number]> = {
           ownerId: salaryCharge.owner_id,
           month: salaryMonth,
           chargeId: salaryCharge.id,
           employeeId: employee.business_id,
-          employer: employee.employer,
+          employer,
           employee: employee.national_id,
 
           baseSalary: validateNumericCellWrapper('שכר יסוד'),
@@ -246,11 +279,20 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
           workDays: validateNumericCellWrapper('ימי עבודה'),
           hours: validateNumericCellWrapper('שעות עבודה'),
           jobPercentage: validateNumericCellWrapper('Job percentage') * 100,
-          vacationDaysBalance: -1 * validateNumericCellWrapper('ניצול חופשה', true),
-          sicknessDaysBalance: -1 * validateNumericCellWrapper('ניצול מחלה', true),
+          source: 'IMPORT',
+          // days used in the month, as the payslip summary shows them
+          vacationDaysTaken: validateNumericCellWrapper('ניצול חופשה', true),
+          sicknessDaysTaken: validateNumericCellWrapper('ניצול מחלה', true),
+          // month-end balances, when the sheet has those rows
+          vacationDaysBalance: optionalNumericCell(salaryData, 'יתרת חופשה', employeeColumn),
+          sicknessDaysBalance: optionalNumericCell(salaryData, 'יתרת מחלה', employeeColumn),
 
-          // not currently in use:
-          addedVacationDays: null,
+          // not in the sheet:
+          vacationDaysAccrued: null,
+          vacationDaysRedeemed: null,
+          sicknessDaysAccrued: null,
+          reserveDutyPay: null,
+          voluntaryDeductions: null,
         };
         salaryRecords.push(record);
       }
@@ -259,11 +301,17 @@ export const insertSalaryRecordsFromFile: SalariesModule.MutationResolvers['inse
         .get(SalariesProvider)
         .insertSalaryRecords({ salaryRecords })
         .catch(e => {
+          if (isFinalizedMonthsError(e)) {
+            throw e;
+          }
           console.error(e);
           throw new SalaryError('Failed to insert salary records from file');
         });
       return true;
     } catch (e) {
+      if (isFinalizedMonthsError(e)) {
+        throw e;
+      }
       if (e instanceof SalaryError) {
         throw new GraphQLError(e.message);
       }

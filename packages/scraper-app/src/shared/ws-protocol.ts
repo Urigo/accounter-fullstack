@@ -99,6 +99,8 @@ const InsertedTransactionSummarySchema = z.object({
   description: z.string().nullable().optional(),
   amount: z.string().nullable().optional(),
   account: z.string().nullable().optional(),
+  /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
+  chargeId: z.string().nullable().optional(),
 });
 
 const ChangedFieldSchema = z.object({
@@ -107,16 +109,48 @@ const ChangedFieldSchema = z.object({
   newValue: z.string().nullable().optional(),
 });
 
+/** What a restated value date means for the ledger of the row's charge. */
+const ValueDateRestatementSchema = z.object({
+  oldValueDate: z.string().nullable().optional(),
+  newValueDate: z.string().nullable().optional(),
+  ledgerBuilt: z.boolean(),
+  inLockedPeriod: z.boolean(),
+});
+
 const ChangedTransactionSchema = z.object({
   id: z.string(),
   changedFields: z.array(ChangedFieldSchema),
+  /** Set when the bank restated the row's value date and the row is in a charge. */
+  valueDateRestatement: ValueDateRestatementSchema.nullable().optional(),
+  /** The Accounter charge the row is in, when it has one (a server before this field sends none). */
+  chargeId: z.string().nullable().optional(),
 });
 
 export type ChangedTransaction = z.infer<typeof ChangedTransactionSchema>;
 
+/**
+ * One thing the bank restated, for the user to update or skip: a stored transaction with the
+ * fields an update would change, or a security whose price history the bank rewrote, with the
+ * changed dates as `field` (date), `oldValue` (stored close) and `newValue` (new close).
+ */
+const RestatementEntrySchema = ChangedTransactionSchema.extend({
+  /** A heading for the entry; the id is shown when there is none. */
+  title: z.string().optional(),
+  /** One line about the entry as a whole, e.g. the ratio of a rewritten price history. */
+  note: z.string().optional(),
+});
+
+export type RestatementEntry = z.infer<typeof RestatementEntrySchema>;
+
+/** What a restatement prompt is about: stored transactions, or securities' price histories. */
+export const RestatementKindSchema = z.enum(['transactions', 'security-prices']);
+export type RestatementKind = z.infer<typeof RestatementKindSchema>;
+
 export const TaskDoneSchema = z.object({
   type: z.literal('task-done'),
   sourceId: z.string(),
+  /** From the task's start to its last upload, logins and waits for the user included. */
+  durationMs: z.number().optional(),
   inserted: z.number(),
   skipped: z.number(),
   insertedIds: z.array(z.string()),
@@ -229,14 +263,20 @@ export const TaskAccountsResolvedSchema = z.object({
 });
 
 /**
- * The bank restated transactions Accounter already has (a new date, name or notes), and the task
- * waits for the user to choose which to update: `restatements-submit` answers. Each entry is the
- * stored transaction's id with the fields an update would change.
+ * The bank restated data Accounter already has, and the task waits for the user to choose which to
+ * update: `restatements-submit` answers with the ids of the entries to update. For transactions
+ * (a new date, name or notes) each entry is the stored transaction's id with the fields an update
+ * would change; for security prices, see `kind`.
  */
 export const TaskRestatementsPendingSchema = z.object({
   type: z.literal('task-restatements-pending'),
   sourceId: z.string(),
-  restatements: z.array(ChangedTransactionSchema),
+  /**
+   * `transactions` when absent. For `security-prices` each entry is a security (its id is the
+   * security key) whose price history the bank rewrote; approving it replaces the stored history.
+   */
+  kind: RestatementKindSchema.optional(),
+  restatements: z.array(RestatementEntrySchema),
 });
 
 export type TaskRestatementsPendingMessage = z.infer<typeof TaskRestatementsPendingSchema>;
@@ -337,6 +377,8 @@ export const TxnTypeSchema = z.enum([
   'securitiesInfo',
   'securitiesTransactions',
   'depositTaxEvents',
+  /** The account's holdings as the bank lists them (`uploadPoalimSecurityBalances`). */
+  'securityBalances',
 ]);
 export type TxnType = z.infer<typeof TxnTypeSchema>;
 
@@ -365,15 +407,32 @@ export const TaskAccountTxnsDoneSchema = z.object({
 });
 
 /**
- * A fetch that succeeded but is known to be incomplete — currently only securities
- * executions whose paging stopped with the bank's cursor still open. The rows still
- * upload; this is what tells the operator the window was not fully covered.
+ * A fetch that succeeded but needs the operator's attention: what it fetched still uploads,
+ * but something about it is off. For example, securities executions whose paging stopped with
+ * the bank's cursor still open (the window was not fully covered), a failed or partial fetch of
+ * transfer orders or deposit tax events, or a securities info response whose shape changed in a
+ * field the upload does not use (the issues are listed). It also reports a securities info
+ * response that could not be read at all: that one is skipped, so the account's other data
+ * still uploads, and its step ends as done with nothing inserted.
  */
 export const TaskAccountWarningSchema = z.object({
   type: z.literal('task-account-warning'),
   sourceId: z.string(),
   accountId: z.string(),
   txnType: TxnTypeSchema,
+  message: z.string(),
+});
+
+/**
+ * Like `task-account-warning`, for a step of the source as a whole rather than of one account: a
+ * row of the steps table (`task-month-*`), such as Poalim's `security prices`. A task can send
+ * several for one step; each is shown. A warning about something left out says it was NOT
+ * uploaded.
+ */
+export const TaskStepWarningSchema = z.object({
+  type: z.literal('task-step-warning'),
+  sourceId: z.string(),
+  step: z.string(),
   message: z.string(),
 });
 
@@ -404,6 +463,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   TaskAccountTxnsUploadingSchema,
   TaskAccountTxnsDoneSchema,
   TaskAccountWarningSchema,
+  TaskStepWarningSchema,
 ]);
 
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;

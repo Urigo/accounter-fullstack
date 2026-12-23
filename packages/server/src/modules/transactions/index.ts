@@ -1,5 +1,6 @@
 import { createModule } from 'graphql-modules';
 import { CreditCardTransactionsProvider } from './providers/creditcard-transactions.provider.js';
+import { OwnTransfersProvider } from './providers/own-transfers.provider.js';
 import { TransactionsProvider } from './providers/transactions.provider.js';
 import { TransferOrdersProvider } from './providers/transfer-orders.provider.js';
 import { CreditCardTransactionsResolvers } from './resolvers/creditcard-transactions.resolver.js';
@@ -32,7 +33,12 @@ export const transactionsModule = createModule({
     uncategorizedTransactionGroupsResolvers,
     transferOrdersResolvers,
   ],
-  providers: () => [CreditCardTransactionsProvider, TransactionsProvider, TransferOrdersProvider],
+  providers: () => [
+    CreditCardTransactionsProvider,
+    OwnTransfersProvider,
+    TransactionsProvider,
+    TransferOrdersProvider,
+  ],
 });
 
 export * as transactionsTypes from './types.js';

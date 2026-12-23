@@ -12,6 +12,8 @@ import {
   tradeTypeToRaw,
 } from '../../../foreign-securities/helpers/security-execution-enums.helper.js';
 import { ForeignSecuritiesProvider } from '../../../foreign-securities/providers/foreign-securities.provider.js';
+import { securityExecutionEventDate } from '../../../foreign-securities/helpers/security-event-date.helper.js';
+import { SecurityEventDatesProvider } from '../../../foreign-securities/providers/security-event-dates.provider.js';
 import type { SecurityExecutionRow } from '../../../foreign-securities/types.js';
 import { LedgerProvider } from '../../../ledger/providers/ledger.provider.js';
 import { PriceIndexesProvider } from '../../../price-indexes/providers/price-indexes.provider.js';
@@ -93,6 +95,12 @@ function makeInjector(params: {
   taxCategoryNames?: Record<string, string>;
 }) {
   const providers = new Map<unknown, unknown>([
+    [
+      SecurityEventDatesProvider,
+      {
+        getEventDate: async (row: SecurityExecutionRow) => securityExecutionEventDate(row),
+      },
+    ],
     [
       AdminContextProvider,
       { getVerifiedAdminContext: async () => ({ defaultLocalCurrency: Currency.Ils }) },
@@ -279,6 +287,34 @@ describe('collectHalfDisposals', () => {
 
     const { sales, issues } = await collectHalfDisposals(
       makeInjector({ executions: [cancelled, cancellation] }),
+      { ownerId: OWNER_ID, period: H1, localCurrency: Currency.Ils },
+    );
+
+    expect(sales).toEqual([]);
+    expect(issues).toEqual([]);
+  });
+
+  it('drops an unflagged sale that undoes a buy of the same day, with that buy', async () => {
+    // two buys of the day; the bank undoes one with a sale of its units for its amount
+    const kept = execution({ ...buy, id: 'kept', trade_date: SALE_DAY });
+    const undone = execution({
+      ...buy,
+      id: 'undone',
+      trade_date: SALE_DAY,
+      nv: '5',
+      trade_gross_value_trade_currency: '500',
+      net_value_trade_currency: '-500',
+      net_value_settlement_currency: '-500',
+    });
+    const reversal = sale('reversal', SALE_DAY, {
+      nv: '5',
+      trade_gross_value_trade_currency: '500',
+      net_value_trade_currency: '500',
+      net_value_settlement_currency: '500',
+    });
+
+    const { sales, issues } = await collectHalfDisposals(
+      makeInjector({ executions: [kept, undone, reversal], history: [kept, undone, reversal] }),
       { ownerId: OWNER_ID, period: H1, localCurrency: Currency.Ils },
     );
 

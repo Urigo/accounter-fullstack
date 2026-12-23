@@ -1,7 +1,10 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql, type IDatabaseConnection } from '@pgtyped/runtime';
 import { DocumentType } from '../../../shared/enums.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
 import type { Optional, TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
@@ -24,6 +27,7 @@ import type {
   IGetDocumentsByHashesQuery,
   IGetDocumentsByIdsQuery,
   IGetDocumentsByMissingRequiredInfoQuery,
+  IGetIssuedInvoicesByNumbersQuery,
   IInsertDocumentsParams,
   IInsertDocumentsQuery,
   IReplaceDocumentsChargeIdParams,
@@ -49,6 +53,15 @@ const getDocumentsAllocationStatus = sql<IGetDocumentsAllocationStatusQuery>`
  */
 export type DocumentAllocationStatus =
   'NOT_REQUIRED' | 'PRESENT' | 'MISSING' | 'INCOMPLETE' | 'NO_RATE';
+
+const getIssuedInvoicesByNumbers = sql<IGetIssuedInvoicesByNumbersQuery>`
+  SELECT owner_id, serial_number, debtor_id, total_amount, currency_code
+  FROM accounter_schema.documents
+  WHERE owner_id = ANY ($ownerIds!)
+    AND creditor_id = owner_id
+    AND serial_number = ANY ($serialNumbers!)
+    AND type IN ('INVOICE', 'INVOICE_RECEIPT', 'PROFORMA');
+`;
 
 const getDocumentsByChargeId = sql<IGetDocumentsByChargeIdQuery>`
   SELECT *
@@ -234,7 +247,7 @@ const insertDocuments = sql<IInsertDocumentsQuery>`
       fileHash,
       description,
       remarks,
-      ownerId
+      ownerId!
     )
     RETURNING *;`;
 
@@ -242,11 +255,11 @@ const getDocumentsByFilters = sql<IGetDocumentsByFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
-    AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
+    AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
   ORDER BY created_at DESC;
 `;
 
@@ -254,15 +267,15 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
   SELECT *
   FROM accounter_schema.documents
   WHERE
-    ($isIDs = 0 OR id IN $$IDs)
+    ($IDs::UUID[] IS NULL OR id = ANY($IDs::UUID[]))
     AND ($fromVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) >= $fromVatDate ::DATE)
     AND ($toVatDate ::TEXT IS NULL OR COALESCE(vat_report_date_override ,date) <= $toVatDate ::DATE)
     AND ($fromDate ::TEXT IS NULL OR date >= $fromDate ::DATE)
     AND ($toDate ::TEXT IS NULL OR date <= $toDate ::DATE)
-    AND ($isBusinessIDs = 0 OR debtor_id IN $$businessIDs OR creditor_id IN $$businessIDs)
-    AND ($isOwnerIDs = 0 OR owner_id IN $$ownerIDs)
-    AND ($isChargeIDs = 0 OR charge_id IN $$chargeIDs)
-    AND ($isTypes = 0 OR type IN $$types)
+    AND ($businessIDs::UUID[] IS NULL OR debtor_id = ANY($businessIDs::UUID[]) OR creditor_id = ANY($businessIDs::UUID[]))
+    AND ($ownerIDs::UUID[] IS NULL OR owner_id = ANY($ownerIDs::UUID[]))
+    AND ($chargeIDs::UUID[] IS NULL OR charge_id = ANY($chargeIDs::UUID[]))
+    AND ($types::accounter_schema.document_type[] IS NULL OR type = ANY($types::accounter_schema.document_type[]))
     AND ($isMissingCounterparty = 0 OR debtor_id IS NULL OR creditor_id IS NULL)
     AND ($isUnmatched = 0 OR NOT EXISTS (
       SELECT 1
@@ -273,7 +286,7 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
       serial_number ILIKE '%' || $freeText || '%'
       OR description ILIKE '%' || $freeText || '%'
       OR remarks ILIKE '%' || $freeText || '%'
-      -- match amounts. $freeTextNumeric has thousands separators stripped
+      -- match amounts. freeTextNumeric has thousands separators stripped
       -- so both "1,234.56" and "1234.56" match the plain value stored in the DB.
       OR ($freeTextNumeric::TEXT IS NOT NULL AND (
         total_amount::TEXT ILIKE '%' || $freeTextNumeric || '%'
@@ -293,25 +306,27 @@ const getDocumentsByExtendedFilters = sql<IGetDocumentsByExtendedFiltersQuery>`
 `;
 
 type IGetAdjustedDocumentsByFiltersParams = Optional<
-  Omit<IGetDocumentsByFiltersParams, 'isIDs' | 'isBusinessIDs' | 'isOwnerIDs'>,
+  IGetDocumentsByFiltersParams,
   'IDs' | 'businessIDs' | 'ownerIDs'
 >;
 
-type IGetAdjustedDocumentsByExtendedFiltersParams = Optional<
-  Omit<
-    IGetDocumentsByExtendedFiltersParams,
-    | 'isIDs'
-    | 'fromDate'
-    | 'toDate'
-    | 'isUnmatched'
-    | 'isTypes'
-    | 'types'
-    | 'isMissingCounterparty'
-    | 'freeTextNumeric'
-    | 'isChargeIDs'
-  >,
-  'IDs' | 'businessIDs' | 'ownerIDs' | 'chargeIDs'
+type IGetAdjustedDocumentsByExtendedFiltersParams = Omit<
+  IGetDocumentsByExtendedFiltersParams,
+  | 'fromDate'
+  | 'toDate'
+  | 'isUnmatched'
+  | 'types'
+  | 'isMissingCounterparty'
+  | 'freeTextNumeric'
+  | 'IDs'
+  | 'businessIDs'
+  | 'ownerIDs'
+  | 'chargeIDs'
 > & {
+  IDs?: readonly string[] | null;
+  businessIDs?: readonly string[] | null;
+  ownerIDs?: readonly string[] | null;
+  chargeIDs?: readonly string[] | null;
   fromDate?: TimelessDateString | null;
   toDate?: TimelessDateString | null;
   unmatched?: boolean | null;
@@ -404,12 +419,10 @@ export class DocumentsProvider {
     try {
       const docs = await getDocumentsByChargeId.run({ chargeIds: uniqueIDs }, this.db);
 
-      return chargeIds.map(id =>
-        docs.filter(doc => {
-          this.getDocumentsByIdLoader.prime(doc.id, doc);
-          return doc.charge_id === id;
-        }),
-      );
+      for (const doc of docs) {
+        this.getDocumentsByIdLoader.prime(doc.id, doc);
+      }
+      return filterByKeys(chargeIds, docs, doc => doc.charge_id);
     } catch (e) {
       console.error(e);
       return chargeIds.map(() => []);
@@ -426,15 +439,12 @@ export class DocumentsProvider {
     const isOwnerIDs = !!params?.ownerIDs?.filter(Boolean).length;
 
     const fullParams: IGetDocumentsByFiltersParams = {
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
       fromVatDate: null,
       toVatDate: null,
       ...params,
-      IDs: isIDs ? params.IDs! : [null],
-      businessIDs: isBusinessIDs ? params.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? params.ownerIDs! : [null],
+      IDs: isIDs ? params.IDs! : null,
+      businessIDs: isBusinessIDs ? params.businessIDs! : null,
+      ownerIDs: isOwnerIDs ? params.ownerIDs! : null,
     };
     return getDocumentsByFilters.run(fullParams, this.db).then(docs => {
       docs.map(doc => {
@@ -465,18 +475,14 @@ export class DocumentsProvider {
       fromVatDate: null,
       toVatDate: null,
       ...sqlParams,
-      isIDs: isIDs ? 1 : 0,
-      isBusinessIDs: isBusinessIDs ? 1 : 0,
-      isOwnerIDs: isOwnerIDs ? 1 : 0,
-      isChargeIDs: isChargeIDs ? 1 : 0,
-      isTypes: isTypes ? 1 : 0,
       isMissingCounterparty: missingCounterparty ? 1 : 0,
       isUnmatched: unmatched ? 1 : 0,
-      IDs: isIDs ? sqlParams.IDs! : [null],
-      businessIDs: isBusinessIDs ? sqlParams.businessIDs! : [null],
-      ownerIDs: isOwnerIDs ? sqlParams.ownerIDs! : [null],
-      chargeIDs: isChargeIDs ? sqlParams.chargeIDs! : [null],
-      types: isTypes ? type! : [null],
+      // A NULL list means no filter. Spread: the generated params take mutable arrays.
+      IDs: isIDs ? [...sqlParams.IDs!] : null,
+      businessIDs: isBusinessIDs ? [...sqlParams.businessIDs!] : null,
+      ownerIDs: isOwnerIDs ? [...sqlParams.ownerIDs!] : null,
+      chargeIDs: isChargeIDs ? [...sqlParams.chargeIDs!] : null,
+      types: isTypes ? [...type!] : null,
       // strip thousands separators so amount searches match the plain value stored in the DB
       freeTextNumeric: sqlParams.freeText ? sqlParams.freeText.replaceAll(',', '') : null,
     };
@@ -488,7 +494,7 @@ export class DocumentsProvider {
     try {
       const docs = await getDocumentsByIds.run({ Ids: uniqueIDs }, this.db);
 
-      return ids.map(id => docs.find(doc => doc.id === id));
+      return findByKeys(ids, docs, doc => doc.id);
     } catch (e) {
       console.error(e);
       return ids.map(() => null);
@@ -541,6 +547,30 @@ export class DocumentsProvider {
     this.batchDocumentsByBusinessIds(businessIds),
   );
 
+  private async batchIssuedInvoicesByNumber(
+    keys: readonly { ownerId: string; serialNumber: string }[],
+  ) {
+    const invoices = await getIssuedInvoicesByNumbers.run(
+      {
+        ownerIds: [...new Set(keys.map(key => key.ownerId))],
+        serialNumbers: [...new Set(keys.map(key => key.serialNumber))],
+      },
+      this.db,
+    );
+    return filterByKeys(
+      keys.map(key => `${key.ownerId}|${key.serialNumber}`),
+      invoices,
+      invoice => `${invoice.owner_id}|${invoice.serial_number}`,
+    );
+  }
+
+  /** The invoices an owner issued under a number, credit invoices aside. */
+  public getIssuedInvoicesByNumberLoader = new DataLoader(
+    (keys: readonly { ownerId: string; serialNumber: string }[]) =>
+      this.batchIssuedInvoicesByNumber(keys),
+    { cache: false },
+  );
+
   private async batchDocumentsByHash(hashes: readonly number[]) {
     const uniqueHashes = [...new Set(hashes)];
     try {
@@ -553,7 +583,11 @@ export class DocumentsProvider {
         this.getDocumentsByIdLoader.prime(doc.id, doc);
       });
 
-      return hashes.map(hash => docs.find(doc => doc.file_hash === hash.toString()));
+      return findByKeys(
+        hashes.map(hash => hash.toString()),
+        docs,
+        doc => doc.file_hash,
+      );
     } catch (e) {
       console.error(e);
       return hashes.map(() => null);
@@ -609,15 +643,17 @@ export class DocumentsProvider {
     return result;
   }
 
-  public async deleteDocument(params: IDeleteDocumentParams) {
+  /** Pass `client` to run the delete in a transaction scope. */
+  public async deleteDocument(params: IDeleteDocumentParams, client?: PoolClient) {
     if (params.documentId) {
       const document = await this.getDocumentsByIdLoader.load(params.documentId);
       if (document?.charge_id) {
         this.getDocumentsByChargeIdLoader.clear(document.charge_id);
       }
-      this.invalidateById(params.documentId);
+      // awaited: inside a transaction scope, nothing may run after the scope has ended
+      await this.invalidateById(params.documentId);
     }
-    return deleteDocument.run(params, this.db);
+    return deleteDocument.run(params, client ?? this.db);
   }
 
   public async insertDocuments(params: IInsertDocumentsParams, dbConnection?: IDatabaseConnection) {
@@ -636,14 +672,17 @@ export class DocumentsProvider {
     return insertDocuments.run({ documents: documentsWithOwnerId }, dbConnection ?? this.db);
   }
 
-  public async replaceDocumentsChargeId(params: IReplaceDocumentsChargeIdParams) {
+  public async replaceDocumentsChargeId(
+    params: IReplaceDocumentsChargeIdParams,
+    client?: PoolClient,
+  ) {
     if (params.assertChargeID) {
       this.invalidateByChargeId(params.assertChargeID);
     }
     if (params.replaceChargeID) {
       this.invalidateByChargeId(params.replaceChargeID);
     }
-    return replaceDocumentsChargeId.run(params, this.db);
+    return replaceDocumentsChargeId.run(params, client ?? this.db);
   }
 
   public async invalidateById(id: string) {

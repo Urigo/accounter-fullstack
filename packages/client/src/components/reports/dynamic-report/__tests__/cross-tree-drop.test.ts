@@ -188,6 +188,7 @@ function sum(id: string, totalRaw: number): BusinessSum {
       __typename: 'LtdFinancialEntity',
       id,
       name: id,
+      irsCode: null,
       sortCode: { __typename: 'SortCode', ...SORT_CODE },
     },
     credit: { __typename: 'FinancialAmount', formatted: '', raw: 0 },

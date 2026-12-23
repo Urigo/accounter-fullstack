@@ -1,6 +1,7 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../config.js';
 
@@ -11,10 +12,19 @@ const { queryMock, layout } = vi.hoisted(() => ({
   layout: { throws: false },
 }));
 
+// The entity pages fetch through Relay: the same stand-in answers there, as urql's would.
+vi.mock('../../relay/section-query.js', () => ({
+  fetchSectionQuery: async (...args: unknown[]) =>
+    ((await queryMock(...args).toPromise()) as { data: unknown }).data,
+  useSectionQuery: () => [{ data: undefined, fetching: false }, vi.fn()],
+}));
+
 vi.mock('../../providers/urql.js', () => ({
   getUrqlClient: () => ({ query: queryMock }),
   canSendAuthenticatedRequests: vi.fn(),
   getBusinessScopeIds: vi.fn(),
+  // The Relay environment drops its store with the urql client
+  onGraphqlClientReset: vi.fn(),
 }));
 
 // The screens read their data from the route loaders; their own query is paused then, and there is
@@ -28,11 +38,11 @@ vi.mock('urql', async importOriginal => ({
 // its error boundaries are the parts under test. The dashboard stand-in keeps the shape that
 // matters: a sidebar that must stay mounted, and a content area that holds the outlet.
 vi.mock('../layouts/root-layout.js', async () => {
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return { RootLayout: () => <Out /> };
 });
 vi.mock('../layouts/dashboard-layout.js', async () => {
-  const { Outlet: Out } = await import('react-router-dom');
+  const { Outlet: Out } = await import('react-router');
   return {
     DashboardLayoutRoute: () => {
       if (layout.throws) {

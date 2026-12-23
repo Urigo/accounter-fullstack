@@ -15,8 +15,10 @@ import { QUERIES_CLOSED_TO_AGENTS } from '../agent/closed-queries.js';
 import { operationInjectorOf } from '../agent/operation-injector.js';
 import { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../modules/auth/providers/auth-context.provider.js';
-import { log } from '../observability/log.js';
+import { getLogger } from '../observability/log.js';
 import type { AccounterContext } from '../shared/types/index.js';
+
+const { log } = getLogger(import.meta.url);
 
 /** Where schema search is served, next to the GraphQL endpoint. */
 export const SCHEMA_SEARCH_PATH = DEFAULT_SCHEMA_SEARCH_PATH;

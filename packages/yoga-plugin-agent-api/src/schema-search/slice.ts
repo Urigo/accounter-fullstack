@@ -21,6 +21,7 @@ import {
   type GraphQLNamedType,
   type GraphQLObjectType,
   type GraphQLSchema,
+  type ValueNode,
 } from 'graphql';
 import type { SchemaGraph } from './graph.js';
 
@@ -966,14 +967,9 @@ class Slicer {
   }
 
   private printInputValue(value: GraphQLArgument | GraphQLInputField): string {
-    let text = `${value.name}: ${String(value.type)}`;
-    if (value.defaultValue !== undefined) {
-      const ast = astFromValue(value.defaultValue, value.type);
-      if (ast) {
-        text += ` = ${print(ast)}`;
-      }
-    }
-    return text;
+    const text = `${value.name}: ${String(value.type)}`;
+    const literal = defaultLiteralOf(value);
+    return literal ? `${text} = ${print(literal)}` : text;
   }
 
   private printDirectives(
@@ -990,6 +986,19 @@ class Slicer {
     }
     return text;
   }
+}
+
+/**
+ * The default of an argument or input field, as a literal. graphql 17 has it in `default` (for a
+ * schema built from SDL, the literal as written) and leaves `defaultValue` empty; graphql 16 has
+ * only `defaultValue`.
+ */
+export function defaultLiteralOf(value: GraphQLArgument | GraphQLInputField): ValueNode | null {
+  if (value.default?.literal) {
+    return value.default.literal;
+  }
+  const given = value.default ? value.default.value : value.defaultValue;
+  return given === undefined ? null : (astFromValue(given, value.type) ?? null);
 }
 
 type DescriptionLevel = 'full' | 'brief' | 'none';

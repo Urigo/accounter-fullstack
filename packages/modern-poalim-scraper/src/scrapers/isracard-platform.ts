@@ -44,6 +44,8 @@ type LoginResponse = {
 const serviceUrl = (site: IsracardPlatformSite) =>
   `${site.baseUrl}/services/ProxyRequestHandler.ashx`;
 
+const LOGIN_IDLE_TIMEOUT_MS = 5000;
+
 async function login(
   site: IsracardPlatformSite,
   credentials: IsracardPlatformCredentials,
@@ -146,9 +148,13 @@ export async function scrapeIsracardPlatform(
   await page.goto(`${site.baseUrl}/personalarea/Login`, { waitUntil: 'load', timeout: 60_000 });
   // The login call below needs the session the site's own scripts set up on load, so give them a
   // moment to settle. Best effort: a page with background traffic never goes fully idle, and that
-  // must not fail the scrape (Puppeteer's `networkidle2` tolerated two open connections).
-  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {
-    console.debug(`${site.name} login page did not go network-idle within 15s, logging in anyway`);
+  // must not fail the scrape (Puppeteer's `networkidle2` tolerated two open connections). The
+  // page has already reached `load`, and its background traffic keeps it from going idle, so
+  // waiting the full 15 seconds it used to wait only delayed every run.
+  await page.waitForLoadState('networkidle', { timeout: LOGIN_IDLE_TIMEOUT_MS }).catch(() => {
+    console.debug(
+      `${site.name} login page did not go network-idle within ${LOGIN_IDLE_TIMEOUT_MS}ms, logging in anyway`,
+    );
   });
 
   await login(site, credentials, page);

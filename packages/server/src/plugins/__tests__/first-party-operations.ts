@@ -9,9 +9,18 @@ import {
   type FragmentDefinitionNode,
   type OperationDefinitionNode,
 } from 'graphql';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
+import { afterAll } from 'vitest';
 import { measureOperation, type OperationMeasurement } from '@accounter/yoga-plugin-agent-api';
 import { operations as catalogOperations } from '../../agent/catalog/operations.js';
+
+/**
+ * TypeScript 7's parser runs in a separate process that `API` talks to; one is started on first use
+ * and stopped when the importing test file is done.
+ */
+let typescript: API | undefined;
+afterAll(() => typescript?.close());
 
 /**
  * Finds and measures every GraphQL operation this repo sends to the server, for
@@ -44,6 +53,12 @@ export type OperationSource = {
   minOperations: number;
   /** Relay documents: `@refetchable` fragments also yield the query Relay generates for them. */
   relay?: boolean;
+  /**
+   * Which templates are this source's, where two clients share a folder: the client keeps urql
+   * documents behind a GraphQL comment and Relay's in `graphql` tags, beside the same components.
+   * By default every GraphQL template is.
+   */
+  templates?: 'tagged' | 'untagged';
 };
 
 /**
@@ -57,14 +72,15 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
   {
     name: 'client (urql)',
     roots: ['packages/client/src'],
-    skip: ['packages/client/src/relay'],
+    templates: 'untagged',
     minOperations: 200,
   },
   {
     name: 'client (Relay)',
-    roots: ['packages/client/src/relay'],
+    roots: ['packages/client/src'],
+    templates: 'tagged',
     relay: true,
-    minOperations: 5,
+    minOperations: 20,
   },
   { name: 'scraper-app', roots: ['packages/scraper-app/src'], minOperations: 15 },
   {
@@ -73,8 +89,6 @@ export const FIRST_PARTY_SOURCES: OperationSource[] = [
     minOperations: 2,
   },
   { name: 'mcp-server', roots: ['packages/mcp-server/src'], minOperations: 2 },
-  // Frozen, and kept only for a rollback: drop this entry when the package goes.
-  { name: 'gmail-listener', roots: ['packages/gmail-listener/src'], minOperations: 2 },
 ];
 
 /**
@@ -141,6 +155,8 @@ function sourceFiles(repoRoot: string, directory: string, skip: readonly string[
 type GraphQLTemplate = {
   text: string;
   line: number;
+  /** Written as a tagged template (`graphql\`…\``), rather than marked by a comment or a call. */
+  tagged: boolean;
   /** An interpolation that is not between definitions, where dropping it would lose selections. */
   nestedInterpolation: boolean;
 };
@@ -154,13 +170,19 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
   if (!/graphql|gql/i.test(source)) {
     return [];
   }
-  const sourceFile = ts.createSourceFile(
-    fileName,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  typescript ??= new API();
+  // The parser wants an absolute name; the script kind is what the name used to tell it.
+  const retained = typescript.createSourceFile(join('/', fileName), source, {
+    scriptKind: fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  });
+  try {
+    return templatesIn(retained.sourceFile, source);
+  } finally {
+    retained.dispose();
+  }
+}
+
+function templatesIn(sourceFile: ts.SourceFile, source: string): GraphQLTemplate[] {
   const templates: GraphQLTemplate[] = [];
 
   const isGraphQL = (node: ts.TemplateLiteral): boolean => {
@@ -197,13 +219,15 @@ export function graphqlTemplates(fileName: string, source: string): GraphQLTempl
         nestedInterpolation ||= count(text, '{') !== count(text, '}');
         text += ` ${span.literal.text}`;
       }
+      const { parent } = node;
       templates.push({
+        tagged: ts.isTaggedTemplateExpression(parent) && parent.template === node,
         text,
         line: sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1,
         nestedInterpolation,
       });
     }
-    ts.forEachChild(node, walk);
+    node.forEachChild(walk);
   };
   walk(sourceFile);
   return templates;
@@ -226,7 +250,10 @@ function collectDefinitions(repoRoot: string, source: OperationSource, problems:
     return sourceFiles(repoRoot, root, source.skip ?? []);
   });
   for (const file of files) {
-    const templates = graphqlTemplates(file, readFileSync(join(repoRoot, file), 'utf8'));
+    const templates = graphqlTemplates(file, readFileSync(join(repoRoot, file), 'utf8')).filter(
+      ({ tagged }) =>
+        source.templates === undefined || tagged === (source.templates === 'tagged'),
+    );
     for (const template of templates) {
       const where = `${file}:${template.line}`;
       if (template.nestedInterpolation) {

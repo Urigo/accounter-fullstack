@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Injector } from 'graphql-modules';
-import { log } from '../../../observability/log.js';
+import { getLogger } from '../../../observability/log.js';
 import { resolveWriteTargetBusinessId } from '../../../shared/helpers/auth-scope.js';
 import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
@@ -15,6 +15,8 @@ import {
 } from '../helpers/agent-feedback.helper.js';
 import { AgentFeedbackProvider } from '../providers/agent-feedback.provider.js';
 import type { AgentModule } from '../types.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * The business this request writes to: the one its feedback is recorded for, and the only one

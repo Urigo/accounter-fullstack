@@ -7,7 +7,8 @@ import {
 } from '../../auth/helpers/report-owner.helper.js';
 
 /**
- * The roles that may read or change a business's tax incentive regimes. The typeDefs'
+ * The roles that may read or change a business's tax incentives (its regimes and its
+ * benefited intangible assets). The typeDefs'
  * `@requiresAnyRole` directives repeat this list as a literal (a directive argument cannot
  * reference a constant) and must be kept in sync with it.
  */
@@ -15,7 +16,7 @@ export const TAX_INCENTIVES_ROLES = ['business_owner', 'accountant'] as const;
 
 const TAX_INCENTIVES_OPTIONS: ReportOwnerOptions = {
   allowedRoles: TAX_INCENTIVES_ROLES,
-  subject: 'tax incentive regimes',
+  subject: 'tax incentives',
 };
 
 /** Resolves the owner a tax incentives read or write applies to, checking the caller's role. */

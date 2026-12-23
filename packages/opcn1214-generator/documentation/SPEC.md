@@ -5,7 +5,10 @@ Status: **implemented** (golden-file verification on shopcn:
 מייצגים (OPCN ואינטרנט מייצג) לטעינת דוחות 1214 מקוון 2024"_, dated 20/01/2025 —
 [`specifications/1214-2024.pdf`](specifications/1214-2024.pdf) (71 pages). Machine-readable
 extraction of every record layout: [`layout/2024/`](layout/2024/) (see
-[`layout/README.md`](layout/README.md)).
+[`layout/README.md`](layout/README.md)). Tax year 2025 follows SHAAM's 2025 edition of the same
+document, dated 01/03/2026 — [`specifications/1214-2025.pdf`](specifications/1214-2025.pdf),
+[`layout/2025/`](layout/2025/); §14 lists what it changed. Page references in the text are to the
+2024 PDF unless a year is named; each year's layout carries its own page numbers.
 
 Page references below (`p.N`) are PDF page numbers. Field positions are **1-based**, as in the spec.
 
@@ -77,7 +80,7 @@ foreign appendix (2000) or a capital-gains appendix (30xx).
 | R-9  | Values the spec defines as derived from other data (§7.4) are computed by the package, never taken from the caller.                                                                          |
 | R-10 | Output is deterministic: same input (including `meta.saveDate`) ⇒ identical bytes; object key order is irrelevant.                                                                           |
 | R-11 | `parse1214(generate1214(x).bytes)` equals `canonicalize(x)` for every valid `x` (§8.4).                                                                                                      |
-| R-12 | The layout used is selected by `input.taxYear`; supported years: 2024, 2025 (2025 = 2024 layout, flagged provisional, until a 2025 spec is added, §14).                                      |
+| R-12 | The layout used is selected by `input.taxYear`; supported years: 2024, 2025, each with the layout of SHAAM's specification for that year (§14).                                              |
 | R-13 | Hebrew text is written in logical order, windows-1255, with no bidi control characters (§4.3).                                                                                               |
 | R-14 | No silent data loss: values are never truncated or rounded unless the caller opted in (§4.4, `rounding`).                                                                                    |
 
@@ -379,8 +382,8 @@ packages/opcn1214-generator/
 ├── documentation/
 │   ├── SPEC.md                         ← this document
 │   ├── layout/README.md                ← CSV column reference + provenance
-│   ├── layout/2024/{records,fields,codes,countries}.csv   ← source of truth for the 2024 layout
-│   ├── specifications/1214-2024.pdf    ← normative spec
+│   ├── layout/<year>/{records,fields,codes,countries}.csv ← source of truth for a year's layout
+│   ├── specifications/1214-<year>.pdf  ← normative spec of a year
 │   └── tools/extract_layout.py         ← PDF → raw layout extractor + CSV diff (yearly updates)
 ├── scripts/
 │   └── generate-layout.ts              ← CSV → src/layout/<year>/layout.generated.ts
@@ -394,8 +397,7 @@ packages/opcn1214-generator/
 │   ├── layout/
 │   │   ├── types.ts                    ← FieldDef, CodeDef, RecordDef, YearLayout, kinds
 │   │   ├── registry.ts                 ← getLayout(year), supportedTaxYears()
-│   │   ├── 2024/layout.generated.ts    ← generated, committed, `as const`
-│   │   └── 2025/index.ts               ← 2024 layout + overrides (none yet)
+│   │   └── <year>/layout.generated.ts  ← generated, committed, `as const` (2024, 2025)
 │   ├── model/
 │   │   ├── input.ts                    ← Report1214Input and sub-types (public)
 │   │   ├── codes.generated.ts          ← code unions per record (generated)
@@ -434,8 +436,8 @@ packages/opcn1214-generator/
   `src/model/codes.generated.ts` as `as const` data plus literal-union types:
 
   ```ts
-  export type MainFormCode = '008' | '010' | … | '299';           // 102 codes
-  export type MainFormInputCode = Exclude<MainFormCode, DerivedMainCode>; // 95 codes
+  export type MainFormCode = '008' | '010' | … | '299';           // 110 codes
+  export type MainFormInputCode = Exclude<MainFormCode, DerivedMainCode>; // 103 codes
   export type ForeignAppendixCode = '401' | … | '494';             // 51 codes
   export type CountryBreakdownCode = '416' | '417' | … | '461';    // 23 codes
   export type CapitalGainsCode<S extends Symbol> = …;              // per symbol
@@ -661,7 +663,7 @@ export interface GenerateResult {
 
 export interface ParseResult {
   report: Report1214Input // canonical form (§8.4) for a file written by generate1214; decoded values otherwise
-  issues: Issue[] // validation of the parsed content (errors and warnings, incl. struct.taxYear.provisionalLayout)
+  issues: Issue[] // validation of the parsed content (errors and warnings)
   saveDate: IsoDate // from 1000@165
   softwareName: string // from 1000@150
 }
@@ -805,7 +807,7 @@ export interface Report1214Input {
 export interface CompanyDetails {
   fileNumber: string // 1000@137 "מספר תיק"
   registeredName: string // 1000@175, ≤ 50 (SHAAM replaces it with the registry name if different)
-  withholdingFileNumber?: string // 1000@225 "תיק ניכויים": 9 + fileNumber digits 1–7 + check digit (§15 A-28)
+  withholdingFileNumber?: string // 1000@225 "תיק ניכויים": 9 digits, 9 + office code + serial + check digit (§15 A-28)
   vatFileNumber?: string // 1000@234
   occupationDescription?: string // 1000@243
   mailingAddress: string // 1000@293
@@ -856,9 +858,10 @@ export interface Declarations {
   hasBuildingIncome?: boolean // 884 (yes/no; → code 259 required)
   isTrustBeneficiary?: boolean // 886
   nonDeductibleSalaryExpenses?: boolean // 1031
-  fewMembersCompany62A?: boolean // 1032
+  fewMembersCompany62A?: boolean // 1032 (2024: a mark; from 2025 a required yes/no, §14)
   partOfMultinationalGroup?: boolean // 1033 (yes/no)
   noBankAccount?: boolean // 1064
+  undistributedProfitsSection6Applies?: boolean // 1103 (yes/no; from 2025, input.shape in 2024, §14)
   /** Forces 833 = yes when capital-gains appendices exist but none are transmitted. */
   hasCapitalGainsAppendix?: boolean // 833 (otherwise derived, §7.4)
 }
@@ -1228,14 +1231,13 @@ has an error, every error and warning of every report is thrown together. The re
    exist can differ; a required derived field the file leaves empty is `field.required`, not a
    mismatch. The country-entry affiliation of 2200 is `parse.countrySection` (step 5).
 7. Build `NormalizedReport`, denormalize to `Report1214Input`, and run the rule engine on it; return
-   its issues in `ParseResult.issues` (they are not thrown), together with
-   `struct.taxYear.provisionalLayout` for a file of a provisional tax year (§14). For a file written
-   by `generate1214` the report is the canonical form (§8.4); for any other well-formed file the
-   values come back as read (e.g. a zero value of a non-`zeroAllowed` code, or text with double
-   spaces), so `canonicalize(report)` may differ from it. Issue paths are those of the reconstructed
-   input, the n-th record of a type standing for the n-th input element. A required value that the
-   file leaves empty is absent from `ParseResult.report` too (its `field.required` issue reports
-   it); `ParseResult.saveDate` / `softwareName` are then `''`.
+   its issues in `ParseResult.issues` (they are not thrown). For a file written by `generate1214`
+   the report is the canonical form (§8.4); for any other well-formed file the values come back as
+   read (e.g. a zero value of a non-`zeroAllowed` code, or text with double spaces), so
+   `canonicalize(report)` may differ from it. Issue paths are those of the reconstructed input, the
+   n-th record of a type standing for the n-th input element. A required value that the file leaves
+   empty is absent from `ParseResult.report` too (its `field.required` issue reports it);
+   `ParseResult.saveDate` / `softwareName` are then `''`.
 
 Structural problems from steps 1–6 throw `Opcn1214ParseError` with every problem found in the file
 (the parser continues to the next line where possible; it does not stop at the first problem). Its
@@ -1346,25 +1348,24 @@ code → rule ID.
 
 ### 9.2 Stages
 
-| Stage        | Input                   | Rules                                                                | Stops pipeline?       |
-| ------------ | ----------------------- | -------------------------------------------------------------------- | --------------------- |
-| 1. Year      | `input.taxYear`         | `struct.taxYear.unsupported`, `struct.taxYear.provisionalLayout` (W) | on `unsupported` only |
-| 2. Shape     | raw input, zod (strict) | `input.shape`, `input.unknownCode`, `input.derivedCode`              | yes                   |
-| 3. Field     | `NormalizedReport`      | `field.*` (layout-driven)                                            | no                    |
-| 4. Business  | `NormalizedReport`      | `main.*`, `shareholders.*`, `foreign.*`, `cg.*`                      | no                    |
-| 5. Structure | `NormalizedReport`      | `struct.*`                                                           | no                    |
+| Stage        | Input                   | Rules                                                   | Stops pipeline? |
+| ------------ | ----------------------- | ------------------------------------------------------- | --------------- |
+| 1. Year      | `input.taxYear`         | `struct.taxYear.unsupported`                            | yes             |
+| 2. Shape     | raw input, zod (strict) | `input.shape`, `input.unknownCode`, `input.derivedCode` | yes             |
+| 3. Field     | `NormalizedReport`      | `field.*` (layout-driven)                               | no              |
+| 4. Business  | `NormalizedReport`      | `main.*`, `shareholders.*`, `foreign.*`, `cg.*`         | no              |
+| 5. Structure | `NormalizedReport`      | `struct.*`                                              | no              |
 
-All issues from stages 3–5 are collected (no fail-fast). `struct.taxYear.provisionalLayout` is about
-the year, not the data, so it is reported even when the shape stage fails and stops the pipeline.
-The zod schema deliberately accepts any string for phone prefixes and country codes (the TS types
-are literal unions): those are checked by `field.phonePrefix` and
-`foreign.breakdown.country.unknown`, so the rules stay reachable for untyped callers. Before zod
-runs, keys of code maps that are unknown or derived are reported as `input.unknownCode` /
-`input.derivedCode` and removed, so they are not reported twice. zod's `unrecognized_keys` issues
-become one `input.shape` issue per key, with the key appended to the path. The zod schema is
-generated per year from the layout (code maps, enum literals) plus the hand-written object shapes of
-§7.2; zod issues are mapped to `input.shape` issues with the zod path converted to the path grammar
-above.
+All issues from stages 3–5 are collected (no fail-fast). The zod schema is per year (a property a
+year's layout has no field for, such as 1000@1103 in 2024, is an unknown property). It deliberately
+accepts any string for phone prefixes and country codes (the TS types are literal unions): those are
+checked by `field.phonePrefix` and `foreign.breakdown.country.unknown`, so the rules stay reachable
+for untyped callers. Before zod runs, keys of code maps that are unknown or derived are reported as
+`input.unknownCode` / `input.derivedCode` and removed, so they are not reported twice. zod's
+`unrecognized_keys` issues become one `input.shape` issue per key, with the key appended to the
+path. The zod schema is generated per year from the layout (code maps, enum literals) plus the
+hand-written object shapes of §7.2; zod issues are mapped to `input.shape` issues with the zod path
+converted to the path grammar above.
 
 ### 9.3 Generic field rules (stage 3)
 
@@ -1389,20 +1390,19 @@ message). Every rule must exist in `RULES` and have tests (§13.4).
 
 ### 10.1 Input and structure
 
-| Rule ID                            | Sev | Source  | Condition (violation)                                                                                                                                            | Ref           |
-| ---------------------------------- | --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `struct.taxYear.unsupported`       | E   | derived | `taxYear` not in `supportedTaxYears()`                                                                                                                           | —             |
-| `struct.taxYear.provisionalLayout` | W   | derived | `taxYear` reuses an earlier year's layout until its own SHAAM spec is added (2025 → 2024, §14); one warning per report, path `taxYear`                           | §14           |
-| `input.shape`                      | E   | derived | wrong JS type, missing required property, unknown property, `null`, array too long (e.g. > 4 withholders, > 2 wallet addresses), a date not in `YYYY-MM-DD` form | —             |
-| `input.unknownCode`                | E   | spec    | an `amounts` / `countryBreakdown` key that is not a code of that record for the year                                                                             | p.13, 27, 34+ |
-| `input.derivedCode`                | E   | derived | caller passed a derived code (008, 028, 273, 277, 278, 280, 297, 501–505)                                                                                        | §7.4          |
-| `struct.relatedCompanies.max`      | E   | spec    | more than 3 related companies                                                                                                                                    | p.2           |
-| `struct.shareholders.min`          | E   | spec    | no shareholders and `declarations.isKibbutz` is not true                                                                                                         | p.1, 21       |
-| `struct.shareholders.max`          | E   | spec    | more than 99 shareholders                                                                                                                                        | p.2, 21       |
-| `struct.rdInvestments.max`         | E   | spec    | more than 5 R&D investments                                                                                                                                      | p.2           |
-| `struct.capitalGains.max`          | E   | spec    | more than 14 capital-gains appendices                                                                                                                            | p.1, 32       |
-| `struct.mainCodePairs.max`         | E   | spec    | more than 61 code-amount pairs in record 1000 (after derivations)                                                                                                | p.13          |
-| `struct.batch.size`                | E   | spec    | batch with 0 or more than 50 reports                                                                                                                             | p.1           |
+| Rule ID                       | Sev | Source  | Condition (violation)                                                                                                                                            | Ref           |
+| ----------------------------- | --- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `struct.taxYear.unsupported`  | E   | derived | `taxYear` not in `supportedTaxYears()`                                                                                                                           | —             |
+| `input.shape`                 | E   | derived | wrong JS type, missing required property, unknown property, `null`, array too long (e.g. > 4 withholders, > 2 wallet addresses), a date not in `YYYY-MM-DD` form | —             |
+| `input.unknownCode`           | E   | spec    | an `amounts` / `countryBreakdown` key that is not a code of that record for the year                                                                             | p.13, 27, 34+ |
+| `input.derivedCode`           | E   | derived | caller passed a derived code (008, 028, 273, 277, 278, 280, 297, 501–505)                                                                                        | §7.4          |
+| `struct.relatedCompanies.max` | E   | spec    | more than 3 related companies                                                                                                                                    | p.2           |
+| `struct.shareholders.min`     | E   | spec    | no shareholders and `declarations.isKibbutz` is not true                                                                                                         | p.1, 21       |
+| `struct.shareholders.max`     | E   | spec    | more than 99 shareholders                                                                                                                                        | p.2, 21       |
+| `struct.rdInvestments.max`    | E   | spec    | more than 5 R&D investments                                                                                                                                      | p.2           |
+| `struct.capitalGains.max`     | E   | spec    | more than 14 capital-gains appendices                                                                                                                            | p.1, 32       |
+| `struct.mainCodePairs.max`    | E   | spec    | more than 61 code-amount pairs in record 1000 (after derivations)                                                                                                | p.13          |
+| `struct.batch.size`           | E   | spec    | batch with 0 or more than 50 reports                                                                                                                             | p.1           |
 
 ### 10.2 Generic field rules (apply to every field/code by layout)
 
@@ -1432,7 +1432,7 @@ a code value: `field.negative`, `field.integer`, `field.length`, at
 
 | Rule ID                                              | Sev | Source  | Condition (violation)                                                                                                                                                                                                                       | Ref              |
 | ---------------------------------------------------- | --- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `main.withholdingFile.companyNumber`                 | E   | checker | `company.withholdingFileNumber` given and its first 8 digits are not `9` + the first 7 digits of `company.fileNumber` (left-padded to 9); the message states the expected number (with its check digit, which `field.checkDigit` checks)    | shopcn, §15 A-28 |
+| `main.withholdingFile.format`                        | E   | derived | `company.withholdingFileNumber` given as digits but not 9 digits starting with `9` (the check digit is `field.checkDigit`'s; no match against `company.fileNumber`)                                                                         | §15 A-28         |
 | `main.familyCompany.fileNumber`                      | E   | spec    | family company (836) without the taxpayer file number (837)                                                                                                                                                                                 | p.7              |
 | `main.familyCompany.code080`                         | E   | spec    | family company (836) without code 080 (0 allowed)                                                                                                                                                                                           | p.15             |
 | `main.houseCompany.code084`                          | E   | spec    | house company (846) without code 084 (0 allowed)                                                                                                                                                                                            | p.15             |
@@ -1707,26 +1707,35 @@ uses the repository root as working directory.
 ## 14. Tax-year versioning
 
 - `src/layout/registry.ts` maps `taxYear → YearLayout`. `supportedTaxYears()` returns the keys.
-- **2024** is generated from `documentation/layout/2024/`.
-- **2025** re-exports the 2024 layout with `taxYear: 2025` until SHAAM's 2025 specification is
-  added. The layout changes every year (the 2024 PDF's "שינויים ב-2024" column lists new codes, new
-  fields, a changed 9999 length and year-specific values), so a 2025 report built on it is
-  provisional. Until the procedure below has been run on the 2025 PDF, every 2025 report carries one
-  warning `struct.taxYear.provisionalLayout` (W, derived, path `taxYear`, raised by the year stage,
-  §9.2, §10.1, and reported even when the shape stage stops the pipeline; `parse1214` reports it for
-  a file of that year, §8.2); `provisionalBaseYear()` in the registry lists the provisional years.
-  Known year-sensitive text: the 3065/3066 withholding-status values describe the halves of the tax
-  year (the 2024 text says "January–June 2024"); the turnover threshold printed at 834 (₪256,410) is
+- Every supported year is generated from its own `documentation/layout/<year>/`, extracted from
+  SHAAM's specification for that year: **2024** and **2025**. A year without a layout is
+  `struct.taxYear.unsupported`; no year borrows another year's layout.
+- The layout changes every year (the PDF's "שינויים ב-<year>" column lists the changes). What the
+  **2025** specification changed against 2024, all in record 1000 unless noted:
+
+  | Where              | 2024                          | 2025                                                                                       |
+  | ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------ |
+  | 1000@1032          | optional mark (`1` = marked)  | required yes/no (`1` = yes, `2` = no): `declarations.fewMembersCompany62A`                 |
+  | 1000@1103          | start of the filler (1082)    | new optional yes/no `declarations.undistributedProfitsSection6Applies`; filler 1104 (1081) |
+  | codes              | —                             | new: 073, 166, 167, 169, 170, 171, 173, 175 (amounts, 0 allowed)                           |
+  | 3065@146, 3066@143 | text names the halves of 2024 | text names the halves of 2025 (same values 2/3)                                            |
+
+  Consequences: the input model is one type for all years; a property or code a year's layout does
+  not have is rejected for that year (`input.shape`, `input.unknownCode`), and
+  `fewMembersCompany62A` absent is `field.required` from 2025. `src/model/codes.generated.ts` holds
+  the code unions of the newest year. The turnover threshold printed at 834 (₪256,410) is
   informational only (not validated).
-- **Adding a year** (e.g. when the 2025 PDF is published):
+
+- **Adding a year** (when SHAAM publishes its specification):
   1. Save the PDF to `documentation/specifications/1214-<year>.pdf`.
   2. `python3 documentation/tools/extract_layout.py extract <pdf> /tmp/raw.json`
   3. Copy `layout/<prev>/` to `layout/<year>/`, then
      `python3 documentation/tools/extract_layout.py diff /tmp/raw.json documentation/layout/<year>`
      and reconcile every difference in the CSVs (add `key`/`kind`/`values` for new fields/codes; the
      "שינויים ב-<year>" column marks what changed).
-  4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year (and remove
-     it from the provisional years in `registry.ts`).
+  4. `yarn workspace @accounter/opcn1214-generator generate:layout`; register the year in
+     `registry.ts`; add what the year added to the input model (`input.ts`, the year's schema in
+     `schema.ts`, the normalizer) and to the table above.
   5. Add golden files for the year; verify on shopcn; add a changeset (minor).
 
 ---
@@ -1736,45 +1745,45 @@ uses the repository root as working directory.
 Decisions are the defaults implemented; "verify" items must be confirmed on shopcn (§13.8) in the
 phase noted, and this table updated with the outcome.
 
-| ID   | Topic                                                          | Spec says                                                                                                                          | Decision                                                                                                                                                                                                           | Verify                                                                                                    |
-| ---- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| A-1  | Alphanumeric padding side                                      | p.61: "alphanumeric — when not full, pad spaces **on the left**"                                                                   | Spaces on the left (right-aligned text). One constant controls it.                                                                                                                                                 | P1 — verified (CP-1, 2026-11-17)                                                                          |
-| A-2  | 1000@949 percentage                                            | Type alphanumeric, length 5; "stored ×100, 10.23% → 1023"                                                                          | `1023`, alphanumeric padding (→ ` 1023` under A-1)                                                                                                                                                                 | P1                                                                                                        |
-| A-3  | 1020@199/204/209 percentages                                   | Type numeric, length 5; "10.23% → 10.23; 100% → 00100"                                                                             | Integers zero-padded; decimals `toFixed(2)` zero-padded (`05.50`); `.` allowed in these fields only                                                                                                                | P1                                                                                                        |
-| A-4  | 2000 code value width                                          | p.26 text "amount of 13 positions"; the code table gives 12 for every code                                                         | 12 (table)                                                                                                                                                                                                         | P3 — verified (CP-3, 2026-11-17)                                                                          |
-| A-5  | Line separator                                                 | Not stated                                                                                                                         | CRLF after every record, including the last                                                                                                                                                                        | P1 — verified (CP-1, 2026-11-17)                                                                          |
-| A-6  | Character encoding                                             | Not stated                                                                                                                         | windows-1255 (siblings' convention for SHAAM files)                                                                                                                                                                | P1 — verified (CP-1, 2026-11-17)                                                                          |
-| A-7  | Appendix number vs "מספר בתל"ם"; record order of capital gains | Appendix number "running number of the appendix (1,2,3…)"; תל"ם number "running number by the order the capital gains were filled" | Appendix number per symbol; תל"ם number global; records grouped by type ascending                                                                                                                                  | P4                                                                                                        |
-| A-8  | 3060/3065 field 145 values                                     | Lists only "2 - no" (3064 lists "1 - yes")                                                                                         | Follow the PDF: 3060/3065 only `false` (2) or absent, 3064 only `true` (1) or absent (`cg.investmentFund.value`; 3065 from G3)                                                                                     | P4                                                                                                        |
-| A-9  | 2000 section start                                             | p.27 "starts at position 1061"                                                                                                     | 1161 (137 + 1024; matches every 30xx record)                                                                                                                                                                       | P3 — verified (CP-3, 2026-11-17)                                                                          |
-| A-10 | Section zero-fill side for 2000/30xx                           | 1000: zeros "on the right"; others unspecified                                                                                     | Zeros after the last entry for all sections                                                                                                                                                                        | P3                                                                                                        |
-| A-11 | 3077 code 092 (length 1)                                       | No allowed values given                                                                                                            | Superseded by A-31: `enum` with the single value 1                                                                                                                                                                 | P4 — see A-31                                                                                             |
-| A-12 | 1000@960 "total number of appendices"                          | "all appendices transmitted and not transmitted" — which appendix kinds is unclear                                                 | Caller-supplied; warning only (`main.appendixTotal.min`)                                                                                                                                                           | —                                                                                                         |
-| A-13 | 1000@877 kibbutz                                               | "required in the case of a kibbutz and when field 226 is filled"                                                                   | `isKibbutz` requires code 226; 226 = 9 with `isKibbutz` is a warning                                                                                                                                               | —                                                                                                         |
-| A-14 | 9999@143 foreign appendix                                      | Length 2, "1 – if a foreign appendix exists"                                                                                       | `01` / `00`                                                                                                                                                                                                        | P3 — verified (CP-3, 2026-11-17)                                                                          |
-| A-15 | Dividend rights total                                          | "dividend rights of all shareholders should add up to 100%"                                                                        | Enforced (E) only when at least one shareholder states dividend rights                                                                                                                                             | —                                                                                                         |
-| A-16 | Country table completeness                                     | Appendix is "an initial table; follow official publications for updates"                                                           | Unknown codes rejected; update `countries.csv` when SHAAM publishes changes                                                                                                                                        | P3                                                                                                        |
-| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input)                                                                                                                                                                  | —                                                                                                         |
-| A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year                                                                                                                                                                 | 2025 spec                                                                                                 |
-| A-19 | Phone-prefix field types                                       | 493/503 alphanumeric; 822 numeric — same value list                                                                                | Follow each field's type for padding (` 02` vs `002` for a 2-digit prefix)                                                                                                                                         | P1                                                                                                        |
-| A-20 | Absent optional yes/no                                         | Not stated                                                                                                                         | `0`                                                                                                                                                                                                                | P1                                                                                                        |
-| A-21 | 1091 amortization amount                                       | Type alphanumeric; "0 may be entered"                                                                                              | Digits with alphanumeric padding (`amountX`); 0 is written as `0`                                                                                                                                                  | P1                                                                                                        |
-| A-22 | Code order in sections                                         | Not stated                                                                                                                         | Ascending code order                                                                                                                                                                                               | P1                                                                                                        |
-| A-23 | Data provenance, 3051 header                                   | The PDF table on p.39 lost the position column during extraction                                                                   | Positions 137/139/142/192/193/194/224 taken from the PDF text layer and verified to chain with the lengths                                                                                                         | —                                                                                                         |
-| A-24 | Breakdown of code 442 = 0                                      | A per-country code that "has a value" needs a 2200 record (p.27); 442 is the only per-country code that may be 0                   | "Has a value" = written with a value other than 0: 442 = 0 needs no 2200 record, and one for it is still allowed (not an orphan); omitted zero codes need none and may have none                                   | P3 — verified (shopcn probes P1/P2, 2026-11-24; see below)                                                |
-| A-25 | Identifier check digits                                        | Not stated                                                                                                                         | Every `id9`/`shareholderId` value must pass the Israeli check digit (§4.2; `field.checkDigit`, source `checker`)                                                                                                   | Found at CP-2/CP-3; verified (all id9 fixtures passed after FIX-1)                                        |
-| A-26 | Batch summary                                                  | Not stated                                                                                                                         | `mainCodePairs`: the most of any report (61 is per report); `omittedZeroCodes` carry `reportIndex`                                                                                                                 | —                                                                                                         |
-| A-27 | Niqqud in text fields                                          | Not stated                                                                                                                         | Kept (windows-1255 has them, §4.3); kept out of `hebrew-edge` so a rejection cannot mask its other cases                                                                                                           | Unverified on shopcn                                                                                      |
-| A-28 | Withholding file number (1000@225, תיק ניכויים)                | Not stated (an `id9` field)                                                                                                        | `9` + the first 7 digits of the company file number (1000@137, left-padded to 9) + the Israeli check digit over all 9 digits (`main.withholdingFile.companyNumber` for digits 1–8, `field.checkDigit` for the 9th) | Derived from shopcn probes 2026-11-18; verified (`main-full` passed)                                      |
-| A-29 | Company names of 1010@139 and 1030@138                         | Type alphanumeric; no "Hebrew first letter" note                                                                                   | `hebrewText` (`field.hebrewFirstLetter`): shopcn rejected a Latin 1010 name; 1030 by analogy (not yet rejected)                                                                                                    | Found on shopcn 2026-11-18; verified (`related-and-rd` passed, 2026-11-18)                                |
-| A-30 | Code-amount pairs per 30xx record                              | Section of 1024 positions; 3060 and 3065 list 21 codes                                                                             | At most 20 pairs written in one appendix (`cg.codePairs.max`): shopcn rejected all 21                                                                                                                              | Found on shopcn 2026-11-18; verified (`cg-60`/`cg-65` passed, 2026-11-18)                                 |
-| A-31 | 3077 code 092 values                                           | Code and width 1 only (p.59), no name or values                                                                                    | `enum` with the single value 1 (like 071): shopcn accepted 1 (`cg-77`) and rejected 2 (`capital-gains-max`); its meaning is undocumented                                                                           | Found on shopcn 2026-11-18; verified (`capital-gains-max` passed)                                         |
-| A-32 | 3077 improvements and their count (245)                        | 245 is "the number of improvement balances (the number of times code 50 was filled)"; expense and depreciation are optional        | Every improvement needs an expense > 0, and its accumulated depreciation may not exceed that expense (`cg.improvements.expense`, source `checker`)                                                                 | Found on shopcn 2026-11-18; verified (`capital-gains-max` passed)                                         |
-| A-33 | Beneficiary-enterprise notice date (1000@852)                  | A date (DD/MM/YYYY), required when 851 is marked; no range stated                                                                  | Not before the start of the tax year (`main.beneficiaryEnterprise.noticeDateBeforeTaxYear`, source `checker`): 1 January of `taxYear`, or the start of a special year when that is earlier; no upper bound         | Probed on shopcn 2026-11-18; verified (`main-full` passed); special-year bound not probed                 |
-| A-34 | 1000@1090 qualifying-company mark                              | p.12 gives 1090 the same name and notes as 1065 ("סימון – רכישה של \"חברה מזכה\"", 1-כן 2-לא)                                      | Inferred from 1091 (the amount): `amortizationClaimed`, amortization is claimed for the purchase                                                                                                                   | —                                                                                                         |
-| A-35 | Response file `shumot.shg` format                              | p.61–62: file name, three numeric fields, code table; no encoding, separator or 08/33 detail place                                 | windows-1255; CRLF or LF; `detail` = text after column 15, any code (see below)                                                                                                                                    | Verify: first real `shumot.shg`                                                                           |
-| A-36 | Lower bound of percentages (1000@949, 1020@199/204/209)        | "1%-100%" with up to 2 decimals (p.10, 23–24)                                                                                      | No 1% floor: above 0 and at most 100 (`field.percentRange`); 0 (or a value written as 0) is still rejected, since 0 was not probed and an absent percentage is simply left out                                     | Probed on shopcn 2026-11-24; verified for 1020@204 (`00.50` passed); 949/199/209 by analogy; 0 not probed |
-| A-37 | Withholder blocks of 3060/3064/3065                            | Four optional blocks of name, branch and account; nothing about gaps or partial blocks                                             | A block may be empty between filled ones, and a block may have a name without branch and account; no rule rejects either                                                                                           | Probed on shopcn 2026-11-24; verified on 3060 (W1/W2 passed); 3064/3065 by analogy                        |
+| ID   | Topic                                                          | Spec says                                                                                                                          | Decision                                                                                                                                                                                                                                 | Verify                                                                                                    |
+| ---- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| A-1  | Alphanumeric padding side                                      | p.61: "alphanumeric — when not full, pad spaces **on the left**"                                                                   | Spaces on the left (right-aligned text). One constant controls it.                                                                                                                                                                       | P1 — verified (CP-1, 2026-11-17)                                                                          |
+| A-2  | 1000@949 percentage                                            | Type alphanumeric, length 5; "stored ×100, 10.23% → 1023"                                                                          | `1023`, alphanumeric padding (→ ` 1023` under A-1)                                                                                                                                                                                       | P1                                                                                                        |
+| A-3  | 1020@199/204/209 percentages                                   | Type numeric, length 5; "10.23% → 10.23; 100% → 00100"                                                                             | Integers zero-padded; decimals `toFixed(2)` zero-padded (`05.50`); `.` allowed in these fields only                                                                                                                                      | P1                                                                                                        |
+| A-4  | 2000 code value width                                          | p.26 text "amount of 13 positions"; the code table gives 12 for every code                                                         | 12 (table)                                                                                                                                                                                                                               | P3 — verified (CP-3, 2026-11-17)                                                                          |
+| A-5  | Line separator                                                 | Not stated                                                                                                                         | CRLF after every record, including the last                                                                                                                                                                                              | P1 — verified (CP-1, 2026-11-17)                                                                          |
+| A-6  | Character encoding                                             | Not stated                                                                                                                         | windows-1255 (siblings' convention for SHAAM files)                                                                                                                                                                                      | P1 — verified (CP-1, 2026-11-17)                                                                          |
+| A-7  | Appendix number vs "מספר בתל"ם"; record order of capital gains | Appendix number "running number of the appendix (1,2,3…)"; תל"ם number "running number by the order the capital gains were filled" | Appendix number per symbol; תל"ם number global; records grouped by type ascending                                                                                                                                                        | P4                                                                                                        |
+| A-8  | 3060/3065 field 145 values                                     | Lists only "2 - no" (3064 lists "1 - yes")                                                                                         | Follow the PDF: 3060/3065 only `false` (2) or absent, 3064 only `true` (1) or absent (`cg.investmentFund.value`; 3065 from G3)                                                                                                           | P4                                                                                                        |
+| A-9  | 2000 section start                                             | p.27 "starts at position 1061"                                                                                                     | 1161 (137 + 1024; matches every 30xx record)                                                                                                                                                                                             | P3 — verified (CP-3, 2026-11-17)                                                                          |
+| A-10 | Section zero-fill side for 2000/30xx                           | 1000: zeros "on the right"; others unspecified                                                                                     | Zeros after the last entry for all sections                                                                                                                                                                                              | P3                                                                                                        |
+| A-11 | 3077 code 092 (length 1)                                       | No allowed values given                                                                                                            | Superseded by A-31: `enum` with the single value 1                                                                                                                                                                                       | P4 — see A-31                                                                                             |
+| A-12 | 1000@960 "total number of appendices"                          | "all appendices transmitted and not transmitted" — which appendix kinds is unclear                                                 | Caller-supplied; warning only (`main.appendixTotal.min`)                                                                                                                                                                                 | —                                                                                                         |
+| A-13 | 1000@877 kibbutz                                               | "required in the case of a kibbutz and when field 226 is filled"                                                                   | `isKibbutz` requires code 226; 226 = 9 with `isKibbutz` is a warning                                                                                                                                                                     | —                                                                                                         |
+| A-14 | 9999@143 foreign appendix                                      | Length 2, "1 – if a foreign appendix exists"                                                                                       | `01` / `00`                                                                                                                                                                                                                              | P3 — verified (CP-3, 2026-11-17)                                                                          |
+| A-15 | Dividend rights total                                          | "dividend rights of all shareholders should add up to 100%"                                                                        | Enforced (E) only when at least one shareholder states dividend rights                                                                                                                                                                   | —                                                                                                         |
+| A-16 | Country table completeness                                     | Appendix is "an initial table; follow official publications for updates"                                                           | Unknown codes rejected; update `countries.csv` when SHAAM publishes changes                                                                                                                                                              | P3                                                                                                        |
+| A-17 | 834 turnover threshold                                         | Label includes "above ₪256,410"                                                                                                    | Not validated (the package has no turnover input)                                                                                                                                                                                        | —                                                                                                         |
+| A-18 | 3065/3066 withholding status for 2025                          | Values describe January–June / July–December **2024**                                                                              | Interpreted as the halves of the report's tax year Confirmed by the 2025 spec: same values, the text names the halves of 2025                                                                                                            | 2025 spec                                                                                                 |
+| A-19 | Phone-prefix field types                                       | 493/503 alphanumeric; 822 numeric — same value list                                                                                | Follow each field's type for padding (` 02` vs `002` for a 2-digit prefix)                                                                                                                                                               | P1                                                                                                        |
+| A-20 | Absent optional yes/no                                         | Not stated                                                                                                                         | `0`                                                                                                                                                                                                                                      | P1                                                                                                        |
+| A-21 | 1091 amortization amount                                       | Type alphanumeric; "0 may be entered"                                                                                              | Digits with alphanumeric padding (`amountX`); 0 is written as `0`                                                                                                                                                                        | P1                                                                                                        |
+| A-22 | Code order in sections                                         | Not stated                                                                                                                         | Ascending code order                                                                                                                                                                                                                     | P1                                                                                                        |
+| A-23 | Data provenance, 3051 header                                   | The PDF table on p.39 lost the position column during extraction                                                                   | Positions 137/139/142/192/193/194/224 taken from the PDF text layer and verified to chain with the lengths                                                                                                                               | —                                                                                                         |
+| A-24 | Breakdown of code 442 = 0                                      | A per-country code that "has a value" needs a 2200 record (p.27); 442 is the only per-country code that may be 0                   | "Has a value" = written with a value other than 0: 442 = 0 needs no 2200 record, and one for it is still allowed (not an orphan); omitted zero codes need none and may have none                                                         | P3 — verified (shopcn probes P1/P2, 2026-11-24; see below)                                                |
+| A-25 | Identifier check digits                                        | Not stated                                                                                                                         | Every `id9`/`shareholderId` value must pass the Israeli check digit (§4.2; `field.checkDigit`, source `checker`)                                                                                                                         | Found at CP-2/CP-3; verified (all id9 fixtures passed after FIX-1)                                        |
+| A-26 | Batch summary                                                  | Not stated                                                                                                                         | `mainCodePairs`: the most of any report (61 is per report); `omittedZeroCodes` carry `reportIndex`                                                                                                                                       | —                                                                                                         |
+| A-27 | Niqqud in text fields                                          | Not stated                                                                                                                         | Kept (windows-1255 has them, §4.3); kept out of `hebrew-edge` so a rejection cannot mask its other cases                                                                                                                                 | Unverified on shopcn                                                                                      |
+| A-28 | Withholding file number (1000@225, תיק ניכויים)                | Not stated (an `id9` field)                                                                                                        | 9 digits: `9`, the 2-digit assessing-office code, a 5-digit serial and the Israeli check digit (`main.withholdingFile.format` for the leading 9 and the width, `field.checkDigit` for the 9th). Not derived from the company file number | Tax Authority form 126 file-structure spec (gov.il); the earlier company-number derivation was withdrawn  |
+| A-29 | Company names of 1010@139 and 1030@138                         | Type alphanumeric; no "Hebrew first letter" note                                                                                   | `hebrewText` (`field.hebrewFirstLetter`): shopcn rejected a Latin 1010 name; 1030 by analogy (not yet rejected)                                                                                                                          | Found on shopcn 2026-11-18; verified (`related-and-rd` passed, 2026-11-18)                                |
+| A-30 | Code-amount pairs per 30xx record                              | Section of 1024 positions; 3060 and 3065 list 21 codes                                                                             | At most 20 pairs written in one appendix (`cg.codePairs.max`): shopcn rejected all 21                                                                                                                                                    | Found on shopcn 2026-11-18; verified (`cg-60`/`cg-65` passed, 2026-11-18)                                 |
+| A-31 | 3077 code 092 values                                           | Code and width 1 only (p.59), no name or values                                                                                    | `enum` with the single value 1 (like 071): shopcn accepted 1 (`cg-77`) and rejected 2 (`capital-gains-max`); its meaning is undocumented                                                                                                 | Found on shopcn 2026-11-18; verified (`capital-gains-max` passed)                                         |
+| A-32 | 3077 improvements and their count (245)                        | 245 is "the number of improvement balances (the number of times code 50 was filled)"; expense and depreciation are optional        | Every improvement needs an expense > 0, and its accumulated depreciation may not exceed that expense (`cg.improvements.expense`, source `checker`)                                                                                       | Found on shopcn 2026-11-18; verified (`capital-gains-max` passed)                                         |
+| A-33 | Beneficiary-enterprise notice date (1000@852)                  | A date (DD/MM/YYYY), required when 851 is marked; no range stated                                                                  | Not before the start of the tax year (`main.beneficiaryEnterprise.noticeDateBeforeTaxYear`, source `checker`): 1 January of `taxYear`, or the start of a special year when that is earlier; no upper bound                               | Probed on shopcn 2026-11-18; verified (`main-full` passed); special-year bound not probed                 |
+| A-34 | 1000@1090 qualifying-company mark                              | p.12 gives 1090 the same name and notes as 1065 ("סימון – רכישה של \"חברה מזכה\"", 1-כן 2-לא)                                      | Inferred from 1091 (the amount): `amortizationClaimed`, amortization is claimed for the purchase                                                                                                                                         | —                                                                                                         |
+| A-35 | Response file `shumot.shg` format                              | p.61–62: file name, three numeric fields, code table; no encoding, separator or 08/33 detail place                                 | windows-1255; CRLF or LF; `detail` = text after column 15, any code (see below)                                                                                                                                                          | Verify: first real `shumot.shg`                                                                           |
+| A-36 | Lower bound of percentages (1000@949, 1020@199/204/209)        | "1%-100%" with up to 2 decimals (p.10, 23–24)                                                                                      | No 1% floor: above 0 and at most 100 (`field.percentRange`); 0 (or a value written as 0) is still rejected, since 0 was not probed and an absent percentage is simply left out                                                           | Probed on shopcn 2026-11-24; verified for 1020@204 (`00.50` passed); 949/199/209 by analogy; 0 not probed |
+| A-37 | Withholder blocks of 3060/3064/3065                            | Four optional blocks of name, branch and account; nothing about gaps or partial blocks                                             | A block may be empty between filled ones, and a block may have a name without branch and account; no rule rejects either                                                                                                                 | Probed on shopcn 2026-11-24; verified on 3060 (W1/W2 passed); 3064/3065 by analogy                        |
 
 A-25 was found on shopcn, which validates identifier check digits and stops at the first error:
 `kibbutz` (1000@137 = 570000001) was rejected with "שגיאה בקובץ, ספרת בקורת שגויה", `main-full`
@@ -1785,12 +1794,14 @@ an `id9`): FIX-2 kept it there and added A-28 on top.
 
 A-28 to A-31 were found on the shopcn upload of 2026-11-18 and applied in FIX-2:
 
-- A-28: for company file number 514000009, shopcn rejected the withholding file numbers 940000001
-  (fails the check digit, does not match the company), 940000003 (passes the check digit, does not
-  match the company) and 951400000 (`9` + company digits 1–8, fails the check digit), and accepted
-  951400001 (passes the check digit; digits 2–8 are the company digits 1–7). Message: "הערך
-  '940000003' אינו תקין במילוי 'תיק ניכויים'". Hence the rule above; `expectedWithholdingFileNumber`
-  (`src/validate/main-rules.ts`) computes the expected number.
+- A-28: the withholding file number (תיק ניכויים) is `9`, the 2-digit assessing-office code (סמל
+  פקיד השומה), a 5-digit serial and a check digit (Tax Authority, form 126 file structure, gov.il:
+  "מורכב מ-9 ספרות, 9 ולאחר מכן שתי ספרות – סמל פקיד השומה ומספר סידורי של התיק (בן חמש ספרות),
+  ובסוף סיפרת ביקורת"). For company 514000009 shopcn accepted 951400001 and rejected 940000001
+  (check digit), 940000003 (valid check digit, office code 40, cause not established) and 951400000
+  (check digit). FIX-2 read these as "digits 2–8 are the company's first 7 digits"; that was
+  withdrawn when an issued report carried a real, valid number that does not derive from its
+  company's, which that rule rejected. The rule now checks only the width and the leading 9.
 - A-29: "הערך 'Foreign Affiliate Ltd' אינו תקין במילוי 'חברות קשורות: שם חברה'" (1010@139).
 - A-30: "שגיאה בנספח ניירות ערך (נספח מס' 1) לא ניתן למלא יותר מ 20 שדות" (3060) and the same for
   "'לא נוכה מס במקור (1322)'" (3065). The PDF states no such limit.
@@ -1845,11 +1856,12 @@ golden with only the stated bytes changed; every probe passed:
 ## Appendix A — Layout data files
 
 See [`layout/README.md`](layout/README.md). Summary: `records.csv` (17 rows), `fields.csv` (270
-header fields incl. fillers), `codes.csv` (260 codes: 1000 = 102, 2000 = 51, capital gains 107),
-`countries.csv` (255). Extracted from the PDF with `tools/extract_layout.py` and cross-checked
-against the earlier hand-typed JSON: they agree on all positions and lengths except known defects in
-that JSON (off-by-one positions at 1000@613, 2200@140 and the whole 9999 record; 3065 filler 837 vs
-834; two 3050 dates wrongly optional).
+header fields incl. fillers), `codes.csv` (260 codes: 1000 = 102, 2000 = 51, capital gains 107), in
+2024; 2025 has 271 header fields and 268 codes (1000 = 110). `countries.csv` (255). Extracted from
+the PDF with `tools/extract_layout.py` and cross-checked against the earlier hand-typed JSON: they
+agree on all positions and lengths except known defects in that JSON (off-by-one positions at
+1000@613, 2200@140 and the whole 9999 record; 3065 filler 837 vs 834; two 3050 dates wrongly
+optional).
 
 ## Appendix B — Accounter integration notes (follow-up, non-normative)
 

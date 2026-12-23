@@ -6,8 +6,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CountryCode } from '@/helpers/countries.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
 import { useBootstrapNewClient } from '@/hooks/use-bootstrap-new-client.js';
-import { ROUTES } from '@/router/routes.js';
+import { t, tc } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
+import { invitationLinkFor } from '../../common/invitation-link.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
@@ -15,8 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 
 // Roles that may own or run a brand-new tenant. The invitee is its first and only member.
 const OWNER_ROLES = [
-  { value: 'business_owner', label: 'Business Owner' },
-  { value: 'accountant', label: 'Accountant' },
+  { value: 'business_owner', label: t('Business Owner') },
+  { value: 'accountant', label: t('Accountant') },
 ] as const;
 
 const COUNTRY_OPTIONS = Object.entries(CountryCode)
@@ -26,13 +27,13 @@ const COUNTRY_OPTIONS = Object.entries(CountryCode)
 const currentYear = new Date().getFullYear();
 
 const formSchema = z.object({
-  businessName: z.string().trim().min(1, 'Business name is required'),
-  governmentId: z.string().trim().min(1, 'Government ID is required'),
+  businessName: z.string().trim().min(1, t('Business name is required')),
+  governmentId: z.string().trim().min(1, t('Government ID is required')),
   registrationDate: z
     .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Registration date is required (YYYY-MM-DD)'),
-  countryCode: z.string().min(1, 'Country is required'),
-  ownerEmail: z.email('Please enter a valid email address'),
+    .regex(/^\d{4}-\d{2}-\d{2}$/, t('Registration date is required (YYYY-MM-DD)')),
+  countryCode: z.string().min(1, t('Country is required')),
+  ownerEmail: z.email(t('Please enter a valid email address')),
   ownerRole: z.enum(['business_owner', 'accountant']),
   initialAccounterYear: z
     .string()
@@ -40,7 +41,7 @@ const formSchema = z.object({
       value =>
         value === '' ||
         (/^\d{4}$/.test(value) && Number(value) >= 1990 && Number(value) <= currentYear + 1),
-      `Enter a year between 1990 and ${currentYear + 1}`,
+      t('Enter a year between 1990 and {max}', { max: currentYear + 1 }),
     ),
 });
 
@@ -63,10 +64,7 @@ export type CreatedTenant = {
   invitationLink: string;
 };
 
-/** The link the owner opens to accept: the same route the invitee screen is served on. */
-export function invitationLinkFor(token: string, origin = window.location.origin): string {
-  return `${origin}${ROUTES.ACCEPT_INVITATION(encodeURIComponent(token))}`;
-}
+export { invitationLinkFor };
 
 type CreateTenantFormProps = {
   /** Called once a tenant was created, e.g. to read the tenant list again. */
@@ -130,15 +128,17 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm">
-          <strong>{created.businessName}</strong> was created. Send this invitation link to{' '}
-          <strong>{created.ownerEmail}</strong>. Accounter does not email it. The link is valid for
-          7 days and works only for someone signed in with that exact email address.
+          <strong>{created.businessName}</strong> {t('was created. Send this invitation link to')}{' '}
+          <strong>{created.ownerEmail}</strong>.{' '}
+          {t(
+            'Accounter does not email it. The link is valid for 7 days and works only for someone signed in with that exact email address.',
+          )}
         </p>
         <div className="flex gap-2">
           <Input
             readOnly
             value={created.invitationLink}
-            aria-label="Invitation link"
+            aria-label={t('Invitation link')}
             onFocus={event => event.currentTarget.select()}
           />
           <Button
@@ -147,19 +147,21 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
             onClick={() => void navigator.clipboard.writeText(created.invitationLink)}
           >
             <Copy className="size-4" />
-            Copy link
+            {t('Copy link')}
           </Button>
         </div>
         <p className="text-xs text-muted-foreground">
-          This is the only time the link is shown: the server keeps a hash of it, not the link.
+          {t(
+            'This is the only time the link is shown: the server keeps a hash of it, not the link.',
+          )}
         </p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={startOver}>
-            Create another tenant
+            {t('Create another tenant')}
           </Button>
           {onDone && (
             <Button type="button" onClick={onDone}>
-              Done
+              {tc('button', 'Done')}
             </Button>
           )}
         </div>
@@ -175,9 +177,9 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           name="businessName"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Business name</FormLabel>
+              <FormLabel>{t('Business name')}</FormLabel>
               <FormControl>
-                <Input placeholder="Example Ltd." {...field} />
+                <Input placeholder={t('Example Ltd.')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -189,7 +191,7 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
             name="governmentId"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Government ID</FormLabel>
+                <FormLabel>{t('Government ID')}</FormLabel>
                 <FormControl>
                   <Input inputMode="numeric" placeholder="515555555" {...field} />
                 </FormControl>
@@ -202,7 +204,7 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
             name="registrationDate"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Registration date</FormLabel>
+                <FormLabel>{t('Registration date')}</FormLabel>
                 <FormControl>
                   <Input type="date" {...field} />
                 </FormControl>
@@ -216,14 +218,14 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           name="countryCode"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Country</FormLabel>
+              <FormLabel>{t('Country')}</FormLabel>
               <ComboBox
                 data={COUNTRY_OPTIONS}
                 value={field.value}
                 onChange={value => field.onChange(value ?? '')}
                 onBlur={field.onBlur}
                 ref={field.ref}
-                placeholder="Select a country"
+                placeholder={t('Select a country')}
                 formPart
               />
               <FormMessage />
@@ -235,7 +237,7 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           name="ownerEmail"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Owner email</FormLabel>
+              <FormLabel>{t('Owner email')}</FormLabel>
               <FormControl>
                 <Input type="email" placeholder="owner@example.com" {...field} />
               </FormControl>
@@ -248,11 +250,11 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           name="ownerRole"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Owner role</FormLabel>
+              <FormLabel>{t('Owner role')}</FormLabel>
               <Select onValueChange={field.onChange} value={field.value}>
                 <FormControl>
                   <SelectTrigger>
-                    <SelectValue placeholder="Select a role" />
+                    <SelectValue placeholder={t('Select a role')} />
                   </SelectTrigger>
                 </FormControl>
                 <SelectContent>
@@ -272,7 +274,7 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           name="initialAccounterYear"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>First Accounter year (optional)</FormLabel>
+              <FormLabel>{t('First Accounter year (optional)')}</FormLabel>
               <FormControl>
                 <Input inputMode="numeric" placeholder={String(currentYear)} {...field} />
               </FormControl>
@@ -281,7 +283,7 @@ export function CreateTenantForm({ onCreated, onDone }: CreateTenantFormProps): 
           )}
         />
         <Button type="submit" disabled={fetching}>
-          {fetching ? 'Creating…' : 'Create tenant'}
+          {fetching ? t('Creating…') : t('Create tenant')}
         </Button>
       </form>
     </Form>

@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Yearly ledger report (כרטסת, the general ledger account cards) of the request's business: for every account, business or tax category, that has a ledger record with an invoice date in the year, its opening balance, the year's movements with a running balance, and the closing balance. Amounts are in the local currency, credit positive and debit negative. Accounts without a record in the year are left out, even with an opening balance. Fails when a ledger record of the year is not balanced or fills all four account slots "
+    " Yearly ledger report (כרטסת, the general ledger account cards) of the request's business: for every account, business or tax category, that has an opening balance or a ledger record with an invoice date in the year, its opening balance, the year's movements with a running balance, and the closing balance. Balance-sheet accounts open at their balance from before the year; profit and loss accounts (sort codes 800 to 999) open at zero, and their result from the earlier years is one figure, priorYearsResult, as on the year-end trial balance. An account with an opening balance and no movement in the year has a card of its own with no records, so the openings of all the cards plus priorYearsResult add up to zero. Amounts are in the local currency, credit positive and debit negative. Fails when a ledger record of the year is not balanced or fills all four account slots "
     yearlyLedgerReport(
       " the calendar year: invoice dates from 1 January to 31 December "
       year: Int!
@@ -13,7 +13,9 @@ export default gql`
   type YearlyLedgerReport {
     id: ID!
     year: Int!
-    " the accounts with movements in the year, sorted by sort code, then by name "
+    " the retained earnings of the earlier years: the result of the profit and loss accounts (sort codes 800 to 999) from the ledger records with an invoice date before 1 January of the year, credit minus debit, local currency. Those accounts open the year at zero, so this line, which opens and closes the year at the same amount, keeps the opening balances adding up to zero. Zero in the first year of the books. The same figure as priorYearsResult of the year-end trial balance (businessTransactionsSumFromLedgerRecords with includeOpeningBalances) "
+    priorYearsResult: FinancialAmount!
+    " the accounts with an opening balance or movements in the year, sorted by sort code, then by name "
     financialEntitiesInfo: [YearlyLedgerReportFinancialEntityInfo!]!
   }
 
@@ -21,13 +23,13 @@ export default gql`
   type YearlyLedgerReportFinancialEntityInfo {
     " the account: a business or a tax category "
     entity: FinancialEntity!
-    " the account's balance (credit minus debit) from the ledger records with an invoice date before 31 December of the previous year "
+    " the balance the account opens the year with (credit minus debit). A balance-sheet account, or one with no sort code: its balance from the business's ledger records with an invoice date before 1 January of the year, 31 December of the previous year included, which is its closing balance of the year before. A profit and loss account (sort codes 800 to 999): zero; its earlier balance is part of priorYearsResult "
     openingBalance: FinancialAmount!
     " sum of the year's credit movements, as a positive amount "
     totalCredit: FinancialAmount!
     " sum of the year's debit movements, as a positive amount "
     totalDebit: FinancialAmount!
-    " the running balance after the year's last movement "
+    " the running balance after the year's last movement, or the opening balance when the account has no movement in the year "
     closingBalance: FinancialAmount!
     " the year's movements on the account, ordered by invoice date, then by ID "
     records: [SingleSidedLedgerRecord!]!

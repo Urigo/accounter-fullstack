@@ -1,7 +1,10 @@
 import { GraphQLError } from 'graphql';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
-import { SortCodesProvider } from '../../sort-codes/providers/sort-codes.provider.js';
-import { hasFinancialEntitiesCoreProperties } from '../helpers/financial-entities.helper.js';
+import {
+  hasFinancialEntitiesCoreProperties,
+  irsCodeUpdateParams,
+} from '../helpers/financial-entities.helper.js';
+import { assertValidUsedInYear } from '../helpers/used-in-year.helper.js';
 import { BusinessesProvider } from '../providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
@@ -14,11 +17,13 @@ import { commonTaxChargeFields } from './common.js';
 
 export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
   Query: {
-    taxCategories: async (_parent, _args, { injector }) => {
-      return injector
-        .get(TaxCategoriesProvider)
-        .getAllTaxCategories()
-        .then(res => res.filter(c => !!c.name));
+    taxCategories: async (_parent, { usedInYear }, { injector }) => {
+      assertValidUsedInYear(usedInYear);
+      const provider = injector.get(TaxCategoriesProvider);
+      const taxCategories = await (usedInYear == null
+        ? provider.getAllTaxCategories()
+        : provider.getTaxCategoriesUsedInYear(usedInYear));
+      return taxCategories.filter(c => !!c.name);
     },
     taxCategory: async (_, { id }, { injector }) => {
       const res = await injector.get(TaxCategoriesProvider).taxCategoryByIdLoader.load(id);
@@ -43,6 +48,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
       const adjustedFields: IUpdateTaxCategoryParams = {
         hashavshevetName: fields.hashavshevetName,
         taxExcluded: fields.taxExcluded,
+        revalueAtYearEnd: fields.revalueAtYearEnd,
         taxCategoryId,
       };
       try {
@@ -50,13 +56,17 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           await injector.get(FinancialEntitiesProvider).updateFinancialEntity({
             ...fields,
             financialEntityId: taxCategoryId,
-            irsCode: fields.irsCode ?? null,
+            ...irsCodeUpdateParams(fields),
             // `null` makes the SQL's COALESCE keep the stored flag, as `updateBusiness` does
             isActive: fields.isActive ?? null,
           });
         }
 
-        if (fields.hashavshevetName || fields.taxExcluded != null) {
+        if (
+          fields.hashavshevetName ||
+          fields.taxExcluded != null ||
+          fields.revalueAtYearEnd != null
+        ) {
           await injector
             .get(TaxCategoriesProvider)
             .updateTaxCategory(adjustedFields)
@@ -85,15 +95,6 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
       try {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
 
-        let irsCode = fields.irsCode ?? null;
-        if (!irsCode && fields.sortCode) {
-          const sortCode = await injector
-            .get(SortCodesProvider)
-            .getSortCodesByIdLoader.load({ key: fields.sortCode, ownerId });
-          if (sortCode?.default_irs_code) {
-            irsCode = sortCode.default_irs_code;
-          }
-        }
         const [financialEntity] = await injector
           .get(FinancialEntitiesProvider)
           .insertFinancialEntity({
@@ -101,7 +102,9 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
             name: fields.name,
             sortCode: fields.sortCode,
             type: 'tax_category',
-            irsCode,
+            // Without an IRS code of its own, the category follows its sort code's default IRS
+            // code: copying the default in would make it an override that overrides nothing.
+            irsCode: fields.irsCode ?? null,
             isActive: fields.isActive ?? true,
           })
           .catch((e: Error) => {
@@ -118,6 +121,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
           id: financialEntity.id,
           hashavshevetName: fields.hashavshevetName,
           taxExcluded: fields.taxExcluded ?? false,
+          revalueAtYearEnd: fields.revalueAtYearEnd ?? false,
         });
 
         return { ...financialEntity, ...taxCategory };
@@ -141,6 +145,7 @@ export const taxCategoriesResolvers: FinancialEntitiesModule.Resolvers = {
     updatedAt: parent => parent.updated_at,
     isActive: parent => parent.is_active ?? true,
     taxExcluded: parent => !!parent.tax_excluded,
+    revalueAtYearEnd: parent => !!parent.revalue_at_year_end,
     businesses: async (parent, _, { injector }) => {
       const businessIds = await injector
         .get(TaxCategoriesProvider)

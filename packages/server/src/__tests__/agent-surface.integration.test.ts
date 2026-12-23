@@ -10,6 +10,7 @@ import { env } from '../environment.js';
 import { createGraphQLApp } from '../modules-app.js';
 import { agentPlugins } from '../plugins/agent-plugins.js';
 import { dbCleanupPlugin } from '../plugins/db-cleanup-plugin.js';
+import { copyAdminContext } from './helpers/admin-context-builder.js';
 import { TestDatabase } from './helpers/db-setup.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
@@ -133,9 +134,6 @@ async function removeOwner() {
     await client.query(`DELETE FROM ${qualifyTable('agent_feedback')} WHERE owner_id = $1`, [
       OWNER_ID,
     ]);
-    await client.query(`DELETE FROM ${qualifyTable('user_context')} WHERE owner_id = $1`, [
-      OWNER_ID,
-    ]);
     await client.query(`DELETE FROM ${qualifyTable('business_users')} WHERE user_id = $1`, [
       USER_ID,
     ]);
@@ -184,15 +182,7 @@ beforeAll(async () => {
       [USER_ID, OWNER_ID],
     );
     // Mutations resolve the write target through the owner's admin context.
-    await client.query(
-      `CREATE TEMP TABLE agent_surface_user_context ON COMMIT DROP AS
-         SELECT * FROM ${qualifyTable('user_context')} WHERE owner_id = $1`,
-      [SEEDED_ADMIN_ID],
-    );
-    await client.query('UPDATE agent_surface_user_context SET owner_id = $1', [OWNER_ID]);
-    await client.query(
-      `INSERT INTO ${qualifyTable('user_context')} SELECT * FROM agent_surface_user_context`,
-    );
+    await copyAdminContext(client, SEEDED_ADMIN_ID, OWNER_ID);
   });
 
   const pool = db.getPool();
@@ -362,6 +352,30 @@ describe('requests that declare an agent client', () => {
     expect(result.errors).toHaveLength(1);
     expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
     expect(result.errors?.[0]?.message).toContain('Mutation.setAgentFeedbackStatus');
+  });
+
+  it('are refused updateSortCode, which changes the reports of every year, and offered addSortCode', async () => {
+    const result = await run(
+      /* GraphQL */ `
+        mutation {
+          updateSortCode(key: 931, fields: { taxTreatment: null })
+        }
+      `,
+      {},
+      AGENT_HEADERS,
+    );
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0]?.extensions?.code).toBe('AGENT_FORBIDDEN');
+    expect(result.errors?.[0]?.message).toContain('Mutation.updateSortCode');
+
+    const response = await yoga.fetch(
+      'http://localhost/graphql/schema?coordinate=Mutation.addSortCode&coordinate=Mutation.updateSortCode',
+      { headers: { accept: 'application/json' } },
+    );
+    const body = (await response.json()) as { sdl: string; unknown: string[] };
+    expect(body.sdl).toContain('addSortCode(');
+    expect(body.unknown).toEqual(['Mutation.updateSortCode']);
   });
 
   it('are refused the feedback other agents sent, which an ordinary request reads', async () => {

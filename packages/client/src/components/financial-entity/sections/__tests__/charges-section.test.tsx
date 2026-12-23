@@ -1,6 +1,6 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChargeSortByField } from '../../../../gql/graphql.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
@@ -9,35 +9,30 @@ import { EntityChargesSection } from '../charges-section.js';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { useQueryMock, tableMock } = vi.hoisted(() => ({
-  useQueryMock: vi.fn<(options: { variables: Record<string, unknown> }) => unknown>(),
-  tableMock: vi.fn<(props: { data: unknown[] }) => void>(),
-}));
+type ListProps = {
+  filter: Record<string, unknown>;
+  isAllOpened: boolean;
+  actionsContainer: HTMLElement | null;
+};
 
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+const { listMock } = vi.hoisted(() => ({ listMock: vi.fn<(props: ListProps) => void>() }));
 
-vi.mock('../../../charges/charges-table.js', () => ({
-  ChargesTable: (props: { data: unknown[] }): ReactNode => {
-    tableMock(props);
-    return <div data-testid="charges-table">{props.data.length}</div>;
+// The list is All Charges' own, with its tests; here only what the tab hands it matters.
+vi.mock('../../../../relay/all-charges/filtered-charges.js', () => ({
+  FilteredCharges: (props: ListProps): ReactNode => {
+    listMock(props);
+    return <div data-testid="charges-list" />;
   },
-}));
-
-vi.mock('../../../common/index.js', () => ({
-  MergeChargesButton: () => <button type="button">Merge</button>,
-  Pagination: ({
-    currentPageIndex,
-    totalPages,
-    onChange,
-  }: {
-    currentPageIndex: number;
-    totalPages: number;
-    onChange: (page: number) => void;
-  }) => (
-    <button type="button" data-testid="pagination" onClick={() => onChange(currentPageIndex + 1)}>
-      {currentPageIndex + 1} / {totalPages}
+  ListError: () => null,
+  ExpandAllButton: ({ isAllOpened, onToggle }: { isAllOpened: boolean; onToggle: () => void }) => (
+    <button type="button" aria-pressed={isAllOpened} onClick={onToggle}>
+      Expand all
     </button>
   ),
+}));
+
+vi.mock('../../../../relay/environment.js', () => ({
+  RelayProvider: ({ children }: { children: ReactNode }) => children,
 }));
 
 const userContext = {
@@ -45,10 +40,11 @@ const userContext = {
   context: { adminBusinessId: 'admin-business' },
 } as unknown as UserInfo;
 
-const queryResult = (totalPages: number, nodes: unknown[] = [{ id: 'charge-1' }]) => [
-  { data: { allCharges: { nodes, pageInfo: { totalPages } } }, fetching: false },
-  vi.fn(),
-];
+const FILTER = {
+  byBusinesses: ['entity-1'],
+  byOwners: ['admin-business'],
+  sortBy: { field: ChargeSortByField.Date, asc: false },
+};
 
 describe('EntityChargesSection', () => {
   let container: HTMLDivElement;
@@ -58,8 +54,7 @@ describe('EntityChargesSection', () => {
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
-    useQueryMock.mockReset().mockReturnValue(queryResult(1));
-    tableMock.mockReset();
+    listMock.mockReset();
   });
 
   afterEach(() => {
@@ -81,54 +76,43 @@ describe('EntityChargesSection', () => {
       ),
     );
 
-  const lastVariables = (): Record<string, unknown> => useQueryMock.mock.calls.at(-1)![0].variables;
+  const lastProps = (): ListProps => listMock.mock.lastCall![0];
 
-  it('asks for the entity, the admin business, newest first, page 0 and 10 per page', () => {
+  it('lists the charges of the entity in the admin business, newest first', () => {
     render();
 
-    expect(lastVariables()).toEqual({
-      filters: {
-        byOwners: ['admin-business'],
-        sortBy: { field: ChargeSortByField.Date, asc: false },
-        byBusinesses: ['entity-1'],
-      },
-      page: 0,
-      limit: 10,
-    });
+    expect(lastProps().filter).toEqual(FILTER);
+    expect(container.textContent).toContain('Charges that touch this entity');
   });
 
   it('does not filter by owner before the user context is there', () => {
     render(null);
 
-    expect((lastVariables().filters as { byOwners?: string[] }).byOwners).toBeUndefined();
+    expect(lastProps().filter.byOwners).toBeUndefined();
   });
 
-  it('renders the description and the charges', () => {
-    useQueryMock.mockReturnValue(queryResult(1, [{ id: 'a' }, { id: 'b' }]));
+  it('gives the list a place in the header for its count and download', () => {
     render();
 
-    expect(container.textContent).toContain('Charges that touch this entity');
-    expect(container.querySelector('[data-testid="charges-table"]')?.textContent).toBe('2');
+    const actions = lastProps().actionsContainer;
+    expect(actions).toBeInstanceOf(HTMLElement);
+    expect(container.contains(actions)).toBe(true);
+    // Above the list, beside the header's buttons
+    const list = container.querySelector('[data-testid="charges-list"]')!;
+    expect(actions!.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows no pagination for a single page', () => {
+  it('expands every charge, and collapses them again', () => {
     render();
+    const button = [...container.querySelectorAll('button')].find(b =>
+      b.textContent?.includes('Expand all'),
+    )!;
 
-    expect(container.querySelector('[data-testid="pagination"]')).toBeNull();
-  });
+    act(() => button.click());
+    expect(lastProps().isAllOpened).toBe(true);
 
-  it('shows pagination for several pages, and changing the page changes the page variable', () => {
-    useQueryMock.mockReturnValue(queryResult(3));
-    render();
-    expect(container.querySelector('[data-testid="pagination"]')?.textContent).toBe('1 / 3');
-
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[data-testid="pagination"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true })),
-    );
-
-    expect(lastVariables().page).toBe(1);
+    act(() => button.click());
+    expect(lastProps().isAllOpened).toBe(false);
   });
 
   it('links to All Charges with the same entity, owner and sort', () => {
@@ -137,18 +121,6 @@ describe('EntityChargesSection', () => {
     const link = [...container.querySelectorAll('a')].find(a =>
       a.textContent?.includes('Open in All Charges'),
     );
-    const expected = `/charges${getAllChargesParams({
-      byBusinesses: ['entity-1'],
-      byOwners: ['admin-business'],
-      sortBy: { field: ChargeSortByField.Date, asc: false },
-    })}`;
-    expect(link?.getAttribute('href')).toBe(expected);
-  });
-
-  it('shows a loading note while the first page is fetching', () => {
-    useQueryMock.mockReturnValue([{ data: undefined, fetching: true }, vi.fn()]);
-    render();
-
-    expect(container.textContent).toContain('Loading charges...');
+    expect(link?.getAttribute('href')).toBe(`/charges${getAllChargesParams(FILTER)}`);
   });
 });

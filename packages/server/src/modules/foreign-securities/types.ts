@@ -1,5 +1,6 @@
 import type { Currency } from '../../shared/enums.js';
 import type { TimelessDateString } from '../../shared/types/index.js';
+import type { YearEndHolding } from '../ledger/helpers/securities-fair-value-ledger.helper.js';
 import type {
   IGetSecuritiesByKeysResult,
   IGetSecurityExecutionsResult,
@@ -9,7 +10,15 @@ import type {
   IGetSecurityIdentifiersByBusinessIdsResult,
   security_identifier_type,
 } from './__generated__/security-businesses.types.js';
+import type { AccountTuple } from './helpers/match-security-executions.helper.js';
+import type { ReconciledBankBalance } from './helpers/security-bank-balance.helper.js';
+import type { SecurityEventDate } from './helpers/security-event-date.helper.js';
+import type { MarketPrice, MarketValueShare } from './helpers/security-market-price.helper.js';
 import type { SecurityPositionProto } from './helpers/security-position.helper.js';
+import type {
+  EodPricesSyncResult,
+  StoredEodPrice,
+} from './providers/security-eod-prices-sync.provider.js';
 
 export type * from './__generated__/types.js';
 export type * from './__generated__/foreign-securities.types.js';
@@ -28,8 +37,34 @@ export type {
 
 // Named rather than `export type *`: the generated module declares `stringArray` too.
 export type {
+  IGetLatestSecurityHistoryWritesQuery,
+  IGetLatestSecurityMarketPricesQuery,
+  IGetSecurityMarketPriceHistoriesQuery,
+  IGetSecurityPriceRestatementsQuery,
+} from './__generated__/security-market-prices.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
+  IDeleteSecurityPriceQuery,
+  IGetSecurityPricesByBusinessIdsQuery,
+  IGetSecurityPricesByBusinessIdsResult,
+  IGetSecurityPricesByOwnerAndDateQuery,
+  IUpsertSecurityPriceQuery,
+} from './__generated__/security-prices.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
+  IDeleteSecurityEventDateOverrideQuery,
+  IGetSecurityEventDateOverridesQuery,
+  IGetSecurityExecutionDatesQuery,
+  IUpsertSecurityEventDateOverrideQuery,
+} from './__generated__/security-event-dates.types.js';
+
+// Named rather than `export type *`: the generated module declares `stringArray` too.
+export type {
   IGetChargeIdsByExecutionIdsQuery,
   IGetExecutionIdsByChargeIdsQuery,
+  IGetUnlinkedCashlessRemovalsQuery,
   IGetUnlinkedDistributionsQuery,
   IInsertChargeSecurityExecutionQuery,
   IReplaceChargeSecurityExecutionsChargeIdQuery,
@@ -73,7 +108,49 @@ export type SecurityRow = IGetSecuritiesByKeysResult;
 export type SecurityExecutionRow = IGetSecurityExecutionsResult;
 
 /** The derived position, carrying the security it belongs to so clients can cache it. */
-export type SecurityPositionWithIdProto = SecurityPositionProto & { id: string };
+export type SecurityPositionWithIdProto = SecurityPositionProto & {
+  id: string;
+  /**
+   * The executions the position adds up, oldest first: what the bank's figures are compared
+   * with, and what its value on a date is replayed from
+   */
+  executions: readonly SecurityExecutionRow[];
+  /**
+   * Every execution of the security across the owner's accounts, whatever account the position was
+   * narrowed to: what its cost is replayed from, so lots moved between accounts keep their cost
+   */
+  history: readonly SecurityExecutionRow[];
+  /** Whether the position covers an account: every account, or only the one it was narrowed to */
+  includesAccount: (account: AccountTuple) => boolean;
+};
+
+/**
+ * The bank's figures for a holding in one account, compared with what the account's executions
+ * add up to. Keyed by the position and the account.
+ */
+export type SecurityBankBalanceProto = ReconciledBankBalance & {
+  id: string;
+  /** The bank financial account the figures are for; null when none stands for it */
+  financialAccountId: string | null;
+};
+
+/** A security's market price on a date, with the split adjustment that applies to it */
+export type SecurityMarketPriceProto = MarketPrice;
+export type SecurityEodPriceProto = StoredEodPrice;
+export type SecurityEodPricesSyncResultProto = EodPricesSyncResult;
+
+/** A position's market value on a date */
+export type SecurityMarketValueProto = {
+  /** The position's id and the date */
+  id: string;
+  date: TimelessDateString;
+  /** Units held at the end of the date */
+  quantity: number;
+  /** The security's price, with its split factor from the earliest booking of each split */
+  price: SecurityMarketPriceProto | null;
+  /** What the value adds up: each account's units, at the split factor that converts the price to them */
+  shares: MarketValueShare[];
+};
 
 /** An execution paired with the cash movement behind it, for a security's own page. */
 export type SecurityHistoryExecutionProto = {
@@ -117,6 +194,23 @@ export type SecurityHoldingProto = {
   id: string;
   security: SecurityBusinessRow;
   position: SecurityPositionWithIdProto;
+};
+
+/** The Marketable securities held at the end of a year, for the year-end prices screen */
+export type SecuritiesYearEndPricesProto = {
+  year: number;
+  /** 31/12 of the year: the date the prices are for */
+  date: TimelessDateString;
+  /** The business's local currency, which the fair value charge books in */
+  localCurrency: Currency;
+  holdings: SecurityYearEndHoldingProto[];
+};
+
+/** A Marketable holding at the end of a year, with the rate the charge converts it at */
+export type SecurityYearEndHoldingProto = YearEndHolding & {
+  /** The holding currency's rate to the local currency on the date; null when it is not known */
+  rate: number | null;
+  localCurrency: Currency;
 };
 
 export type SecurityBusinessHistoryProto = {
@@ -172,6 +266,15 @@ export type SecurityCapitalGainLotProto = {
   nominalGain: number;
   inflationaryAmount: number;
   realGain: number;
+};
+
+/**
+ * An execution's event date, the date it is priced at, with the execution it belongs to and its
+ * trade date (whether it is in the locked period depends on both)
+ */
+export type SecurityEventDateProto = SecurityEventDate & {
+  executionId: string;
+  tradeDate: TimelessDateString;
 };
 
 /** A sale's or a redemption's capital gain, from the FIFO lots it disposes of */

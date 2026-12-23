@@ -12,6 +12,7 @@ import { CloudinaryProvider } from './modules/app-providers/cloudinary.js';
 import { CoinMarketCapProvider } from './modules/app-providers/coinmarketcap.js';
 import { DBProvider } from './modules/app-providers/db.provider.js';
 import { DeelClientProvider } from './modules/app-providers/deel/deel-client.provider.js';
+import { EodhdClient } from './modules/app-providers/eodhd-client.js';
 import { GoogleDriveProvider } from './modules/app-providers/google-drive/google-drive.provider.js';
 import { GreenInvoiceClientProvider } from './modules/app-providers/green-invoice-client.js';
 import { GreenInvoiceTokenCacheProvider } from './modules/app-providers/green-invoice-token-cache.js';
@@ -31,6 +32,7 @@ import { corporateTaxesModule } from './modules/corporate-taxes/index.js';
 import { countriesModule } from './modules/countries/index.js';
 import { deelModule } from './modules/deel/index.js';
 import { depreciationModule } from './modules/depreciation/index.js';
+import { discussionsModule } from './modules/discussions/index.js';
 import { dividendsModule } from './modules/dividends/index.js';
 import { documentsModule } from './modules/documents/index.js';
 import { emailIngestionModule } from './modules/email-ingestion/index.js';
@@ -43,8 +45,10 @@ import { ledgerModule } from './modules/ledger/index.js';
 import { manualAutomationsModule } from './modules/manual-automations/index.js';
 import { miscExpensesModule } from './modules/misc-expenses/index.js';
 import { onboardingModule } from './modules/onboarding/index.js';
+import { payrollModule } from './modules/payroll/index.js';
 import { priceIndexesModule } from './modules/price-indexes/index.js';
 import { providerCredentialsModule } from './modules/provider-credentials/index.js';
+import { report973Module } from './modules/report-973/index.js';
 import { report1214Module } from './modules/report-1214/index.js';
 import { reportsModule } from './modules/reports/index.js';
 import { salariesModule } from './modules/salaries/index.js';
@@ -80,8 +84,10 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       miscExpensesModule,
       reportsModule,
       salariesModule,
+      payrollModule,
       sortCodesModule,
       tagsModule,
+      discussionsModule,
       transactionsModule,
       chartsModule,
       corporateTaxesModule,
@@ -96,6 +102,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       adminContextModule,
       annualAuditModule,
       report1214Module,
+      report973Module,
       taxIncentivesModule,
       emailIngestionModule,
       scraperIngestionModule,
@@ -130,6 +137,7 @@ export async function createGraphQLApp(env: Environment, pool: pg.Pool) {
       GreenInvoiceClientProvider,
       GreenInvoiceTokenCacheProvider,
       CoinMarketCapProvider,
+      EodhdClient,
       CbsPriceIndexClient,
       BoiExchangeRatesClient,
       IsraeliCorporationsRegistryClient,

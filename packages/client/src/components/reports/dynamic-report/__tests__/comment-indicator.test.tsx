@@ -187,7 +187,7 @@ describe('comments slot', () => {
   it('comes just before the approval slot on report leaves and branches', () => {
     renderRow(leafNode, 'report', withComments);
     expect(slots()).toEqual(['comments', 'approval']);
-    const end = container.querySelector('.ml-auto');
+    const end = container.querySelector('.ms-auto');
     expect(end?.lastElementChild?.getAttribute('data-row-slot')).toBe('approval');
     expect(
       container.querySelector('[data-row-slot="comments"] [data-comment-indicator="open"]'),

@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { ClientIntegrationsInput, Resolvers } from '../../../__generated__/types.js';
+import type { OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { normalizeDocumentType } from '../../documents/resolvers/common.js';
 import {
   addGreenInvoiceClient,
@@ -98,7 +99,7 @@ export const clientsResolvers: FinancialEntitiesModule.Resolvers &
     },
     insertClient: async (_, { fields }, { injector }) => {
       try {
-        const newClient: IInsertClientParams = {
+        const newClient: OptionalOwnerId<IInsertClientParams> = {
           businessId: fields.businessId,
           emails: fields.emails ? dedupeCaseInsensitive(fields.emails) : [],
           generatedDocumentType: fields.generatedDocumentType,

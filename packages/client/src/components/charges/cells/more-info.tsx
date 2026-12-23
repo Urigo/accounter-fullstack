@@ -8,11 +8,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { ChargeType } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Tooltip } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
+import { DiscussionCounter, type DiscussionCounts } from '../discussions/discussion-counter.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableMoreInfoFields on Charge {
     id
@@ -25,6 +27,10 @@ import { Indicator } from '../../ui/indicator.js';
     }
     validationData {
       missingInfo
+    }
+    discussionSummary {
+      total
+      open
     }
   }
 `;
@@ -42,6 +48,11 @@ export type MoreInfoProps = {
     depreciationRecordsCount: number;
     invalidLedger?: 'VALID' | 'DIFF' | 'INVALID';
   };
+  /**
+   * The charge's discussions, and those on the documents and transactions it holds. Undefined until
+   * they arrive (All Charges reads them as a deferred part of the row).
+   */
+  discussions?: DiscussionCounts;
 };
 
 export const MoreInfo = ({
@@ -49,6 +60,7 @@ export const MoreInfo = ({
   isTransactionsMissing,
   isDocumentsMissing,
   info,
+  discussions,
 }: MoreInfoProps): ReactElement => {
   const shouldHaveDocuments = useMemo((): boolean => {
     switch (type) {
@@ -94,28 +106,30 @@ export const MoreInfo = ({
   if (isTransactionsError || info?.transactionsCount || shouldHaveTransactions) {
     const count = info?.transactionsCount ?? 0;
     counters.push({
-      name: 'Transactions',
+      name: t('Transactions'),
       icon: ArrowLeftRight,
       count,
       highlighted: !count && shouldHaveTransactions,
       dot: isTransactionsError ? { color: 'red' } : undefined,
-      hint: isTransactionsError ? 'Missing: this charge should have a bank transaction' : undefined,
+      hint: isTransactionsError
+        ? t('Missing: this charge should have a bank transaction')
+        : undefined,
     });
   }
 
   if (isDocumentsError || info?.documentsCount) {
     counters.push({
-      name: 'Documents',
+      name: t('Documents'),
       icon: FileText,
       count: info?.documentsCount ?? 0,
       highlighted: !!isDocumentsMissing && shouldHaveDocuments,
       dot: isDocumentsError ? { color: 'red' } : undefined,
-      hint: isDocumentsError ? 'Missing: this charge should have documents' : undefined,
+      hint: isDocumentsError ? t('Missing: this charge should have documents') : undefined,
     });
   }
 
   counters.push({
-    name: 'Ledger records',
+    name: t('Ledger records'),
     icon: BookText,
     count: info?.ledgerCount ?? 0,
     dot:
@@ -126,12 +140,12 @@ export const MoreInfo = ({
   });
 
   if (info?.miscExpensesCount) {
-    counters.push({ name: 'Misc expenses', icon: ReceiptText, count: info.miscExpensesCount });
+    counters.push({ name: t('Misc expenses'), icon: ReceiptText, count: info.miscExpensesCount });
   }
 
   if (info?.depreciationRecordsCount) {
     counters.push({
-      name: 'Depreciation records',
+      name: t('Depreciation records'),
       icon: TrendingDown,
       count: info.depreciationRecordsCount,
     });
@@ -142,15 +156,16 @@ export const MoreInfo = ({
       {counters.map(counter => (
         <Counter key={counter.name} {...counter} />
       ))}
+      <DiscussionCounter summary={discussions} />
     </div>
   );
 };
 
 const LEDGER_HINTS: Record<'VALID' | 'DIFF' | 'INVALID' | 'PENDING', string> = {
-  VALID: 'Balanced',
-  DIFF: 'Differs from the records the charge would generate now',
-  INVALID: 'Failed validation: expand the charge to see why',
-  PENDING: 'Validating…',
+  VALID: t('Balanced'),
+  DIFF: t('Differs from the records the charge would generate now'),
+  INVALID: t('Failed validation: expand the charge to see why'),
+  PENDING: t('Validating…'),
 };
 
 type CounterProps = {

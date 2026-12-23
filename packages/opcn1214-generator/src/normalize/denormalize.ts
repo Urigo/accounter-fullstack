@@ -7,6 +7,7 @@
 import type { Primitive } from '../codec/types.js';
 import { Opcn1214InternalError } from '../errors.js';
 import { isCapitalGainsRecordType } from '../layout/capital-gains.js';
+import type { RecordDef } from '../layout/types.js';
 import type { Report1214Input } from '../model/input.js';
 import type { NormalizedRecord, NormalizedReport } from '../model/normalized.js';
 import { readWalletAddresses, walletAddressKey } from './capital-gains/assets.js';
@@ -94,6 +95,7 @@ export const MAIN_INPUT_KEYS = [
   'declarations.fewMembersCompany62A',
   'declarations.partOfMultinationalGroup',
   'declarations.noBankAccount',
+  'declarations.undistributedProfitsSection6Applies',
   'otherTaxableIncome.source',
   'otherTaxableIncome.amount',
   'otherTaxableIncome.ratePercent',
@@ -112,6 +114,21 @@ export const MAIN_INPUT_KEYS = [
   'qualifyingCompany.amortizationClaimed',
   'qualifyingCompany.amortizationAmount',
 ] as const;
+
+/**
+ * Keys of MAIN_INPUT_KEYS that only the layouts from some tax year on have (2025 added 1000@1103);
+ * every other key is a field of record 1000 in every year.
+ */
+const YEAR_ADDED_MAIN_KEYS: ReadonlySet<string> = new Set([
+  'declarations.undistributedProfitsSection6Applies',
+]);
+
+/** The MAIN_INPUT_KEYS that are fields of `def`, the record 1000 of a year's layout. */
+export function mainInputKeys(def: RecordDef): readonly (typeof MAIN_INPUT_KEYS)[number][] {
+  return MAIN_INPUT_KEYS.filter(
+    key => !YEAR_ADDED_MAIN_KEYS.has(key) || def.fields.some(field => field.key === key),
+  );
+}
 
 /** Header keys of record 1010 that are properties of a related company (`serialNumber` is derived). */
 export const RELATED_COMPANY_INPUT_KEYS = [

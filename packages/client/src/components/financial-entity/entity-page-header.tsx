@@ -1,8 +1,9 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { VariantProps } from 'class-variance-authority';
-import { format } from 'date-fns';
 import type { LucideIcon } from 'lucide-react';
 import { Badge, type badgeVariants } from '@/components/ui/badge.js';
+import { formatMonthYear } from '../../helpers/dates.js';
+import { t } from '../../i18n/index.js';
 
 export interface EntityPageHeaderBadge {
   label: string;
@@ -17,13 +18,13 @@ export interface EntityPageHeaderFact {
 /** The status badge every entity page starts with */
 export function activeStatusBadge(isActive: boolean): EntityPageHeaderBadge {
   return isActive
-    ? { label: 'Active', variant: 'secondary' }
-    : { label: 'Inactive', variant: 'destructive' };
+    ? { label: t('Active'), variant: 'secondary' }
+    : { label: t('Inactive'), variant: 'destructive' };
 }
 
 /** The month the entity was created in */
-export function sinceFact(createdAt: Date): EntityPageHeaderFact {
-  return { label: 'Since', value: format(createdAt, 'MMM yyyy') };
+export function sinceFact(createdAt: Date | string): EntityPageHeaderFact {
+  return { label: t('Since'), value: formatMonthYear(new Date(createdAt)) };
 }
 
 export interface EntityPageHeaderProps {
@@ -67,7 +68,7 @@ export function EntityPageHeader({
           {facts.length > 0 && (
             <div data-testid="entity-facts" className="hidden md:flex items-center gap-6 text-sm">
               {facts.map(({ label, value }) => (
-                <div key={label} data-testid="entity-fact" className="text-right">
+                <div key={label} data-testid="entity-fact" className="text-end">
                   <p className="text-muted-foreground">{label}</p>
                   <p className="font-medium text-foreground">{value}</p>
                 </div>

@@ -3,6 +3,33 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="/icons/accounter-logo.svg" />
+    <!--
+      The theme, before the first paint. The app sets it too (`ThemeProvider`), but only once its
+      code has loaded, and until then a dark-theme user would look at a white page. The key and the
+      values are the ones `next-themes` stores.
+    -->
+    <script>
+      try {
+        const theme = localStorage.getItem('accounter-theme');
+        if (
+          theme === 'dark' ||
+          (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+        ) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = 'dark';
+        }
+      } catch {
+        // Storage is blocked: the page stays light, as the app does.
+      }
+    </script>
+    <!-- The interface's font, on every screen: fetched with the stylesheet instead of after it. -->
+    <link
+      rel="preload"
+      href="/src/styles/honeycomb/fonts/instrument-sans-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Accounter</title>
     <meta

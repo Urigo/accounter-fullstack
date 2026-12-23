@@ -1,8 +1,10 @@
 import { Kind, type DocumentNode } from 'graphql';
 import { isAsyncIterable, Plugin } from 'graphql-yoga';
-import { log, serializeError } from '../observability/log.js';
+import { getLogger, serializeError } from '../observability/log.js';
 import type { AccounterContext, DbRequestState } from '../shared/types/index.js';
 import { requestIdOf } from './correlation-id-plugin.js';
+
+const { log } = getLogger(import.meta.url);
 
 export function dbCleanupPlugin(): Plugin<AccounterContext> {
   return {
@@ -114,6 +116,9 @@ export function dbCleanupPlugin(): Plugin<AccounterContext> {
       // the watchdog reclaimed it as a leak. Cancelling the stream ends execution through that
       // wrapper. Yoga picks its result processor before user plugins run, so a missing one here
       // means the 406.
+      //
+      // A caller that hangs up needs nothing here, even before the stream starts: the HTTP adapter
+      // cancels the response body, and Yoga closes the result with it.
       if (resultProcessor || !isAsyncIterable(result)) {
         return;
       }

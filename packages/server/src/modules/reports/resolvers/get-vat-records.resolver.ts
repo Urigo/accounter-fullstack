@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { CONTEXT, type Injector } from 'graphql-modules';
 import type { QueryVatReportArgs } from '../../../__generated__/types.js';
-import { log, serializeError } from '../../../observability/log.js';
+import { getLogger, serializeError } from '../../../observability/log.js';
 import { DocumentType } from '../../../shared/enums.js';
 import {
   allSettledOrThrow,
@@ -26,6 +26,8 @@ import {
 } from '../helpers/vat-report.helper.js';
 import type { VatReportRecords } from '../types.js';
 
+const { log } = getLogger(import.meta.url);
+
 export type GetVatRecordsOptions = {
   /**
    * Whether to compute the `missingInfo` / `differentMonthDoc` / `businessTrips`
@@ -35,6 +37,12 @@ export type GetVatRecordsOptions = {
    * read only `income`/`expenses`, so they pass `false` to skip it entirely.
    */
   includeChargeBuckets?: boolean;
+  /**
+   * Whether to tax-adjust the documents into `income`/`expenses`. A request for the charge lists
+   * alone (the VAT report screen's lazy sections) passes `false`: the documents are still sorted
+   * into income and expense, so the lists come out the same, but no record is computed.
+   */
+  includeRecords?: boolean;
 };
 
 /**
@@ -48,7 +56,7 @@ export const getVatRecords = async (
   injector: Injector,
   options: GetVatRecordsOptions = {},
 ): Promise<VatReportRecords> => {
-  const { includeChargeBuckets = true } = options;
+  const { includeChargeBuckets = true, includeRecords = true } = options;
   const {
     authorities: { vatReportExcludedBusinessNames },
   } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -197,7 +205,7 @@ export const getVatRecords = async (
           reportIssuerId
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'EXPENSE') {
+        if (filters?.chargesType !== 'INCOME') {
           expenseRecords.push({ charge, doc, business });
         }
       } else if (
@@ -211,7 +219,7 @@ export const getVatRecords = async (
         !isReimbursement
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'INCOME') {
+        if (filters?.chargesType !== 'EXPENSE') {
           incomeRecords.push({ charge, doc, business });
         }
       }
@@ -233,7 +241,7 @@ export const getVatRecords = async (
     const completeIncomeRecords = incomeRecords.filter(isComplete);
     const completeExpenseRecords = expenseRecords.filter(isComplete);
 
-    if (completeIncomeRecords.length + completeExpenseRecords.length > 0) {
+    if (includeRecords && completeIncomeRecords.length + completeExpenseRecords.length > 0) {
       // TODO: what if no exchange dates found?
       await allSettledOrThrow([
         ...completeIncomeRecords.map(async rawRecord =>
@@ -291,8 +299,12 @@ export const getVatRecords = async (
 
     const documentDay = (record: RawVatReportRecord) =>
       record.documentDate ? getTimelessDateDay(record.documentDate) : 0;
-    response.income = response.income.sort((a, b) => documentDay(b) - documentDay(a));
-    response.expenses = response.expenses.sort((a, b) => documentDay(b) - documentDay(a));
+    // Newest day first; within a day by document id, so the order never depends on which tax
+    // adjustment happened to finish first.
+    const byDayThenDocument = (a: RawVatReportRecord, b: RawVatReportRecord) =>
+      documentDay(b) - documentDay(a) || a.documentId.localeCompare(b.documentId);
+    response.income = response.income.sort(byDayThenDocument);
+    response.expenses = response.expenses.sort(byDayThenDocument);
 
     return response;
   } catch (e) {

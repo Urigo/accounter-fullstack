@@ -78,6 +78,7 @@ describe('public API', () => {
         'earliestNoticeDate',
         'supportedTaxYears',
         'validate1214',
+        'withholdingFileNumberProblem',
       ].sort(),
     );
   });
@@ -346,6 +347,7 @@ describe('public API', () => {
         'ResponseRecord',
         'ValidateOptions',
         'ValidationResult',
+        'WithholdingFileNumberProblem',
         // layout
         'CodeDef',
         'CodeKind',

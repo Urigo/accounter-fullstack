@@ -15,7 +15,7 @@ export const insertAuditLog = sql<IInsertAuditLogQuery>`
           details,
           ip_address
         )
-        VALUES ($ownerId, $userId, $auth0UserId, $action, $entity, $entityId, $details::jsonb, $ipAddress);
+        VALUES ($ownerId, $userId, $auth0UserId, $action!, $entity, $entityId, $details::jsonb, $ipAddress);
 `;
 
 type QueryExecutor = {

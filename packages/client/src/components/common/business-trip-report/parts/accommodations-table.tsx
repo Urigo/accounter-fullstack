@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { BusinessTripReportAccommodationsTableFieldsFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
+import { t } from '../../../../i18n/index.js';
 import {
   Table,
   TableBody,
@@ -13,7 +14,7 @@ import { AddAccommodationExpense } from '../buttons/add-accommodation-expense.js
 import { AccommodationsRow } from './accommodations-row.js';
 import { CoreExpenseHeader } from './core-expense-row.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment BusinessTripReportAccommodationsTableFields on BusinessTripAccommodationExpense {
     id
@@ -37,7 +38,7 @@ export const AccommodationsTable = ({
     return onChange ? (
       <AddAccommodationExpense businessTripId={businessTripId} onAdd={onChange} />
     ) : (
-      // eslint-disable-next-line react/jsx-no-useless-fragment
+      // oxlint-disable-next-line react/jsx-no-useless-fragment
       <></>
     );
   }
@@ -52,9 +53,9 @@ export const AccommodationsTable = ({
         <TableHeader>
           <TableRow>
             <CoreExpenseHeader />
-            <TableHead>Location</TableHead>
-            <TableHead>Nights</TableHead>
-            <TableHead>Attendees Stay</TableHead>
+            <TableHead>{t('Location')}</TableHead>
+            <TableHead>{t('Nights')}</TableHead>
+            <TableHead>{t('Attendees Stay')}</TableHead>
             <TableHead />
           </TableRow>
         </TableHeader>

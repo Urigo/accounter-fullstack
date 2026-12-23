@@ -1,4 +1,8 @@
-import type { FinancialAmount, SecuritiesTaxCategoryKey } from '../../__generated__/types.js';
+import type {
+  AdminContextTaxCategoryRole,
+  FinancialAmount,
+  SecuritiesTaxCategoryKey,
+} from '../../__generated__/types.js';
 import type { IGetChargesByIdsResult } from '../../modules/charges/types.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../modules/ledger/types.js';
 import type { Currency } from '../../shared/enums.js';
@@ -75,6 +79,13 @@ export interface LedgerRecordsProto {
   errors: string[];
   /** Securities tax categories the tenant has yet to configure for this charge's ledger */
   missingSecuritiesTaxCategories?: SecuritiesTaxCategoryKey[];
+  /** Admin context tax categories the tenant has yet to configure, or must change, for this ledger */
+  missingAdminContextTaxCategories?: AdminContextTaxCategoryRole[];
+  /**
+   * Marketable securities held at the end of `year` that have no year-end price, which the
+   * securities fair value charge needs to measure them
+   */
+  missingSecurityPrices?: { year: number; count: number };
 }
 
 /**

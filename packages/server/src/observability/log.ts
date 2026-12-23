@@ -1,5 +1,6 @@
+import { readdirSync } from 'node:fs';
 import { GraphQLError } from 'graphql';
-import type { YogaLogger } from 'graphql-yoga';
+import { Logger } from 'graphql-yoga';
 
 /**
  * Single-line JSON logging.
@@ -9,9 +10,15 @@ import type { YogaLogger } from 'graphql-yoga';
  * keeps a record whole in the log pipeline: a multi-line `util.inspect` dump or stack trace becomes
  * one record per line there, and those lines interleave across concurrent requests.
  *
- * `log(level, msg, fields)` is the stable call-site API. Behind it are two seams, so ambient request
- * context (`AsyncLocalStorage`), tests and another sink can plug in without touching call sites:
- * `setLogContextProvider` (fields merged into every record) and `setLogWriter` (where a line goes).
+ * `log(level, msg, fields)` is the stable call-site API. A file gets its own copy, tagged with where
+ * the line came from, from `getLogger(import.meta.url)`: `const { log } = getLogger(import.meta.url)`
+ * adds `module` (the `src/modules/<dir>`, or the top-level `src` directory) and `component` (the file
+ * name) to every record. `setLogBaseFields` adds process-wide fields (`service`, `env`, `release`),
+ * set once at startup.
+ *
+ * Behind it are two seams, so ambient request context (`AsyncLocalStorage`), tests and another sink
+ * can plug in without touching call sites: `setLogContextProvider` (fields merged into every record)
+ * and `setLogWriter` (where a line goes).
  *
  * Safety, applied to every record (`toJsonLine`):
  * - a field whose key names a credential (`authorization`, `cookie`, `*token`, `*secret`,
@@ -39,12 +46,25 @@ import type { YogaLogger } from 'graphql-yoga';
 /** `fatal`: the process is going down. Always written, whatever the configured level. */
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
+/**
+ * A minimum level to write. `fatal` is always written, so it is never a threshold; `silent` drops
+ * everything else (e.g. in tests).
+ */
+export type LogThreshold = Exclude<LogLevel, 'fatal'> | 'silent';
+
 export type LogFields = Record<string, unknown>;
 
 /** Writes one finished line (newline included). */
 export type LogWriter = (line: string, level: LogLevel) => void;
 
-const LEVEL_SCORE: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3, fatal: 4 };
+const LEVEL_SCORE: Record<LogLevel | 'silent', number> = {
+  debug: 0,
+  info: 1,
+  warn: 2,
+  error: 3,
+  fatal: 4,
+  silent: 5,
+};
 
 /** Frames kept from a stack trace: enough to locate the throw, not a screenful per error. */
 const MAX_STACK_FRAMES = 8;
@@ -56,18 +76,87 @@ const MAX_STRING_LENGTH = 2000;
 const MAX_ERROR_MESSAGE_LENGTH = 500;
 /** Fields every record starts with; a field passed by a caller or the context can't replace them. */
 const RESERVED_KEYS = new Set(['msg', 'level', 'time']);
+/** Where a record came from (`getLogger`, `setLogBaseFields`); kept even by the fallback record. */
+const ORIGIN_KEYS = ['service', 'env', 'release', 'module', 'component'] as const;
 
-let threshold: Exclude<LogLevel, 'fatal'> = 'info';
+let threshold: LogThreshold = 'info';
+let moduleThresholds = new Map<string, LogThreshold>();
+let baseFields: LogFields = {};
 let contextProvider: (() => LogFields | undefined) | undefined;
 let writer: LogWriter = writeToStdout;
 
 /** Sets the minimum level written, process-wide. Set once at startup from `SERVER_LOG_LEVEL`. */
-export function setLogLevel(level: Exclude<LogLevel, 'fatal'>): void {
+export function setLogLevel(level: LogThreshold): void {
   threshold = level;
 }
 
-export function isLogLevelEnabled(level: LogLevel): boolean {
-  return LEVEL_SCORE[level] >= LEVEL_SCORE[threshold];
+/**
+ * Per-module minimum levels, overriding the process-wide one for records of that `module` (from
+ * `SERVER_LOG_LEVEL_OVERRIDES`, e.g. `deel=debug,db=warn`). Pass nothing to remove them.
+ */
+export function setModuleLogLevels(levels?: Record<string, LogThreshold>): void {
+  moduleThresholds = new Map(Object.entries(levels ?? {}));
+}
+
+/** Whether a record at `level` is written, for `module` when it has its own level. */
+export function isLogLevelEnabled(level: LogLevel, module?: string): boolean {
+  if (level === 'fatal') {
+    return true;
+  }
+  const min = (module === undefined ? undefined : moduleThresholds.get(module)) ?? threshold;
+  return LEVEL_SCORE[level] >= LEVEL_SCORE[min];
+}
+
+/**
+ * Infra scopes that cut across files, passed as `getLogger(import.meta.url, { module: LOG_SCOPES.db })`.
+ * Use these constants rather than literals, so `knownLogModules` knows every scope.
+ */
+export const LOG_SCOPES = { db: 'db', shutdown: 'shutdown', jobs: 'jobs' } as const;
+
+/**
+ * Every `module` a record can carry: the `src/modules` directories, the top-level `src` directories
+ * and files (see `originOf`), and the infra scopes. Used to warn about a per-module level that
+ * matches nothing.
+ */
+export function knownLogModules(): Set<string> {
+  const known = new Set<string>(['startup', ...Object.values(LOG_SCOPES)]);
+  const entriesOf = (url: URL) => readdirSync(url, { withFileTypes: true });
+  try {
+    // This file is `src/observability/log.ts` (or `dist/observability/log.js`, which mirrors it).
+    for (const entry of entriesOf(new URL('../', import.meta.url))) {
+      if (entry.isDirectory()) {
+        if (
+          entry.name !== 'modules' &&
+          entry.name !== '__tests__' &&
+          entry.name !== '__generated__'
+        ) {
+          known.add(entry.name);
+        }
+      } else if (
+        /\.[cm]?[jt]s$/.test(entry.name) &&
+        !/\.(d|test|spec)\.[cm]?[jt]s$/.test(entry.name)
+      ) {
+        // A top-level file logs as its own name (`environment`, `modules-app`), `index` as `startup`
+        known.add(originOf(entry.name).module);
+      }
+    }
+    for (const entry of entriesOf(new URL('../modules/', import.meta.url))) {
+      if (entry.isDirectory()) {
+        known.add(entry.name);
+      }
+    }
+  } catch {
+    // Unreadable layout: the caller just can't tell unknown modules apart.
+  }
+  return known;
+}
+
+/**
+ * Process-wide fields on every record (`service`, `env`, `release`), below the context's and the call
+ * site's own. Set once at startup; pass nothing to remove them.
+ */
+export function setLogBaseFields(fields?: LogFields): void {
+  baseFields = { ...fields };
 }
 
 /**
@@ -85,7 +174,8 @@ export function setLogWriter(next?: LogWriter): void {
 
 /** Writes one record as a single JSON line. */
 export function log(level: LogLevel, msg: string, fields?: LogFields): void {
-  if (!isLogLevelEnabled(level)) {
+  const module = fields?.['module'];
+  if (!isLogLevelEnabled(level, typeof module === 'string' ? module : undefined)) {
     return;
   }
   const record: LogFields = { msg, level, time: new Date().toISOString() };
@@ -95,7 +185,7 @@ export function log(level: LogLevel, msg: string, fields?: LogFields): void {
   } catch {
     // A broken context provider must not cost the record.
   }
-  for (const source of [context, fields]) {
+  for (const source of [baseFields, context, fields]) {
     for (const [key, value] of Object.entries(source ?? {})) {
       // `msg`, `level` and `time` are what a log query filters on: a field must not shadow them.
       if (!RESERVED_KEYS.has(key)) {
@@ -113,6 +203,61 @@ export const logger = {
   error: (msg: string, fields?: LogFields) => log('error', msg, fields),
   fatal: (msg: string, fields?: LogFields) => log('fatal', msg, fields),
 };
+
+export type ScopedLogger = typeof logger & { log: typeof log };
+
+/** Where a log line came from: the log `module` and the `component` (file) within it. */
+export type LogOrigin = { module: string; component: string };
+
+/**
+ * The origin of a source file, from its URL or path. Works on `src` and on `dist`, which mirrors it:
+ * - `modules/<dir>/…` → `<dir>` (so a module's directory name is its log module);
+ * - any other nested file → its top-level directory (`plugins`, `observability`, `jobs`, …);
+ * - the top-level `index` → `startup`, any other top-level file → its own name.
+ *
+ * `component` is the file name without its extension (`tenant-db-client`, `charges.resolver`).
+ */
+export function originOf(url: string): LogOrigin {
+  const path = url.replaceAll('\\', '/');
+  // Greedy, so the last `/src/` or `/dist/` wins: the checkout itself may sit under a `src`.
+  const relative = /^.*\/(?:src|dist)\/(.+)$/.exec(path)?.[1] ?? path.split('/').at(-1) ?? path;
+  const segments = relative.split('/');
+  const component = (segments.at(-1) ?? relative).replace(/\.[^.]+$/, '');
+  if (segments.length === 1) {
+    return { module: component === 'index' ? 'startup' : component, component };
+  }
+  if (segments[0] === 'modules' && segments.length > 2) {
+    return { module: segments[1], component };
+  }
+  return { module: segments[0], component };
+}
+
+/**
+ * A logger whose records carry their origin (`module`, `component`; see `originOf`). Same
+ * signatures as `log` / `logger.*`, and a call site's own field overrides a bound one. The functions
+ * don't use `this`, so they can be destructured:
+ *
+ * ```ts
+ * const { log } = getLogger(import.meta.url);
+ * ```
+ *
+ * `override` replaces part of the derived origin, for infra scopes that cut across files (see
+ * `LOG_SCOPES`): the DB client and pool are `db`, process shutdown is `shutdown`, scheduled jobs are
+ * `jobs` (`getLogger(import.meta.url, { module: LOG_SCOPES.db })`).
+ */
+export function getLogger(url: string, override?: Partial<LogOrigin>): ScopedLogger {
+  const origin = { ...originOf(url), ...override };
+  const scoped = (level: LogLevel, msg: string, fields?: LogFields) =>
+    log(level, msg, { ...origin, ...fields });
+  return {
+    log: scoped,
+    debug: (msg, fields) => scoped('debug', msg, fields),
+    info: (msg, fields) => scoped('info', msg, fields),
+    warn: (msg, fields) => scoped('warn', msg, fields),
+    error: (msg, fields) => scoped('error', msg, fields),
+    fatal: (msg, fields) => scoped('fatal', msg, fields),
+  };
+}
 
 let stdoutGuarded = false;
 
@@ -184,13 +329,49 @@ export function isGraphQLError(value: unknown): value is GraphQLError {
 // Errors already written by a boundary log (see `markLogged`). Weak, so it holds nothing alive.
 const loggedErrors = new WeakSet<object>();
 
+// Yoga's logger (`createYogaLogger`) receives a masked error as a serialized copy, not the instance
+// `markLogged` saw. Such an error is matched by what survives serialization, its message and path,
+// and each marked error is matched once. Bounded: an error Yoga doesn't mask is never matched.
+const loggedFingerprints = new Map<string, number>();
+const MAX_LOGGED_FINGERPRINTS = 500;
+
+function fingerprintOf(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) {
+    return undefined;
+  }
+  const { message, path } = error as { message?: unknown; path?: unknown };
+  if (typeof message !== 'string') {
+    return undefined;
+  }
+  return `${message}\u0000${Array.isArray(path) ? path.join('.') : ''}`;
+}
+
 /**
- * Records that `error` has been logged in full, so another boundary that sees the same object (Yoga
- * logs every error it masks) can skip it.
+ * Records that `error` has been logged in full, so another boundary that sees the same object can
+ * skip it. Yoga logs every error it masks, but through a logger that only sees a serialized copy,
+ * which is matched by `consumeLoggedCopy`.
  */
 export function markLogged(error: unknown): void {
   if (typeof error === 'object' && error !== null) {
     loggedErrors.add(error);
+  }
+  // Only what Yoga masks (a GraphQLError whose `originalError` chain ends in a non-GraphQL error)
+  // is logged by Yoga again. A resolver's own GraphQLError is wrapped by graphql-js, not masked.
+  let root: unknown = error;
+  while (isGraphQLError(root) && root.originalError) {
+    root = root.originalError;
+  }
+  if (isGraphQLError(error) && !isGraphQLError(root)) {
+    const key = fingerprintOf(error);
+    if (key) {
+      if (loggedFingerprints.size >= MAX_LOGGED_FINGERPRINTS && !loggedFingerprints.has(key)) {
+        const oldest = loggedFingerprints.keys().next().value;
+        if (oldest !== undefined) {
+          loggedFingerprints.delete(oldest);
+        }
+      }
+      loggedFingerprints.set(key, (loggedFingerprints.get(key) ?? 0) + 1);
+    }
   }
 }
 
@@ -198,50 +379,77 @@ export function wasLogged(error: unknown): boolean {
   return typeof error === 'object' && error !== null && loggedErrors.has(error);
 }
 
+/** Whether `error`, as the serialized copy Yoga's logger gets, was marked; uses up the mark. */
+function consumeLoggedCopy(error: unknown): boolean {
+  const key = fingerprintOf(error);
+  const count = key === undefined ? undefined : loggedFingerprints.get(key);
+  if (key === undefined || count === undefined) {
+    return false;
+  }
+  if (count > 1) {
+    loggedFingerprints.set(key, count - 1);
+  } else {
+    loggedFingerprints.delete(key);
+  }
+  return true;
+}
+
+/** Yoga re-exports the `Logger` class, but not the type of its writers. */
+type YogaLogWriter = NonNullable<
+  NonNullable<ConstructorParameters<typeof Logger>[0]>['writers']
+>[number];
+
+/** The message of the per-request summary Yoga 6 logs at `info` (`YogaServer.handle`). */
+const YOGA_REQUEST_SUMMARY = 'Request processed';
+
 /**
  * Yoga's logger, writing single-line JSON records at the process-wide level. Hive forwards its own
  * logs to this logger too.
+ *
+ * Yoga (v6) takes a `Logger` of `@graphql-hive/logger`, and derives a child of it per request
+ * (`requestId`), so this is a real `Logger` whose only writer renders the same records as `log()`.
+ * The class is imported from Yoga, which re-exports the one it uses: two versions of the logger
+ * package have incompatible `Logger` types. Yoga logs a masked error as `{ err }`.
  *
  * Yoga logs every error it masks. An execution error has already been logged by `requestLogPlugin`
  * together with its operation, so it is skipped here; anything else (an error outside execution,
  * e.g. while building the context) is still logged.
  */
-export function createYogaLogger(): YogaLogger {
-  const at =
-    (level: LogLevel) =>
-    (...args: unknown[]): void => {
-      if (!isLogLevelEnabled(level)) {
+export function createYogaLogger(): Logger {
+  const yogaWriter: YogaLogWriter = {
+    write(hiveLevel, attrs, text) {
+      // Yoga 6 writes a `Request processed` summary for every request, repeating the
+      // `graphql-operation` line, so it is kept out at the default level.
+      const level: LogLevel =
+        hiveLevel === 'trace' || text === YOGA_REQUEST_SUMMARY ? 'debug' : hiveLevel;
+      const { err, ...details } = (attrs ?? {}) as Record<string, unknown>;
+      if (err !== undefined && consumeLoggedCopy(err)) {
         return;
-      }
-      if (args.length === 1 && wasLogged(args[0])) {
-        return;
-      }
-      const text: string[] = [];
-      const details: unknown[] = [];
-      let error: unknown;
-      for (const arg of args) {
-        if (typeof arg === 'string') {
-          text.push(arg);
-        } else if (arg instanceof Error && error === undefined) {
-          error = arg;
-        } else if (arg !== undefined && arg !== null) {
-          // Hive forwards `logger[level](msg, attrs)` with `attrs` undefined when it has none.
-          details.push(arg);
-        }
       }
       const fields: LogFields = { source: 'yoga' };
-      if (error !== undefined) {
-        fields['error'] = serializeError(error);
+      if (err !== undefined) {
+        fields['error'] = serializeError(err);
       }
-      if (details.length) {
-        fields['details'] = details;
+      // `requestId` is set by Yoga's `useRequestId`, which `createYoga` is told to fill from
+      // `requestIdOf`, so it is the id `requestLogPlugin` logs.
+      const { requestId, ...rest } = details;
+      if (typeof requestId === 'string') {
+        fields['requestId'] = requestId;
+      }
+      if (Object.keys(rest).length) {
+        fields['details'] = [rest];
       }
       // A fixed `msg` when Yoga logs a bare error (it does for every error it masks): `msg` stays a
       // stable identifier, and the text is in `error.message`, capped like any error message.
-      const msg = text.join(' ') || (error === undefined ? 'yoga' : 'yoga-error');
-      log(level, msg, fields);
-    };
-  return { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
+      log(level, text || (err === undefined ? 'yoga' : 'yoga-error'), fields);
+    },
+  };
+  // The threshold is process-wide and can change after startup, so it is read per call. Hive's
+  // logger spells `silent` as `false`.
+  return new Logger({
+    level: () => (threshold === 'silent' ? false : threshold),
+    writers: [yogaWriter],
+  });
 }
 
 function trimStack(stack: string | undefined): string | undefined {
@@ -381,11 +589,20 @@ function toJsonLine(record: LogFields): string {
     });
   } catch (error) {
     // A getter or `toJSON` threw. This record skips the replacer, so its strings get the same
-    // scrubbing and caps by hand.
+    // scrubbing and caps by hand. The origin fields are kept, so the line still matches a query on
+    // them.
+    const origin: LogFields = {};
+    for (const key of ORIGIN_KEYS) {
+      const value = record[key];
+      if (typeof value === 'string') {
+        origin[key] = cap(value, MAX_STRING_LENGTH);
+      }
+    }
     return JSON.stringify({
       msg: cap(String(record['msg']), MAX_STRING_LENGTH),
       level: record['level'],
       time: record['time'],
+      ...origin,
       logError:
         error instanceof Error
           ? cap(error.message, MAX_ERROR_MESSAGE_LENGTH)

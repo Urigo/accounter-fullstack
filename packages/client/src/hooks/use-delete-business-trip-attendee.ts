@@ -3,9 +3,10 @@ import {
   type DeleteBusinessTripAttendeeMutation,
   type DeleteBusinessTripAttendeeMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteBusinessTripAttendee($fields: DeleteBusinessTripAttendeeInput!) {
     deleteBusinessTripAttendee(fields: $fields)
@@ -28,10 +29,10 @@ export const useDeleteBusinessTripAttendee = (): UseDeleteBusinessTripAttendee =
   const { fetching, execute } = useApiMutation({
     document: DeleteBusinessTripAttendeeDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Removing business trip attendee',
-    errorMessage: 'Error removing business trip attendee',
+    loadingMessage: t('Removing business trip attendee'),
+    errorMessage: t('Error removing business trip attendee'),
     select: data => data.deleteBusinessTripAttendee,
-    successToast: { description: 'Business trip attendee was removed' },
+    successToast: { description: t('Business trip attendee was removed') },
   });
 
   return {

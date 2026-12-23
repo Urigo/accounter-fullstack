@@ -1,23 +1,37 @@
 # Client Package
 
-React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. One screen, All Charges,
-reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) below.
+React SPA built with Vite, urql (GraphQL), shadcn/ui, and Tailwind CSS. All Charges, the business
+page, the tax category page and the VAT monthly report read through Relay instead of urql: see
+[Relay](#relay-all-charges-business-tax-category-and-vat-report-pages) below.
 
 ## Directory Structure
 
-- `src/components/` — UI components (shadcn/ui components in `components/ui/`)
+- `src/components/` — UI components (shadcn/ui components in `src/components/ui/`)
 - `src/hooks/` — custom React hooks (including GraphQL mutation hooks)
 - `src/providers/` — React context providers
 - `src/router/` — routing configuration
 - `src/gql/` — generated GraphQL types (git-ignored)
-- `src/relay/` — everything that uses Relay, with its compiled artifacts in `__generated__/`
-  (git-ignored)
+- `src/relay/` — the Relay runtime and the All Charges screen, with the compiled artifacts of every
+  Relay document in `__generated__/` (git-ignored)
 - `src/helpers/` — utility functions
 - `src/lib/` — shared library code
+
+## Routing
+
+- React Router 8, as a data router (`createBrowserRouter`, routes in `src/router/config.tsx`).
+  Import from `react-router`, and `RouterProvider` from `react-router/dom`; there is no
+  `react-router-dom`.
+- A match from `useMatches()` carries its route's data as `loaderData` (undefined when the loader
+  threw). Page titles and breadcrumbs read it through the route's `handle`.
+- A Relay screen's loader starts its query with `startQuery` / `startQueryForUser`
+  (`src/router/loaders/start-query.ts`) and does not wait for it: see "Starting a screen's query in
+  its route loader" in `src/relay/README.md`.
 
 ## GraphQL
 
 - Types are generated to `src/gql/` — never edit these files.
+- Mark a urql document with a `/* GraphQL */` comment. A `graphql` tag is a Relay document: codegen,
+  the ESLint GraphQL rules and `yarn graphql:validate` skip it, and the Relay compiler reads it.
 - Import documents by name from `gql/graphql.js` (`import { FooDocument } from …`). A production
   build rewrites those imports so each document ships with the screen that uses it
   (`split-graphql-documents.ts`, a Vite plugin). A namespace import (`import * as types from …`) is
@@ -36,15 +50,20 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   repeat, and the guard would block a deliberate A → B → A. Hooks that call `useMutation` directly
   use `claimMutationCall` from the same module.
 
-## Relay (the All Charges screen)
+## Relay (All Charges, business, tax category and VAT report pages)
 
-- All Charges (`src/relay/all-charges`) reads the server through Relay. Every other screen uses urql
-  as described above. `src/relay/README.md` has the rules; read it before touching that folder.
-- A Relay document is a `graphql` tag from `react-relay`, and it must live under `src/relay`:
-  `graphql-codegen` skips that folder and the Relay compiler reads nothing else.
+- All Charges (`src/relay/all-charges`), the business page, the tax category page and the VAT
+  monthly report read the server through Relay. Every other screen uses urql as described above.
+  `src/relay/README.md` has the rules; read it before touching any of them.
+- A Relay document is a `graphql` tag from `react-relay`, in the file of the component that reads
+  it: a fragment per component (`useFragment`), and a query per screen or per section that loads on
+  its own (`useSectionQuery`). The Relay compiler reads all of `src`.
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
+- The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
+  `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section
@@ -52,11 +71,22 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
-- The cells and their mutation hooks are the shared urql ones. An edit whose mutation hands back the
-  row (tags) or the new accountant status is written into Relay's store (`writeSavedCharge`,
-  `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row reads its charge
-  again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should pass the charge it
-  gets back to `onSaved`.
+- Components the business page shares with urql screens (tables, document drafts) keep their urql
+  fragments. Relay queries read those fields through generated copies
+  (`src/relay/shared-fragments.ts`). After changing one of those fragments, run
+  `yarn workspace @accounter/client mirror:fragments` and `yarn generate:relay`, or
+  `shared-fragments.test.ts` fails.
+- Unit tests of a component that reads a fragment mock `useFragment` to return its key and pass
+  plain data (`src/relay/testing.ts`).
+- The VAT report saves through Relay too: shared cells take their mutation hooks from
+  `useChargeHooks()` (`src/components/charges/charge-hooks.ts`), and the report provides the Relay
+  versions (`src/relay/mutations/`). A new edit in a shared cell needs both versions; see "Edits
+  through Relay" in `src/relay/README.md`.
+- Elsewhere, the cells and their mutation hooks are the shared urql ones. An edit whose mutation
+  hands back the row (tags) or the new accountant status is written into Relay's store
+  (`writeSavedCharge`, `writeAccountantApproval` in `charge-rows.ts`); after any other edit the row
+  reads its charge again by id (`node(id:)`). A cell that saves through `useUpdateCharge` should
+  pass the charge it gets back to `onSaved`.
 
 ## Tables (TanStack Table v9)
 
@@ -67,9 +97,10 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   yet.
 - **Pagination is opt-in.** Default to `features: tableFeaturesConfig`, which registers no paginated
   row model, so `getRowModel()` returns every row. Reach for `paginatedTableFeaturesConfig` only
-  when the table also renders a pagination control (`common/data-table-pagination.tsx` or
-  `common/pagination.tsx`) — never one without the other. A page size with no control to change it
-  is how tables silently truncated at ten rows.
+  when the table also renders a pagination control
+  (`src/components/common/data-table-pagination.tsx` or `src/components/common/pagination.tsx`) —
+  never one without the other. A page size with no control to change it is how tables silently
+  truncated at ten rows.
 - Column definitions and `Row`/`Table`/`Column` annotations name a **concrete** feature set:
   `ColumnDef<PaginatedTableFeaturesConfig, TData>` for a paginated table's columns,
   `ColumnDef<TableFeaturesConfig, TData>` otherwise. These types are invariant in the feature set,
@@ -87,12 +118,31 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
 - Column arrays built with a column helper should be wrapped in `columnHelper.columns([...])` so
   each column keeps its own value type.
 
+## Interface language (English and Hebrew)
+
+- Every piece of text a person reads goes through `t('…')` from `src/i18n/index.js`. The English is
+  its own key; the Hebrew is in `src/i18n/he/*.json`. `src/i18n/README.md` has the rules, what not
+  to wrap, and the glossary of accounting terms: read it before adding or changing text.
+- A new or changed sentence needs its Hebrew in the same PR, or
+  `src/i18n/__tests__/dictionary.test.ts` fails.
+- The server writes its errors and warnings in English. GraphQL errors are translated on arrival;
+  text inside the data goes through `serverText()` from `src/i18n/server-text.js` where it is shown.
+  The Hebrew is in `src/i18n/server-he/*.json`, and `src/i18n/__tests__/server-text.test.ts` fails
+  when the server has a message without it.
+- Hebrew is right-to-left: use direction-aware classes (`ms-*`, `pe-*`, `start-*`, `text-end`,
+  `border-s`), not `ml-*`, `pr-*`, `left-*`, `text-right`.
+- The Israeli tax forms and payslips are Hebrew in both languages and are not translated.
+
 ## Component Conventions
 
 - Functional components with named exports.
 - Return type: `ReactElement`.
 - shadcn/ui components imported from `./ui/<component>.js`.
 - Prefer core Tailwind utility classes over arbitrary values.
+- A form with more than a few fields opens in the side panel of `src/components/common/form-panel`:
+  `FormPanel` in the modal, `FormPanelForm` around the fields, and `FormSection` for each group. The
+  panel owns Cancel, Save, the ⌘/Ctrl+Enter shortcut and the question about unsaved changes. The
+  submit handler closes it only after the save succeeded. A form of a few fields stays a `Dialog`.
 
 ## Testing
 
@@ -108,9 +158,22 @@ reads through Relay instead of urql: see [Relay](#relay-the-all-charges-screen) 
   `.mock.calls[0][0]` an empty tuple, which vitest ignores and `tsc` rejects. A failing `tsc` also
   skips `vite build` silently, leaving a stale `dist` behind for anything that inspects the bundle.
   Run `tsc --noEmit` alongside the suite.
+- **Run `yarn check:client` from the repo root before committing.** It runs `yarn generate:graphql`
+  (no database needed), `tsc --noEmit` on this package,
+  `yarn workspace @accounter/client e2e:typecheck`, the client vitest project, then ESLint and
+  `prettier --check` on the files changed against `origin/main`, and prints one line per step. Full
+  output is in `node_modules/.cache/check/client/<step>.log`, whose path is printed only for a
+  failing step, with the failing test names and assertion diffs. Use `--related` (or
+  `--changed <base>`) to run only the tests related to your changes while iterating, `--build` to
+  add `yarn workspace @accounter/client build`, and `--keep-going` to see every failure. The e2e
+  typecheck needs `yarn build:tools` and the SQL types from `yarn generate` (a database); the step
+  says so when they are missing. It regenerates only the GraphQL and Relay output, so after a server
+  query change run `yarn generate` too. Do not run it in parallel with `yarn check:server`: both
+  rewrite the generated files.
 - Browser end-to-end tests live in `e2e/` (Playwright, `*.e2e.ts`): a production build against the
   real server and a seeded local database. Run them with `yarn test:e2e`; they need the server built
   and ports 4000 and 4183 free. See `e2e/README.md`.
+  `E2E_SERVER_PORT=4100 E2E_CLIENT_PORT=4283 yarn test:e2e` runs them beside a dev server on 4000.
 - **A green run does not prove a test still exists.** When rebasing or restacking, check that the
   test count did not drop: a dropped commit takes its tests with it and the suite still reports
   success.

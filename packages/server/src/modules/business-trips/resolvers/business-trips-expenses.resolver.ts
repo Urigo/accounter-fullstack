@@ -7,6 +7,7 @@ import {
   coreExpenseUpdate,
   createTravelAndSubsistenceExpense,
   generateChargeForEmployeePayment,
+  requireEmployeePaymentFields,
   updateExistingTripExpense,
 } from '../helpers/business-trips-expenses.helper.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
@@ -66,7 +67,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
     ) => {
       try {
         if (!transactionId) {
-          throw new GraphQLError(`Expense ID is required`);
+          throw new GraphQLError(`Transaction ID is required`);
         }
 
         const businessTripExpense = await injector
@@ -79,6 +80,20 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           );
         }
 
+        // The match row needs an amount. Without one, match the whole transaction, as
+        // categorizeBusinessTripExpense does.
+        if (amount == null) {
+          // The loader rejects for an unknown id
+          const transaction = await injector
+            .get(TransactionsProvider)
+            .transactionByIdLoader.load(transactionId)
+            .catch(() => null);
+          if (!transaction || transaction instanceof Error) {
+            throw new GraphQLError(`Transaction with id ${transactionId} not found`);
+          }
+          amount = Number(transaction.amount);
+        }
+
         await injector
           .get(BusinessTripExpensesTransactionsMatchProvider)
           .insertBusinessTripExpenseMatch({
@@ -89,8 +104,11 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
 
         return businessTripExpense.id!;
       } catch (e) {
-        console.error(`Error updating business trip expense's category`, e);
-        throw new GraphQLError("Error updating charge's business trip");
+        console.error(`Error matching a transaction to a business trip expense`, e);
+        if (e instanceof GraphQLError) {
+          throw e;
+        }
+        throw new GraphQLError('Error matching the transaction to the business trip expense');
       }
     },
     updateBusinessTripFlightsExpense: async (_, { fields }, { injector }) => {
@@ -283,6 +301,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripFlightsExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -312,11 +331,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -327,6 +342,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripAccommodationsExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -358,11 +374,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -373,6 +385,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripOtherExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -401,11 +414,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -431,6 +440,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       return createTravelAndSubsistenceExpense(context, fields);
     },
     addBusinessTripCarRentalExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -459,11 +469,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 

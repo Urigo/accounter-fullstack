@@ -1,8 +1,11 @@
 import DataLoader from 'dataloader';
 import { GraphQLError } from 'graphql';
 import { Injectable, Scope } from 'graphql-modules';
+// oxlint-disable-next-line no-restricted-imports
+import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -72,7 +75,7 @@ const getEarliestUnassignedDepositTransaction = sql<IGetEarliestUnassignedDeposi
 
 const upsertBankDepositCharge = sql<IUpsertBankDepositChargeQuery>`
   INSERT INTO accounter_schema.charges_bank_deposits (id, new_deposit_id, owner_id, account_id)
-  VALUES ($chargeId, $depositId, $ownerId, $accountId)
+  VALUES ($chargeId!, $depositId, $ownerId!, $accountId!)
   ON CONFLICT (id) DO UPDATE SET new_deposit_id = EXCLUDED.new_deposit_id, owner_id = EXCLUDED.owner_id, account_id = EXCLUDED.account_id;
 `;
 
@@ -115,7 +118,7 @@ export class BankDepositChargesProvider {
       },
       this.db,
     );
-    return depositIds.map(id => transactions.filter(t => t.new_deposit_id === id));
+    return filterByKeys(depositIds, transactions, t => t.new_deposit_id);
   }
 
   public getTransactionsByBankDepositLoader = new DataLoader((keys: readonly string[]) =>
@@ -162,7 +165,7 @@ export class BankDepositChargesProvider {
     return row?.date ?? null;
   }
 
-  public async upsertBankDepositCharge(params: IUpsertBankDepositChargeParams) {
+  public async upsertBankDepositCharge(params: OptionalOwnerId<IUpsertBankDepositChargeParams>) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return upsertBankDepositCharge.run(reassureOwnerIdExists(params, ownerId), this.db);
   }
@@ -297,8 +300,8 @@ export class BankDepositChargesProvider {
     }));
   }
 
-  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[]) {
-    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, this.db);
+  public async unlinkChargesFromBankDepositsByChargeIds(chargeIds: string[], client?: PoolClient) {
+    return unlinkChargesFromBankDepositsByChargeIds.run({ chargeIds }, client ?? this.db);
   }
 
   public async assignChargeToDeposit(chargeId: string, depositId: string) {
@@ -341,6 +344,9 @@ export class BankDepositChargesProvider {
       }
     }
 
+    if (!accountId) {
+      throw new GraphQLError(`No account found for charge ID="${chargeId}"`);
+    }
     await this.upsertBankDepositCharge({ chargeId, depositId, accountId });
   }
 

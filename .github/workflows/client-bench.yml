@@ -1,8 +1,11 @@
 name: Client Load Benchmark
 
-# Loads the All Charges screen with the client built from the pull request and from its base, in
-# alternating rounds against one server and the e2e database, and fails when the pull request is
-# significantly slower. See "Load benchmark" in packages/client/e2e/README.md.
+# Loads All Charges and two tabs of the business page with the client built from the pull request
+# and from its base, in alternating rounds against one server and the e2e database, and fails when
+# the pull request is significantly slower in two passes running (the second runs only when the
+# first finds something) or sends more requests. It also fails when the pull request makes the
+# first download (what index.html loads before any screen) significantly larger.
+# See "Load benchmark" in packages/client/e2e/README.md.
 
 on:
   pull_request:
@@ -12,14 +15,75 @@ on:
       - 'yarn.lock'
       - '.node-version'
       - '.github/workflows/client-bench.yml'
+  # Every commit on main builds the client a pull request based on it compares against (the
+  # `base-client` job), so the benchmark jobs don't build it each time.
+  push:
+    branches: [main]
 
 concurrency:
-  group: client-bench-${{ github.event.pull_request.number }}
+  group: client-bench-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  bench:
+  # The base branch's client, built once per commit on main and cached under that commit. A
+  # benchmark whose base is this commit restores it instead of installing, generating and building
+  # the base itself. It is built by the same script, from the same commit, with the same Node, and
+  # the cache key holds all three, so a restored build is the one the benchmark would have made.
+  base-client:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node and Install Dependencies
+        uses: ./.github/actions/install-dependencies
+
+      # The client needs only the GraphQL documents and the Relay artifacts, not the SQL types.
+      - name: Generate Client Types
+        run: yarn generate:graphql
+
+      - name: Build Client
+        run: packages/client/e2e/bench/build-client.sh . "$RUNNER_TEMP/base-client"
+
+      - name: Save Client
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/base-client
+          key:
+            bench-base-client-${{ runner.os }}-${{ github.sha }}-${{
+            hashFiles('packages/client/e2e/bench/build-client.sh', '.node-version') }}
+
+  bench:
+    # One runner per page, so the three benchmarks run at the same time without timing on the
+    # same machine: two benchmarks sharing a runner would skew each other's numbers. Each page
+    # gates on its own; the first-download check runs once, with All Charges.
+    name: bench (${{ matrix.page }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The filter covers every dated charge the e2e seed has, newest first: more than one
+          # window of rows.
+          - page: all-charges
+            bundle: true
+            args: >-
+              --filter
+              '{"fromAnyDate":"2025-01-01","toAnyDate":"2025-12-31","sortBy":{"field":"DATE","asc":false}}'
+          # The business page, landing on a tab: its data loads with the page query.
+          - page: business-charges
+            bundle: false
+            args: >-
+              --name 'Business page, Charges tab' --business 'Globex Media' --path
+              '/businesses/{business}?tab=charges'
+          - page: business-transactions
+            bundle: false
+            args: >-
+              --name 'Business page, Transactions tab' --business 'Globex Media' --path
+              '/businesses/{business}?tab=transactions'
     timeout-minutes: 30
     services:
       postgres:
@@ -48,32 +112,53 @@ jobs:
       E2E_POSTGRES_USER: postgres
       E2E_POSTGRES_PASSWORD: postgres
       E2E_POSTGRES_DB: accounter_e2e
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: '.node-version'
-          cache: 'yarn'
-
-      - name: Install Dependencies
-        run: yarn install --immutable
+      # The workspace's own composite action: restores node_modules when nothing that decides the
+      # install changed, otherwise installs.
+      - name: Setup Node and Install Dependencies
+        uses: ./.github/actions/install-dependencies
 
       # The base client is built from its own checkout, with its own dependencies and generated
       # documents, so it is exactly what the base branch ships. Its folder is set here, not in the
       # job's `env`: that cannot read the `runner` context, and GitHub rejects the whole file.
+      #
+      # The base is the first parent of the merge commit checked out above: the base branch commit
+      # that head is the pull request merged into. Not `pull_request.base.sha`: GitHub recomputes the
+      # merge commit when the job starts, against the base branch as it is then, while the event
+      # keeps the base of when it fired. A job that waited in the queue while the base branch moved
+      # then compared head against an older base, and blamed the pull request for every commit in
+      # between. The checkout is shallow, so `HEAD^1` cannot be resolved; the merge commit's object
+      # still names its parents.
       - name: Checkout Base
         run: |
+          BASE_SHA="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')"
+          if [ -z "$BASE_SHA" ]; then
+            echo "Cannot find the base commit: HEAD has no parent" >&2
+            exit 1
+          fi
+          echo "Benchmarking against base $BASE_SHA"
+          echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           echo "BASE_DIR=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           BASE_DIR="$RUNNER_TEMP/base"
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           git worktree add --detach "$BASE_DIR" "$BASE_SHA"
 
+      # Built by the `base-client` job when this base was pushed to main; see there.
+      - name: Restore Base Client
+        id: base-client
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/base-client
+          key:
+            bench-base-client-${{ runner.os }}-${{ env.BASE_SHA }}-${{
+            hashFiles('packages/client/e2e/bench/build-client.sh', '.node-version') }}
+
       - name: Install Base Dependencies
+        if: ${{ steps.base-client.outputs.cache-hit != 'true' }}
         run: yarn install --immutable
         working-directory: ${{ env.BASE_DIR }}
 
@@ -95,6 +180,7 @@ jobs:
 
       # The client needs only the GraphQL documents and the Relay artifacts, not the SQL types.
       - name: Generate Base Client Types
+        if: ${{ steps.base-client.outputs.cache-hit != 'true' }}
         run: yarn generate:graphql
         working-directory: ${{ env.BASE_DIR }}
 
@@ -108,18 +194,13 @@ jobs:
       - name: Typecheck Benchmark
         run: yarn workspace @accounter/client e2e:typecheck
 
-      # Both builds authenticate with dev auth as the seeded e2e user, against the one server.
-      - name: Build Clients
-        env:
-          ALLOW_DEV_AUTH: '1'
-          DEV_AUTH_USER_ID: 00000000-0000-4000-8000-00000000e2e1
-          GRAPHQL_URL: http://localhost:4000/graphql
-          AUTH0_DOMAIN: ''
-          AUTH0_AUDIENCE: ''
-          AUTH0_FRONTEND_CLIENT_ID: ''
-        run: |
-          (cd packages/client && yarn vite build --outDir dist-bench)
-          (cd "$BASE_DIR/packages/client" && yarn vite build --outDir dist-bench)
+      # packages/client/e2e/bench/build-client.sh builds both, with the dev-auth settings.
+      - name: Build Head Client
+        run: packages/client/e2e/bench/build-client.sh . "$RUNNER_TEMP/head-client"
+
+      - name: Build Base Client
+        if: ${{ steps.base-client.outputs.cache-hit != 'true' }}
+        run: packages/client/e2e/bench/build-client.sh "$BASE_DIR" "$RUNNER_TEMP/base-client"
 
       - name: Seed E2E Database
         run: node --import ../../scripts/register-esm.js ../client/e2e/seed-database.ts
@@ -147,10 +228,14 @@ jobs:
           NODE_ENV: production
         run: |
           (cd packages/server && nohup node dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &)
-          (cd packages/client && nohup yarn vite preview --outDir dist-bench --port 4192 --strictPort \
-            > "$RUNNER_TEMP/head.log" 2>&1 &)
-          (cd "$BASE_DIR/packages/client" && nohup yarn vite preview --outDir dist-bench --port 4191 \
-            --strictPort > "$RUNNER_TEMP/base.log" 2>&1 &)
+          # Both builds are served by the pull request's Vite: a restored base build comes without
+          # the base's dependencies. `vite preview` only serves the files. Vite allows one preview per
+          # project folder unless told otherwise; the two here serve different folders on different
+          # ports, so `--bypass-lock`.
+          (cd packages/client && nohup yarn vite preview --outDir "$RUNNER_TEMP/head-client" \
+            --port 4192 --strictPort --bypass-lock > "$RUNNER_TEMP/head.log" 2>&1 &)
+          (cd packages/client && nohup yarn vite preview --outDir "$RUNNER_TEMP/base-client" \
+            --port 4191 --strictPort --bypass-lock > "$RUNNER_TEMP/base.log" 2>&1 &)
           for url in http://localhost:4000/graphql http://localhost:4191 http://localhost:4192; do
             for i in {1..60}; do
               curl -s -o /dev/null "$url" && continue 2
@@ -183,22 +268,28 @@ jobs:
         if: ${{ steps.playwright-cache.outputs.cache-hit == 'true' }}
         run: yarn workspace @accounter/client playwright install-deps chromium
 
-      # The CPU is slowed 4×, so the client's own work outweighs the runner's noise. The filter
-      # covers every dated charge the e2e seed has, newest first: more than one window of rows.
+      # The CPU is slowed 4×, so the client's own work outweighs the runner's noise.
       - name: Run Benchmark
         run: >
           yarn workspace @accounter/client bench:all-charges --target base=http://localhost:4191
-          --target head=http://localhost:4192 --compare base,head --rounds 10 --cpu-throttle 4
-          --filter
-          '{"fromAnyDate":"2025-01-01","toAnyDate":"2025-12-31","sortBy":{"field":"DATE","asc":false}}'
-          --out "$RUNNER_TEMP/bench.json" --summary "$GITHUB_STEP_SUMMARY"
+          --target head=http://localhost:4192 --compare base,head --rounds 10 --cpu-throttle 4 ${{
+          matrix.args }} --out "$RUNNER_TEMP/bench-${{ matrix.page }}.json" --summary
+          "$GITHUB_STEP_SUMMARY"
+
+      # Static imports in the layouts or the router put code every screen waits for into the first
+      # download, and the timings above may not show it on the runner.
+      - name: Compare First Download
+        if: ${{ !cancelled() && matrix.bundle }}
+        run: >
+          yarn workspace @accounter/client bench:bundle-size --base "$RUNNER_TEMP/base-client"
+          --head "$RUNNER_TEMP/head-client" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: client-load-benchmark
+          name: client-load-benchmark-${{ matrix.page }}
           path: |
-            ${{ runner.temp }}/bench.json
+            ${{ runner.temp }}/bench*.json
             ${{ runner.temp }}/*.log
           retention-days: 14

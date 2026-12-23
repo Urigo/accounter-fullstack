@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, type ReactElement } from 'react';
-import equal from 'deep-equal';
+import { dequal } from 'dequal';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import { encodeFilters } from '@/router/routes.js';
@@ -8,6 +8,7 @@ import { isObjectEmpty, TIMELESS_DATE_REGEX } from '../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../hooks/use-get-admin-businesses.js';
 import { useGetBusinesses } from '../../hooks/use-get-businesses.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { UserContext } from '../../providers/user-provider.js';
 import { PopUpModal } from '../common/index.js';
 import { ComboBox } from '../common/inputs/combo-box.js';
@@ -72,7 +73,7 @@ function BusinessLedgerRecordsFilterForm({
 
   return (
     <>
-      {businessesLoading ? <div>Loading...</div> : <div />}
+      {businessesLoading ? <div>{t('Loading...')}</div> : <div />}
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)}>
           {!single && (
@@ -83,7 +84,7 @@ function BusinessLedgerRecordsFilterForm({
                 defaultValue={filter.ownerIds}
                 render={({ field }): ReactElement => (
                   <FormItem>
-                    <FormLabel>Owners</FormLabel>
+                    <FormLabel>{t('Owners')}</FormLabel>
                     <FormControl>
                       <NegatableMultiSelect
                         ref={field.ref}
@@ -93,8 +94,8 @@ function BusinessLedgerRecordsFilterForm({
                         onValueChange={field.onChange}
                         loading={ownersLoading}
                         disabled={!!soleAdminBusinessId}
-                        placeholder="Scroll to see all options"
-                        aria-label="Owners"
+                        placeholder={t('Scroll to see all options')}
+                        aria-label={t('Owners')}
                       />
                     </FormControl>
                     <FormMessage />
@@ -107,7 +108,7 @@ function BusinessLedgerRecordsFilterForm({
                 defaultValue={filter.businessIDs}
                 render={({ field }): ReactElement => (
                   <FormItem>
-                    <FormLabel>Businesses</FormLabel>
+                    <FormLabel>{t('Businesses')}</FormLabel>
                     <FormControl>
                       <NegatableMultiSelect
                         ref={field.ref}
@@ -116,8 +117,8 @@ function BusinessLedgerRecordsFilterForm({
                         value={field.value ?? []}
                         onValueChange={field.onChange}
                         loading={businessesLoading}
-                        placeholder="Scroll to see all options"
-                        aria-label="Businesses"
+                        placeholder={t('Scroll to see all options')}
+                        aria-label={t('Businesses')}
                       />
                     </FormControl>
                     <FormMessage />
@@ -133,12 +134,12 @@ function BusinessLedgerRecordsFilterForm({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="from-date">From Date</FormLabel>
+                <FormLabel htmlFor="from-date">{t('From Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="from-date"
@@ -160,12 +161,12 @@ function BusinessLedgerRecordsFilterForm({
             rules={{
               pattern: {
                 value: TIMELESS_DATE_REGEX,
-                message: 'Date must be in format yyyy-mm-dd',
+                message: t('Date must be in format yyyy-mm-dd'),
               },
             }}
             render={({ field, fieldState }): ReactElement => (
               <FormItem>
-                <FormLabel htmlFor="to-date">To Date</FormLabel>
+                <FormLabel htmlFor="to-date">{t('To Date')}</FormLabel>
                 <FormControl>
                   <DatePickerInput
                     id="to-date"
@@ -187,15 +188,15 @@ function BusinessLedgerRecordsFilterForm({
               defaultValue={null}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Type</FormLabel>
+                  <FormLabel>{t('Type')}</FormLabel>
                   <FormControl>
                     <ComboBox
                       {...field}
                       onChange={value => field.onChange(value === 'NULL' ? null : value)}
                       data={[
-                        { value: 'NULL', label: 'All' },
-                        { value: 'BUSINESS', label: 'Business' },
-                        { value: 'TAX_CATEGORY', label: 'Tax Category' },
+                        { value: 'NULL', label: t('All') },
+                        { value: 'BUSINESS', label: t('Business') },
+                        { value: 'TAX_CATEGORY', label: t('Tax Category') },
                       ]}
                       formPart
                     />
@@ -206,26 +207,13 @@ function BusinessLedgerRecordsFilterForm({
             />
           )}
           <div className="flex justify-center mt-5 gap-3">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-            >
-              Filter
-            </button>
-            <button
-              type="button"
-              className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-              onClick={clearFilter}
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-              onClick={closeModal}
-            >
-              Cancel
-            </button>
+            <Button type="submit">{t('Filter')}</Button>
+            <Button type="button" variant="outline" onClick={clearFilter}>
+              {t('Clear')}
+            </Button>
+            <Button type="button" variant="outline" onClick={closeModal}>
+              {t('Cancel')}
+            </Button>
           </div>
         </form>
       </Form>
@@ -257,7 +245,7 @@ export function BusinessLedgerRecordsFilters({
     if (newFilter.fromDate?.trim() === '') newFilter.fromDate = undefined;
     if (newFilter.toDate?.trim() === '') newFilter.toDate = undefined;
     // looks for actual changes before triggering update
-    if (!equal(newFilter, filter)) {
+    if (!dequal(newFilter, filter)) {
       setFilter(newFilter);
       setIsFiltered(isFilterApplied(newFilter));
     }

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, type ReactElement } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from 'urql';
 import { TaxReportDocument } from '../../../gql/graphql.js';
 import {
@@ -7,12 +7,13 @@ import {
   parseYearListSearchParam,
   parseYearSearchParam,
 } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import {
-  getTaxReportSearchParams,
+  getReportYearsSearchParams,
+  REPORT_REFERENCE_YEAR_PARAM,
+  REPORT_YEAR_PARAM,
   ROUTES,
-  TAX_REPORT_REFERENCE_YEAR_PARAM,
-  TAX_REPORT_YEAR_PARAM,
 } from '../../../router/routes.js';
 import { PrintToPdfButton } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -26,7 +27,7 @@ import { TaxReportFilter } from './tax-report-filters.js';
 // document on each render just to arrive at the same operation key.
 const taxReportQuery = dedupeFragments(TaxReportDocument);
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query TaxReport($reportYear: Int!, $referenceYears: [Int!]!) {
     taxReport(reportYear: $reportYear, referenceYears: $referenceYears) {
@@ -79,6 +80,15 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           }
           ...ReportCommentaryTableFields
         }
+        securitiesFairValue {
+          amount {
+            formatted
+          }
+          ...ReportCommentaryTableFields
+        }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -94,6 +104,26 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           formatted
         }
         taxableLoss {
+          raw
+          formatted
+        }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
           raw
           formatted
         }
@@ -141,6 +171,14 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
             formatted
           }
         }
+        securitiesFairValue {
+          amount {
+            formatted
+          }
+        }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -159,6 +197,26 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           raw
           formatted
         }
+        taxableIncomeLoss {
+          raw
+          formatted
+        }
+        specialTaxableIncomeLoss {
+          raw
+          formatted
+        }
+        capitalLossOffset {
+          raw
+          formatted
+        }
+        capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
+          raw
+          formatted
+        }
         mixedRateLoss
       }
     }
@@ -173,9 +231,7 @@ export const TaxReportYearRedirect = (): ReactElement => {
   const { year: yearFromPath } = useParams<{ year: string }>();
   const [searchParams] = useSearchParams();
   const year = parseYearSearchParam(yearFromPath);
-  const referenceYears = parseYearListSearchParam(
-    searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM),
-  );
+  const referenceYears = parseYearListSearchParam(searchParams.getAll(REPORT_REFERENCE_YEAR_PARAM));
   return <Navigate replace to={ROUTES.REPORTS.TAX(year, referenceYears)} />;
 };
 
@@ -187,11 +243,11 @@ export const TaxReport = (): ReactElement => {
   // or linked to as is. Without a year, default to the current one. A reference year equal to the
   // report year is ignored: a year is not compared with itself.
   const year =
-    parseYearSearchParam(searchParams.get(TAX_REPORT_YEAR_PARAM)) ?? new Date().getFullYear();
+    parseYearSearchParam(searchParams.get(REPORT_YEAR_PARAM)) ?? new Date().getFullYear();
   // memoized so the query variables keep their identity between renders of the same URL
   const referenceYears = useMemo(
     () =>
-      parseYearListSearchParam(searchParams.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)).filter(
+      parseYearListSearchParam(searchParams.getAll(REPORT_REFERENCE_YEAR_PARAM)).filter(
         referenceYear => referenceYear !== year,
       ),
     [searchParams, year],
@@ -201,11 +257,11 @@ export const TaxReport = (): ReactElement => {
     (newYear: number) =>
       setSearchParams(
         previous =>
-          getTaxReportSearchParams(
+          getReportYearsSearchParams(
             newYear,
             // drop a reference year equal to the new report year, so it doesn't silently come
             // back when the report year changes again
-            parseYearListSearchParam(previous.getAll(TAX_REPORT_REFERENCE_YEAR_PARAM)),
+            parseYearListSearchParam(previous.getAll(REPORT_REFERENCE_YEAR_PARAM)),
           ),
         { replace: true },
       ),
@@ -215,8 +271,8 @@ export const TaxReport = (): ReactElement => {
     (newReferenceYears: number[]) =>
       setSearchParams(
         previous =>
-          getTaxReportSearchParams(
-            parseYearSearchParam(previous.get(TAX_REPORT_YEAR_PARAM)),
+          getReportYearsSearchParams(
+            parseYearSearchParam(previous.get(REPORT_YEAR_PARAM)),
             parseYearListSearchParam(newReferenceYears.map(String)),
           ),
         { replace: true },
@@ -252,7 +308,7 @@ export const TaxReport = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Tax Report"
+      title={t('Tax Report')}
       headerActions={<PrintToPdfButton filename={`tax_report_${year}`} />}
     >
       {fetching ? (
@@ -267,10 +323,15 @@ export const TaxReport = (): ReactElement => {
                   key={yearReport.year}
                   className="rounded-md border border-yellow-400 bg-yellow-50 p-3 text-sm text-yellow-900"
                 >
-                  {yearReport.year}: the taxable income outside sort code 991 (taxed at the tax
-                  rate) and the sort code 991 income (taxed at the regular rate) have opposite
-                  signs, so the tax nets a loss against a profit at different rates. Confirm the
-                  loss-offset order with the accountant.
+                  {yearReport.taxableIncomeLoss.raw > 0
+                    ? t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the special tax rate on the income with the profit, and the loss stays with the income it came from. The loss here is the business one: whether it may be offset against the other income of the same year (section 28(a)) is for the accountant to confirm.',
+                        { year: yearReport.year },
+                      )
+                    : t(
+                        '{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the tax rate on the income with the profit, and the loss stays with the income it came from.',
+                        { year: yearReport.year },
+                      )}
                 </div>
               ))}
           {report && (
@@ -289,7 +350,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableHead>Profit Before Tax</TableHead>
+                      <TableHead>{t('Profit Before Tax')}</TableHead>
                       <TableHead>{report.profitBeforeTax.amount.formatted}</TableHead>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -304,7 +365,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>R&D Expenses By Records</TableCell>
+                      <TableCell>{t('R&D Expenses By Records')}</TableCell>
                       <TableCell>
                         {report.researchAndDevelopmentExpensesByRecords.amount.formatted}
                       </TableCell>
@@ -319,7 +380,7 @@ export const TaxReport = (): ReactElement => {
                   commentaryData={report.researchAndDevelopmentExpensesByRecords}
                 />
                 <TableRow>
-                  <TableCell>R&D Expenses For Tax</TableCell>
+                  <TableCell>{t('R&D Expenses For Tax')}</TableCell>
                   <TableCell>{report.researchAndDevelopmentExpensesForTax.formatted}</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -332,7 +393,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Fines</TableCell>
+                      <TableCell>{t('Fines')}</TableCell>
                       <TableCell>{report.fines.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -345,7 +406,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Untaxable Gifts</TableCell>
+                      <TableCell>{t('Untaxable Gifts')}</TableCell>
                       <TableCell>{report.untaxableGifts.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -358,7 +419,7 @@ export const TaxReport = (): ReactElement => {
                   commentaryData={report.untaxableGifts}
                 />
                 <TableRow>
-                  <TableCell>Business Trips Excess Expenses</TableCell>
+                  <TableCell>{t('Business Trips Excess Expenses')}</TableCell>
                   <TableCell>{report.businessTripsExcessExpensesAmount.formatted}</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -369,7 +430,7 @@ export const TaxReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Salary Excess Expenses</TableCell>
+                  <TableCell>{t('Salary Excess Expenses')}</TableCell>
                   <TableCell>{report.salaryExcessExpensesAmount.formatted}</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -382,7 +443,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Reserves</TableCell>
+                      <TableCell>{t('Reserves')}</TableCell>
                       <TableCell>{report.reserves.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -395,7 +456,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Nontaxable Linkage</TableCell>
+                      <TableCell>{t('Nontaxable Linkage')}</TableCell>
                       <TableCell>{report.nontaxableLinkage.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -407,8 +468,34 @@ export const TaxReport = (): ReactElement => {
                   )}
                   commentaryData={report.nontaxableLinkage}
                 />
+                <ReportCommentaryRow
+                  dataRow={button => (
+                    <TableRow>
+                      <TableCell>
+                        {t('Securities fair value and currency revaluation (unrealized)')}
+                      </TableCell>
+                      <TableCell>{report.securitiesFairValue.amount.formatted}</TableCell>
+                      <TableHead>{button}</TableHead>
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.securitiesFairValue.amount.formatted}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  )}
+                  commentaryData={report.securitiesFairValue}
+                />
                 <TableRow>
-                  <TableHead>Taxable Income</TableHead>
+                  <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
+                  <TableHead>{report.adjustedProfit.formatted}</TableHead>
+                  <TableHead />
+                  {referenceYearsData.map(report => (
+                    <TableHead key={report.year}>{report.adjustedProfit.formatted}</TableHead>
+                  ))}
+                  <TableCell />
+                </TableRow>
+                <TableRow>
+                  <TableHead>{t('Taxable Income')}</TableHead>
                   <TableHead>{report.taxableIncome.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -417,7 +504,7 @@ export const TaxReport = (): ReactElement => {
                   <TableCell />
                 </TableRow>
                 <TableRow>
-                  <TableCell>Tax Rate</TableCell>
+                  <TableCell>{t('Tax Rate')}</TableCell>
                   <TableCell>{(report.taxRate * 100).toFixed(1)}%</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -429,7 +516,7 @@ export const TaxReport = (): ReactElement => {
                 <ReportCommentaryRow
                   dataRow={button => (
                     <TableRow>
-                      <TableCell>Income with Special Tax Rate</TableCell>
+                      <TableCell>{t('Income with Special Tax Rate')}</TableCell>
                       <TableCell>{report.specialTaxableIncome.amount.formatted}</TableCell>
                       <TableHead>{button}</TableHead>
                       {referenceYearsData.map(report => (
@@ -442,7 +529,7 @@ export const TaxReport = (): ReactElement => {
                   commentaryData={report.specialTaxableIncome}
                 />
                 <TableRow>
-                  <TableCell>Special Tax Rate</TableCell>
+                  <TableCell>{t('Special Tax Rate')}</TableCell>
                   <TableCell>{(report.specialTaxRate * 100).toFixed(1)}%</TableCell>
                   <TableCell />
                   {referenceYearsData.map(report => (
@@ -458,7 +545,7 @@ export const TaxReport = (): ReactElement => {
                   yearReport => yearReport.taxableLoss.raw > 0,
                 ) && (
                   <TableRow>
-                    <TableHead>Taxable Loss</TableHead>
+                    <TableHead>{t('Taxable Loss')}</TableHead>
                     <TableHead>{report.taxableLoss.formatted}</TableHead>
                     <TableHead />
                     {referenceYearsData.map(report => (
@@ -467,8 +554,69 @@ export const TaxReport = (): ReactElement => {
                     <TableCell />
                   </TableRow>
                 )}
+                {/* with two rates, a loss is carried forward against income of its own rate */}
+                {[report, ...referenceYearsData].some(
+                  yearReport =>
+                    yearReport.taxableLoss.raw > 0 &&
+                    yearReport.taxRate !== yearReport.specialTaxRate,
+                ) && (
+                  <>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Tax Rate')}</TableCell>
+                      <TableCell>{report.taxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.taxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                    <TableRow>
+                      <TableCell>{t('Of it, at the Special Tax Rate')}</TableCell>
+                      <TableCell>{report.specialTaxableIncomeLoss.formatted}</TableCell>
+                      <TableCell />
+                      {referenceYearsData.map(report => (
+                        <TableCell key={report.year}>
+                          {report.specialTaxableIncomeLoss.formatted}
+                        </TableCell>
+                      ))}
+                      <TableCell />
+                    </TableRow>
+                  </>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLoss.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Of it, Capital Loss (carried against capital gains only)')}
+                    </TableCell>
+                    <TableCell>{report.capitalLoss.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLoss.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.capitalLossOffset.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>
+                      {t('Capital Loss Offset Against Securities Dividends and Interest')}
+                    </TableCell>
+                    <TableCell>{report.capitalLossOffset.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.capitalLossOffset.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
                 <TableRow>
-                  <TableHead>Annual Tax Expense</TableHead>
+                  <TableHead>{t('Annual Tax Expense')}</TableHead>
                   <TableHead>{report.annualTaxExpense.formatted}</TableHead>
                   <TableHead />
                   {referenceYearsData.map(report => (
@@ -476,6 +624,19 @@ export const TaxReport = (): ReactElement => {
                   ))}
                   <TableCell />
                 </TableRow>
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.foreignTaxCredit.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>{t('Of it, Covered by Foreign Tax Credit')}</TableCell>
+                    <TableCell>{report.foreignTaxCredit.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.foreignTaxCredit.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
               </tfoot>
             </Table>
           )}

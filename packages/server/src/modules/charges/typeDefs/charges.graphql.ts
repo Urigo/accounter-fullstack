@@ -24,7 +24,7 @@ export default gql`
       " a cursor from a previous edge or pageInfo.endCursor; omitted starts from the first charge. A cursor is a position in the list, so a charge added or removed between requests can repeat or skip one row "
       after: String
     ): ChargeConnection! @requiresAuth
-    " one object by its id, whatever its type; charges are the only objects that can be fetched this way today, and any other id, or a charge outside the read scope, gives null "
+    " one object by its id, whatever its type: a charge, a business or a tax category; any other id, or an object outside the read scope, gives null "
     node(id: ID!): Node @requiresAuth
     " several objects by id, in the order asked; null where node would give null "
     nodes(ids: [ID!]!): [Node]! @requiresAuth
@@ -55,7 +55,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. The merge is several writes with no transaction, so a failure (reported as CommonError or as a GraphQL error) can leave it half done. "
+    " Merge charges into one: the transactions, documents, ledger records, misc expenses and other linked records of chargeIdsToMerge move to the base charge, and the merged charges are deleted with their own tags, description and year spread. Typical use: join the charge holding an invoice with the charge holding the bank transaction that paid it. The base charge keeps its own fields and returns from APPROVED to PENDING. Returns the base charge as it is after the merge. The merge runs in one transaction: when it fails (reported as CommonError or as a GraphQL error), nothing is moved, changed or deleted. "
     mergeCharges(
       " the charge that survives and receives everything "
       baseChargeID: UUID!
@@ -67,8 +67,12 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
-    " Delete an empty charge. Refused with an error while the charge still has transactions, documents, misc expenses, salary records, business trip payments, depreciation records or asset disposals; move or delete those first. Returns true "
-    deleteCharge(chargeId: UUID!): Boolean!
+    " Delete an empty charge. Refused with an error while the charge still has transactions, documents, misc expenses, salary records, business trip payments, depreciation records or asset disposals; move or delete those first. A charge's own discussions (comments, notes and issues people wrote on it) are deleted with it, with all their messages, but only when discussionsToDelete says how many there are: otherwise it is refused with an error whose extensions carry code DISCUSSIONS_TO_DELETE_MISMATCH and discussions, the actual number. Everything is deleted in one transaction; a refused or failed delete changes nothing. Returns true "
+    deleteCharge(
+      chargeId: UUID!
+      " how many discussions of the charge's own will be deleted with it, as shown to the user; omit or 0 when it has none. Any other number than the actual one is refused, and the error states the actual number "
+      discussionsToDelete: Int
+    ): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
@@ -411,6 +415,8 @@ export default gql`
     withMissingCounterparty: Boolean
     " Include only charges with the 'Invoice-Payment currency difference' switch on: main documents in one currency, paid by main transactions in another "
     withInvoicePaymentCurrencyDiff: Boolean
+    " Include only charges with a foreign (SWIFT) transfer the bank does not report as done: pending, awaiting the foreign bank, or cancelled by the sender "
+    withIncompleteTransfers: Boolean
     " Include only charges whose accountant review status is one of these "
     accountantStatus: [AccountantStatus!]
   }
@@ -434,7 +440,7 @@ export default gql`
 
   " fields that can be used to sort charges "
   enum ChargeSortByField {
-    " the charge's earliest transaction debit date (else event date, document date, ledger date): not the main date that ChargeFilter.fromDate and toDate test. In full: the earliest transaction debit date, else the earliest transaction event date, else the earliest document date, else the earliest ledger value date, else the earliest ledger invoice date, else the earliest date of a securities execution the charge books. Ties go by the main date (earliest document date, else earliest transaction event date), then by id. A charge with an invoice and a later payment is filtered by the invoice date and sorted by the debit date of the payment "
+    " the charge's earliest transaction debit date (else event date, document date, ledger date): not the main date that ChargeFilter.fromDate and toDate test. In full: the earliest debit date of its transactions other than fee lines (of all of them when every line is a fee: a SWIFT fee is booked on the day the transfer started, not the day the money arrived), else the earliest transaction event date, else the earliest document date, else the earliest ledger value date, else the earliest ledger invoice date, else the earliest date of a securities execution the charge books. Ties go by the main date (earliest document date, else earliest transaction event date), then by id. A charge with an invoice and a later payment is filtered by the invoice date and sorted by the debit date of the payment "
     DATE
     " the signed amount of the charge: its documents total, else the sum of its transactions (expenses are negative) "
     AMOUNT

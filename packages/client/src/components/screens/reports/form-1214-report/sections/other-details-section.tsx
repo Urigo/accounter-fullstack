@@ -6,6 +6,7 @@ import {
   type Report1214ProfileInput,
 } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { Checkbox } from '../../../../ui/checkbox.js';
 import {
   Form,
@@ -33,7 +34,7 @@ import type { TriState } from '../profile-forms.js';
 import { useForm1214Report } from '../report-context.js';
 import { Section } from './section-layout.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment Form1214OtherDetailsSection on Report1214 {
     id
@@ -85,7 +86,7 @@ export function Form1214OtherDetailsSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="other-details" title="Other details">
+    <Section id="other-details" title={t('Other details')}>
       <div className="space-y-6">
         {OTHER_DETAILS_BLOCKS.map(block => (
           <OtherDetailsBlockEditor

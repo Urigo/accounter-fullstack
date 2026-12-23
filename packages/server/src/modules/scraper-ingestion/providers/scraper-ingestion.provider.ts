@@ -15,6 +15,12 @@ import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { FiatExchangeProvider } from '../../exchange-rates/providers/fiat-exchange.provider.js';
 import { IGetExchangeRatesByDatesResult } from '../../exchange-rates/types.js';
 import { BANK_CODES } from '../helpers/account-setup.helper.js';
+import {
+  fetchStoredRows,
+  storedRowChanges,
+  toSnakeRow,
+  type StoredRowSpec,
+} from '../helpers/stored-row-changes.helper.js';
 import { formatValue } from '../helpers/utils.helper.js';
 import {
   validateCalTransactions,
@@ -72,7 +78,7 @@ const uploadCalTransactions = sql<IUploadCalTransactionsQuery>`
     is_abroad_transaction
   )
   VALUES $$transactions(
-    card,
+    card!,
     trnIntId,
     trnNumaretor,
     merchantName,
@@ -274,93 +280,93 @@ const uploadMaxTransactions = sql<IUploadMaxTransactionsQuery>`
     user_index
   )
   VALUES $$transactions(
-    actualPaymentAmount,
-    arn,
-    cardIndex,
-    categoryId,
-    comments,
-    dealDataAcq,
+    actualPaymentAmount!,
+    arn!,
+    cardIndex!,
+    categoryId!,
+    comments!,
+    dealDataAcq!,
     dealDataAdjustmentAmount,
-    dealDataAdjustmentType,
-    dealDataAmount,
-    dealDataAmountIls,
-    dealDataAmountLeft,
-    dealDataArn,
-    dealDataAuthorizationNumber,
+    dealDataAdjustmentType!,
+    dealDataAmount!,
+    dealDataAmountIls!,
+    dealDataAmountLeft!,
+    dealDataArn!,
+    dealDataAuthorizationNumber!,
     dealDataCardName,
     dealDataCardToken,
-    dealDataCommissionVat,
+    dealDataCommissionVat!,
     dealDataDirectExchange,
     dealDataExchangeCommissionAmount,
     dealDataExchangeCommissionMaam,
     dealDataExchangeCommissionType,
-    dealDataExchangeDirect,
-    dealDataExchangeRate,
+    dealDataExchangeDirect!,
+    dealDataExchangeRate!,
     dealDataIndexRateBase,
     dealDataIndexRatePmt,
-    dealDataInterestAmount,
-    dealDataIsAllowedSpreadWithBenefit,
-    dealDataIssuerCurrency,
+    dealDataInterestAmount!,
+    dealDataIsAllowedSpreadWithBenefit!,
+    dealDataIssuerCurrency!,
     dealDataIssuerExchangeRate,
     dealDataOriginalTerm,
     dealDataPercentMaam,
-    dealDataPlan,
-    dealDataPosEntryEmv,
-    dealDataProcessingDate,
+    dealDataPlan!,
+    dealDataPosEntryEmv!,
+    dealDataProcessingDate!,
     dealDataPurchaseAmount,
     dealDataPurchaseTime,
-    dealDataRefNbr,
-    dealDataShowCancelDebit,
-    dealDataShowSpread,
-    dealDataShowSpreadBenefitButton,
-    dealDataShowSpreadButton,
-    dealDataShowSpreadForLeumi,
-    dealDataTdmCardToken,
-    dealDataTdmTransactionType,
-    dealDataTransactionType,
-    dealDataTxnCode,
-    dealDataUserName,
+    dealDataRefNbr!,
+    dealDataShowCancelDebit!,
+    dealDataShowSpread!,
+    dealDataShowSpreadBenefitButton!,
+    dealDataShowSpreadButton!,
+    dealDataShowSpreadForLeumi!,
+    dealDataTdmCardToken!,
+    dealDataTdmTransactionType!,
+    dealDataTransactionType!,
+    dealDataTxnCode!,
+    dealDataUserName!,
     dealDataWithdrawalCommissionAmount,
     discountKeyAmount,
     discountKeyRecType,
-    ethocaInd,
+    ethocaInd!,
     fundsTransferComment,
     fundsTransferReceiverOrTransfer,
-    isRegisterCh,
-    isSpreadingAutorizationAllowed,
-    issuerId,
+    isRegisterCh!,
+    isSpreadingAutorizationAllowed!,
+    issuerId!,
     merchantAddress,
     merchantCoordinates,
-    merchantMaxPhone,
-    merchant,
+    merchantMaxPhone!,
+    merchant!,
     merchantCommercialName,
-    merchantNumber,
-    merchantPhone,
-    merchantTaxId,
-    merchantName,
-    originalAmount,
-    originalCurrency,
+    merchantNumber!,
+    merchantPhone!,
+    merchantTaxId!,
+    merchantName!,
+    originalAmount!,
+    originalCurrency!,
     paymentCurrency,
-    paymentDate,
-    planName,
-    planTypeId,
+    paymentDate!,
+    planName!,
+    planTypeId!,
     promotionAmount,
-    promotionClub,
+    promotionClub!,
     promotionType,
-    purchaseDate,
+    purchaseDate!,
     receiptPDF,
-    refIndex,
-    runtimeReferenceInternalId,
-    runtimeReferenceType,
+    refIndex!,
+    runtimeReferenceInternalId!,
+    runtimeReferenceType!,
     runtimeReferenceId,
     shortCardNumber,
-    spreadTransactionByCampainInd,
+    spreadTransactionByCampainInd!,
     spreadTransactionByCampainNumber,
-    tableType,
+    tableType!,
     tag,
-    uid,
+    uid!,
     upSaleForTransactionResult,
-    userIndex
+    userIndex!
   )
   ON CONFLICT (uid, arn, purchase_date, payment_date, original_amount) DO NOTHING
   RETURNING id, purchase_date, merchant_name, actual_payment_amount, card_index;
@@ -408,6 +414,21 @@ function diffExchangeRatesRow<T extends IGetExchangeRatesByDatesResult>(
   return changed;
 }
 
+const CAL_ROWS: StoredRowSpec = { table: 'cal_creditcard_transactions', identity: ['trn_int_id'] };
+const DISCOUNT_ROWS: StoredRowSpec = {
+  table: 'bank_discount_transactions',
+  identity: ['urn', 'account_number'],
+  // Discount marks the newest row it sent; that moves on every scrape.
+  ignore: ['is_last_seen'],
+};
+// Max's insert key holds the amounts too, so a restated deal is stored as a new row. Its uid and
+// payment date (one row per installment) still name it, and the report compares it with the row
+// stored before.
+const MAX_ROWS: StoredRowSpec = {
+  table: 'max_creditcard_transactions',
+  identity: ['uid', 'payment_date'],
+};
+
 @Injectable({
   scope: Scope.Operation,
   global: true,
@@ -438,6 +459,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.card == null ? null : String(t.card) })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, CAL_ROWS, incoming);
     const result = await uploadCalTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -452,7 +475,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(CAL_ROWS, stored, incoming),
     };
   }
 
@@ -475,6 +498,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.accountNumber ?? null, bankNumber: BANK_CODES.DISCOUNT })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, DISCOUNT_ROWS, incoming);
     const result = await uploadDiscountTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -489,7 +514,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(DISCOUNT_ROWS, stored, incoming),
     };
   }
 
@@ -512,6 +537,8 @@ export class ScraperIngestionProvider {
       validated.map(t => ({ number: t.shortCardNumber ?? null })),
     );
 
+    const incoming = validated.map(toSnakeRow);
+    const stored = await fetchStoredRows(this.db, MAX_ROWS, incoming);
     const result = await uploadMaxTransactions.run({ transactions: validated }, this.db);
     const insertedIds = result.map(r => r.id).filter((id): id is string => typeof id === 'string');
     const insertedTransactions: InsertedTransactionSummary[] = result.map(r => ({
@@ -526,7 +553,7 @@ export class ScraperIngestionProvider {
       skipped: transactions.length - insertedIds.length,
       insertedIds,
       insertedTransactions,
-      changedTransactions: [],
+      changedTransactions: storedRowChanges(MAX_ROWS, stored, incoming),
     };
   }
 

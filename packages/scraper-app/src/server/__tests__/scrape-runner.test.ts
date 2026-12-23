@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { _resetRunState, startRun, type ScrapeTask } from '../scrape-runner.js';
+import { _resetRunState, BlockedError, startRun, type ScrapeTask } from '../scrape-runner.js';
 import type { ServerMessage } from '../../shared/ws-protocol.js';
 import { UploadError } from '../graphql/upload-error.js';
 
@@ -14,8 +14,9 @@ function makeTask(
     insertedTransactions: [],
     changedTransactions: [],
   }),
+  type = 'poalim',
 ): ScrapeTask {
-  return { sourceId, nickname: sourceId, type: 'poalim', run };
+  return { sourceId, nickname: sourceId, type, run };
 }
 
 afterEach(() => {
@@ -58,14 +59,30 @@ describe('sequential mode', () => {
 // ── Concurrent ────────────────────────────────────────────────────────────────
 
 describe('concurrent mode', () => {
-  it('both running events arrive before either done event', async () => {
+  const delayed = (): Promise<TaskResult> =>
+    new Promise(res =>
+      setTimeout(
+        () =>
+          res({
+            inserted: 1,
+            skipped: 0,
+            insertedIds: ['x'],
+            insertedTransactions: [],
+            changedTransactions: [],
+          }),
+        20,
+      ),
+    );
+
+  it('runs different banks at the same time', async () => {
     const events: ServerMessage[] = [];
     const emit = (msg: ServerMessage) => events.push(msg);
 
-    const delayed = (): Promise<TaskResult> =>
-      new Promise(res => setTimeout(() => res({ inserted: 1, skipped: 0, insertedIds: ['x'], insertedTransactions: [], changedTransactions: [] }), 20));
-
-    await startRun([makeTask('src-1', delayed), makeTask('src-2', delayed)], true, emit);
+    await startRun(
+      [makeTask('src-1', delayed, 'poalim'), makeTask('src-2', delayed, 'isracard')],
+      true,
+      emit,
+    );
 
     const runningIdxs = events.flatMap((e, i) => (e.type === 'task-running' ? [i] : []));
     const doneIdxs = events.flatMap((e, i) => (e.type === 'task-done' ? [i] : []));
@@ -73,6 +90,40 @@ describe('concurrent mode', () => {
     expect(runningIdxs).toHaveLength(2);
     expect(doneIdxs).toHaveLength(2);
     expect(Math.max(...runningIdxs)).toBeLessThan(Math.min(...doneIdxs));
+  });
+
+  it('runs the sources of one bank one after another, and reports how long each took', async () => {
+    const events: ServerMessage[] = [];
+    await startRun(
+      [makeTask('src-1', delayed, 'poalim'), makeTask('src-2', delayed, 'poalim')],
+      true,
+      msg => events.push(msg),
+    );
+
+    expect(events.map(e => `${e.type}:${'sourceId' in e ? e.sourceId : ''}`)).toEqual([
+      'task-pending:src-1',
+      'task-pending:src-2',
+      'task-running:src-1',
+      'task-done:src-1',
+      'task-running:src-2',
+      'task-done:src-2',
+      'run-complete:',
+    ]);
+    const done = events.find(e => e.type === 'task-done');
+    expect(done && 'durationMs' in done && done.durationMs).toBeGreaterThanOrEqual(15);
+  });
+
+  it('keeps the outcomes in the order of the tasks', async () => {
+    const slow = () => delayed().then(r => ({ ...r, inserted: 5 }));
+    const record = await startRun(
+      [makeTask('a', slow, 'poalim'), makeTask('b', undefined, 'isracard')],
+      true,
+      () => {},
+    );
+    expect(record.sources.map(s => [s.sourceId, s.inserted])).toEqual([
+      ['a', 5],
+      ['b', 2],
+    ]);
   });
 
   it('totals reflect both tasks', async () => {
@@ -205,6 +256,44 @@ describe('task error handling', () => {
     expect(record.totalSkipped).toBe(3);
     expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 5, skipped: 2 });
     expect(events.find(e => e.type === 'run-complete')).toMatchObject({ totalInserted: 7 });
+  });
+
+  it('counts what a task uploaded before any other error failed it', async () => {
+    const failing = makeTask('src-1', async () => {
+      const error = new Error('browser closed') as Error & { partialResult?: TaskResult };
+      error.partialResult = {
+        inserted: 4,
+        skipped: 1,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([failing], false, () => {});
+
+    expect(record.totalInserted).toBe(4);
+    expect(record.sources[0]).toMatchObject({ status: 'error', inserted: 4, skipped: 1 });
+  });
+
+  it('counts what a task uploaded before an account blocked it', async () => {
+    const blocked = makeTask('src-1', async () => {
+      const error = new BlockedError(['1234']) as BlockedError & { partialResult?: TaskResult };
+      error.partialResult = {
+        inserted: 3,
+        skipped: 0,
+        insertedIds: ['a'],
+        insertedTransactions: [],
+        changedTransactions: [],
+      };
+      throw error;
+    });
+
+    const record = await startRun([blocked], false, () => {});
+
+    expect(record.totalInserted).toBe(3);
+    expect(record.sources[0]).toMatchObject({ status: 'blocked', inserted: 3 });
   });
 
   it('run-complete totals reflect only the successful task', async () => {

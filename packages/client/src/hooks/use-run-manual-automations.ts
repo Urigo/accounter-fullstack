@@ -7,8 +7,9 @@ import {
 } from '../components/manual-automations/manual-automations-events.js';
 import { RunManualAutomationsDocument } from '../gql/graphql.js';
 import { handleCommonErrors } from '../helpers/error-handling.js';
+import { t } from '../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation RunManualAutomations {
     runManualAutomations {
@@ -19,6 +20,7 @@ import { handleCommonErrors } from '../helpers/error-handling.js';
           state
           affectedCount
           errors
+          notes
         }
         ... on ForeignFeeTransactionFlagged {
           transaction {
@@ -69,6 +71,25 @@ import { handleCommonErrors } from '../helpers/error-handling.js';
               formatted
             }
             counterparty {
+              id
+              name
+            }
+          }
+        }
+        ... on OwnTransferCounterpartySet {
+          counterparty {
+            id
+            name
+          }
+          transaction {
+            id
+            chargeId
+            eventDate
+            sourceDescription
+            amount {
+              formatted
+            }
+            account {
               id
               name
             }
@@ -146,7 +167,7 @@ import { handleCommonErrors } from '../helpers/error-handling.js';
 `;
 
 const NOTIFICATION_ID = 'run-manual-automations';
-const ERROR_MESSAGE = 'Error running automations';
+const ERROR_MESSAGE = t('Error running automations');
 
 type UseRunManualAutomations = {
   /** True from the moment the run starts until its last streamed event arrives. */
@@ -163,7 +184,7 @@ export const useRunManualAutomations = (): UseRunManualAutomations => {
   const [{ fetching, hasNext, data, error }, mutate] = useMutation(RunManualAutomationsDocument);
 
   const runJobs = useCallback(async () => {
-    toast.loading('Running automations', { id: NOTIFICATION_ID });
+    toast.loading(t('Running automations'), { id: NOTIFICATION_ID });
     try {
       const res = await mutate({});
       const resData = handleCommonErrors(res, ERROR_MESSAGE, NOTIFICATION_ID);
@@ -174,15 +195,15 @@ export const useRunManualAutomations = (): UseRunManualAutomations => {
         resData.runManualAutomations.events,
       );
       if (failed) {
-        toast.error('Error', { id: NOTIFICATION_ID, description, closeButton: true });
+        toast.error(t('Error'), { id: NOTIFICATION_ID, description, closeButton: true });
       } else if (withErrors) {
-        toast.warning('Done, with errors', { id: NOTIFICATION_ID, description });
+        toast.warning(t('Done, with errors'), { id: NOTIFICATION_ID, description });
       } else {
-        toast.success('Success', { id: NOTIFICATION_ID, description });
+        toast.success(t('Success'), { id: NOTIFICATION_ID, description });
       }
     } catch (e) {
       console.error(`${ERROR_MESSAGE}:`, e);
-      toast.error('Error', {
+      toast.error(t('Error'), {
         id: NOTIFICATION_ID,
         description: ERROR_MESSAGE,
         duration: 100_000,

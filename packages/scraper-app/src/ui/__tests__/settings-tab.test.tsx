@@ -44,7 +44,7 @@ describe('SettingsTab', () => {
     await waitFor(() => screen.getByLabelText(/show browser/i));
     expect(screen.getByLabelText(/show browser/i)).toBeTruthy();
     expect(screen.queryByLabelText(/bank of israel/i)).toBeNull();
-    expect(screen.getByLabelText(/scrape sources concurrently/i)).toBeTruthy();
+    expect(screen.getByLabelText(/scrape different banks at the same time/i)).toBeTruthy();
   });
 
   it('renders the date range field', async () => {

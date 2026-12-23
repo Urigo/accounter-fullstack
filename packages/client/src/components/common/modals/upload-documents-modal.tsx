@@ -10,6 +10,7 @@ import {
   useUploadMultipleDocuments,
   type UploadedDocuments,
 } from '../../../hooks/use-upload-multiple-documents.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card.js';
 import { Checkbox } from '../../ui/checkbox.js';
@@ -34,19 +35,21 @@ export const DOCUMENT_SCHEMA = z
         'image/svg+xml',
         'image/gif',
       ].includes(file.type),
-    { message: 'Invalid document file type' },
+    { message: t('Invalid document file type') },
   )
   .refine(file => file.size <= fileSizeLimit, {
-    message: 'File size should not exceed 5MB',
+    message: t('File size should not exceed 5MB'),
   });
 
 const FormSchema = z
   .object({
     googleDriveUrl: z
       .string()
-      .url({ message: 'Invalid url' })
-      .includes('drive.google.com', { message: 'Invalid url: origin must be "drive.google.com"' })
-      .includes('/folders/', { message: 'Invalid url: is this a folder link?' })
+      .url({ message: t('Invalid url') })
+      .includes('drive.google.com', {
+        message: t('Invalid url: origin must be "drive.google.com"'),
+      })
+      .includes('/folders/', { message: t('Invalid url: is this a folder link?') })
       .optional(),
     documents: z.array(DOCUMENT_SCHEMA).optional(),
     method: z.enum(['local-files', 'google-drive']),
@@ -59,13 +62,13 @@ const FormSchema = z
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'At least one document is required',
+        message: t('At least one document is required'),
       });
     }
     if (data.method === 'google-drive' && data.googleDriveUrl === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: 'The Google Drive URL is required',
+        message: t('The Google Drive URL is required'),
       });
     }
   });
@@ -119,7 +122,7 @@ export function UploadDocumentsModal({
               isSensitive: data.isSensitive,
             });
           } else {
-            form.setError('documents', { message: 'At least one document is required' });
+            form.setError('documents', { message: t('At least one document is required') });
           }
           break;
         case 'google-drive':
@@ -130,7 +133,7 @@ export function UploadDocumentsModal({
               isSensitive: data.isSensitive,
             });
           } else {
-            form.setError('googleDriveUrl', { message: 'The Google Drive URL is required' });
+            form.setError('googleDriveUrl', { message: t('The Google Drive URL is required') });
           }
           break;
       }
@@ -147,7 +150,7 @@ export function UploadDocumentsModal({
         onOpenChange(false);
       } catch (error) {
         form.setError('root', {
-          message: error instanceof Error ? error.message : 'Failed to upload documents',
+          message: error instanceof Error ? error.message : t('Failed to upload documents'),
         });
       }
     },
@@ -172,9 +175,9 @@ export function UploadDocumentsModal({
         onClick={event => event.stopPropagation()}
         className="overflow-scroll max-h-screen"
       >
-        <ErrorBoundary fallback={<div>Error uploading files</div>}>
+        <ErrorBoundary fallback={<div>{t('Error uploading files')}</div>}>
           <DialogHeader className="flex flex-row items-center justify-between">
-            <DialogTitle>Upload Documents</DialogTitle>
+            <DialogTitle>{t('Upload Documents')}</DialogTitle>
           </DialogHeader>
 
           <Form {...form}>
@@ -186,17 +189,17 @@ export function UploadDocumentsModal({
               >
                 <TabsList className="grid w-full grid-cols-2">
                   <TabsTrigger disabled={uploading} value="local-files">
-                    Local Files
+                    {t('Local Files')}
                   </TabsTrigger>
                   <TabsTrigger disabled={uploading} value="google-drive">
-                    Google Drive
+                    {t('Google Drive')}
                   </TabsTrigger>
                 </TabsList>
                 <TabsContent value="local-files">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Local Files</CardTitle>
-                      <CardDescription>Upload documents from your computer</CardDescription>
+                      <CardTitle>{t('Local Files')}</CardTitle>
+                      <CardDescription>{t('Upload documents from your computer')}</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
                       <FormField
@@ -204,7 +207,7 @@ export function UploadDocumentsModal({
                         name="documents"
                         render={({ field: { value: _value, onChange, ...fieldProps } }) => (
                           <FormItem>
-                            <FormLabel>Files</FormLabel>
+                            <FormLabel>{t('Files')}</FormLabel>
                             <FormControl>
                               <Input
                                 {...fieldProps}
@@ -229,9 +232,9 @@ export function UploadDocumentsModal({
                 <TabsContent value="google-drive">
                   <Card>
                     <CardHeader>
-                      <CardTitle>Google Shared Folder</CardTitle>
+                      <CardTitle>{t('Google Shared Folder')}</CardTitle>
                       <CardDescription>
-                        Upload documents from Google Drive shared folder
+                        {t('Upload documents from Google Drive shared folder')}
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-2">
@@ -240,9 +243,9 @@ export function UploadDocumentsModal({
                         name="googleDriveUrl"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>URL</FormLabel>
+                            <FormLabel>{t('URL')}</FormLabel>
                             <FormControl>
-                              <Input {...field} required placeholder="Folder URL" />
+                              <Input {...field} required placeholder={t('Folder URL')} />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -271,13 +274,16 @@ export function UploadDocumentsModal({
                                   className="mt-2"
                                 />
                               </FormControl>
-                              <FormLabel>Is sensitive</FormLabel>
+                              <FormLabel>{t('Is sensitive')}</FormLabel>
                             </FormItem>
                           </TooltipTrigger>
                           <TooltipContent side="right">
                             <div className="flex flex-col items-center">
-                              <p>Sensitive content will not be processed</p>
-                              <p>by OCR to protect confidential data</p>
+                              <p>
+                                {t(
+                                  'Sensitive content will not be processed by OCR to protect confidential data',
+                                )}
+                              </p>
                             </div>
                           </TooltipContent>
                         </Tooltip>
@@ -285,7 +291,7 @@ export function UploadDocumentsModal({
                     )}
                   />
                   <Button disabled={uploading} type="submit">
-                    Upload
+                    {t('Upload')}
                   </Button>
                 </div>
               </DialogFooter>

@@ -10,7 +10,7 @@
 
 # Monorepo Structure
 
-Yarn Berry (v4) monorepo with 22 packages under `packages/`:
+Yarn Berry (v4) monorepo with 20 packages under `packages/`:
 
 - **Core**: `server` (GraphQL API), `client` (React SPA), `migrations` (Postgres DDL/DML)
 - **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`,
@@ -23,32 +23,9 @@ Yarn Berry (v4) monorepo with 22 packages under `packages/`:
   `yoga-plugin-agent-api` (GraphQL Yoga plugins that open a GraphQL API to AI agents; generic, no
   Accounter imports; built with the tools and consumed by `server`)
 - **Generators**: `pcn874-generator`, `opcn1214-generator`, `shaam6111-generator`,
-  `shaam-uniform-format-generator`
-- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI; replaces
-  `scraper-local-app`)
-- **Deprecated**: `scraper-local-app` (legacy CLI scrape runner; superseded by `scraper-app` — kept
-  only for rollback until `scraper-app` is fully in production use), `gmail-listener` (legacy
-  single-inbox email listener; superseded by `email-ingestion-gateway` — kept only for rollback
-  during cutover), `old-accounter` (excluded from workspaces), `hashavshevet-mesh` and `payper-mesh`
-  (GraphQL Mesh v0 clients with no consumers; excluded from workspaces)
-
-## Frozen packages
-
-`gmail-listener`, `scraper-local-app`, `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are
-frozen: **no dependency upgrades** (Renovate is disabled for them in `renovate.json`), **not part of
-the monorepo build**, and **not published or deployed**. Do not bump their dependencies or add them
-back to build scripts.
-
-- None of them has dependents or source imports anywhere. Build `gmail-listener` or
-  `scraper-local-app` by hand (`yarn workspace <name> build`) if a rollback ever needs them.
-- `old-accounter`, `hashavshevet-mesh` and `payper-mesh` are excluded from the Yarn workspaces, so
-  their dependencies are not in the root lockfile. The two Mesh packages keep their own GraphQL Mesh
-  v0 dependencies and build tooling; to build one, run
-  `touch yarn.lock && yarn install && yarn build` inside its directory. Do not add them back to
-  `workspaces`.
-- `gmail-listener` is still covered by root `yarn generate` (it has its own GraphQL client under
-  `src/gql/`), so it stays typecheckable for a rollback. Its server-side GraphQL surface lives in
-  `packages/server/src/modules/email-ingestion` behind a deprecated re-export shim.
+  `shaam-uniform-format-generator`, `masav-generator` (MASAV bank credit-transfer files, e.g.
+  salaries)
+- **Tools**: `scraper-app` (local scrape web app — Fastify server + React UI)
 
 Package-specific conventions live in `packages/<name>/CLAUDE.md` (loaded on demand when you work in
 that package).
@@ -60,14 +37,39 @@ yarn install            # Install all dependencies
 yarn generate           # Run GraphQL + SQL codegen (concurrent)
 yarn generate:watch     # Watch mode for codegen
 yarn build              # Full build (generate → tools → main)
-yarn lint               # ESLint across the repo
+yarn lint               # Oxlint (JS/TS), then ESLint for the GraphQL rules only
 yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)
 yarn test:integration   # Unit + integration tests
+yarn check:client       # Pre-commit checks for a client change, one line per step (see below)
+yarn check:server       # The same for the server: typecheck + related unit tests
 yarn local:setup        # Docker + DB init + codegen
 yarn seed:admin-context # Seed admin context for server
 ```
+
+`yarn check:client` runs codegen (`generate:graphql`, no database), `tsc --noEmit`, the e2e
+typecheck, the client vitest project, then ESLint and Prettier on files changed against
+`origin/main`, stopping at the first failure. It prints one PASS/FAIL line per step and writes full
+output to `node_modules/.cache/check/<target>/<step>.log`; a failure prints that path and the last
+~30 relevant lines. Flags: `--related` or `--changed <base>` (only tests related to the change),
+`--build`, `--keep-going`. `yarn check:server` is the same for the server (`--full` runs all unit
+tests). Neither regenerates the SQL types (`generate:sql` needs a database), so after changing a
+query run `yarn generate` too. Run the two one after the other, not in parallel: they share the
+generated files. Prefer them to pasting the long command sequence.
+
+# Linting
+
+- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`, carried over from the former
+  ESLint config). It runs in under a second; no type information is used yet. Prefer Oxlint's native
+  rules to JS plugins: a JS plugin runs in JavaScript and slows the whole run
+  (`eslint-plugin-sonarjs` alone made it about five times slower before it was dropped).
+- **ESLint** runs only `@graphql-eslint`: the schema rules on the server's `typeDefs` and the
+  operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
+- Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,
+  and an `eslint-disable` comment naming a rule ESLint does not load fails the GraphQL lint.
+- Oxlint also honours `eslint-disable` comments, so leave the ones in deployed migrations as they
+  are: CI refuses any edit to an existing migration file.
 
 # Code Generation
 
@@ -75,6 +77,27 @@ yarn seed:admin-context # Seed admin context for server
 - Codegen is concurrent: GraphQL (graphql-codegen) and SQL run in parallel.
 - Generated files are git-ignored: `__generated__/`, `gql/`, `schema.graphql`.
 - NEVER manually edit generated files.
+
+# TypeScript Versions
+
+- `typescript` is TypeScript 7 everywhere. TypeScript 7 has no JavaScript compiler API at
+  `typescript` itself (its main entry exports only `version`): code that parses TypeScript imports
+  `typescript/sync` (a parser running in a separate process) and `typescript/ast` (node kinds and
+  type guards). See `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
+- Do not add a dependency that loads the TypeScript 6 compiler API from `typescript` as a peer
+  (`typescript-eslint` and its parser, `ts-morph`, `react-docgen-typescript` and the like): it gets
+  TypeScript 7 and fails. ESLint reads the client's TypeScript files only for the GraphQL in them,
+  so `eslint.config.mjs` gives them an empty-program parser instead of a TypeScript one.
+- A package that runs `tsc` must declare `typescript` itself: Yarn does not give a workspace the
+  binaries of packages it does not depend on.
+- `lib` and `target` follow the runtime, not the compiler. The root config is Node 26: `ES2025` plus
+  the ES2026 parts Node ships, written as `esnext.*` names because TypeScript 7 has no `es2026` name
+  for `disposable`. It leaves out `esnext.math`: TypeScript 7 types `Math.sumPrecise`, which Node 26
+  does not have. The client sets `DOM` + `ES2025`; published libraries set the `lib` and `target` of
+  the oldest Node in their `engines`.
+- Packages whose source has no enums, namespaces or parameter properties set `erasableSyntaxOnly`,
+  which keeps them within the syntax Node's built-in type stripping accepts. Keep it that way in new
+  code there.
 
 # TypeScript Build Cache
 

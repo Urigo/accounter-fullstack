@@ -9,6 +9,7 @@ import {
   type ChargesLedgerValidationQuery,
 } from '../gql/graphql.js';
 import { isObjectEmpty } from '../helpers/form.js';
+import { t } from '../i18n/index.js';
 import { FiltersContext } from '../providers/filters-context.js';
 import { ChargesFilters, useChargesFilter } from './charges/charges-filters/index.js';
 import { ChargesTable } from './charges/charges-table.js';
@@ -18,7 +19,7 @@ import { AccounterBarSpinner } from './ui/accounter-spinner.js';
 import { Button } from './ui/button.js';
 import { Progress } from './ui/progress.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ChargesLedgerValidation($limit: Int, $filters: ChargeFilter) {
     chargesWithLedgerChanges(limit: $limit, filters: $filters) @stream {
@@ -133,7 +134,7 @@ export const ChargesLedgerValidation = (): ReactElement => {
           setPage={() => {}}
           initiallyOpened
         />
-        <Tooltip content="Expand all accounts">
+        <Tooltip content={t('Expand all accounts')}>
           <Button
             variant="outline"
             size="icon"
@@ -163,7 +164,7 @@ export const ChargesLedgerValidation = (): ReactElement => {
   ]);
 
   return (
-    <PageLayout title="Charges Ledger Validation" description="Manage charges">
+    <PageLayout title={t('Charges Ledger Validation')} description={t('Manage charges')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (

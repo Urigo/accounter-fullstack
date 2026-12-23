@@ -1,12 +1,19 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { toast, type ExternalToast } from 'sonner';
-import { useMutation, type AnyVariables, type CombinedError, type TypedDocumentNode } from 'urql';
+import {
+  useMutation,
+  type AnyVariables,
+  type CombinedError,
+  type OperationContext,
+  type TypedDocumentNode,
+} from 'urql';
 import { handleCommonErrors, type NonCommonError } from '../helpers/error-handling.js';
 import {
   claimMutationCall,
   notifyDuplicateBlocked,
   type ReleaseMutationCall,
 } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 
 /** Whether `data` holds a `CommonError` under `path`, as `handleCommonErrors` detects it. */
 function isCommonErrorResult(data: unknown, path: PropertyKey | undefined): boolean {
@@ -102,6 +109,15 @@ export type UseApiMutationOptions<
    */
   errorDescription?: (error: unknown, variables: TVariables) => ReactNode;
   /**
+   * A refusal the caller handles itself instead of reporting it as an error, such as a delete the
+   * server refused with a number for the dialog to show and ask again. Called with the response's
+   * error before anything is reported: a value it returns is what `execute` resolves to, and the
+   * loading toast is dismissed with no error toast. Return `undefined` to report the error as usual.
+   * Only for a refusal that changed nothing: it also lifts the `dedupe` guard, so the call can be
+   * repeated at once.
+   */
+  refusal?: (error: CombinedError, variables: TVariables) => TResult | undefined;
+  /**
    * Blocks a repeat of this mutation with identical variables while the first call is in flight
    * and for `windowMs` after it settles — for non-idempotent writes with external effects, such as
    * issuing documents, where an accidental double submit cannot be undone. A blocked call sends no
@@ -125,8 +141,12 @@ export type UseApiMutationOptions<
 export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
   fetching: boolean;
   error: CombinedError | undefined;
-  /** Runs the mutation. Resolves to the selected result, or to `undefined` on failure. */
-  execute: (variables: TVariables) => Promise<TResult | void>;
+  /**
+   * Runs the mutation. Resolves to the selected result, or to `undefined` on failure. `context`
+   * is passed to urql for this call alone, e.g. to send it to one business
+   * (`operationContextForBusiness`).
+   */
+  execute: (variables: TVariables, context?: Partial<OperationContext>) => Promise<TResult | void>;
 };
 
 /**
@@ -142,10 +162,10 @@ export type UseApiMutation<TVariables extends AnyVariables, TResult> = {
  *   const { fetching, execute } = useApiMutation({
  *     document: AddTagDocument,
  *     notificationId: variables => `addTag-${variables.tagName}`,
- *     loadingMessage: 'Adding tag',
- *     errorMessage: variables => `Error adding new tag [${variables.tagName}]`,
+ *     loadingMessage: t('Adding tag'),
+ *     errorMessage: variables => t('Error adding new tag [{tagName}]', { tagName: variables.tagName }),
  *     successToast: (_, variables) => ({
- *       description: `"${variables.tagName}" tag was successfully added`,
+ *       description: t('"{tagName}" tag was successfully added', { tagName: variables.tagName }),
  *     }),
  *   });
  *
@@ -178,7 +198,7 @@ export function useApiMutation<
   });
 
   const execute = useCallback(
-    async (variables: TVariables): Promise<TResult | void> => {
+    async (variables: TVariables, context?: Partial<OperationContext>): Promise<TResult | void> => {
       const {
         document,
         commonErrorPath,
@@ -188,6 +208,7 @@ export function useApiMutation<
         errorToast,
         errorDescription,
         dedupe,
+        refusal,
       } = optionsRef.current;
       const notificationId = resolve(optionsRef.current.notificationId, variables);
       const errorMessage = resolve(optionsRef.current.errorMessage, variables);
@@ -212,7 +233,15 @@ export function useApiMutation<
       // describe a partly applied batch. Only a hook's `liftOnCommonError` vouches otherwise.
       let mayHaveRun = true;
       try {
-        const res = await mutate(variables);
+        const res = await mutate(variables, context);
+
+        const refused = res.error && refusal ? refusal(res.error, variables) : undefined;
+        if (refused !== undefined) {
+          // A refusal is the server declining before it changed anything.
+          mayHaveRun = false;
+          toast.dismiss(notificationId);
+          return refused;
+        }
 
         // `handleCommonErrors` raises its own error toast and returns nothing when the response
         // carries an error, so a missing result is already reported to the user.
@@ -232,7 +261,11 @@ export function useApiMutation<
 
         const successOptions = resolve(successToast, result, variables);
         if (successOptions !== false) {
-          const { title = 'Success', variant = 'success', ...toastOptions } = successOptions ?? {};
+          const {
+            title = t('Success'),
+            variant = 'success',
+            ...toastOptions
+          } = successOptions ?? {};
           toast[variant](title, { ...toastOptions, id: notificationId });
         }
 
@@ -243,7 +276,7 @@ export function useApiMutation<
         // Pass the error as its own argument rather than interpolating it, so the console keeps
         // the Error object and its stack instead of just the message.
         console.error(`${errorMessage}:`, e);
-        toast.error('Error', {
+        toast.error(t('Error'), {
           description: errorDescription ? errorDescription(e, variables) : errorMessage,
           ...ERROR_TOAST_DEFAULTS,
           ...errorToast,

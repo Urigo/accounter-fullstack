@@ -54,8 +54,9 @@ import {
 import { formatCompactNumber } from '@/helpers/numbers.js';
 import { useCreateContract } from '@/hooks/use-create-contract.js';
 import { useUpdateContract } from '@/hooks/use-update-contract.js';
+import { t } from '../../../i18n/index.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query ContractsEditModal($contractId: UUID!) {
     contractsById(id: $contractId) {
@@ -89,11 +90,11 @@ const LOOKS_LIKE_MILLIONS_BELOW = 1_000_000n;
 
 const contractFormSchema = z.object({
   id: z.uuid().optional(),
-  startDate: z.iso.date('Start date is required'),
-  endDate: z.iso.date('End date is required'),
+  startDate: z.iso.date(t('Start date is required')),
+  endDate: z.iso.date(t('End date is required')),
   pos: z.array(z.string()),
-  paymentAmount: z.number().min(0, 'Payment amount must be non-negative'),
-  paymentCurrency: z.enum(Object.values(Currency), 'Currency is required'),
+  paymentAmount: z.number().min(0, t('Payment amount must be non-negative')),
+  paymentCurrency: z.enum(Object.values(Currency), t('Currency is required')),
   productType: z.enum(Object.values(Product)).optional(),
   msCloudLink: z.url().optional().or(z.literal('')),
   billingCycle: z.enum(Object.values(BillingCycle)).optional(),
@@ -101,7 +102,7 @@ const contractFormSchema = z.object({
   isActive: z.boolean(),
   defaultRemark: z.string().optional(),
   defaultDocumentType: z.enum(Object.values(DocumentType)),
-  operationsLimit: z.bigint().min(BigInt(0), 'Operations limit must be non-negative'),
+  operationsLimit: z.bigint().min(BigInt(0), t('Operations limit must be non-negative')),
 });
 
 export type ContractFormValues = z.infer<typeof contractFormSchema>;
@@ -237,7 +238,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
         operationsLimit: BigInt(contractInfo.operationsLimit),
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [contractInfoString, form.reset]); // contractInfoString to avoid object reference issues
 
   const onSubmit = useCallback(
@@ -249,7 +250,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
         if (isDuplicating) {
           // Handle new contract creation
           if (!values.billingCycle) {
-            form.setError('billingCycle', { message: 'Billing cycle is required' });
+            form.setError('billingCycle', { message: t('Billing cycle is required') });
             return;
           }
           await createContract({
@@ -293,7 +294,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
       } else {
         // Handle new contract creation
         if (!values.billingCycle) {
-          form.setError('billingCycle', { message: 'Billing cycle is required' });
+          form.setError('billingCycle', { message: t('Billing cycle is required') });
           return;
         }
         await createContract({
@@ -343,24 +344,24 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
           </Button>
         ) : (
           <Button size="sm" onClick={() => setIsDialogOpen(true)}>
-            <Plus className="size-4 mr-2" />
-            New Contract
+            <Plus className="size-4 me-2" />
+            {t('New Contract')}
           </Button>
         )}
       </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEditing ? 'Edit Contract' : 'Create New Contract'}</DialogTitle>
+          <DialogTitle>{isEditing ? t('Edit Contract') : t('Create New Contract')}</DialogTitle>
           <DialogDescription>
             {isEditing
-              ? 'Update contract details'
+              ? t('Update contract details')
               : isDuplicating
-                ? 'Create a new contract based on an existing one'
-                : 'Add a new contract with all required details'}
+                ? t('Create a new contract based on an existing one')
+                : t('Add a new contract with all required details')}
           </DialogDescription>
         </DialogHeader>
         {fetching ? (
-          <>Fetching contract details...</>
+          <>{t('Fetching contract details...')}</>
         ) : (
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)}>
@@ -371,7 +372,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="operationsLimit"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Operations limit (operations / month)</FormLabel>
+                        <FormLabel>{t('Operations limit (operations / month)')}</FormLabel>
                         <FormControl>
                           <Input
                             placeholder="30,000,000,000"
@@ -389,14 +390,15 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                         </FormControl>
                         <FormDescription>
                           {field.value > 0n
-                            ? `= ${formatCompactNumber(field.value)} operations a month. `
+                            ? `${t('= {value} operations a month.', { value: formatCompactNumber(field.value) })} `
                             : ''}
-                          The full number, not millions.
+                          {t('The full number, not millions.')}
                         </FormDescription>
                         {field.value > 0n && field.value < LOOKS_LIKE_MILLIONS_BELOW && (
-                          <p className="text-sm text-amber-600 dark:text-amber-500">
-                            Looks like millions — enter the full number (30B a month is
-                            30,000,000,000).
+                          <p className="text-sm text-amber-600 ">
+                            {t(
+                              'Looks like millions — enter the full number (30B a month is 30,000,000,000).',
+                            )}
                           </p>
                         )}
                         <FormMessage />
@@ -408,10 +410,10 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="pos"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Purchase Orders</FormLabel>
+                        <FormLabel>{t('Purchase Orders')}</FormLabel>
                         <div className="flex gap-2">
                           <Input
-                            placeholder="Add PO..."
+                            placeholder={t('Add PO...')}
                             value={newPO}
                             onChange={e => setNewPO(e.target.value)}
                             onKeyDown={e => {
@@ -458,7 +460,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="startDate"
                     render={({ field: { onChange, ...field } }) => (
                       <FormItem>
-                        <FormLabel>Start Date</FormLabel>
+                        <FormLabel>{t('Start Date')}</FormLabel>
                         <FormControl>
                           <Input type="date" {...field} onInput={date => onChange(date)} />
                         </FormControl>
@@ -471,7 +473,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="endDate"
                     render={({ field: { onChange, ...field } }) => (
                       <FormItem>
-                        <FormLabel>End Date</FormLabel>
+                        <FormLabel>{t('End Date')}</FormLabel>
                         <FormControl>
                           <Input type="date" {...field} onInput={date => onChange(date)} />
                         </FormControl>
@@ -490,12 +492,12 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                       name="paymentAmount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Payment Amount</FormLabel>
+                          <FormLabel>{t('Payment Amount')}</FormLabel>
                           <FormControl>
                             <CurrencyInput
                               {...field}
                               placeholder="24000"
-                              currencyCodeProps={{ ...currencyField, label: 'Currency' }}
+                              currencyCodeProps={{ ...currencyField, label: t('Currency') }}
                             />
                           </FormControl>
                           <FormMessage />
@@ -511,9 +513,9 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="productType"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Product Type</FormLabel>
+                        <FormLabel>{t('Product Type')}</FormLabel>
                         <FormControl>
-                          <Input placeholder="Cloud Services" {...field} />
+                          <Input placeholder={t('Cloud Services')} {...field} />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -524,7 +526,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="billingCycle"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Billing Cycle</FormLabel>
+                        <FormLabel>{t('Billing Cycle')}</FormLabel>
                         <Select onValueChange={field.onChange} defaultValue={field.value}>
                           <FormControl>
                             <SelectTrigger>
@@ -551,7 +553,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     name="subscriptionPlan"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Subscription Plan</FormLabel>
+                        <FormLabel>{t('Subscription Plan')}</FormLabel>
                         <FormControl>
                           <Select onValueChange={field.onChange} defaultValue={field.value}>
                             <FormControl>
@@ -578,7 +580,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                     render={({ field }) => (
                       <FormItem className="flex flex-row items-center justify-between rounded-lg border p-4">
                         <div className="space-y-0.5">
-                          <FormLabel className="text-base">Active Status</FormLabel>
+                          <FormLabel className="text-base">{t('Active Status')}</FormLabel>
                         </div>
                         <FormControl>
                           <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -593,7 +595,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                   name="msCloudLink"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>MS Cloud Link</FormLabel>
+                      <FormLabel>{t('MS Cloud Link')}</FormLabel>
                       <FormControl>
                         <Input
                           type="url"
@@ -611,7 +613,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                   name="defaultDocumentType"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Default Document Type</FormLabel>
+                      <FormLabel>{t('Default Document Type')}</FormLabel>
                       <Select onValueChange={field.onChange} defaultValue={field.value}>
                         <FormControl>
                           <SelectTrigger>
@@ -636,10 +638,10 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                   name="defaultRemark"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Default Remark</FormLabel>
+                      <FormLabel>{t('Default Remark')}</FormLabel>
                       <FormControl>
                         <Textarea
-                          placeholder="Enter default remark for this contract..."
+                          placeholder={t('Enter default remark for this contract...')}
                           rows={3}
                           {...field}
                         />
@@ -652,7 +654,7 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
                 {isDuplicating && (
                   <div className="flex flex-row items-center justify-between rounded-lg border p-4">
                     <div className="space-y-0.5">
-                      <Label className="text-base">Deactivate Original Contract</Label>
+                      <Label className="text-base">{t('Deactivate Original Contract')}</Label>
                     </div>
                     <Switch checked={deactivateOriginal} onCheckedChange={setDeactivateOriginal} />
                   </div>
@@ -660,10 +662,10 @@ export function ModifyContractDialog({ clientId, contract, contractId, onDone, d
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
-                  Cancel
+                  {t('Cancel')}
                 </Button>
                 <Button type="submit" disabled={creating || updating}>
-                  {isEditing ? 'Update Contract' : 'Create Contract'}
+                  {isEditing ? t('Update Contract') : t('Create Contract')}
                 </Button>
               </DialogFooter>
             </form>

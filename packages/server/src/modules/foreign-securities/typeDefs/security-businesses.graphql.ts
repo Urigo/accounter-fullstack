@@ -38,6 +38,39 @@ export default gql`
     updateSecurityBusinessTradability(businessId: UUID!, isTradable: Boolean!): SecurityBusiness!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Sets a security's year-end price per unit by hand, usually as of December 31 from the bank's year-end statement, replacing any price already set for that date. The securities fair value charge measures Marketable holdings at a price set for December 31, in place of the bank's market price; regenerate that charge's ledger to apply the change. For several securities at once use setSecuritiesYearEndPrices. Returns the security "
+    upsertSecurityPrice(
+      " The security's business id "
+      businessId: UUID!
+      " The price date (YYYY-MM-DD), normally the year end "
+      date: TimelessDate!
+      " Price of one unit, in the main unit of the currency (not agorot or cents); not negative "
+      price: Float!
+      " Currency of the price; must be the holding's currency for the fair value charge to use it "
+      currency: Currency!
+    ): SecurityBusiness!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent
+    " Removes a security's hand-set price on a date; the fair value charge then falls back on the bank's market price. Returns the security "
+    deleteSecurityPrice(
+      " The security's business id "
+      businessId: UUID!
+      " The date (YYYY-MM-DD) of the price to remove "
+      date: TimelessDate!
+    ): SecurityBusiness!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
+  }
+
+  " A security's market price per unit on a date, entered by hand "
+  type SecurityPrice {
+    id: UUID!
+    " The price date "
+    date: TimelessDate!
+    " Price of one unit, in its currency "
+    price: FinancialAmount!
   }
 
   " Which securities, over what period, of what kind. The three identity filters (securityBusinessIds, isins, symbols) union with each other — they are three ways of naming the same axis — while dates and types narrow on top. Naming none of them means every security the tenant has "
@@ -90,15 +123,15 @@ export default gql`
     accounts: [FinancialAccount!]!
   }
 
-  " What the ingested executions add up to. Derived rather than reported — the bank's own holdings are not ingested, so the numbers are only as complete as the execution history behind them (see historyStartDate) "
+  " What the ingested executions add up to. Derived rather than reported, so the numbers are only as complete as the execution history behind them (see historyStartDate); bankBalances compares them with the bank's own figures "
   type SecurityPosition {
     " The security this position belongs to "
     id: UUID!
     " Units held, from the executions alone "
     quantity: Float!
-    " Weighted average paid per unit bought; null when nothing was bought "
+    " Weighted average price paid per unit bought: what the buys paid over the units they bought, sales not taken off and units received at no cash cost (a dividend in kind, a transfer in) not counted. Not the cost of what is held; that is costBasis. Null when nothing was bought "
     averageCost: FinancialAmount
-    " Sum of the net values of the buys, in the security's trade currency, never converted; null when no execution was ingested "
+    " Total paid for buys: the sum of their net values, in the security's trade currency, never converted. Not the cost of what is held; that is costBasis. Null when no execution was ingested "
     totalBought: FinancialAmount
     " Sum of the net values of the sales and redemptions, in the security's trade currency; null when no execution was ingested "
     totalSold: FinancialAmount
@@ -106,6 +139,76 @@ export default gql`
     historyStartDate: TimelessDate
     " Trade date of the latest ingested execution "
     lastExecutionDate: TimelessDate
+    " The cost of the units held, what the holding cost (its cost basis, book cost): first in, first out over the security's whole history across the owner's accounts, as the ledger and capital gains compute it. Counts a dividend in kind at its gross value, takes off what sales and redemptions used, and leaves out cancelled buys and a buy the bank reversed the same day. Of one account only when the position was narrowed to it. Null when the position has no known currency "
+    costBasis: SecurityPositionCostBasis
+    " What the position was worth on a date, how much it's worth at market: the units held at the end of that day, from the executions traded on or before it, times the bank's market price (share price, stock price or quote) on or before it (see SecurityBusiness.marketPrice). Valued per account and added up, each account counting a split from its own booking of it. Of one account only when the position was narrowed to it "
+    marketValue(
+      " The valuation date (YYYY-MM-DD), e.g. a balance sheet or report date "
+      date: TimelessDate!
+    ): SecurityMarketValue!
+  }
+
+  " The cost of the units a position holds, first in, first out "
+  type SecurityPositionCostBasis {
+    " The position's id: the security's business id "
+    id: UUID!
+    " What the units held with a known cost cost, in the security's trade currency, never converted "
+    amount: FinancialAmount!
+    " Units held whose cost is known: bought, or received as a dividend in kind, in the trade currency "
+    coveredQuantity: Float!
+    " Units held with no known cost, not in amount: transfers in from outside the owner's accounts, distributions other than a dividend in kind, units paid for in another currency "
+    unknownCostQuantity: Float!
+    " True when an account holding units has a history that starts mid-position (more units went out than were seen coming in), so amount may be short "
+    openingPositionUnknown: Boolean!
+  }
+
+  " A position's market value on a date "
+  type SecurityMarketValue {
+    " The position's id and the date "
+    id: ID!
+    " The valuation date asked for "
+    date: TimelessDate!
+    " Units held at the end of the date, from the executions traded on or before it "
+    quantity: Float!
+    " The security's price the value is taken at: the last one on or before the date, whose own date may be earlier. Its splitFactor counts each split from the earliest account's booking of it. Null when no price is stored by then "
+    price: SecurityMarketPrice
+    " What the units are worth at the price, in the price's currency: each account's units times the price of a unit as that account held it at the end of the date, added up. That is quantity × price.unitPrice, except across a split: the bank books a split in each account on its own day, and until it does that account still holds the units from before it; and a price older than a split booked by the date is converted to the units after it. Null without a price, or when its currency is not one we know "
+    value: FinancialAmount
+    " The value in the local currency at the exchange rate of the date. Null without a value, or when no exchange rate is stored for the price's currency by then "
+    localValue: FinancialAmount
+    " False while value may be off across a split: the price's own split adjustment is not settled (see SecurityMarketPrice.splitAdjustmentConfirmed), or an account bought or sold units between a split taking effect and the bank booking it, so its units mix the units before and after the split until the booking, or a split of unknown ratio lies between the price and the units: the price is not known to be on the side of it the account's units are on at the date. A split's ratio is unknown when the units booked are not a whole multiple of what an account held (a 3-for-2 split, say), when the accounts disagree on it, or when every account traded in the 14 days before its booking and the bank's history does not confirm it; a split booked under another of the security's Poalim keys (a dual listing) counts as one too, unless it is the same split as one of this key's whose ratio is known (ratio within 2%, booked within 14 days): then each account counts it from its own booking, and an account that booked it under both keys on different days from the later one, its value unconfirmed between the two "
+    splitAdjustmentConfirmed: Boolean!
+  }
+
+  " Where a stored market price comes from "
+  enum SecurityMarketPriceSource {
+    " A daily close from the bank's market history, for exchange-traded securities "
+    HISTORY
+    " The bank's last known price and its date, for securities with no market history (bonds, non-traded funds); can be weeks old "
+    LAST_KNOWN
+  }
+
+  " A security's market price on a date (its share price, stock price or quote), scraped from Bank Hapoalim. Prices are per Poalim key, the bank's own number for a security, as the bank quotes them "
+  type SecurityMarketPrice {
+    " The id of the stored price: one per Poalim key and date "
+    id: UUID!
+    " The Poalim key the price is quoted for: the bank's own number for the security "
+    securityKey: String!
+    " The trading day of the close, or the date of a last known price: how fresh the price is "
+    date: TimelessDate!
+    source: SecurityMarketPriceSource!
+    " The close exactly as the bank stores it: in the price units of currencyDivider, and for a foreign security adjusted by the bank for every later split "
+    closePrice: Float!
+    " 1 when closePrice is in the currency's main unit; 100 when it is in agorot, cents or pence, or percent of face value for a bond "
+    currencyDivider: Int!
+    " The bank's currency code for the price, as it sends it "
+    currencyCode: String
+    " What closePrice is multiplied by to give the price of one unit as the owner's executions count units on the date: a split counts from the bank's booking of it, a few trading days after it takes effect. The product of the ratios of the splits booked after the date that this price is already on the basis after: for a foreign security, the bank's rewrite of its past prices after a split (a price stored before the rewrite, and kept, is not multiplied); for any real price (every Tel Aviv price, and a last known one), only a price from between the day the split took effect and its booking. 1 when the bank does not say whether the security is foreign, and then unconfirmed for a price before a split's booking "
+    splitFactor: Float!
+    " False while it is not known whether this stored price was rewritten by the bank, which rewrites a foreign security's past prices after a split. Such a split is left out of splitFactor. With no scrape since the split's booking, the next scrape settles it. When the bank rewrote only after the booking, it settles once the user applies that restatement of the history. When the bank's rewrite contradicts the split's ratio, or is one no split explains (all prices up to the last one it changed), it stays false. For a real price (every Tel Aviv price, and a last known one), false in the 14 days before a split's booking when the day the split took effect is not known: for Tel Aviv, no close in them dropped by the split's ratio; for a foreign security, no restatement of the bank's history says. When the bank does not say whether the security is foreign, false for every price before a split's booking. Also false before a split of unknown ratio (see SecurityMarketValue.splitAdjustmentConfirmed): for a Tel Aviv security in the 14 days before its booking, otherwise for every price before it. A rewrite of the history by more than 10% that no split explains leaves the prices it changed false whatever the security's market "
+    splitAdjustmentConfirmed: Boolean!
+    " The price of one unit on the date, in the units the owner's executions count then: closePrice × splitFactor ÷ currencyDivider. Its raw amount is exact; its formatted amount is rounded for display. Null when currencyCode is not a currency we know. A bond's price is clean: accrued interest is not included "
+    unitPrice: FinancialAmount
   }
 
   " An execution with the cash movement behind it "
@@ -158,6 +261,20 @@ export default gql`
     issuerCountryCode: String
     " Marketable (true) or Long-Term Investments (false): picks which of its securities account's tax categories its holding is booked to "
     isTradable: Boolean!
+    " The bank's market price of the security on a date (its share price, stock price or quote): the last price stored on or before it, since every security has its own trading calendar (check its date for how fresh it is). When the security has several Poalim keys, the newest price of any of them; for a security listed both in Tel Aviv and abroad that is one listing's price. Null when none is stored by then "
+    marketPrice(
+      " The date (YYYY-MM-DD) to price the security on "
+      date: TimelessDate!
+    ): SecurityMarketPrice
+    " The bank's stored market prices of the security (price history, quotes) from one date to another, both included, oldest first: one per trading day, of every Poalim key the security has "
+    marketPriceHistory(
+      " First date (YYYY-MM-DD), inclusive "
+      from: TimelessDate!
+      " Last date (YYYY-MM-DD), inclusive "
+      to: TimelessDate!
+    ): [SecurityMarketPrice!]!
+    " Market prices entered for the security, newest first "
+    prices: [SecurityPrice!]!
   }
 
   " One source's name for a security "
@@ -165,7 +282,7 @@ export default gql`
     id: UUID!
     " Which source's naming scheme the value belongs to "
     type: SecurityIdentifierType!
-    " The identifier itself: the Poalim key or the ISIN "
+    " The identifier itself: the Poalim key (the bank's own security number) or the ISIN "
     value: String!
   }
 

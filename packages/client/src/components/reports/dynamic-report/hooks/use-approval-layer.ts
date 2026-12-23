@@ -6,6 +6,7 @@ import {
   type AccountantStatus,
   type DynamicReportLeafApprovalInput,
 } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 import {
   applyBulk,
   applyOverride,
@@ -184,8 +185,8 @@ export function useApprovalLayer({
     DynamicReportLeafApprovalInput[] | null
   > => {
     if (isApprovalDataLoading) {
-      toast.error('Error', {
-        description: 'The report is still loading, so nothing was saved. Try again in a moment',
+      toast.error(t('Error'), {
+        description: t('The report is still loading, so nothing was saved. Try again in a moment'),
       });
       return null;
     }
@@ -201,8 +202,8 @@ export function useApprovalLayer({
       .toPromise();
     const latest = data?.dynamicReportSnapshot;
     if (error || !latest) {
-      toast.error('Error', {
-        description: 'Could not load the latest save’s statuses, so nothing was saved',
+      toast.error(t('Error'), {
+        description: t('Could not load the latest save’s statuses, so nothing was saved'),
       });
       return null;
     }

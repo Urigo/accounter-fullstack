@@ -299,7 +299,7 @@ afterAll(() => {
   ];
   mkdirSync(dirname(artifactPath), { recursive: true });
   writeFileSync(artifactPath, lines.join('\n'), 'utf8');
-  // eslint-disable-next-line no-console
+  // oxlint-disable-next-line no-console
   console.log(
     `[perf] p50=${summary.p50.toFixed(2)}ms p95=${summary.p95.toFixed(2)}ms max=${summary.max.toFixed(
       2,

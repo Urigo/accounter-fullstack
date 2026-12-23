@@ -1,0 +1,230 @@
+import { useState, type ReactElement } from 'react';
+import { ChevronDown, FileDown, MailPlus, ShieldCheck } from 'lucide-react';
+import {
+  PayrollFormKind,
+  PayslipConsentMethod,
+  WorkerEmploymentType,
+} from '../../../gql/graphql.js';
+import { useDownloadPayrollForm } from '../../../hooks/use-download-payroll-form.js';
+import {
+  useInviteEmployee,
+  useRecordPayslipConsent,
+} from '../../../hooks/use-payroll-worker-mutations.js';
+import { t, tc } from '../../../i18n/index.js';
+import { InvitationLink } from '../../common/invitation-link.js';
+import { Button } from '../../ui/button.js';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../ui/dialog.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../ui/dropdown-menu.js';
+import { Input } from '../../ui/input.js';
+import { Label } from '../../ui/label.js';
+import type { WorkerDetails } from './types.js';
+
+export const CONSENT_METHOD_LABELS: Record<PayslipConsentMethod, string> = {
+  [PayslipConsentMethod.SelfService]: t('In self-service'),
+  [PayslipConsentMethod.SignedForm]: t('Signed form'),
+  [PayslipConsentMethod.Email]: t('By email'),
+  [PayslipConsentMethod.Other]: t('Other'),
+};
+
+type Props = {
+  worker: WorkerDetails;
+  isOwner: boolean;
+  onChange: () => void;
+};
+
+/** Self-service invitation, payslip consent and the worker's forms. */
+export function WorkerActions({ worker, isOwner, onChange }: Props): ReactElement | null {
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [email, setEmail] = useState(worker.email ?? '');
+  // the link of the invitation just created; shown once, since the server keeps only its hash
+  const [invitation, setInvitation] = useState<{ token: string; email: string } | null>(null);
+  const [formYear, setFormYear] = useState(new Date().getFullYear() - 1);
+  const { fetching: inviting, execute: invite } = useInviteEmployee();
+  const { fetching: recording, execute: recordConsent } = useRecordPayslipConsent();
+  const { downloading, downloadForm } = useDownloadPayrollForm();
+
+  if (worker.employmentType !== WorkerEmploymentType.IsraeliEmployee) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {isOwner && !worker.hasLogin && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setEmail(worker.email ?? '');
+            setInvitation(null);
+            setInviteOpen(true);
+          }}
+        >
+          <MailPlus className="size-4" />
+          {worker.invitationPending ? t('Invite again') : t('Invite to self-service')}
+        </Button>
+      )}
+
+      {isOwner && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={recording}>
+              <ShieldCheck className="size-4" />
+              {worker.payslipConsent ? t('Payslip consent ✓') : t('Record payslip consent')}
+              <ChevronDown className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuLabel>{t('Consent to digital payslips given by')}</DropdownMenuLabel>
+            {Object.values(PayslipConsentMethod)
+              .filter(method => method !== PayslipConsentMethod.SelfService)
+              .map(method => (
+                <DropdownMenuItem
+                  key={method}
+                  onSelect={async () => {
+                    if (await recordConsent({ workerId: worker.id, method })) {
+                      onChange();
+                    }
+                  }}
+                >
+                  {CONSENT_METHOD_LABELS[method]}
+                </DropdownMenuItem>
+              ))}
+            {worker.payslipConsent && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-red-700"
+                  onSelect={async () => {
+                    if (await recordConsent({ workerId: worker.id, method: null })) {
+                      onChange();
+                    }
+                  }}
+                >
+                  {t('Clear consent (withdrawn)')}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" disabled={downloading}>
+            <FileDown className="size-4" />
+            {t('Forms')}
+            <ChevronDown className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <Label htmlFor="worker-form-year" className="text-xs">
+              {t('Tax year')}
+            </Label>
+            <Input
+              id="worker-form-year"
+              type="number"
+              className="h-7 w-24"
+              value={formYear}
+              onChange={event => setFormYear(Number(event.target.value))}
+              onKeyDown={event => event.stopPropagation()}
+            />
+          </div>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_101, year: formYear })
+            }
+          >
+            {t('Form 101 (pre-filled, to sign)')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              downloadForm({ workerId: worker.id, form: PayrollFormKind.Form_106, year: formYear })
+            }
+          >
+            {t('Form 106 (annual statement)')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogContent>
+          {invitation ? (
+            <div className="flex flex-col gap-4">
+              <DialogHeader>
+                <DialogTitle>{t('Send {name} this link', { name: worker.name })}</DialogTitle>
+                <DialogDescription>{t('The invitation was created.')}</DialogDescription>
+              </DialogHeader>
+              <InvitationLink token={invitation.token} email={invitation.email} />
+              <DialogFooter>
+                <Button type="button" onClick={() => setInviteOpen(false)}>
+                  {tc('button', 'Done')}
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={async event => {
+                event.preventDefault();
+                const outcome = await invite({ workerId: worker.id, email: email.trim() });
+                if (!outcome) {
+                  return;
+                }
+                onChange();
+                if (outcome.kind === 'invitation') {
+                  setInvitation({ token: outcome.token, email: outcome.email });
+                } else {
+                  setInviteOpen(false);
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>
+                  {t('Invite {name} to self-service', { name: worker.name })}
+                </DialogTitle>
+                <DialogDescription>
+                  {t(
+                    'They will sign in with the employee role and see only their own payslips, forms and month inputs. You get a link to send them; if this email already signs in to this business, the worker is linked to that login instead.',
+                  )}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="invite-email">{t('Email')}</Label>
+                <Input
+                  id="invite-email"
+                  type="email"
+                  value={email}
+                  onChange={event => setEmail(event.target.value)}
+                  required
+                />
+              </div>
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                  {t('Cancel')}
+                </Button>
+                <Button type="submit" disabled={inviting || !email.trim()}>
+                  {t('Create invitation')}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

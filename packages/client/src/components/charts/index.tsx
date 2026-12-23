@@ -8,9 +8,11 @@ import {
   type ChargeFilter,
   type IncomeChargesChartQuery,
 } from '../../gql/graphql.js';
+import { formatMonthYear, formatTimelessDateString } from '../../helpers/dates.js';
 import type { TimelessDateString } from '../../helpers/dates.js';
 import { FIAT_CURRENCIES } from '../../helpers/index.js';
 import { useUrlQuery } from '../../hooks/use-url-query.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
@@ -19,7 +21,7 @@ import { ChargeFilterFilter } from './chart-filters.js';
 import { BarChart } from './chart.js';
 import { StatsCard } from './stats-card.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   query IncomeChargesChart($filters: ChargeFilter) {
     allCharges(filters: $filters) {
@@ -114,9 +116,7 @@ export const ChartPage = (): ReactElement => {
       transactions.reduce(
         (acc, transaction) => {
           const date = new Date(transaction.effectiveDate || transaction.eventDate);
-          const month = date.toLocaleString('default', { month: 'long' });
-          const year = date.getFullYear();
-          const key = `${month} ${year}`;
+          const key = formatTimelessDateString(date).slice(0, 7);
           acc[key] ||= [];
           acc[key].push(transaction);
           return acc;
@@ -214,7 +214,7 @@ export const ChartPage = (): ReactElement => {
         [0, 0],
       );
       return {
-        date: item.month,
+        month: item.month,
         income,
         expenses,
       };
@@ -222,19 +222,13 @@ export const ChartPage = (): ReactElement => {
 
     // take the incomeAndExpenses array and sort it by month and return the total income and expenses for month and the month name and year
     return incomeAndExpenses
-      .sort((a, b) => {
-        const aDate = new Date(a.date);
-        const bDate = new Date(b.date);
-        return aDate.getTime() - bDate.getTime();
-      })
-      .map(item => {
-        const date = new Date(item.date);
-        const month = date.toLocaleString('default', { month: 'long' });
-        const year = date.getFullYear();
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .map(({ month, income, expenses }) => {
+        const [year, monthNumber] = month.split('-').map(Number);
         return {
-          date: month + ' ' + year,
-          income: item.income,
-          expenses: item.expenses,
+          date: formatMonthYear(new Date(year, monthNumber - 1, 1), 'long'),
+          income,
+          expenses,
         };
       });
   }, [data]);
@@ -248,36 +242,43 @@ export const ChartPage = (): ReactElement => {
   const totalBalance = numberToDecimalJS(totalIncome - totalExpenses);
 
   return (
-    <PageLayout title="Charts" description="Income and Expenses">
+    <PageLayout title={t('Charts')} description={t('Income and Expenses')}>
       {fetching ? (
         <AccounterBarSpinner className="self-center" />
       ) : (
         <>
           <h1 className="text-2xl mb-5 font-medium">
-            Data from {filter.fromDate} to {filter.toDate} - Currency: USD
+            {t('Data from {from} to {to} - Currency: USD', {
+              from: filter.fromDate ?? '',
+              to: filter.toDate ?? '',
+            })}
           </h1>
           <StatsCard
             items={[
               {
-                title: 'Income',
+                title: t('Income'),
                 number: totalIncome.toLocaleString(),
               },
               {
-                title: 'Expenses',
+                title: t('Expenses'),
                 number: totalExpenses.toLocaleString(),
               },
               {
-                title: 'Balance for selected period',
+                title: t('Balance for selected period'),
                 number: totalBalance.toLocaleString(),
               },
             ]}
           />
           <Card>
             <CardHeader>
-              <CardTitle>Income and Expenses</CardTitle>
+              <CardTitle>{t('Income and Expenses')}</CardTitle>
             </CardHeader>
             <CardContent>
-              <BarChart type="bar" datasetsTitle={['Income', 'Expenses']} data={overviewData} />
+              <BarChart
+                type="bar"
+                datasetsTitle={[t('Income'), t('Expenses')]}
+                data={overviewData}
+              />
             </CardContent>
           </Card>
         </>

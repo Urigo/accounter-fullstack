@@ -1,6 +1,7 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
+import { filterByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetAllDividendsQuery,
@@ -51,7 +52,7 @@ export class DividendsProvider {
     try {
       const dividends = await getDividendsByChargeId.run({ chargeIds }, this.db);
 
-      return chargeIds.map(id => dividends.filter(dividend => dividend.charge_id === id));
+      return filterByKeys(chargeIds, dividends, dividend => dividend.charge_id);
     } catch (e) {
       console.error(e);
       return chargeIds.map(() => []);
@@ -66,7 +67,7 @@ export class DividendsProvider {
     try {
       const dividends = await getDividendsByBusinessIds.run({ businessIds }, this.db);
 
-      return businessIds.map(id => dividends.filter(dividend => dividend.business_id === id));
+      return filterByKeys(businessIds, dividends, dividend => dividend.business_id);
     } catch (e) {
       console.error(e);
       return businessIds.map(() => []);

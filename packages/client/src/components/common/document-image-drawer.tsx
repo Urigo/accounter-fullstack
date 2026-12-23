@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Maximize2, Minus, Plus, X } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import { Tooltip } from './tooltip.js';
 
@@ -129,15 +130,28 @@ export const DocumentImageDrawer = ({ src, opened, onClose }: Props): ReactEleme
 };
 
 /**
- * Closes the panel on Escape while it is the thing the user is working with: focus is inside it,
- * or nothing outside it has been pressed since it opened (the button that opened it keeps focus,
- * so focus alone cannot tell). Pressing anywhere outside hands Escape back to the page; pressing
- * inside the panel takes it again.
+ * Closes the panel on Escape unless something else on the page is the thing the user is working
+ * with. After a press outside the panel, Escape goes to the page instead when focus is in a text
+ * field outside the panel, or an open dialog or drawer outside it holds focus: there, Escape
+ * belongs to what the user is typing in or to that dialog. A press anywhere else on the page (a
+ * report, a table) keeps Escape for the panel, so it closes as the user expects.
  *
  * The listener is on `window` in the capture phase, so it runs before Radix's own Escape handling
  * (on `document`, also capturing): when the panel was opened from a dialog or drawer, the first
  * Escape closes only the panel, and the next one the dialog.
  */
+/** Elements where Escape means something to what the user is typing. */
+const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+
+/** Whether Escape belongs to the page: focus is in a text field, or inside an open dialog. */
+function pageWantsEscape(): boolean {
+  const active = document.activeElement;
+  if (!active || active === document.body) {
+    return false;
+  }
+  return !!active.closest(EDITABLE) || !!active.closest('[role="dialog"], [role="alertdialog"]');
+}
+
 function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () => void): void {
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -156,7 +170,7 @@ function useCloseOnEscape(panelRef: RefObject<HTMLElement | null>, onClose: () =
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) {
         return;
       }
-      if (!engaged && !isInside(document.activeElement)) {
+      if (!engaged && !isInside(document.activeElement) && pageWantsEscape()) {
         return;
       }
       event.preventDefault();
@@ -312,13 +326,13 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
   }, []);
 
   return (
-    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- only stops propagation; the panel's own controls are buttons
     <div
       ref={panelRef}
       role="complementary"
-      aria-label="Document preview"
+      aria-label={t('Document preview')}
       style={{ width }}
-      className="pointer-events-auto fixed inset-y-0 right-0 z-1001 flex flex-col border-l bg-white shadow-xl"
+      className="pointer-events-auto fixed inset-y-0 end-0 z-1001 flex flex-col border-s bg-white shadow-xl"
       // Keep clicks from reaching the row or form it was opened from (React bubbles portal events
       // through the component tree).
       onClick={event => event.stopPropagation()}
@@ -327,22 +341,22 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the preview"
-        title="Drag to resize"
+        aria-label={t('Resize the preview')}
+        title={t('Drag to resize')}
         onPointerDown={startResize}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
+        className="absolute inset-y-0 -start-1 z-10 w-2 cursor-col-resize hover:bg-blue-500/30"
       />
       <div className="flex items-center gap-1 border-b px-2 py-1.5">
-        <h2 className="mr-auto text-sm font-semibold">
-          Document preview
+        <h2 className="me-auto text-sm font-semibold">
+          {t('Document preview')}
           {pages.length > 1 && (
-            <span className="ml-2 font-normal text-gray-500">
+            <span className="ms-2 font-normal text-gray-500">
               {pages.length}
-              {probe ? '+' : ''} pages
+              {probe ? '+' : ''} {t('pages')}
             </span>
           )}
         </h2>
-        <Tooltip content="Zoom out" asChild>
+        <Tooltip content={t('Zoom out')} asChild>
           <Button
             variant="ghost"
             size="icon"
@@ -355,7 +369,7 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
         <span className="w-12 text-center text-xs tabular-nums text-gray-600">
           {Math.round(zoom * 100)}%
         </span>
-        <Tooltip content="Zoom in" asChild>
+        <Tooltip content={t('Zoom in')} asChild>
           <Button
             variant="ghost"
             size="icon"
@@ -365,19 +379,19 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
             <Plus className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip content="Fit to width" asChild>
+        <Tooltip content={t('Fit to width')} asChild>
           <Button variant="ghost" size="icon" className="size-7" onClick={() => zoomTo(() => 1)}>
             <Maximize2 className="size-4" />
           </Button>
         </Tooltip>
-        <Tooltip content="Open in a new tab" asChild>
+        <Tooltip content={t('Open in a new tab')} asChild>
           <Button variant="ghost" size="icon" className="size-7" asChild>
             <a href={src} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" />
             </a>
           </Button>
         </Tooltip>
-        <Tooltip content="Close" asChild>
+        <Tooltip content={t('Close')} asChild>
           <Button variant="ghost" size="icon" className="size-7" onClick={onClose}>
             <X className="size-4 text-gray-500" />
           </Button>
@@ -400,7 +414,11 @@ function DocumentImageViewer({ src, onClose }: { src: string; onClose: () => voi
             <img
               key={page}
               src={page}
-              alt={pages.length > 1 ? `Document page ${index + 1}` : 'Document scan'}
+              alt={
+                pages.length > 1
+                  ? t('Document page {page}', { page: index + 1 })
+                  : t('Document scan')
+              }
               draggable={false}
               className="block h-auto w-full max-w-none bg-white shadow"
             />

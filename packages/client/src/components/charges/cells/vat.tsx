@@ -1,9 +1,10 @@
 import { type ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   fragment ChargesTableVatFields on Charge {
     id
@@ -45,12 +46,14 @@ export const Vat = ({
   if (missingInfo) {
     // The words say it, so there is no red dot as well.
     return (
-      <span className="whitespace-nowrap text-xs font-medium text-orange-700">VAT missing</span>
+      <span className="whitespace-nowrap text-xs font-medium text-orange-700">
+        {t('VAT missing')}
+      </span>
     );
   }
   if (value == null || !currency) {
     return isError ? (
-      <span className="whitespace-nowrap text-xs font-medium text-red-600">No VAT</span>
+      <span className="whitespace-nowrap text-xs font-medium text-red-600">{t('No VAT')}</span>
     ) : null;
   }
   return (
@@ -60,7 +63,7 @@ export const Vat = ({
         isError ? 'font-medium text-red-600' : 'text-muted-foreground',
       )}
     >
-      VAT {formatAmountWithCurrency(value, currency)}
+      {t('VAT {amount}', { amount: formatAmountWithCurrency(value, currency) })}
     </span>
   );
 };

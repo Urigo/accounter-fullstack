@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import { DeleteContractDocument, type DeleteContractMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
+// oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
   mutation DeleteContract($contractId: UUID!) {
     deleteContract(id: $contractId)
@@ -23,15 +24,16 @@ export const useDeleteContract = (): UseDeleteContract => {
   const { fetching, execute } = useApiMutation({
     document: DeleteContractDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.contractId}`,
-    loadingMessage: 'Deleting contract',
-    errorMessage: variables => `Error deleting contract ID [${variables.contractId}]`,
+    loadingMessage: t('Deleting contract'),
+    errorMessage: variables =>
+      t('Error deleting contract ID [{contractId}]', { contractId: variables.contractId }),
     select: data => {
       if (data.deleteContract === false) {
         throw new Error('Unsuccessful deletion');
       }
       return data.deleteContract;
     },
-    successToast: { description: 'Contract was deleted' },
+    successToast: { description: t('Contract was deleted') },
   });
 
   const deleteContract = useCallback(

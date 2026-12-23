@@ -8,6 +8,7 @@ import {
   type GraphQLResponse,
   type SchemaSearchResponse,
 } from '../upstream.js';
+import type { FetchInput } from '../../upstream/fetch-types.js';
 
 /**
  * A GraphQL server made of functions, for the tools' tests: it records every request the tools
@@ -76,7 +77,7 @@ export function fakeServer(options: FakeServerOptions = {}) {
   const sent: SentRequest[] = [];
   let executed = 0;
 
-  const fetchImpl = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+  const fetchImpl = async (input: FetchInput, init: RequestInit = {}): Promise<Response> => {
     const url = String(input);
     const headers = Object.fromEntries(
       Object.entries((init.headers ?? {}) as Record<string, string>).map(([key, value]) => [
