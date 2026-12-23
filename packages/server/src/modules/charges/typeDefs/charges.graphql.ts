@@ -555,6 +555,9 @@ export default gql`
     transactionsCount: Int!
     " ids of every business the charge touches, when there is more than one; empty otherwise "
     optionalBusinesses: [String!]!
+      @deprecated(
+        reason: "No active consumer remains; foreign-securities charges expose their real multi-counterparty list as ForeignSecuritiesCharge.counterparties. Scheduled for removal once GraphQL Hive confirms no operations use it (#4822)."
+      )
     " number of stored ledger records of the charge "
     ledgerCount: Int!
     " number of misc expenses on the charge "
