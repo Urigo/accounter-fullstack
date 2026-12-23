@@ -13,6 +13,7 @@ import { DocumentsProvider } from '../../documents/providers/documents.provider.
 import { IssuedDocumentsProvider } from '../../documents/providers/issued-documents.provider.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
+import { assertTagsOwnedByWriteTarget } from '../../tags/helpers/assert-tags-owned-by-write-target.js';
 import { ChargeTagsProvider } from '../../tags/providers/charge-tags.provider.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
 import {
@@ -237,6 +238,12 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeId,
       };
       try {
+        if (fields?.tags) {
+          await assertTagsOwnedByWriteTarget(
+            injector,
+            fields.tags.map(tag => tag.id),
+          );
+        }
         const updatedCharge = await injector
           .get(ChargesProvider)
           .updateCharge({ ...adjustedFields })
@@ -381,6 +388,12 @@ export const chargesResolvers: ChargesModule.Resolvers &
         chargeIds,
       };
       try {
+        if (fields?.tags) {
+          await assertTagsOwnedByWriteTarget(
+            injector,
+            fields.tags.map(tag => tag.id),
+          );
+        }
         const res = await injector
           .get(ChargesProvider)
           .batchUpdateCharges({ ...adjustedFields })
