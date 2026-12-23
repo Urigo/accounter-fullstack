@@ -19,6 +19,7 @@ import {
   suggestionDataSchema,
   type SuggestionData,
 } from '../../../financial-entities/helpers/business-suggestion-data-schema.helper.js';
+import { getParsedSuggestionData } from '../../../financial-entities/helpers/parsed-suggestion-data.helper.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../../financial-entities/providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
@@ -50,38 +51,39 @@ type AllBusinesses = Awaited<ReturnType<BusinessesProvider['getBusinessSuggestio
 // rather than once per charge (thousands of businesses carry suggestion data).
 const phraseSuggestionsByBusinesses = new WeakMap<
   AllBusinesses,
-  Record<string, PhraseSuggestion>
+  [phrase: string, suggestion: PhraseSuggestion][]
 >();
 
 /**
- * Every suggestion phrase of every business, mapped to that business's suggestion. A phrase two
+ * Every suggestion phrase of every business, with that business's suggestion. A phrase two
  * businesses share goes to the later one. Only the description and the raw tag references are
  * kept: tags are looked up once a phrase matches, for that one suggestion.
  */
-export function getPhraseSuggestions(businesses: AllBusinesses): Record<string, PhraseSuggestion> {
+export function getPhraseSuggestions(
+  businesses: AllBusinesses,
+): [phrase: string, suggestion: PhraseSuggestion][] {
   const cached = phraseSuggestionsByBusinesses.get(businesses);
   if (cached) {
     return cached;
   }
-  const suggestions: Record<string, PhraseSuggestion> = {};
-  for (const business of businesses) {
-    if (!business.suggestion_data) continue;
-    const {
-      data: suggestionData,
-      error,
-      success,
-    } = suggestionDataSchema.safeParse(business.suggestion_data);
-    if (!success) {
+  const suggestionByPhrase: Record<string, PhraseSuggestion> = {};
+  for (const { businessId, result } of getParsedSuggestionData(businesses)) {
+    if (!result.success) {
       console.error('Failed to parse suggestion data for business', {
-        businessId: business.id,
-        error,
+        businessId,
+        error: result.error,
       });
       continue;
     }
+    const suggestionData = result.data;
     for (const phrase of suggestionData.phrases ?? []) {
-      suggestions[phrase] = { description: suggestionData.description, tags: suggestionData.tags };
+      suggestionByPhrase[phrase] = {
+        description: suggestionData.description,
+        tags: suggestionData.tags,
+      };
     }
   }
+  const suggestions = Object.entries(suggestionByPhrase);
   phraseSuggestionsByBusinesses.set(businesses, suggestions);
   return suggestions;
 }
@@ -213,7 +215,7 @@ const missingInfoSuggestions: Resolver<
       .transactionsByChargeIDLoader.load(DbCharge.id);
     const description = transactions.map(t => t.source_description).join(' ');
 
-    for (const [phrase, suggestion] of Object.entries(suggestions)) {
+    for (const [phrase, suggestion] of suggestions) {
       if (description.includes(phrase)) {
         return {
           description: suggestion.description,
