@@ -43,6 +43,7 @@
   "Depreciation records": "רשומות פחת",
   "Balanced": "מאוזן",
   "Differs from the records the charge would generate now": "שונה מהפקודות שהחיוב היה יוצר כעת",
+  "Not checked: select only the business that owns this charge to check its ledger": "לא נבדק: יש לבחור רק את העסק שהחיוב שייך לו כדי לבדוק את פקודות היומן שלו",
   "Failed validation: expand the charge to see why": "הבדיקה נכשלה: הרחיבו את החיוב כדי לראות מדוע",
   "Validating…": "בודק…",
   "Suggested: {name}. Click to choose another": "הצעה: {name}. לחצו כדי לבחור אחר",

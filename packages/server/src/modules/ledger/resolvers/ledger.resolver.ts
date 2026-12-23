@@ -22,6 +22,10 @@ import type { IGetChargesByIdsResult } from '../../charges/types.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
 import {
+  getChargeLedgerContext,
+  otherBusinessLedgerMessage,
+} from '../helpers/charge-business.helper.js';
+import {
   EXCHANGE_RATE_GAP_THRESHOLD,
   invoicePaymentConversion,
   rateGap,
@@ -197,6 +201,13 @@ async function regenerateSingleChargeLedgerRecords(
       return {
         __typename: 'CommonError',
         message: `Charge with id ${chargeId} not found`,
+      };
+    }
+    const { canGenerate } = await getChargeLedgerContext(charge, injector);
+    if (!canGenerate) {
+      return {
+        __typename: 'CommonError',
+        message: otherBusinessLedgerMessage(chargeId),
       };
     }
     if (await isChargeLocked(charge, injector, ledgerLock)) {
@@ -555,6 +566,10 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       // A stored ledger (`Charge.ledger`) carries no balance. Generating the charge's ledger works
       // one out with the rules of its charge type: which businesses may stay unbalanced. It is the
       // balance of the generated records, which are the stored ones unless the status is DIFF.
+      const { canGenerate } = await getChargeLedgerContext(parent.charge, context.injector);
+      if (!canGenerate) {
+        return null;
+      }
       const generated = await ledgerGenerationByCharge(
         parent.charge,
         { insertLedgerRecordsIfNotExists: false },
@@ -568,7 +583,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
     },
     validate: async ({ charge, records }, _, context, info) => {
       const { injector } = context;
-      const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const { canGenerate, ledgerLock } = await getChargeLedgerContext(charge, injector);
       if (await isChargeLocked(charge, injector, ledgerLock)) {
         return {
           isValid: true,
@@ -576,6 +591,18 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
           proposedRecords: [],
           matches: records.map(r => r.id),
           errors: [],
+          missingSecuritiesTaxCategories: [],
+          missingAdminContextTaxCategories: [],
+          missingFinancialAccountTaxCategories: [],
+        };
+      }
+      if (!canGenerate) {
+        return {
+          isValid: false,
+          differences: [],
+          proposedRecords: [],
+          matches: [],
+          errors: [otherBusinessLedgerMessage(charge.id)],
           missingSecuritiesTaxCategories: [],
           missingAdminContextTaxCategories: [],
           missingFinancialAccountTaxCategories: [],
@@ -730,7 +757,7 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
   },
   ChargeMetadata: {
     isLedgerLocked: async (DbCharge, _, { injector }) => {
-      const { ledgerLock } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
+      const { ledgerLock } = await getChargeLedgerContext(DbCharge, injector);
       return isChargeLocked(DbCharge, injector, ledgerLock);
     },
   },

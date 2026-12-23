@@ -60,6 +60,7 @@
   "Updated charge with id {0} not found": "החיוב שעודכן, מזהה {0}, לא נמצא",
   "Error updating charge business trip": "שגיאה בעדכון נסיעת העסקים של החיוב",
   "Business trip name is required": "נדרש שם לנסיעת העסקים",
+  "The ledger of charge {0} was not generated: the charge belongs to another business than the one this request works in. Select only the business that owns the charge and try again": "פקודות היומן של החיוב {0} לא חושבו: החיוב שייך לעסק אחר מזה שבו הבקשה פועלת. יש לבחור רק את העסק שהחיוב שייך לו ולנסות שוב",
   "Error inserting business trip": "שגיאה בהוספת נסיעת העסקים",
   "name is required": "נדרש שם",
   "Error finding business trip for charge id {0}": "שגיאה באיתור נסיעת העסקים של חיוב מזהה {0}",

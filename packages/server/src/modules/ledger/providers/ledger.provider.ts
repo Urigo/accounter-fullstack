@@ -41,11 +41,13 @@ FROM accounter_schema.ledger_records
 WHERE id IN $$ids
 AND owner_id = $ownerId;`;
 
+// The records of a charge, whichever business it belongs to: row-level security keeps the read
+// inside the request's scope. Filtering by the one business the request works in would make every
+// other charge in scope look as if it had no ledger.
 const getLedgerRecordsByChargesIds = sql<IGetLedgerRecordsByChargesIdsQuery>`
     SELECT *
     FROM accounter_schema.ledger_records
-    WHERE charge_id IN $$chargeIds
-    AND owner_id = $ownerId;`;
+    WHERE charge_id IN $$chargeIds;`;
 
 const getLedgerRecordsByFinancialEntityIds = sql<IGetLedgerRecordsByFinancialEntityIdsQuery>`
     SELECT *
@@ -384,14 +386,7 @@ export class LedgerProvider {
   );
 
   private async batchLedgerRecordsByChargesIds(ids: readonly string[]) {
-    const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    const ledgerRecords = await getLedgerRecordsByChargesIds.run(
-      {
-        chargeIds: ids,
-        ownerId,
-      },
-      this.db,
-    );
+    const ledgerRecords = await getLedgerRecordsByChargesIds.run({ chargeIds: ids }, this.db);
     return filterByKeys(ids, ledgerRecords, record => record.charge_id);
   }
 
