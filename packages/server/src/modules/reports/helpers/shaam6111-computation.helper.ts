@@ -654,7 +654,8 @@ export function isOverridableTaxAdjustmentCode(code: number): boolean {
  * - 400 = 100 + 370, 500 = 400 − 430 − 480 + 490
  * - 510 הכנסה חייבת במס בשיעור מיוחד: taxable income at the preferred rate, when there is one
  * - 585 סה"כ דיבידנד שחולק: dividends declared in the year (a data line, outside the totals)
- * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow
+ * - manual amounts (`overrides`) replace any line but 100, 104 and the totals, and the totals follow;
+ *   510 moves with 500 unless it has a manual amount of its own
  */
 export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs): Shaam6111Entry[] {
   // 182 and 183 take their additions on lines of their own. A net credit (a deduction), and what
@@ -697,14 +698,26 @@ export function buildTaxAdjustmentEntries(inputs: Shaam6111TaxAdjustmentInputs):
   ]);
   // 2.6: with no IFRS adjustments, 104 equals 100
   map.set(104, map.get(100)!);
-  map.set(510, inputs.hasPreferredTaxRate ? Math.max(Math.round(inputs.taxableIncome), 0) : 0);
+  const preferredRateIncome = Math.round(inputs.taxableIncome);
+  map.set(510, inputs.hasPreferredTaxRate ? Math.max(preferredRateIncome, 0) : 0);
   map.set(585, Math.max(Math.round(inputs.dividendsDistributed ?? 0), 0));
-  for (const [code, amount] of inputs.overrides ?? []) {
-    if (isOverridableTaxAdjustmentCode(code)) {
+  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
+  const overrides = new Map(
+    [...(inputs.overrides ?? [])].filter(([code]) => isOverridableTaxAdjustmentCode(code)),
+  );
+  if (overrides.size > 0) {
+    const computedTaxableIncome = map.get(500) ?? 0;
+    for (const [code, amount] of overrides) {
       map.set(code, Math.round(amount));
     }
+    applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
+    // 510 is a part of 500: what the manual amounts add to 500 they add to 510 as well, unless
+    // 510 has a manual amount of its own
+    if (inputs.hasPreferredTaxRate && !overrides.has(510)) {
+      const manualChange = (map.get(500) ?? 0) - computedTaxableIncome;
+      map.set(510, Math.max(preferredRateIncome + manualChange, 0));
+    }
   }
-  applyRules(map, TAX_ADJUSTMENT_SUMMARY_RULES);
 
   for (const [code, amount] of map) {
     map.set(code, amount + 0);

@@ -521,6 +521,42 @@ describe('SHAAM 6111 report', () => {
     );
   });
 
+  // A manual amount on a tax-adjustment line changes 6111 lines 370, 400 and 500, while the tax
+  // report (and the tax expense charge, which reads the same computation) keeps the taxable income
+  // without it: the report is invalid and the file is refused until the two agree
+  it('blocks the file when manual amounts move 500 away from the tax report', async () => {
+    // 160 (increase in the net severance reserve): 5,000 added back by hand
+    await withAdminClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('shaam6111_settings')}
+         SET tax_adjustment_overrides = $2
+         WHERE owner_id = $1 AND year = 2025`,
+        [ADMIN_ID, JSON.stringify({ '160': 5000 })],
+      ),
+    );
+    const [{ shaam6111 }, { taxReport }] = await Promise.all([
+      execute<Shaam6111Response>(SHAAM_6111_QUERY, { year: 2025, businessId: ADMIN_ID }),
+      execute<{ taxReport: { report: { taxableIncome: { raw: number } } } }>(TAX_REPORT_QUERY, {
+        year: 2025,
+      }),
+    ]);
+    expect(amountOf(shaam6111.data.taxAdjustment, 500)).toBe(45_000);
+    // the tax report is computed without the manual amount
+    expect(Math.round(taxReport.report.taxableIncome.raw)).toBe(40_000);
+    expect(shaam6111.validation.isValid).toBe(false);
+    expect(
+      shaam6111.validation.issues
+        .filter(issue => issue.severity === 'ERROR')
+        .map(issue => issue.path),
+    ).toEqual(['taxAdjustment.400', 'taxAdjustment.500']);
+
+    const fileResponse = await executeRaw(SHAAM_6111_FILE_QUERY, {
+      year: 2025,
+      businessId: ADMIN_ID,
+    });
+    expect(fileResponse.errors?.[0]?.message).toMatch(/does not pass SHAAM validation/);
+  });
+
   it('returns the file to upload: one framed record, Windows-1255 encoded', async () => {
     const { shaam6111 } = await execute<{
       shaam6111: { file: { fileName: string; reportContent: string; encodedContent: string } };

@@ -105,17 +105,24 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
         });
     },
     data: ({ reportData }) => reportData,
-    file: ({ reportData }) => {
+    file: ({ reportData, issues }) => {
+      const validationFailed = () =>
+        new GraphQLError(
+          'The 6111 report does not pass SHAAM validation; see the report validation issues',
+          { extensions: { code: 'SHAAM6111_VALIDATION_FAILED' } },
+        );
+      // the report's own blocking issues (validation.isValid) block the file like SHAAM's rules,
+      // which the generator checks below
+      if (issues.some(issue => issue.severity === 'ERROR')) {
+        throw validationFailed();
+      }
       const adjustedReportData = convertLocalReportDataToShaam6111ReportData(reportData);
       let reportContent: string;
       try {
         reportContent = generateReport(adjustedReportData, true);
       } catch (error) {
         if (error instanceof ValidationError) {
-          throw new GraphQLError(
-            'The 6111 report does not pass SHAAM validation; see the report validation issues',
-            { extensions: { code: 'SHAAM6111_VALIDATION_FAILED' } },
-          );
+          throw validationFailed();
         }
         throw error;
       }
