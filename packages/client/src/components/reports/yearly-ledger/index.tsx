@@ -14,8 +14,9 @@ import { DataTablePagination } from '../../common/index.js';
 import { YearPickerInput } from '../../common/inputs/year-picker-input.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
+import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
-import { DownloadCSV } from './download-csv.js';
+import { DownloadCSV, unclassifiedAccountsWithOpening } from './download-csv.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -23,6 +24,9 @@ import { DownloadCSV } from './download-csv.js';
     yearlyLedgerReport(year: $year) {
       id
       year
+      priorYearsResult {
+        raw
+      }
       financialEntitiesInfo {
         entity {
           id
@@ -161,7 +165,12 @@ export const YearlyLedgerReport = (): ReactElement => {
   });
 
   const reportData = data?.yearlyLedgerReport;
-  const { financialEntitiesInfo, year: reportYear } = reportData ?? {};
+  const { financialEntitiesInfo, year: reportYear, priorYearsResult } = reportData ?? {};
+
+  const unclassified = useMemo(
+    () => unclassifiedAccountsWithOpening(financialEntitiesInfo ?? []),
+    [financialEntitiesInfo],
+  );
 
   const records = useMemo(() => {
     return (
@@ -246,6 +255,21 @@ export const YearlyLedgerReport = (): ReactElement => {
         <AccounterBarSpinner className="self-center" />
       ) : reportData ? (
         <div className="flex flex-col gap-4 rounded-md border">
+          {unclassified.length > 0 && (
+            <Alert variant="destructive" className="m-2 w-auto">
+              <AlertTitle>
+                {t('{count} accounts with an opening balance have no sort code', {
+                  count: unclassified.length,
+                })}
+              </AlertTitle>
+              <AlertDescription>
+                {t(
+                  'They are carried forward as balance-sheet accounts. Give each a sort code: a profit and loss account should open at zero.',
+                )}{' '}
+                {unclassified.map(info => info.entity.name).join(', ')}
+              </AlertDescription>
+            </Alert>
+          )}
           <Table>
             <TableHeader>
               {table.getHeaderGroups().map(headerGroup => (
@@ -300,6 +324,10 @@ export const YearlyLedgerReport = (): ReactElement => {
                   </>
                 );
               })}
+              {/* After the last card, as on the trial balance: on the last page only. */}
+              {priorYearsResult && !table.getCanNextPage() && (
+                <PriorYearsResultRows amount={priorYearsResult.raw} />
+              )}
             </TableBody>
           </Table>
         </div>
@@ -341,6 +369,43 @@ function EntityOpeningRows({ row }: { row: Row<PaginatedTableFeaturesConfig, Row
         <TableCell />
         <TableCell>
           <div className="font-medium">{formatter.format(row.original.openingBalance.raw)}</div>
+        </TableCell>
+      </TableRow>
+    </>
+  );
+}
+
+/**
+ * The result of the profit and loss accounts from the earlier years. Those cards open at zero, so
+ * this line carries what they accumulated: it opens and closes the year at the same amount, and
+ * with it the opening balances of the report add up to zero.
+ */
+function PriorYearsResultRows({ amount }: { amount: number }) {
+  return (
+    <>
+      <TableRow className="border-y-2 border-t-gray-300 border-b-gray-500">
+        <TableCell />
+      </TableRow>
+      <TableRow className="bg-gray-300">
+        <TableCell colSpan={9}>
+          <div className="font-medium">{t('Retained earnings (prior years)')}</div>
+        </TableCell>
+      </TableRow>
+      <TableRow className="bg-gray-200">
+        <TableCell />
+        <TableCell colSpan={7}>
+          <div className="font-medium">{t('Opening Balance')}</div>
+        </TableCell>
+        <TableCell>
+          <div className="font-medium">{formatter.format(amount)}</div>
+        </TableCell>
+      </TableRow>
+      <TableRow className="bg-gray-200">
+        <TableCell colSpan={8}>
+          <div className="font-medium">{t('Total')}</div>
+        </TableCell>
+        <TableCell>
+          <div className="font-medium">{formatter.format(amount)}</div>
         </TableCell>
       </TableRow>
     </>

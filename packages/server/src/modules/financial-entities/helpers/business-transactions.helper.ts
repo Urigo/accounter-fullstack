@@ -81,12 +81,38 @@ export function isProfitLossSortCode(sortCode: number | null | undefined): boole
 }
 
 /**
- * Sets the opening balance of every account and adds the accounts that have an opening balance but
- * no movement in the period.
+ * Closes the profit & loss accounts of the earlier periods: the one rule for "balances before a
+ * date" that every report with opening balances shares (the trial balance and the yearly ledger).
  *
- * - A balance-sheet account opens at its balance before the period.
- * - A profit & loss account opens at zero. Its balance before the period is added to
- *   `priorYearsResult`, the retained earnings of the earlier periods.
+ * - A balance-sheet account opens at its balance before the period. An account with no sort code
+ *   counts as one.
+ * - A profit & loss account opens at zero and is left out of `openingBalances`. Its balance before
+ *   the period is added to `priorYearsResult`, the retained earnings of the earlier periods.
+ *
+ * So the opening balances plus `priorYearsResult` add up to what the given balances add up to:
+ * zero for balanced books. Amounts are local currency, credit minus debit.
+ */
+export function closeProfitLossBalances(
+  balancesBeforePeriod: Iterable<readonly [entityId: string, balance: number]>,
+  isProfitLossEntity: (entityId: string) => boolean,
+): { openingBalances: Map<string, number>; priorYearsResult: number } {
+  const openingBalances = new Map<string, number>();
+  let priorYearsResult = 0;
+
+  for (const [entityId, balance] of balancesBeforePeriod) {
+    if (isProfitLossEntity(entityId)) {
+      priorYearsResult += balance;
+    } else {
+      openingBalances.set(entityId, balance);
+    }
+  }
+
+  return { openingBalances, priorYearsResult };
+}
+
+/**
+ * Sets the opening balance of every account and adds the accounts that have an opening balance but
+ * no movement in the period, by the rule of {@link closeProfitLossBalances}.
  *
  * All amounts are local currency, credit minus debit. Mutates and returns `periodSums`.
  */
@@ -96,21 +122,20 @@ export function applyOpeningBalances(
   isProfitLossEntity: (entityId: string) => boolean,
   defaultLocalCurrency: Currency,
 ): { sums: Record<string, RawBusinessTransactionsSum>; priorYearsResult: number } {
-  let priorYearsResult = 0;
-
   for (const sum of Object.values(periodSums)) {
     sum.openingBalance = 0;
   }
 
-  for (const [entityId, prior] of Object.entries(priorSums)) {
-    const priorBalance = prior[defaultLocalCurrency].total;
-    if (isProfitLossEntity(entityId)) {
-      priorYearsResult += priorBalance;
-      continue;
-    }
+  const { openingBalances, priorYearsResult } = closeProfitLossBalances(
+    Object.entries(priorSums).map(
+      ([entityId, prior]) => [entityId, prior[defaultLocalCurrency].total] as const,
+    ),
+    isProfitLossEntity,
+  );
 
+  for (const [entityId, openingBalance] of openingBalances) {
     periodSums[entityId] ??= emptyBusinessTransactionsSum(entityId);
-    periodSums[entityId].openingBalance = priorBalance;
+    periodSums[entityId].openingBalance = openingBalance;
   }
 
   return { sums: periodSums, priorYearsResult };
