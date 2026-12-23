@@ -95,6 +95,8 @@ export type DepositTimelineSource = 'BANK' | 'BANK_ALLOCATED' | 'INFERRED';
 
 export type DepositTimelineStep = {
   chargeId: string;
+  /** The event's movements: all of the charge's, unless it moves principal on several dates */
+  transactionIds: string[];
   date: TimelessDateString;
   rate: number;
   /** In the deposit currency, positive = into the deposit */
@@ -158,7 +160,10 @@ function daysBetween(from: TimelessDateString, to: TimelessDateString): number {
 }
 
 type DepositEvent = {
+  /** Unique in the deposit: a charge has one event per date */
+  key: string;
   chargeId: string;
+  transactionIds: string[];
   date: TimelessDateString;
   altDates: Set<TimelessDateString>;
   rate: number;
@@ -166,7 +171,43 @@ type DepositEvent = {
   visibleInterest: number;
 };
 
-/** Groups movements into one event per charge, ordered by date (then charge id) */
+const eventKey = (chargeId: string, date: TimelessDateString) => `${chargeId}|${date}`;
+
+/**
+ * Splits a charge's movements into its events: one per date it moves principal on. An interest line
+ * goes with the principal of its date (value or event date), else with the closest one.
+ */
+function chargeEventMovements(movements: readonly DepositMovement[]): DepositMovement[][] {
+  const byDate = new Map<TimelessDateString, DepositMovement[]>();
+  for (const movement of movements) {
+    if (!movement.isPrincipal) continue;
+    const list = byDate.get(movement.date) ?? [];
+    list.push(movement);
+    byDate.set(movement.date, list);
+  }
+  const events = [...byDate.values()];
+  if (events.length <= 1) return [[...movements]];
+
+  const principals = events.map(event => [...event]);
+  for (const movement of movements) {
+    if (movement.isPrincipal) continue;
+    const distances = principals.map(event =>
+      Math.min(
+        ...event.map(p =>
+          p.date === movement.date
+            ? -1
+            : p.altDate && p.altDate === movement.altDate
+              ? 0
+              : Math.abs(daysBetween(p.date, movement.date)),
+        ),
+      ),
+    );
+    events[distances.indexOf(Math.min(...distances))].push(movement);
+  }
+  return events;
+}
+
+/** Groups movements into events, one per charge and principal date, ordered by date (then charge id) */
 function toEvents(movements: readonly DepositMovement[]): DepositEvent[] {
   const byCharge = new Map<string, DepositMovement[]>();
   for (const movement of movements) {
@@ -177,25 +218,29 @@ function toEvents(movements: readonly DepositMovement[]): DepositEvent[] {
 
   const events: DepositEvent[] = [];
   for (const [chargeId, chargeMovements] of byCharge) {
-    const principal = chargeMovements.filter(m => m.isPrincipal);
-    const anchor = (principal.length ? principal : chargeMovements).reduce((earliest, m) =>
-      m.date < earliest.date ? m : earliest,
-    );
-    const altDates = new Set<TimelessDateString>();
-    for (const m of principal.length ? principal : chargeMovements) {
-      altDates.add(m.date);
-      if (m.altDate) altDates.add(m.altDate);
+    for (const eventMovements of chargeEventMovements(chargeMovements)) {
+      const principal = eventMovements.filter(m => m.isPrincipal);
+      const anchor = (principal.length ? principal : eventMovements).reduce((earliest, m) =>
+        m.date < earliest.date ? m : earliest,
+      );
+      const altDates = new Set<TimelessDateString>();
+      for (const m of principal.length ? principal : eventMovements) {
+        altDates.add(m.date);
+        if (m.altDate) altDates.add(m.altDate);
+      }
+      events.push({
+        key: eventKey(chargeId, anchor.date),
+        chargeId,
+        transactionIds: eventMovements.map(m => m.id),
+        date: anchor.date,
+        altDates,
+        rate: anchor.rate,
+        principalFlow: principal.reduce((sum, m) => sum - m.amount, 0),
+        visibleInterest: eventMovements
+          .filter(m => !m.isPrincipal)
+          .reduce((sum, m) => sum + m.amount, 0),
+      });
     }
-    events.push({
-      chargeId,
-      date: anchor.date,
-      altDates,
-      rate: anchor.rate,
-      principalFlow: principal.reduce((sum, m) => sum - m.amount, 0),
-      visibleInterest: chargeMovements
-        .filter(m => !m.isPrincipal)
-        .reduce((sum, m) => sum + m.amount, 0),
-    });
   }
 
   return events.sort((a, b) =>
@@ -427,7 +472,7 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
       if (figures) consumedDates.add(event.date);
       const warnings: string[] = [...(figures?.warnings ?? [])];
 
-      const override = overrides.get(event.chargeId);
+      const override = overrides.get(event.key);
       let capitalizedInterest = 0;
       let source: DepositTimelineSource | null = null;
       if (override !== undefined) {
@@ -466,6 +511,7 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
 
       steps.push({
         chargeId: event.chargeId,
+        transactionIds: event.transactionIds,
         date: event.date,
         rate: event.rate,
         principalFlow: event.principalFlow,
@@ -543,7 +589,7 @@ export function buildDepositTimeline(input: DepositTimelineInput): DepositTimeli
         const share = weightSum > 0 ? weights[i] / weightSum : 1 / candidates.length;
         const amount = isLast ? round2(residual - allocated) : round2(residual * share);
         allocated += amount;
-        overrides.set(step.chargeId, amount);
+        overrides.set(eventKey(step.chargeId, step.date), amount);
       }
       result = simulate(overrides);
       warnings.push(

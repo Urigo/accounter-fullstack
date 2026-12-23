@@ -60,6 +60,7 @@ export class DepositTimelineProvider {
       getId: t => t.id,
       getChargeId: t => t.charge_id,
       getAmount: t => Number(t.amount),
+      getDescription: t => t.source_description,
     });
     return Promise.all(
       withIds.map(async t => {

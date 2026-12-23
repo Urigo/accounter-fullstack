@@ -42,12 +42,14 @@ import { buildDepositTableRows } from './utils.js';
           }
           ...DepositTransactionFields
         }
+        interestTransactionIds
       }
       timeline {
         id
         steps {
           id
           chargeId
+          transactionIds
           date
           rate
           revaluation {
@@ -144,6 +146,7 @@ export function DepositsTransactionsTable({
       transactions: data.deposit.metadata.transactions.map(rawTx =>
         getFragmentData(DepositTransactionFieldsFragmentDoc, rawTx),
       ),
+      interestTransactionIds: data.deposit.metadata.interestTransactionIds,
       timeline: data.deposit.timeline,
       depositCurrency: data.deposit.currency,
       localCurrency: (userContext?.context.defaultLocalCurrency as Currency) ?? Currency.Ils,
