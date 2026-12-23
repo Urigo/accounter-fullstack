@@ -1,7 +1,6 @@
 ---
 '@accounter/server': patch
 '@accounter/client': patch
-'@accounter/israeli-vat-scraper': minor
 ---
 
 Load `.env` files with Node's own parser (`util.parseEnv`) instead of the `dotenv` package.
@@ -14,6 +13,3 @@ Load `.env` files with Node's own parser (`util.parseEnv`) instead of the `doten
   `;` comment lines of the repo's templates, which Node's parser alone would turn into variables.
 - **No more load diagnostics:** the server's dotenv debug output and the gateway's `DOTENV_DEBUG` are
   gone; loading prints nothing.
-- **israeli-vat-scraper:** importing the package no longer reads `.env` and `../../.env` from the
-  working directory into `process.env`. Load your environment before calling `vatScraper`, or pass
-  the credentials.

@@ -49,7 +49,6 @@
     "paths": {
       "@accounter/modern-poalim-scraper": ["./packages/modern-poalim-scraper/src/index"],
       "@accounter/green-invoice-graphql": ["./packages/green-invoice-graphql/src/"],
-      "@accounter/israeli-vat-scraper": ["./packages/israeli-vat-scraper/src/"],
       "@accounter/opcn1214-generator": ["./packages/opcn1214-generator/src/"],
       "@accounter/pcn874-generator": ["./packages/pcn874-generator/src/"],
       "@accounter/shaam6111-generator": ["./packages/shaam6111-generator/src/"],
