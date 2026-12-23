@@ -288,7 +288,7 @@ export const CHARGE_EXPLANATIONS: Record<
         { year },
       ),
       t(
-        'The gain or loss on securities sales, with its exchange rate part, is a capital result: it counts with the regular rate income whatever sort code it is booked on. A capital loss is offset only against the securities dividends and interest of the same year, not against deposit interest or any other income, and the rest is carried forward against capital gains only.',
+        'The gain or loss on securities sales, with its exchange rate part, is a capital result: it counts with the regular rate income whatever sort code it is booked on. A capital loss is offset only against the securities dividends and interest and the deposit interest of the same year, not against any other income, and the rest is carried forward against the same kinds of income and capital gains only.',
       ),
       t(
         'Debits the tax expenses tax category and credits the tax authority on 31/12 with the tax of the year. A loss books no tax: it books a deferred tax asset of the loss at its own rate against the deferred tax expenses, one entry per kind of loss (preferred rate income, regular rate income, capital loss), each marked in its reference. A later year uses an asset only against its tax of the same kind, which lowers its current tax by the amount used.',

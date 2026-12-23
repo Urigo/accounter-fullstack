@@ -79,6 +79,7 @@ function fakeInjector(ledger: IGetLedgerRecordsByDatesResult[] = LEDGER) {
           ownerId: OWNER_ID,
           general: { taxCategories: {} },
           foreignSecurities: { taxCategories: {} },
+          bankDeposits: {},
         }),
       },
     ],
@@ -193,6 +194,7 @@ describe('loadAnnualTaxData', () => {
     const adminContext = {
       general: { taxCategories: {} },
       foreignSecurities: { taxCategories: {} },
+      bankDeposits: {},
     } as unknown as AdminContext;
     await loadAnnualTaxData(injector, OWNER_ID, 2025, undefined, adminContext);
 

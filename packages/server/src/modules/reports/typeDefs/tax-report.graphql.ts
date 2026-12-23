@@ -63,9 +63,9 @@ export default gql`
     taxableIncomeLoss: FinancialAmount!
     " loss of the income taxed at specialTaxRate, without the capital loss, as a positive amount, or 0, carried forward against that income only; always 0 when the two rates are the same "
     specialTaxableIncomeLoss: FinancialAmount!
-    " capital loss of the year's securities sales that was offset against the securities dividends and interest of the same year (הפסד הון שוטף), as a positive amount, or 0. Interest on bank deposits is not offset "
+    " capital loss of the year's securities sales that was offset against the securities dividends and interest and the bank deposit interest of the same year (הפסד הון שוטף), as a positive amount, or 0. Other income is not offset "
     capitalLossOffset: FinancialAmount!
-    " capital loss of the year's securities sales left after that offset (הפסד הון מועבר), as a positive amount, or 0: carried forward against capital gains only, never against other income "
+    " capital loss of the year's securities sales left after that offset (הפסד הון מועבר), as a positive amount, or 0: carried forward against capital gains, securities dividends and interest and bank deposit interest, never against other income "
     capitalLoss: FinancialAmount!
     " the two rates differ and one income is in a loss while the other has a profit: the year has both a tax to pay and a loss to carry forward, because a loss is never offset against income of the other rate "
     mixedRateLoss: Boolean!

@@ -567,7 +567,9 @@ export const TaxReport = (): ReactElement => {
                 ) && (
                   <TableRow>
                     <TableCell>
-                      {t('Of it, Capital Loss (carried against capital gains only)')}
+                      {t(
+                        'Of it, Capital Loss (carried against capital gains, dividends and interest only)',
+                      )}
                     </TableCell>
                     <TableCell>{report.capitalLoss.formatted}</TableCell>
                     <TableCell />

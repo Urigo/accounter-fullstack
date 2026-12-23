@@ -82,6 +82,7 @@ function fakeInjector(
             },
           },
           foreignSecurities: { taxCategories: {} },
+          bankDeposits: {},
         }),
       },
     ],
@@ -405,8 +406,9 @@ describe('computeCurrentTax', () => {
 describe('computeCurrentTax with a securities capital result', () => {
   const twoRates = { taxRate: 0.075, specialTaxRate: 0.23 };
 
-  it('offsets a capital loss against securities income only, and carries the rest', () => {
-    // regular-rate income: 400 deposit interest, 150 dividends, and a 2,900 capital loss
+  it('offsets a capital loss against its offset income only, and carries the rest', () => {
+    // regular-rate income: 400 of other income, 150 dividends and deposit interest, and a 2,900
+    // capital loss
     const result = computeCurrentTax({
       ...twoRates,
       taxableIncomeAmount: -1800,
@@ -417,7 +419,7 @@ describe('computeCurrentTax with a securities capital result', () => {
 
     expect(result.capitalLossOffset).toBe(150);
     expect(result.capitalLoss).toBe(2750);
-    // the deposit interest stays taxable
+    // the other income stays taxable
     expect(result.currentTaxExpense).toBeCloseTo(400 * 0.23);
     expect(result.taxableIncomeLoss).toBe(1800);
     expect(result.specialTaxableIncomeLoss).toBe(0);
@@ -464,7 +466,7 @@ describe('computeCurrentTax with a securities capital result', () => {
     expect(result.currentTaxExpense).toBe(0);
   });
 
-  it('uses the whole capital loss when the securities income covers it', () => {
+  it('uses the whole capital loss when the offset income covers it', () => {
     const result = computeCurrentTax({
       ...twoRates,
       taxableIncomeAmount: 0,
@@ -480,6 +482,22 @@ describe('computeCurrentTax with a securities capital result', () => {
       'PREFERRED_RATE',
       'REGULAR_RATE',
     ]);
+    // what the year's own loss left of the offset income is open to a carried capital loss
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(200 * 0.23);
+  });
+
+  it('opens the offset income of a year with no capital loss to a carried one', () => {
+    // 300 of other regular-rate income, 400 of deposit interest and dividends, a 600 capital gain
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 300 + 400 + 600,
+      capitalResultAmount: 600,
+      capitalLossOffsetRoom: 400,
+    });
+
+    expect(result.currentTaxExpense).toBeCloseTo(1300 * 0.23);
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo((400 + 600) * 0.23);
   });
 
   it('taxes a capital gain in its basket and marks the tax on it', () => {

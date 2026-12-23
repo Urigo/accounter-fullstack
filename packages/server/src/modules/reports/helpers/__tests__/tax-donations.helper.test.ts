@@ -26,6 +26,7 @@ function adminContext(donationsTaxCategoryId: string | null): AdminContext {
     ownerId: 'owner',
     general: { taxCategories: { donationsTaxCategoryId } },
     foreignSecurities: { taxCategories: {} },
+    bankDeposits: {},
   } as unknown as AdminContext;
 }
 

@@ -175,7 +175,7 @@
   "{year}: one of the two incomes is in a loss and the other has a profit. A loss is not offset against income taxed at another rate, so the year has both a tax to pay and a loss to carry forward: the tax is the tax rate on the income with the profit, and the loss stays with the income it came from.": "{year}: אחת משתי ההכנסות בהפסד ובשנייה יש רווח. הפסד אינו מקוזז מול הכנסה החייבת בשיעור מס אחר, ולכן בשנה זו יש גם מס לתשלום וגם הפסד להעברה: המס הוא שיעור המס על ההכנסה שברווח, וההפסד נשאר עם ההכנסה שממנה נבע.",
   "Of it, at the Tax Rate": "מתוכו, בשיעור המס",
   "Of it, at the Special Tax Rate": "מתוכו, בשיעור המס המיוחד",
-  "Of it, Capital Loss (carried against capital gains only)": "מתוכו, הפסד הון (מועבר לקיזוז מול רווחי הון בלבד)",
+  "Of it, Capital Loss (carried against capital gains, dividends and interest only)": "מתוכו, הפסד הון (מועבר לקיזוז מול רווחי הון, דיבידנד וריבית בלבד)",
   "Capital Loss Offset Against Securities Dividends and Interest": "הפסד הון שקוזז מול דיבידנד וריבית מניירות ערך",
   "Pick years": "בחירת שנים",
   "Corporate Tax Ruling Compliance Report": "דו\"ח עמידה בהחלטת מיסוי",

@@ -22,6 +22,7 @@ const SECURITIES = 'tax-category-securities-usd';
 const SALE_GAIN = 'tax-category-securities-sale-gain';
 const SALE_EXCHANGE = 'tax-category-securities-sale-exchange';
 const FOREIGN_DIVIDEND = 'tax-category-foreign-dividend';
+const DEPOSIT_INTEREST = 'tax-category-deposit-interest';
 const INCOME = 'tax-category-income';
 const BANK = 'bank-account';
 
@@ -50,6 +51,7 @@ function mockInjector(
               FOREIGN_DIVIDEND_INCOME: FOREIGN_DIVIDEND,
             },
           },
+          bankDeposits: { bankDepositInterestIncomeTaxCategoryId: DEPOSIT_INTEREST },
         }),
       },
     ],
@@ -209,7 +211,7 @@ describe('calculateTaxAmounts with unrealized securities amounts on a regular-ra
 
 describe('calculateTaxAmounts with a securities capital result', () => {
   const REGULAR_RATE = 991;
-  const DEPOSIT_INTEREST = 'tax-category-deposit-interest';
+  const OTHER_REGULAR_RATE_INCOME = 'tax-category-other-regular-rate-income';
   const injector = () =>
     mockInjector([{ key: REGULAR_RATE, tax_treatment: 'REGULAR_RATE_INCOME' }], {
       tax_rate: '7.5',
@@ -230,21 +232,24 @@ describe('calculateTaxAmounts with a securities capital result', () => {
       record(BANK, INCOME, 1000),
       regularRateRecord(BANK, DEPOSIT_INTEREST, 400),
       regularRateRecord(BANK, FOREIGN_DIVIDEND, 150),
+      // on the regular-rate sort code, but not income a capital loss is offset against
+      regularRateRecord(BANK, OTHER_REGULAR_RATE_INCOME, 250),
       regularRateRecord(BANK, SALE_GAIN, 500),
       // the exchange rate loss on the sale, on a sort code with no tax treatment (990)
       record(SALE_EXCHANGE, SECURITIES, 3400),
     ];
-    const profitBeforeTax = 1000 + 400 + 150 + 500 - 3400;
+    const profitBeforeTax = 1000 + 400 + 150 + 250 + 500 - 3400;
 
     const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, profitBeforeTax);
 
     expect(result.securitiesCapitalResult.amount).toBeCloseTo(-2900, 6);
     // the business income is not lowered by the capital loss
     expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
-    expect(result.specialTaxableIncome.amount).toBeCloseTo(400 + 150 - 2900, 6);
-    // the loss is offset against the dividends, not against the deposit interest
-    expect(result.capitalLossOffset).toBeCloseTo(150, 6);
-    expect(result.capitalLoss).toBeCloseTo(2750, 6);
-    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 400 * 0.23, 6);
+    expect(result.specialTaxableIncome.amount).toBeCloseTo(400 + 150 + 250 - 2900, 6);
+    // the loss is offset against the dividends and the deposit interest, and against no other
+    // income of the sort code
+    expect(result.capitalLossOffset).toBeCloseTo(400 + 150, 6);
+    expect(result.capitalLoss).toBeCloseTo(2900 - 550, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 250 * 0.23, 6);
   });
 });

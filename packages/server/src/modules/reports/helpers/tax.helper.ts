@@ -139,6 +139,7 @@ export async function calculateTaxAmounts(
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
+    bankDeposits: { bankDepositInterestIncomeTaxCategoryId },
   } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
 
   const taxRateVariablesPromise = injector
@@ -218,14 +219,17 @@ export async function calculateTaxAmounts(
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
     ].filter(Boolean),
   );
-  // The dividends and interest of securities a capital loss of the same year may be offset
-  // against (section 92(a)(4) of the Income Tax Ordinance). Interest on a bank deposit is not
-  // income of a security, and a local dividend is not taxable income of a company (section 126(b))
-  const securitiesIncomeTaxCategoryIds = new Set(
+  // The income a capital loss may be offset against: the dividends and interest of securities
+  // (section 92(a)(4) of the Income Tax Ordinance) and, by the owner's ruling, the interest on bank
+  // deposits. It is a list of tax categories, not a sort code: any other income booked on the
+  // regular-rate sort codes stays out of it. A local dividend is not taxable income of a company
+  // (section 126(b))
+  const capitalLossOffsetIncomeTaxCategoryIds = new Set(
     [
       securitiesTaxCategories.FOREIGN_DIVIDEND_INCOME,
       securitiesTaxCategories.FOREIGN_BOND_INTEREST_INCOME,
       securitiesTaxCategories.LOCAL_BOND_INTEREST_INCOME,
+      bankDepositInterestIncomeTaxCategoryId,
     ].filter(Boolean),
   );
   // Income under the REGULAR_RATE_INCOME sort codes (991 in the standard chart, e.g. capital gains
@@ -246,9 +250,10 @@ export async function calculateTaxAmounts(
     negate: false,
   };
   // only what is taxed at the regular rate: on another sort code it is not in that income
-  const securitiesIncomeFilter: FilteringOptions = {
+  const capitalLossOffsetIncomeFilter: FilteringOptions = {
     rule: (taxCategoryId, sortCode) =>
-      securitiesIncomeTaxCategoryIds.has(taxCategoryId) && regularRateIncomeSortCodes.has(sortCode),
+      capitalLossOffsetIncomeTaxCategoryIds.has(taxCategoryId) &&
+      regularRateIncomeSortCodes.has(sortCode),
     negate: false,
   };
   const securitiesFairValueFilter: FilteringOptions = {
@@ -264,7 +269,7 @@ export async function calculateTaxAmounts(
     securitiesFairValue,
     donations,
     securitiesCapitalResult,
-    securitiesIncome,
+    capitalLossOffsetIncome,
   ] = recordsByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
     untaxableGiftsFilter,
     finesFilter,
@@ -274,7 +279,7 @@ export async function calculateTaxAmounts(
     securitiesFairValueFilter,
     donationsFilter,
     securitiesCapitalResultFilter,
-    securitiesIncomeFilter,
+    capitalLossOffsetIncomeFilter,
   ]);
 
   let businessTripsExcessExpensesAmount = 0;
@@ -343,7 +348,7 @@ export async function calculateTaxAmounts(
     specialTaxableIncomeAmount: specialTaxableIncome.amount,
     specialTaxRate: regularTaxRate,
     capitalResultAmount: securitiesCapitalResult.amount,
-    capitalLossOffsetRoom: securitiesIncome.amount,
+    capitalLossOffsetRoom: capitalLossOffsetIncome.amount,
   });
 
   return {
@@ -381,7 +386,10 @@ export type TaxBasket = {
   rate: number;
   /** The tax on the basket's income; 0 in a loss */
   tax: number;
-  /** The part of `tax` that is on a capital gain: what a carried capital loss may lower */
+  /**
+   * The part of `tax` that is on a capital gain or on the income a capital loss is offset against
+   * (securities dividends and interest, deposit interest): what a carried capital loss may lower
+   */
   capitalGainTax: number;
   /** The basket's loss as a positive amount, or 0 */
   loss: number;
@@ -389,7 +397,13 @@ export type TaxBasket = {
   lossTax: number;
 };
 
-function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGain = 0): TaxBasket {
+function taxBasket(
+  basket: TaxBasketKey,
+  income: number,
+  rate: number,
+  /** the income of the basket a carried capital loss may be offset against */
+  capitalLossOffsetIncome = 0,
+): TaxBasket {
   const loss = Math.max(0, -income);
   const profit = Math.max(0, income);
   return {
@@ -397,7 +411,7 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
     income,
     rate,
     tax: profit * rate,
-    capitalGainTax: Math.min(profit, Math.max(0, capitalGain)) * rate,
+    capitalGainTax: Math.min(profit, Math.max(0, capitalLossOffsetIncome)) * rate,
     loss,
     lossTax: loss * rate,
   };
@@ -417,10 +431,12 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  *
  * The result of securities sales (`capitalResultAmount`, a part of the special income) is a
  * capital gain or loss. A gain is income of its basket like any other. A loss is offset only
- * against the securities dividends and interest of the same year (`capitalLossOffsetRoom`, also a
- * part of the special income), as far as the basket still has income: section 92(a)(4) of the
- * Income Tax Ordinance. What is left is the `CAPITAL` basket: a loss carried forward against
- * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
+ * against the securities dividends and interest and the deposit interest of the same year
+ * (`capitalLossOffsetRoom`, also a part of the special income), as far as the basket still has
+ * income: section 92(a)(4) of the Income Tax Ordinance, which the owner's ruling extends to
+ * deposit interest. What is left is the `CAPITAL` basket: a loss carried forward against a later
+ * year's capital gains (section 92(b)) and the same kinds of income, which no other income of
+ * this year or a later one absorbs.
  *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
@@ -447,7 +463,10 @@ export function computeCurrentTax({
   specialTaxRate: number;
   /** The realized result of securities sales, included in `specialTaxableIncomeAmount` */
   capitalResultAmount?: number;
-  /** The securities dividends and interest, included in `specialTaxableIncomeAmount` */
+  /**
+   * The income a capital loss may be offset against (securities dividends and interest, deposit
+   * interest), included in `specialTaxableIncomeAmount`
+   */
   capitalLossOffsetRoom?: number;
 }) {
   const separateBaskets = taxRate !== specialTaxRate;
@@ -462,13 +481,22 @@ export function computeCurrentTax({
     Math.max(0, offsetBasketIncome),
   );
   const capitalLoss = capitalLossOfYear - capitalLossOffset;
+  // what a capital loss carried from an earlier year may still be offset against: the capital
+  // gain, and the offset income the year's own capital loss left
+  const carriedCapitalLossRoom =
+    capitalGain + Math.max(0, capitalLossOffsetRoom) - capitalLossOffset;
 
   const rateBaskets: TaxBasket[] = separateBaskets
     ? [
         taxBasket('PREFERRED_RATE', taxableIncomeAmount, taxRate),
-        taxBasket('REGULAR_RATE', specialIncome - capitalLossOffset, specialTaxRate, capitalGain),
+        taxBasket(
+          'REGULAR_RATE',
+          specialIncome - capitalLossOffset,
+          specialTaxRate,
+          carriedCapitalLossRoom,
+        ),
       ]
-    : [taxBasket('ALL', offsetBasketIncome - capitalLossOffset, taxRate, capitalGain)];
+    : [taxBasket('ALL', offsetBasketIncome - capitalLossOffset, taxRate, carriedCapitalLossRoom)];
   const taxBaskets: TaxBasket[] =
     capitalLoss > 0
       ? [...rateBaskets, taxBasket('CAPITAL', -capitalLoss, specialTaxRate)]
@@ -504,7 +532,8 @@ export type DeferredTaxByBasket = Partial<Record<TaxBasketKey, number>>;
  *   amount is booked as deferred tax expense instead, so the year's total tax expense stays the
  *   year's tax.
  *
- * A basket's tax uses the `CAPITAL` asset first, against its tax on a capital gain only; then the
+ * A basket's tax uses the `CAPITAL` asset first, against its tax on a capital gain and on the
+ * income a capital loss is offset against (`capitalGainTax`) only; then the
  * asset of its own basket; then the `ALL` asset: the one booked in years the business had one
  * rate, and by the charges generated before baskets were kept apart. The asset of another rate's
  * basket is never used. In a year with one rate (the `ALL` basket), nothing keeps the two rates'
