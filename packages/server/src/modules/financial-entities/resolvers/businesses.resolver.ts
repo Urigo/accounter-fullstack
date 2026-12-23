@@ -352,7 +352,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
       const multipleMatchesDescriptions: [string, string[]][] = [];
       const nonMatchesDescriptions: string[] = [];
 
-      Array.from(businessIdsPerDescription.entries()).map(async ([description, businessIds]) => {
+      Array.from(businessIdsPerDescription.entries()).map(([description, businessIds]) => {
         if (businessIds.size === 1) {
           descriptionBusinessPairs.push([description, businessIds.values().next().value!]);
           return;
@@ -388,16 +388,11 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         }
       });
 
-      Array.from(businessTransactions.entries())
-        .map(([businessId, transactionIds]) =>
-          transactionIds.map(transactionId =>
-            injector.get(TransactionsProvider).updateTransactions({
-              businessId,
-              transactionIds: [transactionId],
-            }),
-          ),
-        )
-        .flat();
+      await Promise.all(
+        Array.from(businessTransactions.entries()).map(([businessId, transactionIds]) =>
+          injector.get(TransactionsProvider).updateTransactions({ businessId, transactionIds }),
+        ),
+      );
 
       const newBusinessesIds = await Promise.all(
         uniqueDescriptions.map(async description => {

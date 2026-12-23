@@ -305,24 +305,18 @@ export class FinancialEntitiesProvider {
     // convert business
     const businessReplacementPromise =
       entity.type === 'business'
-        ? this.businessesProvider.replaceBusiness(targetEntityId, entityIdToReplace).then(() => {
-            if (deleteEntity)
-              this.businessesOperationProvider.deleteBusinessById(entityIdToReplace);
-          })
+        ? this.businessesProvider.replaceBusiness(targetEntityId, entityIdToReplace)
         : Promise.resolve();
 
     // convert tax category
     const taxCategoryReplacementPromise =
       entity.type === 'tax_category'
-        ? this.taxCategoriesProvider.replaceTaxCategory(
-            targetEntityId,
-            entityIdToReplace,
-            deleteEntity,
-          )
+        ? this.taxCategoriesProvider.replaceTaxCategory(targetEntityId, entityIdToReplace)
         : Promise.resolve();
 
     await Promise.all([businessReplacementPromise, taxCategoryReplacementPromise]);
 
+    // also deletes the business or tax category row
     if (deleteEntity) {
       await this.deleteFinancialEntityById(entityIdToReplace);
     }
