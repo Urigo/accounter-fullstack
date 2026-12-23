@@ -20,8 +20,6 @@ docker/
 !.yarn/versions
 yarn.lock
 
-.bob/
-
 .changeset/
 CHANGELOG.md
 **/.DS_Store

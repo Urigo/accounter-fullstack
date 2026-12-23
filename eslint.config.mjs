@@ -46,7 +46,6 @@ export default [
       'packages/*/bench/',
       '**/.eslintrc.cjs',
       '**/.*rc.*js',
-      '**/.bob/',
       '**/tsup.config.ts',
       '.pnp.*',
       '.yarn/',

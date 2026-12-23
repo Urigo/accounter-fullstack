@@ -58,10 +58,10 @@ foreign appendix (2000) or a capital-gains appendix (30xx).
 
 - Primary consumer: `@accounter/server` (GraphQL resolver building the 1214 for the annual-audit
   workflow, step 18 "Generate 1214 Report").
-- Runtime: Node ≥ 20. **No Node-only APIs in the package's own code** (no `fs`, no `import.meta.url`
-  file reads) — layouts are compiled into the bundle. Browsers need a `buffer` polyfill:
-  `iconv-lite` (§5.5) requires Node's `buffer` module.
-- Published like the sibling generators (`bob-the-bundler`, ESM + CJS, typings).
+- Runtime: Node ≥ 22.12. **No Node-only APIs in the package's own code** (no `fs`, no
+  `import.meta.url` file reads) — layouts are compiled into the bundle. Browsers need a `buffer`
+  polyfill: `iconv-lite` (§5.5) requires Node's `buffer` module.
+- Published like the sibling generators (`tsc`, ESM with typings).
 
 ---
 
@@ -1696,7 +1696,7 @@ phone prefix on the numeric field 822 (padding as specified).
 ### 13.9 CI
 
 `.github/workflows/opcn1214-generator-test.yml`: Node 22/24/26, `yarn install --immutable`,
-`typecheck` (src + tests + scripts via `tsconfig.typecheck.json`), `build` (lint + bob), `test`.
+`typecheck` (src + tests + scripts via `tsconfig.typecheck.json`), `build` (lint + tsc), `test`.
 Locally use the package scripts (`yarn workspace @accounter/opcn1214-generator test --run`); the
 root `yarn test` also runs these tests but its global setup needs Postgres. Tests that read files
 (SPEC.md, CSVs, goldens) resolve paths with `new URL(…, import.meta.url)` because the root runner
