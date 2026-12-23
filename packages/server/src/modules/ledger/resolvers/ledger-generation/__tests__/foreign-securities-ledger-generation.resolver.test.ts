@@ -55,10 +55,11 @@ vi.mock('../../../../charges/helpers/common.helper.js', async importOriginal => 
  *    the difference as a price gain or loss; a second, local-currency entry books its rate PnL, so
  *    the securities account gives up the units at the rate they were bought at.
  *
- * An action whose event date (trade, redemption or payment date) is not the day the bank moved its
- * cash is booked against the securities clearing account on the event date, at that day's rate;
- * the bank settles the clearing account on its own day, at its own rate, and an exchange-difference
- * entry books what the rate moved in between.
+ * An action whose event date (trade, redemption or payment date) is not both of the bank row's
+ * dates is booked against the securities clearing account on the event date, at that day's rate;
+ * the bank row settles the clearing account on its own dates (its event date as the invoice date,
+ * its debit date as the value date), at its own rate, and an exchange-difference entry books what
+ * the rate moved in between.
  *
  * All IDs, amounts, rates and dates below are made up.
  */
@@ -552,14 +553,18 @@ function dated(record: IGetLedgerRecordsByChargesIdsResult) {
   };
 }
 
-/** The bank's leg of an action split through the clearing account: its amounts on its own day */
+/**
+ * The bank's leg of an action split through the clearing account: its amounts on the bank row's own
+ * dates, the debit date (`day`) and the row's event date (`eventDay`, the same day unless given)
+ */
 function cashLegRecord(params: {
   cashIn: boolean;
   foreign: number;
   local: number;
   day: TimelessDateString;
+  eventDay?: TimelessDateString;
 }) {
-  const { cashIn, foreign, local, day } = params;
+  const { cashIn, foreign, local, day, eventDay = day } = params;
   return {
     currency: Currency.Usd,
     debit1: cashIn ? BANK_USD : CLEARING,
@@ -574,7 +579,7 @@ function cashLegRecord(params: {
     credit2: null,
     creditForeign2: null,
     creditLocal2: null,
-    invoiceDate: day,
+    invoiceDate: eventDay,
     valueDate: day,
   };
 }
@@ -899,11 +904,17 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
             invoiceDate: TRADED_ON,
             valueDate: TRADED_ON,
           },
-          // the bank pays the clearing account on its own day, at its own rate
-          cashLegRecord({ cashIn: false, foreign: 1000, local: 3800, day: DEBITED_ON }),
+          // the bank pays the clearing account on its row's own dates, at its own rate
+          cashLegRecord({
+            cashIn: false,
+            foreign: 1000,
+            local: 3800,
+            day: DEBITED_ON,
+            eventDay: TRADED_ON,
+          }),
           {
             ...localRecord(EXCHANGE_RATE_TAX_CATEGORY_ID, CLEARING, 100),
-            invoiceDate: DEBITED_ON,
+            invoiceDate: TRADED_ON,
             valueDate: DEBITED_ON,
           },
         ]);
@@ -952,10 +963,16 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
             invoiceDate: TRADED_ON,
             valueDate: TRADED_ON,
           }),
-          cashLegRecord({ cashIn: true, foreign: 1100, local: 1100 * 3.8, day: DEBITED_ON }),
+          cashLegRecord({
+            cashIn: true,
+            foreign: 1100,
+            local: 1100 * 3.8,
+            day: DEBITED_ON,
+            eventDay: TRADED_ON,
+          }),
           {
             ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 110),
-            invoiceDate: DEBITED_ON,
+            invoiceDate: TRADED_ON,
             valueDate: DEBITED_ON,
           },
         ]);
@@ -1863,16 +1880,28 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
       expect(errors).toEqual([]);
 
-      // the reversal is booked on its own day, at the rate of the dividend it cancels
+      // the reversal is booked on the day of the dividend it cancels, at its rate, against the
+      // clearing account; the bank row pays the clearing account back on its own day
       const reversal = records.find(
         record => record.debit_entity1 === TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
       )!;
-      expect(reversal.value_date).toBe(LATER_DAY);
-      expect(summarize(reversal)).toMatchObject({
+      expect(dated(reversal)).toMatchObject({
+        credit1: CLEARING,
         debitLocal1: usd(1250).local,
         creditLocal1: usd(1000).local,
         creditLocal2: usd(250).local,
+        invoiceDate: DAY,
+        valueDate: DAY,
       });
+      expect(records.map(dated)).toContainEqual(
+        cashLegRecord({
+          cashIn: false,
+          foreign: 1000,
+          local: 1000 * LATER_USD_RATE,
+          day: LATER_DAY,
+        }),
+      );
+      expect(netByEntity(records, 'local').get(CLEARING) ?? 0).toBeCloseTo(0, 6);
 
       const foreign = netByEntity(records, 'foreign');
       expect(foreign.get(BANK_USD)).toBeCloseTo(992);
@@ -2765,7 +2794,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
     const EVENT_RATES: MockRate[] = [...RATES, [Currency.Usd, EVENT_DAY, 3.45]];
     const flatLot = () => buyExecution('execution-buy', FLAT_RATE_PURCHASE_DAYS[0]!, 10, 1000);
 
-    it('prices a dividend at its payment date, not the day its cash was debited', async () => {
+    it('prices a dividend at its trade date, not its payment date or the day its cash was debited', async () => {
       const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
 
       const { records, errors } = await generate({
@@ -2786,27 +2815,64 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
       expect(errors).toEqual([]);
       expect(records.map(dated)).toEqual([
-        // the income, on the payment date at its rate, owed by the clearing account
+        // the income, on the trade date at its rate, owed by the clearing account
         expect.objectContaining({
           debit1: CLEARING,
           debitForeign1: 1000,
-          debitLocal1: 3450,
+          debitLocal1: 3400,
           credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
-          creditLocal1: 3450,
-          invoiceDate: EVENT_DAY,
-          valueDate: EVENT_DAY,
+          creditLocal1: 3400,
+          invoiceDate: '2025-03-05',
+          valueDate: '2025-03-05',
         }),
         // the bank collects it on the debit date at that day's rate
         cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
         // and the dollar's rise between the two days is an exchange gain
         {
-          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 100),
           invoiceDate: DAY,
           valueDate: DAY,
         },
       ]);
       expect(records[0]!.description).not.toMatch(/rate of/);
       expect(records[2]!.description).toMatch(/^Exchange rate difference: /);
+    });
+
+    it('prices an interest payment at its payment date', async () => {
+      const transaction = buildTransaction({ id: 'transaction-interest', amount: '1000' });
+
+      const { records, errors } = await generate({
+        transactions: [transaction],
+        executions: {
+          [transaction.id]: buildExecution({
+            id: 'execution-interest',
+            trade_type: TRADE_TYPES.interest,
+            payment_type: 'ריבית',
+            trade_date: '2025-03-05',
+            value_date: DAY,
+            settlement_date: DAY,
+            payment_date: EVENT_DAY,
+          }),
+        },
+        rates: [...EVENT_RATES, [Currency.Usd, '2025-03-05', 3.4]],
+      });
+
+      expect(errors).toEqual([]);
+      expect(records.map(dated)).toEqual([
+        expect.objectContaining({
+          debit1: CLEARING,
+          debitLocal1: 3450,
+          creditLocal1: 3450,
+          invoiceDate: EVENT_DAY,
+          valueDate: EVENT_DAY,
+        }),
+        cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
+        {
+          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+          invoiceDate: DAY,
+          valueDate: DAY,
+        },
+      ]);
     });
 
     it('flags an entry its event date books into the locked period', async () => {
@@ -2921,7 +2987,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
 
         const { records, errors } = await generate({
           transactions: [transaction],
-          executions: { [transaction.id]: dividendOnEventDay({ payment_date: DAY }) },
+          executions: { [transaction.id]: dividendOnEventDay({ trade_date: DAY }) },
           rates: EVENT_RATES,
         });
 
@@ -2937,7 +3003,37 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
         ]);
       });
 
-      it('books withheld tax with the income, on the payment date', async () => {
+      it('keeps the bank row\'s own dates on its record when the bank posted it after the event', async () => {
+        // paid and debited on DAY, at 3.50, but posted by the bank a week later
+        const transaction = {
+          ...buildTransaction({ id: 'transaction-dividend', amount: '1000' }),
+          event_date: LATER_DAY,
+        };
+
+        const { records, errors } = await generate({
+          transactions: [transaction],
+          executions: { [transaction.id]: dividendOnEventDay({ trade_date: DAY }) },
+          rates: EVENT_RATES,
+        });
+
+        expect(errors).toEqual([]);
+        expect(records.map(dated)).toEqual([
+          // the income on the day it was paid
+          expect.objectContaining({
+            debit1: CLEARING,
+            debitLocal1: 3500,
+            credit1: TAX_CATEGORIES.FOREIGN_DIVIDEND_INCOME,
+            creditLocal1: 3500,
+            invoiceDate: DAY,
+            valueDate: DAY,
+          }),
+          // the bank row's record: its event date as the invoice date, its debit date as the
+          // value date; the rate is the same day's, so nothing is left on the clearing account
+          cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY, eventDay: LATER_DAY }),
+        ]);
+      });
+
+      it('books withheld tax with the income, on the event date', async () => {
         // 1,250 declared, 250 withheld abroad, 1,000 received
         const transaction = buildTransaction({ id: 'transaction-dividend', amount: '1000' });
 
