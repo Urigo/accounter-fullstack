@@ -44,8 +44,42 @@ function mutatesVault(url: string, init?: RequestInit): boolean {
   return isVaultWrite(url, init) && !SESSION_ENDPOINTS.has(url);
 }
 
+const TOKEN_PATH = '/api/token';
+const TOKEN_HEADER = 'X-Scraper-Token';
+
+let tokenRequest: Promise<string> | null = null;
+
+/**
+ * The server's per-process token, read same-origin from `/api/token`. No other origin can read
+ * that response (there are no CORS headers), so another page cannot borrow the token to call
+ * the API or start a scrape. The promise is shared so concurrent callers fetch it once.
+ */
+export function serverToken(): Promise<string> {
+  tokenRequest ??= fetch(TOKEN_PATH)
+    .then(async res => {
+      if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
+      const body = (await res.json()) as { token?: unknown };
+      if (typeof body.token !== 'string' || body.token === '') {
+        throw new ApiError(500, 'missing server token');
+      }
+      return body.token;
+    })
+    .catch((err: unknown) => {
+      tokenRequest = null;
+      throw err;
+    });
+  return tokenRequest;
+}
+
+/** Drops the cached token; the next request reads it again (used by tests). */
+export function clearServerToken(): void {
+  tokenRequest = null;
+}
+
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const headers = new Headers(init?.headers);
+  headers.set(TOKEN_HEADER, await serverToken());
+  const res = await fetch(url, { ...init, headers });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: unknown };
     // A refused field comes back as a reason string; a schema failure as a list of issues, which

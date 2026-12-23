@@ -3,30 +3,33 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import React from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Config } from '../screens/config/config.js';
+import { clearServerToken } from '../lib/api.js';
+import { stubFetch } from './helpers/fetch.js';
 
 function mockFetchEmpty() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      if (url === '/api/vault/sources') return { ok: true, json: async () => [] } as Response;
-      if (url === '/api/vault/accounts') return { ok: true, json: async () => [] } as Response;
-      if (url === '/api/vault/settings')
-        return {
-          ok: true,
-          json: async () => ({
-            showBrowser: false,
-            concurrentScraping: true,
-          }),
-        } as Response;
-      return { ok: false, json: async () => ({}) } as Response;
-    }),
-  );
+  stubFetch(async (url: string) => {
+    if (url === '/api/vault/sources') return { ok: true, json: async () => [] } as Response;
+    if (url === '/api/vault/accounts') return { ok: true, json: async () => [] } as Response;
+    if (url === '/api/vault/settings')
+      return {
+        ok: true,
+        json: async () => ({
+          showBrowser: false,
+          concurrentScraping: true,
+        }),
+      } as Response;
+    return { ok: false, json: async () => ({}) } as Response;
+  });
 }
 
 beforeEach(() => {
   mockFetchEmpty();
+});
+
+afterEach(() => {
+  clearServerToken();
 });
 
 describe('Config tab navigation', () => {

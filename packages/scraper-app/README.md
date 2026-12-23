@@ -178,10 +178,41 @@ app and kept in the encrypted vault, not in the environment.
 `VITE_`-prefixed variable to the browser bundle. The UI reads none, and `vite.config.ts` takes
 `PORT` from the shell, not from those files. Never put a secret in a `VITE_` variable.
 
-| Variable | Default | Read by                       | Description                                                                                                                                                                                |
-| -------- | ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PORT`   | `4001`  | server, `vite.config.ts`      | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                        |
-| `DEBUG`  | unset   | playwright (via the scrapers) | Library debug output: `DEBUG=pw:api` logs every Playwright call, `DEBUG=pw:protocol` every browser protocol message. Local troubleshooting only: it can include page data and credentials. |
+| Variable        | Default     | Read by                       | Description                                                                                                                                                                                                     |
+| --------------- | ----------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`          | `4001`      | server, `vite.config.ts`      | HTTP port the Fastify server listens on. `dev:ui` proxies `/api` and `/ws` to the same port, so set it for both when you change it.                                                                             |
+| `HOST`          | `127.0.0.1` | server                        | Network interface to listen on. Keep the default unless you deliberately need another machine to reach the app (see [Network exposure](#network-exposure)).                                                     |
+| `ALLOWED_HOSTS` | unset       | server                        | Comma-separated hostnames (no scheme; ports are ignored) accepted in `Host`/`Origin` in addition to loopback and a specific non-wildcard `HOST`. Needed when `HOST=0.0.0.0` or `::` exposes the app on the LAN. |
+| `DEBUG`         | unset       | playwright (via the scrapers) | Library debug output: `DEBUG=pw:api` logs every Playwright call, `DEBUG=pw:protocol` every browser protocol message. Local troubleshooting only: it can include page data and credentials.                      |
+
+## Network exposure
+
+The app holds decrypted bank credentials in memory while a vault is open, so it is locked down by
+default:
+
+- The server listens only on loopback (`127.0.0.1`). Reach it at
+  [http://localhost:4001](http://localhost:4001); another device on your network cannot connect.
+- Requests whose `Host` is not loopback (or explicitly listed in `ALLOWED_HOSTS`) are refused with
+  `403`, which stops DNS rebinding from a page on another site. Requests with an `Origin` from a
+  foreign site are refused too, including WebSocket upgrades.
+- Every `/api/*` route except `GET /api/token` requires the per-process token in the
+  `X-Scraper-Token` header, and `/ws` requires it as the first message on the socket. The UI reads
+  the token same-origin from `GET /api/token`; no CORS headers are sent, so other web pages cannot
+  read it. This blocks cross-site request forgery and cross-site WebSocket hijacking, including from
+  another local dev server on a different port. `/healthz` stays open for probes.
+
+To listen on another interface, opt in explicitly:
+
+```bash
+HOST=0.0.0.0 ALLOWED_HOSTS=scraper.lan,192.168.1.20 node packages/scraper-app/dist/server/index.js
+```
+
+> **Do not expose this app to untrusted networks.** The token protects against browser-based
+> attacks; it is not user authentication. Anyone who can connect to the port and send an allowed
+> `Host` header can call `GET /api/token` and read the decrypted vault while it is open. Put a
+> TLS-terminating reverse proxy with authentication in front of it, or keep it on loopback and use a
+> tunnel/VPN, if it must be reached remotely. On a wildcard bind (`0.0.0.0` or `::`) the LAN address
+> you browse to has to be named in `ALLOWED_HOSTS`; loopback names keep working.
 
 Test-only: `src/server/__tests__/graphql-client.integration.test.ts` reads `ACCOUNTER_SERVER_URL`
 (default `http://localhost:4000/graphql`) and `SCRAPER_API_KEY` from the shell, or from a `.env` it

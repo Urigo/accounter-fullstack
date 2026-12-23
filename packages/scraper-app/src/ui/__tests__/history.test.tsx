@@ -5,12 +5,11 @@ import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { History, formatDuration } from '../screens/history.js';
 import type { RunRecord } from '../../shared/types.js';
+import { clearServerToken } from '../lib/api.js';
+import { stubFetch } from './helpers/fetch.js';
 
 function mockFetch(records: RunRecord[], persisted = true) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => ({ records, persisted }) }) as Response),
-  );
+  return stubFetch(() => ({ ok: true, json: async () => ({ records, persisted }) }) as Response);
 }
 
 const BASE_TIME = '2024-06-01T10:00:00.000Z';
@@ -30,6 +29,7 @@ function makeRecord(overrides: Partial<RunRecord> = {}): RunRecord {
 }
 
 afterEach(() => {
+  clearServerToken();
   vi.unstubAllGlobals();
 });
 
@@ -81,8 +81,7 @@ describe('History screen', () => {
   });
 
   it('Refresh button re-fetches data', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ records: [], persisted: true }) }) as Response);
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = stubFetch(() => ({ ok: true, json: async () => ({ records: [], persisted: true }) }) as Response);
 
     render(<History />);
     await waitFor(() => screen.getByText(/no scrape runs recorded yet/i));

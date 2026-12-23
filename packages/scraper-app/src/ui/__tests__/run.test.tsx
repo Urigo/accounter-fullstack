@@ -5,7 +5,9 @@ import { userEvent } from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Run } from '../screens/run.js';
+import { clearServerToken } from '../lib/api.js';
 import { useRunSocket } from '../lib/ws.js';
+import { TEST_SERVER_TOKEN, stubFetch } from './helpers/fetch.js';
 
 function RunWithSocket(props: { onNavigateAccounts?: () => void }) {
   const socket = useRunSocket();
@@ -46,14 +48,12 @@ beforeEach(() => {
   MockWebSocketCtor.CLOSED = 3;
   vi.stubGlobal('WebSocket', MockWebSocketCtor);
   // Stub fetch → empty sources list
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => ({ ok: true, json: async () => [] }) as Response),
-  );
+  stubFetch(() => ({ ok: true, json: async () => [] }) as Response);
 });
 
 afterEach(() => {
   wsInstance = null;
+  clearServerToken();
   vi.unstubAllGlobals();
 });
 
@@ -73,17 +73,17 @@ function push(msg: object) {
 describe('Run screen', () => {
   it('"Run" button fires run-start message', async () => {
     // provide one source so the button is not disabled due to no selection
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => [{ id: 'src-1', type: 'poalim', userCode: 'u', password: 'p' }],
-      }) as Response),
-    );
+    stubFetch(() => ({
+      ok: true,
+      json: async () => [{ id: 'src-1', type: 'poalim', userCode: 'u', password: 'p' }],
+    }) as Response);
 
     render(<RunWithSocket />);
     await waitFor(() => expect(screen.queryByRole('button', { name: /^run$/i })).toBeTruthy());
 
+    await waitFor(() =>
+      expect(ws().sent).toContainEqual({ type: 'auth', token: TEST_SERVER_TOKEN }),
+    );
     await userEvent.click(screen.getByRole('button', { name: /^run$/i }));
 
     expect(ws().sent).toContainEqual(
@@ -156,19 +156,16 @@ describe('Run screen', () => {
   });
 
   it('task-error for accounts not set up → keeps the steps and re-runs only that source', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url === '/api/vault/settings'
-            ? { accounterWebUrl: 'http://localhost:3001' }
-            : [
-                { id: 'src-1', type: 'leumi', username: 'u', password: 'p' },
-                { id: 'src-2', type: 'poalim', userCode: 'u', password: 'p' },
-              ],
-      }) as Response),
-    );
+    stubFetch(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/api/vault/settings'
+          ? { accounterWebUrl: 'http://localhost:3001' }
+          : [
+              { id: 'src-1', type: 'leumi', username: 'u', password: 'p' },
+              { id: 'src-2', type: 'poalim', userCode: 'u', password: 'p' },
+            ],
+    }) as Response);
 
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
@@ -214,16 +211,13 @@ describe('Run screen', () => {
   });
 
   it('task-accounts-pending → pauses with the accounts; check again and cancel answer the server', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url === '/api/vault/settings'
-            ? { accounterWebUrl: 'http://localhost:3001' }
-            : [{ id: 'src-1', type: 'leumi', username: 'u', password: 'p' }],
-      }) as Response),
-    );
+    stubFetch(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/api/vault/settings'
+          ? { accounterWebUrl: 'http://localhost:3001' }
+          : [{ id: 'src-1', type: 'leumi', username: 'u', password: 'p' }],
+    }) as Response);
     const onNavigateAccounts = vi.fn();
     render(<RunWithSocket onNavigateAccounts={onNavigateAccounts} />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
@@ -277,16 +271,13 @@ describe('Run screen', () => {
   });
 
   it('task-restatements-pending → asks which to update; apply answers the server', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) => ({
-        ok: true,
-        json: async () =>
-          url === '/api/vault/settings'
-            ? {}
-            : [{ id: 'src-1', type: 'otsar-hahayal', username: 'u', password: 'p' }],
-      }) as Response),
-    );
+    stubFetch(async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/api/vault/settings'
+          ? {}
+          : [{ id: 'src-1', type: 'otsar-hahayal', username: 'u', password: 'p' }],
+    }) as Response);
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
 
@@ -346,13 +337,10 @@ describe('Run screen', () => {
   });
 
   it('run-complete → summary panel renders; Run button re-enabled', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: true,
-        json: async () => [{ id: 'src-1', type: 'poalim', userCode: 'u', password: 'p' }],
-      }) as Response),
-    );
+    stubFetch(() => ({
+      ok: true,
+      json: async () => [{ id: 'src-1', type: 'poalim', userCode: 'u', password: 'p' }],
+    }) as Response);
 
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));

@@ -6,7 +6,19 @@ import {
   type IsracardCardsTransactionsList,
 } from '@accounter/modern-poalim-scraper';
 import type { SourceType } from '../shared/source-types.js';
-import { ClientMessageSchema, type ServerMessage, type TxnType } from '../shared/ws-protocol.js';
+import {
+  AuthMessageSchema,
+  ClientMessageSchema,
+  type ServerMessage,
+  type TxnType,
+} from '../shared/ws-protocol.js';
+import {
+  checkHostAndOrigin,
+  createAccessPolicy,
+  tokensMatch,
+  WS_UNAUTHORIZED_CLOSE_CODE,
+  type AccessPolicy,
+} from './access-control.js';
 import { AccountsGate } from './accounts-gate.js';
 import type { ValidatedPayload } from './check-accounts.js';
 import { dropIgnored } from './filter-payload.js';
@@ -1401,14 +1413,27 @@ function buildTask(
 /** The sources whose months are uploaded as they are read. */
 const STREAMED_SOURCES: ReadonlySet<SourceType> = new Set(['isracard', 'amex', 'cal', 'discount']);
 
-export async function registerWebSocketRoute(app: FastifyInstance): Promise<void> {
+/** Time an unauthenticated socket may stay open before it is closed. */
+const WS_AUTH_TIMEOUT_MS = 10_000;
+
+export async function registerWebSocketRoute(
+  app: FastifyInstance,
+  policy: AccessPolicy = createAccessPolicy(),
+): Promise<void> {
   await app.register(websocketPlugin);
 
   app.get(
     '/ws',
     {
       websocket: true,
-      preValidation: async (_req, reply) => {
+      preValidation: async (req, reply) => {
+        // StartRun is only one reason to reject a cross-site upgrade; check the headers here too,
+        // so the route is safe even when mounted without the global request guard.
+        const perimeter = checkHostAndOrigin(req.headers, policy);
+        if (!perimeter.ok) {
+          await reply.status(403).send({ error: perimeter.error });
+          return;
+        }
         if (isLocked()) {
           await reply.status(401).send({ error: 'vault-locked' });
         }
@@ -1416,7 +1441,15 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
     },
     (socket: WebSocket, _req) => {
       socket.on('error', err => app.log.error({ err }, '[ws] socket error'));
-      send(socket, { type: 'connected' });
+
+      // Nothing is accepted and no `connected` ack is sent until the client proves it holds the
+      // server token. This is what stops another page (or another local dev server) from driving
+      // a scrape through the browser's WebSocket connection.
+      let authenticated = false;
+      const authTimeout = setTimeout(() => {
+        if (!authenticated) socket.close(WS_UNAUTHORIZED_CLOSE_CODE, 'unauthorized');
+      }, WS_AUTH_TIMEOUT_MS);
+      authTimeout.unref?.();
 
       const emit = (msg: ServerMessage) => send(socket, msg);
       let activeOtpManager: OtpManager | null = null;
@@ -1428,7 +1461,25 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
         try {
           parsed = JSON.parse(raw.toString());
         } catch {
+          if (!authenticated) {
+            socket.close(WS_UNAUTHORIZED_CLOSE_CODE, 'unauthorized');
+            return;
+          }
           app.log.warn('[ws] non-JSON message received');
+          return;
+        }
+
+        if (!authenticated) {
+          const auth = AuthMessageSchema.safeParse(parsed);
+          if (!auth.success || !tokensMatch(auth.data.token, policy.token)) {
+            app.log.warn('[ws] rejected unauthenticated connection');
+            send(socket, { type: 'error', message: 'Unauthorized' });
+            socket.close(WS_UNAUTHORIZED_CLOSE_CODE, 'unauthorized');
+            return;
+          }
+          authenticated = true;
+          clearTimeout(authTimeout);
+          send(socket, { type: 'connected' });
           return;
         }
 
@@ -1554,6 +1605,7 @@ export async function registerWebSocketRoute(app: FastifyInstance): Promise<void
       });
 
       socket.on('close', () => {
+        clearTimeout(authTimeout);
         // Nobody is left to answer a paused task: end it rather than hold the bank session.
         activeAccountsGate?.cancelAll();
         // Restatements wait on the user too; with nobody to ask, skip them (they come back).

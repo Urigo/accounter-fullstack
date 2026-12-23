@@ -5,6 +5,8 @@ import { userEvent } from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsTab } from '../screens/config/settings-tab.js';
+import { clearServerToken } from '../lib/api.js';
+import { stubFetch } from './helpers/fetch.js';
 
 const DEFAULT_SETTINGS = {
   showBrowser: false,
@@ -15,7 +17,7 @@ const DEFAULT_SETTINGS = {
 
 function mockFetch(settings: typeof DEFAULT_SETTINGS & { accounterWebUrl?: string } = DEFAULT_SETTINGS) {
   let current = { ...settings };
-  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+  const fetchMock = stubFetch(async (url: string, options?: RequestInit) => {
     if (url === '/api/vault/settings') {
       if (!options || options.method !== 'PUT') {
         return { ok: true, json: async () => ({ ...current }) } as Response;
@@ -26,7 +28,6 @@ function mockFetch(settings: typeof DEFAULT_SETTINGS & { accounterWebUrl?: strin
     }
     return { ok: false, json: async () => ({}) } as Response;
   });
-  vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
 
@@ -35,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearServerToken();
   vi.unstubAllGlobals();
 });
 

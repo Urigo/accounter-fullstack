@@ -2,6 +2,7 @@ import '@fastify/websocket'; // type augmentation for app.injectWS
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getServerToken, WS_UNAUTHORIZED_CLOSE_CODE } from '../access-control.js';
 import { appendRun } from '../history.js';
 import { startRun } from '../scrape-runner.js';
 import { registerWebSocketRoute } from '../websocket.js';
@@ -81,9 +82,11 @@ function makeClient() {
 async function openSocket(
   client: ReturnType<typeof makeClient>,
 ): Promise<WebSocket> {
-  return app.injectWS('/ws', undefined, {
+  const ws = await app.injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
     onInit: (w: WebSocket) => w.on('message', client.onMessage),
   });
+  ws.send(JSON.stringify({ type: 'auth', token: getServerToken() }));
+  return ws;
 }
 
 beforeEach(async () => {
@@ -97,9 +100,68 @@ afterEach(async () => {
 });
 
 describe('WebSocket /ws', () => {
-  it('sends connected ack immediately on connection', async () => {
+  it('sends connected ack once the socket authenticates', async () => {
     const client = makeClient();
     const ws = await openSocket(client);
+    expect(await client.next()).toEqual({ type: 'connected' });
+    ws.close();
+  });
+
+  it('stays silent until the auth message arrives', async () => {
+    const client = makeClient();
+    const ws = await app.injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
+      onInit: (w: WebSocket) => w.on('message', client.onMessage),
+    });
+    ws.send(JSON.stringify({ type: 'ping' }));
+    expect(await client.next()).toEqual({ type: 'error', message: 'Unauthorized' });
+    ws.close();
+  });
+
+  it('does not process run-start before authenticating', async () => {
+    vi.mocked(startRun).mockClear();
+    const client = makeClient();
+    const ws = await app.injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
+      onInit: (w: WebSocket) => w.on('message', client.onMessage),
+    });
+    ws.send(JSON.stringify({ type: 'run-start', sourceIds: ['src-1'] }));
+    expect(await client.next()).toEqual({ type: 'error', message: 'Unauthorized' });
+    expect(startRun).not.toHaveBeenCalled();
+    ws.close();
+  });
+
+  it('rejects a wrong token and closes with the unauthorized code', async () => {
+    const client = makeClient();
+    const ws = await app.injectWS('/ws', { headers: { host: 'localhost:4001' } }, {
+      onInit: (w: WebSocket) => w.on('message', client.onMessage),
+    });
+    const closed = new Promise<number>(resolve => ws.on('close', code => resolve(code)));
+    ws.send(JSON.stringify({ type: 'auth', token: 'wrong-token' }));
+    expect(await client.next()).toEqual({ type: 'error', message: 'Unauthorized' });
+    expect(await closed).toBe(WS_UNAUTHORIZED_CLOSE_CODE);
+  });
+
+  it('rejects a cross-site upgrade Origin', async () => {
+    await expect(
+      app.injectWS('/ws', {
+        headers: { host: 'localhost:4001', origin: 'http://evil.example' },
+      }),
+    ).rejects.toThrow(/403/);
+  });
+
+  it('rejects a foreign Host on upgrade (DNS rebinding)', async () => {
+    await expect(
+      app.injectWS('/ws', { headers: { host: 'evil.example' } }),
+    ).rejects.toThrow(/403/);
+  });
+
+  it('accepts the Vite dev server origin on loopback', async () => {
+    const client = makeClient();
+    const ws = await app.injectWS(
+      '/ws',
+      { headers: { host: 'localhost:4001', origin: 'http://localhost:5173' } },
+      { onInit: (w: WebSocket) => w.on('message', client.onMessage) },
+    );
+    ws.send(JSON.stringify({ type: 'auth', token: getServerToken() }));
     expect(await client.next()).toEqual({ type: 'connected' });
     ws.close();
   });
