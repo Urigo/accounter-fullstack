@@ -163,10 +163,10 @@ sort code (`components/common/forms` and `components/common/modals`) load what t
 ## Components shared with urql screens
 
 Some components the business page shows are shared with urql screens and read a urql fragment: the
-transactions, documents and ledger tables, the security tables, the tax category form and the
-document drafts. A Relay query reads their fields through a copy of the urql fragment, spread with
-`@relay(mask: false)`, and hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds
-the copies, written by a command:
+transactions, documents and ledger tables, the security tables and the document drafts. A Relay
+query reads their fields through a copy of the urql fragment, spread with `@relay(mask: false)`, and
+hands the data over with `asUrqlFragment`. `shared-fragments.ts` holds the copies, written by a
+command:
 
 ```bash
 yarn workspace @accounter/client mirror:fragments

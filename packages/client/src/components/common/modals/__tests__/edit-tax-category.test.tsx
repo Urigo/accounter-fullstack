@@ -10,14 +10,14 @@ vi.mock('../../../../relay/form-query.js', () => ({ useFormQuery: useFormQueryMo
 /** The form has its own tests; here only what the modal hands it matters */
 vi.mock('../../forms/tax-category-form.js', () => ({
   TaxCategoryForm: ({
-    data,
+    taxCategory,
     onSaved,
   }: {
-    data: { id: string };
+    taxCategory: { id: string };
     onSaved: (id: string) => void;
   }): ReactElement => (
-    <button type="button" onClick={() => onSaved(data.id)}>
-      form for {data.id}
+    <button type="button" onClick={() => onSaved(taxCategory.id)}>
+      form for {taxCategory.id}
     </button>
   ),
 }));

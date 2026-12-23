@@ -71,8 +71,8 @@ page, the tax category page and the VAT monthly report read through Relay instea
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
-- Components the business page shares with urql screens (tables, the tax category form) keep their
-  urql fragments. Relay queries read those fields through generated copies
+- Components the business page shares with urql screens (tables, document drafts) keep their urql
+  fragments. Relay queries read those fields through generated copies
   (`src/relay/shared-fragments.ts`). After changing one of those fragments, run
   `yarn workspace @accounter/client mirror:fragments` and `yarn generate:relay`, or
   `shared-fragments.test.ts` fails.
