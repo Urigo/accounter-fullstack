@@ -15,6 +15,7 @@ export const folderContentSchema = z.object({
   files: filesSchema,
   kind: z.string().optional(),
   incompleteSearch: z.boolean().optional(),
+  nextPageToken: z.string().optional(),
 });
 
 export type DriveFolderContent = z.infer<typeof folderContentSchema>;
