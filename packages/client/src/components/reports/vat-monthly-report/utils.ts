@@ -1,7 +1,8 @@
 import { format, subMonths } from 'date-fns';
-import type { Pcn874RecordType, VatReportFilter } from '../../../gql/graphql.js';
+import type { Pcn874RecordType } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { t } from '../../../i18n/index.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 
 /**
  * The month the VAT report opens on by default: the previous month. The current month is still

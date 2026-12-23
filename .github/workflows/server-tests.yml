@@ -4,6 +4,17 @@ on:
   # Allow running the suite on demand, e.g. against a branch whose PR the path
   # filter below skipped, or to re-run after a flake without an empty commit.
   workflow_dispatch:
+    inputs:
+      coverage:
+        description: Run everything on one runner and collect coverage (slow)
+        type: boolean
+        default: false
+  # server-coverage.yml calls this workflow for the coverage run.
+  workflow_call:
+    inputs:
+      coverage:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -43,18 +54,24 @@ concurrency:
 
 jobs:
   test:
-    # On a pull request the suite is split across four runners with vitest's `--shard`, each
-    # with a Postgres of its own, so every test still runs and none shares a database with
-    # another runner. A push to main keeps one runner (shard 0) for the full run, demo seed
-    # and coverage included. The checks that need to run once (the typechecks and the
-    # migration verification) run on shard 0 or 1 only.
-    name: ${{ matrix.shard == 0 && 'test' || format('test ({0}/4)', matrix.shard) }}
+    # The suite is split across four runners with vitest's `--shard`, each with a Postgres of its
+    # own, so every test still runs and none shares a database with another runner. Outside pull
+    # requests a fifth runner (`demo-seed`) runs the demo seed test, which resets its database.
+    # The checks that need to run once (the typechecks and the migration verification) run on
+    # shard 1 only. A coverage run (`coverage`) is one runner that runs everything: it takes three
+    # times as long and gates nothing, so server-coverage.yml runs it apart from this workflow and
+    # nobody waits for it before a deploy.
+    name:
+      ${{ matrix.shard == 'coverage' && 'coverage' || matrix.shard == 'demo-seed' && 'demo seed' ||
+      format('test ({0}/4)', matrix.shard) }}
     runs-on: ubuntu-latest
     strategy:
       # Let every shard finish, so one failure doesn't hide the others.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'push' && '[0]' || '[1, 2, 3, 4]') }}
+        shard:
+          ${{ fromJSON(inputs.coverage && '["coverage"]' || github.event_name == 'pull_request' &&
+          '["1", "2", "3", "4"]' || '["1", "2", "3", "4", "demo-seed"]') }}
     services:
       postgres:
         image: postgres:18-alpine
@@ -147,7 +164,6 @@ jobs:
             'packages/client/src/relay/**/*.tsx',
             'packages/scraper-app/src/server/graphql/mutations.ts',
             'packages/email-ingestion-gateway/src/graphql/mutations.ts',
-            'packages/mcp-server/src/tools/*.ts', 'packages/mcp-server/src/tools/reports/*.ts',
             'packages/mcp-server/src/upstream/*.ts') }}
           restore-keys: |
             graphql-codegen-${{ runner.os }}-
@@ -168,7 +184,7 @@ jobs:
       # so a schema/parser drift like the `forwardedBlocks[].date` one would
       # otherwise reach production unopposed.
       - name: Typecheck email-ingestion-gateway
-        if: matrix.shard <= 1
+        if: matrix.shard == '1'
         run: yarn workspace @accounter/email-ingestion-gateway typecheck
 
       # The key includes the migrations: pgtyped types carry the database's enums and column types,
@@ -220,11 +236,11 @@ jobs:
       # server's test files: type errors in them used to reach main unnoticed (#4769). This
       # runs `tsconfig.json`, which covers all of `src`, tests included.
       - name: Typecheck server
-        if: matrix.shard <= 1
+        if: matrix.shard == '1'
         run: yarn workspace @accounter/server typecheck
 
       - name: Run Server Tests (Integration)
-        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        if: matrix.shard != 'demo-seed' && matrix.shard != 'coverage'
         env:
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432
@@ -240,8 +256,23 @@ jobs:
         run: |
           yarn test:integration --reporter=default \
             --reporter=./scripts/vitest-durations-reporter.ts --shard=${{ matrix.shard }}/4
-      - name: Run Server Tests (All)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+      - name: Run Demo Seed Test
+        if: matrix.shard == 'demo-seed'
+        env:
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: 5432
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: accounter_test
+          POSTGRES_SSL: '0'
+          CREDENTIALS_ENCRYPTION_KEY: '0000000000000000000000000000000000000000000000000000000000000000'
+          ALLOW_DEMO_SEED: '1'
+          DEBUG: ''
+        run: yarn test:demo-seed --reporter=default
+
+      - name: Run Server Tests with Coverage
+        if: matrix.shard == 'coverage'
         env:
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432
@@ -256,7 +287,7 @@ jobs:
           yarn vitest run --project unit --project client --project integration --project demo-seed --reporter=default --coverage
 
       - name: Upload Test Durations
-        if: always() && matrix.shard > 0
+        if: always() && matrix.shard != 'demo-seed' && matrix.shard != 'coverage'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vitest-durations-${{ matrix.shard }}
@@ -264,17 +295,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-      # Coverage gates nothing (there is no threshold), so it is collected only on main, where
-      # it costs no pull request any time.
+      # Coverage gates nothing (there is no threshold), so it is collected only after a merge to
+      # main, where it costs no pull request any time.
       - name: Upload Coverage
-        if: always() && matrix.shard == 0
+        if: always() && matrix.shard == 'coverage'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage
           path: coverage
 
       - name: Fail if Latest Migration Missing
-        if: always() && matrix.shard <= 1
+        if: always() && matrix.shard == '1'
         env:
           POSTGRES_HOST: 127.0.0.1
           POSTGRES_PORT: 5432

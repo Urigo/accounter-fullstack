@@ -2,12 +2,15 @@ import { useCallback, useContext, useEffect, useMemo, useState, type ReactElemen
 import { graphql } from 'react-relay';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
-import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
+import { ChargeFilterType } from '../../../gql/graphql.js';
 import { formatMonthYear } from '../../../helpers/dates.js';
 import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { UserContext } from '../../../providers/user-provider.js';
-import type { VatMonthlyReportQuery } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
+import type {
+  VatMonthlyReportQuery,
+  VatReportFilter,
+} from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { RelayChargeHooksProvider } from '../../../relay/mutations/relay-charge-hooks.js';
 import { prefetchSectionQuery, useSectionQuery } from '../../../relay/section-query.js';
 import { rememberedUserContext } from '../../../router/loaders/root-loader.js';

@@ -5,17 +5,14 @@ import { LedgerLockError } from '../../../../shared/errors.js';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
-import { ledgerGenerationByCharge } from '../../helpers/ledger-by-charge-type.helper.js';
+import { generateChargeLedger } from '../../helpers/ledger-by-charge-type.helper.js';
 import { LedgerProvider } from '../../providers/ledger.provider.js';
 import type { IGetLedgerRecordsByChargesIdsResult } from '../../types.js';
 import { ledgerResolvers } from '../ledger.resolver.js';
 
 vi.mock('../../helpers/ledger-by-charge-type.helper.js', () => ({
+  generateChargeLedger: vi.fn(),
   ledgerGenerationByCharge: vi.fn(),
-}));
-vi.mock('../../helpers/ledger-lock.js', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../helpers/ledger-lock.js')>()),
-  isChargeLocked: vi.fn(async () => false),
 }));
 vi.mock('../../../accountant-approval/helpers/degrade-charges.helper.js', () => ({
   degradeChargesAccountantApproval: vi.fn(async () => new Map()),
@@ -65,11 +62,11 @@ const generatedRecord = {
   value_date: '2024-03-10',
 } as unknown as IGetLedgerRecordsByChargesIdsResult;
 
-function contextWith(ledgerProvider: Partial<LedgerProvider>) {
+function contextWith(ledgerProvider: Partial<LedgerProvider>, ledgerLock: string | null = null) {
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
-      { getVerifiedAdminContext: async () => ({ ownerId, ledgerLock: null }) },
+      { getVerifiedAdminContext: async () => ({ ownerId, ledgerLock }) },
     ],
     [ChargesProvider, { getChargeByIdLoader: { load: async () => ({ id: chargeId }) } }],
     [TenantAwareDBClient, { transaction: (fn: (client: unknown) => unknown) => fn({}) }],
@@ -88,7 +85,7 @@ describe('regenerateLedgerRecords', () => {
     setLogWriter(line => {
       logged.push(line);
     });
-    vi.mocked(ledgerGenerationByCharge).mockResolvedValue({
+    vi.mocked(generateChargeLedger).mockResolvedValue({
       records: [generatedRecord],
       charge: { id: chargeId },
       balance: { isBalanced: true, unbalancedEntities: [], balanceSum: 0, financialEntities: [] },
@@ -142,5 +139,69 @@ describe('regenerateLedgerRecords', () => {
     expect(logged.some(entry => entry.includes('Failed to store regenerated ledger records'))).toBe(
       false,
     );
+  });
+
+  it('keeps frozen records and posts the change after the lock date', async () => {
+    // The stored record is locked; the generation now books 150 instead of 100.
+    const frozen = { ...generatedRecord, locked: true };
+    vi.mocked(generateChargeLedger).mockResolvedValue({
+      records: [{ ...generatedRecord, credit_local_amount1: '150', debit_local_amount1: '150' }],
+      charge: { id: chargeId },
+      balance: { isBalanced: true, unbalancedEntities: [], balanceSum: 0, financialEntities: [] },
+      errors: [],
+    } as never);
+    const deleteLedgerRecordsOnClient = vi.fn(async () => {});
+    const insertLedgerRecords = vi.fn(async () => []);
+    const context = contextWith(
+      {
+        lockChargeLedger: async () => [frozen],
+        deleteLedgerRecordsOnClient,
+        insertLedgerRecords,
+        clearCache: () => {},
+      },
+      '2024-12-31',
+    );
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBeUndefined();
+    expect(deleteLedgerRecordsOnClient).toHaveBeenCalledWith([], expect.anything());
+    const inserted = (
+      insertLedgerRecords.mock.calls as unknown as [
+        { ledgerRecords: Record<string, unknown>[] },
+      ][]
+    )[0][0].ledgerRecords;
+    expect(inserted).toHaveLength(2);
+    // the reversal of the frozen record, then the corrected record, both on the first open day
+    expect(inserted[0]).toMatchObject({
+      invoiceDate: '2025-01-01',
+      valueDate: '2025-01-01',
+      debitEntity1: generatedRecord.credit_entity1,
+      creditEntity1: generatedRecord.debit_entity1,
+      debitLocalAmount1: 100,
+    });
+    expect(inserted[1]).toMatchObject({
+      invoiceDate: '2025-01-01',
+      valueDate: '2025-01-01',
+      debitEntity1: generatedRecord.debit_entity1,
+      debitLocalAmount1: 150,
+    });
+  });
+
+  it('changes nothing when the generation still produces the frozen records', async () => {
+    const insertLedgerRecords = vi.fn(async () => []);
+    const context = contextWith(
+      {
+        lockChargeLedger: async () => [{ ...generatedRecord, locked: true }],
+        deleteLedgerRecordsOnClient: vi.fn(async () => {}),
+        insertLedgerRecords,
+      },
+      '2024-12-31',
+    );
+
+    const [result] = await regenerate({}, { chargeIds: [chargeId] }, context, info);
+
+    expect(result?.__typename).toBeUndefined();
+    expect(insertLedgerRecords).not.toHaveBeenCalled();
   });
 });

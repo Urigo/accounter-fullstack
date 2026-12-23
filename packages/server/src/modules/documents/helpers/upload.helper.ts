@@ -39,6 +39,11 @@ export const uploadToCloudinary = async (
   }
 };
 
+/** The JPEG rendition of a stored file (its first page, for a PDF): the same URL, `.jpg` ending. */
+export function imageUrlOf(fileUrl: string): string {
+  return fileUrl.split('.').slice(0, -1).join('.') + '.jpg';
+}
+
 /**
  * Give the pooled Postgres connection back before a long stretch of external
  * work (download, Cloudinary upload, OCR).
@@ -346,6 +351,11 @@ export async function getDocumentFromFile(
   isSensitive?: boolean | null,
   counterPartyId?: string,
   hash?: number,
+  /**
+   * The file is already in file storage at this URL (a direct upload the caller made, see
+   * `agent-upload.helper.ts`): it is read and recorded, not stored a second time.
+   */
+  storedFileUrl?: string,
 ): Promise<IInsertDocumentsParams['documents'][number]> {
   try {
     const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
@@ -360,7 +370,9 @@ export async function getDocumentFromFile(
     await releaseDbConnectionForExternalWork(injector);
 
     const [{ fileUrl, imageUrl }, ocrData, fileHash] = await Promise.all([
-      uploadToCloudinary(injector, multiReadableFile, ownerId),
+      storedFileUrl
+        ? { fileUrl: storedFileUrl, imageUrl: imageUrlOf(storedFileUrl) }
+        : uploadToCloudinary(injector, multiReadableFile, ownerId),
       getOcrData(injector, multiReadableFile, isSensitive),
       hash ? Promise.resolve(hash) : getHashFromFile(multiReadableFile),
     ]);

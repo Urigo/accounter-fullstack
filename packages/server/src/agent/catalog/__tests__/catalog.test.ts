@@ -57,6 +57,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
  */
 const UNPAGED_BY_SCHEMA = [
   'searchTransactions',
+  'swiftTransferDetails',
   'searchDocuments',
   'ledgerBalances',
   'ledgerStatement',

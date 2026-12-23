@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Charges whose stored ledger records differ from a fresh generation, or whose generation fails: the charges that need regenerateLedgerRecords. Charges locked by the ledger lock are skipped. Costly: it generates the ledger of every candidate charge. The result is a stream of progress items; an item carries a charge only when that charge has changes. Every ChargeFilter field applies, as in allCharges; fromAnyDate is raised to the ledger lock date when earlier. "
+    " Charges whose stored ledger records differ from a fresh generation, or whose generation fails: the charges that need regenerateLedgerRecords. A charge with records frozen by the ledger lock is checked for what a regeneration would post after the lock date. Costly: it generates the ledger of every candidate charge. The result is a stream of progress items; an item carries a charge only when that charge has changes. Every ChargeFilter field applies, as in allCharges; fromAnyDate is raised to the ledger lock date when earlier. "
     chargesWithLedgerChanges(
       " Which charges to check. Omitted: every charge after the ledger lock "
       filters: ChargeFilter
@@ -27,12 +27,12 @@ export default gql`
   }
 
   extend type Mutation {
-    " Regenerates the ledger records of one or more charges from their current transactions, documents and misc expenses, and stores the result: stored records that differ are replaced, missing ones added, surplus ones deleted. Run it after changing a charge, or for the charges chargesWithLedgerChanges reports. Returns one result per charge, in order: a Ledger, or a CommonError when the charge is not found, is locked by the ledger lock, or its generation fails. One failure does not stop the others. A charge whose ledger changed drops from APPROVED to PENDING accountant status. When records changed, the returned records are only the replaced and added ones, not re-read after the write: query the charge's ledger for the stored result. "
+    " Regenerates the ledger records of one or more charges from their current transactions, documents and misc expenses, and stores the result: stored records that differ are replaced, missing ones added, surplus ones deleted. Run it after changing a charge, or for the charges chargesWithLedgerChanges reports. Returns one result per charge, in order: a Ledger, or a CommonError when the charge is not found or its generation fails. Records frozen by the ledger lock are never changed: what the generation changes about them is posted as new records dated the day after the lock date, a reversal of each frozen record it no longer produces and each record no frozen one books. One failure does not stop the others. A charge whose ledger changed drops from APPROVED to PENDING accountant status. When records changed, the returned records are only the replaced and added ones, not re-read after the write: query the charge's ledger for the stored result. "
     regenerateLedgerRecords(chargeIds: [UUID!]!): [GeneratedLedgerRecords!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted, even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. The date, the marks and an audit log entry are written in one transaction. "
+    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted. A charge with marked records is not closed: a later change to it is posted by regenerateLedgerRecords as new records dated after the lock date. Marked records stay marked even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. The date, the marks and an audit log entry are written in one transaction. "
     lockLedgerRecords(" The last locked day " date: TimelessDate!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
@@ -139,7 +139,7 @@ export default gql`
   extend interface Charge {
     " the charge's stored ledger records (newest invoice date first), with their balance and their validation against a fresh generation "
     ledger(
-      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge locked by the ledger lock or one that already has records. Default false: the stored records as they are. Closed to agents: they read the stored ledger without it, and store one with regenerateLedgerRecords "
+      " When the charge has no stored records, generate its ledger and store it first, so the records (and validate, compared against them) are the stored result. Not a pure read when true. Has no effect on a charge that reaches into the period closed by the ledger lock (see ChargeMetadata.isLedgerLocked) or one that already has records. Default false: the stored records as they are. Closed to agents: they read the stored ledger without it, and store one with regenerateLedgerRecords "
       generateIfMissing: Boolean = false
     ): Ledger!
   }
@@ -189,7 +189,7 @@ export default gql`
   }
 
   extend type ChargeMetadata {
-    " true when the charge is closed by the ledger lock: its earliest date (transactions, documents or ledger records) is on or before the lock date. Its ledger can no longer be regenerated "
+    " true when the charge reaches into the period closed by the ledger lock: its earliest date (transactions, documents or ledger records) is on or before the lock date. Its frozen records never change, but the charge is not closed: regenerateLedgerRecords posts what changed as new records dated after the lock date "
     isLedgerLocked: Boolean!
   }
 
@@ -244,7 +244,7 @@ export default gql`
     thresholdPercent: Float!
   }
 
-  " Stored ledger records of a charge compared with a fresh generation of its ledger. For a charge locked by the ledger lock it always reports valid, with no errors "
+  " Stored ledger records of a charge compared with a fresh generation of its ledger. For a charge with records frozen by the ledger lock, the generation is first reconciled with the lock: frozen records count as matching, and what the generation changes about them is proposed as new records dated after the lock date "
   type LedgerValidation {
     " true when every stored record matches the fresh generation and invoice and payment currencies raise no error. Errors of the generation itself do not make it false once the records match, so read errors too "
     isValid: Boolean!

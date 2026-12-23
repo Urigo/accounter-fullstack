@@ -758,13 +758,11 @@ export function ChargeExtendedInfoView({
                   }}
                 >
                   <div className="flex flex-row items-center gap-2 justify-start w-full">
-                    {!charge.metadata?.isLedgerLocked && (
-                      <RegenerateLedgerRecordsButton
-                        chargeId={charge.id}
-                        onChange={onExtendedChange}
-                        variant="outline"
-                      />
-                    )}
+                    <RegenerateLedgerRecordsButton
+                      chargeId={charge.id}
+                      onChange={onExtendedChange}
+                      variant="outline"
+                    />
                     {t('Ledger Records')}
                   </div>
                 </AccordionTrigger>

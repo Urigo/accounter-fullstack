@@ -70,7 +70,7 @@ export function evaluateToolPolicy(params: EvaluatePolicyParams): PolicyDecision
   if (policy.mutating && readScope.memberBusinessIds.length !== 1) {
     return deny(
       `This tool writes data and must target exactly one business, but the request resolved to ${readScope.memberBusinessIds.length}. ` +
-        'Pass a single `memberBusinessId`; use accounter_list_business_memberships to choose one.',
+        'Name the one business the change is for.',
     );
   }
 

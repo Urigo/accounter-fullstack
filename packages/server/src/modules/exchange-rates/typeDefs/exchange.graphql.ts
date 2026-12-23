@@ -84,9 +84,9 @@ export default gql`
   }
 
   extend type ConversionCharge {
-    " the rate the bank reported on the conversion transactions, from the currency sold to the currency bought. Null when the bank reported none; fails when the two transactions report different rates "
+    " the rate the bank reported on the conversion transactions, expressed like officialRate: units of the currency bought per unit of the currency sold (inverted when the bank quoted the pair the other way). Null when the bank reported none; fails when the two transactions report different rates "
     eventRate: ConversionRate
-    " the stored official rate at the time of the conversion, from the currency sold (the negative, non-fee transaction) to the currency bought (the positive one). Fails unless the charge has exactly one of each "
+    " the stored official rate at the time of the conversion, from the currency sold (the negative, non-fee transaction) to the currency bought (the positive one): units of the currency bought per unit of the currency sold. Fails unless the charge has exactly one of each "
     officialRate: ConversionRate
   }
 

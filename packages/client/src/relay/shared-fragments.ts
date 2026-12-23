@@ -89,6 +89,11 @@ export const tableDocumentsRowFields = graphql`
           currency
         }
         isIncome
+        vat {
+          raw
+          formatted
+          currency
+        }
         counterparty {
           __typename
           id
