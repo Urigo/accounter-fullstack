@@ -19,8 +19,11 @@ import { BusinessesProvider } from '../../financial-entities/providers/businesse
 import { isRefundCharge } from '../../ledger/helpers/common-charge-ledger.helper.js';
 import {
   adjustTaxRecord,
+  findVatReportDocumentProblem,
   getVatReportDocumentMissingFields,
   isVatReportRelevantDocument,
+  VatReportDocumentProblemError,
+  type IncompleteVatReportDocument,
   type RawVatReportRecord,
   type VatReportRecordSources,
 } from '../helpers/vat-report.helper.js';
@@ -40,7 +43,8 @@ export type GetVatRecordsOptions = {
   /**
    * Whether to tax-adjust the documents into `income`/`expenses`. A request for the charge lists
    * alone (the VAT report screen's lazy sections) passes `false`: the documents are still sorted
-   * into income and expense, so the lists come out the same, but no record is computed.
+   * into income and expense, so the lists come out the same, but no record is computed. The
+   * documents that cannot be computed are found either way (`incompleteDocuments`).
    */
   includeRecords?: boolean;
 };
@@ -63,11 +67,6 @@ export const getVatRecords = async (
 
   // Every document whose record fails, not only the first one `allSettledOrThrow` rethrows.
   const failedRecords: Array<{ documentId: string; error: unknown }> = [];
-  const adjust = (rawRecord: VatReportRecordSources) =>
-    adjustTaxRecord(rawRecord, injector).catch((error: unknown) => {
-      failedRecords.push({ documentId: rawRecord.doc.id, error });
-      throw error;
-    });
 
   try {
     const response: VatReportRecords = {
@@ -78,6 +77,47 @@ export const getVatRecords = async (
       businessTrips: [],
       incompleteDocuments: [],
     };
+
+    // A document the report cannot compute is a data problem with that one document, not a report
+    // failure: it is set aside here and its charge listed under `missingInfo`, so the rest of the
+    // month still renders (#4946, #4979).
+    const incompleteChargeIDs = new Set<string>();
+    const setAside = (document: IncompleteVatReportDocument) => {
+      response.incompleteDocuments.push(document);
+      if (document.chargeId) {
+        incompleteChargeIDs.add(document.chargeId);
+      }
+    };
+    const failed = (rawRecord: VatReportRecordSources) => (error: unknown) => {
+      failedRecords.push({ documentId: rawRecord.doc.id, error });
+      throw error;
+    };
+    /** The document's record, or null when the document had to be set aside. */
+    const adjust = (rawRecord: VatReportRecordSources) =>
+      adjustTaxRecord(rawRecord, injector).catch((error: unknown) => {
+        if (error instanceof VatReportDocumentProblemError) {
+          setAside({
+            documentId: error.documentId,
+            chargeId: error.chargeId,
+            missingFields: [],
+            problem: error.problem,
+          });
+          return null;
+        }
+        return failed(rawRecord)(error);
+      });
+    /** The same decision as `adjust`, for a document whose record is not asked for. */
+    const check = (rawRecord: VatReportRecordSources) =>
+      findVatReportDocumentProblem(rawRecord, injector).then(problem => {
+        if (problem) {
+          setAside({
+            documentId: rawRecord.doc.id,
+            chargeId: rawRecord.charge.id,
+            missingFields: [],
+            problem,
+          });
+        }
+      }, failed(rawRecord));
 
     const docsChargesIDs = new Set<string>();
     const reportIssuerId = filters?.financialEntityId;
@@ -179,7 +219,13 @@ export const getVatRecords = async (
       // filter charge linked to document
       const charge = docsCharges.find(charge => charge.id === doc.charge_id);
       if (!charge) {
-        throw new GraphQLError(`for some weird reason no charge found for document ID=${doc.id}`);
+        setAside({
+          documentId: doc.id,
+          chargeId: doc.charge_id,
+          missingFields: [],
+          problem: 'CHARGE_NOT_FOUND',
+        });
+        return;
       }
 
       // filter business linked to document
@@ -191,9 +237,13 @@ export const getVatRecords = async (
             : null;
       const business = businesses.find(business => business.id === counterpartyId);
       if (!business) {
-        throw new GraphQLError(
-          `for some weird reason no counterparty found for document ID=${doc.id}`,
-        );
+        setAside({
+          documentId: doc.id,
+          chargeId: charge.id,
+          missingFields: [],
+          problem: 'NO_COUNTERPARTY',
+        });
+        return;
       }
 
       const isReimbursement = isRefundCharge(charge.user_description);
@@ -205,9 +255,7 @@ export const getVatRecords = async (
           reportIssuerId
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'INCOME') {
-          expenseRecords.push({ charge, doc, business });
-        }
+        expenseRecords.push({ charge, doc, business });
       } else if (
         doc.vat_amount != null &&
         (doc.type === DocumentType.CreditInvoice
@@ -219,43 +267,46 @@ export const getVatRecords = async (
         !isReimbursement
       ) {
         includedChargeIDs.add(charge.id);
-        if (filters?.chargesType !== 'EXPENSE') {
-          incomeRecords.push({ charge, doc, business });
-        }
+        incomeRecords.push({ charge, doc, business });
       }
     });
 
-    // A document without an amount, currency or date cannot be tax-adjusted. That is a data
-    // problem with one document, not a report failure: set it aside and list its charge under
-    // `missingInfo`, so the rest of the month still renders (#4946).
-    const incompleteChargeIDs = new Set<string>();
+    // A document without an amount, currency or date cannot be tax-adjusted (#4946).
     const isComplete = ({ doc, charge }: VatReportRecordSources) => {
       const missingFields = getVatReportDocumentMissingFields(doc);
       if (missingFields.length === 0) {
         return true;
       }
-      response.incompleteDocuments.push({ documentId: doc.id, chargeId: charge.id, missingFields });
-      incompleteChargeIDs.add(charge.id);
+      setAside({ documentId: doc.id, chargeId: charge.id, missingFields });
       return false;
     };
     const completeIncomeRecords = incomeRecords.filter(isComplete);
     const completeExpenseRecords = expenseRecords.filter(isComplete);
 
-    if (includeRecords && completeIncomeRecords.length + completeExpenseRecords.length > 0) {
-      // TODO: what if no exchange dates found?
-      await allSettledOrThrow([
-        ...completeIncomeRecords.map(async rawRecord =>
-          adjust(rawRecord).then(res => {
-            response.income.push(res);
-          }),
-        ),
-        ...completeExpenseRecords.map(async rawRecord =>
-          adjust(rawRecord).then(res => {
-            response.expenses.push(res);
-          }),
-        ),
-      ]);
-    }
+    // `chargesType` narrows the lists that are returned, never what is checked: the documents set
+    // aside are those of the whole month, as `summary` and the PCN874 file cover it.
+    const wantsIncome = includeRecords && filters?.chargesType !== 'EXPENSE';
+    const wantsExpenses = includeRecords && filters?.chargesType !== 'INCOME';
+    await allSettledOrThrow([
+      ...completeIncomeRecords.map(async rawRecord => {
+        if (!wantsIncome) {
+          return check(rawRecord);
+        }
+        const record = await adjust(rawRecord);
+        if (record) {
+          response.income.push(record);
+        }
+      }),
+      ...completeExpenseRecords.map(async rawRecord => {
+        if (!wantsExpenses) {
+          return check(rawRecord);
+        }
+        const record = await adjust(rawRecord);
+        if (record) {
+          response.expenses.push(record);
+        }
+      }),
+    ]);
 
     // validate charges for missing info (only needed by the VAT report screen —
     // the income/expenses-only callers skip this expensive per-charge pass)
@@ -310,9 +361,10 @@ export const getVatRecords = async (
   } catch (e) {
     // The only line with the stack: the error is rethrown as a plain `GraphQLError` so the user sees
     // its message, which the request log records as an expected error. `warn`, not `error`: most
-    // failures here are the user's data to fix, such as a missing VAT rate or a property charge
-    // without depreciation records. A document missing an amount, currency or date no longer gets
-    // here: it is set aside above and listed in `incompleteDocuments` (#4946).
+    // failures here are the user's data to fix. A document that cannot be computed because of its
+    // own data (a missing amount, VAT rate or exchange rate, a property charge without depreciation
+    // records) no longer gets here: it is set aside above and listed in `incompleteDocuments`
+    // (#4946, #4979).
     log('warn', 'vat-report-records-failed', {
       failedRecordCount: failedRecords.length,
       failedRecords: failedRecords.slice(0, MAX_LOGGED_FAILED_RECORDS).map(failure => ({

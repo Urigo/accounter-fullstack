@@ -1386,7 +1386,9 @@ describe('VAT report statements per request', () => {
   const PAGE_QUERIES = [
     // 16 since the records read their document's allocation check: one batched statement.
     { name: 'VatMonthlyReportQuery', budget: 16 },
-    { name: 'MiscTableCountsQuery', budget: 29 },
+    // 30 since a request for the charge lists alone also checks that every document of the month
+    // can be computed: one batched read of the depreciation records of its property charges.
+    { name: 'MiscTableCountsQuery', budget: 30 },
   ];
 
   it.each(PAGE_QUERIES)('$name stays within its budget', async ({ name, budget }) => {

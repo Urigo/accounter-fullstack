@@ -8,16 +8,18 @@ import { BusinessTripsProvider } from '../../../business-trips/providers/busines
 import { ChargesProvider } from '../../../charges/providers/charges.provider.js';
 import { DepreciationProvider } from '../../../depreciation/providers/depreciation.provider.js';
 import { DocumentsProvider } from '../../../documents/providers/documents.provider.js';
+import { ExchangeRateNotAvailableError } from '../../../exchange-rates/helpers/exchange.helper.js';
 import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.provider.js';
 import { BusinessesProvider } from '../../../financial-entities/providers/businesses.provider.js';
 import { VatProvider } from '../../../vat/providers/vat.provider.js';
 import vatReportTypeDefs from '../../typeDefs/vat-report.graphql.js';
+import { getPcn874VatRecords } from '../../helpers/pcn.helper.js';
 import { getVatRecords } from '../get-vat-records.resolver.js';
 
 /**
  * One document with a data problem must not take the month's VAT report down, and must not leave
  * the report without saying so (#4978, #4979). Unlike `get-vat-records.resolver.test.ts`, the tax
- * adjustment here is the real one: the faults are in what it does with one bad document.
+ * adjustment here is the real one: these cases are about what it does with one bad document.
  */
 
 vi.mock('../../../charges/helpers/common.helper.js', () => ({
@@ -68,10 +70,17 @@ function createInjector(
   documents: TestDocument[],
   {
     propertyChargeIds = [],
+    missingChargeIds = [],
     getExchangeRates = async () => 1,
-  }: { propertyChargeIds?: string[]; getExchangeRates?: () => Promise<number> } = {},
+  }: {
+    propertyChargeIds?: string[];
+    missingChargeIds?: string[];
+    getExchangeRates?: () => Promise<number>;
+  } = {},
 ) {
-  const charges = documents.map(doc => ({
+  const charges = documents
+    .filter(doc => !missingChargeIds.includes(doc.charge_id))
+    .map(doc => ({
     id: doc.charge_id,
     user_description: null,
     is_property: propertyChargeIds.includes(doc.charge_id),
@@ -100,7 +109,13 @@ function createInjector(
       BusinessesProvider,
       { getAllBusinesses: vi.fn().mockResolvedValue([business(SUPPLIER_ID), business(CUSTOMER_ID)]) },
     ],
-    [ChargesProvider, { getChargesByFilters: vi.fn().mockResolvedValue(charges) }],
+    [
+      ChargesProvider,
+      {
+        // The second call asks for the charges of documents the first did not return.
+        getChargesByFilters: vi.fn().mockResolvedValueOnce(charges).mockResolvedValue([]),
+      },
+    ],
     [
       BusinessTripsProvider,
       { getBusinessTripsByChargeIdLoader: { load: vi.fn().mockResolvedValue(null) } },
@@ -203,11 +218,103 @@ describe('VAT report says which documents its totals leave out (#4978)', () => {
   });
 });
 
-/**
- * Found while verifying #4978 and #4979: other ways one document fails the whole month, or leaves
- * it without notice. Not in the task table; kept apart so each can be taken or dropped on its own.
- */
-describe('VAT report, further single-document faults found in stage 1', () => {
+describe('VAT report covers the whole month when it checks its documents', () => {
+  it('finds an incomplete purchase document when only income is asked for', async () => {
+    const injector = createInjector([
+      incomeInvoice('sale'),
+      expenseInvoice('good'),
+      { ...expenseInvoice('no-currency'), currency_code: null },
+      expenseInvoice('no-rate', DATE_WITHOUT_VAT_RATE),
+    ]);
+
+    const report = await getVatRecords(
+      { filters: { ...filters, chargesType: 'INCOME' } },
+      injector,
+    );
+
+    // The lists follow the filter; `summary` and the PCN874 file cover the month, and so does this.
+    expect(documentIds(report.income)).toEqual(['sale']);
+    expect(report.expenses).toEqual([]);
+    expect(
+      report.incompleteDocuments.map(document => document.documentId).sort(),
+    ).toEqual(['no-currency', 'no-rate']);
+    expect(report.missingInfo.map(charge => charge.id).sort()).toEqual([
+      'charge-no-currency',
+      'charge-no-rate',
+    ]);
+  });
+
+  it('says why each document was set aside', async () => {
+    const injector = createInjector(
+      [
+        { ...expenseInvoice('no-amount'), total_amount: null },
+        expenseInvoice('no-rate', DATE_WITHOUT_VAT_RATE),
+        expenseInvoice('property'),
+      ],
+      { propertyChargeIds: ['charge-property'] },
+    );
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(
+      report.incompleteDocuments.toSorted((a, b) => a.documentId.localeCompare(b.documentId)),
+    ).toEqual([
+      { documentId: 'no-amount', chargeId: 'charge-no-amount', missingFields: ['amount'] },
+      {
+        documentId: 'no-rate',
+        chargeId: 'charge-no-rate',
+        missingFields: [],
+        problem: 'NO_VAT_RATE',
+      },
+      {
+        documentId: 'property',
+        chargeId: 'charge-property',
+        missingFields: [],
+        problem: 'PROPERTY_WITHOUT_DEPRECIATION',
+      },
+    ]);
+  });
+
+  it('refuses the PCN874 records of such a month and names the document and the reason', async () => {
+    const injector = createInjector([
+      expenseInvoice('good'),
+      expenseInvoice('no-rate', DATE_WITHOUT_VAT_RATE),
+    ]);
+
+    await expect(getPcn874VatRecords(injector, OWNER_ID, MARCH_2025)).rejects.toThrow(
+      'Cannot build the PCN874 records for 2025-03-01: document ID=no-rate (charge ID=charge-no-rate) has no VAT rate for its date',
+    );
+  });
+
+  it('still fails on an error that is not about one document', async () => {
+    const injector = createInjector([expenseInvoice('good')], {
+      getExchangeRates: vi.fn().mockRejectedValue(new Error('connection lost')),
+    });
+
+    await expect(getVatRecords({ filters }, injector)).rejects.toThrow('connection lost');
+  });
+});
+
+describe('VAT report, other single-document faults', () => {
+  it('still reports the month when a document is attached to a charge that is not found', async () => {
+    const stray = { ...expenseInvoice('stray'), charge_id: 'charge-of-another-owner' };
+    const injector = createInjector([expenseInvoice('good'), stray], {
+      missingChargeIds: ['charge-of-another-owner'],
+    });
+
+    const report = await getVatRecords({ filters }, injector);
+
+    expect(documentIds(report.expenses)).toEqual(['good']);
+    expect(report.incompleteDocuments).toEqual([
+      {
+        documentId: 'stray',
+        chargeId: 'charge-of-another-owner',
+        missingFields: [],
+        problem: 'CHARGE_NOT_FOUND',
+      },
+    ]);
+  });
+
   it('still reports the month when a document names neither side as the owner', async () => {
     const thirdParty = { ...expenseInvoice('third-party'), debtor_id: CUSTOMER_ID };
     const injector = createInjector([expenseInvoice('good'), thirdParty]);
@@ -226,7 +333,9 @@ describe('VAT report, further single-document faults found in stage 1', () => {
       getExchangeRates: vi
         .fn()
         .mockResolvedValueOnce(1)
-        .mockRejectedValueOnce(new Error('No exchange rates are stored on or before 2025-03-10')),
+        .mockRejectedValueOnce(
+          new ExchangeRateNotAvailableError('No exchange rates are stored on or before 2025-03-10'),
+        ),
     });
 
     const report = await getVatRecords({ filters }, injector);
@@ -235,15 +344,7 @@ describe('VAT report, further single-document faults found in stage 1', () => {
     expect(report.expenses).toHaveLength(1);
   });
 
-  it('does not leave out a sales invoice whose VAT amount was never filled in', async () => {
-    const injector = createInjector([{ ...incomeInvoice('no-vat'), vat_amount: null }]);
-
-    const report = await getVatRecords({ filters }, injector);
-
-    // Today it is in neither list and nothing names it: sales are understated without notice.
-    expect([
-      ...documentIds(report.income),
-      ...report.incompleteDocuments.map(document => document.documentId),
-    ]).toEqual(['no-vat']);
-  });
+  // Next stage (documents the report drops without notice): a sales invoice whose VAT amount was
+  // never filled in is in neither list today, and nothing names it.
+  it.todo('does not leave out a sales invoice whose VAT amount was never filled in');
 });

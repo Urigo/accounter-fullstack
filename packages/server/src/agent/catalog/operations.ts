@@ -109,6 +109,11 @@ const VAT_RECORD_FIELDS = `
       allocationNumber
       chargeAccountantStatus`;
 
+const VAT_INCOMPLETE_DOCUMENT_FIELDS = `
+      id
+      reasons
+      charge { id userDescription }`;
+
 const VAT_SUMMARY_FIELDS = `
       taxableSalesAmount { raw currency }
       taxableSalesVat { raw currency }
@@ -1062,15 +1067,16 @@ mutation createTaxCategory($fields: InsertTaxCategoryInput!) {
   {
     document: `
 """
-Monthly VAT report of one of your businesses: one row per document (invoice, invoice-receipt,
-credit invoice) whose VAT date falls in the month, split into income (output VAT) and expenses
-(input VAT), with the totals as filed. $monthDate is any day of the month; $businessId is the
-reporting business, never a counterparty. Count charges by distinct chargeId. Totals only:
-vatReportSummary.
+Monthly VAT report of one of your businesses: a row per document whose VAT date is in the month,
+split into income (output VAT) and expenses (input VAT), with the totals as filed. $monthDate: any
+day of the month. $businessId: the reporting business. Count charges by distinct chargeId. If
+incompleteDocuments is not empty, the rows and totals are partial. Totals only: vatReportSummary.
 """
 query vatReport($businessId: UUID!, $monthDate: TimelessDate!) {
   vatReport(filters: { financialEntityId: $businessId, monthDate: $monthDate }) {
     summary {${VAT_SUMMARY_FIELDS}
+    }
+    incompleteDocuments {${VAT_INCOMPLETE_DOCUMENT_FIELDS}
     }
     income {${VAT_RECORD_FIELDS}
     }
@@ -1082,14 +1088,17 @@ query vatReport($businessId: UUID!, $monthDate: TimelessDate!) {
   {
     document: `
 """
-VAT totals of a month as filed (the PCN874 header): taxable sales and their VAT, exempt sales,
-input VAT, and totalVat to pay (positive) or to receive (negative). Also missingInfo: the charges
-that need attention before filing, with what each lacks. Add otherCharges (a long list) for
-valid charges that gave no row, vatPayments for what was paid. $businessId is the reporting business.
+VAT totals of a month as filed (the PCN874 header): taxable and exempt sales, input VAT, and
+totalVat to pay (positive) or receive (negative). missingInfo: charges to fix before filing.
+incompleteDocuments: documents the totals leave out; if not empty, the totals are partial. Add
+otherCharges (long) for valid charges with no row, vatPayments for what was paid. $businessId: the
+reporting business.
 """
 query vatReportSummary($businessId: UUID!, $monthDate: TimelessDate!) {
   vatReport(filters: { financialEntityId: $businessId, monthDate: $monthDate }) {
     summary {${VAT_SUMMARY_FIELDS}
+    }
+    incompleteDocuments {${VAT_INCOMPLETE_DOCUMENT_FIELDS}
     }
     missingInfo {
       id

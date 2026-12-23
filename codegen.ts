@@ -284,6 +284,8 @@ const config: CodegenConfig = {
           Unprocessed: '../modules/documents/types.js#IGetAllDocumentsResult',
           VatReportRecord: '../modules/reports/helpers/vat-report.helper.js#RawVatReportRecord',
           VatReportResult: '../modules/reports/types.js#VatReportResultProto',
+          VatReportIncompleteDocument:
+            '../modules/reports/helpers/vat-report.helper.js#IncompleteVatReportDocument',
           Worker: '../modules/payroll/types.js#WorkerProto',
         },
       },

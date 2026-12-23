@@ -127,4 +127,73 @@ describe('VAT report summary card', () => {
     expect(container.textContent).not.toContain('to receive');
   });
 
+  it('shows no warning for a complete month', () => {
+    render({ summary, incompleteDocuments: [] });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('marks the totals as partial and names each document left out, with why and where to fix it', () => {
+    render({
+      summary,
+      incompleteDocuments: [
+        {
+          id: 'document-1',
+          reasons: ['NO_AMOUNT', 'NO_CURRENCY'],
+          document: { id: 'document-1', serialNumber: 'INV-204', date: '2025-03-12' },
+          charge: { id: 'charge-1', userDescription: 'Office rent' },
+        },
+        {
+          id: 'document-2',
+          reasons: ['NO_VAT_RATE'],
+          document: { id: 'document-2', serialNumber: '', date: null },
+          charge: { id: 'charge-2', userDescription: 'Server hosting' },
+        },
+        {
+          id: 'document-3',
+          reasons: ['CHARGE_NOT_FOUND'],
+          document: null,
+          charge: null,
+        },
+      ],
+    });
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('These totals are partial: 3 documents are left out');
+    expect(alert?.textContent).toContain('Do not file these totals');
+
+    const lines = [...(alert?.querySelectorAll('li') ?? [])];
+    expect(lines.map(line => line.textContent)).toEqual([
+      'Document INV-204 of 12/03/25: no total amount, no currency · Open the charge',
+      'A document of the charge "Server hosting": no VAT rate is stored for its date · Open the charge',
+      'A document with no number or date: its charge does not belong to this business',
+    ]);
+    expect(lines.map(line => line.querySelector('a')?.getAttribute('href') ?? null)).toEqual([
+      '/charges/charge-1',
+      '/charges/charge-2',
+      null,
+    ]);
+    // Ids are for the link, not for reading.
+    expect(alert?.textContent).not.toMatch(/document-\d|charge-\d/);
+  });
+
+  it('counts one document in the singular', () => {
+    render({
+      summary,
+      incompleteDocuments: [
+        {
+          id: 'document-1',
+          reasons: ['NO_DATE'],
+          document: { id: 'document-1', serialNumber: '77', date: null },
+          charge: { id: 'charge-1', userDescription: null },
+        },
+      ],
+    });
+
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('These totals are partial: 1 document is left out');
+    expect(alert?.querySelector('li')?.textContent).toBe(
+      'Document 77: no document date · Open the charge',
+    );
+  });
 });
