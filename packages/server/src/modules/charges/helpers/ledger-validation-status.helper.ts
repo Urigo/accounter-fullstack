@@ -4,7 +4,6 @@ import { ChargeTypeEnum } from '../../../shared/enums.js';
 import { DocumentsProvider } from '../../documents/providers/documents.provider.js';
 import { getChargeLedgerContext } from '../../ledger/helpers/charge-business.helper.js';
 import { ledgerGenerationByCharge } from '../../ledger/helpers/ledger-by-charge-type.helper.js';
-import { isChargeLocked } from '../../ledger/helpers/ledger-lock.js';
 import { ledgerRecordsGenerationFullMatchComparison } from '../../ledger/helpers/ledgrer-storage.helper.js';
 import { LedgerProvider } from '../../ledger/providers/ledger.provider.js';
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
@@ -58,9 +57,9 @@ async function isChargeEmptyForLedger(
 
 /**
  * The charge's stored ledger against a fresh generation (`Charge.metadata.invalidLedger`): VALID
- * when they match (or the charge is locked, or empty), DIFF when the generation succeeds but
- * differs, INVALID when it fails or does not balance, NOT_CHECKED when the charge is of another
- * business than the one the request works in. Costly: it generates the ledger.
+ * when they match (or the charge is empty), DIFF when the generation succeeds but differs, INVALID
+ * when it fails or does not balance, NOT_CHECKED when the charge is of another business than the
+ * one the request works in. Costly: it generates the ledger.
  */
 export async function getChargeLedgerValidationStatus(
   DbCharge: IGetChargesByIdsResult,
@@ -70,11 +69,7 @@ export async function getChargeLedgerValidationStatus(
   const { injector } = context;
 
   try {
-    const { canGenerate, ledgerLock } = await getChargeLedgerContext(DbCharge, injector);
-    if (await isChargeLocked(DbCharge, injector, ledgerLock)) {
-      return 'VALID';
-    }
-
+    const { canGenerate } = await getChargeLedgerContext(DbCharge, injector);
     if (!canGenerate) {
       return 'NOT_CHECKED';
     }

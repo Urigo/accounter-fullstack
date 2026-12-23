@@ -615,9 +615,9 @@ query ledgerStatement($filters: BusinessTransactionsFilter!) {
 """
 Regenerate (rebuild) and store the ledger records of charges from their current transactions,
 documents and misc expenses; run it after changing a charge. One result per charge, in order: a
-Ledger, or a CommonError when the charge is unknown, locked by the ledger lock or fails to
-generate; one failure does not stop the rest. A Ledger is valid when isBalanced is true and
-validate.errors is empty.
+Ledger, or a CommonError when the charge is unknown or fails to generate; one failure does not
+stop the rest. A Ledger is valid when isBalanced is true and validate.errors
+is empty. Locked records stay.
 """
 mutation regenerateLedger($chargeIds: [UUID!]!) {
   regenerateLedgerRecords(chargeIds: $chargeIds) {

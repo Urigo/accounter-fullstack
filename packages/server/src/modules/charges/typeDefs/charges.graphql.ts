@@ -565,7 +565,7 @@ export default gql`
 
   " the stored ledger of a charge compared against a fresh generation from the charge "
   enum LedgerValidationStatus {
-    " a fresh generation matches the stored records. Also reported for every charge dated on or before the ledger lock, and for an empty COMMON charge "
+    " a fresh generation matches the stored records. Also reported for an empty COMMON charge. Records frozen by the ledger lock count as matching when the generation still produces them "
     VALID
     " generating the ledger fails, reports errors or does not balance "
     INVALID
