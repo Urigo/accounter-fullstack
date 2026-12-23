@@ -264,8 +264,8 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
         data-slot="currency-input"
         data-invalid={invalid || undefined}
         className={cn(
-          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-gray-200 bg-transparent shadow-xs transition-[color,box-shadow] ',
-          'focus-within:border-gray-950 focus-within:ring-[3px] focus-within:ring-gray-950/50 ',
+          'flex h-9 w-full min-w-[150px] items-stretch overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow] ',
+          'focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 ',
           'data-invalid:border-red-500 data-invalid:ring-red-500/20 ',
           'has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-50',
         )}

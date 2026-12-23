@@ -32,7 +32,13 @@ export function UnlinkTransactionButton({ transactionId, onChange }: Props): Rea
       onConfirm={onUnlink}
       title={t('Are you sure you want to unlink this transaction from the charge?')}
     >
-      <Button variant="ghost" size="icon" className="size-7.5">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-7.5"
+        aria-label={t('Unlink transaction')}
+        title={t('Unlink transaction')}
+      >
         <Unlink className="size-5" />
       </Button>
     </ConfirmationModal>

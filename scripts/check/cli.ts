@@ -28,7 +28,6 @@ import {
   parseCheckArgs,
   parseVitestSummary,
   splitNul,
-  withoutFrozenPackages,
   type CheckOptions,
   type ExcerptKind,
 } from './options.js';
@@ -154,7 +153,7 @@ const eslint: Step = {
   id: 'eslint',
   kind: 'lint',
   plan: ({ changed }) => {
-    const files = lintableFiles(withoutFrozenPackages(changed().files));
+    const files = lintableFiles(changed().files);
     if (files.length === 0) {
       return { type: 'skip', reason: 'no changed files to lint' };
     }
@@ -178,7 +177,7 @@ const prettier: Step = {
   id: 'prettier',
   kind: 'prettier',
   plan: ({ changed }) => {
-    const files = withoutFrozenPackages(changed().files);
+    const { files } = changed();
     if (files.length === 0) {
       return { type: 'skip', reason: 'no changed files to check' };
     }

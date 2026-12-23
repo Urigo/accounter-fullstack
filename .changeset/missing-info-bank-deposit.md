@@ -1,7 +1,6 @@
 ---
 '@accounter/server': minor
 '@accounter/client': minor
-'@accounter/mcp-server': patch
 ---
 
 A bank deposit charge that is not assigned to a bank deposit is now missing info: `BANK_DEPOSIT`, a
@@ -14,4 +13,4 @@ bank deposit business.
   `2026-12-21T10-00-00.charges-missing-info-bank-deposit`).
 - All Charges: a "Bank Deposit" option in the Missing info filter, and a "Missing Bank Deposit"
   column in the CSV export.
-- The agent catalog and the MCP server's lists of missing-info reasons include it.
+- The agent catalog's list of missing-info reasons includes it.

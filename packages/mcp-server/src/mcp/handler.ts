@@ -26,8 +26,6 @@ import { withSpan } from '../observability/tracing.js';
 import { getRateLimiter } from '../rate-limit/default-limiter.js';
 import { isToolExposed } from '../tools/allowlist.js';
 import { executeRegisteredTool } from '../tools/execute.js';
-import { toolRegistry } from '../tools/registry-instance.js';
-import { annotationsOf, type ToolDefinition, type ToolDescriptor } from '../tools/registry.js';
 import { getUpstreamClient } from '../upstream/default-client.js';
 import { createUpstreamMembershipSource } from '../upstream/memberships.js';
 import { getServiceVersion, SERVICE_NAME } from '../version.js';
@@ -72,9 +70,6 @@ export function negotiateProtocolVersion(requested: unknown): string {
     ? requested
     : MCP_PROTOCOL_VERSION;
 }
-
-/** What becomes of the per-capability tools: see `MCP_LEGACY_TOOLS` in `config/env.ts`. */
-export type LegacyToolsMode = 'listed' | 'callable' | 'off';
 
 /**
  * `event` discriminator on the handshake log line, so `initialize` can be
@@ -434,12 +429,6 @@ export interface McpDispatchContext {
    * did. Making it explicit means the question is answered at every call site.
    */
   writeToolsEnabled: boolean;
-  /**
-   * `MCP_LEGACY_TOOLS`: what becomes of the per-capability tools. Omitted means `listed`.
-   * Unlike the two controls above it grants nothing: a tool it lists or leaves callable still
-   * has to pass the allowlist and the write switch.
-   */
-  legacyTools?: LegacyToolsMode;
 }
 
 /** The session-opening guidance for this caller: see `native/instructions.ts`. */
@@ -451,30 +440,13 @@ function instructionsFor(context: McpDispatchContext): string {
         allowlist: context.allowlist,
         writeToolsEnabled: context.writeToolsEnabled,
       }),
-    legacyToolsListed: (context.legacyTools ?? 'listed') === 'listed',
   });
 }
 
 /**
- * What `tools/list` says of a per-capability tool while it is kept for the pages built on it:
- * its name, that it is deprecated, and a schema that takes any object. Its full description and
- * input schema are what made the tool list the largest thing in a session's context; a caller
- * that already knows the tool does not need them, and a model should not pick it. The real
- * schema still validates every call.
- */
-function legacyStub(tool: ToolDefinition): ToolDescriptor {
-  return {
-    name: tool.name,
-    description: `Deprecated: use ${tool.policy.mutating ? 'accounter_mutate' : 'accounter_query'} (find the operation with accounter_search). Kept for existing pages that call it by name.`,
-    inputSchema: { type: 'object' },
-    annotations: annotationsOf(tool),
-  };
-}
-
-/**
- * Async dispatch used by the HTTP handler. Handles `tools/list` (curated
- * registry + the smoke tool) and `tools/call` for registered tools (validation
- * → policy → execution), delegating everything else to {@link handleRpcRequest}.
+ * Async dispatch used by the HTTP handler. Handles `tools/list` (the tool
+ * registry) and `tools/call` for registered tools (validation → policy →
+ * execution), delegating everything else to {@link handleRpcRequest}.
  */
 export async function dispatchMcpRequest(
   request: JsonRpcRequest,
@@ -557,27 +529,15 @@ async function dispatchToolMethods(
   const { allowlist, writeToolsEnabled } = context;
   const exposure = { allowlist, writeToolsEnabled };
 
-  const legacyMode = context.legacyTools ?? 'listed';
-
   if (request.method === 'tools/list') {
     // `describe()` yields descriptors, which carry no policy — look the tool
     // back up so the write switch is evaluated against the real policy rather
     // than inferred from the name.
-    //
-    // The schema-native tools lead: order is the order a model reads, and these four are the
-    // interface. The per-capability tools follow as stubs, and only while pages depend on them.
-    const native = nativeToolRegistry.describe().filter(descriptor => {
+    const tools = nativeToolRegistry.describe().filter(descriptor => {
       const tool = nativeToolRegistry.get(descriptor.name);
       return tool !== undefined && isToolExposed(tool, exposure);
     });
-    const legacy =
-      legacyMode === 'listed'
-        ? toolRegistry
-            .list()
-            .filter(tool => isToolExposed(tool, exposure))
-            .map(legacyStub)
-        : [];
-    return success(id, { tools: [...listedTools, ...native, ...legacy] });
+    return success(id, { tools: [...listedTools, ...tools] });
   }
 
   if (request.method === 'tools/call') {
@@ -589,8 +549,7 @@ async function dispatchToolMethods(
     // A tool that exists but is excluded by the allowlist or by the write switch
     // is reported as unknown — indistinguishable from a nonexistent one, so
     // neither control leaks which capabilities the server could otherwise offer.
-    const registered =
-      nativeToolRegistry.get(name) ?? (legacyMode === 'off' ? undefined : toolRegistry.get(name));
+    const registered = nativeToolRegistry.get(name);
     const tool = registered && isToolExposed(registered, exposure) ? registered : undefined;
     if (!tool) {
       return failure(id, JsonRpcErrorCode.InvalidParams, `Unknown tool: ${name}`);
@@ -601,7 +560,6 @@ async function dispatchToolMethods(
       auth: context.auth,
       correlationId: context.correlationId,
       authorization: context.authorization,
-      client: getUpstreamClient(),
       limiter: getRateLimiter(),
       metrics: getMetrics(),
     });
@@ -891,7 +849,6 @@ export async function mcpHttpHandler(req: IncomingMessage, res: ServerResponse):
     headers: normalizeHeaders(req.headers),
     allowlist: env.server.toolAllowlist,
     writeToolsEnabled: env.server.writeToolsEnabled,
-    legacyTools: env.server.legacyTools,
   });
 
   if (response === null) {

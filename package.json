@@ -5,10 +5,7 @@
   "private": true,
   "workspaces": {
     "packages": [
-      "packages/*",
-      "!packages/old-accounter",
-      "!packages/hashavshevet-mesh",
-      "!packages/payper-mesh"
+      "packages/*"
     ]
   },
   "packageManager": "yarn@4.19.0",
@@ -27,7 +24,7 @@
     "generate": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql\" \"yarn generate:sql\"",
     "generate:all": "yarn generate",
     "generate:graphql": "yarn generate:graphql:clear; graphql-codegen && yarn generate:relay",
-    "generate:graphql:clear": "rimraf schema.graphql packages/server/**/__generated__/types.ts packages/client/src/gql/ packages/client/src/relay/__generated__/ packages/gmail-listener/src/gql/ packages/scraper-app/src/server/gql/ packages/email-ingestion-gateway/src/gql/ packages/mcp-server/src/gql/",
+    "generate:graphql:clear": "rimraf schema.graphql packages/server/**/__generated__/types.ts packages/client/src/gql/ packages/client/src/relay/__generated__/ packages/scraper-app/src/server/gql/ packages/email-ingestion-gateway/src/gql/ packages/mcp-server/src/gql/",
     "generate:relay": "yarn workspace @accounter/client relay",
     "generate:watch": "concurrently -c blue,green -n GraphQL,SQL \"yarn generate:graphql:clear; graphql-codegen --watch\" \"yarn generate:sql:watch\"",
     "graphql:coverage": "yarn graphql-inspector coverage './packages/client/src/!(relay)/**/*.{ts,tsx}' './schema.graphql' --require \"$PWD/scripts/graphql-inspector-urql-only.mjs\"",
@@ -44,7 +41,6 @@
     "prettier:check": "prettier --cache --check .",
     "prettier:fix": "prettier --cache --write --list-different .",
     "release": "yarn build && changeset publish",
-    "scrape": "yarn workspace @accounter-helper/scraper-local-app start",
     "seed:admin-context": "yarn workspace @accounter/server seed:admin",
     "seed:production": "tsx scripts/seed.ts",
     "seed:reset-staging": "echo \"DESTRUCTIVE: Implement seed reset script as needed\"",
@@ -60,7 +56,7 @@
     "validate:demo": "tsx packages/server/src/demo-fixtures/validate-demo-data.ts"
   },
   "devDependencies": {
-    "@0no-co/graphqlsp": "1.19.0",
+    "@0no-co/graphqlsp": "1.20.0",
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.2.0",
     "@graphql-codegen/cli": "8.0.0",
@@ -87,7 +83,7 @@
     "eslint": "10.17.0",
     "eslint-config-flat-gitignore": "2.4.0",
     "graphql": "17.1.0",
-    "graphql-yoga": "6.2.0",
+    "graphql-yoga": "6.2.1",
     "husky": "9.1.7",
     "lint-staged": "17.7.1",
     "oxlint": "1.98.0",

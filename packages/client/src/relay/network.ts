@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 import { trackGraphqlRequest } from '../helpers/graphql-activity.js';
 import { t } from '../i18n/index.js';
+import { translateErrors, withServerText } from '../i18n/server-text.js';
 import {
   getAuthHeaders,
   hasUnauthenticatedError,
@@ -22,6 +23,7 @@ import {
   createIncrementalReader,
   errorsOf,
   INCREMENTAL_ACCEPT,
+  mapErrors,
   type GraphQLError,
   type ResponsePart,
 } from './incremental-delivery.js';
@@ -173,10 +175,11 @@ export const fetchGraphQL: FetchFunction = (request, variables, cacheConfig) =>
       for (;;) {
         let emitted = false;
         try {
-          const response = await send();
+          const response = await withServerText(send());
           const toRelayResponses = createIncrementalReader();
           let retry = false;
-          for await (const part of readParts(response)) {
+          for await (const received of readParts(response)) {
+            const part = mapErrors(received, translateErrors);
             const errors = errorsOf(part);
             // The token expired: get a new one and send the operation again, once. Nothing has
             // been handed to Relay yet, since the server refuses before it executes anything.

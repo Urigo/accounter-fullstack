@@ -13,15 +13,6 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 
-/** Frozen packages keep their own (unmaintained) templates and are not part of the build. */
-const FROZEN = new Set([
-  'gmail-listener',
-  'scraper-local-app',
-  'old-accounter',
-  'hashavshevet-mesh',
-  'payper-mesh',
-]);
-
 /** Read only by a dependency, so no source mentions them. */
 const READ_BY_LIBRARY: Record<string, string> = {
   ANTHROPIC_API_KEY: '@ai-sdk/anthropic (packages/server/.env.template)',
@@ -32,7 +23,7 @@ const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|jsonc)$/;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 const activePackages = readdirSync(join(ROOT, 'packages')).filter(
-  name => !FROZEN.has(name) && statSync(join(ROOT, 'packages', name)).isDirectory(),
+  name => statSync(join(ROOT, 'packages', name)).isDirectory(),
 );
 
 function* walk(dir: string): Generator<string> {

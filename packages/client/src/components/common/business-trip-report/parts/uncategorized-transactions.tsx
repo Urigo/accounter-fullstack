@@ -10,6 +10,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { formatStringifyAmount } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import {
   Account,
   Counterparty,
@@ -208,7 +209,7 @@ export const ErrorsPopover = ({ errors }: { errors: string[] }): ReactElement =>
       <ul>
         {errors.map((error, i) => (
           <li key={i} className="text-sm">
-            {error}
+            {serverText(error)}
           </li>
         ))}
       </ul>

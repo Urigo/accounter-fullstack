@@ -145,6 +145,7 @@ export function DeleteDocumentButton({
           size="icon"
           className="size-7.5 text-red-500"
           aria-label={t('Delete document')}
+          title={t('Delete document')}
         >
           <Trash className="size-5" />
         </Button>

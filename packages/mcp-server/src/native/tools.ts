@@ -796,7 +796,8 @@ const mutateInput = z.object({
     ),
   operation: operationInput,
   variables: variablesInput.describe(
-    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each).',
+    'Values for the operation\'s $variables. A file goes where the Upload value belongs, as {"$file": {"name": "invoice.pdf", "type": "application/pdf", "base64": "…"}} (up to 256KB each). ' +
+      'For a file on disk over a few KB, if you have a shell, upload it with createDocumentUploadTarget and curl instead, and attach its fileUrl.',
   ),
   business: businessInput.describe(
     'The business to change, by name or id. Needed only if the user has more than one (they are named in the server instructions).',
@@ -1134,11 +1135,7 @@ export const feedbackTool: ToolDefinition<typeof feedbackInput> = {
 // Registry
 // ---------------------------------------------------------------------------
 
-/**
- * The schema-native tools, in the order a model should meet them: find, read, change, report.
- * Kept apart from the curated registry (`tools/registry-instance.ts`): those tools are the
- * previous surface, listed after these and only for as long as callers still depend on them.
- */
+/** The tools this server has, in the order a model should meet them: find, read, change, report. */
 export const nativeToolRegistry = new ToolRegistry();
 nativeToolRegistry.register(searchTool);
 nativeToolRegistry.register(queryTool);

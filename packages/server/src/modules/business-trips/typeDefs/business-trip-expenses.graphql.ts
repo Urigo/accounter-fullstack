@@ -166,12 +166,15 @@ export default gql`
     categorizeIntoExistingBusinessTripExpense(
       fields: CategorizeIntoExistingBusinessTripExpenseInput!
     ): UUID! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Do not use. Meant to remove one transaction from a business trip expense, but besides that transaction match it deletes the expense's category details and its employee payment, leaves the expense itself in place, and fails when the expense has no employee payment. "
+    " Remove one transaction from a business trip expense (uncategorize it), so it is listed in the trip's uncategorizedTransactions again; returns true. The expense keeps its category details and its other transactions. When that was its last transaction and no employee paid it, the expense is deleted too. Fails when the transaction is not matched to the expense. "
     uncategorizePartialBusinessTripExpense(
       businessTripExpenseId: UUID!
       " the matched transaction to remove from the expense "
       transactionId: UUID!
-    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    ): Boolean!
+      @requiresAuth
+      @requiresAnyRole(roles: ["business_owner", "accountant"])
+      @agent(destructive: true)
     " Update a flight expense of a business trip; returns its id. Fails when the id is not a flight expense. Omitted fields keep their values, the amount is never changed, and attendeeIds replaces the whole attendee list. date, valueDate, currency and employeeBusinessId exist only on an employee-paid expense: passing any of them (or amount) for an expense backed by transactions fails. "
     updateBusinessTripFlightsExpense(fields: UpdateBusinessTripFlightsExpenseInput!): UUID!
       @requiresAuth
@@ -195,7 +198,7 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Delete a business trip expense with its category details, transaction matches and employee payment; returns true. It works for an employee-paid expense (created by an addBusinessTrip...Expense mutation), and leaves the charge that was generated for that payment in place. For an expense that has no employee payment (created by categorizeBusinessTripExpense) it fails with an error, and the failed call can still remove the category details and the transaction matches. "
+    " Delete a business trip expense with its category details, transaction matches and employee payment, all together or not at all; returns true. Its transactions are listed in the trip's uncategorizedTransactions again. To move an expense to another category, delete it and categorize its transactions again with categorizeBusinessTripExpense. The charge generated for an employee payment (by an addBusinessTrip...Expense mutation) stays in place. "
     deleteBusinessTripExpense(businessTripExpenseId: UUID!): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])

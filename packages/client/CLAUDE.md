@@ -61,6 +61,9 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - `yarn generate` runs the Relay compiler after the GraphQL codegen. Its artifacts are imported by
   source files, so without them `tsc`, the tests and the build all fail to resolve
   `__generated__/*.graphql.js`.
+- The edit dialogs (charge, document, transaction, salary record, tax category, sort code) load what
+  they edit with `useFormQuery` (`src/relay/form-query.ts`), on every screen: see "Edit dialogs" in
+  `src/relay/README.md`.
 - The list loads a window of charges at a time as it is scrolled (`Query.charges`, a cursor
   connection). There is no page number, in the screen or in the URL.
 - The expanded details of a charge are fetched through Relay too and shown by the shared section
@@ -68,8 +71,8 @@ page, the tax category page and the VAT monthly report read through Relay instea
   fragment `ChargeExpansionFields`: after changing the fields of a section, run
   `yarn workspace @accounter/client mirror:expansion` and `yarn generate:relay`, or
   `charge-expansion.test.ts` fails.
-- Components the business page shares with urql screens (tables, the tax category form) keep their
-  urql fragments. Relay queries read those fields through generated copies
+- Components the business page shares with urql screens (tables, document drafts) keep their urql
+  fragments. Relay queries read those fields through generated copies
   (`src/relay/shared-fragments.ts`). After changing one of those fragments, run
   `yarn workspace @accounter/client mirror:fragments` and `yarn generate:relay`, or
   `shared-fragments.test.ts` fails.
@@ -122,6 +125,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
   to wrap, and the glossary of accounting terms: read it before adding or changing text.
 - A new or changed sentence needs its Hebrew in the same PR, or
   `src/i18n/__tests__/dictionary.test.ts` fails.
+- The server writes its errors and warnings in English. GraphQL errors are translated on arrival;
+  text inside the data goes through `serverText()` from `src/i18n/server-text.js` where it is shown.
+  The Hebrew is in `src/i18n/server-he/*.json`, and `src/i18n/__tests__/server-text.test.ts` fails
+  when the server has a message without it.
 - Hebrew is right-to-left: use direction-aware classes (`ms-*`, `pe-*`, `start-*`, `text-end`,
   `border-s`), not `ml-*`, `pr-*`, `left-*`, `text-right`.
 - The Israeli tax forms and payslips are Hebrew in both languages and are not translated.
@@ -132,6 +139,10 @@ page, the tax category page and the VAT monthly report read through Relay instea
 - Return type: `ReactElement`.
 - shadcn/ui components imported from `./ui/<component>.js`.
 - Prefer core Tailwind utility classes over arbitrary values.
+- A form with more than a few fields opens in the side panel of `src/components/common/form-panel`:
+  `FormPanel` in the modal, `FormPanelForm` around the fields, and `FormSection` for each group. The
+  panel owns Cancel, Save, the ⌘/Ctrl+Enter shortcut and the question about unsaved changes. The
+  submit handler closes it only after the save succeeded. A form of a few fields stays a `Dialog`.
 
 ## Testing
 

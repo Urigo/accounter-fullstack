@@ -12,6 +12,7 @@ import { formatStringifyAmount, TIMELESS_DATE_REGEX, UUID_REGEX } from '../../..
 import { useAddDepreciationDisposal } from '../../../hooks/use-add-depreciation-disposal.js';
 import { useUpdateDepreciationDisposal } from '../../../hooks/use-update-depreciation-disposal.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { UserContext } from '../../../providers/index.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -476,7 +477,7 @@ export function DepreciationDisposalModal({
           />
 
           {preview?.__typename === 'CommonError' && (
-            <p className="text-sm text-red-600">{preview.message}</p>
+            <p className="text-sm text-red-600">{serverText(preview.message)}</p>
           )}
           {previewError && !disposal && (
             <p className="text-sm text-red-600">

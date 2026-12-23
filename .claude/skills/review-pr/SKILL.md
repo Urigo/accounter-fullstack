@@ -89,8 +89,7 @@ line numbers included, before it becomes a finding.
 
 Skip what tooling already enforces (Prettier formatting, lint rules CI runs) and generated files. Do
 look at `gh pr checks <n>`: for each red check, say in the body whether the PR or the CI
-infrastructure caused it (`gh run view <run-id> --job <job-id> --log-failed`). Changes to frozen
-packages (`gmail-listener`, `scraper-local-app`, …) are worth flagging on their own.
+infrastructure caused it (`gh run view <run-id> --job <job-id> --log-failed`).
 
 ## 3. Write numbered findings
 

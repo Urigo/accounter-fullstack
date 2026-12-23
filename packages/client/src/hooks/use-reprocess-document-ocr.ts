@@ -14,6 +14,7 @@ import {
   notifyDuplicateBlocked,
 } from '../helpers/mutation-dedupe.js';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
 /* GraphQL */ `
@@ -102,7 +103,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
         if (data) {
           const result = data.reprocessDocumentOcr;
           if (result.__typename === 'CommonError') {
-            throw new Error(result.message);
+            throw new Error(serverText(result.message));
           }
           if (result.updatedFields.length === 0) {
             toast.warning(t('Nothing extracted'), {
@@ -170,7 +171,7 @@ export const useReprocessDocumentOcr = (): UseReprocessDocumentOcr => {
 
           // Every document failed — surface the combined message through the error branch below.
           if (failures.length > 0 && failures.length === results.length) {
-            throw new Error(failures.map(failure => failure.message).join('\n'));
+            throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
           }
 
           const enriched = results.filter(

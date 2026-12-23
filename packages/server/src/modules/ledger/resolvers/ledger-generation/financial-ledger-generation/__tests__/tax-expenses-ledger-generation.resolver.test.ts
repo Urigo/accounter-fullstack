@@ -5,7 +5,11 @@ import { Currency } from '../../../../../../shared/enums.js';
 import type { LedgerRecordsProto } from '../../../../../../shared/types/index.js';
 import { AdminContextProvider } from '../../../../../admin-context/providers/admin-context.provider.js';
 import { FinancialEntitiesProvider } from '../../../../../financial-entities/providers/financial-entities.provider.js';
-import { calculateYearTax, type TaxBasket } from '../../../../../reports/helpers/tax.helper.js';
+import {
+  calculateYearTax,
+  FOREIGN_TAX_CREDIT_REFERENCE,
+  type TaxBasket,
+} from '../../../../../reports/helpers/tax.helper.js';
 import {
   DEFAULT_LEDGER_RECORDS_LIMIT,
   LedgerProvider,
@@ -34,6 +38,8 @@ const TAX_BUSINESS = 'tax-business';
 const TAX_EXPENSES = 'tc-tax-expenses';
 const DEFERRED_ASSET = 'tc-deferred-tax-asset';
 const DEFERRED_EXPENSES = 'tc-deferred-tax-expenses';
+const DIVIDEND_WITHHOLDING = 'tc-foreign-dividend-withholding';
+const BOND_WITHHOLDING = 'tc-foreign-bond-withholding';
 
 const charge = {
   id: 'charge',
@@ -74,7 +80,10 @@ async function generate({
   deferredCategories = true,
   assetRecords = [],
   sortCodes = {},
+  foreignTaxCreditByTaxCategory,
 }: {
+  /** The year's foreign tax credit, by the withholding tax category it is booked on */
+  foreignTaxCreditByTaxCategory?: { taxCategoryId: string; amount: number }[];
   /** The tax of a year with one rate; negative in a loss year */
   annualTaxExpenseAmount?: number;
   /** The baskets of a year with two rates */
@@ -86,22 +95,33 @@ async function generate({
   vi.mocked(calculateYearTax).mockResolvedValue({
     taxBaskets,
     currentTaxExpense: taxBaskets.reduce((total, { tax }) => total + tax, 0),
+    foreignTaxCreditByTaxCategory,
   } as never);
   const getLedgerRecordsByFilters = vi.fn(async () => assetRecords);
   const providers = new Map<unknown, unknown>([
     [
       AdminContextProvider,
       {
-        getVerifiedAdminContext: async () => ({
-          defaultLocalCurrency: Currency.Ils,
-          authorities: {
-            taxBusinessId: TAX_BUSINESS,
-            taxExpensesTaxCategoryId: TAX_EXPENSES,
-            deferredTaxAssetTaxCategoryId: deferredCategories ? DEFERRED_ASSET : null,
-            deferredTaxExpensesTaxCategoryId:
-              deferredCategories === true ? DEFERRED_EXPENSES : null,
-          },
-        }),
+        // the settings of the charge's business, never the session's active one
+        getVerifiedAdminContext: async () => {
+          throw new Error('the tax expenses charge must not read the session admin context');
+        },
+        adminContextByOwnerIdLoader: {
+          load: async (ownerId: string) =>
+            ownerId === OWNER
+              ? {
+                  ownerId: OWNER,
+                  defaultLocalCurrency: Currency.Ils,
+                  authorities: {
+                    taxBusinessId: TAX_BUSINESS,
+                    taxExpensesTaxCategoryId: TAX_EXPENSES,
+                    deferredTaxAssetTaxCategoryId: deferredCategories ? DEFERRED_ASSET : null,
+                    deferredTaxExpensesTaxCategoryId:
+                      deferredCategories === true ? DEFERRED_EXPENSES : null,
+                  },
+                }
+              : null,
+        },
       },
     ],
     [LedgerProvider, { getLedgerRecordsByDates: async () => [], getLedgerRecordsByFilters }],
@@ -154,6 +174,14 @@ describe('generateLedgerRecordsForTaxExpenses', () => {
     expect(result.errors).toEqual([]);
     expect(result.missingAdminContextTaxCategories).toEqual([]);
     expect(getLedgerRecordsByFilters).not.toHaveBeenCalled();
+    // the tax of the charge's business, with that business's settings
+    expect(calculateYearTax).toHaveBeenCalledWith(
+      expect.anything(),
+      2024,
+      expect.any(Map),
+      undefined,
+      expect.objectContaining({ ownerId: OWNER }),
+    );
     expect(sides(result)).toEqual([
       {
         debit: DEFERRED_ASSET,
@@ -473,6 +501,54 @@ describe('generateLedgerRecordsForTaxExpenses, with a securities capital loss', 
 
     expect(result.errors).toEqual([]);
     expect(tagged(result)).toEqual([[TAX_EXPENSES, TAX_BUSINESS, 230, null]]);
+  });
+
+  it('moves the foreign tax credit from the withholding categories to the tax authority', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: 1000,
+      foreignTaxCreditByTaxCategory: [
+        { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 120.5 },
+        { taxCategoryId: BOND_WITHHOLDING, amount: 30 },
+      ],
+    });
+
+    expect(result.errors).toEqual([]);
+    // the tax expense stays whole; the authority is left owed 1000 - 150.5
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 1000, null],
+      [TAX_BUSINESS, DIVIDEND_WITHHOLDING, 120.5, FOREIGN_TAX_CREDIT_REFERENCE],
+      [TAX_BUSINESS, BOND_WITHHOLDING, 30, FOREIGN_TAX_CREDIT_REFERENCE],
+    ]);
+    expect(sides(result).every(({ balanced, date }) => balanced && date === '2024-12-31')).toBe(
+      true,
+    );
+  });
+
+  it('credits no more foreign tax than the current tax a carried loss leaves', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: 1000,
+      assetRecords: [assetRecord(900, 0)],
+      foreignTaxCreditByTaxCategory: [
+        { taxCategoryId: DIVIDEND_WITHHOLDING, amount: 80 },
+        { taxCategoryId: BOND_WITHHOLDING, amount: 30 },
+      ],
+    });
+
+    expect(tagged(result)).toEqual([
+      [TAX_EXPENSES, TAX_BUSINESS, 100, null],
+      [TAX_BUSINESS, DIVIDEND_WITHHOLDING, 80, FOREIGN_TAX_CREDIT_REFERENCE],
+      [TAX_BUSINESS, BOND_WITHHOLDING, 20, FOREIGN_TAX_CREDIT_REFERENCE],
+      [DEFERRED_EXPENSES, DEFERRED_ASSET, 900, null],
+    ]);
+  });
+
+  it('books no foreign tax credit in a year with no current tax', async () => {
+    const { result } = await generate({
+      annualTaxExpenseAmount: -500,
+      foreignTaxCreditByTaxCategory: [{ taxCategoryId: DIVIDEND_WITHHOLDING, amount: 80 }],
+    });
+
+    expect(tagged(result)).toEqual([[DEFERRED_ASSET, DEFERRED_EXPENSES, 500, null]]);
   });
 });
 

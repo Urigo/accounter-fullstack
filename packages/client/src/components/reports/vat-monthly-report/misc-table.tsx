@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
-import type { VatReportFilter } from '../../../gql/graphql.js';
 import { t } from '../../../i18n/index.js';
 import type { MiscTableApprovals_charges$key } from '../../../relay/__generated__/MiscTableApprovals_charges.graphql.js';
 import type { MiscTableCountsQuery } from '../../../relay/__generated__/MiscTableCountsQuery.graphql.js';
 import type { MiscTableGroupQuery } from '../../../relay/__generated__/MiscTableGroupQuery.graphql.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
 import type { ChargesSectionProps } from './charges-section.js';
 import { LazyChargesSection } from './lazy-charges-section.js';

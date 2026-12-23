@@ -48,7 +48,6 @@
 
     "paths": {
       "@accounter/modern-poalim-scraper": ["./packages/modern-poalim-scraper/src/index"],
-      "@accounter/gmail-listener": ["./packages/gmail-listener/src/"],
       "@accounter/green-invoice-graphql": ["./packages/green-invoice-graphql/src/"],
       "@accounter/israeli-vat-scraper": ["./packages/israeli-vat-scraper/src/"],
       "@accounter/opcn1214-generator": ["./packages/opcn1214-generator/src/"],
@@ -71,14 +70,5 @@
     // source the root scripts pull in transitively.
     "packages/server/src/shared/types/graphql-modules.d.ts"
   ],
-  "exclude": [
-    "**/node_modules",
-    "**/dist",
-    "packages/old-accounter",
-    "packages/hashavshevet-mesh",
-    "packages/payper-mesh",
-    "**/__generated__",
-    "**/__generated__/**",
-    "packages/scraper-local-app/scripts"
-  ]
+  "exclude": ["**/node_modules", "**/dist", "**/__generated__", "**/__generated__/**"]
 }

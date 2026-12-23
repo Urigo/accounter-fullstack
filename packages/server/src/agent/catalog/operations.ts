@@ -520,6 +520,26 @@ mutation uploadDocumentsFromUrls(
 }`,
   },
 
+  {
+    document: `
+"""
+Upload a file from your own disk (a local PDF or image of an invoice or receipt) without sending
+its bytes through a tool call: returns a signed upload target. Run curlCommand within the hour,
+then pass fileUrl in $urls of uploadDocumentsFromUrls. One target per file. Saves nothing itself.
+"""
+mutation createDocumentUploadTarget($contentType: String!, $filePath: String) {
+  createDocumentUploadTarget(contentType: $contentType, filePath: $filePath) {
+    __typename
+    ... on DocumentUploadTarget {
+      fileUrl
+      expiresAt
+      curlCommand
+    }
+    ... on CommonError { message }
+  }
+}`,
+  },
+
   // ---------------------------------------------------------------------------------------------
   // Ledger
   // ---------------------------------------------------------------------------------------------
@@ -616,9 +636,9 @@ query ledgerStatement($filters: BusinessTransactionsFilter!) {
 """
 Regenerate (rebuild) and store the ledger records of charges from their current transactions,
 documents and misc expenses; run it after changing a charge. One result per charge, in order: a
-Ledger, or a CommonError when the charge is unknown, locked by the ledger lock or fails to
-generate; one failure does not stop the rest. A Ledger is valid when isBalanced is true and
-validate.errors is empty.
+Ledger, or a CommonError when the charge is unknown or fails to generate; one failure does not
+stop the rest. A Ledger is valid when isBalanced is true and validate.errors
+is empty. Locked records stay.
 """
 mutation regenerateLedger($chargeIds: [UUID!]!) {
   regenerateLedgerRecords(chargeIds: $chargeIds) {
@@ -634,11 +654,11 @@ mutation regenerateLedger($chargeIds: [UUID!]!) {
   {
     document: `
 """
-Whether the ledger of some charges is valid, and why not: metadata.invalidLedger is VALID, DIFF
-(stored records out of date: run regenerateLedger) or INVALID (generation fails, reports errors
-or does not balance); ledger.validate.errors gives the reasons, and validate.isValid can be true
-next to errors. Costly: it generates each ledger, and stores it for a charge that has no records
-yet.
+Whether the ledger of some charges is valid: metadata.invalidLedger is VALID, DIFF (stored records
+out of date: run regenerateLedger), INVALID (generation fails, reports errors or does not balance)
+or NOT_CHECKED (read it again with only the charge's business in scope). ledger.validate.errors
+gives the reasons, and validate.isValid can be true next to errors. Costly: it generates each
+ledger.
 """
 query chargesLedgerStatus($chargeIds: [ID!]!) {
   nodes(ids: $chargeIds) {
@@ -1235,6 +1255,40 @@ query listBusinessTrips {
     destination { name }
     dates { start end }
     accountantApproval
+  }
+}`,
+  },
+  {
+    document: `
+"""
+What is still open on one business trip (id from listBusinessTrips): transactions not fully
+categorized into trip expenses, the errors that limit its tax summary, and its charges with the
+info each still misses. A charge with documents and transactionsCount 0 has no payment. First 100
+charges; next: pageInfo.endCursor as $after.
+"""
+query businessTripOpenItems($tripId: UUID!, $after: String) {
+  businessTrip(id: $tripId) {
+    id
+    name
+    uncategorizedTransactions {
+      transaction { id chargeId eventDate amount { raw currency } sourceDescription }
+      categorizedAmount { raw currency }
+      errors
+    }
+    summary { errors }
+  }
+  charges(filters: { byBusinessTrips: [$tripId] }, first: 100, after: $after) {
+    totalCount
+    pageInfo { hasNextPage endCursor }
+    edges {
+      node {
+        id
+        userDescription
+        totalAmount { raw currency }
+        metadata { transactionsCount documentsCount }
+        validationData { missingInfo }
+      }
+    }
   }
 }`,
   },

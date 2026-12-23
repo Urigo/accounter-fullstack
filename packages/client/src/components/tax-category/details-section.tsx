@@ -2,8 +2,6 @@ import { useContext, type ReactElement } from 'react';
 import { graphql, useFragment } from 'react-relay';
 import { getMembershipRole } from '@/helpers/memberships.js';
 import { UserContext } from '@/providers/index.js';
-import type { TaxCategoryFormFieldsFragmentDoc } from '../../gql/graphql.js';
-import type { FragmentType } from '../../gql/index.js';
 import { t } from '../../i18n/index.js';
 import type { DetailsSection_taxCategory$key } from '../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
 import { TaxCategoryForm } from '../common/forms/tax-category-form.js';
@@ -12,12 +10,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 /** The roles `updateTaxCategory` admits */
 const EDITOR_ROLES = new Set(['business_owner', 'accountant']);
 
-// The form is shared with the urql screens (the edit dialog), so it reads the urql fragment's
-// fields; they are a copy of that fragment (`shared-fragments.ts`), unmasked.
+// Unmasked: the form takes its fields as plain data (see `taxCategoryFormFragment`).
 const taxCategoryFragment = graphql`
   fragment DetailsSection_taxCategory on TaxCategory {
     ownerId
-    ...sharedFragments_TaxCategoryFormFields @relay(mask: false)
+    ...taxCategoryForm_taxCategory @relay(mask: false)
   }
 `;
 
@@ -45,11 +42,7 @@ export function DetailsSection({ taxCategory: key, onSaved }: Props): ReactEleme
         <CardDescription>{t('Name, sort code and IRS code of this tax category')}</CardDescription>
       </CardHeader>
       <CardContent>
-        <TaxCategoryForm
-          data={taxCategory as FragmentType<typeof TaxCategoryFormFieldsFragmentDoc>}
-          readOnly={!canEdit}
-          onSaved={onSaved}
-        />
+        <TaxCategoryForm taxCategory={taxCategory} readOnly={!canEdit} onSaved={onSaved} />
       </CardContent>
     </Card>
   );

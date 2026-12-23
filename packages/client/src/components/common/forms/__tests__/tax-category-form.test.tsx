@@ -2,13 +2,11 @@ import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  TaxCategoryFormFieldsFragmentDoc,
-  type InsertTaxCategoryInput,
-  type UpdateTaxCategoryInput,
-  type UpdateTaxCategoryMutationVariables,
+import type {
+  InsertTaxCategoryInput,
+  UpdateTaxCategoryInput,
+  UpdateTaxCategoryMutationVariables,
 } from '../../../../gql/graphql.js';
-import { makeFragmentData } from '../../../../gql/index.js';
 import { formatIrsCode } from '../../../../helpers/irs-codes.js';
 import { UserContext, type UserInfo } from '../../../../providers/user-provider.js';
 import { Form } from '../../../ui/form.js';
@@ -129,10 +127,7 @@ describe('TaxCategoryForm', () => {
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
           <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory, ...overrides },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
+            taxCategory={{ ...taxCategory, ...overrides }}
             onSaved={onSaved}
           />
         </UserContext.Provider>,
@@ -517,10 +512,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
           <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
+            taxCategory={{ ...taxCategory }}
             readOnly={readOnly}
           />
         </UserContext.Provider>,
@@ -579,10 +571,7 @@ describe('TaxCategoryForm in readOnly mode', () => {
       root.render(
         <UserContext.Provider value={{ userContext, setUserContext: vi.fn() }}>
           <TaxCategoryForm
-            data={makeFragmentData(
-              { __typename: 'TaxCategory', ...taxCategory, irsCode: 2400 },
-              TaxCategoryFormFieldsFragmentDoc,
-            )}
+            taxCategory={{ ...taxCategory, irsCode: 2400 }}
             readOnly
           />
         </UserContext.Provider>,

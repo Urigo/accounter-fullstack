@@ -5,8 +5,8 @@ accounting documents. It receives raw MIME messages (relayed from a Cloudflare E
 they are authentic, parses out candidate documents, recognizes the issuing business, and hands the
 final document set to the Accounter GraphQL server for tenant-scoped persistence.
 
-It replaces the single-tenant [`gmail-listener`](../gmail-listener) polling approach with a
-push-based, authenticated, multi-tenant pipeline.
+It replaces the single-tenant `gmail-listener` polling approach (since removed) with a push-based,
+authenticated, multi-tenant pipeline.
 
 > For the design rationale, threat model, and rollout plan see
 > [`docs/multi-tenant-gmail-listener/`](../../docs/multi-tenant-gmail-listener/):

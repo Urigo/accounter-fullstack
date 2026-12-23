@@ -159,8 +159,6 @@ describe('computeMainFormAmounts', () => {
 describe('resolveReport1214TaxData', () => {
   const params = (overrides: Partial<Parameters<typeof resolveReport1214TaxData>[0]> = {}) => ({
     year: YEAR,
-    ownerId: 'owner-1',
-    isActiveOwner: vi.fn(async () => true),
     load: vi.fn(async () => TAX),
     codeSources: { '011': taxSource() } as Report1214CodeSources,
     ...overrides,
@@ -169,35 +167,19 @@ describe('resolveReport1214TaxData', () => {
   it('loads nothing while no code needs the books', async () => {
     const p = params({ codeSources: undefined }); // CODE_SOURCES
     expect(await resolveReport1214TaxData(p)).toEqual({ tax: null, issues: [] });
-    expect(p.isActiveOwner).not.toHaveBeenCalled();
     expect(p.load).not.toHaveBeenCalled();
   });
 
   describe('when a code needs the books', () => {
-    it('loads the books of the active owner', async () => {
+    it('loads the books of the owner', async () => {
       const p = params();
       expect(await resolveReport1214TaxData(p)).toEqual({ tax: TAX, issues: [] });
       expect(p.load).toHaveBeenCalledOnce();
     });
 
-    it('skips another owner, with a warning', async () => {
-      const p = params({ isActiveOwner: vi.fn(async () => false) });
-      const result = await resolveReport1214TaxData(p);
-      expect(p.load).not.toHaveBeenCalled();
-      expect(result.tax).toBeNull();
-      expect(result.issues).toEqual([
-        expect.objectContaining({
-          ruleId: REPORT_1214_AMOUNT_RULES.computationSkipped,
-          severity: 'warning',
-          message: expect.stringContaining('not the active business'),
-        }),
-      ]);
-    });
-
-    it('skips a year without a layout before checking anything else', async () => {
+    it('skips a year without a layout before loading anything', async () => {
       const p = params({ year: 1999 });
       expect(await resolveReport1214TaxData(p)).toEqual({ tax: null, issues: [] });
-      expect(p.isActiveOwner).not.toHaveBeenCalled();
       expect(p.load).not.toHaveBeenCalled();
     });
 

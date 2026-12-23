@@ -111,6 +111,7 @@ export type TaxReportYearProto = {
   specialTaxableIncomeLoss: number;
   capitalLossOffset: number;
   capitalLoss: number;
+  foreignTaxCredit: number;
   mixedRateLoss: boolean;
 };
 

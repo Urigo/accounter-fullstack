@@ -8,6 +8,7 @@ import type { AccountantStatus } from '../../../../gql/graphql.js';
 import { formatStringifyAmount, formatTimelessDate } from '../../../../helpers/index.js';
 import type { ChargeType } from '../../../../helpers/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import type { RecordsTable_records$data } from '../../../../relay/__generated__/RecordsTable_records.graphql.js';
 import { DateCell } from '../../../charges/cells/date.js';
 import { ChargeActionsMenu } from '../../../charges/charge-actions-menu.js';
@@ -49,7 +50,11 @@ export function needsVatNumber(record: Pick<VatReportRecordRow, 'recordType' | '
 /** The server's verdict on the document's allocation number, when it failed. */
 export function allocationProblem(record: Pick<VatReportRecordRow, 'document'>): string | null {
   const check = record.document?.validation?.allocationValidation;
-  return check && !check.isValid ? (check.message ?? t('Allocation number missing')) : null;
+  return check && !check.isValid
+    ? check.message
+      ? serverText(check.message)
+      : t('Allocation number missing')
+    : null;
 }
 
 const columnHelper = createColumnHelper<TableFeaturesConfig, RecordsTableRowType>();
