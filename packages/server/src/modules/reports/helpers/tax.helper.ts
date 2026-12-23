@@ -53,8 +53,45 @@ export function researchAndDevelopmentForTax(
 }
 
 /**
+ * The admin context of the business a tax computation is for: the one given, else that of
+ * `ownerId`, else the session's active business. An `ownerId` without an admin context is refused
+ * rather than computed with the active business's settings.
+ */
+async function resolveTaxAdminContext(
+  injector: Injector,
+  adminContext?: AdminContext,
+  ownerId?: string,
+): Promise<AdminContext> {
+  if (adminContext) {
+    if (ownerId && adminContext.ownerId.toLowerCase() !== ownerId.toLowerCase()) {
+      throw new Error(
+        `Tax computation for business ${ownerId} was given the admin context of ${adminContext.ownerId}`,
+      );
+    }
+    return adminContext;
+  }
+  if (!ownerId) {
+    return injector.get(AdminContextProvider).getVerifiedAdminContext();
+  }
+  const ownerContext = await injector
+    .get(AdminContextProvider)
+    .adminContextByOwnerIdLoader.load(ownerId.toLowerCase());
+  if (!ownerContext) {
+    throw new GraphQLError(
+      `Business ${ownerId} has no admin context: its tax computation needs its own tax categories`,
+    );
+  }
+  return ownerContext;
+}
+
+/**
  * The tax computation of `year`, shared by the tax report, the tax-expense charge and 6111 so they
  * always agree. `decoratedLedgerByYear` must hold `year` and the two years before it (section 20A).
+ *
+ * It is the computation of one business: `ownerId` (or the business of `adminContext`), which
+ * must be the business whose ledger `decoratedLedgerByYear` holds. With neither, it is the
+ * session's active business. Every input is read for that business: its tax categories, sort
+ * codes, corporate tax rates and business trips (#5207).
  */
 /**
  * The reference of the ledger record by which the tax expenses charge settles the year's foreign
@@ -68,18 +105,19 @@ export async function calculateYearTax(
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
-  /** The reported business's admin context; defaults to the logged-in one */
+  /** The reported business's admin context; read for `ownerId` when omitted */
   adminContext?: AdminContext,
-  /** The reported business, whose sort codes the computation reads; defaults to the logged-in one */
+  /** The reported business; defaults to the one of `adminContext`, else the session's active one */
   ownerId?: string,
 ) {
+  const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext, ownerId);
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
   const profitAndLoss = profitLossByYear.getOrInsertComputed(year, () =>
     getProfitLossReportAmounts(decoratedLedgerRecords),
   );
 
   // the reported business's own sort codes, like its tax categories
-  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerId);
+  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId);
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
@@ -103,7 +141,7 @@ export async function calculateYearTax(
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
     sortCodeTaxTreatments,
-    adminContext,
+    ownerAdminContext,
   );
 
   return {
@@ -116,6 +154,11 @@ export async function calculateYearTax(
   };
 }
 
+/**
+ * The tax adjustments and current tax of `year` from one business's decorated ledger. The business
+ * is the one of `adminContext` (the session's active business when omitted); its tax categories,
+ * sort codes, corporate tax rates and business trips are the ones read.
+ */
 export async function calculateTaxAmounts(
   injector: Injector,
   year: number,
@@ -125,16 +168,18 @@ export async function calculateTaxAmounts(
   profitBeforeTaxAmount: number,
   /** the tax treatments of the owner's sort codes; read from the owner's sort codes when omitted */
   sortCodeTaxTreatments?: SortCodeTaxTreatments,
-  /** The reported business's admin context; defaults to the logged-in one */
+  /** The reported business's admin context; defaults to the session's active business */
   adminContext?: AdminContext,
 ) {
+  const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext);
+  const ownerId = ownerAdminContext.ownerId.toLowerCase();
   const {
     RESERVES: reservesSortCodes,
     NONTAXABLE_LINKAGE: nontaxableLinkageSortCodes,
     REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
     BUSINESS_TRIPS: businessTripsSortCodes,
     NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
-  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector));
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId));
 
   const {
     general: {
@@ -146,16 +191,20 @@ export async function calculateTaxAmounts(
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
-  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
+  } = ownerAdminContext;
 
+  // the rates of the reported business: a business under a tax incentive regime has its own, and
+  // the by-date loader reads the session's active business
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
-    .getCorporateTaxesByDateLoader.load(`${year}-01-01` as TimelessDateString);
+    .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
   const businessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsByDates({
       fromDate: `${year}-01-01` as TimelessDateString,
       toDate: `${year}-12-31` as TimelessDateString,
+      // row-level security lets the trips of every business in the read scope through
+      ownerId,
     })
     .then(
       async businessTrips =>
@@ -172,6 +221,8 @@ export async function calculateTaxAmounts(
     throw new GraphQLError('No tax rate for year');
   }
 
+  // read over the whole scope, but only matched by id against the entities of the business's own
+  // ledger records, so another business's categories never count
   const excludedTaxCategories = await injector
     .get(TaxCategoriesProvider)
     .getAllTaxCategories()

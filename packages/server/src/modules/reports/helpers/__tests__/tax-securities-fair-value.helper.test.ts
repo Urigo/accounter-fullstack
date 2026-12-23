@@ -63,9 +63,7 @@ function mockInjector(
     [
       CorporateTaxesProvider,
       {
-        getCorporateTaxesByDateLoader: {
-          load: async () => rates,
-        },
+        getCorporateTaxByCorporateIdAndDate: async () => rates,
       },
     ],
     [BusinessTripsProvider, { getBusinessTripsByDates: async () => [] }],

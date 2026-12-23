@@ -104,6 +104,7 @@ function makeInjector(
     [
       AdminContextProvider,
       {
+        adminContextByOwnerIdLoader: { load: async () => null },
         getVerifiedAdminContext: async () => ({
           defaultLocalCurrency: Currency.Ils,
           depreciation: {

@@ -1,6 +1,5 @@
 import type { Injector } from 'graphql-modules';
 import {
-  isActiveReportOwner,
   resolveReportOwner,
   type ReportOwnerAccess,
   type ReportOwnerOptions,
@@ -17,15 +16,6 @@ const REPORT_1214_OPTIONS: ReportOwnerOptions = {
   allowedRoles: REPORT_1214_ROLES,
   subject: '1214 data',
 };
-
-/**
- * Whether `ownerId` is the request's active business (the session's write target). Reads that
- * depend on session-wide settings (e.g. the tax computation, which reads the session's admin
- * context) are only consistent for that owner.
- */
-export function isActiveReport1214Owner(injector: Injector, ownerId: string): Promise<boolean> {
-  return isActiveReportOwner(injector, ownerId);
-}
 
 /**
  * Resolves the owner (company) a form 1214 read or write applies to, checking the caller's role

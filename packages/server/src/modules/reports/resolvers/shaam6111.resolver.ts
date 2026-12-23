@@ -25,7 +25,8 @@ export const shaam6111Resolvers: ReportsModule.Resolvers = {
       if (requestedBusinessId) {
         // Validates the id is within the read scope (throws otherwise).
         await injector.get(ScopeProvider).getReadScope([requestedBusinessId]);
-        businessId = requestedBusinessId;
+        // Postgres returns ids in lowercase, and owners are matched by id below
+        businessId = requestedBusinessId.toLowerCase();
       } else {
         const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
         businessId = ownerId;
