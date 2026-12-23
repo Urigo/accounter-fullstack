@@ -87,7 +87,7 @@
     "eslint": "10.17.0",
     "eslint-config-flat-gitignore": "2.4.0",
     "graphql": "17.1.0",
-    "graphql-yoga": "6.2.0",
+    "graphql-yoga": "6.2.1",
     "husky": "9.1.7",
     "lint-staged": "17.7.1",
     "oxlint": "1.98.0",
