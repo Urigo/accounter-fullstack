@@ -80,6 +80,8 @@
   "Error deleting spread records for charge IDs \"{0}\"": "שגיאה במחיקת רשומות הפריסה של חיובים מזהים \"{0}\"",
   "Charge ID=\"{0}\" not found": "חיוב מזהה \"{0}\" לא נמצא",
   "Error inserting spread records for charge ID=\"{0}\"": "שגיאה בהוספת רשומות הפריסה של חיוב מזהה \"{0}\"",
+  "Type FINANCIAL is for accounting-only charges with no bank transactions, created by the generate mutations (revaluation, depreciation, reserves, balance). Charge \"{0}\" holds bank transactions: leave the type unset or set COMMON. A charge of bank fees alone is booked as COMMON on the general fees tax category.": "הסוג FINANCIAL מיועד לחיובים חשבונאיים בלבד, ללא תנועות בנק, שנוצרים בפעולות ההפקה (שערוך, פחת, עתודות, יתרה). בחיוב \"{0}\" יש תנועות בנק: יש להשאיר את הסוג ריק או לבחור COMMON. חיוב של עמלות בנק בלבד נרשם כ-COMMON בקטגוריית המס של העמלות הכלליות.",
+  "Type FINANCIAL is for accounting-only charges with no bank transactions, created by the generate mutations (revaluation, depreciation, reserves, balance). Charges \"{0}\" hold bank transactions: leave the type unset or set COMMON. A charge of bank fees alone is booked as COMMON on the general fees tax category.": "הסוג FINANCIAL מיועד לחיובים חשבונאיים בלבד, ללא תנועות בנק, שנוצרים בפעולות ההפקה (שערוך, פחת, עתודות, יתרה). בחיובים \"{0}\" יש תנועות בנק: יש להשאיר את הסוג ריק או לבחור COMMON. חיוב של עמלות בנק בלבד נרשם כ-COMMON בקטגוריית המס של העמלות הכלליות.",
   "Unsupported charge type: {0}": "סוג חיוב לא נתמך: {0}",
   "Failed to calculate total amount for charge": "חישוב הסכום הכולל של החיוב נכשל",
   "Failed to clear tags": "הסרת התגיות נכשלה",
