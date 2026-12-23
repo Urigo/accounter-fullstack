@@ -63,6 +63,7 @@ import { branchStatus, dropSavedOverrides } from './utils/approvals.js';
 import { buildInitialBankTree } from './utils/bank-tree.js';
 import { handleCrossTreeDrop, type DragPayload } from './utils/cross-tree-drop.js';
 import { buildReportCsv } from './utils/csv.js';
+import { formatLeafSort, parseLeafSort, type LeafSort } from './utils/leaf-sort.js';
 import { isLegacyTemplateNodes, migrateLegacyTemplateNodes } from './utils/legacy-migration.js';
 import { buildReportTree } from './utils/report-tree.js';
 import { guardScopeChange as runGuardedScopeChange } from './utils/scope-guard.js';
@@ -276,6 +277,8 @@ export function DynamicReport() {
   const reviewOnly = searchParams.get('review') === '1';
   const showSortCodes = searchParams.get('sortcodes') === '1';
   const showIrsCodes = searchParams.get('irs') === '1';
+  const leafSortParam = searchParams.get('sort');
+  const leafSort = useMemo(() => parseLeafSort(leafSortParam), [leafSortParam]);
   const selectedTemplateName = searchParams.get('template');
   const selectedBaselineId = searchParams.get('baseline');
 
@@ -321,6 +324,10 @@ export function DynamicReport() {
   );
   const setReviewOnly = useCallback(
     (v: boolean) => updateSearchParams(p => writeParam(p, 'review', v ? '1' : null)),
+    [updateSearchParams],
+  );
+  const setLeafSort = useCallback(
+    (v: LeafSort | null) => updateSearchParams(p => writeParam(p, 'sort', formatLeafSort(v))),
     [updateSearchParams],
   );
   const setSelectedTemplateName = useCallback(
@@ -1010,6 +1017,7 @@ export function DynamicReport() {
       buildNodeStats(reportTree),
       nodeId => effectiveStatuses.get(nodeId)?.status,
       branchId => branchStatus(approvalStats.get(branchId)),
+      leafSort,
     );
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1018,7 +1026,7 @@ export function DynamicReport() {
     link.download = `dynamic-report-${fromDate}-${toDate}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-  }, [reportTree, effectiveStatuses, approvalStats, fromDate, toDate]);
+  }, [reportTree, effectiveStatuses, approvalStats, fromDate, toDate, leafSort]);
 
   useEffect(() => {
     setFiltersContext(null);
@@ -1046,6 +1054,8 @@ export function DynamicReport() {
         onShowIrsCodesChange={setShowIrsCodes}
         reviewOnly={reviewOnly}
         onReviewOnlyChange={setReviewOnly}
+        leafSort={leafSort}
+        onLeafSortChange={setLeafSort}
         editMode={editMode}
         onEditModeChange={setEditMode}
         isDirty={isDirty}
@@ -1113,6 +1123,7 @@ export function DynamicReport() {
             ledgerFilter={ledgerFilter}
             sortCodes={sortCodesLayer}
             irsCodes={irsCodes}
+            leafSort={leafSort}
           />
 
           <TreePanel
@@ -1139,6 +1150,7 @@ export function DynamicReport() {
             ledgerFilter={ledgerFilter}
             sortCodes={sortCodesLayer}
             irsCodes={irsCodes}
+            leafSort={leafSort}
           />
         </div>
       </div>

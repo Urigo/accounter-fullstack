@@ -20,6 +20,7 @@ import { TreeNodeRow, type LedgerFilter } from './tree-node.js';
 import type { ApprovalStats, EffectiveApproval } from './utils/approvals.js';
 import type { ReportDiff } from './utils/diff.js';
 import { buildBranchCodes, type EntityCodesById } from './utils/entity-codes.js';
+import { sortBranchLeaves, type LeafSort } from './utils/leaf-sort.js';
 import { buildNodeStats, type CustomData, type FlatNode, type NodeStats } from './utils/types.js';
 import { isNarrowing, type RowVisibility } from './utils/visibility.js';
 
@@ -73,6 +74,11 @@ interface TreePanelProps {
   sortCodes?: EntityCodeLayer | null;
   /** The IRS codes layer: set while it is on, absent while it is off. */
   irsCodes?: EntityCodeLayer | null;
+  /**
+   * Orders each branch's leaves on screen; absent or null keeps the saved order. Display only: the
+   * nodes, and so the template, keep their saved order.
+   */
+  leafSort?: LeafSort | null;
 }
 
 /** A layer showing one code of each entity (its sort code, its IRS code) in a column. */
@@ -218,6 +224,7 @@ export function TreePanel({
   ledgerFilter,
   sortCodes = null,
   irsCodes = null,
+  leafSort = null,
 }: TreePanelProps): ReactElement {
   const panelRef = useRef<HTMLDivElement>(null);
   const [isOver, setIsOver] = useState(false);
@@ -245,9 +252,10 @@ export function TreePanel({
     return live;
   }, [nodes, diff]);
 
+  // Ghosts are sorted with the live leaves, so a removed leaf shows where it would sit.
   const renderedNodes = useMemo(
-    () => (diff?.ghosts.length ? [...nodes, ...diff.ghosts] : nodes),
-    [nodes, diff],
+    () => sortBranchLeaves(diff?.ghosts.length ? [...nodes, ...diff.ghosts] : nodes, leafSort),
+    [nodes, diff, leafSort],
   );
 
   const ghostIds = useMemo(() => new Set((diff?.ghosts ?? []).map(node => node.id)), [diff]);

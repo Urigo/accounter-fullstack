@@ -1,4 +1,5 @@
 import {
+  ArrowUpDown,
   CalendarRange,
   ChevronDown,
   ClipboardCheck,
@@ -39,6 +40,12 @@ import {
 import type { TimelessDateString } from '@/helpers/index.js';
 import { dateLocale, t, tc } from '../../../i18n/index.js';
 import { formatApprovalProgress, type ApprovalSummary } from './utils/approvals.js';
+import {
+  formatLeafSort,
+  parseLeafSort,
+  type LeafSort,
+  type LeafSortParam,
+} from './utils/leaf-sort.js';
 import { saveActions } from './utils/save-actions.js';
 import { type Owner, type Template } from './utils/types.js';
 
@@ -65,6 +72,9 @@ interface ToolbarProps {
   /** The Needs review filter (spec R20); offered only with a template loaded. */
   reviewOnly: boolean;
   onReviewOnlyChange: (reviewOnly: boolean) => void;
+  /** How each branch's leaves are ordered on screen; null is the saved order. */
+  leafSort: LeafSort | null;
+  onLeafSortChange: (sort: LeafSort | null) => void;
   editMode: boolean;
   onEditModeChange: (edit: boolean) => void;
   /** Structural edits (tree, period) are unsaved. Staged statuses are reported separately. */
@@ -110,6 +120,16 @@ interface ToolbarProps {
   } | null;
 }
 
+// Radix Select reserves the empty string, so the saved order needs a value of its own.
+const SAVED_ORDER = 'saved';
+
+const LEAF_SORT_LABELS: readonly (readonly [LeafSortParam, string])[] = [
+  ['name-asc', 'Name A → Z'],
+  ['name-desc', 'Name Z → A'],
+  ['amount-asc', 'Amount ↑'],
+  ['amount-desc', 'Amount ↓'],
+];
+
 export function Toolbar({
   fromDate,
   toDate,
@@ -128,6 +148,8 @@ export function Toolbar({
   onShowIrsCodesChange,
   reviewOnly,
   onReviewOnlyChange,
+  leafSort,
+  onLeafSortChange,
   editMode,
   onEditModeChange,
   isDirty,
@@ -243,6 +265,29 @@ export function Toolbar({
           <Label htmlFor="show-irs-codes" className="text-sm cursor-pointer">
             {t('IRS codes')}
           </Label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Label htmlFor="leaf-sort" className="text-sm text-muted-foreground">
+            <ArrowUpDown className="size-4" />
+            <span className="sr-only">Sort leaves</span>
+          </Label>
+          <Select
+            value={formatLeafSort(leafSort) ?? SAVED_ORDER}
+            onValueChange={value => onLeafSortChange(parseLeafSort(value))}
+          >
+            <SelectTrigger id="leaf-sort" className="w-40" title="Sort the leaves of each branch">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={SAVED_ORDER}>Saved order</SelectItem>
+              {LEAF_SORT_LABELS.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {hasTemplate && (
