@@ -9,6 +9,7 @@ import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js'
 import type { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { BusinessTripAttendeesProvider } from '../../../business-trips/providers/business-trips-attendees.provider.js';
 import type { BusinessTripsProvider } from '../../../business-trips/providers/business-trips.provider.js';
+import { AuditLogsProvider } from '../../../common/providers/audit-logs.provider.js';
 import { DividendsProvider } from '../../../dividends/providers/dividends.provider.js';
 import { BalanceCancellationProvider } from '../../../ledger/providers/balance-cancellation.provider.js';
 import { UnbalancedBusinessesProvider } from '../../../ledger/providers/unbalanced-businesses.provider.js';
@@ -18,6 +19,7 @@ import { BusinessesOperationProvider } from '../../providers/businesses-operatio
 import { BusinessesProvider } from '../../providers/businesses.provider.js';
 import { ClientsProvider } from '../../providers/clients.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
+import { LockedPeriodUseProvider } from '../../providers/locked-period-use.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
 import { businessesResolvers } from '../businesses.resolver.js';
 
@@ -60,7 +62,14 @@ function createInjector(): Injector {
     getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
+  const auditLogsProvider = new AuditLogsProvider(db);
+  const lockedPeriodUseProvider = new LockedPeriodUseProvider(adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+    db,
+    adminContextProvider,
+    auditLogsProvider,
+    lockedPeriodUseProvider,
+  );
   const businessesOperationProvider = new BusinessesOperationProvider(
     db,
     adminContextProvider,
@@ -83,6 +92,9 @@ function createInjector(): Injector {
         businessesProvider,
         businessesOperationProvider,
         taxCategoriesProvider,
+        adminContextProvider,
+        auditLogsProvider,
+        lockedPeriodUseProvider,
       ),
     ],
   ]);
