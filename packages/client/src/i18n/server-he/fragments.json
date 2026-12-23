@@ -36,5 +36,11 @@
   "exactly 2 digits": "2 ספרות בדיוק",
   "exactly 3 digits": "3 ספרות בדיוק",
   "1 to 9 digits": "1 עד 9 ספרות",
-  "a code of record {0}": "קוד של רשומה {0}"
+  "a code of record {0}": "קוד של רשומה {0}",
+  "sort code": "קוד המיון",
+  "IRS code": "קוד 6111",
+  "sort code and IRS code": "קוד המיון וקוד 6111",
+  "tax-excluded flag": "הסימון \"מוחרג ממס\"",
+  "tax treatment": "טיפול המס",
+  "default IRS code": "קוד 6111 שמוגדר כברירת מחדל"
 }

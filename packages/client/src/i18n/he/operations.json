@@ -480,6 +480,7 @@
   "entities": "ישויות",
   "{what} still saving, not moved.": "{what} עדיין בשמירה, לא הועברו.",
   "Could not move {failed} of {total} {what}": "לא ניתן היה להעביר {failed} מתוך {total} {what}",
+  "{message} {more} more could not be moved for the same reason. To move them all, reopen the ledger with {date} as the new lock date.": "{message} עוד {more} לא הועברו מאותה סיבה. כדי להעביר את כולם, יש לפתוח מחדש את הנהלת החשבונות עם {date} כתאריך הנעילה החדש.",
   "Their inherited IRS code changes with the sort code.": "קוד המס שהם יורשים משתנה עם קוד המיון.",
   "Entities without an IRS code of their own under these sort codes follow them.": "ישויות ללא קוד מס משלהן תחת קודי המיון האלה עוקבות אחריהם.",
   "Could not undo {failed} of {total} {what}": "לא ניתן היה לבטל את ההעברה של {failed} מתוך {total} {what}",

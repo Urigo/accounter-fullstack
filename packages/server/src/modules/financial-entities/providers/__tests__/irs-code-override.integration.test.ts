@@ -46,6 +46,10 @@ function createProvider(): FinancialEntitiesProvider {
     { invalidateBusinessById: () => undefined } as unknown as BusinessesProvider,
     {} as BusinessesOperationProvider,
     { invalidateTaxCategoryById: () => undefined } as unknown as TaxCategoriesProvider,
+    // The owner has no admin context and no ledger lock: this suite is about what is stored.
+    { getVerifiedAdminContext: async () => ({ ownerId: OWNER }) } as never,
+    { log: async () => undefined } as never,
+    { getLockedPeriodUse: async () => null } as never,
   );
 }
 

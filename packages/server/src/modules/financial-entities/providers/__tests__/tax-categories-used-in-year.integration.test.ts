@@ -45,9 +45,12 @@ function createProvider(): TaxCategoriesProvider {
   const adminContextProvider = {
     getVerifiedAdminContext: () => Promise.resolve({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
+  // The year query reads through the DB client only.
   return new TaxCategoriesProvider(
     new TenantAwareDBClient(new DBProvider(pool), authContextProvider),
     adminContextProvider,
+    {} as never,
+    {} as never,
   );
 }
 

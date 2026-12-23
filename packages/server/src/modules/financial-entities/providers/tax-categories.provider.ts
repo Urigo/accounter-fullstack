@@ -4,10 +4,15 @@ import { Injectable, Scope } from 'graphql-modules';
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
 import type { Currency } from '../../../shared/enums.js';
+import {
+  LockedPeriodClassificationError,
+  lockedPeriodClassificationMessage,
+} from '../../../shared/errors.js';
 import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
 import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
+import { AuditLogsProvider } from '../../common/providers/audit-logs.provider.js';
 import type {
   IDeleteBusinessTaxCategoryParams,
   IDeleteBusinessTaxCategoryQuery,
@@ -24,6 +29,7 @@ import type {
   IGetTaxCategoryByFinancialAccountOwnerIdsQuery,
   IGetTaxCategoryByIDsQuery,
   IGetTaxCategoryBySortCodesQuery,
+  IGetTaxCategoryForUpdateQuery,
   IInsertBusinessTaxCategoryParams,
   IInsertBusinessTaxCategoryQuery,
   IInsertTaxCategoryParams,
@@ -34,6 +40,7 @@ import type {
   IUpdateTaxCategoryParams,
   IUpdateTaxCategoryQuery,
 } from '../types.js';
+import { LockedPeriodUseProvider } from './locked-period-use.provider.js';
 
 /**
  * An account's tax category in a currency, with the non-tradable (לא סחיר) one a securities account
@@ -160,6 +167,18 @@ WHERE id = $taxCategoryId
 RETURNING *;
 `;
 
+// The tax category row, locked for the update, with the tax treatment of its sort code
+const getTaxCategoryForUpdate = sql<IGetTaxCategoryForUpdateQuery>`
+SELECT tc.id, tc.tax_excluded, fe.name, fe.sort_code, sc.tax_treatment
+FROM accounter_schema.tax_categories tc
+INNER JOIN accounter_schema.financial_entities fe
+  ON fe.id = tc.id
+LEFT JOIN accounter_schema.sort_codes sc
+  ON sc.key = fe.sort_code
+  AND sc.owner_id = fe.owner_id
+WHERE tc.id = $taxCategoryId!
+FOR UPDATE OF tc;`;
+
 const updateBusinessTaxCategory = sql<IUpdateBusinessTaxCategoryQuery>`
 UPDATE accounter_schema.business_tax_category_match
 SET
@@ -229,6 +248,8 @@ export class TaxCategoriesProvider {
   constructor(
     private db: TenantAwareDBClient,
     private adminContextProvider: AdminContextProvider,
+    private auditLogsProvider: AuditLogsProvider,
+    private lockedPeriodUseProvider: LockedPeriodUseProvider,
   ) {}
 
   private async batchTaxCategoryByBusinessIDs(
@@ -371,9 +392,80 @@ export class TaxCategoriesProvider {
     return getTaxCategoriesUsedInYear.run({ year }, this.db);
   }
 
-  public updateTaxCategory(params: IUpdateTaxCategoryParams) {
-    if (params.taxCategoryId) this.invalidateTaxCategoryById(params.taxCategoryId);
-    return updateTaxCategory.run(params, this.db);
+  /**
+   * Updates the tax category's own fields. Returns the updated row, or nothing when there is no
+   * such tax category.
+   *
+   * The tax computation of every year reads the current tax-excluded flag of the tax categories
+   * under a sort code that has a tax treatment: the flag decides whether the category's amounts
+   * are adjusted (`calculateTaxAmounts` in `reports/helpers/tax.helper.ts`). Under a sort code
+   * with no tax treatment nothing reads it. So a change of the flag is refused
+   * (`LockedPeriodClassificationError`) when the category's sort code has a tax treatment and a
+   * ledger record on or before the owner's ledger lock date posts to the category, and every
+   * change of the flag is written to the audit log. The check, the update and the log entry
+   * share one transaction that holds the admin-context row lock, so the ledger lock cannot move
+   * in between. Giving the sort code a treatment later, or moving the category under one that
+   * has it, is refused the same way while a locked record uses them.
+   */
+  public async updateTaxCategory(
+    params: IUpdateTaxCategoryParams,
+    { userId }: { userId?: string | null } = {},
+  ) {
+    const taxCategoryId = params.taxCategoryId;
+    if (!taxCategoryId) {
+      return [];
+    }
+    try {
+      return await this.db.transaction(async client => {
+        const [current] = await getTaxCategoryForUpdate.run({ taxCategoryId }, client);
+        if (!current) {
+          return [];
+        }
+
+        // a null flag in an update keeps the stored one
+        const from = !!current.tax_excluded;
+        const to = params.taxExcluded ?? from;
+        const taxExcludedChanges = to !== from;
+
+        if (taxExcludedChanges && current.tax_treatment) {
+          const lockedUse = await this.lockedPeriodUseProvider.getLockedPeriodUse(client, [
+            current.id,
+          ]);
+          const reopenTo = lockedUse?.reopenToByEntity.get(current.id);
+          if (lockedUse && reopenTo) {
+            throw new LockedPeriodClassificationError(
+              lockedPeriodClassificationMessage({
+                subject: `Tax category "${current.name}"`,
+                what: 'tax-excluded flag',
+                ledgerLock: lockedUse.ledgerLock,
+                reopenTo,
+              }),
+              { financialEntityIds: [current.id], ledgerLock: lockedUse.ledgerLock, reopenTo },
+            );
+          }
+        }
+
+        const updated = await updateTaxCategory.run(params, client);
+
+        if (taxExcludedChanges) {
+          const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
+          await this.auditLogsProvider.log(
+            {
+              ownerId,
+              userId: userId ?? undefined,
+              action: 'FINANCIAL_ENTITY_CLASSIFICATION_CHANGED',
+              entity: 'FinancialEntity',
+              entityId: current.id,
+              details: { name: current.name, type: 'tax_category', taxExcluded: { from, to } },
+            },
+            client,
+          );
+        }
+        return updated;
+      });
+    } finally {
+      this.invalidateTaxCategoryById(taxCategoryId);
+    }
   }
 
   public updateBusinessTaxCategory(params: IUpdateBusinessTaxCategoryParams) {
