@@ -67,7 +67,6 @@ export const scraperIngestionResolvers: ScraperIngestionModule.Resolvers = {
         try {
           await injector.get(BankValueDateRestatementsProvider).record(result.changedTransactions);
         } catch (error) {
-          // oxlint-disable-next-line no-console
           console.error('Could not record bank value-date restatements', error);
         }
         return result;

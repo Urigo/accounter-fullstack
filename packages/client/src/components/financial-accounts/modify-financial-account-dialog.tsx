@@ -251,7 +251,6 @@ export const ModifyFinancialAccountModal = forwardRef<ModifyFinancialAccountModa
     };
 
     const onSubmit = async (values: FinancialAccountForm): Promise<void> => {
-      console.log('Submitting form with values:', values);
       try {
         const privateOrBusiness = values.isBusiness
           ? PrivateOrBusinessType.Business

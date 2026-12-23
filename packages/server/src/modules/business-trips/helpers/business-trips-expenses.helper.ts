@@ -90,7 +90,7 @@ export const getTransactionMatchedAmount = async (
     .get(BusinessTripExpensesTransactionsMatchProvider)
     .getBusinessTripsExpenseMatchesByTransactionIdLoader.load(transaction.id);
 
-  const [transactionMatchingExpenses] = await Promise.all([transactionMatchingExpensesPromise]);
+  const transactionMatchingExpenses = await transactionMatchingExpensesPromise;
 
   const expensesSum = transactionMatchingExpenses.reduce(
     (acc, expense) => (expense.amount ? acc + Number(expense.amount) : acc),

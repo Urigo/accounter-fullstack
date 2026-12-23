@@ -6,11 +6,8 @@ import {
   eodPriceCurrency,
   eodPriceUnit,
   heldPeriods,
-  mergeRanges,
-  planEodRequests,
   closesStartLate,
   fetchedRangesToRecord,
-  subtractRanges,
 } from '../security-eod-prices.helper.js';
 
 const BUY = 'קניה';

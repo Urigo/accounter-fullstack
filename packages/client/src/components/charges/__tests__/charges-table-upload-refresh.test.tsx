@@ -113,7 +113,6 @@ describe('charges table refresh after a document upload', () => {
       root.render(
         <MemoryRouter>
           <Provider value={client}>
-            {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw fixtures stand in for the masked fragments */}
             <ChargesTable data={charges as any} isAllOpened={isAllOpened} />
           </Provider>
         </MemoryRouter>,

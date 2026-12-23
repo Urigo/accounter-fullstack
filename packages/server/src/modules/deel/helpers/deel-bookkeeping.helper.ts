@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import type { PoolClient } from 'pg';
+import { getLogger } from '../../../observability/log.js';
 import { Currency } from '../../../shared/enums.js';
 import { formatStringifyAmount, instantToTimelessDate } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
@@ -7,6 +8,8 @@ import type { Invoice, PaymentReceipts } from '../../app-providers/deel/schemas.
 import { MiscExpensesProvider } from '../../misc-expenses/providers/misc-expenses.provider.js';
 import type { IGetExpensesByChargeIdsResult } from '../../misc-expenses/types.js';
 import type { DeelInvoiceMatch } from './deel.helper.js';
+
+const { log } = getLogger(import.meta.url);
 
 /*
  * Bookkeeping of Deel credits by the Deel document sync, as misc expenses on the charges it
@@ -375,7 +378,7 @@ export async function insertDeelMiscExpenses(
   const toBook: DeelMiscExpense[] = [];
   for (const expense of expenses) {
     if (booked.some(row => isSameMiscExpense(row, expense))) {
-      console.log(`Deel entry already booked on charge ${chargeId}: ${expense.description}`);
+      log('info', 'deel-entry-already-booked', { chargeId });
       continue;
     }
     toBook.push(expense);

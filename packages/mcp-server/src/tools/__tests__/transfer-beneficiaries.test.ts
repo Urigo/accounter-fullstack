@@ -34,7 +34,6 @@ function clientReturning(response: unknown, capture?: (body: unknown) => void) {
   });
 }
 
-// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const run = (tool: ToolDefinition<any>, client: UpstreamGraphQLClient, rawArgs: unknown) =>
   executeRegisteredTool({
     tool,

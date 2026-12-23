@@ -119,7 +119,6 @@ describe('charges table row refetch', () => {
         <MemoryRouter>
           <Provider value={client}>
             <FollowUpsProvider>
-              {/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw fixtures stand in for the masked fragments */}
               <ChargesTable data={charges as any} />
               <ReviewNewestFollowUp />
             </FollowUpsProvider>

@@ -29,7 +29,6 @@ describe('other charges: approval watcher', () => {
   const render = (charges: Approval[]): void =>
     act(() => {
       root.render(
-        // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
         <ApprovalWatcher charges={charges as any} onChange={onChange} />,
       );
     });

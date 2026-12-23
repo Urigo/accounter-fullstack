@@ -175,7 +175,7 @@ export const BalanceReport = (): ReactElement => {
       try {
         return JSON.parse(decodeURIComponent(uriFilters)) as BalanceReportFilter;
       } catch (error) {
-        console.log('Error parsing balance report filters from URL:', error);
+        console.error('Error parsing balance report filters from URL:', error);
       }
     }
     return defaultFilters;

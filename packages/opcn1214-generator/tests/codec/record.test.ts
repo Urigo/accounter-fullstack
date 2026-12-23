@@ -41,14 +41,6 @@ function slice(line: string, position: number, length: number): string {
   return line.slice(position - 1, position - 1 + length);
 }
 
-function field(def: RecordDef, key: string): FieldDef {
-  const found = def.fields.find(candidate => candidate.key === key);
-  if (!found) {
-    throw new Error(`no field ${key} in ${def.type}`);
-  }
-  return found;
-}
-
 /** Replaces the text at a 1-based position. */
 function overwrite(line: string, position: number, text: string): string {
   return line.slice(0, position - 1) + text + line.slice(position - 1 + text.length);

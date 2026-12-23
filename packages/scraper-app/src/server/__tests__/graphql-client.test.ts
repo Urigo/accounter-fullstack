@@ -92,7 +92,6 @@ afterAll(() => server.close());
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
-// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const ILS_PAYLOAD: any = {
   transactions: [
     {
@@ -110,7 +109,6 @@ const ILS_PAYLOAD: any = {
   retrievalTransactionData: { accountNumber: 100000, branchNumber: 600, bankNumber: 12 },
 };
 
-// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const FOREIGN_PAYLOAD: any = {
   balancesAndLimitsDataList: [
     {
@@ -137,7 +135,6 @@ const FOREIGN_PAYLOAD: any = {
 
 const BANK_ACCOUNT = { bankNumber: 12, branchNumber: 600, accountNumber: 100000 };
 
-// oxlint-disable-next-line @typescript-eslint/no-explicit-any
 const SWIFT_PAYLOAD: any = {
   swiftsList: [
     {

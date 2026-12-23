@@ -1,4 +1,5 @@
 import type { Injector } from 'graphql-modules';
+import { getLogger } from '../../../observability/log.js';
 import { DocumentType } from '../../../shared/enums.js';
 import { degradeChargesAccountantApproval } from '../../accountant-approval/helpers/degrade-charges.helper.js';
 import type { Invoice } from '../../app-providers/deel/schemas.js';
@@ -29,6 +30,8 @@ import {
   type DeelInvoiceChargeTarget,
   type DeelInvoiceMatch,
 } from './deel.helper.js';
+
+const { log } = getLogger(import.meta.url);
 
 /** A charge that got Deel invoice records in a sync run. */
 export type SyncedDeelCharge = {
@@ -274,7 +277,7 @@ async function recordInvoices(
 
     const chargeId = invoiceChargeMap.get(invoice.id);
     if (chargeId) {
-      console.log('Found missing match for invoice via invoiceChargeMap:', invoice.id);
+      log('info', 'deel-invoice-matched-through-charge', { invoiceId: invoice.id, chargeId });
     }
 
     const match = createDeelInvoiceMatchFromUnmatchedInvoice(invoice);

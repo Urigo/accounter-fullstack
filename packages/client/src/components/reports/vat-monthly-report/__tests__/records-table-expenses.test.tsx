@@ -67,7 +67,6 @@ beforeEach(() => {
     root.render(
       <MemoryRouter>
         <RecordsTable
-          // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
           side="expenses"
             records={expenses as any}
           toggleMergeCharge={() => {}}
@@ -124,7 +123,6 @@ describe('VAT report expenses table', () => {
       root.render(
         <MemoryRouter>
           <RecordsTable
-            // oxlint-disable-next-line @typescript-eslint/no-explicit-any -- `useFragment` is mocked to the identity
             side="expenses"
             records={[
                   {

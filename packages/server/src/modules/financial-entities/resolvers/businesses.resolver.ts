@@ -1,5 +1,6 @@
 import { GraphQLError } from 'graphql';
 import type { Resolvers } from '../../../__generated__/types.js';
+import { getLogger } from '../../../observability/log.js';
 import type { CountryCode } from '../../../shared/enums.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
@@ -28,6 +29,8 @@ import type {
   IInsertBusinessTaxCategoryParams,
 } from '../types.js';
 import { commonChargeFields, commonFinancialEntityFields } from './common.js';
+
+const { log } = getLogger(import.meta.url);
 
 /**
  * What to tell the caller when creating a business failed. Only causes the caller can act on are
@@ -366,12 +369,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         nonMatchesDescriptions.push(description);
       });
 
-      console.log(
-        'Multiple matches descriptions:',
-        multipleMatchesDescriptions
-          .map(([description, businessIDs]) => `\n  "${description}": ${businessIDs.join(', ')}`)
-          .join(''),
-      );
+      log('info', 'descriptions-match-several-businesses', {
+        businessIds: multipleMatchesDescriptions.map(([, businessIds]) => businessIds),
+      });
 
       const uniqueDescriptions = Array.from(new Set<string>(nonMatchesDescriptions)).sort();
 
