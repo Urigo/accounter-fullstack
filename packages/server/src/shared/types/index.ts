@@ -115,6 +115,11 @@ export type DbRequestState = {
    * queries.
    */
   disposed: boolean;
+  /**
+   * Set when the caller left before a streamed (`@defer`) result was all sent, so its remaining
+   * resolvers run for nobody. See `RequestAbandonedError`.
+   */
+  abandoned?: boolean;
   /** Identifies this request in DB log lines. See `requestIdOf`. */
   requestId: string;
   /** The GraphQL operation being executed, for DB log lines. */
