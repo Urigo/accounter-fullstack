@@ -8,6 +8,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { useQuery } from 'urql';
+import { useAssignYearEndFinancialCharge } from '@/hooks/use-assign-year-end-financial-charge.js';
 import {
   FinancialChargeEnum,
   useGenerateFinancialCharge,
@@ -16,6 +17,7 @@ import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditStepStatus,
   AnnualFinancialChargesDocument,
+  YearEndFinancialChargeKind,
   type AnnualFinancialChargesQuery,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
@@ -61,6 +63,14 @@ import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.
         id
       }
       securitiesFairValueChargeRequired
+      unassignedCharges {
+        id
+        kind
+        charges {
+          id
+          userDescription
+        }
+      }
     }
   }
 `;
@@ -71,6 +81,24 @@ interface Step04Props extends BaseStepProps {
 }
 
 type ChargeKey = ExplainedChargeKey;
+
+/** The slot each kind fills, to place the charges waiting to be assigned to it */
+const SLOT_OF_KIND: Record<YearEndFinancialChargeKind, ChargeKey> = {
+  [YearEndFinancialChargeKind.Revaluation]: 'revaluationCharge',
+  [YearEndFinancialChargeKind.BankDepositsRevaluation]: 'bankDepositsRevaluationCharge',
+  [YearEndFinancialChargeKind.TaxExpenses]: 'taxExpensesCharge',
+  [YearEndFinancialChargeKind.Depreciation]: 'depreciationCharge',
+  [YearEndFinancialChargeKind.RecoveryReserve]: 'recoveryReserveCharge',
+  [YearEndFinancialChargeKind.VacationReserve]: 'vacationReserveCharge',
+  [YearEndFinancialChargeKind.SecuritiesFairValue]: 'securitiesFairValueCharge',
+};
+
+type ChargeState = { exists: boolean; required: boolean; unassigned: readonly unknown[] };
+
+/** Each slot's kind, as `assignYearEndFinancialCharge` names it */
+const KIND_OF_SLOT = Object.fromEntries(
+  Object.entries(SLOT_OF_KIND).map(([kind, slot]) => [slot, kind]),
+) as Record<ChargeKey, YearEndFinancialChargeKind>;
 
 interface ChargeItem {
   key: ChargeKey;
@@ -135,6 +163,8 @@ export function Step04FinancialCharges(props: Step04Props) {
   const { adminBusinessId, id, onStatusChange, year } = props;
   const yearEndDate = `${year}-12-31` as TimelessDateString;
   const { fetching: generatingCharge, generateFinancialCharge } = useGenerateFinancialCharge();
+  const { fetching: assigningCharge, assignYearEndFinancialCharge } =
+    useAssignYearEndFinancialCharge();
 
   const [{ data, fetching, error }, refetchFinancialCharges] = useQuery({
     query: AnnualFinancialChargesDocument,
@@ -200,12 +230,16 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     return CHARGE_ITEMS.map(item => {
       const chargeId = result?.[item.key]?.id;
+      // charges that look like the slot's charge but are not assigned to it: the slot is empty
+      const unassigned =
+        result?.unassignedCharges.find(slot => SLOT_OF_KIND[slot.kind] === item.key)?.charges ?? [];
       return {
         ...item,
         required:
           typeof item.required === 'function' ? !!result && item.required(result) : item.required,
         chargeId,
         exists: !!chargeId,
+        unassigned,
       };
     });
   }, [data]);
@@ -216,7 +250,7 @@ export function Step04FinancialCharges(props: Step04Props) {
       return;
     }
 
-    if (fetching || generatingCharge) {
+    if (fetching || generatingCharge || assigningCharge) {
       setStatus('loading');
       return;
     }
@@ -228,15 +262,17 @@ export function Step04FinancialCharges(props: Step04Props) {
 
     const requiredRows = chargeRows.filter(item => item.required);
     const requiredCompleted = requiredRows.filter(item => item.exists).length;
+    // a charge waiting to be assigned leaves the step open, required slot or not
+    const hasUnassigned = chargeRows.some(item => item.unassigned.length > 0);
 
-    if (requiredCompleted === requiredRows.length) {
+    if (requiredCompleted === requiredRows.length && !hasUnassigned) {
       setStatus('completed');
-    } else if (requiredCompleted > 0) {
+    } else if (requiredCompleted > 0 || hasUnassigned) {
       setStatus('in-progress');
     } else {
       setStatus('pending');
     }
-  }, [adminBusinessId, chargeRows, data, error, fetching, generatingCharge]);
+  }, [adminBusinessId, assigningCharge, chargeRows, data, error, fetching, generatingCharge]);
 
   const onGenerateClicked = useCallback(
     async (type: FinancialChargeEnum) => {
@@ -258,7 +294,25 @@ export function Step04FinancialCharges(props: Step04Props) {
     [adminBusinessId, generateFinancialCharge, refetchFinancialCharges, yearEndDate],
   );
 
-  const getChargeStatusIcon = (item: { exists: boolean; required: boolean }) => {
+  const onAssignClicked = useCallback(
+    async (key: ChargeKey, chargeId: string) => {
+      const assigned = await assignYearEndFinancialCharge({
+        chargeId,
+        kind: KIND_OF_SLOT[key],
+        date: yearEndDate,
+      });
+      if (assigned) {
+        await refetchFinancialCharges();
+      }
+    },
+    [assignYearEndFinancialCharge, refetchFinancialCharges, yearEndDate],
+  );
+
+  const getChargeStatusIcon = (item: ChargeState) => {
+    // candidates of an empty slot, or duplicates of a filled one: either way not done
+    if (item.unassigned.length > 0) {
+      return <AlertCircle className="h-4 w-4 text-orange-600" />;
+    }
     if (item.exists) {
       return <CheckCircle2 className="h-4 w-4 text-green-600" />;
     }
@@ -268,7 +322,10 @@ export function Step04FinancialCharges(props: Step04Props) {
     return <AlertCircle className="h-4 w-4 text-gray-400" />;
   };
 
-  const getChargeBadge = (item: { exists: boolean; required: boolean }) => {
+  const getChargeBadge = (item: ChargeState) => {
+    if (item.unassigned.length > 0) {
+      return <Badge variant="outline">{item.exists ? 'Duplicates' : 'Not assigned'}</Badge>;
+    }
     if (item.exists) {
       return <Badge variant="default">{t('Exists')}</Badge>;
     }
@@ -341,7 +398,7 @@ export function Step04FinancialCharges(props: Step04Props) {
                           <Button variant="outline" size="sm" asChild>
                             <a href={ROUTES.CHARGES.DETAIL(item.chargeId)}>{t('View')}</a>
                           </Button>
-                        ) : (
+                        ) : item.unassigned.length > 0 ? null : (
                           <Button
                             variant="outline"
                             size="sm"
@@ -353,6 +410,43 @@ export function Step04FinancialCharges(props: Step04Props) {
                           </Button>
                         )}
                       </div>
+
+                      {item.unassigned.length > 0 && (
+                        <div className="pt-2 pl-6 space-y-1">
+                          <p className="text-xs text-orange-700">
+                            {item.exists
+                              ? `${item.unassigned.length === 1 ? 'Another charge books' : `${item.unassigned.length} other charges book`} this year's ${item.label.toLowerCase()} too. Delete ${item.unassigned.length === 1 ? 'it' : 'them'}: the charge above stays.`
+                              : item.unassigned.length === 1
+                                ? "This charge looks like the year's charge, but is not assigned to the slot. Assign it to complete the slot."
+                                : `${item.unassigned.length} charges look like the year's charge. Assign the one to keep, then delete the others.`}
+                          </p>
+                          {item.unassigned.map(charge => (
+                            <div
+                              key={charge.id}
+                              className="flex items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="truncate">
+                                {charge.userDescription ?? charge.id}
+                              </span>
+                              <div className="flex shrink-0 gap-1">
+                                <Button variant="outline" size="sm" asChild>
+                                  <a href={ROUTES.CHARGES.DETAIL(charge.id)}>View</a>
+                                </Button>
+                                {!item.exists && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onAssignClicked(item.key, charge.id)}
+                                    disabled={assigningCharge || status === 'loading'}
+                                  >
+                                    Assign
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
                       <CollapsibleContent>
                         {explanationContext && (

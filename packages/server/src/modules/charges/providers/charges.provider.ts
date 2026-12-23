@@ -25,8 +25,12 @@ import type {
   IGetChargesByMissingRequiredInfoQuery,
   IGetChargesByTransactionIdsQuery,
   IGetChargesMissingInfoQuery,
+  IGetFinancialChargesByTaxCategoriesQuery,
   IGetSimilarChargesParams,
   IGetSimilarChargesQuery,
+  IGetYearEndFinancialChargesByChargeIdsQuery,
+  IGetYearEndFinancialChargesQuery,
+  IInsertYearEndFinancialChargeQuery,
   ILockFinancialChargeGenerationQuery,
   IUpdateAccountantApprovalParams,
   IUpdateAccountantApprovalQuery,
@@ -228,6 +232,44 @@ const generateCharge = sql<IGenerateChargeQuery>`
  */
 const lockFinancialChargeGeneration = sql<ILockFinancialChargeGenerationQuery>`
   SELECT pg_advisory_xact_lock(hashtextextended(format('financial-charge:%s:%s:%s', $ownerId::uuid, $kind::text, $period::text), 0)) AS locked;`;
+
+/**
+ * The FINANCIAL charges of a business created with one of the given tax categories, as stored on
+ * the charge itself (not the default category of a counterparty). The year-end financial charges
+ * are recognized by it, and by the period in their description.
+ */
+const getFinancialChargesByTaxCategories = sql<IGetFinancialChargesByTaxCategoriesQuery>`
+  SELECT id, tax_category_id, user_description
+  FROM accounter_schema.charges
+  WHERE owner_id = $ownerId
+    AND type = 'FINANCIAL'
+    AND tax_category_id = ANY ($taxCategoryIds::UUID[]);`;
+
+/**
+ * The year-end financial charges a business registered for the given periods: which charge fills
+ * which slot (kind) of which period.
+ */
+const getYearEndFinancialCharges = sql<IGetYearEndFinancialChargesQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE owner_id = $ownerId
+    AND period = ANY ($periods::DATE[]);`;
+
+/** Which of the given charges fill a year-end slot, of any kind or period */
+const getYearEndFinancialChargesByChargeIds = sql<IGetYearEndFinancialChargesByChargeIdsQuery>`
+  SELECT charge_id, kind, period
+  FROM accounter_schema.year_end_financial_charges
+  WHERE charge_id = ANY ($chargeIds::UUID[]);`;
+
+/**
+ * Registers a charge as the year-end financial charge of a slot. Returns no row when the slot is
+ * taken or the charge already fills one.
+ */
+const insertYearEndFinancialCharge = sql<IInsertYearEndFinancialChargeQuery>`
+  INSERT INTO accounter_schema.year_end_financial_charges (charge_id, owner_id, kind, period)
+  VALUES ($chargeId, $ownerId, $kind, $period)
+  ON CONFLICT DO NOTHING
+  RETURNING charge_id;`;
 
 /**
  * Collapses a search string that is empty once trimmed to `null`.
@@ -1343,6 +1385,51 @@ export class ChargesProvider {
     client: PoolClient,
   ) {
     await lockFinancialChargeGeneration.run(params, client);
+  }
+
+  /**
+   * The FINANCIAL charges of a business created with one of `taxCategoryIds`: id, stored tax
+   * category and description only. Load the charges themselves with `getChargesByFilters({ IDs })`.
+   */
+  public getFinancialChargesByTaxCategories(params: {
+    ownerId: string;
+    taxCategoryIds: readonly string[];
+  }) {
+    return getFinancialChargesByTaxCategories.run(
+      { ownerId: params.ownerId, taxCategoryIds: [...params.taxCategoryIds] },
+      this.db,
+    );
+  }
+
+  /** The year-end financial charges a business registered for any of `periods` */
+  public getYearEndFinancialCharges(params: {
+    ownerId: string;
+    periods: readonly TimelessDateString[];
+  }) {
+    return getYearEndFinancialCharges.run(
+      { ownerId: params.ownerId, periods: [...params.periods] },
+      this.db,
+    );
+  }
+
+  /** The year-end slots the given charges fill */
+  public getYearEndFinancialChargesByChargeIds(chargeIds: readonly string[]) {
+    if (chargeIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return getYearEndFinancialChargesByChargeIds.run({ chargeIds: [...chargeIds] }, this.db);
+  }
+
+  /**
+   * Registers `chargeId` as the year-end financial charge of a slot, on `client` when given.
+   * Returns false, and writes nothing, when the slot is taken or the charge already fills one.
+   */
+  public async insertYearEndFinancialCharge(
+    params: { chargeId: string; ownerId: string; kind: string; period: TimelessDateString },
+    client?: PoolClient,
+  ): Promise<boolean> {
+    const rows = await insertYearEndFinancialCharge.run(params, client ?? this.db);
+    return rows.length > 0;
   }
 
   public getChargesByFilters(filters: ChargesListFilters) {

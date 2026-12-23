@@ -4,14 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FinancialChargeEnum } from '@/hooks/use-generate-financial-charge.js';
 import {
   YearEndChargesContextDocument,
+  YearEndFinancialChargeKind,
   YearEndRevaluedTaxCategoriesDocument,
 } from '../../../../../../gql/graphql.js';
 import type { StepStatus } from '../../step-base.js';
 import { Step04FinancialCharges } from '../index.js';
 
-const { useQueryMock, generateFinancialChargeMock } = vi.hoisted(() => ({
+const { useQueryMock, generateFinancialChargeMock, assignMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   generateFinancialChargeMock: vi.fn<(variables: unknown) => Promise<boolean>>(),
+  assignMock: vi.fn<(variables: unknown) => Promise<{ id: string } | void>>(),
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
@@ -21,6 +23,13 @@ vi.mock('@/hooks/use-generate-financial-charge.js', async importOriginal => ({
   useGenerateFinancialCharge: () => ({
     fetching: false,
     generateFinancialCharge: generateFinancialChargeMock,
+  }),
+}));
+
+vi.mock('@/hooks/use-assign-year-end-financial-charge.js', () => ({
+  useAssignYearEndFinancialCharge: () => ({
+    fetching: false,
+    assignYearEndFinancialCharge: assignMock,
   }),
 }));
 
@@ -47,7 +56,13 @@ type Charges = {
   revaluationCharge?: { id: string } | null;
   taxExpensesCharge?: { id: string } | null;
   securitiesFairValueCharge?: { id: string } | null;
+  depreciationCharge?: { id: string } | null;
   securitiesFairValueChargeRequired: boolean;
+  unassignedCharges?: {
+    id: string;
+    kind: YearEndFinancialChargeKind;
+    charges: { id: string; userDescription: string | null }[];
+  }[];
 };
 
 /** The admin context the explanations read: only what a test sets, the rest unset */
@@ -94,6 +109,7 @@ function render(charges: Charges, context?: ExplanationsContext) {
           vacationReserveCharge: null,
           bankDepositsRevaluationCharge: null,
           securitiesFairValueCharge: null,
+          unassignedCharges: [],
           ...charges,
         },
       },
@@ -340,5 +356,140 @@ describe('Step04FinancialCharges, charge descriptions', () => {
     expect(row.textContent).toContain('Supplier credits');
     expect(row.textContent).not.toContain('Office rent');
     expect(row.textContent).not.toContain('Other credits');
+  });
+});
+
+describe('Step04FinancialCharges, charges waiting to be assigned to a slot', () => {
+  const TWO_TAX_CHARGES = {
+    id: '2024-12-31-financial-charges-taxExpenses',
+    kind: YearEndFinancialChargeKind.TaxExpenses,
+    charges: [
+      { id: 'tax-1', userDescription: 'Tax expenses charge for 2024' },
+      { id: 'tax-2', userDescription: 'Tax expenses charge for 2024 (copy)' },
+    ],
+  };
+
+  it('lists each charge with a link and an Assign button, instead of offering to generate one', () => {
+    render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [TWO_TAX_CHARGES],
+    });
+    expand();
+
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Not assigned');
+    expect(row.textContent).toContain("2 charges look like the year's charge");
+    expect(row.textContent).toContain('Tax expenses charge for 2024 (copy)');
+    const links = [...row.querySelectorAll('a')].map(link => link.getAttribute('href'));
+    expect(links).toEqual(['/charges/tax-1', '/charges/tax-2']);
+    const buttons = [...row.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons.filter(text => text === 'Assign')).toHaveLength(2);
+    expect(buttons.some(text => text?.includes('Generate'))).toBe(false);
+  });
+
+  it('assigns the chosen charge to the slot for the year end, then refreshes', async () => {
+    assignMock.mockResolvedValue({ id: 'tax-2' });
+    const { refetchCharges } = render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [TWO_TAX_CHARGES],
+    });
+    expand();
+
+    const assign = [...rowOf('Tax Expenses Charge').querySelectorAll('button')].filter(
+      button => button.textContent === 'Assign',
+    )[1]!;
+    await act(async () => assign.click());
+
+    expect(assignMock).toHaveBeenCalledWith({
+      chargeId: 'tax-2',
+      kind: YearEndFinancialChargeKind.TaxExpenses,
+      date: '2024-12-31',
+    });
+    expect(refetchCharges).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not refresh when the assignment was refused', async () => {
+    assignMock.mockResolvedValue(undefined);
+    const { refetchCharges } = render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [TWO_TAX_CHARGES],
+    });
+    expand();
+
+    const assign = [...rowOf('Tax Expenses Charge').querySelectorAll('button')].find(
+      button => button.textContent === 'Assign',
+    )!;
+    await act(async () => assign.click());
+
+    expect(refetchCharges).not.toHaveBeenCalled();
+  });
+
+  it('does not count a required slot with a charge waiting to be assigned as done', () => {
+    const { lastStatus } = render({
+      revaluationCharge: { id: 'revaluation' },
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [{ ...TWO_TAX_CHARGES, charges: [TWO_TAX_CHARGES.charges[0]!] }],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(rowOf('Tax Expenses Charge').textContent).toContain('is not assigned to the slot');
+  });
+
+  it('does not complete the step while an optional slot has a charge waiting to be assigned', () => {
+    const { lastStatus } = render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [
+        {
+          id: '2024-12-31-financial-charges-depreciation',
+          kind: YearEndFinancialChargeKind.Depreciation,
+          charges: [{ id: 'dep-1', userDescription: 'Depreciation charge for 2024' }],
+        },
+      ],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
+    expand();
+    expect(rowOf('Depreciation Charge').textContent).toContain('Not assigned');
+  });
+});
+
+describe('Step04FinancialCharges, duplicates of a slot that has its charge', () => {
+  const DUPLICATE = {
+    id: '2024-12-31-financial-charges-taxExpenses',
+    kind: YearEndFinancialChargeKind.TaxExpenses,
+    charges: [{ id: 'tax-copy', userDescription: 'Tax expenses charge for 2024 (copy)' }],
+  };
+
+  it('keeps the registered charge, lists the duplicate to delete, and offers no Assign', () => {
+    render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [DUPLICATE],
+    });
+    expand();
+
+    const row = rowOf('Tax Expenses Charge');
+    expect(row.textContent).toContain('Duplicates');
+    expect(row.textContent).toContain("Another charge books this year's tax expenses charge too");
+    const links = [...row.querySelectorAll('a')].map(link => link.getAttribute('href'));
+    expect(links).toEqual(['/charges/tax', '/charges/tax-copy']);
+    const buttons = [...row.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons).not.toContain('Assign');
+    expect(buttons.some(text => text?.includes('Generate'))).toBe(false);
+  });
+
+  it('does not complete the step while a duplicate remains', () => {
+    const { lastStatus } = render({
+      ...EXISTING_REQUIRED,
+      securitiesFairValueChargeRequired: false,
+      unassignedCharges: [DUPLICATE],
+    });
+
+    expect(lastStatus()).toBe('in-progress');
   });
 });
