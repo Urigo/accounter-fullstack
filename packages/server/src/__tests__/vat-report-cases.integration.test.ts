@@ -1500,7 +1500,12 @@ describe('VAT report, documents it cannot compute or place', () => {
   const PROPERTY = planted('property without depreciation');
   const ALL = [GOOD, UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY];
 
-  type Incomplete = { id: string; reasons: string[]; charge: { id: string } | null };
+  type Incomplete = {
+    id: string;
+    reasons: string[];
+    blocksFiling: boolean;
+    charge: { id: string } | null;
+  };
   const QUERY = /* GraphQL */ `
     query VatReportCasesIncomplete($filters: VatReportFilter!) {
       vatReport(filters: $filters) {
@@ -1516,6 +1521,7 @@ describe('VAT report, documents it cannot compute or place', () => {
         incompleteDocuments {
           id
           reasons
+          blocksFiling
           charge {
             id
           }
@@ -1615,6 +1621,10 @@ describe('VAT report, documents it cannot compute or place', () => {
     expect(june.incompleteDocuments.map(document => document.charge?.id).sort()).toEqual(
       [UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY].map(row => row.chargeId).sort(),
     );
+    // Only the document without a date holds nothing back: it belongs to no month.
+    expect(
+      june.incompleteDocuments.filter(document => !document.blocksFiling).map(doc => doc.id),
+    ).toEqual([UNDATED.documentId]);
     const missingInfo = june.missingInfo.map(charge => charge.id);
     for (const row of [UNDATED, NO_VAT_AMOUNT, NEGATIVE, PROPERTY]) {
       expect(missingInfo).toContain(row.chargeId);
@@ -1638,7 +1648,14 @@ describe('VAT report, documents it cannot compute or place', () => {
     expect(reasonsByDocument(march.incompleteDocuments)).toEqual({
       [UNDATED.documentId]: ['NO_DATE'],
     });
+    expect(march.incompleteDocuments[0]?.blocksFiling).toBe(false);
     expect(march.expenses.length).toBeGreaterThan(0);
+  });
+
+  it('still builds the PCN874 file of a month whose only such document has no date', async () => {
+    const file = await pcnFile(MARCH_2019);
+
+    expect(file.reportContent.length).toBeGreaterThan(0);
   });
 
   it('refuses the PCN874 file of such a month, naming a document', async () => {
@@ -1654,5 +1671,6 @@ describe('VAT report, documents it cannot compute or place', () => {
 
     expect(json.errors?.[0]?.message).toContain(`document ID=${PROPERTY.documentId}`);
     expect(json.errors?.[0]?.message).toContain('has no depreciation records');
+    expect(json.errors?.[0]?.message).not.toContain(UNDATED.documentId);
   });
 });

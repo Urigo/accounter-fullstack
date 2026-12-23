@@ -391,6 +391,41 @@ describe('VAT report, sales it used to leave out without notice (#4978)', () => 
     expect(report.incompleteDocuments).toEqual([]);
   });
 
+  it('lists a document with no date at all without refusing the PCN874 records', async () => {
+    const undated = { ...incomeInvoice('undated'), date: null };
+    const injector = createInjector([incomeInvoice('good'), undated]);
+
+    const report = await getVatRecords({ filters }, injector);
+    expect(report.incompleteDocuments).toEqual([
+      {
+        documentId: 'undated',
+        chargeId: 'charge-undated',
+        missingFields: ['date'],
+        withoutMonth: true,
+      },
+    ]);
+
+    const records = await getPcn874VatRecords(
+      createInjector([incomeInvoice('good'), undated]),
+      OWNER_ID,
+      filters.monthDate,
+    );
+    expect(records.map(record => record.documentId)).toEqual(['good']);
+  });
+
+  it('still refuses them for a document that is in the month by its override and has no date', async () => {
+    const overridden = {
+      ...incomeInvoice('overridden'),
+      date: null,
+      vat_report_date_override: filters.monthDate,
+    };
+    const injector = createInjector([overridden]);
+
+    await expect(getPcn874VatRecords(injector, OWNER_ID, filters.monthDate)).rejects.toThrow(
+      'is missing date',
+    );
+  });
+
   it('asks the documents query for documents with no date at all', async () => {
     const injector = createInjector([incomeInvoice('good')]);
     await getVatRecords({ filters }, injector);

@@ -111,7 +111,24 @@ export type IncompleteVatReportDocument = {
   chargeId: string | null;
   missingFields: VatReportDocumentField[];
   problem?: VatReportDocumentProblem;
+  /**
+   * The document has neither a date nor a VAT report date override, so it belongs to no month. It
+   * is listed in every month until it is given a date, and blocks none: nothing says this month's
+   * totals lack it, and refusing would also lock the months already filed.
+   */
+  withoutMonth?: true;
 };
+
+/**
+ * The documents that make the month's totals partial, which is what refuses the PCN874 file, the
+ * monthly VAT ledger and the VAT charge suggestions. A document that belongs to no month is listed
+ * and refuses nothing.
+ */
+export function incompleteDocumentsOfTheMonth(
+  documents: IncompleteVatReportDocument[],
+): IncompleteVatReportDocument[] {
+  return documents.filter(document => !document.withoutMonth);
+}
 
 /**
  * One document cannot be tax-adjusted because of its own data. `getVatRecords` sets the document

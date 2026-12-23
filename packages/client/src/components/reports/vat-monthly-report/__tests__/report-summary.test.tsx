@@ -196,4 +196,27 @@ describe('VAT report summary card', () => {
       'Document 77: no document date · Open the charge',
     );
   });
+
+  it('lists a document with no date apart, without calling the totals partial', () => {
+    render({
+      summary,
+      incompleteDocuments: [
+        {
+          id: 'document-1',
+          reasons: ['NO_DATE'],
+          blocksFiling: false,
+          document: { id: 'document-1', serialNumber: '77', date: null },
+          charge: { id: 'charge-1', userDescription: null },
+        },
+      ],
+    });
+
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    const notice = container.querySelector('[role="status"]');
+    expect(notice?.textContent).toContain("1 document has no date, so it is in no month's report");
+    expect(notice?.textContent).toContain('does not hold back the totals or the PCN874 file');
+    expect(notice?.querySelector('li')?.textContent).toBe(
+      'Document 77: no document date · Open the charge',
+    );
+  });
 });

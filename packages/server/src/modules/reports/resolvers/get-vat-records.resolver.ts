@@ -83,7 +83,11 @@ export const getVatRecords = async (
     // failure: it is set aside here and its charge listed under `missingInfo`, so the rest of the
     // month still renders (#4946, #4979).
     const incompleteChargeIDs = new Set<string>();
-    const setAside = (document: IncompleteVatReportDocument) => {
+    const documentsWithoutMonth = new Set<string>();
+    const setAside = (found: IncompleteVatReportDocument) => {
+      const document: IncompleteVatReportDocument = documentsWithoutMonth.has(found.documentId)
+        ? { ...found, withoutMonth: true }
+        : found;
       response.incompleteDocuments.push(document);
       if (document.chargeId) {
         incompleteChargeIDs.add(document.chargeId);
@@ -155,6 +159,9 @@ export const getVatRecords = async (
           // included nor register their charge via `docsChargesIDs` (issue #3375).
           if (!isVatReportRelevantDocument(doc)) {
             return false;
+          }
+          if (!doc.date && !doc.vat_report_date_override) {
+            documentsWithoutMonth.add(doc.id);
           }
 
           docsChargesIDs.add(doc.charge_id);

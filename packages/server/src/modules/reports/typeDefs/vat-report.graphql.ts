@@ -39,9 +39,9 @@ export default gql`
     vatPayments: [Charge!]!
     " charges of the month that are attached to a business trip, whether valid or not; they are not listed in otherCharges or, unless a document is incomplete, in missingInfo "
     businessTrips: [Charge!]!
-    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply. Leaves out the documents in incompleteDocuments: when that list is not empty the totals are partial and must not be filed "
+    " month totals as filed in the PCN874 header, in local currency. Covers the whole month: chargesType does not apply. Leaves out the documents in incompleteDocuments: when one of them has blocksFiling the totals are partial and must not be filed "
     summary: VatReportSummary!
-    " VAT documents of the month that could not be computed, so income, expenses and summary leave them out: check this before trusting or filing the totals. Empty when the report is complete. Covers the whole month: chargesType does not apply. While it is not empty the PCN874 file (pcnFile) refuses to build. Fix each document, or what it depends on, and read the report again "
+    " VAT documents of the month that could not be computed, so income, expenses and summary leave them out: check this before trusting or filing the totals. Empty when the report is complete. Covers the whole month: chargesType does not apply. While one of them has blocksFiling the PCN874 file (pcnFile) refuses to build. Fix each document, or what it depends on, and read the report again "
     incompleteDocuments: [VatReportIncompleteDocument!]!
   }
 
@@ -55,6 +55,8 @@ export default gql`
     charge: Charge
     " why the document was left out; more than one when several fields are missing "
     reasons: [VatReportIncompleteReason!]!
+    " whether the document makes this month's totals partial, so that they must not be filed and pcnFile refuses. False only for a document with neither a date nor a VAT report date override: it belongs to no month, so it is listed in every month until it has a date and blocks none "
+    blocksFiling: Boolean!
   }
 
   " why the VAT report could not compute a document "
@@ -63,7 +65,7 @@ export default gql`
     NO_AMOUNT
     " the document has no currency "
     NO_CURRENCY
-    " the document has no document date. With a VAT report date override it is in that month; with neither, it belongs to no month and is listed in every month until it has a date "
+    " the document has no document date. With a VAT report date override it is in that month; with neither, it belongs to no month and is listed in every month until it has a date, without blocking any "
     NO_DATE
     " no VAT rate is stored for the document's date "
     NO_VAT_RATE

@@ -239,6 +239,7 @@ export const vatReportIncompleteDocumentMapper: VatReportIncompleteDocumentResol
       ? ((await injector.get(ChargesProvider).getChargeByIdLoader.load(incomplete.chargeId)) ??
         null)
       : null,
+  blocksFiling: incomplete => !incomplete.withoutMonth,
   reasons: incomplete => [
     ...incomplete.missingFields.map(field => MISSING_FIELD_REASONS[field]),
     ...(incomplete.problem ? [incomplete.problem] : []),
