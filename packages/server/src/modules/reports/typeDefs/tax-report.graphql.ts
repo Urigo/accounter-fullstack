@@ -47,6 +47,8 @@ export default gql`
     " the unrealized gain or loss of the year-end securities fair value charge and its reversal, and the year-end currency revaluation of the securities holding accounts, taken out of taxable income: a gain as a negative amount, a loss as a positive one "
     securitiesFairValue: ReportCommentary!
 
+    " adjusted profit for tax purposes (רווח מתואם לצורכי מס), the subtotal before the income is split by tax rate: profitBeforeTax plus every adjustment above, which equals taxableIncome plus specialTaxableIncome; negative in a loss "
+    adjustedProfit: FinancialAmount!
     " taxable income outside sort code 991, taxed at taxRate; negative in a loss "
     taxableIncome: FinancialAmount!
     " tax rate of the income outside sort code 991: the preferred rate under a tax incentive regime, otherwise the regular rate "
