@@ -436,20 +436,14 @@ export class BusinessesProvider {
   public async updateBusiness(
     params: Omit<IUpdateBusinessParams, 'businessId'> & { businessId: string },
   ) {
+    const result = await updateBusiness.run(params, this.db);
     if (params.businessId) await this.invalidateBusinessById(params.businessId);
-    return updateBusiness.run(params, this.db);
+    return result;
   }
 
   private async batchInsertBusinesses(
     newBusinesses: readonly OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>[],
   ) {
-    await Promise.all(
-      newBusinesses.map(async nb => {
-        if (nb.id) {
-          await this.invalidateBusinessById(nb.id);
-        }
-      }),
-    );
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const businessesWithOwnerId = newBusinesses.map(business =>
       reassureOwnerIdExists(business, ownerId),
@@ -460,6 +454,12 @@ export class BusinessesProvider {
       },
       this.db,
     );
+    for (const business of businesses) {
+      if (business?.id) await this.invalidateBusinessById(business.id);
+    }
+    for (const business of newBusinesses) {
+      if (business.id) await this.invalidateBusinessById(business.id);
+    }
     return newBusinesses.map(nb => businesses.find(b => b.id === nb.id) ?? null);
   }
 
@@ -475,9 +475,6 @@ export class BusinessesProvider {
     newBusiness: OptionalOwnerId<IInsertBusinessesParams['businesses'][number]>,
     client?: PoolClient,
   ) {
-    if (newBusiness.id) {
-      await this.invalidateBusinessById(newBusiness.id);
-    }
     const ownerId =
       newBusiness.ownerId ?? (await this.adminContextProvider.getVerifiedAdminContext()).ownerId;
     const businessWithOwnerId = reassureOwnerIdExists(newBusiness, ownerId);
@@ -487,6 +484,8 @@ export class BusinessesProvider {
       },
       client ?? this.db,
     );
+    if (businesses[0]?.id) await this.invalidateBusinessById(businesses[0].id);
+    if (newBusiness.id) await this.invalidateBusinessById(newBusiness.id);
     return businesses[0];
   }
 
@@ -501,9 +500,6 @@ export class BusinessesProvider {
     if (!business) {
       throw new Error(`Business with id ${targetBusinessId} not found`);
     }
-    this.invalidateBusinessById(businessIdToReplace);
-    this.invalidateBusinessById(targetBusinessId);
-
     // convert transactions, ledger, documents, employees, funds, business trips attendees, business trips employee payments, charge unbalanced ledger businesses, charge balance cancellation, dividends, shareholders, corporate tax variables, businesses green invoice match
     await replaceBusinesses.run(
       {
@@ -512,6 +508,8 @@ export class BusinessesProvider {
       },
       this.db,
     );
+    await this.invalidateBusinessById(businessIdToReplace);
+    await this.invalidateBusinessById(targetBusinessId);
 
     // TODO: convert when owner: financial entities, charges, business-tax-category, ledger
 

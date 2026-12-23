@@ -371,14 +371,16 @@ export class TaxCategoriesProvider {
     return getTaxCategoriesUsedInYear.run({ year }, this.db);
   }
 
-  public updateTaxCategory(params: IUpdateTaxCategoryParams) {
+  public async updateTaxCategory(params: IUpdateTaxCategoryParams) {
+    const result = await updateTaxCategory.run(params, this.db);
     if (params.taxCategoryId) this.invalidateTaxCategoryById(params.taxCategoryId);
-    return updateTaxCategory.run(params, this.db);
+    return result;
   }
 
-  public updateBusinessTaxCategory(params: IUpdateBusinessTaxCategoryParams) {
+  public async updateBusinessTaxCategory(params: IUpdateBusinessTaxCategoryParams) {
+    const result = await updateBusinessTaxCategory.run(params, this.db);
     if (params.taxCategoryId) this.invalidateTaxCategoryById(params.taxCategoryId);
-    return updateBusinessTaxCategory.run(params, this.db);
+    return result;
   }
 
   public async insertTaxCategory(params: OptionalOwnerId<IInsertTaxCategoryParams>) {
@@ -386,22 +388,31 @@ export class TaxCategoriesProvider {
       throw new Error('Missing required parameters');
     }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
-    return insertTaxCategory.run(reassureOwnerIdExists(params, ownerId), this.db).catch(error => {
-      console.error(`Failed to insert tax category: ${error.message}`);
-      throw error;
-    });
+    const result = await insertTaxCategory
+      .run(reassureOwnerIdExists(params, ownerId), this.db)
+      .catch(error => {
+        console.error(`Failed to insert tax category: ${error.message}`);
+        throw error;
+      });
+    if (params.id) this.invalidateTaxCategoryById(params.id);
+    return result;
   }
 
-  public insertBusinessTaxCategory(params: IInsertBusinessTaxCategoryParams, client?: PoolClient) {
+  public async insertBusinessTaxCategory(
+    params: IInsertBusinessTaxCategoryParams,
+    client?: PoolClient,
+  ) {
+    const result = await insertBusinessTaxCategory.run(params, client ?? this.db);
     this.businessIdsByTaxCategoryIdLoader.clearAll();
     this.taxCategoryByBusinessIDsLoader.clearAll();
-    return insertBusinessTaxCategory.run(params, client ?? this.db);
+    return result;
   }
 
-  public deleteBusinessTaxCategory(params: IDeleteBusinessTaxCategoryParams) {
+  public async deleteBusinessTaxCategory(params: IDeleteBusinessTaxCategoryParams) {
+    const result = await deleteBusinessTaxCategory.run(params, this.db);
     this.businessIdsByTaxCategoryIdLoader.clearAll();
     this.taxCategoryByBusinessIDsLoader.clearAll();
-    return deleteBusinessTaxCategory.run(params, this.db);
+    return result;
   }
 
   public async deleteTaxCategoryById(taxCategoryId: string) {
@@ -409,10 +420,10 @@ export class TaxCategoriesProvider {
     if (!entity) {
       throw new Error(`Tax category with id ${taxCategoryId} not found`);
     }
-    this.invalidateTaxCategoryById(taxCategoryId);
 
     // delete tax category
-    deleteTaxCategory.run({ taxCategoryId }, this.db);
+    await deleteTaxCategory.run({ taxCategoryId }, this.db);
+    this.invalidateTaxCategoryById(taxCategoryId);
   }
 
   public async replaceTaxCategory(
@@ -430,9 +441,6 @@ export class TaxCategoriesProvider {
     if (!taxCategory) {
       throw new Error(`Tax category with id ${targetTaxCategoryId} not found`);
     }
-    this.invalidateTaxCategoryById(taxCategoryIdToReplace);
-    this.invalidateTaxCategoryById(targetTaxCategoryId);
-
     await replaceTaxCategories.run(
       {
         targetTaxCategoryId,
@@ -444,6 +452,8 @@ export class TaxCategoriesProvider {
     if (deleteTaxCategory) {
       await this.deleteTaxCategoryById(taxCategoryIdToReplace);
     }
+    this.invalidateTaxCategoryById(taxCategoryIdToReplace);
+    this.invalidateTaxCategoryById(targetTaxCategoryId);
   }
 
   public invalidateTaxCategoryById(taxCategoryId: string) {
