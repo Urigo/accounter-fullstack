@@ -10,6 +10,7 @@ import {
   type AnnualAuditSetupSeverity,
 } from '@/gql/graphql.js';
 import { t } from '../../../../../i18n/index.js';
+import { serverText } from '../../../../../i18n/server-text.js';
 import { Badge } from '../../../../ui/badge.js';
 import { Spinner } from '../../../../ui/spinner.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
@@ -102,11 +103,11 @@ function SetupCheckRow({
     <li className="flex items-start gap-2 py-1.5" data-check-id={check.checkId}>
       <SeverityIcon severity={check.severity} />
       <div className="flex-1 text-sm">
-        <span>{check.message}</span>
+        <span>{serverText(check.message)}</span>
         {check.details.length > 0 && (
           <ul className="mt-1 list-disc ps-5 text-xs text-muted-foreground">
             {check.details.map(detail => (
-              <li key={detail}>{detail}</li>
+              <li key={detail}>{serverText(detail)}</li>
             ))}
           </ul>
         )}

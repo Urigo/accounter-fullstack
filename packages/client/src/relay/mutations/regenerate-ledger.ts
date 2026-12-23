@@ -3,6 +3,7 @@ import { graphql } from 'react-relay';
 import type { RegenerateLedgerMutation } from '../__generated__/RegenerateLedgerMutation.graphql.js';
 import type { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { t } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import { useRelayApiMutation } from './use-relay-api-mutation.js';
 
 const mutation = graphql`
@@ -49,7 +50,7 @@ export const useRegenerateLedgerRecordsRelay: typeof useRegenerateLedgerRecords 
       const results = data.regenerateLedgerRecords;
       const failures = failuresIn(results);
       if (failures.length > 0 && failures.length === results.length) {
-        throw new Error(failures.map(failure => failure.message).join('\n'));
+        throw new Error(failures.map(failure => serverText(failure.message)).join('\n'));
       }
       return results;
     },

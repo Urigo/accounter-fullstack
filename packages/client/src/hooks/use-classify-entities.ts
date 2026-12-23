@@ -6,6 +6,7 @@ import {
   UpdateTaxCategoryDocument,
 } from '../gql/graphql.js';
 import { t } from '../i18n/index.js';
+import { serverText } from '../i18n/server-text.js';
 
 /** Businesses are written this many per `batchUpdateBusinesses` call, one call after another. */
 const BUSINESS_CHUNK_SIZE = 25;
@@ -101,7 +102,7 @@ export function useClassifyEntities(): UseClassifyEntities {
               if (res.error || !res.data) {
                 fail([id], messageOf(res.error, t('No data')));
               } else if (res.data.updateTaxCategory.__typename === 'CommonError') {
-                fail([id], res.data.updateTaxCategory.message);
+                fail([id], serverText(res.data.updateTaxCategory.message));
               }
             } catch (e) {
               fail([id], e instanceof Error ? e.message : t('Unknown error'));

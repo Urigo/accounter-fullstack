@@ -46,6 +46,15 @@ vat
   final `WHERE` can also drop the parameters after it from the generated types. Keep comments in SQL
   free of these characters, or write the comment in TypeScript above the query.
 
+## Errors and warnings a user reads
+
+- Write them in English, as one whole sentence in one string or template literal. AI agents and the
+  logs read them as they are; the web app shows them in Hebrew when that is the interface language.
+- A new or changed message needs its Hebrew in the same PR, in
+  `packages/client/src/i18n/server-he/*.json`, or the client test `server-text.test.ts` fails and
+  prints it. The same goes for the messages of the payroll and tax-file packages the server passes
+  on. See "Text from the server" in `packages/client/src/i18n/README.md`.
+
 ## Resolver Patterns
 
 - Always destructure `{ injector }` from context.

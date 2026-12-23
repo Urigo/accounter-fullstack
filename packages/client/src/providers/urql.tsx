@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  CombinedError,
   createClient,
   fetchExchange,
   mapExchange,
@@ -8,6 +9,7 @@ import {
   type Client,
   type Operation,
   type OperationContext,
+  type OperationResult,
 } from 'urql';
 import { devtoolsExchange } from '@urql/devtools';
 import { authExchange } from '@urql/exchange-auth';
@@ -15,6 +17,7 @@ import { retryExchange } from '@urql/exchange-retry';
 import { graphqlUrlFor } from '../helpers/graphql-url.js';
 import { lookupCacheExchange } from '../helpers/lookup-cache-exchange.js';
 import { resetMutationDedupe } from '../helpers/mutation-dedupe.js';
+import { translateErrors, withServerText } from '../i18n/server-text.js';
 import { requestInteractiveReauth } from '../lib/reauth-coordinator.js';
 import { ROUTES } from '../router/routes.js';
 import { handleUrqlError } from './urql-error-handler.js';
@@ -370,6 +373,22 @@ export function resolveGraphQLUrl(): string {
   return graphqlUrlFor(import.meta.env.VITE_GRAPHQL_URL, import.meta.env.MODE);
 }
 
+const fetchFromServer = deferAbortFetch();
+const withServerTextFetch: typeof fetch = (input, init) =>
+  withServerText(fetchFromServer(input, init));
+
+/** The result with its GraphQL errors in the interface language. */
+function inInterfaceLanguage(result: OperationResult): OperationResult {
+  const { error } = result;
+  if (!error || error.graphQLErrors.length === 0) {
+    return result;
+  }
+  const graphQLErrors = translateErrors(error.graphQLErrors);
+  return graphQLErrors === error.graphQLErrors
+    ? result
+    : { ...result, error: new CombinedError({ ...error, graphQLErrors }) };
+}
+
 /**
  * Singleton URQL client for use in loaders and server-side operations
  * This is separate from the Provider client to avoid React context dependencies
@@ -393,14 +412,17 @@ export function getUrqlClient(): Client {
     fetchOptions: { headers: { accept: GRAPHQL_ACCEPT } },
     // Aborts a request a task after urql does, so ending a deferred query mid-stream logs no
     // uncaught AbortError. See `urql-fetch.ts`.
-    fetch: deferAbortFetch(),
+    // Its answer waits for the Hebrew of server messages, when that is the language.
+    fetch: withServerTextFetch,
     exchanges: [
       // Dev only, and first so it observes every operation and result. Tree-shaken
       // from production builds by the constant condition.
       ...(import.meta.env.DEV ? [devtoolsExchange] : []),
       mapExchange({
-        onResult(result) {
+        onResult(received) {
+          const result = inInterfaceLanguage(received);
           handleUrqlError(result);
+          return result;
         },
       }),
       // No document cache: an explicit `exchanges` array means urql installs none of its own, so

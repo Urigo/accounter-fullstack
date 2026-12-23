@@ -7,6 +7,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 import { Badge } from '../../../ui/badge.js';
 import { groupForm1214IssuesByPath } from './issues.js';
@@ -149,7 +150,7 @@ function IssueGroups({ issues }: { issues: Issue[] }): ReactElement {
                   {SEVERITY_LABELS[issue.severity]}
                 </Badge>
                 <code className="text-xs opacity-80">{issue.ruleId}</code>
-                <span dir="auto">{issue.message}</span>
+                <span dir="auto">{serverText(issue.message)}</span>
                 {issue.specRef && (
                   <span className="text-xs opacity-70">
                     {t('(spec: {ref})', { ref: issue.specRef })}

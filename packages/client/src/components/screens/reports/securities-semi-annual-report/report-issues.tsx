@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { SecuritiesSemiAnnualIssuesFragmentDoc } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { SecuritiesTaxCategoryDialog } from '../../../charges/securities-tax-category-dialog.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -56,7 +57,7 @@ export function ReportIssues({
         <ul className="mt-2 list-disc space-y-1 ps-5">
           {issues.map(issue => (
             <li key={issue.id}>
-              {issue.message}
+              {serverText(issue.message)}
               {issue.chargeId && (
                 <>
                   {' '}

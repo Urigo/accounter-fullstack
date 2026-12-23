@@ -6,6 +6,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { direction, t } from '../../../../i18n/index.js';
+import { serverText } from '../../../../i18n/server-text.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -60,7 +61,7 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
             <ul className="mt-2 list-disc space-y-1 ps-4">
               {errors.map((issue, index) => (
                 <li key={`error-${index}`}>
-                  {issue.message}
+                  {serverText(issue.message)}
                   {issue.path && issue.path !== 'custom' && (
                     <span className="ms-1 text-xs opacity-70">({issue.path})</span>
                   )}
@@ -81,7 +82,7 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
           <AlertDescription>
             <ul className="mt-2 list-disc space-y-1 ps-4">
               {warnings.map((issue, index) => (
-                <li key={`warning-${index}`}>{issue.message}</li>
+                <li key={`warning-${index}`}>{serverText(issue.message)}</li>
               ))}
             </ul>
           </AlertDescription>
@@ -96,7 +97,7 @@ export function Shaam6111ValidationIssues({ validation }: Props): ReactElement {
           <AlertDescription>
             <ul className="mt-2 list-disc space-y-1 ps-4">
               {notes.map((issue, index) => (
-                <li key={`note-${index}`}>{issue.message}</li>
+                <li key={`note-${index}`}>{serverText(issue.message)}</li>
               ))}
             </ul>
           </AlertDescription>

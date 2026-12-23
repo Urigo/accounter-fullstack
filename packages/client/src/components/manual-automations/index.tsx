@@ -17,6 +17,7 @@ import { useIgnoreBusinessAddressSuggestion } from '../../hooks/use-ignore-busin
 import { useRunManualAutomations } from '../../hooks/use-run-manual-automations.js';
 import { useUpdateBusiness } from '../../hooks/use-update-business.js';
 import { t, tc } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import { UserContext } from '../../providers/index.js';
 import { ROUTES } from '../../router/routes.js';
 import { ConfirmationModal } from '../common/modals/confirmation-modal.js';
@@ -144,7 +145,7 @@ function StepCard({
               <ul className="list-disc ps-4">
                 {step.errors.map(error => (
                   <li key={error} className="whitespace-pre-wrap">
-                    {error}
+                    {serverText(error)}
                   </li>
                 ))}
               </ul>
@@ -159,7 +160,7 @@ function StepCard({
               <ul className="list-disc ps-4">
                 {step.notes.map(note => (
                   <li key={note} className="whitespace-pre-wrap">
-                    {note}
+                    {serverText(note)}
                   </li>
                 ))}
               </ul>
