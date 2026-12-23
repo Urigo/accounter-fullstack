@@ -85,6 +85,8 @@ const config: CodegenConfig = {
           AdminTenant: '../modules/onboarding/types.js#IListAdminTenantsResult',
           AnnualAuditSetupCheck: '../modules/annual-audit/types.js#AnnualAuditSetupCheckProto',
           AnnualAuditSetupChecks: '../modules/annual-audit/types.js#AnnualAuditSetupChecksProto',
+          BalanceReportPeriod: '../modules/reports/types.js#BalanceReportPeriodProto',
+          BalanceReportTotals: '../modules/reports/types.js#BalanceReportTotalsProto',
           BalanceTransactions:
             '../modules/reports/types.js#IGetNormalizedBalanceTransactionsResult',
           BankDeposit: '../modules/bank-deposits/types.js#IGetAllBankDepositsResult',

@@ -49,6 +49,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   listClients: 'reference data of the businesses in scope',
   listBusinessTrips: 'reference data of the businesses in scope',
   accountBalances: 'one row per bank account and currency',
+  balanceReport: 'one entry per period between two dates',
   securityHoldings: 'one row per security held',
 };
 

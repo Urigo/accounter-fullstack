@@ -238,5 +238,6 @@
   "Failed to decode report from Windows-1255: {0}": "פענוח הדו\"ח מ-Windows-1255 נכשל: {0}",
   "Header is required": "חובה לכלול כותרת",
   "Both Profit and Loss code 6666 and Tax Adjustment code 100 must be present and equal": "קוד 6666 ברווח והפסד וקוד 100 בהתאמות מס חייבים להופיע ולהיות שווים",
-  "Unknown error during report parsing or validation": "שגיאה לא ידועה בקריאת הדו\"ח או באימות שלו"
+  "Unknown error during report parsing or validation": "שגיאה לא ידועה בקריאת הדו\"ח או באימות שלו",
+  "Transaction of {0} is outside the report's dates": "תנועה של {0} היא מחוץ לתאריכי הדו\"ח"
 }

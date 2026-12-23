@@ -1113,6 +1113,42 @@ query vatReportSummary($businessId: UUID!, $monthDate: TimelessDate!) {
   {
     document: `
 """
+Cash flow per month (or quarter, half year, year): money in, money out, the net and the running net
+of each period, in USD and per original currency. Bank and card transactions, not the books.
+Transfers between the business's own accounts are left out. Prefer this over adding up
+balanceReportTransactions.
+"""
+query balanceReport($filters: BalanceReportFilters!) {
+  balanceReport(filters: $filters) {
+    periods {
+      key
+      fromDate
+      toDate
+      totals {
+        income { raw currency }
+        expense { raw currency }
+        net { raw currency }
+        transactionsCount
+      }
+      cumulativeNet { raw currency }
+    }
+    total {
+      income { raw currency }
+      expense { raw currency }
+      net { raw currency }
+      byCurrency {
+        currency
+        net { raw currency }
+      }
+      transactionsCount
+      unconvertedCount
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
 The rows behind the balance report (cash flow by month): every bank and card transaction of the
 reporting business whose debit date is between $fromDate and $toDate, its amount also converted
 to USD so that currencies can be summed, with the other party and the account. It works on bank

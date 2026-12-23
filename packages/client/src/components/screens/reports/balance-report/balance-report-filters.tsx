@@ -1,19 +1,15 @@
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { dequal } from 'dequal';
+import { useContext, useMemo, useState, type ReactElement } from 'react';
+import { format, startOfMonth, startOfYear, subMonths, subYears } from 'date-fns';
 import { Filter } from 'lucide-react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
+import { graphql } from 'react-relay';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useGetAdminBusinesses } from '@/hooks/use-get-admin-businesses.js';
-import { useGetFinancialAccounts } from '@/hooks/use-get-financial-accounts.js';
-import { encodeFilters } from '@/router/routes.js';
-import type { BalanceReportScreenQueryVariables } from '../../../../gql/graphql.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '../../../../helpers/index.js';
-import { useGetFinancialEntities } from '../../../../hooks/use-get-financial-entities.js';
-import { useGetTags } from '../../../../hooks/use-get-tags.js';
-import { useUrlQuery } from '../../../../hooks/use-url-query.js';
 import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-provider.js';
+import type { BalanceReportFiltersQuery } from '../../../../relay/__generated__/BalanceReportFiltersQuery.graphql.js';
+import { useSectionQuery } from '../../../../relay/section-query.js';
 import {
   ComboBox,
   DatePickerInput,
@@ -31,87 +27,88 @@ import {
   FormMessage,
 } from '../../../ui/form.js';
 import { Indicator } from '../../../ui/indicator.js';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../../ui/select.js';
 import { Switch } from '../../../ui/switch.js';
+import {
+  defaultBalanceReportFilter,
+  describeBalanceReportFilter,
+  PERIOD_LENGTHS,
+  sameIds,
+  type BalanceReportFilter,
+  type BalanceReportPeriodLength,
+} from './utils.js';
 
-export function encodeBalanceReportFilters(filter?: BalanceReportFilter | null): string | null {
-  return encodeFilters(filter ?? null);
-}
-
-export const BALANCE_REPORT_FILTERS_QUERY_PARAM = 'balanceReportFilters';
-
-export const Periods = {
-  MONTHLY: 'Monthly',
-  BI_MONTHLY: 'Bi-monthly',
-  QUARTERLY: 'Quarterly',
-  SEMI_ANNUALLY: 'Semi-Annually',
-  ANNUALLY: 'Annually',
-} as const;
-
-export type Period = (typeof Periods)[keyof typeof Periods];
-
-const PERIOD_LABELS: Record<Period, string> = {
-  [Periods.MONTHLY]: t('Monthly'),
-  [Periods.BI_MONTHLY]: t('Bi-monthly'),
-  [Periods.QUARTERLY]: t('Quarterly'),
-  [Periods.SEMI_ANNUALLY]: t('Semi-Annually'),
-  [Periods.ANNUALLY]: t('Annually'),
+const PERIOD_LABELS: Record<BalanceReportPeriodLength, string> = {
+  MONTHLY: t('Monthly'),
+  BI_MONTHLY: t('Bi-monthly'),
+  QUARTERLY: t('Quarterly'),
+  SEMI_ANNUALLY: t('Semi-Annually'),
+  ANNUALLY: t('Annually'),
 };
 
-const balanceReportFilterSchema = z.object({
-  ownerId: z.string().optional(),
-  fromDate: z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd')),
-  toDate: z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd')),
-  period: z.enum([
-    Periods.MONTHLY,
-    Periods.BI_MONTHLY,
-    Periods.QUARTERLY,
-    Periods.SEMI_ANNUALLY,
-    Periods.ANNUALLY,
-  ]),
-  filterFinancialAccounts: z.boolean(),
-  financialAccountsBusinesses: z.array(z.string()),
-  includedCounterparties: z.array(z.string()),
-  excludedCounterparties: z.array(z.string()),
-  includedTags: z.array(z.string()),
-  excludedTags: z.array(z.string()),
-  includedAccounts: z.array(z.string()),
-  excludedAccounts: z.array(z.string()),
-});
+/** What the form's pickers offer, in one request, sent when the form opens. */
+const filterOptionsQuery = graphql`
+  query BalanceReportFiltersQuery {
+    allAdminBusinesses {
+      id
+      name
+    }
+    allFinancialEntities {
+      nodes {
+        id
+        name
+      }
+    }
+    allFinancialAccounts {
+      id
+      name
+    }
+    allTags {
+      id
+      name
+      namePath
+    }
+  }
+`;
 
-type BalanceReportFilterFormValues = z.infer<typeof balanceReportFilterSchema>;
+type Option = { value: string; label: string };
 
-export type BalanceReportFilter = BalanceReportScreenQueryVariables & {
-  period: Period;
-  filterFinancialAccounts: boolean;
-  financialAccountsBusinesses?: string[];
-  includedCounterparties: string[];
-  excludedCounterparties: string[];
-  includedTags: string[];
-  excludedTags: string[];
-  includedAccounts: string[];
-  excludedAccounts: string[];
-};
-
-function filterToFormValues(
-  filter: BalanceReportFilter,
-  defaultFinancialAccountsBusinesses: string[],
-): BalanceReportFilterFormValues {
-  return {
-    ownerId: filter.ownerId ?? undefined,
-    fromDate: filter.fromDate,
-    toDate: filter.toDate,
-    period: filter.period ?? Periods.MONTHLY,
-    filterFinancialAccounts: filter.filterFinancialAccounts ?? true,
-    financialAccountsBusinesses:
-      filter.financialAccountsBusinesses ?? defaultFinancialAccountsBusinesses,
-    includedCounterparties: filter.includedCounterparties ?? [],
-    excludedCounterparties: filter.excludedCounterparties ?? [],
-    includedTags: filter.includedTags ?? [],
-    excludedTags: filter.excludedTags ?? [],
-    includedAccounts: filter.includedAccounts ?? [],
-    excludedAccounts: filter.excludedAccounts ?? [],
-  };
+/** Options by name, whatever its case. */
+function toOptions(items: readonly { id: string; name: string }[] | null | undefined): Option[] {
+  return (items ?? [])
+    .map(({ id, name }) => ({ value: id, label: name }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
 }
+
+const dateField = z.string().regex(TIMELESS_DATE_REGEX, t('Date must be in format yyyy-mm-dd'));
+
+const balanceReportFilterSchema = z
+  .object({
+    businessId: z.string().optional(),
+    fromDate: dateField,
+    toDate: dateField,
+    period: z.enum(PERIOD_LENGTHS),
+    excludeInternalTransfers: z.boolean(),
+    internalBusinessIds: z.array(z.string()),
+    includedCounterparties: z.array(z.string()),
+    excludedCounterparties: z.array(z.string()),
+    includedTags: z.array(z.string()),
+    excludedTags: z.array(z.string()),
+    includedAccounts: z.array(z.string()),
+    excludedAccounts: z.array(z.string()),
+  })
+  .refine(({ fromDate, toDate }) => fromDate <= toDate, {
+    path: ['toDate'],
+    message: t('From date must be before or equal to to date.'),
+  });
+
+type FormValues = z.infer<typeof balanceReportFilterSchema>;
 
 interface BalanceReportFiltersFormProps {
   filter: BalanceReportFilter;
@@ -125,59 +122,76 @@ function BalanceReportFiltersForm({
   closeModal,
 }: BalanceReportFiltersFormProps): ReactElement {
   const { userContext } = useContext(UserContext);
-  const defaultFinancialAccountsBusinesses = useMemo(
-    () => userContext?.context.financialAccountsBusinessesIds ?? [],
-    [userContext?.context.financialAccountsBusinessesIds],
-  );
-  const form = useForm<BalanceReportFilterFormValues>({
+  const adminBusinessId = userContext?.context.adminBusinessId;
+  const ownAccounts = userContext?.context.financialAccountsBusinessesIds ?? [];
+  const form = useForm<FormValues>({
     resolver: zodResolver(balanceReportFilterSchema),
-    defaultValues: filterToFormValues(filter, defaultFinancialAccountsBusinesses),
+    defaultValues: {
+      ...filter,
+      businessId: filter.businessId ?? adminBusinessId,
+      excludeInternalTransfers: !filter.includeInternalTransfers,
+      internalBusinessIds: filter.internalBusinessIds ?? ownAccounts,
+    },
   });
 
-  const {
-    selectableAdminBusinesses: adminBusinesses,
-    fetching: fetchingAdminBusinesses,
-    soleAdminBusinessId,
-  } = useGetAdminBusinesses();
-  const { selectableFinancialEntities: financialEntities, fetching: financialEntitiesFetching } =
-    useGetFinancialEntities();
-  const { selectableFinancialAccounts: financialAccounts, fetching: financialAccountsFetching } =
-    useGetFinancialAccounts();
-  const { selectableTags: allTags, fetching: tagsFetching } = useGetTags();
+  // A failure is reported by the network layer.
+  const [{ data: options, fetching }] = useSectionQuery<BalanceReportFiltersQuery>(
+    filterOptionsQuery,
+    {},
+  );
+  const optionsFetching = fetching && !options;
+  const adminBusinesses = useMemo(() => toOptions(options?.allAdminBusinesses), [options]);
+  const financialEntities = useMemo(
+    () => toOptions(options?.allFinancialEntities?.nodes),
+    [options],
+  );
+  const financialAccounts = useMemo(() => toOptions(options?.allFinancialAccounts), [options]);
+  const allTags = useMemo(
+    () =>
+      toOptions(
+        options?.allTags.map(({ id, name, namePath }) => ({
+          id,
+          name: [...(namePath ?? []), name].join(' / '),
+        })),
+      ),
+    [options],
+  );
 
-  // A single admin business is not a choice: pre-select it so the (disabled) input
-  // and the submitted filter agree.
-  useEffect(() => {
-    if (soleAdminBusinessId) {
-      form.setValue('ownerId', soleAdminBusinessId);
-    }
-  }, [soleAdminBusinessId, form]);
-
-  const onSubmit: SubmitHandler<BalanceReportFilterFormValues> = data => {
-    setFilter(data as BalanceReportFilter);
+  const onSubmit: SubmitHandler<FormValues> = ({
+    businessId,
+    excludeInternalTransfers,
+    internalBusinessIds,
+    ...values
+  }) => {
+    setFilter({
+      ...values,
+      fromDate: values.fromDate as TimelessDateString,
+      toDate: values.toDate as TimelessDateString,
+      businessId: businessId === adminBusinessId ? undefined : businessId,
+      includeInternalTransfers: !excludeInternalTransfers,
+      // The default list stays out of the address, so the report follows the settings.
+      internalBusinessIds: sameIds(internalBusinessIds, ownAccounts)
+        ? undefined
+        : internalBusinessIds,
+    });
+    closeModal();
+  };
+  const clearFilter = (): void => {
+    setFilter(defaultBalanceReportFilter());
     closeModal();
   };
 
-  const includedCounterparties = form.watch('includedCounterparties');
-  const shouldBlockExcludedCounterparties = useMemo(
-    () => includedCounterparties.length > 0,
-    [includedCounterparties],
-  );
-  const includedTags = form.watch('includedTags');
-  const shouldBlockExcludedTags = useMemo(() => includedTags.length > 0, [includedTags]);
-  const includedAccounts = form.watch('includedAccounts');
-  const shouldBlockExcludedAccounts = useMemo(
-    () => includedAccounts.length > 0,
-    [includedAccounts],
-  );
-  const filterFinancialAccounts = form.watch('filterFinancialAccounts');
+  const shouldBlockExcludedCounterparties = form.watch('includedCounterparties').length > 0;
+  const shouldBlockExcludedTags = form.watch('includedTags').length > 0;
+  const shouldBlockExcludedAccounts = form.watch('includedAccounts').length > 0;
+  const excludeInternalTransfers = form.watch('excludeInternalTransfers');
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <SimpleGrid cols={2}>
           <FormField
             control={form.control}
-            name="ownerId"
+            name="businessId"
             render={({ field }) => (
               <FormItem>
                 <FormLabel>{t('Admin Business')}</FormLabel>
@@ -185,8 +199,8 @@ function BalanceReportFiltersForm({
                   <ComboBox
                     onChange={field.onChange}
                     data={adminBusinesses}
-                    value={soleAdminBusinessId ?? field.value}
-                    disabled={fetchingAdminBusinesses || !!soleAdminBusinessId}
+                    value={field.value}
+                    disabled={optionsFetching || adminBusinesses.length === 1}
                     placeholder={t('Scroll to see all options')}
                     formPart
                   />
@@ -244,9 +258,9 @@ function BalanceReportFiltersForm({
                 <FormControl>
                   <ComboBox
                     onChange={field.onChange}
-                    data={Object.values(Periods).map(period => ({
-                      value: period,
-                      label: PERIOD_LABELS[period],
+                    data={PERIOD_LENGTHS.map(length => ({
+                      value: length,
+                      label: PERIOD_LABELS[length],
                     }))}
                     value={field.value}
                     placeholder={t('Select period')}
@@ -259,10 +273,10 @@ function BalanceReportFiltersForm({
           />
           <FormField
             control={form.control}
-            name="filterFinancialAccounts"
+            name="excludeInternalTransfers"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('Filter Out Financial Accounts')}</FormLabel>
+                <FormLabel>{t('Leave out transfers between own accounts')}</FormLabel>
                 <FormControl>
                   <div className="flex h-9 items-center">
                     <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -274,10 +288,10 @@ function BalanceReportFiltersForm({
           />
           <FormField
             control={form.control}
-            name="financialAccountsBusinesses"
+            name="internalBusinessIds"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>{t('Financial Accounts Businesses')}</FormLabel>
+                <FormLabel>{t('Own accounts')}</FormLabel>
                 <FormControl>
                   <MultiSelect
                     asChild
@@ -287,7 +301,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={financialEntitiesFetching || !filterFinancialAccounts}
+                    disabled={optionsFetching || !excludeInternalTransfers}
                   />
                 </FormControl>
                 <FormMessage />
@@ -309,7 +323,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={financialEntitiesFetching}
+                    disabled={optionsFetching}
                   />
                 </FormControl>
                 <FormMessage />
@@ -331,7 +345,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={financialEntitiesFetching || shouldBlockExcludedCounterparties}
+                    disabled={optionsFetching || shouldBlockExcludedCounterparties}
                   />
                 </FormControl>
                 <FormMessage />
@@ -353,7 +367,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={financialAccountsFetching}
+                    disabled={optionsFetching}
                   />
                 </FormControl>
                 <FormMessage />
@@ -375,7 +389,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={financialAccountsFetching || shouldBlockExcludedAccounts}
+                    disabled={optionsFetching || shouldBlockExcludedAccounts}
                   />
                 </FormControl>
                 <FormMessage />
@@ -397,7 +411,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={tagsFetching}
+                    disabled={optionsFetching}
                   />
                 </FormControl>
                 <FormMessage />
@@ -419,7 +433,7 @@ function BalanceReportFiltersForm({
                     value={field.value ?? []}
                     placeholder={t('Scroll to see all options')}
                     variant="default"
-                    disabled={tagsFetching || shouldBlockExcludedTags}
+                    disabled={optionsFetching || shouldBlockExcludedTags}
                   />
                 </FormControl>
                 <FormMessage />
@@ -428,10 +442,11 @@ function BalanceReportFiltersForm({
           />
         </SimpleGrid>
         <div className="flex justify-center mt-5 gap-3">
-          <Button type="submit" disabled={fetchingAdminBusinesses}>
-            {t('Filter')}
+          <Button type="submit">{t('Filter')}</Button>
+          <Button type="button" variant="outline" onClick={clearFilter}>
+            {t('Clear')}
           </Button>
-          <Button type="button" variant="destructive" onClick={closeModal}>
+          <Button type="button" variant="ghost" onClick={closeModal}>
             {t('Cancel')}
           </Button>
         </div>
@@ -440,55 +455,97 @@ function BalanceReportFiltersForm({
   );
 }
 
+type Range = Pick<BalanceReportFilter, 'fromDate' | 'toDate'>;
+
+const day = (date: Date): TimelessDateString => format(date, 'yyyy-MM-dd') as TimelessDateString;
+
+/** The ranges one click away. */
+function rangePresets(today = new Date()): Array<{ label: string; range: Range }> {
+  const thisYear = startOfYear(today);
+  const lastYear = subYears(thisYear, 1);
+  return [
+    { label: t('Last 12 months'), range: defaultBalanceReportFilter(today) },
+    { label: t('This year'), range: { fromDate: day(thisYear), toDate: day(today) } },
+    {
+      label: String(lastYear.getFullYear()),
+      range: {
+        fromDate: day(lastYear),
+        toDate: `${lastYear.getFullYear()}-12-31` as TimelessDateString,
+      },
+    },
+    {
+      label: t('Last 3 years'),
+      range: { fromDate: day(startOfMonth(subMonths(today, 35))), toDate: day(today) },
+    },
+  ];
+}
+
 interface BalanceReportFiltersProps {
   filter: BalanceReportFilter;
   setFilter: (filter: BalanceReportFilter) => void;
-  initiallyOpened?: boolean;
+  /** Starts another report, for the pointer reaching the button that asks for it. */
+  prefetchReport: (filter: BalanceReportFilter) => void;
 }
 
+/** The range and the period, one click each, and the rest of the filters behind a button. */
 export function BalanceReportFilters({
   filter,
   setFilter,
-  initiallyOpened = false,
+  prefetchReport,
 }: BalanceReportFiltersProps): ReactElement {
-  const [opened, setOpened] = useState(initiallyOpened);
-  const [isFiltered, setIsFiltered] = useState(!!filter);
-  const { get, set } = useUrlQuery();
-
-  // update url on filter change
-  useEffect(() => {
-    const newFilter = encodeBalanceReportFilters(filter);
-    const oldFilter = get(BALANCE_REPORT_FILTERS_QUERY_PARAM);
-    if (newFilter !== oldFilter) {
-      set(BALANCE_REPORT_FILTERS_QUERY_PARAM, newFilter);
-    }
-  }, [filter, get, set]);
-
-  const onSetFilter = useCallback(
-    (newFilter: BalanceReportFilter) => {
-      // looks for actual changes before triggering update
-      if (!dequal(newFilter, filter)) {
-        setFilter(newFilter);
-        setIsFiltered(!!newFilter);
-      }
-    },
-    [filter, setFilter],
-  );
+  const [opened, setOpened] = useState(false);
 
   return (
-    <div className="flex flex-row gap-5 items-center">
+    <div className="flex flex-row flex-wrap items-center gap-2">
       <PopUpModal opened={opened} onClose={(): void => setOpened(false)} modalSize="xl">
         <BalanceReportFiltersForm
           filter={filter}
-          setFilter={onSetFilter}
+          setFilter={setFilter}
           closeModal={(): void => setOpened(false)}
         />
       </PopUpModal>
-      <Indicator inline size={16} disabled={!isFiltered}>
+      <div role="group" aria-label={t('Dates')} className="hidden items-center gap-1 sm:flex">
+        {rangePresets().map(({ label, range: { fromDate, toDate } }) => {
+          const next = { ...filter, fromDate, toDate };
+          const isCurrent = filter.fromDate === fromDate && filter.toDate === toDate;
+          return (
+            <Button
+              key={label}
+              variant={isCurrent ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={isCurrent}
+              onClick={() => setFilter(next)}
+              onPointerEnter={() => prefetchReport(next)}
+              onFocus={() => prefetchReport(next)}
+            >
+              {label}
+            </Button>
+          );
+        })}
+      </div>
+      <Select
+        value={filter.period}
+        onValueChange={period =>
+          setFilter({ ...filter, period: period as BalanceReportPeriodLength })
+        }
+      >
+        <SelectTrigger size="sm" aria-label={t('Period')}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {PERIOD_LENGTHS.map(length => (
+            <SelectItem key={length} value={length}>
+              {PERIOD_LABELS[length]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <Indicator inline size={16} disabled={describeBalanceReportFilter(filter).length === 0}>
         <Button
           variant="outline"
           size="icon"
           className="size-7.5"
+          aria-label={t('More filters')}
           onClick={(): void => setOpened(true)}
         >
           <Filter className="size-5" />

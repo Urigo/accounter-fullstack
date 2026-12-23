@@ -594,8 +594,8 @@
       "scenario": 20,
       "intent": "cash flow by month",
       "expect": [
-        "balanceReportTransactions",
-        "Query.transactionsForBalanceReport"
+        "balanceReport",
+        "Query.balanceReport"
       ]
     },
     {

@@ -24,7 +24,7 @@ import type { Fixture } from './helpers/fixture-types.js';
 import { qualifyTable } from './helpers/test-db-config.js';
 
 /**
- * What the business page costs the database, per request.
+ * What the business page, and the balance report, cost the database, per request.
  *
  * Each query the page sends (the page itself and the tabs that load data of their own) runs here
  * as the client sends it: the text comes from the client's compiled Relay documents, so a field the
@@ -258,7 +258,19 @@ const PAGE_QUERIES: PageQuery[] = [
     variables: s => ({ filters: { businessIDs: [s.id], ownerIds: [ADMIN_ID] } }),
     budget: 11,
   },
+  // The balance report, narrowed to the supplier: its figures, then an open period's transactions.
+  { name: 'BalanceReportQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 7 },
+  { name: 'PeriodPanelQuery', variables: s => ({ filters: balanceFilters(s) }), budget: 16 },
 ];
+
+function balanceFilters(supplier: Supplier): Record<string, unknown> {
+  return {
+    ownerId: ADMIN_ID,
+    fromDate: '2025-02-01',
+    toDate: '2025-04-30',
+    includedCounterparties: [supplier.id],
+  };
+}
 
 // ── Harness ─────────────────────────────────────────────────────────────────
 
@@ -400,5 +412,69 @@ describe('business page statements per request', () => {
       cheapest.length,
       `${query.name}: statements per request\n${cheapest.join('\n')}`,
     ).toBeLessThanOrEqual(query.budget);
+  });
+});
+
+type BalanceReportAnswer = {
+  balanceReport: {
+    periods: { key: string; totals: { transactionsCount: number } }[];
+    total: {
+      byCurrency: { currency: string; expense: { raw: number }; income: { raw: number } }[];
+      transactionsCount: number;
+    };
+  };
+};
+
+describe('balance report filters', () => {
+  const total = async (filters: Record<string, unknown>) => {
+    const data = (await execute('BalanceReportQuery', {
+      filters: { ownerId: ADMIN_ID, fromDate: '2025-02-01', toDate: '2025-04-30', ...filters },
+    })) as BalanceReportAnswer;
+    return data.balanceReport;
+  };
+  const suppliers = SUPPLIERS.map(supplier => supplier.id);
+
+  it('sums a counterparty in its original currency, and keeps the empty months', async () => {
+    const { periods, total: sum } = await total({ includedCounterparties: [LARGE.id] });
+    expect(periods.map(({ key, totals }) => [key, totals.transactionsCount])).toEqual([
+      ['2025-02', 0],
+      ['2025-03', LARGE.charges],
+      ['2025-04', 0],
+    ]);
+    expect(sum.byCurrency).toMatchObject([
+      { currency: 'ILS', income: { raw: 0 }, expense: { raw: -100 * LARGE.charges } },
+    ]);
+  });
+
+  it('leaves out counterparties, tags and the own accounts it is told to', async () => {
+    const count = async (filters: Record<string, unknown>) =>
+      (await total(filters)).total.transactionsCount;
+    const both = SMALL.charges + LARGE.charges;
+    const all = await count({});
+    expect(all).toBeGreaterThanOrEqual(both);
+    expect(await count({ excludedCounterparties: suppliers })).toBe(all - both);
+    expect(await count({ includedTags: [TAG_ID] })).toBe(both);
+    expect(await count({ excludedTags: [TAG_ID] })).toBe(all - both);
+    expect(await count({ includedTags: [TAG_ID], internalBusinessIds: [LARGE.id] })).toBe(
+      SMALL.charges,
+    );
+    expect(
+      await count({
+        includedTags: [TAG_ID],
+        internalBusinessIds: [LARGE.id],
+        includeInternalTransfers: true,
+      }),
+    ).toBe(both);
+  });
+
+  it('lists the transactions its figures count', async () => {
+    const data = (await execute('PeriodPanelQuery', { filters: balanceFilters(SMALL) })) as {
+      balanceReportTransactions: { id: string }[];
+    };
+    expect(data.balanceReportTransactions.map(({ id }) => id).sort()).toEqual(
+      Array.from({ length: SMALL.charges }, (_, i) =>
+        makeUUID('transaction', `${SMALL.name}-${i}`),
+      ).sort(),
+    );
   });
 });

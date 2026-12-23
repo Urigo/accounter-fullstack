@@ -12,6 +12,7 @@ export {
   shouldRevalidateAllCharges,
 } from './all-charges-loader.js';
 
+export { balanceReportLoader, shouldRevalidateBalanceReport } from './balance-report-loader.js';
 export {
   shouldRevalidateVatMonthlyReport,
   vatMonthlyReportLoader,

@@ -1,4 +1,5 @@
 import type { BusinessMembership } from '../../../shared/types/auth.js';
+import { getFinancialAccountsBusinessesIds } from '../../admin-context/helpers/admin-context.helper.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { AuthContextProvider } from '../../auth/providers/auth-context.provider.js';
 import { resolveMembershipBusinessNames } from '../../financial-entities/helpers/membership-names.helper.js';
@@ -45,21 +46,14 @@ export const userContextResolvers: CommonModule.Resolvers = {
         };
       }
 
+      const adminContext = await injector.get(AdminContextProvider).getVerifiedAdminContext();
       const {
-        financialAccounts: { internalWalletsIds },
-        bankDeposits: { bankDepositBusinessId },
         foreignSecurities: { foreignSecuritiesBusinessId },
         defaultLocalCurrency,
         defaultCryptoConversionFiatCurrency,
         ledgerLock,
         locality,
-      } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-
-      const financialAccountsBusinessesIds = [...internalWalletsIds];
-      if (bankDepositBusinessId) {
-        // TODO: this should be removed after bank deposit conversion to financial account is done (then - it should be added to internalWalletsIds)
-        financialAccountsBusinessesIds.push(bankDepositBusinessId);
-      }
+      } = adminContext;
 
       return {
         memberships,
@@ -67,7 +61,7 @@ export const userContextResolvers: CommonModule.Resolvers = {
         defaultLocalCurrency,
         defaultCryptoConversionFiatCurrency,
         ledgerLock,
-        financialAccountsBusinessesIds,
+        financialAccountsBusinessesIds: getFinancialAccountsBusinessesIds(adminContext),
         foreignSecuritiesBusinessId,
         locality,
       };
