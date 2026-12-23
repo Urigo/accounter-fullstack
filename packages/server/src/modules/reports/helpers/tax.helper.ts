@@ -59,16 +59,18 @@ export function researchAndDevelopmentForTax(
  */
 async function resolveTaxAdminContext(
   injector: Injector,
-  adminContext?: AdminContext,
+  /** The reported business's own admin context, when the caller already loaded it */
+  givenContext?: AdminContext,
   ownerId?: string,
 ): Promise<AdminContext> {
-  if (adminContext) {
-    if (ownerId && adminContext.ownerId.toLowerCase() !== ownerId.toLowerCase()) {
+  if (givenContext) {
+    const givenOwnerId = givenContext.ownerId;
+    if (ownerId && givenOwnerId.toLowerCase() !== ownerId.toLowerCase()) {
       throw new Error(
-        `Tax computation for business ${ownerId} was given the admin context of ${adminContext.ownerId}`,
+        `Tax computation for business ${ownerId} was given the admin context of ${givenOwnerId}`,
       );
     }
-    return adminContext;
+    return givenContext;
   }
   if (!ownerId) {
     return injector.get(AdminContextProvider).getVerifiedAdminContext();
