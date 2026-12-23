@@ -45,7 +45,7 @@ function transfer(
   };
 }
 
-const nothing = { plans: [], counterparties: [], skipped: [] };
+const nothing = { plans: [], equalTransfers: [], counterparties: [], skipped: [] };
 
 describe('buildOwnTransferPlans', () => {
   it('merges the deposit into the withdrawal and sets both counterparties', () => {
@@ -61,6 +61,7 @@ describe('buildOwnTransferPlans', () => {
           ],
         },
       ],
+      equalTransfers: [],
       counterparties: [],
       skipped: [],
     });
@@ -92,7 +93,7 @@ describe('buildOwnTransferPlans', () => {
     expect(skipped).toEqual([]);
   });
 
-  it('sets the counterparties of equal transfers, and leaves the merge to a person', () => {
+  it('sets the counterparties of transfers it cannot tell to be equal, and leaves the merge to a person', () => {
     const { plans, counterparties, skipped } = buildOwnTransferPlans([
       transfer('w1', 'd1'),
       transfer('w1', 'd2'),
