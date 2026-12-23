@@ -2,8 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildAuthContext, type McpAuthContext } from '../../auth/identity.js';
 import type { AuthPrincipal } from '../../auth/token.js';
 import { UpstreamGraphQLClient } from '../../upstream/graphql-client.js';
-import { MAX_DATE_RANGE_DAYS, MAX_PAGE_SIZE, searchChargesTool } from '../charges.js';
+import {
+  DEFAULT_PAGE_SIZE,
+  MAX_DATE_RANGE_DAYS,
+  MAX_PAGE_SIZE,
+  searchChargesTool,
+} from '../charges.js';
 import { executeRegisteredTool } from '../execute.js';
+import { MAX_TOOL_RESULT_BYTES } from '../output.js';
 
 function authContext(memberBusinessIds: string[]): McpAuthContext {
   const principal: AuthPrincipal = {
@@ -238,6 +244,45 @@ describe('searchChargesTool — successful read', () => {
     await run(client, authContext(['b1']), {});
     const variables = (sentBody as { variables: { page: number } }).variables;
     expect(variables.page).toBe(0);
+  });
+
+  it('defaults to a page that fits the result size budget for realistic charge rows', async () => {
+    const description = `חשבונית ספק חשמל ומחשוב לעסק — ${'תיאור מפורט '.repeat(16)}`;
+    const rows = Array.from({ length: DEFAULT_PAGE_SIZE }, (_, index) => ({
+      __typename: 'CommonCharge',
+      id: `01a1ea63-391b-79dc-9be9-${String(index).padStart(12, '0')}`,
+      ownerId: '01a1ea63-391b-79dc-9be9-be1d04d7bb72',
+      userDescription: `${description}${index}`,
+      owner: { id: '01a1ea63-391b-79dc-9be9-be1d04d7bb72', name: 'חברת דוגמה בע"מ' },
+      totalAmount: { raw: -123_456.78, currency: 'ILS' },
+      minEventDate: '2026-01-05',
+    }));
+    const client = clientReturning({
+      allCharges: {
+        nodes: rows,
+        pageInfo: {
+          totalPages: 1,
+          totalRecords: DEFAULT_PAGE_SIZE,
+          currentPage: 1,
+          pageSize: DEFAULT_PAGE_SIZE,
+        },
+      },
+    });
+
+    const result = await run(client, authContext(['b1']), {});
+    const structured = result.structuredContent as {
+      charges: unknown[];
+      returnedCount: number;
+      truncated: boolean;
+      continuation?: unknown;
+    };
+    expect(structured.returnedCount).toBe(DEFAULT_PAGE_SIZE);
+    expect(structured.charges).toHaveLength(DEFAULT_PAGE_SIZE);
+    expect(structured.truncated).toBe(false);
+    expect(structured.continuation).toBeUndefined();
+    expect(Buffer.byteLength(JSON.stringify(structured), 'utf8')).toBeLessThanOrEqual(
+      MAX_TOOL_RESULT_BYTES,
+    );
   });
 
   // This tool wrapped 5 of the 23 ChargeFilter fields, so questions like "which
