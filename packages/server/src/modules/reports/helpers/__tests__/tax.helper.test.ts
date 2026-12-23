@@ -299,10 +299,16 @@ describe('computeCurrentTax', () => {
       taxableIncomeAmount: -1_000_000,
       specialTaxableIncomeAmount: 0,
     });
-    expect(result.annualTaxExpenseAmount).toBeCloseTo(-120_000);
     expect(result.currentTaxExpense).toBe(0);
     expect(result.taxableLoss).toBe(1_000_000);
+    expect(result.taxableIncomeLoss).toBe(1_000_000);
+    expect(result.specialTaxableIncomeLoss).toBe(0);
     expect(result.mixedRateLoss).toBe(false);
+    expect(result.taxBaskets).toEqual([
+      expect.objectContaining({ basket: 'PREFERRED_RATE', tax: 0, loss: 1_000_000 }),
+      expect.objectContaining({ basket: 'REGULAR_RATE', tax: 0, loss: 0, lossTax: 0 }),
+    ]);
+    expect(result.taxBaskets[0]!.lossTax).toBeCloseTo(120_000);
   });
 
   it('books no tax and no loss when taxable income is exactly zero', () => {
@@ -322,93 +328,373 @@ describe('computeCurrentTax', () => {
       taxableIncomeAmount: 1_000_000,
       specialTaxableIncomeAmount: 100_000,
     });
-    expect(result.annualTaxExpenseAmount).toBeCloseTo(143_000);
     expect(result.currentTaxExpense).toBeCloseTo(143_000);
     expect(result.taxableLoss).toBe(0);
     expect(result.mixedRateLoss).toBe(false);
   });
 
-  it('flags a preferred-rate loss with a sort-991 profit', () => {
+  // The accountant's two cases: a loss is not offset against income taxed at the other rate
+  it('taxes a regular-rate profit in full next to a preferred-rate loss', () => {
+    const result = computeCurrentTax({
+      taxRate: 0.075,
+      specialTaxRate: 0.23,
+      taxableIncomeAmount: -100_000,
+      specialTaxableIncomeAmount: 300_000,
+    });
+    expect(result.currentTaxExpense).toBeCloseTo(69_000);
+    expect(result.taxableIncomeLoss).toBe(100_000);
+    expect(result.specialTaxableIncomeLoss).toBe(0);
+    expect(result.taxableLoss).toBe(100_000);
+    expect(result.mixedRateLoss).toBe(true);
+    expect(result.taxBaskets[0]!.lossTax).toBeCloseTo(7500);
+  });
+
+  it('taxes a preferred-rate profit in full next to a regular-rate loss', () => {
+    const result = computeCurrentTax({
+      taxRate: 0.075,
+      specialTaxRate: 0.23,
+      taxableIncomeAmount: 300_000,
+      specialTaxableIncomeAmount: -100_000,
+    });
+    expect(result.currentTaxExpense).toBeCloseTo(22_500);
+    expect(result.taxableIncomeLoss).toBe(0);
+    expect(result.specialTaxableIncomeLoss).toBe(100_000);
+    expect(result.taxableLoss).toBe(100_000);
+    expect(result.mixedRateLoss).toBe(true);
+    expect(result.taxBaskets[1]!.lossTax).toBeCloseTo(23_000);
+  });
+
+  it('keeps the loss of each basket apart when both are in a loss', () => {
     const result = computeCurrentTax({
       ...rates,
       taxableIncomeAmount: -500_000,
-      specialTaxableIncomeAmount: 100_000,
-    });
-    expect(result.mixedRateLoss).toBe(true);
-    expect(result.currentTaxExpense).toBe(0);
-    expect(result.taxableLoss).toBe(400_000);
-  });
-
-  it('flags a preferred-rate profit with a sort-991 loss', () => {
-    const result = computeCurrentTax({
-      ...rates,
-      taxableIncomeAmount: 500_000,
       specialTaxableIncomeAmount: -100_000,
     });
-    expect(result.mixedRateLoss).toBe(true);
-    expect(result.currentTaxExpense).toBeCloseTo(37_000);
-    expect(result.taxableLoss).toBe(0);
+    expect(result.currentTaxExpense).toBe(0);
+    expect(result.taxableIncomeLoss).toBe(500_000);
+    expect(result.specialTaxableIncomeLoss).toBe(100_000);
+    expect(result.taxableLoss).toBe(600_000);
+    expect(result.mixedRateLoss).toBe(false);
+  });
+
+  it('nets the two incomes when they are taxed at one rate', () => {
+    const oneRate = { taxRate: 0.23, specialTaxRate: 0.23 };
+    const profit = computeCurrentTax({
+      ...oneRate,
+      taxableIncomeAmount: -100_000,
+      specialTaxableIncomeAmount: 300_000,
+    });
+    expect(profit.currentTaxExpense).toBeCloseTo(46_000);
+    expect(profit.taxableLoss).toBe(0);
+    expect(profit.mixedRateLoss).toBe(false);
+    expect(profit.taxBaskets).toEqual([expect.objectContaining({ basket: 'ALL', loss: 0 })]);
+
+    const loss = computeCurrentTax({
+      ...oneRate,
+      taxableIncomeAmount: -300_000,
+      specialTaxableIncomeAmount: 100_000,
+    });
+    expect(loss.currentTaxExpense).toBe(0);
+    expect(loss.taxableLoss).toBe(200_000);
+    expect(loss.taxableIncomeLoss).toBe(200_000);
+    expect(loss.specialTaxableIncomeLoss).toBe(0);
+    expect(loss.taxBaskets[0]!.lossTax).toBeCloseTo(46_000);
+  });
+});
+
+describe('computeCurrentTax with a securities capital result', () => {
+  const twoRates = { taxRate: 0.075, specialTaxRate: 0.23 };
+
+  it('offsets a capital loss against securities income only, and carries the rest', () => {
+    // regular-rate income: 400 deposit interest, 150 dividends, and a 2,900 capital loss
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: -1800,
+      specialTaxableIncomeAmount: 400 + 150 - 2900,
+      capitalResultAmount: -2900,
+      capitalLossOffsetRoom: 150,
+    });
+
+    expect(result.capitalLossOffset).toBe(150);
+    expect(result.capitalLoss).toBe(2750);
+    // the deposit interest stays taxable
+    expect(result.currentTaxExpense).toBeCloseTo(400 * 0.23);
+    expect(result.taxableIncomeLoss).toBe(1800);
+    expect(result.specialTaxableIncomeLoss).toBe(0);
+    expect(result.taxableLoss).toBe(1800 + 2750);
+    expect(result.taxBaskets.map(({ basket, income }) => [basket, income])).toEqual([
+      ['PREFERRED_RATE', -1800],
+      ['REGULAR_RATE', 400],
+      ['CAPITAL', -2750],
+    ]);
+    // the capital loss will save tax at the regular rate
+    expect(result.taxBaskets[2]!.lossTax).toBeCloseTo(2750 * 0.23);
+  });
+
+  it('never offsets a capital loss against business income, at one rate either', () => {
+    const result = computeCurrentTax({
+      taxRate: 0.23,
+      specialTaxRate: 0.23,
+      taxableIncomeAmount: 1000,
+      specialTaxableIncomeAmount: -300,
+      capitalResultAmount: -300,
+    });
+
+    expect(result.currentTaxExpense).toBeCloseTo(230);
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.taxableIncomeLoss).toBe(0);
+    expect(result.mixedRateLoss).toBe(false);
+    expect(result.taxBaskets.map(({ basket }) => basket)).toEqual(['ALL', 'CAPITAL']);
+  });
+
+  it('offsets no more of the capital loss than the income its basket still has', () => {
+    // 100 of dividends, 150 of other regular-rate expenses: the basket has no income to offset
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 - 150 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 100,
+    });
+
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.specialTaxableIncomeLoss).toBe(50);
+    expect(result.currentTaxExpense).toBe(0);
+  });
+
+  it('uses the whole capital loss when the securities income covers it', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 500 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 500,
+    });
+
+    expect(result.capitalLossOffset).toBe(300);
+    expect(result.capitalLoss).toBe(0);
+    expect(result.currentTaxExpense).toBeCloseTo(200 * 0.23);
+    expect(result.taxBaskets.map(({ basket }) => basket)).toEqual([
+      'PREFERRED_RATE',
+      'REGULAR_RATE',
+    ]);
+  });
+
+  it('taxes a capital gain in its basket and marks the tax on it', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 400 + 600,
+      capitalResultAmount: 600,
+    });
+
+    expect(result.capitalLoss).toBe(0);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.23);
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(600 * 0.23);
+  });
+
+  it('marks no more capital gain tax than the tax of the basket', () => {
+    // other regular-rate expenses of 500 leave 100 of the 600 gain taxable
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 600 - 500,
+      capitalResultAmount: 600,
+    });
+
+    expect(result.taxBaskets[1]!.tax).toBeCloseTo(100 * 0.23);
+    expect(result.taxBaskets[1]!.capitalGainTax).toBeCloseTo(100 * 0.23);
+  });
+});
+
+describe('computeDeferredTax with a carried capital loss', () => {
+  it('books an asset for the capital loss the year could not offset', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'REGULAR_RATE', tax: 92, lossTax: 0 },
+          { basket: 'CAPITAL', tax: 0, lossTax: 632.5 },
+        ],
+        openingDeferredTaxAsset: {},
+      }),
+    ).toEqual({
+      currentTaxExpense: 92,
+      deferredTaxAssetCreated: { CAPITAL: 632.5 },
+      deferredTaxAssetUtilized: {},
+    });
+  });
+
+  it('uses the capital asset against the tax on a capital gain only', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 75, lossTax: 0 },
+          // 230 of tax, of which 138 on a capital gain
+          { basket: 'REGULAR_RATE', tax: 230, capitalGainTax: 138, lossTax: 0 },
+        ],
+        openingDeferredTaxAsset: { CAPITAL: 632.5 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 167,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { CAPITAL: 138 },
+    });
+  });
+
+  it('uses the capital asset first, then the asset of the basket', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [{ basket: 'REGULAR_RATE', tax: 230, capitalGainTax: 138, lossTax: 0 }],
+        openingDeferredTaxAsset: { CAPITAL: 100, REGULAR_RATE: 500 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 0,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { CAPITAL: 100, REGULAR_RATE: 130 },
+    });
+  });
+
+  it('leaves the capital asset alone in a year with no capital gain', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [{ basket: 'ALL', tax: 230, lossTax: 0 }],
+        openingDeferredTaxAsset: { CAPITAL: 632.5 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 230,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: {},
+    });
   });
 });
 
 describe('computeDeferredTax', () => {
+  const oneRate = (annualTaxExpenseAmount: number) => [
+    {
+      basket: 'ALL' as const,
+      tax: Math.max(0, annualTaxExpenseAmount),
+      lossTax: Math.max(0, -annualTaxExpenseAmount),
+    },
+  ];
+
   it('creates a deferred tax asset of the negative tax of a loss year', () => {
     expect(
-      computeDeferredTax({ annualTaxExpenseAmount: -120_000, openingDeferredTaxAsset: 30_000 }),
+      computeDeferredTax({ taxBaskets: oneRate(-120_000), openingDeferredTaxAsset: { ALL: 30_000 } }),
     ).toEqual({
       currentTaxExpense: 0,
-      deferredTaxAssetCreated: 120_000,
-      deferredTaxAssetUtilized: 0,
+      deferredTaxAssetCreated: { ALL: 120_000 },
+      deferredTaxAssetUtilized: {},
     });
   });
 
   it('uses the whole carried asset when the tax of the year covers it', () => {
     expect(
-      computeDeferredTax({ annualTaxExpenseAmount: 143_000, openingDeferredTaxAsset: 120_000 }),
+      computeDeferredTax({ taxBaskets: oneRate(143_000), openingDeferredTaxAsset: { ALL: 120_000 } }),
     ).toEqual({
       currentTaxExpense: 23_000,
-      deferredTaxAssetCreated: 0,
-      deferredTaxAssetUtilized: 120_000,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { ALL: 120_000 },
     });
   });
 
   it('uses the carried asset only up to the tax of the year', () => {
     expect(
-      computeDeferredTax({ annualTaxExpenseAmount: 50_000, openingDeferredTaxAsset: 120_000 }),
+      computeDeferredTax({ taxBaskets: oneRate(50_000), openingDeferredTaxAsset: { ALL: 120_000 } }),
     ).toEqual({
       currentTaxExpense: 0,
-      deferredTaxAssetCreated: 0,
-      deferredTaxAssetUtilized: 50_000,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { ALL: 50_000 },
     });
   });
 
   it('books the whole tax as current tax with no carried asset', () => {
-    expect(
-      computeDeferredTax({ annualTaxExpenseAmount: 143_000, openingDeferredTaxAsset: 0 }),
-    ).toEqual({
-      currentTaxExpense: 143_000,
-      deferredTaxAssetCreated: 0,
-      deferredTaxAssetUtilized: 0,
-    });
+    expect(computeDeferredTax({ taxBaskets: oneRate(143_000), openingDeferredTaxAsset: {} })).toEqual(
+      { currentTaxExpense: 143_000, deferredTaxAssetCreated: {}, deferredTaxAssetUtilized: {} },
+    );
   });
 
   it('ignores a credit balance on the asset', () => {
     expect(
-      computeDeferredTax({ annualTaxExpenseAmount: 10_000, openingDeferredTaxAsset: -5_000 }),
+      computeDeferredTax({ taxBaskets: oneRate(10_000), openingDeferredTaxAsset: { ALL: -5000 } }),
     ).toEqual({
       currentTaxExpense: 10_000,
-      deferredTaxAssetCreated: 0,
-      deferredTaxAssetUtilized: 0,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: {},
     });
   });
 
   it('books nothing when the tax is exactly zero', () => {
     expect(
-      computeDeferredTax({ annualTaxExpenseAmount: 0, openingDeferredTaxAsset: 120_000 }),
+      computeDeferredTax({ taxBaskets: oneRate(0), openingDeferredTaxAsset: { ALL: 120_000 } }),
     ).toEqual({
       currentTaxExpense: 0,
-      deferredTaxAssetCreated: 0,
-      deferredTaxAssetUtilized: 0,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: {},
+    });
+  });
+
+  it('books the tax of one basket and the asset of the other in a mixed year', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 0, lossTax: 7500 },
+          { basket: 'REGULAR_RATE', tax: 69_000, lossTax: 0 },
+        ],
+        openingDeferredTaxAsset: {},
+      }),
+    ).toEqual({
+      currentTaxExpense: 69_000,
+      deferredTaxAssetCreated: { PREFERRED_RATE: 7500 },
+      deferredTaxAssetUtilized: {},
+    });
+  });
+
+  it("never uses a basket's asset against the tax of the other basket", () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 22_500, lossTax: 0 },
+          { basket: 'REGULAR_RATE', tax: 0, lossTax: 0 },
+        ],
+        openingDeferredTaxAsset: { REGULAR_RATE: 23_000 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 22_500,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: {},
+    });
+  });
+
+  it("uses a basket's own asset first, then the asset booked before baskets", () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: [
+          { basket: 'PREFERRED_RATE', tax: 10_000, lossTax: 0 },
+          { basket: 'REGULAR_RATE', tax: 46_000, lossTax: 0 },
+        ],
+        openingDeferredTaxAsset: { ALL: 12_000, PREFERRED_RATE: 4000, REGULAR_RATE: 23_000 },
+      }),
+    ).toEqual({
+      // preferred: 4,000 of its own and 6,000 of the shared asset; regular: 23,000 of its own
+      // and the 6,000 left of the shared asset
+      currentTaxExpense: 17_000,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { ALL: 12_000, PREFERRED_RATE: 4000, REGULAR_RATE: 23_000 },
+    });
+  });
+
+  it('uses the assets of every basket in a year with one rate', () => {
+    expect(
+      computeDeferredTax({
+        taxBaskets: oneRate(50_000),
+        openingDeferredTaxAsset: { PREFERRED_RATE: 7500, REGULAR_RATE: 23_000 },
+      }),
+    ).toEqual({
+      currentTaxExpense: 19_500,
+      deferredTaxAssetCreated: {},
+      deferredTaxAssetUtilized: { PREFERRED_RATE: 7500, REGULAR_RATE: 23_000 },
     });
   });
 });
