@@ -1,7 +1,6 @@
 ---
 '@accounter/server': minor
 '@accounter/client': minor
-'@accounter-helper/migrations': patch
 ---
 
 Handle Payoneer money that arrives as open charges:
