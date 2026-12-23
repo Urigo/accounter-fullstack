@@ -40,7 +40,9 @@ export function DashboardLayout({ children, filtersContext }: DashboardLayoutPro
       <Suspense fallback={<HeaderPlaceholder />}>
         <Header />
       </Suspense>
-      <div className="flex h-screen overflow-hidden bg-hc-canvas print:block print:h-auto print:overflow-visible print:bg-white">
+      {/* Clip, not hidden: scrollIntoView on a screen would scroll a hidden frame, and nothing
+          the user does scrolls it back. */}
+      <div className="flex h-screen overflow-clip bg-hc-canvas print:block print:h-auto print:overflow-visible print:bg-white">
         <Suspense fallback={<SidebarPlaceholder isMinimized={isMinimized} />}>
           <Sidebar />
         </Suspense>

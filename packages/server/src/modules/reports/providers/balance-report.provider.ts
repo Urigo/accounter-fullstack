@@ -17,6 +17,7 @@ with transactions AS (SELECT
     t.amount,
     t.owner_id,
     t.business_id,
+    t.account_id,
     t.is_fee,
     date_part('month', COALESCE(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)) as month,
     date_part('year', COALESCE(t.debit_date_override, t.debit_date, t.debit_timestamp::date, t.event_date)) as year,
@@ -43,7 +44,9 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT cer.value
     FROM accounter_schema.crypto_exchange_rates cer
-    WHERE cer.date <= t.debit_timestamp AND cer.coin_symbol::accounter_schema.currency = t.currency AND cer.against = 'USD'
+    -- the currency check comes first so other rows skip the lookup, which has no index to use
+    WHERE t.currency IN ('USDC', 'GRT', 'ETH')
+    AND cer.date <= t.debit_timestamp AND cer.coin_symbol::accounter_schema.currency = t.currency AND cer.against = 'USD'
     ORDER BY cer.date DESC
     LIMIT 1
 ) lr2 ON t.debit_timestamp IS NOT NULL)
@@ -61,7 +64,32 @@ SELECT t.id,
 FROM transactions t
 WHERE t.owner_id = $ownerId
 AND t.debit_date BETWEEN $fromDate AND $toDate
-ORDER BY t.amount;`;
+AND ($internalBusinessIds::uuid[] IS NULL
+  OR t.is_fee IS TRUE
+  OR t.business_id IS NULL
+  OR t.business_id <> ALL($internalBusinessIds::uuid[]))
+AND ($includedCounterparties::uuid[] IS NULL OR t.business_id = ANY($includedCounterparties::uuid[]))
+AND ($excludedCounterparties::uuid[] IS NULL
+  OR t.business_id IS NULL
+  OR t.business_id <> ALL($excludedCounterparties::uuid[]))
+AND ($includedAccounts::uuid[] IS NULL OR t.account_id = ANY($includedAccounts::uuid[]))
+AND ($excludedAccounts::uuid[] IS NULL
+  OR t.account_id IS NULL
+  OR t.account_id <> ALL($excludedAccounts::uuid[]))
+AND ($includedTags::uuid[] IS NULL OR EXISTS (
+  SELECT 1 FROM accounter_schema.charge_tags ct
+  WHERE ct.charge_id = t.charge_id AND ct.tag_id = ANY($includedTags::uuid[])))
+AND ($excludedTags::uuid[] IS NULL OR NOT EXISTS (
+  SELECT 1 FROM accounter_schema.charge_tags ct
+  WHERE ct.charge_id = t.charge_id AND ct.tag_id = ANY($excludedTags::uuid[])))
+ORDER BY t.amount, t.id;`;
+
+/** Which transactions to read. A list that is left out, or null, does not filter. */
+export type BalanceTransactionsParams = Pick<
+  IGetNormalizedBalanceTransactionsParams,
+  'fromDate' | 'toDate' | 'ownerId'
+> &
+  Partial<IGetNormalizedBalanceTransactionsParams>;
 
 @Injectable({
   scope: Scope.Operation,
@@ -70,9 +98,25 @@ ORDER BY t.amount;`;
 export class BalanceReportProvider {
   constructor(private db: TenantAwareDBClient) {}
 
-  public async getNormalizedBalanceTransactions(params: IGetNormalizedBalanceTransactionsParams) {
+  /**
+   * The transactions of a balance report, each with its amount in USD. The totals and the list of a
+   * period both read this, so they always count the same rows.
+   */
+  public async getNormalizedBalanceTransactions(params: BalanceTransactionsParams) {
     try {
-      return getNormalizedBalanceTransactions.run(params, this.db);
+      return await getNormalizedBalanceTransactions.run(
+        {
+          internalBusinessIds: null,
+          includedCounterparties: null,
+          excludedCounterparties: null,
+          includedAccounts: null,
+          excludedAccounts: null,
+          includedTags: null,
+          excludedTags: null,
+          ...params,
+        },
+        this.db,
+      );
     } catch (error) {
       const message = 'Failed to get balance transactions';
       console.error(`${message}: ${error}`);

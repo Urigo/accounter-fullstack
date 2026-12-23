@@ -12,6 +12,7 @@ import { RootLayout } from './layouts/root-layout.js';
 import { lazyScreen, ScreenFallbackContext } from './lazy-screen.js';
 import {
   allChargesLoader,
+  balanceReportLoader,
   businessLoader,
   chargeLoader,
   loadAllChargesScreen,
@@ -19,6 +20,7 @@ import {
   loadTaxCategoryScreen,
   rootLoader,
   shouldRevalidateAllCharges,
+  shouldRevalidateBalanceReport,
   shouldRevalidateEntityScreen,
   shouldRevalidateRoot,
   shouldRevalidateVatMonthlyReport,
@@ -823,6 +825,9 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'balance',
+                    // Starts the report's query without waiting for the screen; see the loader.
+                    loader: balanceReportLoader,
+                    shouldRevalidate: shouldRevalidateBalanceReport,
                     element: withSuspense(BalanceReport, <ReportSkeleton />),
                     handle: {
                       title: t('Balance Report'),

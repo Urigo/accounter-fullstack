@@ -29,7 +29,7 @@ import './landing.css';
  * the two dark sections) picks their values. See `styles/honeycomb/README.md`.
  */
 export function LandingPage(): ReactElement {
-  // The app shell locks scrolling on `.dashboard` screens via `h-screen overflow-hidden`,
+  // The app shell locks scrolling on `.dashboard` screens via `h-screen overflow-clip`,
   // and the base styles leave whatever the previous route set. Make sure a
   // full-page document scrolls normally when this route takes over.
   useEffect(() => {
