@@ -461,7 +461,7 @@ export const CompletedWithErrors: Story = {
       status(ManualAutomationStep.FetchDeelDocuments, ManualAutomationStepState.Succeeded, {
         affectedCount: 2,
         notes: [
-          'INV-e9z5g4n-2026-0000001: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
+          'INV-0002: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
         ],
       }),
     ],
