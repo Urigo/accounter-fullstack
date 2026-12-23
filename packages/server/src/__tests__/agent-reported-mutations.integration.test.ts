@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,9 +17,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * undoing the categorization of a business trip expense, editing a trip, and creating a contract
  * without an operations limit.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

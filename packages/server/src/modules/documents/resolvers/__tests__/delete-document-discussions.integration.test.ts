@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -22,9 +21,6 @@ import { dbCleanupPlugin } from '../../../../plugins/db-cleanup-plugin.js';
  * Nothing in the API writes a discussion yet, so the tests insert them with SQL. The suite has a
  * business of its own, so cleaning up never reaches the rows other suites create meanwhile.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

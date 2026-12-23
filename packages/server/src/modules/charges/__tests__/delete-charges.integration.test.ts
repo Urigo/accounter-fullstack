@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -26,9 +25,6 @@ import { ChargesProvider } from '../providers/charges.provider.js';
  * they were. The same holds when the deletion runs inside a larger transaction (`mutation @atomic`):
  * only the deletion's own savepoint rolls back, and the rest of the operation commits.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

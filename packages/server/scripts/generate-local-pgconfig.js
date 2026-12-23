@@ -1,10 +1,11 @@
-/* oxlint-disable @typescript-eslint/no-require-imports */
-const { readFileSync, writeFileSync } = require('node:fs');
+import { readFileSync, writeFileSync } from 'node:fs';
+// Plain `node` runs this script and strips the types itself, so the import names the `.ts` file.
+import { loadEnvFiles } from '../src/shared/helpers/env-files.ts';
 
 // Prints nothing: the caller captures this script's stdout as the config path.
-require('../../migrations/tools/env-files.cjs').loadEnvFiles(['.env', '../../.env']);
+loadEnvFiles(['.env', '../../.env']);
 
-var pgconfigPath = 'pgconfig.json';
+let pgconfigPath = 'pgconfig.json';
 
 if (process.env['POSTGRES_SSL'] !== '1') {
   try {

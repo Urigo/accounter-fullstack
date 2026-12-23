@@ -1,6 +1,6 @@
 import 'reflect-metadata';
-import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import relay from 'rolldown-plugin-relay';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { defaultExclude, defineConfig } from 'vitest/config';
@@ -15,7 +15,7 @@ if (nodeMajor >= 24) {
 }
 
 const __dirname = import.meta.dirname;
-const graphqlCjsEntry = createRequire(import.meta.url).resolve('graphql');
+const graphqlEntry = fileURLToPath(import.meta.resolve('graphql'));
 
 const alias = [
   { find: '@', replacement: resolve(__dirname, 'packages/client/src') },
@@ -47,11 +47,11 @@ const alias = [
     find: '@accounter/yoga-plugin-agent-api',
     replacement: resolve(__dirname, 'packages/yoga-plugin-agent-api/src/index.ts'),
   },
-  // `graphql` ships CJS (`main`) and ESM (`module`) entries with no `exports` map. Vite
-  // resolves source imports to the ESM one while externalized deps (yoga, envelop) load
-  // the CJS one under Node, so tests would see two `GraphQLError` classes and yoga would
-  // mask errors that pass in production. Pin the CJS entry Node itself resolves.
-  { find: /^graphql$/, replacement: graphqlCjsEntry },
+  // `graphql` has a separate build for the `development` export condition. Vite resolves source
+  // imports with that condition and Node does not, so the server's code would get the development
+  // build while its dependencies (yoga, envelop, graphql-modules) load the other one. The two
+  // reject each other's schemas and errors. Pin the entry Node itself resolves, as in production.
+  { find: /^graphql$/, replacement: graphqlEntry },
 ];
 
 // Vitest 5 defaults `extends` to true, so every inline project below inherits the
