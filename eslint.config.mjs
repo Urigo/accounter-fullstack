@@ -118,6 +118,7 @@ export default [
               'AnnualId',
               'AutoMatchChargesResult',
               'BalanceReport',
+              'BalanceReportBankBalance',
               'BalanceReportCurrencyTotals',
               'BalanceReportPeriod',
               'BalanceReportTotals',
