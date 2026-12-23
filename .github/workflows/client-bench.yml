@@ -228,11 +228,13 @@ jobs:
         run: |
           (cd packages/server && nohup node dist/index.js > "$RUNNER_TEMP/server.log" 2>&1 &)
           # Both builds are served by the pull request's Vite: a restored base build comes without
-          # the base's dependencies. `vite preview` only serves the files.
+          # the base's dependencies. `vite preview` only serves the files. Vite allows one preview per
+          # project folder unless told otherwise; the two here serve different folders on different
+          # ports, so `--bypass-lock`.
           (cd packages/client && nohup yarn vite preview --outDir "$RUNNER_TEMP/head-client" \
-            --port 4192 --strictPort > "$RUNNER_TEMP/head.log" 2>&1 &)
+            --port 4192 --strictPort --bypass-lock > "$RUNNER_TEMP/head.log" 2>&1 &)
           (cd packages/client && nohup yarn vite preview --outDir "$RUNNER_TEMP/base-client" \
-            --port 4191 --strictPort > "$RUNNER_TEMP/base.log" 2>&1 &)
+            --port 4191 --strictPort --bypass-lock > "$RUNNER_TEMP/base.log" 2>&1 &)
           for url in http://localhost:4000/graphql http://localhost:4191 http://localhost:4192; do
             for i in {1..60}; do
               curl -s -o /dev/null "$url" && continue 2
