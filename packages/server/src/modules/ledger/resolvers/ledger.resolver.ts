@@ -35,6 +35,10 @@ import {
   generateChargeLedger,
   ledgerGenerationByCharge,
 } from '../helpers/ledger-by-charge-type.helper.js';
+import {
+  checkLedgerLockReadiness,
+  type LedgerLockBlockerReason,
+} from '../helpers/ledger-lock-readiness.helper.js';
 import { reconcileLedgerWithLock } from '../helpers/ledger-lock-reconcile.helper.js';
 import { getLedgerValidationFromAnyDate, isChargeLocked } from '../helpers/ledger-lock.js';
 import {
@@ -186,6 +190,9 @@ function assertLedgerDateRange(
 // Max charges regenerated in parallel by `regenerateLedgerRecords`. Keeps large
 // batch selections from saturating the DB connection pool.
 const REGENERATE_LEDGER_CONCURRENCY = 5;
+
+/** The most blocking charges a refused or overridden lock names, in its error and its audit entry. */
+const MAX_REPORTED_BLOCKERS = 200;
 
 // Regenerate the ledger records for a single charge. Any failure (charge not
 // found, locked, or a generation/storage error) is returned as a `CommonError`
@@ -451,6 +458,21 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
         stop();
       }) as unknown as Promise<readonly ResolversTypes['ChargesWithLedgerChangesResult'][]>;
     },
+    ledgerLockReadiness: async (_, { date }, context, info) => {
+      const { ownerId } = await context.injector
+        .get(AdminContextProvider)
+        .getVerifiedAdminContext();
+      const readiness = await checkLedgerLockReadiness(date, context, info);
+      return {
+        ...readiness,
+        id: `ledger-lock-readiness-${ownerId}-${date}`,
+        canLock: readiness.blockers.length === 0,
+        blockers: readiness.blockers.map(blocker => ({
+          ...blocker,
+          id: `ledger-lock-blocker-${date}-${blocker.charge.id}`,
+        })),
+      };
+    },
     ledgerRecordsByDates: async (_, { fromDate, toDate }, { injector }) => {
       if (fromDate > toDate) {
         throw new GraphQLError('fromDate must be before or equal to toDate');
@@ -522,11 +544,45 @@ export const ledgerResolvers: LedgerModule.Resolvers & Pick<Resolvers, 'Generate
       }
       return results;
     },
-    lockLedgerRecords: async (_, { date }, { injector }) => {
+    lockLedgerRecords: async (_, { date, overrideReason }, context, info) => {
+      const { injector } = context;
+      const reason = overrideReason?.trim();
+
+      // The check generates ledgers, which takes long and only reads: it runs before the lock's
+      // transaction. The transaction then refuses if the lock date is no longer the one the check
+      // was made against (`expectedFrom`), under the admin-context row lock.
+      const readiness = await checkLedgerLockReadiness(date, context, info);
+      const blockers = readiness.blockers;
+      if (blockers.length > 0 && !reason) {
+        const count = (wanted: LedgerLockBlockerReason) =>
+          blockers.filter(blocker => blocker.reason === wanted).length;
+        throw new GraphQLError(
+          `The ledger cannot be locked until ${date}: ${blockers.length} charge(s) dated up to it are not ready (${count('NO_LEDGER')} with no ledger, ${count('STALE_LEDGER')} whose ledger differs from what the charge would generate now, ${count('GENERATION_FAILED')} whose ledger fails to generate). Regenerate or fix them and lock again; the annual audit screen, step 8 (Lock Ledger), lists them. To lock anyway, give a written reason (overrideReason), which is logged.`,
+          {
+            extensions: {
+              code: 'LEDGER_LOCK_BLOCKED',
+              chargeIds: blockers.slice(0, MAX_REPORTED_BLOCKERS).map(({ charge }) => charge.id),
+              blockersCount: blockers.length,
+            },
+          },
+        );
+      }
+
       await injector.get(AdminContextProvider).moveLedgerLock({
         action: 'LOCK',
         date,
         userId: await getActingUserId(injector),
+        expectedFrom: readiness.currentLock,
+        override:
+          blockers.length > 0 && reason
+            ? {
+                reason,
+                blockersCount: blockers.length,
+                blockers: blockers
+                  .slice(0, MAX_REPORTED_BLOCKERS)
+                  .map(({ charge, reason: why }) => ({ chargeId: charge.id, reason: why })),
+              }
+            : undefined,
       });
       return true;
     },

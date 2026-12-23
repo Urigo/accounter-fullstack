@@ -9,6 +9,9 @@ export default gql`
       " Check only this many charges, from the start of the filtered list. Omitted: all of them "
       limit: Int
     ): [ChargesWithLedgerChangesResult!]! @requiresAuth
+    " Whether the ledger of the request's business can be locked up to a date (lockLedgerRecords makes the same check): lists the charges that block it. Costly: it generates the ledger of every charge with a date on or before the date and one on or after the current lock date, so it can take a while on a full year "
+    ledgerLockReadiness(" The last day to be locked " date: TimelessDate!): LedgerLockReadiness!
+      @requiresAuth
     " Ledger records of the request's primary business whose invoice date is within the range (both ends inclusive), oldest invoice date first. Not paginated. For other businesses, value dates, entities or charges use ledgerRecordsByFilters "
     ledgerRecordsByDates(
       " First invoice date to include. Later than toDate is an error "
@@ -32,8 +35,13 @@ export default gql`
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent
-    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted. A charge with marked records is not closed: a later change to it is posted by regenerateLedgerRecords as new records dated after the lock date. Marked records stay marked even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. The date, the marks and an audit log entry are written in one transaction. "
-    lockLedgerRecords(" The last locked day " date: TimelessDate!): Boolean!
+    " Locks the ledger up to a date, to close a bookkeeping period: stores the date as the ledger lock of the request's business and marks that business's ledger records with an invoice date or value date on or before it as locked. Nothing dated on or before the lock date can be written afterwards, and marked records can never be changed or deleted. A charge with marked records is not closed: a later change to it is posted by regenerateLedgerRecords as new records dated after the lock date. Marked records stay marked even if the period is reopened. The lock only moves forward: an earlier date is refused (use unlockLedger), and the current date is a no-op. Refused, with extensions.code LEDGER_LOCK_BLOCKED and the charge ids in extensions.chargeIds, while a charge dated on or before the date has no ledger, a ledger that differs from a fresh generation, or a ledger that fails to generate: see ledgerLockReadiness, fix or regenerate those charges, or pass overrideReason to lock anyway. Costly for the same reason as ledgerLockReadiness. The date, the marks and an audit log entry are written in one transaction. "
+    lockLedgerRecords(
+      " The last locked day "
+      date: TimelessDate!
+      " Lock even though charges block it (see ledgerLockReadiness), for this written reason. The reason and the blocking charges are kept in the audit log "
+      overrideReason: String
+    ): Boolean!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
       @agent(destructive: true)
@@ -288,6 +296,40 @@ export default gql`
 
   " result type for ledger records "
   union GeneratedLedgerRecords = Ledger | CommonError
+
+  " Whether the ledger can be locked up to a date, and what stands in the way. Returned by ledgerLockReadiness "
+  type LedgerLockReadiness {
+    " synthetic id built from the business and the date; not a charge id "
+    id: ID!
+    " the date asked about "
+    date: TimelessDate!
+    " the ledger lock date the check was made against; null when the ledger is not locked "
+    currentLock: TimelessDate
+    " true when no charge blocks the lock "
+    canLock: Boolean!
+    " how many charges were checked: those with a date on or before the date and one on or after the current lock date "
+    checkedChargesCount: Int!
+    " the charges that block the lock, each with why. lockLedgerRecords refuses while any is listed, unless it is given an overrideReason "
+    blockers: [LedgerLockBlocker!]!
+  }
+
+  " A charge that blocks locking the ledger "
+  type LedgerLockBlocker {
+    " synthetic id built from the date and the charge; not a charge id "
+    id: ID!
+    charge: Charge!
+    reason: LedgerLockBlockerReason!
+  }
+
+  " Why a charge blocks locking the ledger "
+  enum LedgerLockBlockerReason {
+    " the charge has no stored ledger records, and generating its ledger would write some: run regenerateLedgerRecords "
+    NO_LEDGER
+    " a stored record dated on or before the lock date differs from a fresh generation, or one is missing or surplus there: run regenerateLedgerRecords "
+    STALE_LEDGER
+    " generating the charge's ledger fails, reports errors or does not balance: fix the charge (Ledger.validate.errors says what is wrong) "
+    GENERATION_FAILED
+  }
 
   " One item of the chargesWithLedgerChanges stream "
   type ChargesWithLedgerChangesResult {
