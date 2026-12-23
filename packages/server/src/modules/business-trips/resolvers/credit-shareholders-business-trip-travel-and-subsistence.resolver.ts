@@ -118,7 +118,7 @@ export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
     if (!travelAndSubsistenceRow) {
       throw new GraphQLError(`Travel and subsistence row not found`);
     }
-    const [{ raw: taxableAmount }, { raw: maxTaxableAmount }] = await Promise.all([
+    const [{ raw: maxTaxableAmount }, { raw: taxableAmount }] = await Promise.all([
       travelAndSubsistenceRow.maxTaxableForeignCurrency,
       travelAndSubsistenceRow.taxableForeignCurrency,
     ]);
@@ -127,7 +127,9 @@ export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
       throw new GraphQLError(`Taxable amounts are missing`);
     }
 
-    const availableAmountToDistribute = Math.max(maxTaxableAmount - taxableAmount, 0);
+    // Expense amounts are negative (money spent), so the unused part of the ceiling is
+    // |maxTaxable| - |taxable| = taxable - maxTaxable (e.g. -200 - (-1000) = 800).
+    const availableAmountToDistribute = Math.max(taxableAmount - maxTaxableAmount, 0);
 
     return availableAmountToDistribute;
   }
@@ -155,16 +157,23 @@ export const creditShareholdersBusinessTripTravelAndSubsistence: Resolver<
     valueDate: businessTrip.toDate,
   };
 
-  const totalPotentialAmountToDistribute = Object.values(
-    shareholdersPotentialAmountToDistribute,
-  ).reduce((acc, amount) => acc + amount, 0);
+  const potentialEntries = Object.entries(shareholdersPotentialAmountToDistribute).filter(
+    ([, amount]) => amount > 0,
+  );
+  const totalPotentialAmountToDistribute = potentialEntries.reduce(
+    (acc, [, amount]) => acc + amount,
+    0,
+  );
+  if (totalPotentialAmountToDistribute <= 0) {
+    return []; // Nothing left to credit
+  }
 
   const creditRatio =
     totalPotentialAmountToDistribute <= availableAmountToDistribute
       ? 1
       : availableAmountToDistribute / totalPotentialAmountToDistribute;
 
-  return Object.entries(shareholdersPotentialAmountToDistribute).map(([id, amount]) => {
+  return potentialEntries.map(([id, amount]) => {
     const shareholder = shareholdersMap.get(id)!;
     return createTravelAndSubsistenceExpense(context, {
       ...commonFields,
@@ -283,27 +292,26 @@ async function shareholdersPotentialAmountToDistributePromise(
       const shareholderPayedTnSExpenses = attendeePayedTnSExpenses.filter(
         expense => expense.employee_business_id === id,
       );
-      let payedAmount = 0;
-      if (shareholderPayedTnSExpenses.length) {
-        await Promise.all(
-          shareholderPayedTnSExpenses.map(async expense => {
-            const { amount, currency, date } = getExpenseCoreData(expense);
+      const payedAmounts = await Promise.all(
+        shareholderPayedTnSExpenses.map(async expense => {
+          const { amount, currency, date } = getExpenseCoreData(expense);
+          const convertedAmount =
+            expense.currency === defaultCryptoConversionFiatCurrency
+              ? amount
+              : amount *
+                (await injector
+                  .get(ExchangeProvider)
+                  .getExchangeRates(currency, defaultCryptoConversionFiatCurrency, date));
 
-            if (expense.currency === defaultCryptoConversionFiatCurrency) {
-              payedAmount += amount;
-            } else {
-              const rate = await injector
-                .get(ExchangeProvider)
-                .getExchangeRates(currency, defaultCryptoConversionFiatCurrency, date);
+          // Stored expense amounts are negative (money spent), while maxTaxableAmount is
+          // positive; negate so expenses already paid reduce the remaining allowance.
+          return convertedAmount * -1;
+        }),
+      );
+      const payedAmount = payedAmounts.reduce((sum, amount) => sum + amount, 0);
 
-              payedAmount += amount * rate;
-            }
-          }),
-        );
-      }
-
-      if (payedAmount > maxTaxableAmount) {
-        return; // Shareholder already got payed more than the maximum taxable amount
+      if (payedAmount >= maxTaxableAmount) {
+        return; // Shareholder already got paid the maximum taxable amount
       }
 
       shareholdersPotentialAmountToDistribute[id] = maxTaxableAmount - payedAmount;
