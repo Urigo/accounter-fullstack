@@ -198,7 +198,6 @@ export default gql`
     " URL of the original file (PDF or image) "
     file: URL
     " the specific type of the document"
-    # eslint-disable-next-line @graphql-eslint/no-typename-prefix
     documentType: DocumentType
     " whether a person has reviewed the document; every updateDocument call sets it to true "
     isReviewed: Boolean
@@ -454,7 +453,7 @@ export default gql`
   " result type for updateDocument "
   union UpdateDocumentResult = UpdateDocumentSuccessfulResult | CommonError
 
-  " result type for updateDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for updateDocument"
   type UpdateDocumentSuccessfulResult {
     " the document as it is after the update "
     document: Document
@@ -462,7 +461,7 @@ export default gql`
     deletedChargeId: UUID
   }
 
-  " result type for deleteDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for deleteDocument"
   type DeleteDocumentResult {
     " always true: a failed delete is raised as an error "
     success: Boolean!
@@ -509,7 +508,7 @@ export default gql`
   " result type for insertDocument "
   union InsertDocumentResult = InsertDocumentSuccessfulResult | CommonError
 
-  " result type for insertDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for insertDocument"
   type InsertDocumentSuccessfulResult {
     " the new document "
     document: Document
@@ -518,7 +517,7 @@ export default gql`
   " result type for reprocessDocumentOcr and batchReprocessDocumentsOcr "
   union ReprocessDocumentOcrResult = ReprocessDocumentOcrSuccessfulResult | CommonError
 
-  " result type for reprocessDocumentOcr" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for reprocessDocumentOcr"
   type ReprocessDocumentOcrSuccessfulResult {
     " the document as it is after the pass "
     document: Document
@@ -529,7 +528,7 @@ export default gql`
   " result type for uploadDocument "
   union UploadDocumentResult = UploadDocumentSuccessfulResult | CommonError
 
-  " result type for uploadDocument" # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
+  " result type for uploadDocument"
   type UploadDocumentSuccessfulResult {
     " the stored document "
     document: Document

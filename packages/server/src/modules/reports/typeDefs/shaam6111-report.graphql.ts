@@ -9,6 +9,7 @@ export default gql`
       " the business to report for, which must be within your read scope; the request's business when omitted "
       businessId: UUID
     ): Shaam6111Report! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
+    " Never implemented: always fails. Use shaam6111, once per year "
     shaam6111ByYear(businessId: UUID, fromYear: Int!, toYear: Int!): [Shaam6111Report!]!
       @requiresAuth
       @requiresAnyRole(roles: ["business_owner", "accountant"])
