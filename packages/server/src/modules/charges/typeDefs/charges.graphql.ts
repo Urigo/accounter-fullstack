@@ -349,7 +349,7 @@ export default gql`
     optionalDocuments: Boolean
   }
 
-  " The kind of a charge. It decides how the charge's ledger is generated and whether it needs documents. A charge with no stored type gets one derived from its businesses and transactions each time it is read; CONVERSION, PAYROLL and FINANCIAL are never derived "
+  " The kind of a charge. It decides how the charge's ledger is generated and whether it needs documents. A charge with no stored type gets one derived from its businesses and transactions each time it is read; CONVERSION, PAYROLL and FINANCIAL are never derived. A stored type does not make missing info go away: pick the type the charge really is "
   enum ChargeType {
     " regular income or expense: documents (invoice, receipt) and the bank transactions that pay them. The result when no other type applies "
     COMMON
@@ -371,7 +371,7 @@ export default gql`
     FOREIGN_SECURITIES
     " the bank debit that pays a credit card statement. Derived when the counterparty is one of the admin context's credit card businesses "
     CREDITCARD_BANK
-    " accounting-only charge with no bank transactions, such as revaluation, tax expenses, depreciation, reserves or a balance entry (FinancialCharge). Created by the generate...Charge mutations "
+    " accounting-only charge with no bank transactions, such as revaluation, tax expenses, depreciation, reserves or a balance entry (FinancialCharge). Created by the generate...Charge mutations only: an update that would give this type to a charge holding bank transactions is refused "
     FINANCIAL
   }
 
