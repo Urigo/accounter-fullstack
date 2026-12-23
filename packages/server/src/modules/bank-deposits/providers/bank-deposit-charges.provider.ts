@@ -10,7 +10,10 @@ import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { TransactionsProvider } from '../../transactions/providers/transactions.provider.js';
-import { identifyInterestTransactionIds } from '../helpers/bank-deposit-interest.helper.js';
+import {
+  depositEventKey,
+  identifyInterestTransactionIds,
+} from '../helpers/bank-deposit-interest.helper.js';
 import type {
   BankDepositMetadataProto,
   currency,
@@ -190,6 +193,7 @@ export class BankDepositChargesProvider {
         getId: r => r.id,
         getChargeId: r => r.charge_id,
         getAmount: r => Number(r.amount ?? 0),
+        getEventKey: depositEventKey,
       });
 
       let currentBalance = 0;
@@ -256,6 +260,7 @@ export class BankDepositChargesProvider {
       getId: r => r.id,
       getChargeId: r => r.charge_id,
       getAmount: r => Number(r.amount ?? 0),
+      getEventKey: depositEventKey,
     });
 
     for (const row of transactionRows) {

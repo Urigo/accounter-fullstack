@@ -19,6 +19,8 @@ import {
   fragment DepositTransactionFields on Transaction {
     id
     eventDate
+    effectiveDate
+    referenceKey
     chargeId
     amount {
       raw
@@ -56,7 +58,11 @@ export { DepositTransactionFieldsFragmentDoc } from '../../gql/graphql.js';
  */
 export type DepositRowKind = 'transaction' | 'capitalizedInterest' | 'tax' | 'revaluation';
 
-export type DepositTransactionRowType = DepositTransactionFieldsFragment & {
+export type DepositTransactionRowType = Omit<
+  DepositTransactionFieldsFragment,
+  // read only to tell interest lines from principal movements; realized rows have neither
+  'effectiveDate' | 'referenceKey'
+> & {
   kind: DepositRowKind;
   /** For realized rows: where the figure comes from (bank report, allocated, inferred) */
   source?: string | null;

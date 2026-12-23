@@ -3,32 +3,39 @@ import type { TimelessDateString } from '@/helpers/dates.js';
 import { Currency, type DepositTransactionFieldsFragment } from '../../gql/graphql.js';
 import type { DepositTransactionRowType } from './columns.js';
 
+/**
+ * Tells the interest lines of deposit charges from their principal movements. A charge may hold
+ * several deposit events: its transactions are grouped into events by `getEventKey`, and in each
+ * event the largest transaction is the principal and the others are interest. Keep in step with the
+ * server's `identifyInterestTransactionIds`.
+ */
 export function identifyInterestTransactionIds<T>(
   transactions: readonly T[],
   opts: {
     getId: (row: T) => string;
     getChargeId: (row: T) => string | null | undefined;
     getAmount: (row: T) => number;
+    getEventKey?: (row: T) => string | null | undefined;
   },
 ): Set<string> {
-  const { getId, getChargeId, getAmount } = opts;
+  const { getId, getChargeId, getAmount, getEventKey } = opts;
 
-  const chargeGroups = new Map<string, T[]>();
+  const eventGroups = new Map<string, T[]>();
   for (const row of transactions) {
     const chargeId = getChargeId(row);
     if (!chargeId) continue;
-    const arr = chargeGroups.get(chargeId) ?? [];
-    arr.push(row);
-    if (!chargeGroups.has(chargeId)) chargeGroups.set(chargeId, arr);
+    const key = JSON.stringify([chargeId, getEventKey?.(row) || '']);
+    const group = eventGroups.get(key) ?? [];
+    group.push(row);
+    eventGroups.set(key, group);
   }
 
   const interestIds = new Set<string>();
-  for (const [, txs] of chargeGroups) {
-    if (txs.length > 1) {
-      const sorted = [...txs].sort((a, b) => Math.abs(getAmount(b)) - Math.abs(getAmount(a)));
-      for (let i = 1; i < sorted.length; i++) {
-        interestIds.add(getId(sorted[i]));
-      }
+  for (const txs of eventGroups.values()) {
+    if (txs.length < 2) continue;
+    const sorted = [...txs].sort((a, b) => Math.abs(getAmount(b)) - Math.abs(getAmount(a)));
+    for (const row of sorted.slice(1)) {
+      interestIds.add(getId(row));
     }
   }
 
@@ -224,6 +231,8 @@ export function buildDepositTableRows(input: {
     getId: tx => tx.id,
     getChargeId: tx => tx.chargeId,
     getAmount: tx => Number(tx.amount.raw ?? 0),
+    // as the server's depositEventKey: the bank reference, else the day the money moved
+    getEventKey: tx => tx.referenceKey?.trim() || tx.effectiveDate || tx.eventDate,
   });
 
   const sorted = entries

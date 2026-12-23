@@ -14,6 +14,7 @@ function tx(
   amount: number,
   currency: Currency,
   usdRate?: number,
+  referenceKey: string | null = null,
 ): DepositTransactionFieldsFragment {
   const rates =
     usdRate === undefined
@@ -32,6 +33,8 @@ function tx(
     id,
     chargeId,
     eventDate,
+    effectiveDate: eventDate,
+    referenceKey,
     amount: { raw: amount, formatted: String(amount), currency },
     debitExchangeRates: rates,
     eventExchangeRates: null,
@@ -212,5 +215,25 @@ describe('buildDepositTableRows', () => {
       localCurrency: Currency.Ils,
     });
     expect(rows.map(r => [r.id, r.cumulativeBalance])).toEqual([['t1', -1000]]);
+  });
+  it('counts every principal movement of a charge that holds several deposit events', () => {
+    const rows = buildDepositTableRows({
+      transactions: [
+        tx('t1', 'open', '2025-01-01', -1000, Currency.Ils, undefined, 'r1'),
+        // one charge: a top-up and two withdrawals, each with the interest paid out with it
+        tx('t2', 'many', '2025-02-01', -200, Currency.Ils, undefined, 'r2'),
+        tx('t3', 'many', '2025-02-05', 50, Currency.Ils, undefined, 'r3'),
+        tx('t3i', 'many', '2025-02-05', 1, Currency.Ils, undefined, 'r3'),
+        tx('t4', 'many', '2025-02-09', 1150, Currency.Ils, undefined, 'r4'),
+        tx('t4i', 'many', '2025-02-09', 3, Currency.Ils, undefined, 'r4'),
+      ],
+      timeline: null,
+      depositCurrency: Currency.Ils,
+      localCurrency: Currency.Ils,
+    });
+
+    expect(rows.filter(r => r.isInterest).map(r => r.id)).toEqual(['t3i', 't4i']);
+    expect(rows.at(-1)?.cumulativeBalance).toBeCloseTo(0, 6);
+    expect(rows.at(-1)?.totalInterest).toBeCloseTo(4, 6);
   });
 });

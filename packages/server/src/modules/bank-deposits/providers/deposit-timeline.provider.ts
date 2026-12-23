@@ -4,7 +4,10 @@ import type { Currency } from '../../../shared/enums.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { ExchangeProvider } from '../../exchange-rates/providers/exchange.provider.js';
-import { identifyInterestTransactionIds } from '../helpers/bank-deposit-interest.helper.js';
+import {
+  depositEventKey,
+  identifyInterestTransactionIds,
+} from '../helpers/bank-deposit-interest.helper.js';
 import {
   buildDepositTimeline,
   matchDepositTaxEvents,
@@ -60,6 +63,7 @@ export class DepositTimelineProvider {
       getId: t => t.id,
       getChargeId: t => t.charge_id,
       getAmount: t => Number(t.amount),
+      getEventKey: depositEventKey,
     });
     return Promise.all(
       withIds.map(async t => {

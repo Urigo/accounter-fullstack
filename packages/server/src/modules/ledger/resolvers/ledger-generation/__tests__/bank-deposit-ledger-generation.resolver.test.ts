@@ -52,7 +52,15 @@ const EXCHANGE_RATES_TAX_CATEGORY_ID = 'tax-category-exchange-rates';
 const WITHHOLDING_TAX_CATEGORY_ID = 'tax-category-withholding';
 const INTEREST_BUSINESS_TAX_CATEGORY_ID = 'tax-category-interest-business';
 
-type Line = { id: string; chargeId: string; date: string; amount: number; isInterest?: boolean };
+type Line = {
+  id: string;
+  chargeId: string;
+  date: string;
+  amount: number;
+  isInterest?: boolean;
+  /** The bank's reference: an interest line shares its withdrawal's. Defaults to the charge id */
+  reference?: string;
+};
 
 const lines: Line[] = [
   { id: 't1', chargeId: 'c1', date: '2025-03-03', amount: -6000 },
@@ -77,8 +85,30 @@ const taxRowsWithWithholding = taxRows.map(([date, action, amount, tax]) =>
   date === '2025-03-27' ? ([date, action, 3.47, 0.47] as const) : ([date, action, amount, tax] as const),
 );
 
-function transactionsOf(chargeId: string): IGetTransactionsByChargeIdsResult[] {
-  return lines
+/*
+ * A deposit whose second charge holds three events: a top-up and two withdrawals, each withdrawal
+ * with the interest paid out with it. Nothing is capitalized, so the withdrawals take out exactly
+ * what was put in.
+ */
+const multiEventLines: Line[] = [
+  { id: 'm1', chargeId: 'mc1', date: '2025-05-01', amount: -10_000, reference: 'r1' },
+  { id: 'm2', chargeId: 'mc2', date: '2025-05-05', amount: -2000, reference: 'r2' },
+  { id: 'm3', chargeId: 'mc2', date: '2025-05-08', amount: 500, reference: 'r3' },
+  { id: 'm3i', chargeId: 'mc2', date: '2025-05-08', amount: 0.5, isInterest: true, reference: 'r3' },
+  { id: 'm4', chargeId: 'mc2', date: '2025-05-12', amount: 11_500, reference: 'r4' },
+  { id: 'm4i', chargeId: 'mc2', date: '2025-05-12', amount: 4, isInterest: true, reference: 'r4' },
+];
+
+const multiEventTaxRows = [
+  ['2025-05-08', PAID_OUT_INTEREST_ACTION, 0.5, 0],
+  ['2025-05-12', PAID_OUT_INTEREST_ACTION, 4, 0],
+] as const;
+
+function transactionsOf(
+  chargeId: string,
+  source: Line[] = lines,
+): IGetTransactionsByChargeIdsResult[] {
+  return source
     .filter(line => line.chargeId === chargeId)
     .map(line =>
       buildTransaction({
@@ -90,6 +120,7 @@ function transactionsOf(chargeId: string): IGetTransactionsByChargeIdsResult[] {
         amount: String(line.amount),
         currency: Currency.Ils,
         debitDate: line.date as TimelessDateString,
+        reference: line.reference ?? `reference-${chargeId}`,
       }),
     );
 }
@@ -111,8 +142,12 @@ function chargeOf(chargeId: string): IGetChargesByIdsResult {
   } as IGetChargesByIdsResult;
 }
 
-function timeline(withBankRows: boolean, rows: ReadonlyArray<readonly [string, string, number, number]> = taxRows) {
-  const movements: DepositMovement[] = lines.map(line => ({
+function timeline(
+  withBankRows: boolean,
+  rows: ReadonlyArray<readonly [string, string, number, number]> = taxRows,
+  source: Line[] = lines,
+) {
+  const movements: DepositMovement[] = source.map(line => ({
     id: line.id,
     chargeId: line.chargeId,
     date: line.date as TimelessDateString,
@@ -153,6 +188,8 @@ type InjectorOptions = {
   interestTaxCategoryId?: string;
   withholdingTaxCategoryId?: string | null;
   loadTimeline?: () => Promise<ReturnType<typeof timeline>>;
+  /** The deposit's bank transactions */
+  source?: Line[];
 };
 
 function injectorFor({
@@ -160,6 +197,7 @@ function injectorFor({
   interestTaxCategoryId = INTEREST_INCOME_TAX_CATEGORY_ID,
   withholdingTaxCategoryId = null,
   loadTimeline = async () => timeline(withBankRows),
+  source = lines,
 }: InjectorOptions = {}): Injector {
   return makeInjector(
     new Map<unknown, unknown>([
@@ -180,7 +218,7 @@ function injectorFor({
       ],
       [
         TransactionsProvider,
-        { transactionsByChargeIDLoader: { load: async (id: string) => transactionsOf(id) } },
+        { transactionsByChargeIDLoader: { load: async (id: string) => transactionsOf(id, source) } },
       ],
       [ChargesProvider, { getChargeByIdLoader: { load: async (id: string) => chargeOf(id) } }],
       [DocumentsProvider, { getDocumentsByChargeIdLoader: { load: async () => [] } }],
@@ -327,5 +365,29 @@ describe('generateLedgerRecordsForBankDeposit', () => {
     expect(generated.records.some(r => r.credit_entity1 === INTEREST_INCOME_TAX_CATEGORY_ID)).toBe(
       true,
     );
+  });
+  it('books every principal movement of a charge that holds several deposit events', async () => {
+    const options: InjectorOptions = {
+      source: multiEventLines,
+      loadTimeline: async () => timeline(true, multiEventTaxRows, multiEventLines),
+    };
+    const opening = expectGeneratedRecords(await generateRaw('mc1', options));
+    const result = expectGeneratedRecords(await generateRaw('mc2', options));
+    expect(result.errors).toEqual([]);
+
+    // the top-up and both withdrawals go against the deposit, not only the largest of them
+    const principal = result.records.filter(
+      r => r.debit_entity1 === DEPOSIT_BUSINESS_ID || r.credit_entity1 === DEPOSIT_BUSINESS_ID,
+    );
+    expect(principal.map(r => Number(r.debit_local_amount1)).sort((a, b) => a - b)).toEqual([
+      500, 2000, 11_500,
+    ]);
+
+    // only the two interest lines are income
+    const income = result.records.filter(r => r.credit_entity1 === INTEREST_INCOME_TAX_CATEGORY_ID);
+    expect(income.map(r => Number(r.credit_local_amount1)).sort((a, b) => a - b)).toEqual([0.5, 4]);
+    expect(result.records).toHaveLength(5);
+
+    expect(depositAccountBalance(opening) + depositAccountBalance(result)).toBeCloseTo(0, 6);
   });
 });

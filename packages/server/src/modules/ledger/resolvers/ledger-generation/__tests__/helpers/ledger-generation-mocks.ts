@@ -36,6 +36,8 @@ export type TransactionInput = {
   debitTimestamp?: Date;
   isFee?: boolean;
   description?: string;
+  /** The bank's reference; unique per transaction when not set */
+  reference?: string;
 };
 
 export function buildTransaction(input: TransactionInput): IGetTransactionsByChargeIdsResult {
@@ -60,7 +62,7 @@ export function buildTransaction(input: TransactionInput): IGetTransactionsByCha
     source_description: input.description ?? null,
     source_id: `source-${input.id}`,
     source_origin: 'MOCK',
-    source_reference: `reference-${input.id}`,
+    source_reference: input.reference ?? `reference-${input.id}`,
     updated_at: new Date('2025-03-14T00:00:00.000Z'),
   };
 }

@@ -11,6 +11,10 @@ import { ExchangeProvider } from '../../../exchange-rates/providers/exchange.pro
 import { TaxCategoriesProvider } from '../../../financial-entities/providers/tax-categories.provider.js';
 import { TransactionsProvider } from '../../../transactions/providers/transactions.provider.js';
 import type { IGetTransactionsByChargeIdsResult } from '../../../transactions/types.js';
+import {
+  depositEventKey,
+  identifyInterestTransactionIds,
+} from '../../helpers/bank-deposit-ledger-generation.helper.js';
 import { ledgerEntryFromMainTransaction } from '../../helpers/common-charge-ledger.helper.js';
 import { storeInitialGeneratedRecords } from '../../helpers/ledgrer-storage.helper.js';
 import { generateMiscExpensesLedger } from '../../helpers/misc-expenses-ledger.helper.js';
@@ -23,6 +27,10 @@ import {
   validateTransactionBasicVariables,
 } from '../../helpers/utils.helper.js';
 import type { LedgerGenerator } from '../../types.js';
+
+function movementDate(transaction: IGetTransactionsByChargeIdsResult): string {
+  return transaction.debit_date_override ?? transaction.debit_date ?? transaction.event_date;
+}
 
 export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
   charge,
@@ -71,35 +79,33 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     // tax categories the visible interest lines were booked to, with their (local) amounts
     const interestTaxCategories: Array<{ taxCategoryId: string; amount: number }> = [];
 
-    let isWithdrawal = false;
-
-    // generate ledger from transactions
-    const [mainTransaction, interestTransactions] = transactions.reduce(
-      (
-        [mainTransaction, interestTransactions]: [
-          IGetTransactionsByChargeIdsResult,
-          IGetTransactionsByChargeIdsResult[],
-        ],
-        current,
-      ) => {
-        if (mainTransaction.id === current.id) {
-          return [mainTransaction, interestTransactions];
-        }
-        // the principal movement is the largest one (same rule as the deposit timeline)
-        return Math.abs(Number(current.amount)) > Math.abs(Number(mainTransaction.amount))
-          ? [current, [mainTransaction, ...interestTransactions]]
-          : [mainTransaction, [current, ...interestTransactions]];
-      },
-      [transactions[0], []],
+    // A charge may hold several deposit events (a top-up and a few withdrawals): each event has its
+    // own principal movement, and only the other lines of the event are interest (same rule as the
+    // deposit timeline).
+    const interestTransactionIds = identifyInterestTransactionIds(transactions, {
+      getId: transaction => transaction.id,
+      getChargeId: () => chargeId,
+      getAmount: transaction => Number(transaction.amount),
+      getEventKey: depositEventKey,
+    });
+    const principalTransactions = transactions.filter(t => !interestTransactionIds.has(t.id));
+    const interestTransactions = transactions.filter(t => interestTransactionIds.has(t.id));
+    // The entries taken from the deposit timeline (one step per charge) are booked on the earliest
+    // principal movement, the one the timeline dates the charge by.
+    const mainTransaction = principalTransactions.reduce(
+      (earliest: IGetTransactionsByChargeIdsResult | undefined, current) =>
+        !earliest || movementDate(current) < movementDate(earliest) ? current : earliest,
+      undefined,
     );
-
-    if (Number(mainTransaction.amount) > 0) {
-      isWithdrawal = true;
+    if (!mainTransaction) {
+      throw new LedgerError('Bank deposit charge has no transactions');
     }
 
-    const mainTransactionPromise = async () =>
+    const isWithdrawal = principalTransactions.some(t => Number(t.amount) > 0);
+
+    const principalTransactionsPromises = principalTransactions.map(async transaction =>
       ledgerEntryFromMainTransaction(
-        mainTransaction,
+        transaction,
         injector,
         chargeId,
         charge.owner_id,
@@ -115,7 +121,8 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
           } else {
             throw e;
           }
-        });
+        }),
+    );
 
     // create a ledger record for fee transactions
     const interestTransactionsPromises = interestTransactions.map(async transaction => {
@@ -183,7 +190,7 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     });
 
     entriesPromises.push(
-      mainTransactionPromise(),
+      ...principalTransactionsPromises,
       ...interestTransactionsPromises,
       expensesLedgerPromise,
     );
@@ -191,7 +198,9 @@ export const generateLedgerRecordsForBankDeposit: LedgerGenerator = async (
     await Promise.all(entriesPromises);
 
     const miscLedgerEntries: StrictLedgerProto[] = [];
-    const mainLedgerEntry = financialAccountLedgerEntries[0];
+    const mainLedgerEntry = financialAccountLedgerEntries.find(
+      entry => entry.id === mainTransaction.id,
+    );
     // the deposit side of the main entry: the deposit business the bank movement is booked against
     const depositAccountId =
       mainTransaction.business_id ?? bankDepositBusinessId ?? mainBusinessId ?? undefined;
