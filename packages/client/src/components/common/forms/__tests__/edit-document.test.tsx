@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditDocument } from '../edit-document.js';
@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   documentType: 'INVOICE',
   /** How long the debtor/creditor list takes to load; 0 is a list the lookup cache holds. */
   entitiesDelayMs: 0,
+  updateDocument: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
 function useLoadedAfter(ms: number): boolean {
@@ -55,13 +56,16 @@ vi.mock('../../../../hooks/use-get-financial-entities.js', () => ({
 }));
 
 vi.mock('../../../../hooks/use-update-document.js', () => ({
-  useUpdateDocument: () => ({ fetching: false, updateDocument: vi.fn() }),
+  useUpdateDocument: () => ({ fetching: false, updateDocument: state.updateDocument }),
 }));
+
+const onDone = vi.fn();
+const onChange = vi.fn();
 
 function openDialog(): void {
   render(
     <MemoryRouter>
-      <EditDocument documentId="doc-1" onDone={vi.fn()} onChange={vi.fn()} />
+      <EditDocument documentId="doc-1" onDone={onDone} onChange={onChange} />
     </MemoryRouter>,
   );
 }
@@ -70,6 +74,7 @@ describe('EditDocument', () => {
   beforeEach(() => {
     state.documentType = 'INVOICE';
     state.entitiesDelayMs = 0;
+    vi.clearAllMocks();
   });
 
   it.each([
@@ -92,5 +97,34 @@ describe('EditDocument', () => {
 
     await screen.findByText('Image URL');
     expect(screen.queryByText('Serial Number')).toBeNull();
+  });
+
+  it('sends only what changed, and closes once it is saved', async () => {
+    state.updateDocument.mockResolvedValue({ document: { id: 'doc-1' } });
+    openDialog();
+
+    fireEvent.change(await screen.findByLabelText('Remarks'), { target: { value: 'Paid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledOnce());
+    expect(state.updateDocument).toHaveBeenCalledExactlyOnceWith({
+      documentId: 'doc-1',
+      fields: { remarks: 'Paid' },
+    });
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('stays open with what was entered when the save fails', async () => {
+    state.updateDocument.mockResolvedValue(undefined);
+    openDialog();
+
+    const remarks = await screen.findByLabelText<HTMLInputElement>('Remarks');
+    fireEvent.change(remarks, { target: { value: 'Paid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(state.updateDocument).toHaveBeenCalledOnce());
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(remarks.value).toBe('Paid');
   });
 });

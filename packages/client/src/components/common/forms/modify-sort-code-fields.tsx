@@ -137,10 +137,12 @@ export function ModifySortCodeFields({ isInsert, formManager }: ModalProps<boole
               <FormDescription>
                 {field.value
                   ? SORT_CODE_TAX_TREATMENT_DESCRIPTIONS[field.value]
-                  : t('No special treatment in the tax computation.')}{' '}
-                {t(
-                  'Changing it changes the tax report, the tax-expense charge and 6111 of every year.',
-                )}
+                  : t('No special treatment in the tax computation.')}
+                <span className="mt-1 block">
+                  {t(
+                    'Changing it changes the tax report, the tax-expense charge and 6111 of every year.',
+                  )}
+                </span>
               </FormDescription>
               <FormMessage />
             </FormItem>

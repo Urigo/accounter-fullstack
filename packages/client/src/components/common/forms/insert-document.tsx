@@ -4,9 +4,7 @@ import { toast } from 'sonner';
 import { Currency, DocumentType, type InsertDocumentInput } from '../../../gql/graphql.js';
 import { useInsertDocument } from '../../../hooks/use-insert-document.js';
 import { t } from '../../../i18n/index.js';
-import { Button } from '../../ui/button.js';
-import { Form } from '../../ui/form.js';
-import { SimpleGrid } from '../index.js';
+import { FormPanelForm } from '../form-panel/index.js';
 import { ModifyDocumentFields } from './modify-document-fields.js';
 
 type Props = {
@@ -17,12 +15,7 @@ type Props = {
 
 export const InsertDocument = ({ chargeId, onChange, closeModal }: Props): ReactElement => {
   const formManager = useForm<InsertDocumentInput>();
-  const {
-    handleSubmit,
-    formState: { dirtyFields },
-    setValue,
-    watch,
-  } = formManager;
+  const { setValue, watch } = formManager;
   const { insertDocument, fetching } = useInsertDocument();
   const onSubmit: SubmitHandler<InsertDocumentInput> = async data => {
     if (data && Object.keys(data).length > 0) {
@@ -60,22 +53,13 @@ export const InsertDocument = ({ chargeId, onChange, closeModal }: Props): React
   }, [setValue, currency]);
 
   return (
-    <div className="px-5 w-max h-max justify-items-center">
-      <Form {...formManager}>
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <SimpleGrid cols={5}>
-            <ModifyDocumentFields formManager={formManager} defaultCurrency={Currency.Ils} />
-          </SimpleGrid>
-          <div className="flex justify-center gap-5 mt-5">
-            <Button type="submit" disabled={fetching || Object.keys(dirtyFields).length === 0}>
-              {t('Accept')}
-            </Button>
-            <Button type="button" variant="outline" onClick={closeModal}>
-              {t('Cancel')}
-            </Button>
-          </div>
-        </form>
-      </Form>
-    </div>
+    <FormPanelForm
+      form={formManager}
+      onSubmit={onSubmit}
+      saving={fetching}
+      submitLabel={t('Add document')}
+    >
+      <ModifyDocumentFields formManager={formManager} defaultCurrency={Currency.Ils} />
+    </FormPanelForm>
   );
 };

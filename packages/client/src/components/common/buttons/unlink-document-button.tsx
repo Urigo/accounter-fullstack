@@ -62,7 +62,13 @@ export function UnlinkDocumentButton({
       setOpen={setOpen}
     >
       {setOpen ? undefined : (
-        <Button variant="ghost" size="icon" className="size-7.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-7.5"
+          aria-label={t('Unlink document')}
+          title={t('Unlink document')}
+        >
           <Unlink className="size-5" />
         </Button>
       )}
