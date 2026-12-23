@@ -2,10 +2,12 @@ import { TENANT_TIMEZONE } from '../../../shared/constants.js';
 import { getTimelessDateYear, instantToTimelessDate } from '../../../shared/helpers/index.js';
 import type { TimelessDateString } from '../../../shared/types/index.js';
 import type { IGetDepreciationDisposalsByIdsResult } from '../../depreciation/types.js';
-import type {
-  RoundedDepreciationReportAssetRecord,
-  RoundedDepreciationReportData,
-  RoundedDepreciationReportSummaryRecord,
+import {
+  DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS,
+  DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS,
+  type RoundedDepreciationReportAssetRecord,
+  type RoundedDepreciationReportData,
+  type RoundedDepreciationReportSummaryRecord,
 } from './depreciation-report-data.helper.js';
 
 /*
@@ -579,14 +581,34 @@ function totalRow(
   };
 }
 
+function sumSummaries(
+  id: string,
+  summaries: readonly RoundedDepreciationReportSummaryRecord[],
+): RoundedDepreciationReportSummaryRecord {
+  const total = { id } as RoundedDepreciationReportSummaryRecord;
+  for (const key of DEPRECIATION_REPORT_OPTIONAL_AMOUNT_KEYS) {
+    const values = summaries
+      .map(summary => summary[key])
+      .filter((value): value is number => value !== null);
+    total[key] = values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+  }
+  for (const key of DEPRECIATION_REPORT_REQUIRED_AMOUNT_KEYS) {
+    total[key] = summaries.reduce((sum, summary) => sum + summary[key], 0);
+  }
+  return total;
+}
+
 /**
  * Per category with assets: its heading, its asset rows and its total; then the grand total.
  * Categories without asset rows are left off, and the group numbers run 1..N over the categories
- * printed.
+ * printed. Assets in a 0% category are not eligible for depreciation and stay off the form; the
+ * grand total sums only the printed categories.
  */
 function buildRows(report: RoundedDepreciationReportData): Form1342Row[] {
   const rows: Form1342Row[] = [];
-  const printedCategories = report.categories.filter(group => group.records.length > 0);
+  const printedCategories = report.categories.filter(
+    group => group.records.length > 0 && Number(group.category.percentage) > 0,
+  );
   for (const [index, group] of printedCategories.entries()) {
     const categoryNumber = index + 1;
     const name = group.category.name;
@@ -613,7 +635,16 @@ function buildRows(report: RoundedDepreciationReportData): Form1342Row[] {
     );
   }
   rows.push(
-    totalRow(`${report.id}-grand-total`, 'GRAND_TOTAL', GRAND_TOTAL_LABEL, null, report.summary),
+    totalRow(
+      `${report.id}-grand-total`,
+      'GRAND_TOTAL',
+      GRAND_TOTAL_LABEL,
+      null,
+      sumSummaries(
+        report.summary.id,
+        printedCategories.map(group => group.summary),
+      ),
+    ),
   );
   return rows;
 }
@@ -680,7 +711,9 @@ export function buildForm1342(
       assessingOffice: textOrNull(business.taxAssessingOffice),
     },
     rows,
-    totalYearDepreciation: report.summary.reportYearClaimedDepreciation,
+    totalYearDepreciation: rows
+      .filter(row => row.kind === 'CATEGORY_TOTAL')
+      .reduce((sum, row) => sum + (row.yearDepreciation ?? 0), 0),
     footer: buildFooter(business, generatedAt),
   };
 }
