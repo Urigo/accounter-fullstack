@@ -67,7 +67,12 @@ function createProvider(ownerId = TEST_OWNER_ID) {
   );
   const adminContextProvider = createMockAdminContextProvider(ownerId);
   const businessesProvider = new BusinessesProvider(dbClient, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(dbClient, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+dbClient,
+adminContextProvider,
+new AuditLogsProvider(dbClient),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     dbClient,
     businessesProvider,

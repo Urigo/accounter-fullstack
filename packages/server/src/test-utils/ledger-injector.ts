@@ -162,7 +162,12 @@ export function createLedgerTestContext(options: {
       case FinancialAccountsProvider:
         return new FinancialAccountsProvider(tenantAwareDB, adminContextProvider);
       case TaxCategoriesProvider:
-        return new TaxCategoriesProvider(tenantAwareDB, adminContextProvider);
+        return new TaxCategoriesProvider(
+          tenantAwareDB,
+          adminContextProvider,
+          new AuditLogsProvider(tenantAwareDB),
+          new LockedPeriodUseProvider(adminContextProvider),
+        );
       case ChargesProvider: {
         const chargesAuthorizationProvider = new ChargesAuthorizationProvider(
           authContextProvider,
@@ -177,6 +182,8 @@ export function createLedgerTestContext(options: {
         const taxCategoriesProvider = new TaxCategoriesProvider(
           tenantAwareDB,
           adminContextProvider,
+          new AuditLogsProvider(tenantAwareDB),
+          new LockedPeriodUseProvider(adminContextProvider),
         );
         const businessesOperationStub: Pick<BusinessesOperationProvider, 'deleteBusinessById'> = {
           deleteBusinessById: async (_businessId: string) => {},
@@ -198,6 +205,8 @@ export function createLedgerTestContext(options: {
         const taxCategoriesProvider = new TaxCategoriesProvider(
           tenantAwareDB,
           adminContextProvider,
+          new AuditLogsProvider(tenantAwareDB),
+          new LockedPeriodUseProvider(adminContextProvider),
         );
         const businessesOperationStub: Pick<BusinessesOperationProvider, 'deleteBusinessById'> = {
           deleteBusinessById: async (_businessId: string) => {},

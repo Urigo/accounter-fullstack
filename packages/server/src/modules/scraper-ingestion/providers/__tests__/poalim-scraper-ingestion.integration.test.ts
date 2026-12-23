@@ -81,7 +81,12 @@ beforeAll(async () => {
       }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(dbClient, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(dbClient, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+dbClient,
+adminContextProvider,
+new AuditLogsProvider(dbClient),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   provider = new PoalimScraperIngestionProvider(
     dbClient,
     authContextProvider,

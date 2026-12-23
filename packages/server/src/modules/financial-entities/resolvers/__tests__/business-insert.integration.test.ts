@@ -51,7 +51,12 @@ function createInjector(): Injector {
     getVerifiedAdminContext: async () => ({ ownerId: OWNER_ID }),
   } as unknown as AdminContextProvider;
   const businessesProvider = new BusinessesProvider(db, adminContextProvider);
-  const taxCategoriesProvider = new TaxCategoriesProvider(db, adminContextProvider);
+  const taxCategoriesProvider = new TaxCategoriesProvider(
+db,
+adminContextProvider,
+new AuditLogsProvider(db),
+new LockedPeriodUseProvider(adminContextProvider),
+);
   const financialEntitiesProvider = new FinancialEntitiesProvider(
     db,
     businessesProvider,

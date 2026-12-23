@@ -1,5 +1,6 @@
 import type { Injector } from 'graphql-modules';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
 import { AuthContextProvider } from '../../../auth/providers/auth-context.provider.js';
 import { FinancialEntitiesProvider } from '../../providers/financial-entities.provider.js';
 import { TaxCategoriesProvider } from '../../providers/tax-categories.provider.js';
@@ -27,6 +28,7 @@ function setup(options: { providerError?: Error; financialEntityError?: Error } 
     [FinancialEntitiesProvider, { updateFinancialEntity }],
     [TaxCategoriesProvider, { updateTaxCategory, taxCategoryByIdLoader: { load } }],
     [AuthContextProvider, { getAuthContext: async () => null }],
+    [TenantAwareDBClient, { transaction: (run: () => Promise<unknown>) => run() }],
   ]);
   const injector = { get: (token: unknown) => providers.get(token) } as unknown as Injector;
   return { injector, taxCategory, updateFinancialEntity, updateTaxCategory };
@@ -98,9 +100,7 @@ describe('Mutation.updateTaxCategory', () => {
 
     expect(updateFinancialEntity).not.toHaveBeenCalled();
     expect(updateTaxCategory).toHaveBeenCalledTimes(1);
-    expect(updateTaxCategory).toHaveBeenCalledWith(
-      expect.objectContaining({ taxCategoryId: ID, taxExcluded }),
-    );
+    expect(updateTaxCategory).toHaveBeenCalledWith(expect.objectContaining({ taxCategoryId: ID, taxExcluded }), ACTING_USER);
   });
 
   it('returns the reloaded tax category on success', async () => {

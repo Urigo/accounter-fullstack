@@ -59,7 +59,9 @@ const AGENT_HEADERS = { 'x-agent-client': 'mcp/test; client=vitest' };
 /** The sort code every entity starts under, and the one the tests move them to. */
 const FROM = 9201;
 const TO = 9202;
-const SORT_CODES = [FROM, TO];
+/** A sort code with a tax treatment: the tax computation reads the tax-excluded flag under it. */
+const TREATED = 9203;
+const SORT_CODES = [FROM, TO, TREATED];
 
 type EntityKey =
   // tax categories
@@ -70,6 +72,9 @@ type EntityKey =
   | 'otherOwnersRecords' // a locked record, but of another owner
   | 'severalYears' // records in 2022, 2023 and 2024; the first on the first day of the books
   | 'unused' // no record at all, as an entity created today
+  // tax categories under the sort code that has a tax treatment
+  | 'treatedOpen' // a record after the lock date only
+  | 'treatedLocked' // a record before the lock date
   // businesses
   | 'businessOpen'
   | 'businessLocked'
@@ -175,6 +180,16 @@ async function withSuperuserClient<T>(fn: (client: PoolClient) => Promise<T>): P
 
 type StoredEntity = { name: string; sort_code: number | null; irs_code: number | null };
 
+async function storedTaxExcluded(key: EntityKey): Promise<boolean> {
+  const { rows } = await withSuperuserClient(client =>
+    client.query<{ tax_excluded: boolean | null }>(
+      `SELECT tax_excluded FROM ${qualifyTable('tax_categories')} WHERE id = $1`,
+      [ids[key]],
+    ),
+  );
+  return !!rows[0].tax_excluded;
+}
+
 async function stored(key: EntityKey): Promise<StoredEntity> {
   const { rows } = await withSuperuserClient(client =>
     client.query<StoredEntity>(
@@ -212,14 +227,26 @@ const setLedgerLock = (date: string | null, ownerId = OWNER_ID) =>
     ]),
   );
 
-/** Back to the seeded state: every entity under FROM with its seeded name, the lock on, an empty log. */
+/** Back to the seeded state: every entity under its sort code with its seeded name, the lock on, an empty log. */
 async function reset() {
   await withSuperuserClient(async client => {
     await client.query(
       `UPDATE ${qualifyTable('financial_entities')}
-       SET sort_code = $2, irs_code = NULL, name = 'entity-classification-lock ' || id
+       SET sort_code = CASE WHEN id = ANY($3) THEN $4::int ELSE $2::int END,
+           irs_code = NULL,
+           name = 'entity-classification-lock ' || id
        WHERE owner_id = ANY($1) AND id <> ALL($1)`,
-      [OWNERS, FROM],
+      [OWNERS, FROM, [ids.treatedOpen, ids.treatedLocked], TREATED],
+    );
+    await client.query(
+      `UPDATE ${qualifyTable('tax_categories')} SET tax_excluded = FALSE WHERE owner_id = ANY($1)`,
+      [OWNERS],
+    );
+    await client.query(
+      `UPDATE ${qualifyTable('sort_codes')}
+       SET tax_treatment = CASE WHEN key = $2 THEN 'RESERVES' END::${qualifyTable('sort_code_tax_treatment')}
+       WHERE owner_id = ANY($1)`,
+      [OWNERS, TREATED],
     );
     await client.query(`DELETE FROM ${qualifyTable('audit_logs')} WHERE business_id = ANY($1)`, [
       OWNERS,
@@ -385,6 +412,8 @@ beforeAll(async () => {
     await entity('otherOwnersRecords', 'tax_category');
     await entity('severalYears', 'tax_category', '2022-01-01', '2023-05-10', '2024-06-30');
     await entity('unused', 'tax_category');
+    await entity('treatedOpen', 'tax_category', '2025-01-01');
+    await entity('treatedLocked', 'tax_category', '2024-06-30');
     await entity('businessOpen', 'business', '2025-02-01');
     await entity('businessLocked', 'business', '2024-06-30');
     await entity('businessLockedEarlier', 'business', '2023-03-03');
@@ -629,6 +658,139 @@ describe('moving a business to another sort code', () => {
 
     expect(result.errors).toBeUndefined();
     expect(await auditEntries()).toEqual([]);
+  });
+});
+
+describe("a change of a tax category's tax-excluded flag", () => {
+  it('passes and is logged when the ledger is not locked', async () => {
+    await setLedgerLock(null);
+
+    const result = await updateTaxCategory('treatedLocked', { taxExcluded: true });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedTaxExcluded('treatedLocked')).toBe(true);
+    expect(await auditEntries()).toEqual([
+      {
+        user_id: USER_ID,
+        entity: 'FinancialEntity',
+        entity_id: ids.treatedLocked,
+        details: {
+          name: `entity-classification-lock ${ids.treatedLocked}`,
+          type: 'tax_category',
+          taxExcluded: { from: false, to: true },
+        },
+      },
+    ]);
+  });
+
+  it('passes when the records of the category are all after the lock date', async () => {
+    const result = await updateTaxCategory('treatedOpen', { taxExcluded: true });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedTaxExcluded('treatedOpen')).toBe(true);
+    expect(await auditEntries()).toHaveLength(1);
+  });
+
+  it('is refused under a sort code with a tax treatment when a record is before the lock date', async () => {
+    const result = await updateTaxCategory('treatedLocked', {
+      taxExcluded: true,
+      revalueAtYearEnd: true,
+    });
+
+    expectRefusal(result, {
+      keys: ['treatedLocked'],
+      what: 'tax-excluded flag',
+      reopenTo: '2024-06-29',
+    });
+    expect(await storedTaxExcluded('treatedLocked')).toBe(false);
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it('is refused when clearing it, too, and goes through once the ledger is reopened to the stated date', async () => {
+    await setLedgerLock(null);
+    await updateTaxCategory('treatedLocked', { taxExcluded: true });
+    await setLedgerLock(LOCK_DATE);
+
+    const refused = await updateTaxCategory('treatedLocked', { taxExcluded: false });
+    expectRefusal(refused, {
+      keys: ['treatedLocked'],
+      what: 'tax-excluded flag',
+      reopenTo: '2024-06-29',
+    });
+
+    // one day short of the stated date the record is still locked
+    expect((await unlockLedger('2024-06-30')).errors).toBeUndefined();
+    expect((await updateTaxCategory('treatedLocked', { taxExcluded: false })).errors).toHaveLength(1);
+    expect((await unlockLedger('2024-06-29')).errors).toBeUndefined();
+    const result = await updateTaxCategory('treatedLocked', { taxExcluded: false });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedTaxExcluded('treatedLocked')).toBe(false);
+  });
+
+  it('passes and is logged under a sort code with no tax treatment, where no report reads it', async () => {
+    const result = await updateTaxCategory('locked', { taxExcluded: true });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedTaxExcluded('locked')).toBe(true);
+    expect((await auditEntries()).map(entry => entry.details.taxExcluded)).toEqual([
+      { from: false, to: true },
+    ]);
+  });
+
+  it('passes and is not logged when the update sends the stored flag', async () => {
+    const result = await updateTaxCategory('treatedLocked', {
+      taxExcluded: false,
+      revalueAtYearEnd: true,
+    });
+
+    expect(result.errors).toBeUndefined();
+    expect(await auditEntries()).toEqual([]);
+  });
+
+  it("is not blocked by another owner's locked records", async () => {
+    await withSuperuserClient(client =>
+      client.query(
+        `UPDATE ${qualifyTable('financial_entities')} SET sort_code = $2 WHERE id = $1`,
+        [ids.otherOwnersRecords, TREATED],
+      ),
+    );
+
+    const result = await updateTaxCategory('otherOwnersRecords', { taxExcluded: true });
+
+    expect(result.errors).toBeUndefined();
+    expect(await storedTaxExcluded('otherOwnersRecords')).toBe(true);
+  });
+
+  it('writes neither the entity fields nor the flag when the flag is refused', async () => {
+    const result = await updateTaxCategory('treatedLocked', { name: 'Renamed', taxExcluded: true });
+
+    // the refusal names the category as the request renames it; the rename is rolled back with it
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors?.[0]?.extensions?.code).toBe('LEDGER_LOCK_CLASSIFICATION_ERROR');
+    expect(result.errors?.[0]?.message).toContain('Tax category "Renamed"');
+    expect(result.errors?.[0]?.message).toContain('tax-excluded flag cannot be changed');
+    expect((await stored('treatedLocked')).name).toBe(
+      `entity-classification-lock ${ids.treatedLocked}`,
+    );
+  });
+
+  it('cannot be made to count afterwards: the flagged category cannot move under a treated sort code', async () => {
+    expect((await updateTaxCategory('locked', { taxExcluded: true })).errors).toBeUndefined();
+
+    const result = await updateTaxCategory('locked', { sortCode: TREATED });
+
+    expectRefusal(result, { keys: ['locked'], what: 'sort code', reopenTo: '2024-06-29' });
+  });
+
+  it('is refused to an agent as to a person', async () => {
+    const result = await updateTaxCategory('treatedLocked', { taxExcluded: true }, AGENT_HEADERS);
+
+    expectRefusal(result, {
+      keys: ['treatedLocked'],
+      what: 'tax-excluded flag',
+      reopenTo: '2024-06-29',
+    });
   });
 });
 

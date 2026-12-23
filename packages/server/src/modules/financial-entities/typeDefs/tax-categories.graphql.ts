@@ -100,7 +100,7 @@ export default gql`
   }
 
   extend type Mutation {
-    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, apart from irsCode: null clears it, so the category follows its sort code's default IRS code. Returns the tax category after the update, or CommonError; the two underlying writes are not one transaction. "
+    " Update a tax category (bookkeeping account): name, sort code, IRS code, active flag, tax exclusion. Fields that are omitted or null keep their value, apart from irsCode: null clears it, so the category follows its sort code's default IRS code. Returns the tax category after the update, or CommonError; the two underlying writes are one transaction. A change the ledger lock refuses (see fields.sortCode and fields.taxExcluded) is an error, not a CommonError. "
     updateTaxCategory(
       taxCategoryId: UUID!
       fields: UpdateTaxCategoryInput!
@@ -130,7 +130,7 @@ export default gql`
 
     " name of this account in the Hashavshevet accounting software. Stored only: no field returns it. An empty string is ignored "
     hashavshevetName: String
-    " true excludes the ledger records of this category from tax calculations "
+    " true excludes the ledger records of this category from tax calculations. The tax report reads it only for a category under a sort code that has a tax treatment. Changing it there is refused (error code LEDGER_LOCK_CLASSIFICATION_ERROR) when the category has ledger records dated on or before the ledger lock date, because the tax computation of those closed years would change; the error says how far a person has to reopen the ledger first "
     taxExcluded: Boolean
     " true has the year-end exchange revaluation charge revalue this category's foreign-currency balance; takes effect when that charge's ledger is generated again "
     revalueAtYearEnd: Boolean
