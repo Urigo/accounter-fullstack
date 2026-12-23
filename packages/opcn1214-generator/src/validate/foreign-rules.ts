@@ -22,11 +22,11 @@ const UNKNOWN_COUNTRY_CODE = 439;
 const COUNTRIES_KEY = 'countries';
 
 /**
- * True for a number above 0: an optional amount of 0 is absent in the file (SPEC §8.4), so input
- * and parsed files are judged alike.
+ * True for a number above 0 as written to the file (hundredths): an optional amount that writes as
+ * 0 is absent (SPEC §8.4), so input and parsed files are judged alike.
  */
 function isPositive(value: Primitive): boolean {
-  return typeof value === 'number' && value > 0;
+  return typeof value === 'number' && Math.round(value * 100) > 0;
 }
 
 function foreignRecords(report: NormalizedReport): NormalizedRecord[] {

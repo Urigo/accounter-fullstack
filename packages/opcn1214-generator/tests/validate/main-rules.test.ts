@@ -567,6 +567,10 @@ describe('R&D investments and code 165 (SPEC §10.3)', () => {
       }),
     ]);
     expect(issuesOf(input, 'main.rd.total')).toEqual([]);
+    // Float residue that the file writes as 0 (0.1 + 0.2 - 0.3 is 5.55e-17).
+    expect(
+      issuesOf(minimalInput({ amounts: { '165': 0.1 + 0.2 - 0.3 } }), 'main.rd.records'),
+    ).toEqual([]);
   });
 
   it('main.rd.records: investments with code 165 call for nothing more', () => {
