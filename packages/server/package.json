@@ -67,7 +67,7 @@
     "graphql": "17.1.0",
     "graphql-modules": "4.0.0",
     "graphql-scalars": "2.0.1",
-    "graphql-yoga": "6.2.0",
+    "graphql-yoga": "6.2.1",
     "jose": "6.3.1",
     "node-xlsx": "0.25.0",
     "pg": "8.23.1",

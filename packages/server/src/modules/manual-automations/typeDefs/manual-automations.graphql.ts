@@ -2,7 +2,7 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Mutation {
-    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, merge bank transfer fee charges into their transfer charges, fill missing credit card debit dates, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
+    " Run all manual automation steps in order, for the request's primary business: flag foreign transfer fees, merge charges that share a transaction reference, merge SWIFT fee charges into their transfer charges, merge bank transfer fee charges into their transfer charges, merge the two sides of transfers between the business's own accounts (a Payoneer withdrawal and its bank deposit), merge incoming payments into the charge of the invoice they name, fill missing credit card debit dates, pull Deel documents, and merge Deel payment charges with the bank transfers that paid them. Takes no arguments, so it cannot be limited to some steps or charges. Merged charges are deleted, and the Deel step calls the Deel API. A failed step skips the steps after it. Select its events with @stream to get every change as it happens. "
     runManualAutomations: ManualAutomationsRun! @requiresAuth @requiresRole(role: "business_owner")
     " stop offering this bank address for the business in later runs; a different address from the bank is still offered "
     ignoreBusinessAddressSuggestion(
@@ -31,6 +31,7 @@ export default gql`
     | ManualAutomationStepStatus
     | ForeignFeeTransactionFlagged
     | ChargesMergedByReference
+    | OwnTransferCounterpartySet
     | CreditcardDebitDateFilled
     | DeelChargeSynced
     | TransferOrderCounterpartyAssigned
@@ -47,6 +48,10 @@ export default gql`
     MERGE_SWIFT_CHARGES
     " merge each charge that holds only a Poalim ILS transfer fee (TRANS/DEP FEE) with its own reference into the charge of a same-day transfer on the same account. The transfer is picked by its kind (to another account, to another bank; voucher payments carry no such fee), from what each kind cost in the fees already matched; a day is merged only when its fees and transfers pair up one to one "
     MERGE_TRANSFER_FEE_CHARGES
+    " merge the bank deposit of a Payoneer withdrawal into the withdrawal's charge (or the other way around, when only the deposit's charge has a description), and set the counterparty of both. Only when the two fit each other only and the amounts agree to the cent, the bank's fee included. When several transfers of one amount fit, their counterparties are set and the merge is left to a person, as an error of the step. Charges on or before the ledger lock are left as they are "
+    MERGE_OWN_ACCOUNT_TRANSFERS
+    " merge each incoming payment whose text names an invoice the business issued, of the same amount and currency, into the invoice's charge, and set the invoice's customer as its counterparty. A payment or an invoice with more than one fit is reported, not merged. Charges on or before the ledger lock are left as they are "
+    MERGE_INVOICE_PAYMENTS
     " link bank transfer orders to their transactions, and give each transaction without a counterparty the business its beneficiary is "
     ASSIGN_TRANSFER_ORDER_COUNTERPARTIES
     " merge the charges of the invoices a bank transfer names in its reference or payment details into the charge of the transfer, when they add up to the amount sent "
@@ -87,6 +92,8 @@ export default gql`
     affectedCount: Int
     " error messages of the step; null when there are none "
     errors: [String!]
+    " notes on the step's items that need no action and are not failures, such as Deel fee invoices waiting for their receipt; null when there are none "
+    notes: [String!]
   }
 
   " a transaction flagged as a fee by the manual automations "
@@ -95,9 +102,9 @@ export default gql`
     transaction: Transaction!
   }
 
-  " charges merged by the manual automations: by shared transaction reference, a SWIFT or bank transfer fee charge into its transfer charge, or a bank transfer charge into the Deel payment charge it paid "
+  " charges merged by the manual automations: by shared transaction reference, a SWIFT or bank transfer fee charge into its transfer charge, a bank deposit into the withdrawal it came from, a payment into the charge of the invoice it names, or a bank transfer charge into the Deel payment charge it paid "
   type ChargesMergedByReference {
-    " the shared transaction reference, the SWIFT reference, the transfer fee's own reference, or the Deel payment ID "
+    " the shared transaction reference, the SWIFT reference, the transfer fee's own reference, the withdrawal's reference, the invoice number, or the Deel payment ID "
     reference: String!
     " the charge that was kept, and now holds the merged charges' data "
     baseCharge: Charge!
@@ -114,6 +121,12 @@ export default gql`
     date: TimelessDate
     " total amount of the charge's matched transactions, if they share a single currency "
     amount: FinancialAmount
+  }
+
+  " a side of a transfer between the business's own accounts that got its counterparty, the business of the other account, without a merge "
+  type OwnTransferCounterpartySet {
+    transaction: Transaction!
+    counterparty: FinancialEntity!
   }
 
   " a credit card transaction whose missing debit date was filled by the manual automations "

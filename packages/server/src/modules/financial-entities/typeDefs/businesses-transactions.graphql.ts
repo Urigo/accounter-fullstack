@@ -28,6 +28,8 @@ export default gql`
     toDate: TimelessDate
     " default true. False leaves out revaluation ledger records dated on toDate (today when toDate is omitted). Only businessTransactionsSumFromLedgerRecords honours it "
     includeRevaluation: Boolean
+    " default false. Only businessTransactionsSumFromLedgerRecords honours it, and only together with fromDate: adds each account's opening balance at fromDate and closing balance at toDate, for a year-end trial balance. Balance-sheet accounts open at their balance from the records before fromDate, so an account with no movement in the period still gets a row. Profit and loss accounts (sort codes 800 to 999) open at zero, and their result from before fromDate is returned as priorYearsResult. Costs a second pass over every earlier ledger record "
+    includeOpeningBalances: Boolean
   }
 
   " the two families of financial entity that can sit on a ledger record "
@@ -47,6 +49,8 @@ export default gql`
   type BusinessTransactionsSumFromLedgerRecordsSuccessfulResult {
     " one entry per financial entity, in no particular order "
     businessTransactionsSum: [BusinessTransactionSum!]!
+    " the retained earnings of the earlier periods: the result of the profit and loss accounts (sort codes 800 to 999) from before fromDate, credit minus debit, local currency. Their opening balances are zero, so this line keeps the trial balance balanced. Null unless includeOpeningBalances was set with fromDate "
+    priorYearsResult: FinancialAmount
   }
 
   " ledger totals of one financial entity " # eslint-disable-next-line @graphql-eslint/strict-id-in-types -- no current solution for this
@@ -59,6 +63,10 @@ export default gql`
     debit: FinancialAmount!
     " credit minus debit, local currency "
     total: FinancialAmount!
+    " the balance at fromDate (credit minus debit, local currency): zero for profit and loss accounts. Null unless includeOpeningBalances was set with fromDate "
+    openingBalance: FinancialAmount
+    " the balance at toDate: openingBalance plus total (credit minus debit, local currency). Null unless includeOpeningBalances was set with fromDate "
+    closingBalance: FinancialAmount
     " the same totals per foreign currency, for the currencies in which the entity has a credit or debit "
     foreignCurrenciesSum: [ForeignCurrencySum!]!
     " sha256 fingerprint of the ledger records behind this sum; changes when their money, dates or counterparties change "

@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { ChargesTableErrorsFieldsFragmentDoc } from '../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../gql/index.js';
 import { t } from '../../i18n/index.js';
+import { serverText } from '../../i18n/server-text.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
 import { Card } from '../ui/card.js';
@@ -136,7 +137,7 @@ export const ChargeErrors = ({ data, onChange }: Props): ReactElement | null => 
           <ul className="list-disc list-inside ps-8 text-sm">
             {errors.map((error, i) => (
               <li key={i} className="text-red-500">
-                {error}
+                {serverText(error)}
               </li>
             ))}
           </ul>

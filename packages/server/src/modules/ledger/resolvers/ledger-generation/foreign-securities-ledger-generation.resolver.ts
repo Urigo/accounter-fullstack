@@ -285,6 +285,14 @@ const PRICED_AT_EVENT_DATE: ReadonlySet<SecurityTradeType> = new Set([
   SecurityTradeType.InterestPayment,
 ]);
 
+/** A dividend or an interest payment, or the cancellation of one */
+function isIncomePayment(execution: SecurityExecutionRow): boolean {
+  const kind = classifySecurityExecution(
+    isCancelledExecution(execution) ? { trade_type: cancelledTradeType(execution) } : execution,
+  );
+  return kind === 'DIVIDEND' || kind === 'INTEREST';
+}
+
 function isPricedAtEventDate(execution: SecurityExecutionRow): boolean {
   const tradeType = tryToSecurityTradeType(execution.trade_type);
   return !!tradeType && PRICED_AT_EVENT_DATE.has(tradeType) && !isCancelledExecution(execution);
@@ -690,11 +698,13 @@ async function securitiesLedgerEntries(params: {
       const rate = await injector
         .get(ExchangeProvider)
         .getExchangeRates(cashCurrency, params.defaultLocalCurrency, exchangeRateDate);
+      // booked on the cancelled payment's event date, the day its rate belongs to, as the payment is
       return priceEntryAtRate(baseEntry, rate, {
         exchangeRateDate,
         currencyRate: original.transaction.currency_rate
           ? Number(original.transaction.currency_rate)
           : undefined,
+        invoiceDate: exchangeRateDate,
       });
     };
 
@@ -1097,6 +1107,9 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       return execution ? [{ transaction, execution }] : [];
     });
     const cancelledPaymentOf = (execution: SecurityExecutionRow) => {
+      if (!isCancelledExecution(execution) || !isIncomePayment(execution)) {
+        return null;
+      }
       const original = findCancelledPayment(
         execution,
         matchedPayments.map(payment => payment.execution),
@@ -1171,12 +1184,16 @@ export const generateLedgerRecordsForForeignSecurities: LedgerGenerator = async 
       });
       let mainEntries = [ledgerEntry!];
       let revaluations = revaluationEntries;
-      // booked on the event date it is priced at (a cancelled buy on its buy's, so the two net out
-      // there) and cleared through the clearing account when the bank moved the cash on another day
-      const eventDate = pricedExecution
-        ? (await injector.get(SecurityEventDatesProvider).getEventDate(pricedExecution)).date
+      // Booked on the event date it is priced at: a cancelled buy on its buy's and a cancelled
+      // payment on its payment's, so the two net out there. The bank row's own record keeps the
+      // row's dates (its event date as the invoice date, its debit date as the value date), so
+      // the action is cleared through the clearing account whenever its event date is not both.
+      const bookedExecution =
+        pricedExecution ?? (execution ? (cancelledPaymentOf(execution)?.execution ?? null) : null);
+      const eventDate = bookedExecution
+        ? (await injector.get(SecurityEventDatesProvider).getEventDate(bookedExecution)).date
         : null;
-      if (eventDate && eventDate !== cashEntry.valueDate) {
+      if (eventDate && (eventDate !== cashEntry.valueDate || eventDate !== cashEntry.invoiceDate)) {
         const ids = requireTaxCategories(
           ['FOREIGN_SECURITIES_CLEARING'],
           taxCategories,

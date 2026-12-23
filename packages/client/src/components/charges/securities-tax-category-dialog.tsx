@@ -94,6 +94,13 @@ export const SECURITIES_TAX_CATEGORY_DISPLAY_LABELS: Record<SecuritiesTaxCategor
   FINANCIAL_CONSULTANCY: t('Financial consultancy'),
 };
 
+/** The IRS code a new tax category of a key starts with; the user can change it before creating */
+const SECURITIES_TAX_CATEGORY_DEFAULT_IRS_CODES: Partial<Record<SecuritiesTaxCategoryKey, number>> =
+  {
+    // a balance sheet account among the securities (section 1.28 of form 6111): other securities
+    FOREIGN_SECURITIES_CLEARING: 7290,
+  };
+
 type Mode = 'existing' | 'new';
 
 type Props = {
@@ -188,7 +195,12 @@ function SecuritiesTaxCategoryForm({
   const { updateSecuritiesContext, fetching: saving } = useUpdateSecuritiesContext();
   const busy = inserting || saving;
 
-  const formManager = useForm<InsertTaxCategoryInput>({ defaultValues: { name: label } });
+  const formManager = useForm<InsertTaxCategoryInput>({
+    defaultValues: {
+      name: label,
+      irsCode: SECURITIES_TAX_CATEGORY_DEFAULT_IRS_CODES[taxCategoryKey],
+    },
+  });
   const { handleSubmit, setValue, getFieldState, control } = formManager;
   const sortCode = useWatch({ control, name: 'sortCode' });
 

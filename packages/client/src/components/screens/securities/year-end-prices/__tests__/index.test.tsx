@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Currency } from '../../../../../gql/graphql.js';
+import { Currency, SecuritiesFairValueChargeOfYearDocument } from '../../../../../gql/graphql.js';
 import { UnsavedChangesBlocker } from '../../../../layout/unsaved-changes-blocker.js';
 import {
   answerUnsavedChanges,
@@ -12,12 +12,16 @@ import {
 } from '../../../../../test-utils/unsaved-changes-dialog.js';
 import { SecuritiesYearEndPrices } from '../index.js';
 
-const { useQueryMock, setPricesMock } = vi.hoisted(() => ({
+const { useQueryMock, setPricesMock, regenerateMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   setPricesMock: vi.fn(),
+  regenerateMock: vi.fn(async (_chargeIds: string[]) => [] as unknown[]),
 }));
 
 vi.mock('urql', () => ({ useQuery: useQueryMock }));
+vi.mock('../../../../../hooks/use-regenerate-ledger-records.js', () => ({
+  useRegenerateLedgerRecords: () => ({ fetching: false, regenerateLedgerRecords: regenerateMock }),
+}));
 vi.mock('../../../../../hooks/use-set-securities-year-end-prices.js', () => ({
   useSetSecuritiesYearEndPrices: () => ({
     fetching: false,
@@ -86,6 +90,41 @@ const DATA = {
   },
 };
 
+const FINAL_STATUS = {
+  id: 'fair-value-charge-securities-fair-value-status',
+  upToDate: true,
+  final: true,
+  addedSecurities: [] as string[],
+  removedSecurities: [] as string[],
+  changedSecurities: [] as string[],
+  otherChanges: false,
+  missingPrices: [] as { id: string; name: string; reason: string }[],
+  issues: [] as string[],
+  locked: false,
+};
+
+/** The year's booked fair value charge, as the screen's second query answers */
+const chargeOfYear = (status: typeof FINAL_STATUS | null) => ({
+  data: {
+    annualFinancialCharges: {
+      id: '2025-12-31-financial-charges',
+      securitiesFairValueCharge: status ? { id: 'fair-value-charge' } : null,
+      securitiesFairValueChargeStatus: status,
+    },
+  },
+  fetching: false,
+});
+
+let chargeResult: ReturnType<typeof chargeOfYear>;
+const refetchCharge = vi.fn();
+
+/** Answers the prices query with the result, and the charge query with `chargeResult` */
+function mockPricesQuery(result: unknown) {
+  useQueryMock.mockImplementation(({ query }: { query: unknown }) =>
+    query === SecuritiesFairValueChargeOfYearDocument ? [chargeResult, refetchCharge] : result,
+  );
+}
+
 describe('SecuritiesYearEndPrices', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -93,7 +132,8 @@ describe('SecuritiesYearEndPrices', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    useQueryMock.mockReturnValue([{ data: DATA, fetching: false }, refetch]);
+    chargeResult = chargeOfYear(FINAL_STATUS);
+    mockPricesQuery([{ data: DATA, fetching: false }, refetch]);
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -147,7 +187,7 @@ describe('SecuritiesYearEndPrices', () => {
   });
 
   it("measures a holding with no price entered at the bank's price, and says so", async () => {
-    useQueryMock.mockReturnValue([
+    mockPricesQuery([
       {
         data: {
           securitiesYearEndPrices: {
@@ -194,7 +234,7 @@ describe('SecuritiesYearEndPrices', () => {
   });
 
   it("measures a holding the bank has no usable price of at the EODHD close, and says so", async () => {
-    useQueryMock.mockReturnValue([
+    mockPricesQuery([
       {
         data: {
           securitiesYearEndPrices: {
@@ -254,7 +294,7 @@ describe('SecuritiesYearEndPrices', () => {
         eodPriceSymbol: `${id.toUpperCase()}.US`,
         priceSourcesDeviation: deviation,
       });
-    useQueryMock.mockReturnValue([
+    mockPricesQuery([
       {
         data: {
           securitiesYearEndPrices: {
@@ -302,7 +342,7 @@ describe('SecuritiesYearEndPrices', () => {
   });
 
   it('shows the holdings with no rate as having no local value', async () => {
-    useQueryMock.mockReturnValue([
+    mockPricesQuery([
       {
         data: {
           securitiesYearEndPrices: {
@@ -396,5 +436,41 @@ describe('SecuritiesYearEndPrices', () => {
 
     expect(saveButton().disabled).toBe(true);
     expect(priceInput('Unpriced Fund').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('shows no charge warning when the booked charge is final', async () => {
+    await render();
+
+    expect(container.textContent).not.toContain('securities fair value charge is');
+  });
+
+  it('warns that the booked charge is out of date, says what changed, and regenerates it', async () => {
+    chargeResult = chargeOfYear({
+      ...FINAL_STATUS,
+      upToDate: false,
+      final: false,
+      addedSecurities: ['Priced Fund'],
+      missingPrices: [{ id: 'unpriced', name: 'Unpriced Fund', reason: 'no bank price' }],
+    });
+    await render();
+
+    expect(container.textContent).toContain('The 2025 securities fair value charge is out of date');
+    expect(container.textContent).toContain('Not booked yet: Priced Fund');
+    expect(container.textContent).toContain('Unpriced Fund: no bank price');
+    const regenerate = Array.from(container.querySelectorAll('button')).find(
+      button => button.textContent === 'Regenerate the charge',
+    )!;
+    await act(async () => regenerate.click());
+    expect(regenerateMock).toHaveBeenCalledWith(['fair-value-charge']);
+    expect(refetchCharge).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+  });
+
+  it('reads the charge status again after saving prices', async () => {
+    setPricesMock.mockResolvedValue(true);
+    await render();
+    await type(priceInput('Unpriced Fund'), '95');
+    await act(async () => saveButton().click());
+
+    expect(refetchCharge).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 });

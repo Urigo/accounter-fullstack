@@ -53,26 +53,73 @@ export function researchAndDevelopmentForTax(
 }
 
 /**
+ * The admin context of the business a tax computation is for: the one given, else that of
+ * `ownerId`, else the session's active business. An `ownerId` without an admin context is refused
+ * rather than computed with the active business's settings.
+ */
+async function resolveTaxAdminContext(
+  injector: Injector,
+  /** The reported business's own admin context, when the caller already loaded it */
+  givenContext?: AdminContext,
+  ownerId?: string,
+): Promise<AdminContext> {
+  if (givenContext) {
+    const givenOwnerId = givenContext.ownerId;
+    if (ownerId && givenOwnerId.toLowerCase() !== ownerId.toLowerCase()) {
+      throw new Error(
+        `Tax computation for business ${ownerId} was given the admin context of ${givenOwnerId}`,
+      );
+    }
+    return givenContext;
+  }
+  if (!ownerId) {
+    return injector.get(AdminContextProvider).getVerifiedAdminContext();
+  }
+  const ownerContext = await injector
+    .get(AdminContextProvider)
+    .adminContextByOwnerIdLoader.load(ownerId.toLowerCase());
+  if (!ownerContext) {
+    throw new GraphQLError(
+      `Business ${ownerId} has no admin context: its tax computation needs its own tax categories`,
+    );
+  }
+  return ownerContext;
+}
+
+/**
  * The tax computation of `year`, shared by the tax report, the tax-expense charge and 6111 so they
  * always agree. `decoratedLedgerByYear` must hold `year` and the two years before it (section 20A).
+ *
+ * It is the computation of one business: `ownerId` (or the business of `adminContext`), which
+ * must be the business whose ledger `decoratedLedgerByYear` holds. With neither, it is the
+ * session's active business. Every input is read for that business: its tax categories, sort
+ * codes, corporate tax rates and business trips (#5207).
  */
+/**
+ * The reference of the ledger record by which the tax expenses charge settles the year's foreign
+ * tax credit: it moves the credit from the withholding tax category to the tax authority. The
+ * computation reads the withheld tax without it.
+ */
+export const FOREIGN_TAX_CREDIT_REFERENCE = 'foreign-tax-credit';
+
 export async function calculateYearTax(
   injector: Injector,
   year: number,
   decoratedLedgerByYear: Map<number, DecoratedLedgerRecord[]>,
   profitLossByYear: Map<number, ProfitLossReportAmounts> = new Map(),
-  /** The reported business's admin context; defaults to the logged-in one */
+  /** The reported business's admin context; read for `ownerId` when omitted */
   adminContext?: AdminContext,
-  /** The reported business, whose sort codes the computation reads; defaults to the logged-in one */
+  /** The reported business; defaults to the one of `adminContext`, else the session's active one */
   ownerId?: string,
 ) {
+  const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext, ownerId);
   const decoratedLedgerRecords = decoratedLedgerByYear.get(year) ?? [];
   const profitAndLoss = profitLossByYear.getOrInsertComputed(year, () =>
     getProfitLossReportAmounts(decoratedLedgerRecords),
   );
 
   // the reported business's own sort codes, like its tax categories
-  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerId);
+  const sortCodeTaxTreatments = await getSortCodeTaxTreatments(injector, ownerAdminContext.ownerId);
 
   const researchAndDevelopment = researchAndDevelopmentForTax(
     profitAndLoss.researchAndDevelopmentExpenses,
@@ -96,7 +143,7 @@ export async function calculateYearTax(
     taxableCumulativeResearchAndDevelopment,
     profitAndLoss.profitBeforeTax.amount,
     sortCodeTaxTreatments,
-    adminContext,
+    ownerAdminContext,
   );
 
   return {
@@ -109,6 +156,11 @@ export async function calculateYearTax(
   };
 }
 
+/**
+ * The tax adjustments and current tax of `year` from one business's decorated ledger. The business
+ * is the one of `adminContext` (the session's active business when omitted); its tax categories,
+ * sort codes, corporate tax rates and business trips are the ones read.
+ */
 export async function calculateTaxAmounts(
   injector: Injector,
   year: number,
@@ -118,16 +170,18 @@ export async function calculateTaxAmounts(
   profitBeforeTaxAmount: number,
   /** the tax treatments of the owner's sort codes; read from the owner's sort codes when omitted */
   sortCodeTaxTreatments?: SortCodeTaxTreatments,
-  /** The reported business's admin context; defaults to the logged-in one */
+  /** The reported business's admin context; defaults to the session's active business */
   adminContext?: AdminContext,
 ) {
+  const ownerAdminContext = await resolveTaxAdminContext(injector, adminContext);
+  const ownerId = ownerAdminContext.ownerId.toLowerCase();
   const {
     RESERVES: reservesSortCodes,
     NONTAXABLE_LINKAGE: nontaxableLinkageSortCodes,
     REGULAR_RATE_INCOME: regularRateIncomeSortCodes,
     BUSINESS_TRIPS: businessTripsSortCodes,
     NON_DEDUCTIBLE_RND: nonDeductibleRndSortCodes,
-  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector));
+  } = sortCodeTaxTreatments ?? (await getSortCodeTaxTreatments(injector, ownerId));
 
   const {
     general: {
@@ -139,16 +193,20 @@ export async function calculateTaxAmounts(
       },
     },
     foreignSecurities: { taxCategories: securitiesTaxCategories },
-  } = adminContext ?? (await injector.get(AdminContextProvider).getVerifiedAdminContext());
+  } = ownerAdminContext;
 
+  // the rates of the reported business: a business under a tax incentive regime has its own, and
+  // the by-date loader reads the session's active business
   const taxRateVariablesPromise = injector
     .get(CorporateTaxesProvider)
-    .getCorporateTaxesByDateLoader.load(`${year}-01-01` as TimelessDateString);
+    .getCorporateTaxByCorporateIdAndDate(ownerId, `${year}-01-01` as TimelessDateString);
   const businessTripsPromise = injector
     .get(BusinessTripsProvider)
     .getBusinessTripsByDates({
       fromDate: `${year}-01-01` as TimelessDateString,
       toDate: `${year}-12-31` as TimelessDateString,
+      // row-level security lets the trips of every business in the read scope through
+      ownerId,
     })
     .then(
       async businessTrips =>
@@ -165,6 +223,8 @@ export async function calculateTaxAmounts(
     throw new GraphQLError('No tax rate for year');
   }
 
+  // read over the whole scope, but only matched by id against the entities of the business's own
+  // ledger records, so another business's categories never count
   const excludedTaxCategories = await injector
     .get(TaxCategoriesProvider)
     .getAllTaxCategories()
@@ -185,9 +245,13 @@ export async function calculateTaxAmounts(
     rule: taxCategoryId => !!donationsTaxCategoryId && taxCategoryId === donationsTaxCategoryId,
     negate: true,
   };
+  // The salary excess expenses category (non-taxable salary expenses) is added back on a line of
+  // its own (`salaryExcessExpensesAmount`), so on a reserves sort code it is not a reserve too
   const reservesFilter: FilteringOptions = {
     rule: (financialEntityId, sortCode) =>
-      reservesSortCodes.has(sortCode) && !excludedTaxCategories.includes(financialEntityId),
+      reservesSortCodes.has(sortCode) &&
+      !excludedTaxCategories.includes(financialEntityId) &&
+      financialEntityId !== salaryExcessExpensesTaxCategoryId,
     negate: true,
   };
   const nontaxableLinkageFilter: FilteringOptions = {
@@ -209,13 +273,17 @@ export async function calculateTaxAmounts(
   // The realized result of securities sales, with the exchange rate part of it: a capital gain
   // or loss. A capital gain is taxed at the regular rate, and a capital loss is never offset
   // against business income, so the result belongs with the regular-rate income whatever sort
-  // code its tax categories are on
+  // code its tax categories are on. The securities expenses (trading fees, investment management)
+  // are part of that computation: they lower a capital gain and add to a capital loss, and are
+  // deducted from no other income (the accountant's ruling)
   const securitiesCapitalTaxCategoryIds = new Set(
     [
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_LOSS,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
+      securitiesTaxCategories.FOREIGN_SECURITIES_FEES,
+      securitiesTaxCategories.FINANCIAL_CONSULTANCY,
     ].filter(Boolean),
   );
   // The dividends and interest of securities a capital loss of the same year may be offset
@@ -312,6 +380,38 @@ export async function calculateTaxAmounts(
 
   businessTripsExcessExpensesAmount += businessTripsExcludedAmount;
 
+  // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
+  // credited against the Israeli tax on that kind of income only. The withheld tax is what the
+  // year's ledger debited on the withholding tax category, on any sort code. The record by which
+  // the tax expenses charge settles the credit against the tax authority is not a refund of
+  // withheld tax: it is left out, so that booking the credit does not undo it
+  const withheldTaxLedgerRecords = decoratedLedgerRecords.filter(
+    record => record.reference1 !== FOREIGN_TAX_CREDIT_REFERENCE,
+  );
+  const securitiesIncomeForeignTax = (
+    [
+      ['FOREIGN_DIVIDEND_INCOME', 'FOREIGN_DIVIDEND_WITHHOLDING_TAX'],
+      ['FOREIGN_BOND_INTEREST_INCOME', 'FOREIGN_BOND_WITHHOLDING_TAX'],
+    ] as const
+  ).flatMap(([incomeKey, withholdingKey]) => {
+    const incomeId = securitiesTaxCategories[incomeKey];
+    const withholdingId = securitiesTaxCategories[withholdingKey];
+    if (!incomeId || !withholdingId) {
+      return [];
+    }
+    const [income] = amountByFinancialEntityIdAndSortCodeValidations(decoratedLedgerRecords, [
+      {
+        rule: (taxCategoryId, sortCode) =>
+          taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
+        negate: false,
+      },
+    ]);
+    const [foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(withheldTaxLedgerRecords, [
+      { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
+    ]);
+    return [{ income, foreignTax, withholdingTaxCategoryId: withholdingId }];
+  });
+
   const researchAndDevelopmentExpensesForTax =
     threeYearsResearchAndDevelopmentExpensesForTax + yearlyRndExcludedRnd;
 
@@ -344,6 +444,7 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     capitalResultAmount: securitiesCapitalResult.amount,
     capitalLossOffsetRoom: securitiesIncome.amount,
+    securitiesIncomeForeignTax,
   });
 
   return {
@@ -422,9 +523,19 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  * Income Tax Ordinance. What is left is the `CAPITAL` basket: a loss carried forward against
  * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
  *
+ * Foreign tax withheld on securities income (`securitiesIncomeForeignTax`) is credited against the
+ * Israeli tax on that kind of income, up to that tax. The income whose tax the credit covers
+ * (the credit ÷ the rate) is not offset by the capital loss: the offset would save no tax there,
+ * and would use up loss that can be carried forward.
+ *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`); never negative.
+ *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
+ *   tax that was already paid abroad, never more than the tax of the basket the income is in.
+ * - `foreignTaxCreditByTaxCategory`: that credit by the withholding tax category the foreign tax
+ *   is booked on (the kinds that name one), each to the cent. When the tax of the basket caps the
+ *   credit, the kinds use it in their order.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
  * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
  *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
@@ -440,6 +551,7 @@ export function computeCurrentTax({
   specialTaxRate,
   capitalResultAmount = 0,
   capitalLossOffsetRoom = 0,
+  securitiesIncomeForeignTax = [],
 }: {
   taxableIncomeAmount: number;
   taxRate: number;
@@ -449,8 +561,27 @@ export function computeCurrentTax({
   capitalResultAmount?: number;
   /** The securities dividends and interest, included in `specialTaxableIncomeAmount` */
   capitalLossOffsetRoom?: number;
+  /**
+   * The securities income by kind (each a part of `capitalLossOffsetRoom`), with the foreign tax
+   * withheld on it
+   */
+  securitiesIncomeForeignTax?: readonly {
+    income: number;
+    foreignTax: number;
+    /** The tax category the withheld foreign tax is booked on */
+    withholdingTaxCategoryId?: string;
+  }[];
 }) {
   const separateBaskets = taxRate !== specialTaxRate;
+  // the foreign tax a kind of income can use: no more than the tax on that income
+  const creditableForeignTaxByKind = securitiesIncomeForeignTax.map(({ income, foreignTax }) =>
+    Math.min(Math.max(0, foreignTax), Math.max(0, income) * specialTaxRate),
+  );
+  const creditableForeignTax = creditableForeignTaxByKind.reduce(
+    (total, amount) => total + amount,
+    0,
+  );
+  const incomeCoveredByForeignTax = specialTaxRate > 0 ? creditableForeignTax / specialTaxRate : 0;
   const capitalGain = Math.max(0, capitalResultAmount);
   const capitalLossOfYear = Math.max(0, -capitalResultAmount);
   // the regular-rate income before the capital loss: the loss lowers it only through the offset
@@ -458,7 +589,7 @@ export function computeCurrentTax({
   const offsetBasketIncome = separateBaskets ? specialIncome : taxableIncomeAmount + specialIncome;
   const capitalLossOffset = Math.min(
     capitalLossOfYear,
-    Math.max(0, capitalLossOffsetRoom),
+    Math.max(0, capitalLossOffsetRoom - incomeCoveredByForeignTax),
     Math.max(0, offsetBasketIncome),
   );
   const capitalLoss = capitalLossOfYear - capitalLossOffset;
@@ -475,6 +606,23 @@ export function computeCurrentTax({
       : rateBaskets;
 
   const lossOf = (key: TaxBasketKey) => taxBaskets.find(({ basket }) => basket === key)?.loss ?? 0;
+  // the securities income is in the regular-rate basket, or in the single one
+  const securitiesBasketTax =
+    rateBaskets.find(({ basket }) => basket !== 'PREFERRED_RATE')?.tax ?? 0;
+  const foreignTaxCredit = Math.min(creditableForeignTax, securitiesBasketTax);
+  let foreignTaxCreditLeft = foreignTaxCredit;
+  const foreignTaxCreditByTaxCategory: { taxCategoryId: string; amount: number }[] = [];
+  securitiesIncomeForeignTax.forEach(({ withholdingTaxCategoryId }, index) => {
+    const amount = Math.min(creditableForeignTaxByKind[index], foreignTaxCreditLeft);
+    foreignTaxCreditLeft -= amount;
+    const cents = Math.round(amount * 100) / 100;
+    if (withholdingTaxCategoryId && cents > 0) {
+      foreignTaxCreditByTaxCategory.push({
+        taxCategoryId: withholdingTaxCategoryId,
+        amount: cents,
+      });
+    }
+  });
 
   return {
     taxBaskets,
@@ -484,6 +632,8 @@ export function computeCurrentTax({
     specialTaxableIncomeLoss: lossOf('REGULAR_RATE'),
     capitalLossOffset,
     capitalLoss,
+    foreignTaxCredit,
+    foreignTaxCreditByTaxCategory,
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&

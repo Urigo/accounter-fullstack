@@ -2,9 +2,9 @@ import { gql } from 'graphql-modules';
 
 export default gql`
   extend type Query {
-    " Charges whose stored ledger records differ from a fresh generation, or whose generation fails: the charges that need regenerateLedgerRecords. Charges locked by the ledger lock are skipped. Costly: it generates the ledger of every candidate charge. The result is a stream of progress items; an item carries a charge only when that charge has changes. Only these filters are applied: byOwners, fromDate, toDate, fromAnyDate (raised to the ledger lock date when earlier), toAnyDate, sortBy, chargesType, byBusinesses, withoutInvoice, withoutReceipt, withoutDocuments, withoutLedger, byTags and accountantStatus. "
+    " Charges whose stored ledger records differ from a fresh generation, or whose generation fails: the charges that need regenerateLedgerRecords. Charges locked by the ledger lock are skipped. Costly: it generates the ledger of every candidate charge. The result is a stream of progress items; an item carries a charge only when that charge has changes. Every ChargeFilter field applies, as in allCharges; fromAnyDate is raised to the ledger lock date when earlier. "
     chargesWithLedgerChanges(
-      " Which charges to check. Filters other than the ones listed above are ignored. Omitted: every charge after the ledger lock "
+      " Which charges to check. Omitted: every charge after the ledger lock "
       filters: ChargeFilter
       " Check only this many charges, from the start of the filtered list. Omitted: all of them "
       limit: Int

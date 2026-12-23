@@ -60,7 +60,7 @@
     "validate:demo": "tsx packages/server/src/demo-fixtures/validate-demo-data.ts"
   },
   "devDependencies": {
-    "@0no-co/graphqlsp": "1.19.0",
+    "@0no-co/graphqlsp": "1.20.0",
     "@changesets/changelog-github": "2.0.1",
     "@changesets/cli": "3.2.0",
     "@graphql-codegen/cli": "8.0.0",
@@ -87,7 +87,7 @@
     "eslint": "10.17.0",
     "eslint-config-flat-gitignore": "2.4.0",
     "graphql": "17.1.0",
-    "graphql-yoga": "6.2.0",
+    "graphql-yoga": "6.2.1",
     "husky": "9.1.7",
     "lint-staged": "17.7.1",
     "oxlint": "1.98.0",

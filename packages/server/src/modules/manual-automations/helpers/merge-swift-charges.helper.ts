@@ -5,8 +5,10 @@ import type { MergeChargePlan } from './merge-charges-by-reference.helper.js';
  * Pairs each SWIFT-fee-only charge with the charge of the transfer it belongs to, to merge it in.
  *
  * The transfer is the one charge with a transaction of the SWIFT's amount (before or after the
- * fee). When several charges have one, those whose description also names the payee are kept. A
- * charge left with no single transfer is not merged: a name alone is not enough.
+ * fee). When several charges have one, those whose description also names the payee are kept, and of
+ * those, the one with no SWIFT fee yet: of two equal transfers, the other has its own. A charge left
+ * with no single transfer is not merged: a name alone is not enough. Nor are two fees left with the
+ * same transfer.
  */
 export function buildSwiftMergePlans(
   candidates: readonly IGetSwiftMergeCandidatesResult[],
@@ -19,19 +21,21 @@ export function buildSwiftMergePlans(
   }
 
   const plans: MergeChargePlan[] = [];
+  const feesPerOpenTransfer = new Map<string, number>();
   for (const [swiftChargeId, swiftCandidates] of bySwiftCharge) {
-    const byAmount = chargesOf(swiftCandidates.filter(candidate => candidate.amount_match));
-    const byAmountAndName = chargesOf(
-      swiftCandidates.filter(candidate => candidate.amount_match && candidate.name_match),
-    );
+    const byAmount = swiftCandidates.filter(candidate => candidate.amount_match);
+    const byAmountAndName = byAmount.filter(candidate => candidate.name_match);
+    const withoutFee = byAmountAndName.filter(candidate => !candidate.transfer_has_swift_fee);
     const transferChargeId =
-      byAmount.length === 1
-        ? byAmount[0]
-        : byAmountAndName.length === 1
-          ? byAmountAndName[0]
-          : undefined;
+      singleCharge(byAmount) ?? singleCharge(byAmountAndName) ?? singleCharge(withoutFee);
     if (!transferChargeId) {
       continue;
+    }
+    if (!singleCharge(byAmount) && !singleCharge(byAmountAndName)) {
+      feesPerOpenTransfer.set(
+        transferChargeId,
+        (feesPerOpenTransfer.get(transferChargeId) ?? 0) + 1,
+      );
     }
     plans.push({
       reference: swiftCandidates[0].swift_reference,
@@ -39,9 +43,11 @@ export function buildSwiftMergePlans(
       chargeIdsToMerge: [swiftChargeId],
     });
   }
-  return plans;
+  return plans.filter(plan => (feesPerOpenTransfer.get(plan.baseChargeId) ?? 0) <= 1);
 }
 
-function chargesOf(candidates: readonly IGetSwiftMergeCandidatesResult[]): string[] {
-  return [...new Set(candidates.map(candidate => candidate.transfer_charge_id))];
+/** The one transfer charge the candidates agree on, if they do. */
+function singleCharge(candidates: readonly IGetSwiftMergeCandidatesResult[]): string | undefined {
+  const chargeIds = new Set(candidates.map(candidate => candidate.transfer_charge_id));
+  return chargeIds.size === 1 ? [...chargeIds][0] : undefined;
 }

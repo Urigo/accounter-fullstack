@@ -86,6 +86,9 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           }
           ...ReportCommentaryTableFields
         }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -117,6 +120,10 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           formatted
         }
         capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
           raw
           formatted
         }
@@ -169,6 +176,9 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
             formatted
           }
         }
+        adjustedProfit {
+          formatted
+        }
         taxableIncome {
           formatted
         }
@@ -200,6 +210,10 @@ const taxReportQuery = dedupeFragments(TaxReportDocument);
           formatted
         }
         capitalLoss {
+          raw
+          formatted
+        }
+        foreignTaxCredit {
           raw
           formatted
         }
@@ -472,6 +486,15 @@ export const TaxReport = (): ReactElement => {
                   commentaryData={report.securitiesFairValue}
                 />
                 <TableRow>
+                  <TableHead>{t('Adjusted Profit for Tax Purposes')}</TableHead>
+                  <TableHead>{report.adjustedProfit.formatted}</TableHead>
+                  <TableHead />
+                  {referenceYearsData.map(report => (
+                    <TableHead key={report.year}>{report.adjustedProfit.formatted}</TableHead>
+                  ))}
+                  <TableCell />
+                </TableRow>
+                <TableRow>
                   <TableHead>{t('Taxable Income')}</TableHead>
                   <TableHead>{report.taxableIncome.formatted}</TableHead>
                   <TableHead />
@@ -601,6 +624,19 @@ export const TaxReport = (): ReactElement => {
                   ))}
                   <TableCell />
                 </TableRow>
+                {[report, ...referenceYearsData].some(
+                  yearReport => yearReport.foreignTaxCredit.raw > 0,
+                ) && (
+                  <TableRow>
+                    <TableCell>{t('Of it, Covered by Foreign Tax Credit')}</TableCell>
+                    <TableCell>{report.foreignTaxCredit.formatted}</TableCell>
+                    <TableCell />
+                    {referenceYearsData.map(report => (
+                      <TableCell key={report.year}>{report.foreignTaxCredit.formatted}</TableCell>
+                    ))}
+                    <TableCell />
+                  </TableRow>
+                )}
               </tfoot>
             </Table>
           )}

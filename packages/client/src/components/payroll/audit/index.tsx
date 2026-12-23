@@ -15,6 +15,7 @@ import {
   type PayrollMonth,
 } from '../../../helpers/payroll.js';
 import { t } from '../../../i18n/index.js';
+import { serverText } from '../../../i18n/server-text.js';
 import { cn } from '../../../lib/utils.js';
 import { ROUTES } from '../../../router/routes.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -306,7 +307,7 @@ export function PayrollAuditScreen(): ReactElement {
                                 <SeverityBadge severity={finding.severity} />
                               </TableCell>
                               <TableCell className="whitespace-normal">
-                                {finding.message}
+                                {serverText(finding.message)}
                                 <span className="ms-2 font-mono text-xs text-gray-400">
                                   {finding.code}
                                 </span>

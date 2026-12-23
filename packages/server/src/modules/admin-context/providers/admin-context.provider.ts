@@ -875,6 +875,24 @@ export class AdminContextProvider {
   }
 
   /**
+   * The owner's ledger lock date, read inside the caller's transaction with the admin-context row
+   * locked until that transaction ends. `moveLedgerLock` takes the same row lock, so the lock
+   * cannot move between a check made on this date and a write that follows it on `client`.
+   */
+  public async getLedgerLockForUpdate(
+    client: Parameters<typeof getLedgerLockForUpdate.run>[1],
+  ): Promise<TimelessDateString | null> {
+    const ownerId = await this.resolveOwnerIdForRequest();
+    const [current] = await getLedgerLockForUpdate.run({ ownerId }, client);
+    if (!current) {
+      throw new GraphQLError('Admin context not found for the authenticated user.', {
+        extensions: { code: 'FORBIDDEN' },
+      });
+    }
+    return current.ledger_lock ?? null;
+  }
+
+  /**
    * Applies a change to the tenant's securities context. Read, merged and written back whole, from
    * the stored row rather than the request cache, and with the row locked for the duration: two
    * requests patching different keys at once must not overwrite each other.
