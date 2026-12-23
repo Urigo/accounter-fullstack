@@ -396,5 +396,22 @@
   "Securities fair value and currency revaluation (unrealized)": "שווי הוגן והערכה מחדש של מטבע בניירות ערך (לא ממומש)",
   "No movements in the year": "אין תנועות בשנה",
   "Deductible expenses": "הוצאות מוכרות",
-  "Select the charge for merging": "בחירת החיוב למיזוג"
+  "Select the charge for merging": "בחירת החיוב למיזוג",
+  "Accounts on the other side of {branch}": "חשבונות בצד השני של {branch}",
+  "Show the accounts under this branch whose balance is on the other side under another branch, as audited statements split suppliers paid ahead from the suppliers owed. Each account stays placed here; the report shows it, and sums it, under the other branch while its balance is on that side.": "הצגת החשבונות שבענף זה שיתרתם בצד השני תחת ענף אחר, כפי שהדוחות המבוקרים מפרידים ספקים ששולמו מראש מהספקים שלהם העסק חייב. כל חשבון נשאר משויך לכאן; הדו\"ח מציג אותו, ומסכם אותו, תחת הענף האחר כל עוד יתרתו בצד זה.",
+  "Accounts with": "חשבונות עם",
+  "No split: every account stays here": "ללא פיצול: כל החשבונות נשארים כאן",
+  "A debit balance": "יתרת חובה",
+  "A credit balance": "יתרת זכות",
+  "Are shown under": "מוצגים תחת",
+  "Choose a branch": "בחרו ענף",
+  "Add the branch for the other side to the report first.": "הוסיפו קודם לדו\"ח את הענף של הצד השני.",
+  "Debit balances: {branch}": "יתרות חובה: {branch}",
+  "Credit balances: {branch}": "יתרות זכות: {branch}",
+  "Accounts under this branch with a debit balance are shown and summed under {branch}": "חשבונות בענף זה עם יתרת חובה מוצגים ומסוכמים תחת {branch}",
+  "Accounts under this branch with a credit balance are shown and summed under {branch}": "חשבונות בענף זה עם יתרת זכות מוצגים ומסוכמים תחת {branch}",
+  "Accounts on the other side…": "חשבונות בצד השני…",
+  "Placed under {branch}": "משויך לענף {branch}",
+  "Shown here because its balance is a debit": "מוצג כאן כי יתרתו בחובה",
+  "Shown here because its balance is a credit": "מוצג כאן כי יתרתו בזכות"
 }

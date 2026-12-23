@@ -171,6 +171,7 @@ export default [
               'DocumentValidationCheck',
               'DynamicReportLeafApproval',
               'DynamicReportNodeData',
+              'DynamicReportOppositeSide',
               'DynamicReportSnapshotValue',
               'EmailIngestionLogPage',
               'EmailTreatmentAttachments',

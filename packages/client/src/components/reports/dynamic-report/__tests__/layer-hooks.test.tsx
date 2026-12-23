@@ -70,6 +70,7 @@ function snapshot(
         isOpen: node.data.isOpen,
         hebrewText: null,
         sortCode: null,
+        oppositeSide: null,
       },
     })),
     values: [

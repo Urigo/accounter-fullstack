@@ -189,3 +189,38 @@ export const GhostRowWithThread: Story = {
     },
   },
 };
+
+/** A branch whose accounts with a debit balance are shown and summed under another branch. */
+export const BranchSplittingBySide: Story = {
+  args: {
+    node: {
+      id: 'suppliers',
+      parent: 'report',
+      text: 'Suppliers',
+      droppable: true,
+      data: {
+        nodeType: 'synthetic-branch',
+        isOpen: false,
+        oppositeSide: { side: 'debit', branchId: 'advances' },
+      },
+    },
+    depth: 0,
+    oppositeSideTargetText: 'Advances to suppliers',
+  },
+};
+
+/** A supplier paid ahead, shown under advances while it stays placed under Suppliers. */
+export const LeafShownApartFromItsBranch: Story = {
+  args: {
+    node: {
+      ...LEAF,
+      parent: 'advances',
+      text: 'Paid Ahead Ltd',
+      data: {
+        ...LEAF.data,
+        value: 4_300,
+        shownFrom: { branchId: 'suppliers', branchText: 'Suppliers', side: 'debit' },
+      },
+    },
+  },
+};

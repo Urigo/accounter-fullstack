@@ -35,6 +35,8 @@ interface TreePanelProps {
   onToggleExpand: (nodeId: string) => void;
   onRename?: (nodeId: string, currentName: string) => void;
   onDelete?: (nodeId: string) => void;
+  /** Opens a branch's rule for the accounts on the other side. Report tree only. */
+  onEditOppositeSide?: (nodeId: string) => void;
   /** Differences from the last saved baseline; absent while the diff is suspended. */
   diff?: ReportDiff | null;
   /** Entity ids with ledger activity that the baseline had never seen. */
@@ -132,8 +134,10 @@ function useRowCode(
 
 type RenderProps = Pick<
   TreePanelProps,
-  'editMode' | 'onToggleExpand' | 'onRename' | 'onDelete' | 'ledgerFilter'
+  'editMode' | 'onToggleExpand' | 'onRename' | 'onDelete' | 'onEditOppositeSide' | 'ledgerFilter'
 > & {
+  /** The name of each branch, for a rule to name the branch it sends accounts to. */
+  branchTextById: ReadonlyMap<string, string>;
   rowAnnotations: (node: FlatNode<CustomData>) => RowAnnotations;
   ghostIds: Set<string>;
   reviewVisibility: RowVisibility | null;
@@ -177,6 +181,12 @@ function renderSubtree(
             onToggleExpand={props.onToggleExpand}
             onRename={props.onRename}
             onDelete={props.onDelete}
+            onEditOppositeSide={props.onEditOppositeSide}
+            oppositeSideTargetText={
+              node.droppable && node.data.oppositeSide
+                ? props.branchTextById.get(node.data.oppositeSide.branchId)
+                : undefined
+            }
             annotations={props.rowAnnotations(node)}
             isForcedOpen={isForcedOpen}
             isToggleLocked={isForcedOpen && (props.lockedOpenIds?.has(node.id) ?? true)}
@@ -205,6 +215,7 @@ export function TreePanel({
   onToggleExpand,
   onRename,
   onDelete,
+  onEditOppositeSide,
   diff = null,
   newEntityIds,
   leafStatuses,
@@ -321,11 +332,18 @@ export function TreePanel({
     [rowDiff, rowApproval, rowComments, rowSortCode, rowIrsCode, treeId, ghostIds],
   );
 
+  const branchTextById = useMemo(
+    () => new Map(nodes.filter(node => node.droppable).map(node => [node.id, node.text])),
+    [nodes],
+  );
+
   const renderProps: RenderProps = {
     editMode,
     onToggleExpand,
     onRename,
     onDelete,
+    onEditOppositeSide,
+    branchTextById,
     rowAnnotations,
     ghostIds,
     reviewVisibility: treeId === 'report' ? reviewVisibility : null,
