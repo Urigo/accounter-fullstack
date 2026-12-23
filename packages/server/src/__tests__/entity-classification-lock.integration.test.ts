@@ -643,7 +643,8 @@ describe('moving a business to another sort code', () => {
       reopenTo: '2023-03-02',
     });
     expect(result.errors?.[0]?.message).toMatch(/^Businesses "/);
-    expect(result.errors?.[0]?.message).toContain('Nothing in this request was changed.');
+    expect(result.errors?.[0]?.message).toContain('are used by ledger records');
+    expect(result.errors?.[0]?.message).toContain('so their sort code cannot be changed');
     for (const key of ['businessOpen', 'businessLocked', 'businessUnused'] as const) {
       expect((await stored(key)).sort_code).toBe(FROM);
     }

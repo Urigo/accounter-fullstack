@@ -230,23 +230,31 @@ function reportedChanges(
   return changes;
 }
 
-/** `Business "Acme"`, or `Businesses "Acme", "Beta" and 3 more`. */
-function namedEntities(
+/**
+ * `Business "Acme"`, or `Businesses "Acme", "Beta" and 3 more`. Each form is one whole phrase,
+ * which the client translates.
+ */
+function describeEntities(
   entities: readonly Pick<IGetFinancialEntitiesByIdsResult, 'name' | 'type'>[],
 ): string {
   const NAMED = 5;
   const types = new Set(entities.map(entity => entity.type));
-  const [singular, plural] =
-    types.size > 1
-      ? ['Financial entity', 'Financial entities']
-      : types.has('business')
-        ? ['Business', 'Businesses']
-        : types.has('tax_category')
-          ? ['Tax category', 'Tax categories']
-          : ['Financial entity', 'Financial entities'];
-  const names = entities.slice(0, NAMED).map(entity => `"${entity.name}"`);
-  const more = entities.length - names.length;
-  return `${entities.length === 1 ? singular : plural} ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+  const type = types.size === 1 ? entities[0]?.type : undefined;
+  const names = entities
+    .slice(0, NAMED)
+    .map(entity => `"${entity.name}"`)
+    .join(', ');
+  const more = entities.length - Math.min(entities.length, NAMED);
+  if (type === 'business') {
+    if (entities.length === 1) return `Business ${names}`;
+    return more > 0 ? `Businesses ${names} and ${more} more` : `Businesses ${names}`;
+  }
+  if (type === 'tax_category') {
+    if (entities.length === 1) return `Tax category ${names}`;
+    return more > 0 ? `Tax categories ${names} and ${more} more` : `Tax categories ${names}`;
+  }
+  if (entities.length === 1) return `Financial entity ${names}`;
+  return more > 0 ? `Financial entities ${names} and ${more} more` : `Financial entities ${names}`;
 }
 
 @Injectable({
@@ -337,7 +345,6 @@ export class FinancialEntitiesProvider {
     client: PoolClient,
     entities: readonly IGetFinancialEntitiesByIdsResult[],
     params: ClassificationParams,
-    { requested = entities.length }: { requested?: number } = {},
   ): Promise<LockedPeriodClassificationError | null> {
     const changing = entities.flatMap(entity => {
       const change = classificationChange(entity, params);
@@ -389,17 +396,21 @@ export class FinancialEntitiesProvider {
     const reopenTo = refused
       .map(({ entity }) => lockedUse.reopenToByEntity.get(entity.id)!)
       .reduce((earliest, date) => (date < earliest ? date : earliest));
-    const what = (['sort code', 'IRS code'] as const).filter(field =>
-      refused.some(entry => entry.what.includes(field)),
-    );
+    const sortCodeRefused = refused.some(entry => entry.what.includes('sort code'));
+    const irsCodeRefused = refused.some(entry => entry.what.includes('IRS code'));
+    const what =
+      sortCodeRefused && irsCodeRefused
+        ? 'sort code and IRS code'
+        : sortCodeRefused
+          ? 'sort code'
+          : 'IRS code';
     return new LockedPeriodClassificationError(
       lockedPeriodClassificationMessage({
-        subject: namedEntities(refused.map(({ entity }) => entity)),
-        what: what.join(' and '),
+        subject: describeEntities(refused.map(({ entity }) => entity)),
+        what,
         ledgerLock: lockedUse.ledgerLock,
         reopenTo,
         plural: refused.length > 1,
-        note: requested > 1 ? 'Nothing in this request was changed.' : undefined,
       }),
       {
         financialEntityIds: refused.map(({ entity }) => entity.id),
@@ -426,9 +437,7 @@ export class FinancialEntitiesProvider {
     }
     await this.db.transaction(async client => {
       const entities = await getFinancialEntitiesByIds.run({ ids: financialEntityIds }, client);
-      const refusal = await this.lockedPeriodRefusal(client, entities, params, {
-        requested: financialEntityIds.length,
-      });
+      const refusal = await this.lockedPeriodRefusal(client, entities, params);
       if (refusal) {
         throw refusal;
       }

@@ -304,9 +304,6 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
     },
     batchUpdateBusinesses: async (_, { businessIds, fields }, { injector }) => {
       const { ownerId } = await injector.get(AdminContextProvider).getVerifiedAdminContext();
-      // sequential: the external green-invoice sync inside updateSingleBusiness is not behind
-      // the DB mutex, so a concurrent Promise.all would fire those calls in parallel, and a
-      // failure mid-batch should stop rather than leave more partial updates behind
       // A classification change the locked period does not allow refuses the whole batch before
       // anything is written, naming every business in the way, rather than stopping part way at
       // the first of them.
@@ -315,6 +312,9 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
         ...irsCodeUpdateParams(fields),
       });
       const updatedBusinesses: IGetBusinessesByIdsResult[] = [];
+      // sequential: the external green-invoice sync inside updateSingleBusiness is not behind
+      // the DB mutex, so a concurrent Promise.all would fire those calls in parallel, and a
+      // failure mid-batch should stop rather than leave more partial updates behind
       for (const businessId of businessIds) {
         updatedBusinesses.push(await updateSingleBusiness(injector, businessId, ownerId, fields));
       }

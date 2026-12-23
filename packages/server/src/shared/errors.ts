@@ -28,6 +28,9 @@ export class LockedPeriodClassificationError extends GraphQLError {
 /**
  * The text of a `LockedPeriodClassificationError`: what cannot be changed, the lock date, the date
  * the ledger has to be reopened to and where that is done. One wording for every such refusal.
+ *
+ * The singular and the plural are each one whole sentence, so the client can translate them
+ * (`packages/client/src/i18n/server-he`); `subject` and `what` are phrases it translates too.
  */
 export function lockedPeriodClassificationMessage({
   subject,
@@ -35,7 +38,6 @@ export function lockedPeriodClassificationMessage({
   ledgerLock,
   reopenTo,
   plural = false,
-  note,
 }: {
   /** What the change is made to, as the sentence starts: `Sort code 990 (Financing)` */
   subject: string;
@@ -46,11 +48,10 @@ export function lockedPeriodClassificationMessage({
   reopenTo: string;
   /** The subject names more than one thing */
   plural?: boolean;
-  /** A sentence added after the refusal itself */
-  note?: string;
 }): string {
-  const [is, its] = plural ? ['are', 'their'] : ['is', 'its'];
-  return `${subject} ${is} used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so ${its} ${what} cannot be changed.${note ? ` ${note}` : ''} The change would affect the reports of every year from ${its} first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`;
+  return plural
+    ? `${subject} are used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so their ${what} cannot be changed. The change would affect the reports of every year from their first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`
+    : `${subject} is used by ledger records in the locked period (the ledger is locked until ${ledgerLock}), so its ${what} cannot be changed. The change would affect the reports of every year from its first record on, not only the last locked year. To make it anyway: in the annual audit screen, step 8 (Lock Ledger), reopen the ledger with ${reopenTo} as the new lock date and a reason (unlockLedger, which is logged), make the change, then lock the ledger again.`;
 }
 
 export function errorSimplifier(message: string, error: unknown): GraphQLError {

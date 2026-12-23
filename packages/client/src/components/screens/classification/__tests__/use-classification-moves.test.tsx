@@ -252,7 +252,7 @@ describe('useClassificationMoves', () => {
       'Could not move 1 of 2 entities',
       {
         description: 'Business "Acme" is used by ledger records in the locked period',
-        duration: 100_000,
+        duration: Infinity,
         closeButton: true,
       },
     ]);

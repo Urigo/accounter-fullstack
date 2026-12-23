@@ -232,7 +232,7 @@ export function useClassificationMoves({
           // The ledger lock's refusal says what to do about it (which entities, the date to reopen
           // the ledger to): it stays until the user closes it.
           lockRefused
-            ? { description: error, duration: 100_000, closeButton: true }
+            ? { description: error, duration: Infinity, closeButton: true }
             : { description: error, duration: 10_000 },
         );
       }
@@ -283,7 +283,7 @@ export function useClassificationMoves({
               what: nouns(itemsMoved),
             }),
             lockRefusedUndo
-              ? { description: firstError, duration: 100_000, closeButton: true }
+              ? { description: firstError, duration: Infinity, closeButton: true }
               : { description: firstError, duration: 10_000 },
           );
         } else {
