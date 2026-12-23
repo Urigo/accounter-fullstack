@@ -4,6 +4,9 @@
     "erasableSyntaxOnly": true,
     "lib": ["es2024"],
     "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    // The published package has no `src` for a source map to point at.
+    "sourceMap": false,
     "rootDir": "./src"
   },
   "include": ["src"],
