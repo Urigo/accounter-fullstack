@@ -60,26 +60,17 @@ describe('securityExecutionEventDate', () => {
     });
   });
 
-  it('is the trade date of a dividend, whatever payment and value dates the bank reports', () => {
-    expect(
-      securityExecutionEventDate(execution({ trade_type: 'דבידנד תשלום', payment_date: PAID })),
-    ).toEqual({ date: TRADE, source: 'TRADE_DATE' });
-  });
-
-  it('is the payment date of an interest payment', () => {
-    expect(
-      securityExecutionEventDate(execution({ trade_type: 'ריבית תשלום', payment_date: PAID })),
-    ).toEqual({ date: PAID, source: 'PAYMENT_DATE' });
-  });
-
-  it('is the value date of an interest payment that reports no payment date, else its trade date', () => {
-    const interest = execution({ trade_type: 'ריבית תשלום' });
-    expect(securityExecutionEventDate(interest)).toEqual({ date: SETTLED, source: 'VALUE_DATE' });
-    expect(securityExecutionEventDate({ ...interest, value_date: null })).toEqual({
-      date: TRADE,
-      source: 'TRADE_DATE',
-    });
-  });
+  it.each([
+    ['a dividend', 'דבידנד תשלום'],
+    ['an interest payment', 'ריבית תשלום'],
+  ])(
+    'is the trade date of %s, whatever payment and value dates the bank reports',
+    (_, tradeType) => {
+      expect(
+        securityExecutionEventDate(execution({ trade_type: tradeType, payment_date: PAID })),
+      ).toEqual({ date: TRADE, source: 'TRADE_DATE' });
+    },
+  );
 
   it('is the distribution date of a dividend in kind', () => {
     expect(

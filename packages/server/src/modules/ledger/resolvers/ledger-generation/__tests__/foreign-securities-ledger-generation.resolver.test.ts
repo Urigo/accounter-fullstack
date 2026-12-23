@@ -2838,7 +2838,7 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(records[2]!.description).toMatch(/^Exchange rate difference: /);
     });
 
-    it('prices an interest payment at its payment date', async () => {
+    it('prices an interest payment at its trade date, not its payment date', async () => {
       const transaction = buildTransaction({ id: 'transaction-interest', amount: '1000' });
 
       const { records, errors } = await generate({
@@ -2861,14 +2861,14 @@ describe.each(TEST_TIMEZONES)('generateLedgerRecordsForForeignSecurities (TZ=%s)
       expect(records.map(dated)).toEqual([
         expect.objectContaining({
           debit1: CLEARING,
-          debitLocal1: 3450,
-          creditLocal1: 3450,
-          invoiceDate: EVENT_DAY,
-          valueDate: EVENT_DAY,
+          debitLocal1: 3400,
+          creditLocal1: 3400,
+          invoiceDate: '2025-03-05',
+          valueDate: '2025-03-05',
         }),
         cashLegRecord({ cashIn: true, foreign: 1000, local: 3500, day: DAY }),
         {
-          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 50),
+          ...localRecord(CLEARING, EXCHANGE_RATE_TAX_CATEGORY_ID, 100),
           invoiceDate: DAY,
           valueDate: DAY,
         },
