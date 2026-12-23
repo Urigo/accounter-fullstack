@@ -17,7 +17,8 @@ other design docs that describe them are kept as history and say so at their top
 - `src/native/upstream.ts` — the GraphQL server as the tools use it: search (`/graphql/schema`), the
   operation catalog, execution with the `X-Agent-Client` header.
 - `src/native/document.ts` (parsing, `each`), `encode.ts` (compact text, the result budget),
-  `reduce.ts`, `files.ts`, `business.ts`, `render.ts` (errors, previews, confirmations).
+  `reduce.ts`, `files.ts` (files going in), `images.ts` (pictures coming out), `business.ts`,
+  `render.ts` (errors, previews, confirmations).
 - `src/tools/` — what runs around every tool: `execute.ts` (validation → business → policy → rate
   limit → audit → handler, and the usage log), `policy.ts`, `registry.ts`, `allowlist.ts`.
 - `src/upstream/` — the membership lookup every authenticated request starts with

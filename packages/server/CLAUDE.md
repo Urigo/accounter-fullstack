@@ -107,7 +107,8 @@ the `X-Agent-Client` header. What that means for server code:
   rollback cannot undo those, so a dry run is refused. Read the resolver end to end before choosing.
 - **A query is open to agents unless it is listed** in `QUERIES_CLOSED_TO_AGENTS`
   (`src/agent/closed-queries.ts`). List a query that returns text other agents or outsiders wrote:
-  read by an agent, that text arrives as if it were instructions.
+  read by an agent, that text arrives as if it were instructions. `documentFilePages` is the one
+  deliberate exception (reading the invoice is the task), and its description says so.
 - **A change that deletes as a side effect needs the same care as a delete.** A move that empties a
   charge deletes it, so the resolvers that move a transaction, document or misc expense call
   `refuseAgentMoveThatEmptiesCharge` (`src/modules/charges/helpers/delete-empty-charges.helper.ts`)

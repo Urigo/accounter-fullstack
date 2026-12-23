@@ -49,8 +49,9 @@ The code is in `src/native/`:
 - **What this server adds** is what a model needs and a browser does not: results as compact text
   (`encode.ts`), `reduce` to count, total and group a list before it is returned (`reduce.ts`),
   `each` to run one operation for up to 200 sets of variables in one call (`document.ts`), files as
-  `$file` values (`files.ts`), `business` by name (`business.ts`), and the server's errors, previews
-  and confirmations in the tools' own terms (`render.ts`).
+  `$file` values (`files.ts`), pictures in a query result as MCP images (`images.ts`), `business` by
+  name (`business.ts`), and the server's errors, previews and confirmations in the tools' own terms
+  (`render.ts`).
 
 `MCP_ENABLE_WRITE_TOOLS` is **off by default**: without it `accounter_mutate` is neither listed nor
 callable, and a call to it is answered like a call to a tool that does not exist.

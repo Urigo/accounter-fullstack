@@ -69,9 +69,16 @@ export interface ToolTextContent {
   text: string;
 }
 
+/** A picture the assistant sees, as base64. */
+export interface ToolImageContent {
+  type: 'image';
+  data: string;
+  mimeType: string;
+}
+
 /** MCP `tools/call` result. */
 export interface ToolResult {
-  content: ToolTextContent[];
+  content: Array<ToolTextContent | ToolImageContent>;
   isError?: boolean;
   /** Optional machine-readable payload mirrored alongside the text content. */
   structuredContent?: unknown;
