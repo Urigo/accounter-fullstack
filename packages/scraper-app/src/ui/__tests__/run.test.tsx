@@ -91,6 +91,41 @@ describe('Run screen', () => {
     );
   });
 
+  it('"Last N months" starts from the Settings default and is what run-start sends', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 11));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (url: string) =>
+          ({
+            ok: true,
+            json: async () =>
+              url === '/api/vault/settings'
+                ? { defaultDateRangeMonths: 24 }
+                : [{ id: 'src-1', type: 'leumi', username: 'u', password: 'p' }],
+          }) as Response,
+      ),
+    );
+
+    try {
+      render(<RunWithSocket />);
+      await waitFor(() =>
+        expect((screen.getByLabelText('months') as HTMLInputElement).value).toBe('24'),
+      );
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^run$/i })).toBeTruthy());
+
+      await userEvent.click(screen.getByRole('button', { name: /^run$/i }));
+
+      expect(ws().sent).toContainEqual(
+        // 24 months back; the day can shift by one with the time zone (`toISOString`).
+        expect.objectContaining({ type: 'run-start', dateFrom: expect.stringMatching(/^2024-12-1[01]$/) }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('task-pending → task-running → TaskRow shows correct states', async () => {
     render(<RunWithSocket />);
     await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
@@ -310,6 +345,27 @@ describe('Run screen', () => {
     push({ type: 'task-restatements-resolved', sourceId: 'src-1' });
     await waitFor(() => expect(screen.getByText('Running…')).toBeTruthy());
     expect(screen.queryByRole('button', { name: /skip all/i })).toBeNull();
+  });
+
+  it('task-notice → shown in the source\'s section', async () => {
+    render(<RunWithSocket />);
+    await waitFor(() => screen.getByRole('button', { name: /^run$/i }));
+
+    push({ type: 'task-pending', sourceId: 'src-1' });
+    push({
+      type: 'task-notice',
+      sourceId: 'src-1',
+      message: 'This bank serves 36 months back at most: read from 2023-12-12 instead of 2022-01-01.',
+    });
+
+    await waitFor(() => expect(screen.getByText(/serves 36 months back at most/)).toBeTruthy());
+  });
+
+  it('"Last N months" accepts more than 24: each source applies its own limit', async () => {
+    render(<RunWithSocket />);
+    const input = (await waitFor(() => screen.getByLabelText('months'))) as HTMLInputElement;
+
+    expect(input.max).toBe('');
   });
 
   it('task-blocked → TaskRow shows yellow with account IDs', async () => {
