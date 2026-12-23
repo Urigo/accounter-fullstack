@@ -7,6 +7,7 @@ import { Calendar, Download, Loader2 } from 'lucide-react';
 import { useQuery } from 'urql';
 import { UniformFormatDocument } from '../../../gql/graphql.js';
 import { downloadFile, type TimelessDateString } from '../../../helpers/index.js';
+import { encodeIso88598 } from '../../../helpers/iso-8859-8.js';
 import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -74,36 +75,27 @@ export function UniformFormatFilesDownloadModal({
           return;
         }
 
-        // `iconv-lite` (and its Node polyfills) is only needed to encode the downloads, so it is
-        // loaded on demand instead of shipping in the initial bundle.
-        import('iconv-lite')
-          .then(({ default: iconv }) => {
-            // Create files from the response data
-            const bkmvdataFile = new File(
-              [new Uint8Array(iconv.encode(bkmvdata, 'ISO-8859-8'))],
-              'bkmvdata.txt',
-              {
-                type: 'text/plain',
-              },
-            );
-            const iniFile = new File([new Uint8Array(iconv.encode(ini, 'ISO-8859-8'))], 'ini.txt', {
-              type: 'text/plain',
-            });
+        try {
+          // Create files from the response data
+          const bkmvdataFile = new File([encodeIso88598(bkmvdata)], 'bkmvdata.txt', {
+            type: 'text/plain',
+          });
+          const iniFile = new File([encodeIso88598(ini)], 'ini.txt', { type: 'text/plain' });
 
-            // Download both files
-            downloadFile(iniFile);
-            setTimeout(() => downloadFile(bkmvdataFile), 100); // Small delay to avoid browser blocking
+          // Download both files
+          downloadFile(iniFile);
+          setTimeout(() => downloadFile(bkmvdataFile), 100); // Small delay to avoid browser blocking
 
-            // Close modal and reset form
-            onOpenChange(false);
-            setFromDate(defaultFromDate);
-            setToDate(defaultToDate);
-          })
-          .catch(error => {
-            setFormError(t('Failed to encode the files. Please try again.'));
-            console.error('Encoding error:', error);
-          })
-          .finally(() => setIsLoading(false));
+          // Close modal and reset form
+          onOpenChange(false);
+          setFromDate(defaultFromDate);
+          setToDate(defaultToDate);
+        } catch (error) {
+          setFormError(t('Failed to encode the files. Please try again.'));
+          console.error('Encoding error:', error);
+        } finally {
+          setIsLoading(false);
+        }
       } else if (uniformFormatResult.stale && !uniformFormatResult.data?.uniformFormat) {
         setFormError(t('No data returned from the server. Please try again.'));
         setIsLoading(false);

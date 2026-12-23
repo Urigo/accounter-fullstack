@@ -5,6 +5,7 @@ import {
   specificationKey,
   weighKeys,
 } from '../vitest-duration-sequencer.js';
+import { moduleCost } from '../vitest-durations-reporter.js';
 
 const items = (weights: number[]) =>
   weights.map((weight, i) => ({ key: `file-${String(i).padStart(3, '0')}`, weight, item: i }));
@@ -58,5 +59,18 @@ describe('the recorded durations', () => {
     );
     expect(own).toBe('unit:scripts/__tests__/vitest-duration-sequencer.test.ts');
     expect(keys.every(key => /^[a-z-]+:[^:]+$/.test(key))).toBe(true);
+  });
+});
+
+describe('moduleCost', () => {
+  it('counts every part of a file’s time, its imports included', () => {
+    const diagnostic = {
+      environmentSetupDuration: 10.4,
+      prepareDuration: 20,
+      setupDuration: 30,
+      collectDuration: 400,
+      duration: 40,
+    } as Parameters<typeof moduleCost>[0];
+    expect(moduleCost(diagnostic)).toBe(500);
   });
 });

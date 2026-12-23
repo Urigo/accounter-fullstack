@@ -12,7 +12,8 @@
  * checked into the repository, never from a cache a runner restores on its own. A file with no
  * recorded duration (a new test) counts as the median of the ones that have one, so the split
  * stays complete and deterministic however old the record is. A stale record only makes the split
- * less even. Refresh it with `yarn test:durations` after a full local run.
+ * less even. Each CI shard records its files' durations (`vitest-durations-reporter.ts`, which
+ * counts their import time too); `yarn test:durations` writes them into the record.
  */
 import { readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';

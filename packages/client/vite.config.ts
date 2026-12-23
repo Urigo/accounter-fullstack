@@ -1,7 +1,6 @@
 import path from 'node:path';
 import relay from 'rolldown-plugin-relay';
 import { defineConfig } from 'vite';
-import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { loadEnvFiles } from '../migrations/src/env-files.js';
@@ -46,19 +45,6 @@ export default defineConfig({
         module: 'src/components/screens/tax-categories/tax-category.tsx',
       },
     ]),
-    nodePolyfills({
-      include: ['path', 'stream', 'util'],
-      exclude: ['http'],
-      globals: {
-        Buffer: true,
-        global: true,
-        process: true,
-      },
-      overrides: {
-        fs: 'memfs',
-      },
-      protocolImports: true,
-    }),
   ],
   resolve: {
     alias: {

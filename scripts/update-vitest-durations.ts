@@ -1,46 +1,37 @@
 /**
- * Writes `scripts/vitest-durations.json` from the durations vitest recorded on this machine, for
- * `vitest-duration-sequencer.ts` to split the CI shards with.
+ * Writes `scripts/vitest-durations.json`, the per-file durations `vitest-duration-sequencer.ts`
+ * splits the CI shards by, from files `vitest-durations-reporter.ts` wrote.
  *
- * vitest keeps each file's last duration in `results.json` under its cache folder
- * (`node_modules/.vite/vitest/<hash>/`). Run the projects CI shards first, then this:
+ * Usage: `yarn test:durations <file or folder>...`. A folder is searched for `*.json` files. The
+ * usual source is a CI run's shards, whose files are uploaded as `vitest-durations-<shard>`:
  *
- *   yarn vitest run --project unit --project client --project integration
- *   yarn test:durations
+ *   gh run download <run id> -p 'vitest-durations-*' -D /tmp/vitest-durations
+ *   yarn test:durations /tmp/vitest-durations
  *
- * Only the relative weights matter, so a local run is good enough. A file this run did not record
- * keeps the duration it already had; one whose test file is gone is dropped.
+ * Every file the inputs list gets their duration. One they don't list keeps the duration it had,
+ * and one whose test file is gone is dropped.
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DURATIONS_FILE, type DurationsFile } from './vitest-duration-sequencer.js';
 
 const root = resolve(import.meta.dirname, '..');
-const cacheRoot = join(root, 'node_modules/.vite/vitest');
 
-function findResultFiles(dir: string): string[] {
-  let entries: string[];
-  try {
-    entries = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return entries.flatMap(entry => {
-    const path = join(dir, entry);
-    if (entry === 'results.json') return [path];
-    return statSync(path).isDirectory() ? findResultFiles(path) : [];
+function findJsonFiles(path: string): string[] {
+  if (!statSync(path).isDirectory()) return [path];
+  return readdirSync(path).flatMap(entry => {
+    const child = join(path, entry);
+    return statSync(child).isDirectory()
+      ? findJsonFiles(child)
+      : entry.endsWith('.json')
+        ? [child]
+        : [];
   });
 }
 
-interface ResultsJson {
-  projects?: Record<string, { files?: Record<string, { duration?: number }> }>;
-}
-
-const resultFiles = findResultFiles(cacheRoot).sort(
-  (a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs,
-);
-if (resultFiles.length === 0) {
-  console.error(`No results.json under ${cacheRoot}: run the test projects first.`);
+const inputs = process.argv.slice(2).flatMap(arg => findJsonFiles(resolve(arg)));
+if (inputs.length === 0) {
+  console.error('Usage: yarn test:durations <file or folder>... (see the header of this script)');
   process.exit(1);
 }
 
@@ -53,16 +44,13 @@ try {
 }
 
 const merged = new Map(Object.entries(existing));
-let recorded = 0;
-// Oldest first, so the latest run wins for a file several runs recorded.
-for (const file of resultFiles) {
-  const { projects = {} } = JSON.parse(readFileSync(file, 'utf8')) as ResultsJson;
-  for (const [project, { files = {} }] of Object.entries(projects)) {
-    for (const [path, { duration }] of Object.entries(files)) {
-      if (typeof duration !== 'number' || project === 'demo-seed') continue;
-      merged.set(`${project}:${path}`, Math.round(duration));
-      recorded++;
-    }
+const fresh = new Set<string>();
+for (const input of inputs) {
+  const { durations = {} } = JSON.parse(readFileSync(input, 'utf8')) as Partial<DurationsFile>;
+  for (const [key, ms] of Object.entries(durations)) {
+    if (typeof ms !== 'number') continue;
+    merged.set(key, Math.round(ms));
+    fresh.add(key);
   }
 }
 
@@ -73,4 +61,6 @@ for (const key of merged.keys()) {
 const durations = Object.fromEntries([...merged].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 const out: DurationsFile = { durations };
 writeFileSync(join(root, DURATIONS_FILE), `${JSON.stringify(out, null, 2)}\n`);
-console.log(`Wrote ${merged.size} durations (${recorded} from this run) to ${DURATIONS_FILE}.`);
+console.log(
+  `Wrote ${merged.size} durations to ${DURATIONS_FILE}: ${fresh.size} from ${inputs.length} input files.`,
+);
