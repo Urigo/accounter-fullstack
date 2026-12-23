@@ -365,20 +365,3 @@ export const newDocumentDraft = graphql`
     linkType
   }
 `;
-
-export const taxCategoryFormFields = graphql`
-  fragment sharedFragments_TaxCategoryFormFields on TaxCategory {
-    id
-    ownerId
-    name
-    sortCode {
-      id
-      key
-      name
-    }
-    irsCode
-    taxExcluded
-    revalueAtYearEnd
-    isActive
-  }
-`;
