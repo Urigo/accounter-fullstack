@@ -22,6 +22,9 @@ const SECURITIES = 'tax-category-securities-usd';
 const SALE_GAIN = 'tax-category-securities-sale-gain';
 const SALE_EXCHANGE = 'tax-category-securities-sale-exchange';
 const FOREIGN_DIVIDEND = 'tax-category-foreign-dividend';
+const DIVIDEND_WITHHOLDING = 'tax-category-foreign-dividend-withholding';
+const FEES = 'tax-category-securities-fees';
+const CONSULTANCY = 'tax-category-financial-consultancy';
 const INCOME = 'tax-category-income';
 const BANK = 'bank-account';
 
@@ -48,6 +51,9 @@ function mockInjector(
               FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN: SALE_EXCHANGE,
               FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS: SALE_EXCHANGE,
               FOREIGN_DIVIDEND_INCOME: FOREIGN_DIVIDEND,
+              FOREIGN_DIVIDEND_WITHHOLDING_TAX: DIVIDEND_WITHHOLDING,
+              FOREIGN_SECURITIES_FEES: FEES,
+              FINANCIAL_CONSULTANCY: CONSULTANCY,
             },
           },
         }),
@@ -69,7 +75,7 @@ function mockInjector(
   return { get: (token: unknown) => providers.get(token) } as unknown as Injector;
 }
 
-const BALANCE_SHEET = new Set([BANK, ADJUSTMENT, SECURITIES]);
+const BALANCE_SHEET = new Set([BANK, ADJUSTMENT, SECURITIES, DIVIDEND_WITHHOLDING]);
 
 /** A record debiting one entity and crediting another, in shekels */
 function record(debit: string, credit: string, amount: number): DecoratedLedgerRecord {
@@ -246,5 +252,44 @@ describe('calculateTaxAmounts with a securities capital result', () => {
     expect(result.capitalLossOffset).toBeCloseTo(150, 6);
     expect(result.capitalLoss).toBeCloseTo(2750, 6);
     expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 400 * 0.23, 6);
+    expect(result.foreignTaxCredit).toBe(0);
+  });
+
+  it('adds the securities expenses to the capital loss, not to the other income', async () => {
+    const records = [
+      record(BANK, INCOME, 1000),
+      regularRateRecord(BANK, DEPOSIT_INTEREST, 400),
+      regularRateRecord(SALE_EXCHANGE, SECURITIES, 2900),
+      regularRateRecord(CONSULTANCY, BANK, 150),
+      // trading fees on a sort code with no tax treatment (990)
+      record(FEES, BANK, 50),
+    ];
+    const profitBeforeTax = 1000 + 400 - 2900 - 150 - 50;
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, profitBeforeTax);
+
+    expect(result.securitiesCapitalResult.amount).toBeCloseTo(-3100, 6);
+    expect(result.taxableIncomeAmount).toBeCloseTo(1000, 6);
+    expect(result.capitalLoss).toBeCloseTo(3100, 6);
+    // the deposit interest is taxed in full: the expenses do not lower it
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 400 * 0.23, 6);
+  });
+
+  it('credits the foreign tax withheld on dividends and spares the income it covers', async () => {
+    const records = [
+      regularRateRecord(BANK, DEPOSIT_INTEREST, 400),
+      // 150 of dividends, 23 of them withheld abroad: the tax on 100
+      regularRateRecord(BANK, FOREIGN_DIVIDEND, 127),
+      regularRateRecord(DIVIDEND_WITHHOLDING, FOREIGN_DIVIDEND, 23),
+      regularRateRecord(SALE_EXCHANGE, SECURITIES, 2900),
+    ];
+    const profitBeforeTax = 400 + 150 - 2900;
+
+    const result = await calculateTaxAmounts(injector(), 2025, records, 0, 0, profitBeforeTax);
+
+    expect(result.capitalLossOffset).toBeCloseTo(50, 6);
+    expect(result.capitalLoss).toBeCloseTo(2850, 6);
+    expect(result.currentTaxExpense).toBeCloseTo(500 * 0.23, 6);
+    expect(result.foreignTaxCredit).toBeCloseTo(23, 6);
   });
 });

@@ -88,6 +88,7 @@ export const taxReport: ResolverFn<
       specialTaxableIncomeLoss,
       capitalLossOffset,
       capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
@@ -124,6 +125,7 @@ export const taxReport: ResolverFn<
       specialTaxableIncomeLoss,
       capitalLossOffset,
       capitalLoss,
+      foreignTaxCredit,
       mixedRateLoss,
     });
   }
@@ -279,6 +281,12 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.capitalLoss, defaultLocalCurrency);
+  },
+  foreignTaxCredit: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.foreignTaxCredit, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector
