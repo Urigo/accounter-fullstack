@@ -372,6 +372,37 @@ query searchTransactions($filters: TransactionsFilters!) {
   {
     document: `
 """
+The SWIFT message behind foreign bank transfers (wires): who sent it as written, the sender's
+reference, ordered and settled amounts, the banks on the way, and what it was for. Use it to match a
+transfer to its payment or tell equal transfers apart. Filter by byChargeIds or dates; swiftTransfer
+is on the transfer's fee line and null on every other transaction. Not paginated.
+"""
+query swiftTransferDetails($filters: TransactionsFilters!) {
+  transactionsByFilters(filters: $filters) {
+    id
+    chargeId
+    eventDate
+    amount { raw currency }
+    referenceKey
+    swiftTransfer {
+      orderingCustomer
+      sendersReference
+      instructedAmount
+      valueDateAndAmount
+      orderingInstitution
+      sendersCorrespondent
+      beneficiaryCustomer
+      remittanceInformation
+      detailsOfCharges
+      sendersCharges
+      senderToReceiverInformation
+    }
+  }
+}`,
+  },
+  {
+    document: `
+"""
 Unassigned bank lines: bank and card transactions that have no counterparty yet, grouped by
 similar bank description, largest group first: where to start categorising in bulk. A group gives
 its count, totals per currency and up to $sampleSize (max 500) transaction ids. Assign a business

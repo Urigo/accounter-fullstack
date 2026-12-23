@@ -274,6 +274,7 @@ export default [
               'SuggestionTransactionRule',
               'Suggestions',
               'SuggestionsEmailListenerConfig',
+              'SwiftTransferDetails',
               'SwiftTransferStatus',
               'TaxAdvancesRate',
               'TaxIncentiveApproval',
