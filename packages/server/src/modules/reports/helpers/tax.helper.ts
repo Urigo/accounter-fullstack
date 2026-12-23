@@ -213,13 +213,17 @@ export async function calculateTaxAmounts(
   // The realized result of securities sales, with the exchange rate part of it: a capital gain
   // or loss. A capital gain is taxed at the regular rate, and a capital loss is never offset
   // against business income, so the result belongs with the regular-rate income whatever sort
-  // code its tax categories are on
+  // code its tax categories are on. The securities expenses (trading fees, investment management)
+  // are part of that computation: they lower a capital gain and add to a capital loss, and are
+  // deducted from no other income (the accountant's ruling)
   const securitiesCapitalTaxCategoryIds = new Set(
     [
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_LOSS,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_GAIN,
       securitiesTaxCategories.FOREIGN_SECURITIES_SALE_EXCHANGE_LOSS,
+      securitiesTaxCategories.FOREIGN_SECURITIES_FEES,
+      securitiesTaxCategories.FINANCIAL_CONSULTANCY,
     ].filter(Boolean),
   );
   // The dividends and interest of securities a capital loss of the same year may be offset
@@ -316,6 +320,34 @@ export async function calculateTaxAmounts(
 
   businessTripsExcessExpensesAmount += businessTripsExcludedAmount;
 
+  // The foreign securities income by kind, each with the foreign tax withheld on it: the tax is
+  // credited against the Israeli tax on that kind of income only. The withheld tax is what the
+  // year's ledger debited on the withholding tax category, on any sort code
+  const securitiesIncomeForeignTax = (
+    [
+      ['FOREIGN_DIVIDEND_INCOME', 'FOREIGN_DIVIDEND_WITHHOLDING_TAX'],
+      ['FOREIGN_BOND_INTEREST_INCOME', 'FOREIGN_BOND_WITHHOLDING_TAX'],
+    ] as const
+  ).flatMap(([incomeKey, withholdingKey]) => {
+    const incomeId = securitiesTaxCategories[incomeKey];
+    const withholdingId = securitiesTaxCategories[withholdingKey];
+    if (!incomeId || !withholdingId) {
+      return [];
+    }
+    const [income, foreignTax] = amountByFinancialEntityIdAndSortCodeValidations(
+      decoratedLedgerRecords,
+      [
+        {
+          rule: (taxCategoryId, sortCode) =>
+            taxCategoryId === incomeId && regularRateIncomeSortCodes.has(sortCode),
+          negate: false,
+        },
+        { rule: taxCategoryId => taxCategoryId === withholdingId, negate: true },
+      ],
+    );
+    return [{ income, foreignTax }];
+  });
+
   const researchAndDevelopmentExpensesForTax =
     threeYearsResearchAndDevelopmentExpensesForTax + yearlyRndExcludedRnd;
 
@@ -348,6 +380,7 @@ export async function calculateTaxAmounts(
     specialTaxRate: regularTaxRate,
     capitalResultAmount: securitiesCapitalResult.amount,
     capitalLossOffsetRoom: securitiesIncome.amount,
+    securitiesIncomeForeignTax,
   });
 
   return {
@@ -426,9 +459,16 @@ function taxBasket(basket: TaxBasketKey, income: number, rate: number, capitalGa
  * Income Tax Ordinance. What is left is the `CAPITAL` basket: a loss carried forward against
  * capital gains only (section 92(b)), which no other income of this year or a later one absorbs.
  *
+ * Foreign tax withheld on securities income (`securitiesIncomeForeignTax`) is credited against the
+ * Israeli tax on that kind of income, up to that tax. The income whose tax the credit covers
+ * (the credit ÷ the rate) is not offset by the capital loss: the offset would save no tax there,
+ * and would use up loss that can be carried forward.
+ *
  * - `taxBaskets`: the baskets with their income, tax and loss.
  * - `currentTaxExpense`: the tax of the year, before any carried loss is used (see
- *   `computeDeferredTax`); never negative.
+ *   `computeDeferredTax`) and before the foreign tax credit; never negative.
+ * - `foreignTaxCredit`: the foreign tax credited against `currentTaxExpense`: a part of the year's
+ *   tax that was already paid abroad, never more than the tax of the basket the income is in.
  * - `taxableLoss`: the year's losses over its baskets, as a positive amount, or 0.
  * - `taxableIncomeLoss` / `specialTaxableIncomeLoss`: the loss of each income, or 0, without the
  *   capital loss. With one rate the single loss is reported as `taxableIncomeLoss`.
@@ -444,6 +484,7 @@ export function computeCurrentTax({
   specialTaxRate,
   capitalResultAmount = 0,
   capitalLossOffsetRoom = 0,
+  securitiesIncomeForeignTax = [],
 }: {
   taxableIncomeAmount: number;
   taxRate: number;
@@ -453,8 +494,20 @@ export function computeCurrentTax({
   capitalResultAmount?: number;
   /** The securities dividends and interest, included in `specialTaxableIncomeAmount` */
   capitalLossOffsetRoom?: number;
+  /**
+   * The securities income by kind (each a part of `capitalLossOffsetRoom`), with the foreign tax
+   * withheld on it
+   */
+  securitiesIncomeForeignTax?: readonly { income: number; foreignTax: number }[];
 }) {
   const separateBaskets = taxRate !== specialTaxRate;
+  // the foreign tax a kind of income can use: no more than the tax on that income
+  const creditableForeignTax = securitiesIncomeForeignTax.reduce(
+    (total, { income, foreignTax }) =>
+      total + Math.min(Math.max(0, foreignTax), Math.max(0, income) * specialTaxRate),
+    0,
+  );
+  const incomeCoveredByForeignTax = specialTaxRate > 0 ? creditableForeignTax / specialTaxRate : 0;
   const capitalGain = Math.max(0, capitalResultAmount);
   const capitalLossOfYear = Math.max(0, -capitalResultAmount);
   // the regular-rate income before the capital loss: the loss lowers it only through the offset
@@ -462,7 +515,7 @@ export function computeCurrentTax({
   const offsetBasketIncome = separateBaskets ? specialIncome : taxableIncomeAmount + specialIncome;
   const capitalLossOffset = Math.min(
     capitalLossOfYear,
-    Math.max(0, capitalLossOffsetRoom),
+    Math.max(0, capitalLossOffsetRoom - incomeCoveredByForeignTax),
     Math.max(0, offsetBasketIncome),
   );
   const capitalLoss = capitalLossOfYear - capitalLossOffset;
@@ -479,6 +532,9 @@ export function computeCurrentTax({
       : rateBaskets;
 
   const lossOf = (key: TaxBasketKey) => taxBaskets.find(({ basket }) => basket === key)?.loss ?? 0;
+  // the securities income is in the regular-rate basket, or in the single one
+  const securitiesBasketTax =
+    rateBaskets.find(({ basket }) => basket !== 'PREFERRED_RATE')?.tax ?? 0;
 
   return {
     taxBaskets,
@@ -488,6 +544,7 @@ export function computeCurrentTax({
     specialTaxableIncomeLoss: lossOf('REGULAR_RATE'),
     capitalLossOffset,
     capitalLoss,
+    foreignTaxCredit: Math.min(creditableForeignTax, securitiesBasketTax),
     mixedRateLoss:
       separateBaskets &&
       rateBaskets.some(({ loss }) => loss > 0) &&

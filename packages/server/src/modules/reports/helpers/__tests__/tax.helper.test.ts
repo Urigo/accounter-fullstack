@@ -527,6 +527,91 @@ describe('computeCurrentTax with a securities capital result', () => {
   });
 });
 
+describe('computeCurrentTax with foreign tax withheld on securities income', () => {
+  const twoRates = { taxRate: 0.075, specialTaxRate: 0.23 };
+
+  it('keeps the income the foreign tax covers out of the capital loss offset, and credits the tax', () => {
+    // regular-rate income: 400 deposit interest, 150 dividends with 23 of foreign tax withheld
+    // (the tax on 100 of them), and a 3,100 capital loss
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: -1800,
+      specialTaxableIncomeAmount: 400 + 150 - 3100,
+      capitalResultAmount: -3100,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 23 }],
+    });
+
+    expect(result.capitalLossOffset).toBeCloseTo(50);
+    expect(result.capitalLoss).toBeCloseTo(3050);
+    // the deposit interest and the covered dividends are taxed; the credit pays for the latter
+    expect(result.currentTaxExpense).toBeCloseTo(500 * 0.23);
+    expect(result.foreignTaxCredit).toBeCloseTo(23);
+  });
+
+  it('credits no more foreign tax than the tax on the income it was withheld on', () => {
+    // 60 withheld on 150 of dividends, whose tax is 34.5; the tax on the interest is not touched
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 400 + 150 - 300,
+      capitalResultAmount: -300,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 60 }],
+    });
+
+    // the whole dividend is covered, so none of the loss is used on it
+    expect(result.capitalLossOffset).toBe(0);
+    expect(result.capitalLoss).toBe(300);
+    expect(result.foreignTaxCredit).toBeCloseTo(150 * 0.23);
+    expect(result.currentTaxExpense).toBeCloseTo(550 * 0.23);
+  });
+
+  it('caps each kind of income apart: excess tax on one is not credited against another', () => {
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 100 + 200,
+      capitalLossOffsetRoom: 300,
+      securitiesIncomeForeignTax: [
+        { income: 100, foreignTax: 50 },
+        { income: 200, foreignTax: 10 },
+      ],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(100 * 0.23 + 10);
+  });
+
+  it('credits no more than the tax of the basket the income is in', () => {
+    // other regular-rate expenses of 120 leave 30 of the 150 dividends taxable
+    const result = computeCurrentTax({
+      ...twoRates,
+      taxableIncomeAmount: 1000,
+      specialTaxableIncomeAmount: 150 - 120,
+      capitalLossOffsetRoom: 150,
+      securitiesIncomeForeignTax: [{ income: 150, foreignTax: 30 }],
+    });
+
+    expect(result.foreignTaxCredit).toBeCloseTo(30 * 0.23);
+    expect(result.currentTaxExpense).toBeCloseTo(1000 * 0.075 + 30 * 0.23);
+  });
+
+  it('credits nothing with no foreign tax, and ignores a refund', () => {
+    const base = {
+      ...twoRates,
+      taxableIncomeAmount: 0,
+      specialTaxableIncomeAmount: 150,
+      capitalLossOffsetRoom: 150,
+    };
+
+    expect(computeCurrentTax(base).foreignTaxCredit).toBe(0);
+    expect(
+      computeCurrentTax({ ...base, securitiesIncomeForeignTax: [{ income: 150, foreignTax: -5 }] })
+        .foreignTaxCredit,
+    ).toBe(0);
+  });
+});
+
 describe('computeDeferredTax with a carried capital loss', () => {
   it('books an asset for the capital loss the year could not offset', () => {
     expect(
