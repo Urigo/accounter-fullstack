@@ -4,6 +4,7 @@ import { EditTagFieldsFragmentDoc, type UpdateTagFieldsInput } from '../../../gq
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateTag } from '../../../hooks/use-update-tag.js';
+import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
 import { Input } from '../../ui/input.js';
 import { SimpleGrid, TagInput } from '../index.js';
@@ -81,20 +82,16 @@ export const EditTag = ({ onDone, data, close }: Props): ReactElement => {
           </SimpleGrid>
         </div>
         <div className="mt-10 mb-5 flex justify-center gap-5">
-          <button
+          <Button
             type="submit"
-            className="mt-8 text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
+            className="mt-8"
             disabled={isTagLoading || Object.keys(dirtyFields).length === 0}
           >
             Accept
-          </button>
-          <button
-            type="button"
-            className="mt-8 text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={close}
-          >
+          </Button>
+          <Button type="button" variant="outline" className="mt-8" onClick={close}>
             Cancel
-          </button>
+          </Button>
         </div>
       </form>
     </Form>

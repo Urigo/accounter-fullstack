@@ -271,7 +271,7 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
       >
         <div className="min-w-0 flex-1 [&>div]:h-full">
           <NumberInput
-            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100 dark:bg-transparent dark:bg-transparent"
+            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100"
             {...props}
             ref={ref}
             id={inputId}

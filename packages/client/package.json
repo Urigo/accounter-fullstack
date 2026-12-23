@@ -30,7 +30,8 @@
     "preview": "vite preview",
     "relay": "mkdir -p src/relay/__generated__ && relay-compiler",
     "storybook": "storybook dev -p 6006",
-    "storybook:build": "storybook build"
+    "storybook:build": "storybook build",
+    "sync:honeycomb": "node sync-honeycomb.ts"
   },
   "dependencies": {
     "@accounter/shaam6111-generator": "workspace:^",

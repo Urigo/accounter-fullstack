@@ -30,7 +30,7 @@ function usePrintInLight(): void {
 
 /**
  * The theme is a `dark` class on the document, which the Honeycomb tokens and the mirrored colour
- * scales in `index.css` follow. Light unless the user picks otherwise in the header.
+ * scales in `scales.css` follow. Light unless the user picks otherwise in the header.
  */
 export function ThemeProvider({ children }: { children: ReactNode }): ReactElement {
   usePrintInLight();

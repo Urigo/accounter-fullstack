@@ -12,7 +12,8 @@ const buttonVariants = cva(
           'bg-primary text-primary-foreground inset-ring inset-ring-hc-primary-edge hover:bg-hc-primary-hover active:bg-hc-primary-pressed',
         destructive:
           'bg-red-500 text-white shadow-xs hover:bg-red-500/90 focus-visible:ring-red-500/20 ',
-        outline: 'border bg-white shadow-xs hover:bg-gray-100 hover:text-gray-900 ',
+        outline:
+          'border border-hc-line-strong bg-white shadow-xs hover:bg-gray-100 hover:text-gray-900 ',
         secondary: 'bg-gray-100 text-gray-900 shadow-xs hover:bg-gray-100/80 ',
         ghost: 'hover:bg-gray-100 hover:text-gray-900 ',
         link: 'text-gray-900 underline-offset-4 hover:underline ',
