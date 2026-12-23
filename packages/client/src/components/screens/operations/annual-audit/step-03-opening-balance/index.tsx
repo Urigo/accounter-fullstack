@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, Calculator, Info } from 'lucide-react';
 import { useQuery } from 'urql';
-import { ROUTES } from '@/router/routes.js';
 import {
   AnnualAuditOpeningBalanceStatusDocument,
   AnnualAuditOpeningBalanceUserType,
   AnnualAuditStepStatus,
 } from '../../../../../gql/graphql.js';
-import type { TimelessDateString } from '../../../../../helpers/dates.js';
 import { t } from '../../../../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../../ui/alert.js';
 import { Collapsible, CollapsibleContent } from '../../../../ui/collapsible.js';
 import { ApprovalControl, gqlStatusToStepStatus } from '../approval-control.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
+import { ContinuingOpeningBalanceCheck } from './continuing-check.js';
 import { MigratingSubsteps } from './migrating-substep.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -148,41 +147,16 @@ export function Step03OpeningBalance(props: Step03Props) {
               </>
             )}
 
-            {/* ── CONTINUING: review link + approval ── */}
+            {/* ── CONTINUING: the check against the signed-off balances + approval ── */}
             {statusInfo?.userType === AnnualAuditOpeningBalanceUserType.Continuing && (
-              <>
-                <Alert className="ms-8">
-                  <Info className="h-4 w-4" />
-                  <AlertTitle>{t('Verify Prior-Year Closing Balance')}</AlertTitle>
-                  <AlertDescription className="pb-4">
-                    {t(
-                      'Prior-year closing balances are already in the system. Review the prior-year data and approve once confirmed.',
-                    )}
-                  </AlertDescription>
-                  <a
-                    href={ROUTES.REPORTS.TRIAL_BALANCE({
-                      toDate: `${year - 1}-12-31` as TimelessDateString,
-                      ownerIds: [adminBusinessId],
-                    })}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={event => event.stopPropagation()}
-                    className="text-sm text-hc-accent-fg underline-offset-4 hover:underline"
-                  >
-                    {t('View prior-year ({year}) trial balance →', { year: year - 1 })}
-                  </a>
-                </Alert>
-                <div className="ps-8">
-                  <ApprovalControl
-                    ownerId={adminBusinessId}
-                    year={year}
-                    stepId={props.id}
-                    initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
-                    initialNotes={persistedManualNotes}
-                    onSaved={setApprovalStatus}
-                  />
-                </div>
-              </>
+              <ContinuingOpeningBalanceCheck
+                ownerId={adminBusinessId}
+                year={year}
+                stepId={props.id}
+                initialStatus={persistedStep03Record?.status as AnnualAuditStepStatus}
+                initialNotes={persistedManualNotes}
+                onSaved={setApprovalStatus}
+              />
             )}
           </CollapsibleContent>
         </Collapsible>

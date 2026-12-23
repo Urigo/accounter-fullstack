@@ -1,6 +1,7 @@
 import { createModule } from 'graphql-modules';
 import { BalanceCancellationProvider } from './providers/balance-cancellation.provider.js';
 import { LedgerRecordsLockProvider } from './providers/ledger-records-lock.provider.js';
+import { LedgerYearEndBalancesProvider } from './providers/ledger-year-end-balances.provider.js';
 import { LedgerProvider } from './providers/ledger.provider.js';
 import { UnbalancedBusinessesProvider } from './providers/unbalanced-businesses.provider.js';
 import { ledgerResolvers } from './resolvers/ledger.resolver.js';
@@ -18,6 +19,7 @@ export const ledgerModule = createModule({
   providers: () => [
     LedgerProvider,
     LedgerRecordsLockProvider,
+    LedgerYearEndBalancesProvider,
     UnbalancedBusinessesProvider,
     BalanceCancellationProvider,
   ],
