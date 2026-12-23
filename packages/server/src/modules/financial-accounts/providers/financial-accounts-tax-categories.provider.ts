@@ -79,38 +79,41 @@ export class FinancialAccountsTaxCategoriesProvider {
   );
 
   public async updateFinancialAccountTaxCategory(params: IUpdateFinancialAccountTaxCategoryParams) {
+    const result = await updateFinancialAccountTaxCategory.run(params, this.db);
     if (params.financialAccountId) {
       this.invalidateByAccountId(params.financialAccountId);
     }
-    return updateFinancialAccountTaxCategory.run(params, this.db);
+    return result;
   }
 
   public async deleteFinancialAccountTaxCategories(
     params: IDeleteFinancialAccountTaxCategoriesParams,
   ) {
+    const result = await deleteFinancialAccountTaxCategories.run(params, this.db);
     if (params.financialAccountId) {
       this.invalidateByAccountId(params.financialAccountId);
     }
-    return deleteFinancialAccountTaxCategories.run(params, this.db);
+    return result;
   }
 
   public async insertFinancialAccountTaxCategories(
     params: IInsertFinancialAccountTaxCategoriesParams,
     client?: PoolClient,
   ) {
-    params.financialAccountsTaxCategories.map(tc => {
-      if (tc.financialAccountId) {
-        this.invalidateByAccountId(tc.financialAccountId);
-      }
-    });
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const taxCategoriesWithOwnerId = params.financialAccountsTaxCategories.map(tc =>
       reassureOwnerIdExists(tc, ownerId),
     );
-    return insertFinancialAccountTaxCategories.run(
+    const result = await insertFinancialAccountTaxCategories.run(
       { financialAccountsTaxCategories: taxCategoriesWithOwnerId },
       client ?? this.db,
     );
+    for (const tc of params.financialAccountsTaxCategories) {
+      if (tc.financialAccountId) {
+        this.invalidateByAccountId(tc.financialAccountId);
+      }
+    }
+    return result;
   }
 
   public invalidateByAccountId(financialAccountId: string) {

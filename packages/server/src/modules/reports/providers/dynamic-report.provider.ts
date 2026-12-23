@@ -196,10 +196,10 @@ export class DynamicReportProvider {
   }
 
   public async insertSnapshot(params: IInsertSnapshotParams) {
+    const [snapshot] = await insertSnapshot.run(params, this.db);
     if (params.ownerId) {
       this.invalidateByOwnerId(params.ownerId);
     }
-    const [snapshot] = await insertSnapshot.run(params, this.db);
     return snapshot;
   }
 
@@ -246,10 +246,9 @@ export class DynamicReportProvider {
     const { name, ownerId } = params.template;
     if (name && ownerId) {
       await this.assertNotLocked(name, ownerId);
-      this.invalidateByOwnerId(ownerId);
     }
 
-    return this.db.transaction(async client => {
+    const result = await this.db.transaction(async client => {
       const rows = await updateTemplate.run(params.template, client);
       if (rows.length === 0) {
         return undefined;
@@ -259,6 +258,10 @@ export class DynamicReportProvider {
       }
       return rows[0];
     });
+    if (ownerId) {
+      this.invalidateByOwnerId(ownerId);
+    }
+    return result;
   }
 
   /**
@@ -269,9 +272,8 @@ export class DynamicReportProvider {
    */
   public async captureSnapshot(params: SnapshotWriteParams) {
     const { ownerId, templateName } = params.key;
-    this.invalidateByOwnerId(ownerId);
 
-    return this.db.transaction(async client => {
+    const result = await this.db.transaction(async client => {
       const [template] = await lockTemplateForSnapshot.run({ name: templateName, ownerId }, client);
       if (!template) {
         return undefined;
@@ -279,14 +281,19 @@ export class DynamicReportProvider {
       await this.insertStampedSnapshot(client, params);
       return template;
     });
+    this.invalidateByOwnerId(ownerId);
+    return result;
   }
 
   public async updateTemplateName(params: IUpdateTemplateNameParams) {
     if (params.prevName && params.ownerId) {
       await this.assertNotLocked(params.prevName, params.ownerId);
+    }
+    const result = await updateTemplateName.run(params, this.db);
+    if (params.ownerId) {
       this.invalidateByOwnerId(params.ownerId);
     }
-    return updateTemplateName.run(params, this.db);
+    return result;
   }
 
   /** Creates a template and its first baseline atomically — see `updateTemplateWithSnapshot`. */
@@ -294,47 +301,49 @@ export class DynamicReportProvider {
     template: IInsertTemplateParams;
     snapshot?: IInsertSnapshotParams | null;
   }) {
-    if (params.template.ownerId) {
-      this.invalidateByOwnerId(params.template.ownerId);
-    }
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     const template = reassureOwnerIdExists(params.template, ownerId);
 
-    return this.db.transaction(async client => {
+    const result = await this.db.transaction(async client => {
       const rows = await insertTemplate.run(template, client);
       if (params.snapshot) {
         await insertSnapshot.run(params.snapshot, client);
       }
       return rows[0];
     });
+    this.invalidateByOwnerId(template.ownerId ?? ownerId);
+    return result;
   }
 
   public async deleteTemplate(params: IDeleteTemplateParams) {
     if (params.name && params.ownerId) {
       await this.assertNotLocked(params.name, params.ownerId);
-      this.invalidateByOwnerId(params.ownerId);
     }
-    return deleteTemplate.run(params, this.db);
-  }
-
-  public async lockTemplate(params: ILockTemplateParams) {
+    const result = await deleteTemplate.run(params, this.db);
     if (params.ownerId) {
       this.invalidateByOwnerId(params.ownerId);
     }
+    return result;
+  }
+
+  public async lockTemplate(params: ILockTemplateParams) {
     const results = await lockTemplate.run(params, this.db);
     if (results.length === 0) {
       throw new GraphQLError(`Report template "${params.name}" not found`);
+    }
+    if (params.ownerId) {
+      this.invalidateByOwnerId(params.ownerId);
     }
     return results[0];
   }
 
   public async unlockTemplate(params: IUnlockTemplateParams) {
-    if (params.ownerId) {
-      this.invalidateByOwnerId(params.ownerId);
-    }
     const results = await unlockTemplate.run(params, this.db);
     if (results.length === 0) {
       throw new GraphQLError(`Report template "${params.name}" not found`);
+    }
+    if (params.ownerId) {
+      this.invalidateByOwnerId(params.ownerId);
     }
     return results[0];
   }
