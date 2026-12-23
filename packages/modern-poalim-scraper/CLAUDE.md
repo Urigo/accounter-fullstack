@@ -83,13 +83,9 @@ included.
   `page.evaluate`, which is type-checked against the in-page function. A new in-page helper must
   pass `evaluate` exactly one serializable argument (an object for several values), because that is
   all Playwright's `evaluate` accepts.
-- **A failed response throws.** An in-page `fetch` returns `{ status, text }` and `readBankJson` (or
-  a helper built on it) checks it outside the page: a failed status, a web page (an expired
-  session's login page) or anything that is not JSON throws, naming the request and the status. It
-  must never come back as data, because callers read a body without rows as "no transactions". Where
-  a caller reports the bank's own error body better than the status would, it says which bodies it
-  takes with `acceptErrorBody` (Poalim's "unreachable" body, an Isracard login refusal). mytrade
-  reports its failures in the body, so its JSON bodies are returned whatever the status.
+- **A failed response throws.** Read every in-page response with `readBankJson` (or a helper built
+  on it), never as data: callers take a body without rows for "no transactions". See
+  `src/utils/fetch.ts` for the few error bodies a caller may accept.
 - **Playwright's Chromium is required.** The shared browser is
   `chromium.launch({ channel: 'chromium', ... })`, Playwright's full Chromium build, not the
   headless shell. Install it with `playwright install chromium`.
