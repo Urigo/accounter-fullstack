@@ -1,9 +1,9 @@
 import { useCallback, type ReactElement } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router';
-import type { VatReportFilter } from '../../../gql/graphql.js';
 import { formatMonthYear } from '../../../helpers/dates.js';
 import { t } from '../../../i18n/index.js';
+import type { VatReportFilter } from '../../../relay/__generated__/VatMonthlyReportQuery.graphql.js';
 import { Button } from '../../ui/button.js';
 import { shiftVatReportMonth, vatReportHref, vatReportMonth } from './utils.js';
 
