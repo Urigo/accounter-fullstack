@@ -1,0 +1,14 @@
+schema: packages/server/src/modules/*/typeDefs/*.graphql.ts
+documents:
+  - 'packages/client/src/**/*.{ts,tsx,js,jsx,mjs,cjs}'
+  - packages/gmail-listener/src/server-requests.ts
+extensions:
+  # Only pick up urql documents marked with a GraphQL comment and server templates
+  # imported from graphql-modules. The Relay compiler handles graphql tags.
+  pluckConfig:
+    modules: [{ name: graphql-modules, identifier: gql }]
+    globalGqlIdentifierName: []
+  graphql-analyzer:
+    extractConfig:
+      modules: [{ name: graphql-modules, identifier: gql }]
+      globalGqlIdentifierName: false

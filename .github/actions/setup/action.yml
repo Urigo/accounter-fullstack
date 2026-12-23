@@ -47,16 +47,6 @@ runs:
         node-version-file: .node-version
         registry-url: ${{ inputs.registryUrl }}
 
-    - name: Cache ESLint
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: node_modules/.cache/.eslintcache
-        key:
-          eslint-cache-${{ runner.os }}-${{ hashFiles('eslint.config.mjs', 'package.json',
-          'yarn.lock') }}
-        restore-keys: |
-          eslint-cache-${{ runner.os }}-
-
     # Resolved in a step of its own so the cache keys below stay one line each.
     # `restore-keys` is a literal block: every newline in it separates two keys, so
     # a `${{ }}` expression wrapped across lines to fit the line-length limit is a
@@ -144,7 +134,7 @@ runs:
         # `hashFiles` has no brace expansion: list each extension separately, or the
         # pattern matches nothing and a client-only change reuses stale generated types.
         key:
-          graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', 'graphql.config.js',
+          graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', '.graphqlrc.yml',
           'yarn.lock', 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
           'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
           'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',

@@ -61,7 +61,7 @@ yarn install            # Install all dependencies
 yarn generate           # Run GraphQL + SQL codegen (concurrent)
 yarn generate:watch     # Watch mode for codegen
 yarn build              # Full build (generate → tools → main)
-yarn lint               # Oxlint (JS/TS), then ESLint for the GraphQL rules only
+yarn lint               # Oxlint for JS, TS and embedded GraphQL
 yarn prettier:check     # Prettier check
 yarn prettier:fix       # Prettier auto-fix
 yarn test               # Unit tests (vitest)
@@ -73,7 +73,7 @@ yarn seed:admin-context # Seed admin context for server
 ```
 
 `yarn check:client` runs codegen (`generate:graphql`, no database), `tsc --noEmit`, the e2e
-typecheck, the client vitest project, then ESLint and Prettier on files changed against
+typecheck, the client vitest project, then Oxlint and Prettier on files changed against
 `origin/main`, stopping at the first failure. It prints one PASS/FAIL line per step and writes full
 output to `node_modules/.cache/check/<target>/<step>.log`; a failure prints that path and the last
 ~30 relevant lines. Flags: `--related` or `--changed <base>` (only tests related to the change),
@@ -84,14 +84,14 @@ generated files. Prefer them to pasting the long command sequence.
 
 # Linting
 
-- **Oxlint** lints all JavaScript and TypeScript (`.oxlintrc.json`, carried over from the former
-  ESLint config). It runs in under a second; no type information is used yet. Prefer Oxlint's native
-  rules to JS plugins: a JS plugin runs in JavaScript and slows the whole run
-  (`eslint-plugin-sonarjs` alone made it about five times slower before it was dropped).
-- **ESLint** runs only `@graphql-eslint`: the schema rules on the server's `typeDefs` and the
-  operation rules on the client's documents (`eslint.config.mjs`). Oxlint cannot parse GraphQL.
-- Disable a rule with `// oxlint-disable-next-line <rule> -- <why>`. ESLint ignores those comments,
-  and an `eslint-disable` comment naming a rule ESLint does not load fails the GraphQL lint.
+- **Oxlint** lints JavaScript and TypeScript. Prefer native rules for both. JS plugins can slow down
+  the whole run.
+- For embedded GraphQL, `@graphql-analyzer/oxlint-plugin` checks the server's schema templates and
+  the client's urql documents. The Relay compiler checks `graphql` tags separately. Configure the
+  rules on the host files in `.oxlintrc.json`. Keep the paths and extraction settings in
+  `.graphqlrc.yml` in sync with the schema and urql inputs in `codegen.ts`.
+- Disable a JS or TS rule with `// oxlint-disable-next-line <rule> -- <why>`. Inside a GraphQL
+  template, use `# eslint-disable-next-line @graphql-eslint/<rule> -- <why>` for lint rules.
 - Oxlint also honours `eslint-disable` comments, so leave the ones in deployed migrations as they
   are: CI refuses any edit to an existing migration file.
 
@@ -111,8 +111,7 @@ generated files. Prefer them to pasting the long command sequence.
   `scripts/__tests__/opt-in-flags-not-set-in-code.test.ts`.
 - Do not add a dependency that loads the TypeScript 6 compiler API from `typescript` as a peer
   (`typescript-eslint` and its parser, `ts-morph`, `react-docgen-typescript` and the like): it gets
-  TypeScript 7 and fails. ESLint reads the client's TypeScript files only for the GraphQL in them,
-  so `eslint.config.mjs` gives them an empty-program parser instead of a TypeScript one.
+  TypeScript 7 and fails.
 - A package that runs `tsc` must declare `typescript` itself: Yarn does not give a workspace the
   binaries of packages it does not depend on.
 - `lib` and `target` follow the runtime, not the compiler. The root config is Node 26: `ES2025` plus

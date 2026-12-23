@@ -26,7 +26,7 @@ on:
       - 'yarn.lock'
       - 'vitest.config.ts'
       - 'codegen.ts'
-      - 'graphql.config.js'
+      - '.graphqlrc.yml'
       - 'tsconfig.json'
       - '.node-version'
       - 'docker/pgconfig.json'
@@ -140,7 +140,7 @@ jobs:
           # two share entries. A `path:` drift stays safe: actions/cache also versions
           # entries by `path:`, so the two would simply stop sharing.
           key:
-            graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', 'graphql.config.js',
+            graphql-codegen-${{ runner.os }}-${{ hashFiles('codegen.ts', '.graphqlrc.yml',
             'yarn.lock', 'packages/server/src/modules/*/typeDefs/*.graphql.ts',
             'packages/client/src/components/**/*.tsx', 'packages/client/src/hooks/**/*.ts',
             'packages/client/src/providers/**/*.tsx', 'packages/client/src/**/*.graphql.ts',

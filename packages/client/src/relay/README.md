@@ -44,8 +44,8 @@ build and the tests read the artifacts that `yarn generate` wrote.
 
 The Relay compiler reads all of `src`, and a document is Relay's by how it is written: a `graphql`
 tag. A urql document is marked with a `/* GraphQL */` comment instead, and the tools that read urql
-documents read nothing else: `graphql-codegen` (`codegen.ts`), the ESLint GraphQL rules
-(`graphql.config.js`) and `yarn graphql:validate` (`scripts/graphql-inspector-urql-only.mjs`). So a
+documents read nothing else: `graphql-codegen` (`codegen.ts`), the Oxlint GraphQL plugin
+(`.graphqlrc.yml`) and `yarn graphql:validate` (`scripts/graphql-inspector-urql-only.mjs`). So a
 component can hold both, and neither side sees the other's documents.
 
 ## Rules

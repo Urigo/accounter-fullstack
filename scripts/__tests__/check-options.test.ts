@@ -37,7 +37,7 @@ describe('parseCheckArgs', () => {
     expect(changed.base).toBe('origin/release');
   });
 
-  it('keeps the base for ESLint and Prettier without limiting the tests', () => {
+  it('keeps the base for Oxlint and Prettier without limiting the tests', () => {
     const options = parseCheckArgs(['client', '--base', 'abc123']);
     expect(options.related).toBe(false);
     expect(options.base).toBe('abc123');
@@ -76,7 +76,7 @@ describe('baseCandidates', () => {
 });
 
 describe('file filters', () => {
-  it('lints what ESLint has a config for and leaves the rest to Prettier', () => {
+  it('lints what Oxlint has a config for and leaves the rest to Prettier', () => {
     expect(
       lintableFiles([
         'a.ts',
@@ -90,7 +90,7 @@ describe('file filters', () => {
         'logo.svg',
         'g.d.ts.map',
       ]),
-    ).toEqual(['a.ts', 'b.tsx', 'c.mjs', 'd.cjs', 'e.js', 'f.graphql']);
+    ).toEqual(['a.ts', 'b.tsx', 'c.mjs', 'd.cjs', 'e.js']);
   });
 
   it('drops the frozen packages', () => {
@@ -205,9 +205,9 @@ describe('failureExcerpt', () => {
     expect(excerpt.at(-1)).toBe('… 21 more lines in the log');
   });
 
-  it('keeps the ESLint files that have an error, not the ones with only warnings', () => {
+  it('keeps the Oxlint files that have an error, not the ones with only warnings', () => {
     const output = [
-      '$ yarn eslint a.ts b.ts',
+      '$ yarn oxlint --format stylish a.ts b.ts',
       '/repo/a.ts',
       '  1:1  warning  Unexpected console statement  no-console',
       '/repo/b.ts',
