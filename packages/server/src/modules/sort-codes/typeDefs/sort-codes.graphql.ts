@@ -29,12 +29,12 @@ export default gql`
       " what the sort code means for the tax computation. Omitted: the treatment of the key in the standard Israeli chart of accounts (931 RESERVES, 990 NONTAXABLE_LINKAGE, 991 REGULAR_RATE_INCOME, 945 BUSINESS_TRIPS, 922 NON_DEDUCTIBLE_RND), none for any other key. Null: none "
       taxTreatment: SortCodeTaxTreatment
     ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
-    " Rename a sort code of the caller's business, change its default IRS code or its tax treatment. Omitted fields keep their value; a null name or default IRS code also keeps it, a null tax treatment clears it. Returns true, also when the business has no sort code with this key. "
+    " Rename a sort code of the caller's business, change its default IRS code or its tax treatment. Omitted fields keep their value; a null name or default IRS code also keeps it, a null tax treatment clears it. Returns true, also when the business has no sort code with this key. A change of the tax treatment or the default IRS code is refused (code LEDGER_LOCK_CLASSIFICATION_ERROR) when ledger records on or before the ledger lock date use the sort code, because it would change the reports of a locked period: reopen the ledger with unlockLedger, make the change, lock again. A change that goes through is written to the audit log. Closed to AI agents. "
     updateSortCode(
       " the numeric code of the sort code to change; the key itself cannot be changed "
       key: Int!
       fields: UpdateSortCodeFieldsInput!
-    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"]) @agent
+    ): Boolean! @requiresAuth @requiresAnyRole(roles: ["business_owner", "accountant"])
   }
 
   " input variables for updateSortCode. Omitted fields keep their stored value "
@@ -43,7 +43,7 @@ export default gql`
     name: String
     " IRS code given to businesses and tax categories created under this sort code without an IRS code of their own; null keeps the stored value "
     defaultIrsCode: Int
-    " what the sort code means for the tax computation; null clears it (no special treatment). It changes the tax report, the tax-expense charge and 6111 of every year, locked ones included "
+    " what the sort code means for the tax computation; null clears it (no special treatment). It changes the tax report, the tax-expense charge and 6111 of every year the sort code has ledger records in, so a change is refused when one of them is locked "
     taxTreatment: SortCodeTaxTreatment
   }
 

@@ -1,4 +1,6 @@
 import { GraphQLError } from 'graphql';
+import { LockedPeriodClassificationError } from '../../../shared/errors.js';
+import { getActingUserId } from '../../auth/helpers/acting-user.helper.js';
 import { SortCodesProvider } from '../providers/sort-codes.provider.js';
 import type { SortCodesModule } from '../types.js';
 import { commonFinancialEntityFields } from './common.js';
@@ -57,18 +59,26 @@ export const sortCodesResolvers: SortCodesModule.Resolvers = {
         })
         .then(() => true);
     },
-    updateSortCode: (_, { key, fields }, { injector }) => {
+    updateSortCode: async (_, { key, fields }, { injector }) => {
+      const userId = await getActingUserId(injector);
       return injector
         .get(SortCodesProvider)
-        .updateSortCode({
-          key,
-          name: fields.name,
-          defaultIrsCode: fields.defaultIrsCode,
-          // omitted keeps the stored treatment; null clears it
-          setTaxTreatment: 'taxTreatment' in fields,
-          taxTreatment: fields.taxTreatment ?? null,
-        })
+        .updateSortCode(
+          {
+            key,
+            name: fields.name,
+            defaultIrsCode: fields.defaultIrsCode,
+            // omitted keeps the stored treatment; null clears it
+            setTaxTreatment: 'taxTreatment' in fields,
+            taxTreatment: fields.taxTreatment ?? null,
+          },
+          { userId },
+        )
         .catch(e => {
+          // a refusal over the ledger lock tells the user what to do; it must reach them as it is
+          if (e instanceof LockedPeriodClassificationError) {
+            throw e;
+          }
           console.error(`Error updating sort code: key=${key}`, JSON.stringify(e, null, 2));
           throw new GraphQLError(`Error updating sort code ${key}`);
         })
