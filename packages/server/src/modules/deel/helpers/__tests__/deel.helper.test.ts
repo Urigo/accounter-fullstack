@@ -1,6 +1,7 @@
 import type { Injector } from 'graphql-modules';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminContextProvider } from '../../../admin-context/providers/admin-context.provider.js';
+import { CloudinaryProvider } from '../../../app-providers/cloudinary.js';
 import { DeelClientProvider } from '../../../app-providers/deel/deel-client.provider.js';
 import type { Invoice, PaymentReceipts } from '../../../app-providers/deel/schemas.js';
 import { TenantAwareDBClient } from '../../../app-providers/tenant-db-client.js';
@@ -555,6 +556,9 @@ describe('insertDeelInvoiceRecord', () => {
       id === 'business-worker' ? { id, name: 'Alice Example' } : undefined,
     );
     const steps: string[] = [];
+    const deleteUpload = vi.fn(async () => {
+      steps.push('delete upload');
+    });
     const client = { name: 'transaction-client' };
     const transaction = vi.fn(async (scope: (scopeClient: typeof client) => Promise<unknown>) => {
       steps.push('begin');
@@ -600,6 +604,7 @@ describe('insertDeelInvoiceRecord', () => {
     });
     const providers = new Map<unknown, unknown>([
       [TenantAwareDBClient, { transaction }],
+      [CloudinaryProvider, { deleteUpload }],
       [DeelClientProvider, { getSalaryInvoiceFile }],
       [AdminContextProvider, { getVerifiedAdminContext: async () => ({ ownerId: 'owner-1' }) }],
       [ChargesProvider, { generateCharge }],
@@ -628,6 +633,7 @@ describe('insertDeelInvoiceRecord', () => {
       insertDeelInvoiceRecords,
       getExpensesByChargeIdWithChargeLock,
       insertExpenses,
+      deleteUpload,
     };
   }
 
@@ -785,8 +791,15 @@ describe('insertDeelInvoiceRecord', () => {
   });
 
   it('uploads the file first, then writes the document and the invoice record in one transaction', async () => {
-    const { injector, steps, client, insertDocuments, insertDeelInvoiceRecords, generateCharge } =
-      buildInjector();
+    const {
+      injector,
+      steps,
+      client,
+      insertDocuments,
+      insertDeelInvoiceRecords,
+      generateCharge,
+      deleteUpload,
+    } = buildInjector();
 
     const inserted = await insertDeelInvoiceRecord(
       injector,
@@ -803,6 +816,7 @@ describe('insertDeelInvoiceRecord', () => {
       'insert invoice record',
       'commit',
     ]);
+    expect(deleteUpload).not.toHaveBeenCalled();
     // filed under the owner's folder
     expect(uploadToCloudinary).toHaveBeenCalledWith(injector, expect.anything(), 'owner-1');
     expect(insertDocuments).toHaveBeenCalledWith(
@@ -927,16 +941,29 @@ describe('insertDeelInvoiceRecord', () => {
     });
   });
 
-  it('fails without committing when the invoice record cannot be written', async () => {
-    const { injector, steps } = buildInjector({
+  it('fails without committing when the invoice record cannot be written, and deletes the orphaned upload', async () => {
+    const { injector, steps, deleteUpload } = buildInjector({
       insertRecordError: new Error('duplicate key value violates unique constraint'),
     });
 
     await expect(
       insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
     ).rejects.toThrow('Error recording Deel invoice invoice-1');
-    // the document is rolled back with the transaction: no commit, and no compensating delete
+    // the document is rolled back with the transaction: no commit, and the upload is cleaned up
     expect(steps).not.toContain('commit');
+    expect(deleteUpload).toHaveBeenCalledWith('invoice', 'raw');
+  });
+
+  it('keeps the original recording error when deleting the orphaned upload also fails', async () => {
+    const { injector, deleteUpload } = buildInjector({
+      insertRecordError: new Error('duplicate key value violates unique constraint'),
+    });
+    deleteUpload.mockRejectedValueOnce(new Error('cloudinary unavailable'));
+
+    await expect(
+      insertDeelInvoiceRecord(injector, invoiceMatch, { chargeId: 'charge-1' }, DEEL_BUSINESS),
+    ).rejects.toThrow('Error recording Deel invoice invoice-1');
+    expect(deleteUpload).toHaveBeenCalledTimes(1);
   });
 });
 
