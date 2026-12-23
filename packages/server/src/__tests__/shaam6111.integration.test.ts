@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
@@ -18,9 +17,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * with a sale, salaries, non-deductible gifts and the year's tax expense. The bank account has no
  * IRS code of its own, so its sort code's default IRS code must be used.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

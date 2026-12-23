@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import pg from 'pg';
 import { useSchema } from '@envelop/core';
@@ -40,9 +39,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * The count is every statement the request's connections send, the session setup and the
  * transaction's BEGIN and COMMIT included.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

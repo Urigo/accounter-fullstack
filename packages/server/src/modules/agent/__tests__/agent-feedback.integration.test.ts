@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { Kind, type EnumTypeDefinitionNode } from 'graphql';
 import { createYoga } from 'graphql-yoga';
 import { Pool } from 'pg';
@@ -31,9 +30,6 @@ import agentTypeDefs from '../typeDefs/agent.graphql.js';
  *   policies as it does for the deployed application.
  * - The table's CHECK constraints against the GraphQL enums.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

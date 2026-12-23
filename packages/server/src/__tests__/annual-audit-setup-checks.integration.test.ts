@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { useSchema } from '@envelop/core';
 import { useGraphQLModules } from '@envelop/graphql-modules';
 import { createYoga } from 'graphql-yoga';
@@ -17,9 +16,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * application: the facts are gathered from the providers and the form 1214 / 973 reports are
  * assembled without the books. The suite brings its own business (made-up identity) and users.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>

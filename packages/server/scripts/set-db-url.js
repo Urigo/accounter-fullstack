@@ -1,9 +1,11 @@
 // returns the database URL
 // This is a script used for later setting DATABASE_URL environment variable for the PgTyped dependency.
 
-/* oxlint-disable @typescript-eslint/no-require-imports */
+// Plain `node` runs this script and strips the types itself, so the import names the `.ts` file.
+import { loadEnvFiles } from '../src/shared/helpers/env-files.ts';
+
 // Prints nothing: the caller captures this script's stdout as DATABASE_URL.
-require('../../migrations/tools/env-files.cjs').loadEnvFiles(['.env', '../../.env']);
+loadEnvFiles(['.env', '../../.env']);
 
 const {
   POSTGRES_USER = 'postgres',

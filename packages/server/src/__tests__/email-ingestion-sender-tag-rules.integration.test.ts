@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module';
 import { createYoga } from 'graphql-yoga';
 import type { PoolClient } from 'pg';
 import { useSchema } from '@envelop/core';
@@ -23,9 +22,6 @@ import { qualifyTable } from './helpers/test-db-config.js';
  * tags and binding them to the grant, the ingest step tagging the new charge, tenant
  * isolation and the table's RLS policy under a non-superuser role.
  */
-
-// See timeless-dates.integration.test.ts: keep graphql in one (CommonJS) realm with graphql-modules
-vi.mock('graphql', () => createRequire(import.meta.url)('graphql'));
 
 const unbuiltPackageStub = vi.hoisted(
   () => () =>
