@@ -4,6 +4,7 @@ import {
   type DeleteEmployeeLeaveBalanceMutationVariables,
   type SetEmployeeLeaveBalanceMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -33,11 +34,11 @@ export function useSetEmployeeLeaveBalance(): Mutation<SetEmployeeLeaveBalanceMu
   const { fetching, execute } = useApiMutation({
     document: SetEmployeeLeaveBalanceDocument,
     notificationId: variables => `setEmployeeLeaveBalance-${variables.input.employeeId}`,
-    loadingMessage: 'Saving leave balance',
-    errorMessage: 'Error saving leave balance',
+    loadingMessage: t('Saving leave balance'),
+    errorMessage: t('Error saving leave balance'),
     select: (): true => true,
     successToast: (_, variables) => ({
-      description: `Balance at the end of ${variables.input.asOfMonth} saved`,
+      description: t('Balance at the end of {month} saved', { month: variables.input.asOfMonth }),
     }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };
@@ -47,11 +48,11 @@ export function useDeleteEmployeeLeaveBalance(): Mutation<DeleteEmployeeLeaveBal
   const { fetching, execute } = useApiMutation({
     document: DeleteEmployeeLeaveBalanceDocument,
     notificationId: variables => `deleteEmployeeLeaveBalance-${variables.employeeId}`,
-    loadingMessage: 'Removing leave balance',
-    errorMessage: 'Error removing leave balance',
+    loadingMessage: t('Removing leave balance'),
+    errorMessage: t('Error removing leave balance'),
     select: data => data.deleteEmployeeLeaveBalance,
     successToast: (_, variables) => ({
-      description: `Balance of ${variables.asOfMonth} removed`,
+      description: t('Balance of {month} removed', { month: variables.asOfMonth }),
     }),
   });
   return { fetching, execute: async variables => (await execute(variables)) ?? false };

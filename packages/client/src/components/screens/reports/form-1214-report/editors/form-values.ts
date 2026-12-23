@@ -1,3 +1,5 @@
+import { t } from '../../../../../i18n/index.js';
+
 /**
  * Shared parsing for the form 1214 editors. Inputs hold strings while editing; these turn them
  * into the values the profile mutation takes, with a message naming the field when one is invalid.
@@ -54,7 +56,9 @@ export function parseOptionalDigits(
 
 /** How many digits a field takes, for messages ("2 digits", "1 to 9 digits"). */
 export function digitsDescription(min: number, max: number): string {
-  return min === max ? `${min} digits` : `${min} to ${max} digits`;
+  return min === max
+    ? t('{count} digits', { count: min })
+    : t('{min} to {max} digits', { min, max });
 }
 
 /** The text an input shows for a stored number (blank when unset). */

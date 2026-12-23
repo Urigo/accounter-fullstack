@@ -4,6 +4,7 @@ import { TransactionsTableEntityFieldsFragmentDoc } from '../../../gql/graphql.j
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
+import { t } from '../../../i18n/index.js';
 import { FinancialEntityLink, SelectWithSearch, Tooltip } from '../../common/index.js';
 import { InsertBusiness } from '../../common/modals/insert-business.js';
 import { SimilarTransactionsModal } from '../../common/modals/similar-transactions-modal.js';
@@ -83,10 +84,10 @@ export function Counterparty({ data, onChange, enableEdit }: Props): ReactElemen
               onChange={setSelectedBusinessId}
               search={search}
               onSearchChange={setSearch}
-              placeholder="Choose or create a business"
+              placeholder={t('Choose or create a business')}
               empty={search ? <InsertBusiness description={search} onAdd={onAddBusiness} /> : null}
             />
-            <Tooltip content="Approve">
+            <Tooltip content={t('Approve')}>
               <Button
                 variant="outline"
                 size="icon"

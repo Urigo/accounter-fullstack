@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports -- type-only, for the transaction client
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
   IGetWorkerByAcceptedInvitationQuery,
@@ -143,7 +144,7 @@ export class PayrollWorkersProvider {
     if (!loader) {
       loader = new DataLoader(async (workerIds: readonly string[]) => {
         const rows = await getWorkersByIds.run({ workerIds, ownerId }, this.db);
-        return workerIds.map(id => rows.find(row => row.business_id === id));
+        return findByKeys(workerIds, rows, row => row.business_id);
       });
       this.ownerScopedLoaders.set(ownerId, loader);
     }

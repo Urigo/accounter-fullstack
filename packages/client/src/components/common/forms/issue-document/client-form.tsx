@@ -2,6 +2,7 @@
 
 import { User } from 'lucide-react';
 import type { CountryCode } from '@/helpers/countries.js';
+import { t } from '../../../../i18n/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/card.js';
 import { Input } from '../../../ui/input.js';
 import { Label } from '../../../ui/label.js';
@@ -35,36 +36,36 @@ export function ClientForm({ client, onChange, fetching }: ClientFormProps) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <User className="w-5 h-5" />
-          Client Information
+          {t('Client Information')}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {fetching ? (
-          <div>Loading...</div>
+          <div>{t('Loading...')}</div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="clientName">Client Name</Label>
+                <Label htmlFor="clientName">{t('Client Name')}</Label>
                 <Input
                   id="clientName"
                   value={client.name || ''}
                   onChange={e => updateClient('name', e.target.value)}
-                  placeholder="Enter client name"
+                  placeholder={t('Enter client name')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="taxId">Tax ID</Label>
+                <Label htmlFor="taxId">{t('Tax ID')}</Label>
                 <Input
                   id="taxId"
                   value={client.taxId || ''}
                   onChange={e => updateClient('taxId', e.target.value)}
-                  placeholder="Tax identification number"
+                  placeholder={t('Tax identification number')}
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="emails">Email Addresses</Label>
+              <Label htmlFor="emails">{t('Email Addresses')}</Label>
               <Input
                 id="emails"
                 value={client.emails?.join(', ') || ''}
@@ -74,52 +75,52 @@ export function ClientForm({ client, onChange, fetching }: ClientFormProps) {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
+                <Label htmlFor="phone">{t('Phone')}</Label>
                 <Input
                   id="phone"
                   value={client.phone || ''}
                   onChange={e => updateClient('phone', e.target.value)}
-                  placeholder="Phone number"
+                  placeholder={t('Phone number')}
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="address">Address</Label>
+              <Label htmlFor="address">{t('Address')}</Label>
               <Input
                 id="address"
                 value={client.address || ''}
                 onChange={e => updateClient('address', e.target.value)}
-                placeholder="Street address"
+                placeholder={t('Street address')}
               />
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="city">City</Label>
+                <Label htmlFor="city">{t('City')}</Label>
                 <Input
                   id="city"
                   value={client.city || ''}
                   onChange={e => updateClient('city', e.target.value)}
-                  placeholder="City"
+                  placeholder={t('City')}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="country">Country</Label>
+                <Label htmlFor="country">{t('Country')}</Label>
 
                 <ComboBox
                   onChange={value => updateClient('country', value as CountryCode)}
                   data={countries}
                   value={client.country}
-                  placeholder="Select country"
+                  placeholder={t('Select country')}
                   triggerProps={{ className: 'w-full flex justify-between' }}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="zipCode">Zip Code</Label>
+                <Label htmlFor="zipCode">{t('Zip Code')}</Label>
                 <Input
                   id="zipCode"
                   value={client.zipCode || ''}
                   onChange={e => updateClient('zipCode', e.target.value)}
-                  placeholder="Zip Code"
+                  placeholder={t('Zip Code')}
                 />
               </div>
             </div>

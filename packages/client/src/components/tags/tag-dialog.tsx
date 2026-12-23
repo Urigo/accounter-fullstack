@@ -22,6 +22,7 @@ import {
 import { Spinner } from '@/components/ui/spinner.js';
 import { AllTagsScreenDocument, type AllTagsScreenQuery } from '@/gql/graphql.js';
 import { isRTL } from '@/lib/utils.js';
+import { t } from '../../i18n/index.js';
 
 type Tag = AllTagsScreenQuery['allTags'][number];
 
@@ -108,26 +109,26 @@ export function TagDialog({ open, onOpenChange, tag, onSave, isSaving }: TagDial
         {fetching && allTags.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 gap-3">
             <AccounterSpinner />
-            <p className="text-muted-foreground text-sm">Loading tags...</p>
+            <p className="text-muted-foreground text-sm">{t('Loading tags...')}</p>
           </div>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>{tag ? 'Edit Tag' : 'Create Tag'}</DialogTitle>
+              <DialogTitle>{tag ? t('Edit Tag') : t('Create Tag')}</DialogTitle>
               <DialogDescription>
                 {tag
-                  ? 'Update the tag name and parent category.'
-                  : 'Add a new tag to organize your finances.'}
+                  ? t('Update the tag name and parent category.')
+                  : t('Add a new tag to organize your finances.')}
               </DialogDescription>
             </DialogHeader>
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="tag-name">Name</FieldLabel>
+                <FieldLabel htmlFor="tag-name">{t('Name')}</FieldLabel>
                 <Input
                   id="tag-name"
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  placeholder="Enter tag name"
+                  placeholder={t('Enter tag name')}
                   dir={inputIsRTL ? 'rtl' : 'ltr'}
                   disabled={isSaving}
                   onKeyDown={e => {
@@ -138,17 +139,17 @@ export function TagDialog({ open, onOpenChange, tag, onSave, isSaving }: TagDial
                 />
               </Field>
               <Field>
-                <FieldLabel htmlFor="tag-parent">Parent Tag (optional)</FieldLabel>
+                <FieldLabel htmlFor="tag-parent">{t('Parent Tag (optional)')}</FieldLabel>
                 <Select
                   value={parentId ?? 'none'}
                   onValueChange={value => setParentId(value === 'none' ? null : value)}
                   disabled={isSaving}
                 >
                   <SelectTrigger id="tag-parent">
-                    <SelectValue placeholder="Select parent tag" />
+                    <SelectValue placeholder={t('Select parent tag')} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">No Parent</SelectItem>
+                    <SelectItem value="none">{t('No Parent')}</SelectItem>
                     {availableParents.map(t => {
                       const fullPath =
                         t.namePath && t.namePath.length > 0
@@ -171,7 +172,7 @@ export function TagDialog({ open, onOpenChange, tag, onSave, isSaving }: TagDial
                 className="w-full sm:w-auto"
                 disabled={isSaving}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button
                 onClick={handleSave}
@@ -181,12 +182,12 @@ export function TagDialog({ open, onOpenChange, tag, onSave, isSaving }: TagDial
                 {isSaving ? (
                   <>
                     <Spinner className="size-4 me-2" />
-                    Saving...
+                    {t('Saving...')}
                   </>
                 ) : tag ? (
-                  'Save Changes'
+                  t('Save Changes')
                 ) : (
-                  'Create Tag'
+                  t('Create Tag')
                 )}
               </Button>
             </DialogFooter>

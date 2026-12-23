@@ -6,6 +6,7 @@ import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import type { VatMonthlyReportFiltersQuery } from '../../../relay/__generated__/VatMonthlyReportFiltersQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -105,7 +106,7 @@ function VatMonthlyReportFilterForm({
 
   return (
     <>
-      {feLoading ? <div>Loading...</div> : <div />}
+      {feLoading ? <div>{t('Loading…')}</div> : <div />}
       <form onSubmit={handleSubmit(onSubmit)}>
         <Controller
           name="financialEntityId"
@@ -117,8 +118,8 @@ function VatMonthlyReportFilterForm({
               data={adminBusinesses}
               value={soleAdminBusinessId ?? field.value}
               disabled={feLoading || !!soleAdminBusinessId}
-              label="Report Issuer (Admin Business)"
-              placeholder="Scroll to see all options"
+              label={t('Report Issuer (Admin Business)')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
@@ -132,8 +133,8 @@ function VatMonthlyReportFilterForm({
               {...field}
               data={chargesTypeFilterOptions}
               value={field.value ?? ChargeFilterType.All}
-              label="Charge Type"
-              placeholder="Filter income/expense"
+              label={t('Charge Type')}
+              placeholder={t('Filter income/expense')}
               error={fieldState.error?.message}
             />
           )}
@@ -144,26 +145,13 @@ function VatMonthlyReportFilterForm({
           onChange={onSelectDate}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            Filter
-          </button>
-          <button
-            type="button"
-            className="text-white bg-orange-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-orange-600 rounded-sm text-lg"
-            onClick={clearFilter}
-          >
-            Clear
-          </button>
-          <button
-            type="button"
-            className="text-white bg-rose-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-rose-600 rounded-sm text-lg"
-            onClick={closeModal}
-          >
-            Cancel
-          </button>
+          <Button type="submit">{t('Filter')}</Button>
+          <Button type="button" variant="outline" onClick={clearFilter}>
+            {t('Clear')}
+          </Button>
+          <Button type="button" variant="outline" onClick={closeModal}>
+            {t('Cancel')}
+          </Button>
         </div>
       </form>
     </>

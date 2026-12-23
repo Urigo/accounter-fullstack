@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Info, Printer } from 'lucide-react';
 import { usePrintDocumentTitle } from '../../../../hooks/use-print-document-title.js';
+import { t } from '../../../../i18n/index.js';
 import { PageLayout } from '../../../layout/page-layout.js';
 import { AccounterBarSpinner } from '../../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../../ui/alert.js';
@@ -15,9 +16,14 @@ export type ReportLoadError = {
 
 /** The question asked before printing a form that still has errors */
 export function printWithErrorsMessage(errors: number): string {
-  return `The report has ${
-    errors === 1 ? '1 unresolved error' : `${errors} unresolved errors`
-  }: the form is not ready to file. Print it anyway?`;
+  return errors === 1
+    ? t('The report has 1 unresolved error: the form is not ready to file. Print it anyway?')
+    : t(
+        'The report has {count} unresolved errors: the form is not ready to file. Print it anyway?',
+        {
+          count: errors,
+        },
+      );
 }
 
 /**
@@ -30,7 +36,7 @@ export function printConfirmation(errorCount: number, notice?: string): string |
       ? `${notice}\n\n${printWithErrorsMessage(errorCount)}`
       : printWithErrorsMessage(errorCount);
   }
-  return notice ? `${notice}\n\nPrint it anyway?` : null;
+  return notice ? `${notice}\n\n${t('Print it anyway?')}` : null;
 }
 
 type Props = {
@@ -101,7 +107,7 @@ export function PrintableReportPage({
           className="print:hidden"
         >
           <Printer className="size-4" />
-          Print / Save PDF
+          {t('Print / Save PDF')}
         </Button>
       }
     >
@@ -112,7 +118,7 @@ export function PrintableReportPage({
 
         {error && (
           <Alert variant="destructive" className="print:hidden">
-            <AlertTitle>Could not load the report</AlertTitle>
+            <AlertTitle>{t('Could not load the report')}</AlertTitle>
             <AlertDescription>
               {error.graphQLErrors?.[0]?.message ?? error.networkError?.message ?? error.message}
             </AlertDescription>

@@ -1,4 +1,5 @@
 import { DocumentType } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 
 type DocWithTypename<T extends string> = { __typename?: T };
 
@@ -25,19 +26,19 @@ export function isDocumentProforma(doc: unknown): doc is DocWithTypename<'Profor
 export function getDocumentNameFromType(documentType: DocumentType): string {
   switch (documentType) {
     case DocumentType.Invoice:
-      return 'Tax Invoice';
+      return t('Tax Invoice');
     case DocumentType.Proforma:
-      return 'Proforma Invoice';
+      return t('Proforma Invoice');
     case DocumentType.InvoiceReceipt:
-      return 'Invoice / Receipt';
+      return t('Invoice / Receipt');
     case DocumentType.CreditInvoice:
-      return 'Credit Note';
+      return t('Credit Note');
     case DocumentType.Receipt:
-      return 'Receipt';
+      return t('Receipt');
     case DocumentType.Other:
-      return 'Other Document';
+      return t('Other Document');
     case DocumentType.Unprocessed:
-      return 'Unprocessed Document';
+      return t('Unprocessed Document');
     default:
       throw new Error(`Unsupported document type: ${documentType}`);
   }

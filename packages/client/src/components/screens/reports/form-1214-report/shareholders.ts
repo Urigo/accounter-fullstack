@@ -1,4 +1,5 @@
 import type { ShareholderInput } from '../../../../gql/graphql.js';
+import { t } from '../../../../i18n/index.js';
 
 /** A shareholder as the report query returns it. */
 export type ShareholderData = {
@@ -155,7 +156,7 @@ export function isDividendTotalComplete(total: number): boolean {
   return Math.abs(total - 100) < 1e-9;
 }
 
-const NUMBER_FORMAT_MESSAGE = 'Use digits and a dot, e.g. 12.5';
+const NUMBER_FORMAT_MESSAGE = t('Use digits and a dot, e.g. 12.5');
 
 /** Whether `text` (trimmed, not blank) is a plain decimal number: `12`, `12.5`, `.5`, `5.`. */
 function isDecimalText(text: string, allowNegative: boolean): boolean {
@@ -178,14 +179,16 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
 
   const idNumber = row.idNumber.trim();
   if (!ID_NUMBER_PATTERN.test(idNumber)) {
-    errors.idNumber = 'ID number must be 1-9 digits';
+    errors.idNumber = t('ID number must be 1-9 digits');
   }
 
   const fullName = row.fullName.trim();
   if (fullName === '') {
-    errors.fullName = 'Full name is required';
+    errors.fullName = t('Full name is required');
   } else if (fullName.length > MAX_FULL_NAME_LENGTH) {
-    errors.fullName = `Full name must be at most ${MAX_FULL_NAME_LENGTH} characters`;
+    errors.fullName = t('Full name must be at most {max} characters', {
+      max: MAX_FULL_NAME_LENGTH,
+    });
   }
 
   for (const field of PERCENT_FIELDS) {
@@ -196,9 +199,9 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
     if (!isDecimalText(text, false)) {
       errors[field] = NUMBER_FORMAT_MESSAGE;
     } else if (Number(text) > 100) {
-      errors[field] = 'Must be at most 100';
+      errors[field] = t('Must be at most 100');
     } else if (!hasAtMostPercentDecimals(Number(text))) {
-      errors[field] = `At most ${MAX_PERCENT_DECIMALS} decimals`;
+      errors[field] = t('At most {max} decimals', { max: MAX_PERCENT_DECIMALS });
     }
   }
 
@@ -206,7 +209,7 @@ export function validateShareholderRow(row: ShareholderRow): ShareholderRowError
   for (const field of AMOUNT_FIELDS) {
     const text = row[field].trim();
     if (text !== '' && !isDecimalText(text, true)) {
-      errors[field] = `Must be a number. ${NUMBER_FORMAT_MESSAGE}`;
+      errors[field] = t('Must be a number. Use digits and a dot, e.g. 12.5');
     }
   }
 
@@ -250,7 +253,7 @@ export function validateShareholderRows(rows: ShareholderRow[]): ShareholderRowE
     const errors = validateShareholderRow(row);
     const first = duplicates.get(index);
     if (first !== undefined && !errors.idNumber) {
-      errors.idNumber = `Same ID as row ${first + 1}`;
+      errors.idNumber = t('Same ID as row {row}', { row: first + 1 });
     }
     return errors;
   });

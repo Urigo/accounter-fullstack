@@ -3,7 +3,9 @@ import { useForm, type SubmitHandler } from 'react-hook-form';
 import { toast } from 'sonner';
 import type { InsertBusinessTripInput } from '../../../gql/graphql.js';
 import { useInsertBusinessTrip } from '../../../hooks/use-insert-business-trip.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
 import { ModifyBusinessTripFields } from './modify-business-trip-fields.js';
 
@@ -38,8 +40,8 @@ export const InsertBusinessTrip = ({ onDone }: Props): ReactElement => {
 
     if (data && Object.keys(data).length > 0) {
       if (!data.name) {
-        toast.error('Error', {
-          description: 'Business name is required',
+        toast.error(t('Error'), {
+          description: t('Business name is required'),
         });
         return;
       }
@@ -55,14 +57,13 @@ export const InsertBusinessTrip = ({ onDone }: Props): ReactElement => {
         <div className="px-5 flex flex-col gap-5">
           <ModifyBusinessTripFields control={control} />
           <div className="flex justify-right gap-5 mt-5">
-            <button
+            <Button
               type="button"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
               disabled={fetching || Object.keys(dirtyFields).length === 0}
               onClick={handleSubmit(onSubmit)}
             >
-              Accept
-            </button>
+              {t('Accept')}
+            </Button>
           </div>
         </div>
       </form>

@@ -25,7 +25,7 @@ import { TaxCategoriesProvider } from '../providers/tax-categories.provider.js';
 import type {
   FinancialEntitiesModule,
   IGetBusinessesByIdsResult,
-  IUpdateBusinessTaxCategoryParams,
+  IInsertBusinessTaxCategoryParams,
 } from '../types.js';
 import { commonChargeFields, commonFinancialEntityFields } from './common.js';
 
@@ -184,7 +184,7 @@ export const businessesResolvers: FinancialEntitiesModule.Resolvers &
           }
 
           if (fields.taxCategory) {
-            const taxCategoryParams: IUpdateBusinessTaxCategoryParams = {
+            const taxCategoryParams: IInsertBusinessTaxCategoryParams = {
               businessId: financialEntity.id,
               ownerId,
               taxCategoryId: fields.taxCategory,

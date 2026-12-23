@@ -3,6 +3,7 @@ import {
   type DeleteDepreciationDisposalMutation,
   type DeleteDepreciationDisposalMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -23,10 +24,10 @@ export const useDeleteDepreciationDisposal = (): UseDeleteDepreciationDisposal =
   const { fetching, execute } = useApiMutation({
     document: DeleteDepreciationDisposalDocument,
     notificationId: variables => `deleteDepreciationDisposal-${variables.id}`,
-    loadingMessage: 'Deleting asset disposal',
-    errorMessage: 'Error deleting asset disposal',
+    loadingMessage: t('Deleting asset disposal'),
+    errorMessage: t('Error deleting asset disposal'),
     select: data => data.deleteDepreciationDisposal,
-    successToast: { description: 'Asset disposal was deleted' },
+    successToast: { description: t('Asset disposal was deleted') },
   });
 
   return { fetching, deleteDepreciationDisposal: execute };

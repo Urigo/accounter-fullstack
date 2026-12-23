@@ -9,6 +9,7 @@ import {
   timelessDateToTenantInstant,
   timelessDateToUtcDate,
   utcDateToTimelessDate,
+  type OptionalOwnerId,
 } from '../../../shared/helpers/index.js';
 import type {
   LedgerProto,
@@ -488,7 +489,7 @@ function nullifyFeeInvoices(contractType: string, contractId: string | null): st
 export function convertMatchToDeelInvoiceRecord(
   match: DeelInvoiceMatch,
   documentId: string,
-): IInsertDeelInvoiceRecordsParams {
+): OptionalOwnerId<IInsertDeelInvoiceRecordsParams> {
   return {
     adjustment: match.breakdown_adjustment,
     amount: match.amount,
@@ -1248,6 +1249,9 @@ async function resolveDeelChargeTarget(
 ): Promise<string> {
   if ('chargeId' in target) {
     return target.chargeId;
+  }
+  if (!ownerId) {
+    throw new Error(`Deel invoice ${invoiceId} has no owner to create its charge for`);
   }
   const charge = await injector
     .get(ChargesProvider)

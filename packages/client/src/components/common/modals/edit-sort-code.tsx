@@ -10,6 +10,7 @@ import {
 } from '../../../gql/graphql.js';
 import { relevantDataPicker, type MakeBoolean } from '../../../helpers/index.js';
 import { useUpdateSortCode } from '../../../hooks/use-update-sort-code.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -55,7 +56,7 @@ export function EditSortCode({
       </DialogTrigger>
       <DialogContent className="w-[400px] max-w-screen-md">
         <DialogHeader>
-          <DialogTitle>Edit Sort Code</DialogTitle>
+          <DialogTitle>{t('Edit Sort Code')}</DialogTitle>
         </DialogHeader>
         <ModalContent
           sortCodeKey={sortCodeKey}
@@ -87,8 +88,8 @@ function ModalContent({ sortCodeKey, ownerId, close, onAdd }: ModalContentProps)
   const sortCode = data?.sortCode;
 
   if (!sortCode && !fetching) {
-    toast.error('Error', {
-      description: "Couldn't find sort code",
+    toast.error(t('Error'), {
+      description: t("Couldn't find sort code"),
     });
   }
 
@@ -97,7 +98,7 @@ function ModalContent({ sortCodeKey, ownerId, close, onAdd }: ModalContentProps)
   ) : sortCode ? (
     <EditSortCodeForm sortCode={sortCode} close={close} onAdd={onAdd} />
   ) : (
-    <div>Sort code not found</div>
+    <div>{t('Sort code not found')}</div>
   );
 }
 
@@ -135,7 +136,7 @@ function EditSortCodeForm({ sortCode, close, onAdd }: EditSortCodeFormProps): Re
         const code = dataToUpdate.defaultIrsCode;
         const parsed = Number(code);
         if (!Number.isInteger(parsed) || parsed < 2 || parsed > 9999) {
-          throw new Error(`Invalid IRS code: ${code}`);
+          throw new Error(t('Invalid IRS code: {code}', { code }));
         }
         defaultIrsCode = parsed;
       }
@@ -160,7 +161,7 @@ function EditSortCodeForm({ sortCode, close, onAdd }: EditSortCodeFormProps): Re
 
         <div className="flex justify-end mt-4">
           <Button type="submit" disabled={updatingInProcess}>
-            Update
+            {t('Update')}
           </Button>
         </div>
       </form>

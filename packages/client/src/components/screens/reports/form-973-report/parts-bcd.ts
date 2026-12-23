@@ -1,4 +1,5 @@
 import { formatStringifyAmount } from '../../../../helpers/index.js';
+import { t } from '../../../../i18n/index.js';
 import { formatFormAmount } from '../tax-form-print-kit/index.js';
 
 /**
@@ -247,8 +248,8 @@ export function isPartDCellCrossed(
 
 /** The place and the qualifying status as the classification table words them */
 export const LOCATION_LABELS: Readonly<Record<string, string>> = {
-  ISRAEL: 'Israel',
-  ABROAD: 'Abroad',
+  ISRAEL: t('Israel'),
+  ABROAD: t('Abroad'),
 };
 
 /** What a ratio override may be: a percentage */
@@ -256,7 +257,7 @@ export const PART_D_RATIO_RANGE = { min: 0, max: 100 } as const;
 
 /** The nexus ratio (a fraction) as a percent, for the screen */
 export function formatNexusRatio(ratio: number | null): string {
-  return ratio === null ? 'not computed' : `${formatStringifyAmount(ratio * 100, 1)}%`;
+  return ratio === null ? t('not computed') : `${formatStringifyAmount(ratio * 100, 1)}%`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -293,15 +294,15 @@ export type PartDView = {
 };
 
 export const CLASSIFICATION_SOURCE_LABELS: Readonly<Record<ClassificationSource, string>> = {
-  DEFAULT: 'Default',
-  BUSINESS: 'Vendor setting',
-  OVERRIDE: 'Override',
+  DEFAULT: t('Default'),
+  BUSINESS: t('Vendor setting'),
+  OVERRIDE: t('Override'),
 };
 
 /** Where an override in force was saved: "this year" or "set in 2023" */
 export function overrideOriginText(overrideYear: number | null, year: number): string {
   if (overrideYear === null) {
-    return 'saved on an unknown year';
+    return t('saved on an unknown year');
   }
-  return overrideYear === year ? 'set this year' : `set in ${overrideYear}`;
+  return overrideYear === year ? t('set this year') : t('set in {year}', { year: overrideYear });
 }

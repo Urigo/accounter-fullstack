@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
+import { t } from '../../i18n/index.js';
 import { getAuth0ErrorMessage, isNetworkError } from '../../lib/auth0-errors.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
@@ -176,7 +177,7 @@ export function AuthCallbackPage(): ReactElement {
     return (
       <div className="flex items-center justify-center h-screen">
         <div className="text-center max-w-sm space-y-4">
-          <h1 className="text-2xl font-bold">Login Failed</h1>
+          <h1 className="text-2xl font-bold">{t('Login Failed')}</h1>
           <p className="text-muted-foreground">{message}</p>
           <div className="flex gap-2 justify-center">
             <Button
@@ -192,10 +193,10 @@ export function AuthCallbackPage(): ReactElement {
                 });
               }}
             >
-              Try Again
+              {t('Try Again')}
             </Button>
             <Button variant="outline" onClick={() => navigate(ROUTES.LOGIN)}>
-              Back to Login
+              {t('Back to Login')}
             </Button>
           </div>
         </div>
@@ -203,5 +204,5 @@ export function AuthCallbackPage(): ReactElement {
     );
   }
 
-  return <div>Processing authentication...</div>;
+  return <div>{t('Processing authentication...')}</div>;
 }

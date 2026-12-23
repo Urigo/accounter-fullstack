@@ -44,6 +44,7 @@ import {
 import { ListInvitationsDocument, type ListInvitationsQuery } from '@/gql/graphql.js';
 import { useCreateInvitation } from '@/hooks/use-create-invitation.js';
 import { useRevokeInvitation } from '@/hooks/use-revoke-invitation.js';
+import { numericDateLocale, t, tc } from '../../../i18n/index.js';
 import { ConfirmationModal } from '../../common/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
@@ -61,11 +62,11 @@ import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
 // Friendly labels for any role that may appear on an invitation.
 const ROLE_LABELS: Record<string, string> = {
-  business_owner: 'Business Owner',
-  accountant: 'Accountant',
-  employee: 'Employee',
-  scraper: 'Scraper',
-  gmail_listener: 'Gmail Listener',
+  business_owner: t('Business Owner'),
+  accountant: t('Accountant'),
+  employee: t('Employee'),
+  scraper: t('Scraper'),
+  gmail_listener: t('Gmail Listener'),
 };
 
 // Roles that make sense to assign to an invited human user.
@@ -78,7 +79,7 @@ const INVITABLE_ROLES = [
 const roleLabel = (roleId: string): string => ROLE_LABELS[roleId] ?? roleId;
 
 const formSchema = z.object({
-  email: z.email('Please enter a valid email address'),
+  email: z.email(t('Please enter a valid email address')),
   roleId: z.enum(['business_owner', 'accountant', 'employee']),
 });
 
@@ -117,9 +118,9 @@ export function InvitationsTab(): ReactElement {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-medium">Invitations</h2>
+          <h2 className="text-lg font-medium">{t('Invitations')}</h2>
           <p className="text-sm text-muted-foreground">
-            Pending invitations to join this business.
+            {t('Pending invitations to join this business.')}
           </p>
         </div>
         <InviteUserDialog onInvited={refetch} />
@@ -127,7 +128,7 @@ export function InvitationsTab(): ReactElement {
 
       {error ? (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load invitations</AlertTitle>
+          <AlertTitle>{t('Failed to load invitations')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       ) : fetching ? (
@@ -135,15 +136,17 @@ export function InvitationsTab(): ReactElement {
           <AccounterBarSpinner />
         </div>
       ) : invitations.length === 0 ? (
-        <p className="p-6 text-center text-sm text-muted-foreground">No pending invitations.</p>
+        <p className="p-6 text-center text-sm text-muted-foreground">
+          {t('No pending invitations.')}
+        </p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Expires</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t('Email')}</TableHead>
+              <TableHead>{t('Role')}</TableHead>
+              <TableHead>{t('Expires')}</TableHead>
+              <TableHead className="text-end">{t('Actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -153,15 +156,20 @@ export function InvitationsTab(): ReactElement {
                 <TableCell>
                   <Badge variant="secondary">{roleLabel(invitation.roleId)}</Badge>
                 </TableCell>
-                <TableCell>{new Date(invitation.expiresAt).toLocaleDateString()}</TableCell>
-                <TableCell className="text-right">
+                <TableCell>
+                  {new Date(invitation.expiresAt).toLocaleDateString(numericDateLocale)}
+                </TableCell>
+                <TableCell className="text-end">
                   <ConfirmationModal
                     onConfirm={() => handleRevoke(invitation.id)}
-                    title={`Revoke the invitation for "${invitation.email}"? They will no longer be able to accept it.`}
+                    title={t(
+                      'Revoke the invitation for "{email}"? They will no longer be able to accept it.',
+                      { email: invitation.email },
+                    )}
                   >
                     <Button variant="destructive" size="sm" disabled={revoking}>
                       <Trash2 className="size-4" />
-                      Revoke
+                      {tc('access', 'Revoke')}
                     </Button>
                   </ConfirmationModal>
                 </TableCell>
@@ -213,30 +221,31 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
       <DialogTrigger asChild>
         <Button>
           <UserPlus className="size-4" />
-          Invite User
+          {t('Invite User')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         {created ? (
           <>
             <DialogHeader>
-              <DialogTitle>Send this invitation link</DialogTitle>
-              <DialogDescription>The invitation was created.</DialogDescription>
+              <DialogTitle>{t('Send this invitation link')}</DialogTitle>
+              <DialogDescription>{t('The invitation was created.')}</DialogDescription>
             </DialogHeader>
             <InvitationLink token={created.token} email={created.email} />
             <DialogFooter>
               <Button type="button" onClick={() => handleOpenChange(false)}>
-                Done
+                {tc('button', 'Done')}
               </Button>
             </DialogFooter>
           </>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Invite User</DialogTitle>
+              <DialogTitle>{t('Invite User')}</DialogTitle>
               <DialogDescription>
-                Create an invitation to join this business with the selected role. You get a link to
-                send.
+                {t(
+                  'Create an invitation to join this business with the selected role. You get a link to send.',
+                )}
               </DialogDescription>
             </DialogHeader>
             <Form {...form}>
@@ -246,7 +255,7 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
                   name="email"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Email</FormLabel>
+                      <FormLabel>{t('Email')}</FormLabel>
                       <FormControl>
                         <Input type="email" placeholder="user@example.com" {...field} />
                       </FormControl>
@@ -259,11 +268,11 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
                   name="roleId"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Role</FormLabel>
+                      <FormLabel>{t('Role')}</FormLabel>
                       <Select onValueChange={field.onChange} value={field.value}>
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue placeholder="Select a role" />
+                            <SelectValue placeholder={t('Select a role')} />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
@@ -281,7 +290,7 @@ function InviteUserDialog({ onInvited }: { onInvited: () => void }): ReactElemen
                 <DialogFooter>
                   <Button type="submit" disabled={fetching}>
                     {fetching && <Loader2 className="size-4 animate-spin" />}
-                    Create Invitation
+                    {t('Create Invitation')}
                   </Button>
                 </DialogFooter>
               </form>

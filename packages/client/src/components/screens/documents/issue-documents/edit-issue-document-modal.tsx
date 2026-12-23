@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { Check, Edit, Eye, FileText, Loader2 } from 'lucide-react';
 import { usePreviewDocument } from '../../../../hooks/use-preview-document.js';
+import { t } from '../../../../i18n/index.js';
 import { PdfViewer } from '../../../common/documents/issue-document/pdf-viewer.js';
 import { RecentBusinessDocs } from '../../../common/documents/issue-document/recent-business-docs.js';
 import { RecentDocsOfSameType } from '../../../common/documents/issue-document/recent-docs-of-same-type.js';
@@ -39,7 +40,7 @@ export function EditIssueDocumentModal({ onApprove, draft }: Props): ReactElemen
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            <p>Edit document</p>
+            <p>{t('Edit document')}</p>
           </TooltipContent>
         </Tooltip>
       </DialogTrigger>
@@ -47,9 +48,9 @@ export function EditIssueDocumentModal({ onApprove, draft }: Props): ReactElemen
         <div className="min-h-screen bg-gray-50 p-4">
           <div className="max-w-7xl mx-auto">
             <div className="mb-6">
-              <h1 className="text-3xl font-bold text-gray-900">Edit Document</h1>
+              <h1 className="text-3xl font-bold text-gray-900">{t('Edit Document')}</h1>
               <p className="text-gray-600 mt-2">
-                Modify and preview your accounting document before issuing
+                {t('Modify and preview your accounting document before issuing')}
               </p>
             </div>
 
@@ -130,27 +131,27 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
               >
                 {previewFetching ? (
                   <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Generating...
+                    <Loader2 className="w-4 h-4 me-2 animate-spin" />
+                    {t('Generating...')}
                   </>
                 ) : (
                   <>
-                    <Eye className="w-4 h-4 mr-2" />
-                    Preview
+                    <Eye className="w-4 h-4 me-2" />
+                    {t('Preview')}
                   </>
                 )}
               </Button>
 
               <Button onClick={() => onApprove(document)} className="flex-1">
-                <Check className="w-4 h-4 mr-2" />
-                Accept Changes
+                <Check className="w-4 h-4 me-2" />
+                {t('Accept Changes')}
               </Button>
             </div>
 
             {totalAmount > 0 && (
               <div className="mt-4 p-3 bg-blue-50 rounded-lg">
                 <div className="flex justify-between items-center font-medium text-blue-900">
-                  <span>Total Document Amount:</span>
+                  <span>{t('Total Document Amount:')}</span>
                   <span>
                     {totalAmount.toFixed(2)} {document.currency}
                   </span>
@@ -166,14 +167,14 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
         {/* Preview Section */}
         <Card className="h-fit">
           <CardHeader>
-            <CardTitle>Document Preview</CardTitle>
+            <CardTitle>{t('Document Preview')}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="border-2 border-dashed border-gray-200 rounded-lg min-h-[600px] flex items-center justify-center bg-gray-50">
               {previewFetching ? (
                 <div className="text-center">
                   <AccounterSpinner className="mx-auto mb-4 text-gray-400" />
-                  <p className="text-gray-500">Generating document preview...</p>
+                  <p className="text-gray-500">{t('Generating document preview...')}</p>
                 </div>
               ) : previewContent ? (
                 <div className="w-full">
@@ -184,7 +185,7 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
                           <PdfViewer src={previewContent} />
                           {!isPreviewCurrent && (
                             <p className="text-xs text-amber-600 mt-3 bg-amber-50 px-2 py-1 rounded">
-                              Preview may be outdated
+                              {t('Preview may be outdated')}
                             </p>
                           )}
                         </div>
@@ -195,8 +196,8 @@ export function EditIssueDocumentContent({ onApprove, draft }: Props): ReactElem
               ) : (
                 <div className="text-center">
                   <FileText className="w-16 h-16 mx-auto mb-4 text-gray-300" />
-                  <p className="text-gray-500 mb-2">No preview available</p>
-                  <p className="text-sm text-gray-400">Click Preview to generate document</p>
+                  <p className="text-gray-500 mb-2">{t('No preview available')}</p>
+                  <p className="text-sm text-gray-400">{t('Click Preview to generate document')}</p>
                 </div>
               )}
             </div>

@@ -2,7 +2,9 @@ import { useEffect, type ReactElement } from 'react';
 import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { useGetAdminBusinesses } from '@/hooks/use-get-admin-businesses.js';
 import { useSyncGreenInvoiceDocuments } from '../../../hooks/use-sync-green-invoice-documents.js';
+import { t } from '../../../i18n/index.js';
 import { ComboBox } from '../../common/inputs/combo-box.js';
+import { Button } from '../../ui/button.js';
 import { PopUpModal } from './modal.js';
 
 type ModalProps = {
@@ -47,34 +49,29 @@ export function SyncDocumentsModal({ opened, close, setIsLoading }: ModalProps):
       onClose={close}
       withCloseButton
       modalSize="auto"
-      title="Sync Green Invoice Documents"
+      title={t('Sync Green Invoice Documents')}
     >
-      {fetchingAdminBusinesses ? <div>Loading...</div> : <div />}
+      {fetchingAdminBusinesses ? <div>{t('Loading...')}</div> : <div />}
       <form onSubmit={handleSubmit(onSubmit)}>
         <Controller
           name="ownerId"
           control={control}
-          rules={{ required: 'Owner is required' }}
+          rules={{ required: t('Owner is required') }}
           render={({ field, fieldState }): ReactElement => (
             <ComboBox
               {...field}
               data={adminBusinesses}
               value={soleAdminBusinessId ?? field.value}
               disabled={fetchingAdminBusinesses || !!soleAdminBusinessId}
-              label="Owner:"
-              placeholder="Scroll to see all options"
+              label={t('Owner:')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
         />
 
         <div className="flex justify-center mt-5 gap-3">
-          <button
-            type="submit"
-            className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-          >
-            Sync
-          </button>
+          <Button type="submit">{t('Sync')}</Button>
         </div>
       </form>
     </PopUpModal>

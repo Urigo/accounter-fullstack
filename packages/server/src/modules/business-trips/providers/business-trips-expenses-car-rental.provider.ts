@@ -1,7 +1,8 @@
 import DataLoader from 'dataloader';
 import { Injectable, Scope } from 'graphql-modules';
 import { sql } from '@pgtyped/runtime';
-import { reassureOwnerIdExists } from '../../../shared/helpers/index.js';
+import { filterByKeys, findByKeys } from '../../../shared/helpers/batch-results.js';
+import { reassureOwnerIdExists, type OptionalOwnerId } from '../../../shared/helpers/index.js';
 import { AdminContextProvider } from '../../admin-context/providers/admin-context.provider.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import type {
@@ -20,14 +21,14 @@ const getBusinessTripsCarRentalExpensesByBusinessTripIds = sql<IGetBusinessTrips
   FROM accounter_schema.business_trips_transactions_car_rental a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isBusinessTripIds = 0 OR t.business_trip_id IN $$businessTripIds);`;
+  WHERE t.business_trip_id = ANY($businessTripIds!::UUID[]);`;
 
 const getBusinessTripsCarRentalExpensesByIds = sql<IGetBusinessTripsCarRentalExpensesByIdsQuery>`
   SELECT *
   FROM accounter_schema.business_trips_transactions_car_rental a
   LEFT JOIN accounter_schema.extended_business_trip_transactions t
     USING (id)
-  WHERE ($isIds = 0 OR t.id IN $$expenseIds);`;
+  WHERE t.id = ANY($expenseIds!::UUID[]);`;
 
 const updateBusinessTripCarRentalExpense = sql<IUpdateBusinessTripCarRentalExpenseQuery>`
   UPDATE accounter_schema.business_trips_transactions_car_rental
@@ -47,7 +48,7 @@ const updateBusinessTripCarRentalExpense = sql<IUpdateBusinessTripCarRentalExpen
 
 const insertBusinessTripCarRentalExpense = sql<IInsertBusinessTripCarRentalExpenseQuery>`
   INSERT INTO accounter_schema.business_trips_transactions_car_rental (id, days, is_fuel_expense, owner_id)
-  VALUES($id, $days, $isFuelExpense, $ownerId)
+  VALUES($id!, $days, $isFuelExpense, $ownerId!)
   RETURNING *;`;
 
 const deleteBusinessTripCarRentalExpense = sql<IDeleteBusinessTripCarRentalExpenseQuery>`
@@ -72,13 +73,14 @@ export class BusinessTripCarRentalExpensesProvider {
     const businessTripsCarRentalExpenses =
       await getBusinessTripsCarRentalExpensesByBusinessTripIds.run(
         {
-          isBusinessTripIds: businessTripIds.length > 0 ? 1 : 0,
-          businessTripIds,
+          businessTripIds: [...businessTripIds],
         },
         this.db,
       );
-    return businessTripIds.map(id =>
-      businessTripsCarRentalExpenses.filter(record => record.business_trip_id === id),
+    return filterByKeys(
+      businessTripIds,
+      businessTripsCarRentalExpenses,
+      record => record.business_trip_id,
     );
   }
 
@@ -89,12 +91,11 @@ export class BusinessTripCarRentalExpensesProvider {
   private async batchBusinessTripsCarRentalExpensesByIds(expenseIds: readonly string[]) {
     const businessTripsCarRentalExpenses = await getBusinessTripsCarRentalExpensesByIds.run(
       {
-        isIds: expenseIds.length > 0 ? 1 : 0,
-        expenseIds,
+        expenseIds: [...expenseIds],
       },
       this.db,
     );
-    return expenseIds.map(id => businessTripsCarRentalExpenses.find(record => record.id === id));
+    return findByKeys(expenseIds, businessTripsCarRentalExpenses, record => record.id);
   }
 
   public getBusinessTripsCarRentalExpensesByIdLoader = new DataLoader((ids: readonly string[]) =>
@@ -111,7 +112,7 @@ export class BusinessTripCarRentalExpensesProvider {
   }
 
   public async insertBusinessTripCarRentalExpense(
-    params: IInsertBusinessTripCarRentalExpenseParams,
+    params: OptionalOwnerId<IInsertBusinessTripCarRentalExpenseParams>,
   ) {
     const { ownerId } = await this.adminContextProvider.getVerifiedAdminContext();
     return insertBusinessTripCarRentalExpense.run(reassureOwnerIdExists(params, ownerId), this.db);

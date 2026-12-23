@@ -3,6 +3,7 @@ import { Injectable, Scope } from 'graphql-modules';
 // oxlint-disable-next-line no-restricted-imports
 import type { PoolClient } from 'pg';
 import { sql } from '@pgtyped/runtime';
+import { findByKeys } from '../../../shared/helpers/batch-results.js';
 import { TenantAwareDBClient } from '../../app-providers/tenant-db-client.js';
 import { adminBusinessUpdateSchema } from '../helpers/admin-businesses.helper.js';
 import type {
@@ -122,7 +123,7 @@ const updateAdminBusinesses = sql<IUpdateAdminBusinessesQuery>`
     RETURNING *;`;
 
 const insertAdminBusiness = sql<IInsertAdminBusinessQuery>`
-  INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($id, $id) ON CONFLICT (id) DO NOTHING;`;
+  INSERT INTO accounter_schema.businesses_admin (id, owner_id) VALUES ($id!, $id!) ON CONFLICT (id) DO NOTHING;`;
 
 @Injectable({
   scope: Scope.Operation,
@@ -142,7 +143,7 @@ export class AdminBusinessesProvider {
     adminBusinesses.map(adminBusiness => {
       this.getAdminBusinessByIdLoader.prime(adminBusiness.id, adminBusiness);
     });
-    return ids.map(id => adminBusinesses.find(admin => admin.id === id));
+    return findByKeys(ids, adminBusinesses, admin => admin.id);
   }
 
   public getAdminBusinessByIdLoader = new DataLoader((ids: readonly string[]) =>

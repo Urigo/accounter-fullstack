@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement } from 'react';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { cn } from '@/lib/utils.js';
 import { ROUTES } from '@/router/routes.js';
 import { tokenizeDiscussionText } from './discussion-text-tokens.js';
@@ -12,7 +12,7 @@ type Props = {
   className?: string;
 };
 
-const LINK_CLASS = 'text-primary underline underline-offset-2 hover:no-underline';
+const LINK_CLASS = 'text-hc-accent-fg underline underline-offset-2 hover:no-underline';
 
 /**
  * The text of a discussion message: plain text, with its web links, charge links and mentions as
@@ -55,7 +55,11 @@ export function DiscussionText({ text, appOrigin, className }: Props): ReactElem
             );
           case 'mention':
             return (
-              <span key={index} data-mention={token.userId} className="font-medium text-primary">
+              <span
+                key={index}
+                data-mention={token.userId}
+                className="font-medium text-hc-accent-fg"
+              >
                 @{token.name}
               </span>
             );

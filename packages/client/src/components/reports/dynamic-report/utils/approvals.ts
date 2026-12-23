@@ -1,4 +1,5 @@
 import { AccountantStatus, type DynamicReportLeafApprovalInput } from '../../../../gql/graphql.js';
+import { dateLocale, t } from '../../../../i18n/index.js';
 import { rollup } from './rollup.js';
 import {
   getDescendantIds,
@@ -287,9 +288,9 @@ export function approvalsDisabledReason({
   isLoading: boolean;
   isLatestBaseline: boolean;
 }): string | null {
-  if (!hasTemplate) return 'Load a saved template';
-  if (isLoading) return 'Loading…';
-  if (!isLatestBaseline) return 'Viewing an older baseline — switch to Last save to review';
+  if (!hasTemplate) return t('Load a saved template');
+  if (isLoading) return t('Loading…');
+  if (!isLatestBaseline) return t('Viewing an older baseline — switch to Last save to review');
   return null;
 }
 
@@ -303,40 +304,48 @@ export function branchStatus(counts: ApprovalCounts | undefined): AccountantStat
 }
 
 export function formatApprovalDate(date: Date | string): string {
-  return new Date(date).toLocaleDateString(undefined, {
+  return new Date(date).toLocaleDateString(dateLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
 }
 
-const STATUS_VERB: Record<AccountantStatus, string> = {
-  [AccountantStatus.Approved]: 'Approved',
-  [AccountantStatus.Pending]: 'Marked pending',
-  [AccountantStatus.Unapproved]: 'Marked unapproved',
-};
-
 /**
  * Who set a leaf's status and when (spec R4), or "Unsaved change" for a staged one; null when there
  * is no stored stamp.
  */
 export function leafApprovalTooltip(approval: EffectiveApproval): string | null {
-  if (approval.isStaged) return 'Unsaved change';
+  if (approval.isStaged) return t('Unsaved change');
   if (approval.setAt == null) return null;
   const date = formatApprovalDate(approval.setAt);
   if (approval.isSystem) {
-    return `Returned to pending · ledger changed after approval · ${date}`;
+    return t('Returned to pending · ledger changed after approval · {date}', { date });
   }
-  const who = approval.setBy ?? 'a former user';
+  const who = approval.setBy ?? t('a former user');
   if (approval.isDerived) {
-    return `Returned to pending · ledger changed after approval by ${who} · ${date}`;
+    return t('Returned to pending · ledger changed after approval by {who} · {date}', {
+      who,
+      date,
+    });
   }
-  return `${STATUS_VERB[approval.status]} by ${who} · ${date}`;
+  switch (approval.status) {
+    case AccountantStatus.Approved:
+      return t('Approved by {who} · {date}', { who, date });
+    case AccountantStatus.Pending:
+      return t('Marked pending by {who} · {date}', { who, date });
+    default:
+      return t('Marked unapproved by {who} · {date}', { who, date });
+  }
 }
 
 /** Counts summary for a branch (spec R6). */
 export function branchApprovalTooltip(counts: ApprovalCounts): string {
-  return `${counts.approved} approved · ${counts.pending} pending · ${counts.unapproved} unapproved`;
+  return t('{approved} approved · {pending} pending · {unapproved} unapproved', {
+    approved: counts.approved,
+    pending: counts.pending,
+    unapproved: counts.unapproved,
+  });
 }
 
 export type ApprovalSummary = ApprovalCounts & { total: number };
@@ -358,8 +367,13 @@ export function summarizeApprovals(
 /** The toolbar's progress line, e.g. "124 / 150 approved · 6 pending"; null with no counted leaves. */
 export function formatApprovalProgress(summary: ApprovalSummary): string | null {
   if (summary.total === 0) return null;
-  const approved = `${summary.approved} / ${summary.total} approved`;
-  return summary.pending > 0 ? `${approved} · ${summary.pending} pending` : approved;
+  return summary.pending > 0
+    ? t('{approved} / {total} approved · {pending} pending', {
+        approved: summary.approved,
+        total: summary.total,
+        pending: summary.pending,
+      })
+    : t('{approved} / {total} approved', { approved: summary.approved, total: summary.total });
 }
 
 /**

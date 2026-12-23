@@ -10,6 +10,7 @@ import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element
 import { Button } from '@/components/ui/button.js';
 import { cn } from '@/lib/utils.js';
 import type { AccountantStatus } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import type { RowApproval } from './approval-status.js';
 import type { CodeDisplay, RowCode } from './code-slot.js';
 import type { RowComments } from './comment-indicator.js';
@@ -338,7 +339,7 @@ export function TreePanel({
   const hasUnfilteredRootNodes = renderedNodes.some(n => n.parent === treeId && !n.data.isHidden);
   const emptyText =
     isNarrowing(renderProps.reviewVisibility) && hasUnfilteredRootNodes
-      ? 'Nothing needs review'
+      ? t('Nothing needs review')
       : emptyMessage;
 
   const CollapseIcon =
@@ -356,9 +357,9 @@ export function TreePanel({
         <button
           className="flex-1 flex flex-col items-center justify-center gap-3 hover:bg-muted/50 transition-colors w-full"
           onClick={onToggleCollapse}
-          title={`Expand ${title}`}
+          title={t('Expand {title}', { title })}
         >
-          <CollapseIcon className="size-4 text-muted-foreground" />
+          <CollapseIcon className="size-4 text-muted-foreground rtl:-scale-x-100" />
           <span className="[writing-mode:vertical-rl] rotate-180 text-sm font-semibold text-muted-foreground select-none">
             {title}
           </span>
@@ -377,17 +378,17 @@ export function TreePanel({
               size="sm"
               className="size-7 p-0 text-muted-foreground"
               onClick={onToggleCollapse}
-              title={`Collapse ${title}`}
+              title={t('Collapse {title}', { title })}
             >
-              <CollapseIcon className="size-4" />
+              <CollapseIcon className="size-4 rtl:-scale-x-100" />
             </Button>
           )}
           <h2 className="font-semibold text-lg">{title}</h2>
         </div>
         {editMode && (
           <Button variant="outline" size="sm" onClick={onAddBranch}>
-            <FolderPlus className="size-4 mr-2" />
-            Add Branch
+            <FolderPlus className="size-4 me-2" />
+            {t('Add Branch')}
           </Button>
         )}
       </div>

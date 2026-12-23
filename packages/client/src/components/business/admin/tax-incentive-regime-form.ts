@@ -6,6 +6,7 @@ import type {
   TaxIncentiveRegimeType,
 } from '@/gql/graphql.js';
 import type { TimelessDateString } from '@/helpers/dates.js';
+import { t } from '../../../i18n/index.js';
 
 /** The regime types, in the order the Law introduced them, with their English and Hebrew names. */
 export const REGIME_TYPE_OPTIONS = [
@@ -27,8 +28,8 @@ export const REGIME_TYPE_OPTIONS = [
 ] as const satisfies ReadonlyArray<{ value: TaxIncentiveRegimeType; label: string }>;
 
 export const DEVELOPMENT_AREA_OPTIONS = [
-  { value: 'AREA_A', label: 'Development area A' },
-  { value: 'OTHER', label: 'Other area' },
+  { value: 'AREA_A', label: t('Development area A') },
+  { value: 'OTHER', label: t('Other area') },
   { value: 'DISTRIBUTED', label: 'Distributed enterprise (מפעל מבוזר)' },
 ] as const satisfies ReadonlyArray<{ value: DevelopmentArea; label: string }>;
 
@@ -60,7 +61,7 @@ export function developmentAreaLabel(
     return '-';
   }
   return area === 'DISTRIBUTED' && areaAShare != null
-    ? `${label}, ${areaAShare}% in area A`
+    ? t('{label}, {share}% in area A', { label, share: areaAShare })
     : label;
 }
 
@@ -183,30 +184,32 @@ export function formStateToInput(
 ): { input: TaxIncentiveRegimeInput } | { error: string } {
   const fromYear = parseYear(form.fromYear);
   if (fromYear === null) {
-    return { error: 'Enter the first year as four digits' };
+    return { error: t('Enter the first year as four digits') };
   }
   let toYear: number | null = null;
   if (form.toYear.trim()) {
     toYear = parseYear(form.toYear);
     if (toYear === null) {
-      return { error: 'Enter the last year as four digits, or leave it empty' };
+      return { error: t('Enter the last year as four digits, or leave it empty') };
     }
     if (toYear < fromYear) {
-      return { error: 'The last year cannot be before the first year' };
+      return { error: t('The last year cannot be before the first year') };
     }
   }
   let electionYear: number | null = null;
   if (form.electionYear.trim()) {
     electionYear = parseYear(form.electionYear);
     if (electionYear === null) {
-      return { error: 'Enter the election year as four digits, or leave it empty' };
+      return { error: t('Enter the election year as four digits, or leave it empty') };
     }
   }
   let areaAShare: number | null = null;
   if (form.developmentArea === 'DISTRIBUTED') {
     areaAShare = parsePercent(form.areaAShare);
     if (areaAShare === null) {
-      return { error: 'Enter the area A share as a percentage from 0 to 100 (up to two decimals)' };
+      return {
+        error: t('Enter the area A share as a percentage from 0 to 100 (up to two decimals)'),
+      };
     }
   }
   const received = form.approvalStatus === 'RECEIVED';

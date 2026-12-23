@@ -2,6 +2,7 @@ import {
   listYearsLatestFirst,
   type YearBounds,
 } from '../../../../hooks/use-business-year-range.js';
+import { t } from '../../../../i18n/index.js';
 
 /** A year of the year select: every business year is listed, the unsupported ones disabled */
 export interface Form1214YearOption {
@@ -34,7 +35,9 @@ export function getForm1214YearOptions(
       year,
       disabled: true,
       reason:
-        year >= currentYear ? 'Tax year not over yet' : 'No form 1214 layout for this year yet',
+        year >= currentYear
+          ? t('Tax year not over yet')
+          : t('No form 1214 layout for this year yet'),
     };
   });
 }
@@ -71,7 +74,7 @@ export function form1214UnavailableReason(
   }
   const years = options.map(candidate => candidate.year);
   if (years.length > 0 && year > Math.max(...years)) {
-    return 'After the current year';
+    return t('After the current year');
   }
-  return "Before the business's first year in Accounter";
+  return t("Before the business's first year in Accounter");
 }

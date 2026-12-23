@@ -10,6 +10,7 @@ import {
   InputGroupInput,
 } from '@/components/ui/input-group.js';
 import { TIMELESS_DATE_REGEX, type TimelessDateString } from '@/helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
 import { Calendar } from '../../ui/calendar.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../ui/popover.js';
@@ -79,7 +80,7 @@ export function DatePickerInput({ value: valueDate, onChange, disabled, id, ...p
           disabled={disabled}
           id={inputId}
           value={value}
-          placeholder="Select date"
+          placeholder={t('Select date')}
           aria-invalid={invalidStructure}
           aria-describedby={describedBy || undefined}
           onChange={e => {
@@ -121,11 +122,11 @@ export function DatePickerInput({ value: valueDate, onChange, disabled, id, ...p
               <InputGroupButton
                 variant="ghost"
                 size="icon-xs"
-                aria-label="Select date"
+                aria-label={t('Select date')}
                 disabled={disabled}
               >
                 <CalendarIcon />
-                <span className="sr-only">Select date</span>
+                <span className="sr-only">{t('Select date')}</span>
               </InputGroupButton>
             </PopoverTrigger>
             <PopoverContent
@@ -156,7 +157,7 @@ export function DatePickerInput({ value: valueDate, onChange, disabled, id, ...p
       </InputGroup>
       {invalidStructure ? (
         <p id={invalidMessageId} className="text-destructive text-xs">
-          Date must use YYYY-MM-DD format.
+          {t('Date must use YYYY-MM-DD format.')}
         </p>
       ) : null}
     </div>

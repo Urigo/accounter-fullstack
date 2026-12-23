@@ -5,6 +5,7 @@ import {
   type StartDiscussionMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -34,11 +35,12 @@ export const useStartDiscussion = (): UseStartDiscussion => {
     document: StartDiscussionDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Starting discussion',
-    errorMessage: 'Error starting the discussion',
+    loadingMessage: t('Starting discussion'),
+    errorMessage: t('Error starting the discussion'),
     select: data => data.startDiscussion,
     successToast: result => ({
-      description: result.kind === DiscussionKind.Issue ? 'Issue was opened' : 'Note was added',
+      description:
+        result.kind === DiscussionKind.Issue ? t('Issue was opened') : t('Note was added'),
     }),
   });
 

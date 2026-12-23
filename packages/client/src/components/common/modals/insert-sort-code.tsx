@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import { useForm, type SubmitHandler, type UseFormReturn } from 'react-hook-form';
 import type { AddSortCodeMutationVariables } from '../../../gql/graphql.js';
 import { useAddSortCode } from '../../../hooks/use-add-sort-code.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -20,11 +21,11 @@ export function InsertSortCode({ onAdd }: { onAdd?: () => void }): ReactElement 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>Add Sort Code</Button>
+        <Button>{t('Add Sort Code')}</Button>
       </DialogTrigger>
       <DialogContent className="w-[90vw] max-w-screen-md">
         <DialogHeader>
-          <DialogTitle>Add New Sort Code</DialogTitle>
+          <DialogTitle>{t('Add New Sort Code')}</DialogTitle>
         </DialogHeader>
         <CreateSortCodeForm close={() => setOpen(false)} onAdd={onAdd} />
       </DialogContent>
@@ -66,7 +67,7 @@ function CreateSortCodeForm({ close, onAdd }: CreateSortCodeFormProps): ReactEle
 
         <div className="flex justify-end mt-4">
           <Button type="submit" disabled={addingInProcess}>
-            Add Sort Code
+            {t('Add Sort Code')}
           </Button>
         </div>
       </form>

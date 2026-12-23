@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { AlertTriangle, Info } from 'lucide-react';
 import type { CombinedError } from 'urql';
 import { describePayrollError, isUnavailableError } from '../../helpers/payroll.js';
+import { t } from '../../i18n/index.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 
 type Props = {
@@ -23,7 +24,7 @@ export function PayrollErrorAlert({ error, subject }: Props): ReactElement | nul
     return (
       <Alert className="border-amber-300 bg-amber-50">
         <Info className="size-4" />
-        <AlertTitle>Not available yet</AlertTitle>
+        <AlertTitle>{t('Not available yet')}</AlertTitle>
         <AlertDescription>{info.message}</AlertDescription>
       </Alert>
     );
@@ -31,7 +32,7 @@ export function PayrollErrorAlert({ error, subject }: Props): ReactElement | nul
   return (
     <Alert variant="destructive">
       <AlertTriangle className="size-4" />
-      <AlertTitle>Could not load {subject}</AlertTitle>
+      <AlertTitle>{t('Could not load {subject}', { subject })}</AlertTitle>
       <AlertDescription>{info.message}</AlertDescription>
     </Alert>
   );

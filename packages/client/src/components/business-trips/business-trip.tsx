@@ -1,7 +1,8 @@
 import { useContext, useEffect, type ReactElement } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams } from 'react-router';
 import { useQuery } from 'urql';
 import { BusinessTripScreenDocument } from '../../gql/graphql.js';
+import { t } from '../../i18n/index.js';
 import { FiltersContext } from '../../providers/filters-context.js';
 import { AccounterLoader, PrintToPdfButton } from '../common/index.js';
 import { PageLayout } from '../layout/page-layout.js';
@@ -47,8 +48,8 @@ export const BusinessTrip = ({ businessTripId }: Props): ReactElement => {
     <AccounterLoader />
   ) : (
     <PageLayout
-      title={`Business Trip: ${data.businessTrip.name}`}
-      description="Manage business trip"
+      title={t('Business Trip: {name}', { name: data.businessTrip.name })}
+      description={t('Manage business trip')}
     >
       <div>{id && <EditableBusinessTrip tripId={id} isExtended />}</div>
     </PageLayout>

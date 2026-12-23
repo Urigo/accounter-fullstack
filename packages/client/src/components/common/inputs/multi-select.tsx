@@ -1,6 +1,7 @@
 import React from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { CheckIcon, ChevronDown, WandSparkles, XCircle, XIcon } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -129,7 +130,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
       onOpenChange,
       variant,
       defaultValue = [],
-      placeholder = 'Select options',
+      placeholder = t('Select options'),
       animation = 0,
       maxCount = 3,
       modalPopover = false,
@@ -269,7 +270,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                         )}
                         style={{ animationDuration: `${animation}s` }}
                       >
-                        {IconComponent && <IconComponent className="h-4 w-4 mr-2" />}
+                        {IconComponent && <IconComponent className="h-4 w-4 me-2" />}
                         {option?.label}
                         {removeButton && (
                           <Button
@@ -300,9 +301,9 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                           <span
                             role="button"
                             tabIndex={0}
-                            className="pl-2 pr-1 py-0.5 cursor-help outline-none focus-visible:underline"
+                            className="ps-2 pe-1 py-0.5 cursor-help outline-none focus-visible:underline"
                           >
-                            {`+ ${selectedValues.length - maxCount} more`}
+                            {t('+ {count} more', { count: selectedValues.length - maxCount })}
                           </span>
                         </TooltipTrigger>
                         <TooltipContent
@@ -317,7 +318,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                       </Tooltip>
                       {removeButton && (
                         <Button
-                          className="h-4 w-4 p-0 mr-1"
+                          className="h-4 w-4 p-0 me-1"
                           variant="link"
                           onClick={event => {
                             event.stopPropagation();
@@ -360,7 +361,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
               filter isn't used. */}
           <Command shouldFilter={false}>
             <CommandInput
-              placeholder="Search..."
+              placeholder={t('Search...')}
               onKeyDown={handleInputKeyDown}
               value={search}
               onValueChange={setSearch}
@@ -369,7 +370,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
               {/* Not `CommandEmpty`: the Close item below is always mounted, so cmdk's count of
                   items never reaches zero. */}
               {isSearching && rankedOptions.length === 0 && (
-                <div className="py-6 text-center text-sm">No results found.</div>
+                <div className="py-6 text-center text-sm">{t('No results found.')}</div>
               )}
               <CommandGroup>
                 {/* "Select All" selects every option, not just the matches, so it is hidden
@@ -378,7 +379,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                   <CommandItem key="all" onSelect={toggleAll} className="cursor-pointer">
                     <div
                       className={cn(
-                        'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
+                        'me-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
                         selectedValues.length === options.length
                           ? 'bg-gray-900 text-gray-50'
                           : 'opacity-50 [&_svg]:invisible',
@@ -386,7 +387,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     >
                       <CheckIcon className="h-4 w-4" />
                     </div>
-                    <span>(Select All)</span>
+                    <span>{t('(Select All)')}</span>
                   </CommandItem>
                 )}
                 {rankedOptions.map(option => {
@@ -400,13 +401,13 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     >
                       <div
                         className={cn(
-                          'mr-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
+                          'me-2 flex h-4 w-4 items-center justify-center rounded-sm border border-gray-900',
                           isSelected ? 'bg-gray-900 text-gray-50' : 'opacity-50 [&_svg]:invisible',
                         )}
                       >
                         <CheckIcon className="h-4 w-4" />
                       </div>
-                      {option.icon && <option.icon className="mr-2 h-4 w-4 text-gray-500" />}
+                      {option.icon && <option.icon className="me-2 h-4 w-4 text-gray-500" />}
                       <span>{option.label}</span>
                       {option.description && (
                         <span className="text-xs opacity-65">{option.description}</span>
@@ -424,7 +425,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                         onSelect={handleClear}
                         className="flex-1 justify-center cursor-pointer"
                       >
-                        Clear
+                        {t('Clear')}
                       </CommandItem>
                       <Separator orientation="vertical" className="flex min-h-6 h-full" />
                     </>
@@ -433,7 +434,7 @@ export const MultiSelect = React.forwardRef<HTMLButtonElement, MultiSelectProps>
                     onSelect={() => setPopoverOpen(false)}
                     className="flex-1 justify-center cursor-pointer max-w-full"
                   >
-                    Close
+                    {t('Close')}
                   </CommandItem>
                 </div>
               </CommandGroup>

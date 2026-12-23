@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useMatches } from 'react-router-dom';
+import { useMatches } from 'react-router';
 import type { RouteHandle } from '@/router/types.js';
 
 /**
@@ -15,7 +15,7 @@ export function DocumentTitle() {
 
     if (handle?.title) {
       const title =
-        typeof handle.title === 'function' ? handle.title(lastMatch.data) : handle.title;
+        typeof handle.title === 'function' ? handle.title(lastMatch.loaderData) : handle.title;
       document.title = `${title} - Accounter`;
     } else {
       document.title = 'Accounter';

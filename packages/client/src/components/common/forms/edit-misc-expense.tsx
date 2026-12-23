@@ -6,7 +6,9 @@ import {
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { useUpdateMiscExpense } from '../../../hooks/use-update-misc-expense.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
+import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
 import { ModifyMiscExpenseFields } from './index.js';
 
@@ -81,13 +83,9 @@ export const EditMiscExpense = ({ onDone, data }: Props): ReactElement => {
         <div className="px-5 flex flex-col gap-5">
           <ModifyMiscExpenseFields formManager={formManager} isInsert={false} />
           <div className="flex justify-right gap-5 mt-5">
-            <button
-              type="submit"
-              className="text-white bg-indigo-500 border-0 py-2 px-8 focus:outline-hidden hover:bg-indigo-600 rounded-sm text-lg"
-              disabled={fetching || Object.keys(dirtyFields).length === 0}
-            >
-              Accept
-            </button>
+            <Button type="submit" disabled={fetching || Object.keys(dirtyFields).length === 0}>
+              {t('Accept')}
+            </Button>
           </div>
         </div>
       </form>

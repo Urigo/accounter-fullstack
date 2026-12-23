@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { Trash } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDeleteMiscExpense } from '../../../hooks/use-delete-misc-expense.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
@@ -20,16 +21,18 @@ export function DeleteMiscExpenseButton({ miscExpenseId, onChange }: Props): Rea
       });
       onChange?.();
     } catch (error) {
-      const message = 'Failed to delete misc expense';
-      console.error(`${message}: ${error}`);
-      toast.error('Error', {
-        description: message,
+      console.error(`Failed to delete misc expense: ${error}`);
+      toast.error(t('Error'), {
+        description: t('Failed to delete misc expense'),
       });
     }
   }
 
   return (
-    <ConfirmationModal onConfirm={onDelete} title="Are you sure you want to delete this expense?">
+    <ConfirmationModal
+      onConfirm={onDelete}
+      title={t('Are you sure you want to delete this expense?')}
+    >
       <Button className="size-7.5 text-red-500" variant="ghost">
         <Trash className="size-5" />
       </Button>

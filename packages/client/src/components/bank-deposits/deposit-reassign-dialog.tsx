@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { useQuery } from 'urql';
 import { AllDepositsDocument } from '../../gql/graphql.js';
 import { useAssignChargeToDeposit } from '../../hooks/use-assign-charge-to-deposit.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import {
   Dialog,
@@ -58,21 +59,21 @@ export function DepositReassignDialog({ depositId, chargeId, refetch }: Props): 
     <Dialog open={reassignDialogOpen} onOpenChange={setReassignDialogOpen}>
       <DialogTrigger>
         <Button variant="ghost" size="sm">
-          Reassign
+          {t('Reassign')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Reassign Transaction</DialogTitle>
+          <DialogTitle>{t('Reassign Transaction')}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="target-deposit-select">Target Deposit</Label>
+            <Label htmlFor="target-deposit-select">{t('Target Deposit')}</Label>
             <Select value={targetDepositId} onValueChange={val => setTargetDepositId(val)}>
               <SelectTrigger className="min-w-[220px]">
                 <SelectValue
                   id="target-deposit-select"
-                  placeholder={openDeposits.length ? 'Select deposit' : 'No open deposits'}
+                  placeholder={openDeposits.length ? t('Select deposit') : t('No open deposits')}
                 />
               </SelectTrigger>
               <SelectContent>
@@ -92,7 +93,7 @@ export function DepositReassignDialog({ depositId, chargeId, refetch }: Props): 
             disabled={!targetDepositId || assigning}
             onClick={handleReassign}
           >
-            {assigning ? 'Reassigning…' : 'Reassign'}
+            {assigning ? t('Reassigning…') : t('Reassign')}
           </Button>
         </DialogFooter>
       </DialogContent>

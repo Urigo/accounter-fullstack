@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import Chart, { type ChartConfiguration } from 'chart.js/auto';
+import { t } from '../../i18n/index.js';
 
 interface BarChartProps {
   data: {
@@ -30,11 +31,11 @@ export const BarChart: React.FC<BarChartProps> = ({ data, datasetsTitle, type })
             labels: data.map(item => item.date),
             datasets: [
               {
-                label: datasetsTitle ? datasetsTitle[0] : 'Income',
+                label: datasetsTitle ? datasetsTitle[0] : t('Income'),
                 data: data.map(item => item.income ?? null),
               },
               {
-                label: datasetsTitle ? datasetsTitle[1] : 'Expense',
+                label: datasetsTitle ? datasetsTitle[1] : t('Expense'),
                 data: data.map(item => item.expenses ?? null),
               },
             ],

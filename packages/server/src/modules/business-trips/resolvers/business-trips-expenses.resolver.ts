@@ -7,6 +7,7 @@ import {
   coreExpenseUpdate,
   createTravelAndSubsistenceExpense,
   generateChargeForEmployeePayment,
+  requireEmployeePaymentFields,
   updateExistingTripExpense,
 } from '../helpers/business-trips-expenses.helper.js';
 import { BusinessTripAttendeesProvider } from '../providers/business-trips-attendees.provider.js';
@@ -300,6 +301,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripFlightsExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -329,11 +331,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -344,6 +342,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripAccommodationsExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -375,11 +374,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -390,6 +385,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       }
     },
     addBusinessTripOtherExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -418,11 +414,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 
@@ -448,6 +440,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
       return createTravelAndSubsistenceExpense(context, fields);
     },
     addBusinessTripCarRentalExpense: async (_, { fields }, { injector }) => {
+      const payment = requireEmployeePaymentFields(fields);
       try {
         const coreExpensePromise = injector
           .get(BusinessTripExpensesProvider)
@@ -476,11 +469,7 @@ export const businessTripExpensesResolvers: BusinessTripsModule.Resolvers = {
           injector.get(BusinessTripEmployeePaymentsProvider).insertBusinessTripEmployeePayment({
             businessTripExpenseId: coreExpense.id,
             chargeId,
-            date: fields.date,
-            valueDate: fields.valueDate,
-            amount: fields.amount,
-            currency: fields.currency,
-            employeeBusinessId: fields.employeeBusinessId,
+            ...payment,
           }),
         ]);
 

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import relay from 'rolldown-plugin-relay';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { defaultExclude, defineConfig } from 'vitest/config';
+import DurationSequencer from './scripts/vitest-duration-sequencer.js';
 
 // Node 24+ enables WebStorage (localStorage/sessionStorage) by default.
 // In Node 26 without --localstorage-file, localStorage is undefined and
@@ -76,6 +77,9 @@ export default defineConfig({
     // pointed at. `scripts/__tests__/vitest-collection.test.ts` holds this in place.
     exclude: [...defaultExclude, '**/dist/**', '**/build/**', '**/.claude/**'],
     setupFiles: ['./scripts/vitest-setup.ts'],
+    // With `--shard`, split files between the runners by their recorded durations instead of
+    // their count. See scripts/vitest-duration-sequencer.ts.
+    sequence: { sequencer: DurationSequencer },
     // `globalSetup` is deliberately NOT set here. It asserts a local Postgres and seeds it,
     // and inherited arrays are merged rather than overridden, so a project cannot opt out of
     // a root-level entry (`globalSetup: []` still inherits it). The three database-backed

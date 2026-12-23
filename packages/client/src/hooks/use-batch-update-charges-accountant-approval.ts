@@ -3,6 +3,7 @@ import {
   type BatchUpdateChargesAccountantApprovalMutation,
   type BatchUpdateChargesAccountantApprovalMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -47,14 +48,17 @@ export const useBatchUpdateChargesAccountantApproval =
       document: BatchUpdateChargesAccountantApprovalDocument,
       // Short, stable toast id — a batch action, so don't build it from every selected UUID.
       notificationId: `${NOTIFICATION_ID}-batch`,
-      loadingMessage: 'Updating accountant status',
-      errorMessage: 'Error updating charges accountant status',
+      loadingMessage: t('Updating accountant status'),
+      errorMessage: t('Error updating charges accountant status'),
       commonErrorPath: 'batchUpdateChargesAccountantApproval',
       select: data => data.batchUpdateChargesAccountantApproval.charges,
       successToast: (_result, variables) => {
         const count = toChargeIds(variables.chargeIds).length;
         return {
-          description: `Accountant status updated for ${count} charge${count > 1 ? 's' : ''}`,
+          description:
+            count > 1
+              ? t('Accountant status updated for {count} charges', { count })
+              : t('Accountant status updated for {count} charge', { count }),
         };
       },
     });

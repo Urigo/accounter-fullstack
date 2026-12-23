@@ -4,6 +4,7 @@ import {
   type DismissBankValueDateRestatementMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -23,8 +24,8 @@ export const useDismissBankValueDateRestatement = (): UseDismissBankValueDateRes
     document: DismissBankValueDateRestatementDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: variables => `dismissBankValueDateRestatement-${variables.id}`,
-    loadingMessage: 'Dismissing...',
-    errorMessage: () => 'Error dismissing the value date note',
+    loadingMessage: t('Dismissing...'),
+    errorMessage: () => t('Error dismissing the value date note'),
     select: data => data.dismissBankValueDateRestatement,
   });
 

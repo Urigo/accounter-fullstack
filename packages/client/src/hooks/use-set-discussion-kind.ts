@@ -4,6 +4,7 @@ import {
   type SetDiscussionKindMutation,
   type SetDiscussionKindMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,12 +33,12 @@ export const useSetDiscussionKind = (): UseSetDiscussionKind => {
   const { fetching, execute } = useApiMutation({
     document: SetDiscussionKindDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.discussionId}`,
-    loadingMessage: 'Changing discussion kind',
-    errorMessage: 'Error changing the discussion kind',
+    loadingMessage: t('Changing discussion kind'),
+    errorMessage: t('Error changing the discussion kind'),
     select: data => data.setDiscussionKind,
     successToast: (_result, variables) => ({
       description:
-        variables.kind === DiscussionKind.Issue ? 'It is now an issue' : 'It is now a note',
+        variables.kind === DiscussionKind.Issue ? t('It is now an issue') : t('It is now a note'),
     }),
   });
 

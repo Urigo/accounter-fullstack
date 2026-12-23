@@ -4,6 +4,7 @@ import type { InsertTaxCategoryInput, UpdateTaxCategoryInput } from '../../../gq
 import { dirtyFieldMarker } from '../../../helpers/index.js';
 import { formatIrsCode, shouldClearIrsCodeOnSortCodeChange } from '../../../helpers/irs-codes.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
+import { t } from '../../../i18n/index.js';
 import {
   FormControl,
   FormDescription,
@@ -55,11 +56,11 @@ export function ModifyTaxCategoryFields({
         control={control}
         rules={{
           required: 'Required',
-          minLength: { value: 2, message: 'Must be at least 2 characters' },
+          minLength: { value: 2, message: t('Must be at least 2 characters') },
         }}
         render={({ field, fieldState }) => (
           <FormItem>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('Name')}</FormLabel>
             <FormControl>
               <Input
                 {...field}
@@ -78,7 +79,7 @@ export function ModifyTaxCategoryFields({
         control={control}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel>Sort Code</FormLabel>
+            <FormLabel>{t('Sort Code')}</FormLabel>
             <FormControl>
               <SortCodeSelect
                 ownerId={ownerId}
@@ -111,7 +112,7 @@ export function ModifyTaxCategoryFields({
         control={control}
         render={({ field, fieldState }): ReactElement => (
           <FormItem>
-            <FormLabel>IRS Code</FormLabel>
+            <FormLabel>{t('IRS Code')}</FormLabel>
             <FormControl>
               <IrsCodeSelect
                 value={field.value}
@@ -122,7 +123,9 @@ export function ModifyTaxCategoryFields({
                 placeholder={
                   selectedSortCode?.defaultIrsCode == null
                     ? undefined
-                    : `Sort code default: ${formatIrsCode(selectedSortCode.defaultIrsCode)}`
+                    : t('Sort code default: {code}', {
+                        code: formatIrsCode(selectedSortCode.defaultIrsCode),
+                      })
                 }
                 triggerClassName={isInsert ? undefined : dirtyFieldMarker(fieldState)}
               />
@@ -145,7 +148,7 @@ export function ModifyTaxCategoryFields({
         render={({ field }) => (
           <FormItem className="flex flex-row items-center justify-between">
             <div className="space-y-0.5">
-              <FormLabel>Tax excluded category</FormLabel>
+              <FormLabel>{t('Tax excluded category')}</FormLabel>
             </div>
             <FormControl>
               <Switch onCheckedChange={field.onChange} checked={!!field.value} />
@@ -160,10 +163,11 @@ export function ModifyTaxCategoryFields({
         render={({ field }) => (
           <FormItem className="flex flex-row items-center justify-between">
             <div className="space-y-0.5">
-              <FormLabel>Revalue at year-end</FormLabel>
+              <FormLabel>{t('Revalue at year-end')}</FormLabel>
               <FormDescription>
-                The year-end exchange revaluation charge revalues this category&apos;s
-                foreign-currency balance, as it does the accounts&apos;.
+                {t(
+                  "The year-end exchange revaluation charge revalues this category's foreign-currency balance, as it does the accounts'.",
+                )}
               </FormDescription>
             </div>
             <FormControl>
@@ -180,7 +184,7 @@ export function ModifyTaxCategoryFields({
           render={({ field }) => (
             <FormItem className="flex flex-row items-center justify-between">
               <div className="space-y-0.5">
-                <FormLabel>Active</FormLabel>
+                <FormLabel>{t('Active')}</FormLabel>
               </div>
               <FormControl>
                 <Switch onCheckedChange={field.onChange} checked={!!field.value} />

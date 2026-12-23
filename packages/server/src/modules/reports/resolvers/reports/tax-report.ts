@@ -84,6 +84,10 @@ export const taxReport: ResolverFn<
       specialTaxRate,
       currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
       mixedRateLoss,
     } = await calculateYearTax(injector, year, decoratedLedgerByYear, profitLossByYear);
 
@@ -116,6 +120,10 @@ export const taxReport: ResolverFn<
       specialTaxRate,
       annualTaxExpense: currentTaxExpense,
       taxableLoss,
+      taxableIncomeLoss,
+      specialTaxableIncomeLoss,
+      capitalLossOffset,
+      capitalLoss,
       mixedRateLoss,
     });
   }
@@ -236,6 +244,30 @@ export const taxReportYearMapper: TaxReportYearResolvers = {
       .get(AdminContextProvider)
       .getVerifiedAdminContext();
     return formatFinancialAmount(parent.taxableLoss, defaultLocalCurrency);
+  },
+  taxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.taxableIncomeLoss, defaultLocalCurrency);
+  },
+  specialTaxableIncomeLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.specialTaxableIncomeLoss, defaultLocalCurrency);
+  },
+  capitalLossOffset: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLossOffset, defaultLocalCurrency);
+  },
+  capitalLoss: async (parent, _, { injector }) => {
+    const { defaultLocalCurrency } = await injector
+      .get(AdminContextProvider)
+      .getVerifiedAdminContext();
+    return formatFinancialAmount(parent.capitalLoss, defaultLocalCurrency);
   },
   annualTaxExpense: async (parent, _, { injector }) => {
     const { defaultLocalCurrency } = await injector

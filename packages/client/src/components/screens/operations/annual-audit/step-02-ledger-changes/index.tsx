@@ -8,6 +8,7 @@ import {
   LedgerValidationStatusDocument,
 } from '../../../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../../../helpers/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { getLedgerValidationHref } from '../../../../charges-ledger-validation.js';
 import { Badge } from '../../../../ui/badge.js';
 import { CardContent } from '../../../../ui/card.js';
@@ -123,11 +124,11 @@ export function Step02LedgerChanges(props: Step02Props) {
   const actions = useMemo((): StepAction[] => {
     if (persistedManualStatus) {
       return [
-        { label: 'View Ledger Status', href },
-        { label: 'Revalidate', onClick: fetchStatus, disabled: fetching },
+        { label: t('View Ledger Status'), href },
+        { label: t('Revalidate'), onClick: fetchStatus, disabled: fetching },
       ];
     }
-    return [{ label: 'View Ledger Status', href }];
+    return [{ label: t('View Ledger Status'), href }];
   }, [persistedManualStatus, href, fetchStatus, fetching]);
 
   const finalStatus = overriddenStatus ?? status;
@@ -142,7 +143,7 @@ export function Step02LedgerChanges(props: Step02Props) {
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : statusMismatch ? (
           <Badge variant="outline" className="text-xs border-blue-200 text-blue-700">
-            Manual override
+            {t('Manual override')}
           </Badge>
         ) : undefined
       }
@@ -158,7 +159,7 @@ export function Step02LedgerChanges(props: Step02Props) {
               <Settings className="h-4 w-4 text-gray-400" />
               <div className="flex-1">
                 <span className="text-sm text-gray-600 font-medium">
-                  Checking for pending ledger changes...
+                  {t('Checking for pending ledger changes…')}
                 </span>
               </div>
             </div>
@@ -168,15 +169,17 @@ export function Step02LedgerChanges(props: Step02Props) {
               <div className="flex-1">
                 <span className="text-sm text-red-800 font-medium">
                   {pendingChanges === Infinity
-                    ? 'Trigger revalidation manually'
-                    : `${pendingChanges} pending ledger change${pendingChanges > 1 ? 's' : ''} detected`}
+                    ? t('Trigger revalidation manually')
+                    : pendingChanges > 1
+                      ? t('{count} pending ledger changes detected', { count: pendingChanges })
+                      : t('{count} pending ledger change detected', { count: pendingChanges })}
                 </span>
                 {/* <div className="text-xs text-red-600 mt-1">
                 Last updated: {new Date(ledgerStatus.lastUpdate).toLocaleString()}
               </div> */}
               </div>
               <Badge variant="destructive" className="text-xs">
-                Action Required
+                {t('Action Required')}
               </Badge>
             </div>
           )}

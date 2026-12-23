@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { useUpdateDynamicReportTemplateName } from '../../../../hooks/use-update-dynamic-report-template-name.js';
+import { t } from '../../../../i18n/index.js';
 import { type Template } from '../utils/types.js';
 
 export interface RenameTemplateDialogRef {
@@ -72,8 +73,8 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
       <Dialog open={templateRenameDialogOpen} onOpenChange={setTemplateRenameDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename Template</DialogTitle>
-            <DialogDescription>Enter a new name for this template.</DialogDescription>
+            <DialogTitle>{t('Rename Template')}</DialogTitle>
+            <DialogDescription>{t('Enter a new name for this template.')}</DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"
@@ -83,7 +84,7 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
             }}
           >
             <div className="py-4">
-              <Label htmlFor="template-rename-input">Name</Label>
+              <Label htmlFor="template-rename-input">{t('Name')}</Label>
               <Input
                 id="template-rename-input"
                 value={templateRenameValue}
@@ -97,10 +98,10 @@ export const RenameTemplateDialog = forwardRef<RenameTemplateDialogRef, Props>(
                 variant="outline"
                 onClick={() => setTemplateRenameDialogOpen(false)}
               >
-                Cancel
+                {t('Cancel')}
               </Button>
               <Button type="submit" disabled={!templateRenameValue.trim()}>
-                Save
+                {t('Save')}
               </Button>
             </DialogFooter>
           </form>

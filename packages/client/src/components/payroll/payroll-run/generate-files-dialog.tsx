@@ -11,6 +11,7 @@ import {
   useGeneratePayrollRunFiles,
   type GeneratedRunFiles,
 } from '../../../hooks/use-payroll-run-mutations.js';
+import { t, tc } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import {
   Dialog,
@@ -64,14 +65,18 @@ export function GenerateFilesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Generate the files of {formatMonth(month)}</DialogTitle>
+          <DialogTitle>
+            {t('Generate the files of {month}', { month: formatMonth(month) })}
+          </DialogTitle>
           <DialogDescription>
-            Replaces the run’s earlier files. The MASAV transfer is dated on the payment date.
+            {t(
+              'Replaces the run’s earlier files. The MASAV transfer is dated on the payment date.',
+            )}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="payroll-payment-date">Salary payment date</Label>
+          <Label htmlFor="payroll-payment-date">{t('Salary payment date')}</Label>
           <Input
             id="payroll-payment-date"
             type="date"
@@ -85,7 +90,7 @@ export function GenerateFilesDialog({
           <div className="flex flex-col gap-3 text-sm" data-testid="generated-files">
             {result.files.length > 0 && (
               <div>
-                <p className="font-medium">Generated</p>
+                <p className="font-medium">{t('Generated')}</p>
                 <ul className="mt-1 flex flex-col gap-1">
                   {result.files.map(file => (
                     <li key={file.id} className="flex items-center gap-2">
@@ -99,7 +104,7 @@ export function GenerateFilesDialog({
             )}
             {result.skipped.length > 0 && (
               <div data-testid="skipped-files">
-                <p className="font-medium">Skipped</p>
+                <p className="font-medium">{tc('plural', 'Skipped')}</p>
                 <ul className="mt-1 flex flex-col gap-1">
                   {result.skipped.map((skipped, index) => (
                     <li
@@ -119,22 +124,22 @@ export function GenerateFilesDialog({
               </div>
             )}
             {result.files.length === 0 && result.skipped.length === 0 && (
-              <p className="text-gray-500">Nothing to generate for this run.</p>
+              <p className="text-gray-500">{t('Nothing to generate for this run.')}</p>
             )}
           </div>
         )}
 
         <DialogFooter className="items-center">
           {result && result.skipped.length > 0 && (
-            <div className="mr-auto">
+            <div className="me-auto">
               <EmployerSettingsButton canEdit />
             </div>
           )}
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {result ? 'Close' : 'Cancel'}
+            {result ? t('Close') : t('Cancel')}
           </Button>
           <Button disabled={fetching || !paymentDate} onClick={generate}>
-            {result ? 'Generate again' : 'Generate files'}
+            {result ? t('Generate again') : t('Generate files')}
           </Button>
         </DialogFooter>
       </DialogContent>

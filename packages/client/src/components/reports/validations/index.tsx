@@ -3,6 +3,7 @@ import { format, subYears } from 'date-fns';
 import type { ValidatePcn874ReportsQueryVariables } from '../../../gql/graphql.js';
 import type { TimelessDateString } from '../../../helpers/index.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { PageLayout } from '../../layout/page-layout.js';
 import {
@@ -43,12 +44,12 @@ export const ValidateReportsScreen = (): ReactElement => {
   }, [filter, setFiltersContext]);
 
   return (
-    <PageLayout title="Report Validations">
+    <PageLayout title={t('Report Validations')}>
       <Accordion type="single" collapsible>
         <AccordionItem value="pcn874">
           <Card className="p-4">
             <AccordionTrigger>
-              <CardTitle>Monthly VAT (PCN874)</CardTitle>
+              <CardTitle>{t('Monthly VAT (PCN874)')}</CardTitle>
             </AccordionTrigger>
             <AccordionContent>
               <CardContent>

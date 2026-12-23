@@ -261,6 +261,7 @@ describe('searchChargesTool — successful read', () => {
       withoutInvoice: true,
       withoutLedger: false,
       withoutReceipt: false,
+      withPaymentsAwaitingReceipt: true,
       withoutTags: true,
       withoutTransactions: false,
     });
@@ -280,6 +281,7 @@ describe('searchChargesTool — successful read', () => {
       withoutInvoice: true,
       withoutLedger: false,
       withoutReceipt: false,
+      withPaymentsAwaitingReceipt: true,
       withoutTags: true,
       withoutTransactions: false,
       // Scoping still goes through byOwners, never the counterparty predicate.

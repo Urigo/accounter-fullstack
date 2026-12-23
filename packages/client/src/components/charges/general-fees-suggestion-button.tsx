@@ -3,6 +3,7 @@ import { Landmark } from 'lucide-react';
 import { ChargeType } from '../../gql/graphql.js';
 import { useRegenerateLedgerRecords } from '../../hooks/use-regenerate-ledger-records.js';
 import { useUpdateCharge } from '../../hooks/use-update-charge.js';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 
 type Props = {
@@ -50,7 +51,7 @@ export function GeneralFeesSuggestionButton({
       }}
     >
       <Landmark className="size-4" aria-hidden="true" />
-      Book as {taxCategory.name}
+      {t('Book as {name}', { name: taxCategory.name })}
     </Button>
   );
 }

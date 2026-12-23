@@ -92,7 +92,7 @@ export async function deleteCharges(chargeIds: string[], injector: Injector): Pr
         }
         console.error(`Failed to delete charge IDs=${idsLabel}`, e);
         throw new GraphQLError(`Failed to delete charge IDs=${idsLabel}`, {
-          originalError: e as Error,
+          cause: e,
         });
       }
     });
@@ -106,7 +106,7 @@ export async function deleteCharges(chargeIds: string[], injector: Injector): Pr
       throw e;
     }
     throw new GraphQLError(`Charge IDs=${idsLabel} deletion error: ${(e as Error)?.message}`, {
-      originalError: e as Error,
+      cause: e,
     });
   }
 }

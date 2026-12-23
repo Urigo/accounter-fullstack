@@ -1,7 +1,8 @@
 import { useEffect, type ReactElement } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth0 } from '@auth0/auth0-react';
 import { useLogin } from '../hooks/use-login.js';
+import { t } from '../i18n/index.js';
 import { AUTH0_ERROR_MESSAGES } from '../lib/auth0-errors.js';
 import { clearStoredAuth0Session } from '../lib/auth0-session.js';
 import { ROUTES } from '../router/routes.js';
@@ -22,10 +23,10 @@ export function LoginPage(): ReactElement {
 
   const authError = errorParam
     ? errorParam === 'auth_failed'
-      ? 'Authentication failed. Please try again.'
+      ? t('Authentication failed. Please try again.')
       : (AUTH0_ERROR_MESSAGES[errorParam] ?? errorParam)
     : isReauthFlow
-      ? 'Your session expired. Please sign in again.'
+      ? t('Your session expired. Please sign in again.')
       : null;
 
   useEffect(() => {
@@ -50,8 +51,10 @@ export function LoginPage(): ReactElement {
         <div className="space-y-8 w-[320px]">
           <div className="grid gap-2 text-center">
             <h1 className="text-3xl font-bold">Accounter</h1>
-            <h2 className="text-3xl font-bold">Sign In</h2>
-            <p className="text-balance text-muted-foreground">Use your Auth0 account to continue</p>
+            <h2 className="text-3xl font-bold">{t('Sign In')}</h2>
+            <p className="text-balance text-muted-foreground">
+              {t('Use your Auth0 account to continue')}
+            </p>
             {authError ? <p className="text-sm text-destructive">{authError}</p> : null}
           </div>
 
@@ -60,16 +63,16 @@ export function LoginPage(): ReactElement {
             className="w-full font-semibold"
             disabled={isLoading}
           >
-            {isLoading ? 'Preparing sign in...' : 'Continue with Auth0'}
+            {isLoading ? t('Preparing sign in...') : t('Continue with Auth0')}
           </Button>
         </div>
       </div>
 
-      <div className="hidden bg-muted lg:block bg-black rounded-tl-3xl rounded-bl-3xl">
+      <div className="hidden bg-muted lg:block bg-black rounded-ss-3xl rounded-es-3xl">
         <div className="flex flex-row justify-center items-center h-screen">
           <img
             src="../../icons/guild-logo.svg"
-            alt="Guild logo"
+            alt={t('Guild logo')}
             className="w-[100px] h-[100px] object-cover"
           />
         </div>

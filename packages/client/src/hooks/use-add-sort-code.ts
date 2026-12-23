@@ -1,4 +1,5 @@
 import { AddSortCodeDocument, type AddSortCodeMutationVariables } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -32,11 +33,11 @@ export const useAddSortCode = (): UseAddSortCode => {
   const { fetching, execute } = useApiMutation({
     document: AddSortCodeDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Adding sort code',
-    errorMessage: variables => `Error adding new sort code [${variables.name}]`,
+    loadingMessage: t('Adding sort code'),
+    errorMessage: variables => t('Error adding new sort code [{name}]', { name: variables.name }),
     select: () => void 0,
     successToast: (_result, variables) => ({
-      description: `"${variables.name}" sort code was successfully added`,
+      description: t('"{name}" sort code was successfully added', { name: variables.name }),
     }),
   });
 

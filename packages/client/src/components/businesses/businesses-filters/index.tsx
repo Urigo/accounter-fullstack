@@ -1,5 +1,6 @@
 import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import { ListFilter, Search } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { normalizeFilter } from '../../../router/routes.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -61,8 +62,8 @@ export function BusinessesFilters({
         <Input
           type="search"
           className="ps-8"
-          placeholder="Search by name"
-          aria-label="Search businesses by name"
+          placeholder={t('Search by name')}
+          aria-label={t('Search businesses by name')}
           value={inputName}
           onChange={event => setInputName(event.target.value)}
         />
@@ -71,13 +72,15 @@ export function BusinessesFilters({
         <DialogTrigger asChild>
           <Button variant="outline" size="sm" className="relative">
             {filter.unusedOnly && usageLoading ? <Spinner /> : <ListFilter />}
-            Filters
+            {t('Filters')}
             {activeCount > 0 && (
               <Badge className="absolute -end-1.5 -top-1.5 size-4 justify-center rounded-full p-0 text-xs tabular-nums">
                 {activeCount}
               </Badge>
             )}
-            {activeCount > 0 && <span className="sr-only">({activeCount} active)</span>}
+            {activeCount > 0 && (
+              <span className="sr-only">{t('({count} active)', { count: activeCount })}</span>
+            )}
           </Button>
         </DialogTrigger>
         <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">

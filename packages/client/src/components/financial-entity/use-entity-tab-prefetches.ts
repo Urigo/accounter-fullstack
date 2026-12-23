@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router';
 import { prefetchBusinessYearRange } from '@/hooks/use-business-year-range.js';
 import { UserContext, type UserInfo } from '@/providers/user-provider.js';
 import { prefetchBalanceSection } from './sections/balance-section.js';
