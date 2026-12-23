@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useTheme } from 'next-themes';
 import { Monitor, Moon, Sun } from 'lucide-react';
+import { t } from '../../i18n/index.js';
 import { Button } from '../ui/button.js';
 import {
   DropdownMenu,
@@ -17,7 +18,7 @@ export function ThemeToggle(): ReactElement {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-8" aria-label="Theme">
+        <Button variant="ghost" size="icon" className="size-8" aria-label={t('Theme')}>
           <Sun className="size-4 dark:hidden" />
           <Moon className="hidden size-4 dark:block" />
         </Button>
@@ -26,15 +27,15 @@ export function ThemeToggle(): ReactElement {
         <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
           <DropdownMenuRadioItem value="light">
             <Sun className="size-4" />
-            Light
+            {t('Light')}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark">
             <Moon className="size-4" />
-            Dark
+            {t('Dark')}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system">
             <Monitor className="size-4" />
-            System
+            {t('System')}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>

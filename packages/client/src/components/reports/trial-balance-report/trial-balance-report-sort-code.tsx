@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { Currency } from '../../../gql/graphql.js';
 import { formatAmountWithCurrency } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { TableCell, TableRow } from '../../ui/table.js';
 import {
   TrialBalanceReportBusiness,
@@ -52,7 +53,7 @@ export const TrialBalanceReportSortCode = ({
       <TableRow className="bg-gray-100">
         {sortCode.records.length > 1 ? (
           <>
-            <TableCell colSpan={2}>Group total:</TableCell>
+            <TableCell colSpan={2}>{t('Group total:')}</TableCell>
             <TableCell colSpan={1}>{sortCode.key}</TableCell>
             <TableCell colSpan={1}>
               {!!sortCode.totalDebit && formatAmountWithCurrency(sortCode.totalDebit, Currency.Ils)}
@@ -76,13 +77,17 @@ export const TrialBalanceReportSortCode = ({
               {!!sortCode.debit && (
                 <>
                   <br />
-                  Total Debit Balances: {formatAmountWithCurrency(sortCode.debit, Currency.Ils)}
+                  {t('Total Debit Balances: {amount}', {
+                    amount: formatAmountWithCurrency(sortCode.debit, Currency.Ils),
+                  })}
                 </>
               )}
               {!!sortCode.credit && (
                 <>
                   <br />
-                  Total Credit Balances: {formatAmountWithCurrency(sortCode.credit, Currency.Ils)}
+                  {t('Total Credit Balances: {amount}', {
+                    amount: formatAmountWithCurrency(sortCode.credit, Currency.Ils),
+                  })}
                 </>
               )}
             </TableCell>

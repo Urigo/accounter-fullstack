@@ -1,5 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 
 /** Longer values collapse behind a "Show more" toggle. */
@@ -47,7 +48,7 @@ export const ExpandableText = ({
             setExpanded(current => !current);
           }}
         >
-          {expanded ? 'Show less' : 'Show more'}
+          {expanded ? t('Show less') : t('Show more')}
         </Button>
       )}
     </div>

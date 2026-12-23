@@ -11,6 +11,7 @@ import {
 } from '../../../helpers/payroll.js';
 import { useAddEmployeeTerms } from '../../../hooks/use-payroll-worker-mutations.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -25,10 +26,10 @@ import { Cell, ListEditor } from './list-editor.js';
 import type { TermsVersion } from './types.js';
 
 const PAY_BASIS_LABELS: Record<PayBasis, string> = {
-  [PayBasis.Monthly]: 'Monthly',
-  [PayBasis.Hourly]: 'Hourly',
-  [PayBasis.Daily]: 'Daily',
-  [PayBasis.Project]: 'Project',
+  [PayBasis.Monthly]: t('Monthly'),
+  [PayBasis.Hourly]: t('Hourly'),
+  [PayBasis.Daily]: t('Daily'),
+  [PayBasis.Project]: t('Project'),
 };
 
 /** Common allowance and benefit codes, offered as suggestions. */
@@ -104,13 +105,14 @@ export function TermsTab({ workerId, history, canEdit, onChange }: Props): React
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-600">
-          Each version applies from its month until the next one. Past months keep the terms they
-          had, so they can be recalculated exactly.
+          {t(
+            'Each version applies from its month until the next one. Past months keep the terms they had, so they can be recalculated exactly.',
+          )}
         </p>
         {canEdit && !adding && (
           <Button onClick={() => setAdding(true)}>
             <Plus className="size-4" />
-            New version
+            {t('New version')}
           </Button>
         )}
       </div>
@@ -128,56 +130,60 @@ export function TermsTab({ workerId, history, canEdit, onChange }: Props): React
       )}
 
       {versions.length === 0 ? (
-        <p className="text-gray-500">No employment terms yet.</p>
+        <p className="text-gray-500">{t('No employment terms yet.')}</p>
       ) : (
-        <ol className="relative flex flex-col gap-4 border-l-2 border-gray-200 pl-6">
+        <ol className="relative flex flex-col gap-4 border-s-2 border-gray-200 ps-6">
           {versions.map((version, index) => (
             <li key={version.id} className="relative" data-testid="terms-version">
               <span
                 className={cn(
-                  'absolute top-5 -left-[31px] size-3 rounded-full border-2 border-white',
+                  'absolute top-5 -start-[31px] size-3 rounded-full border-2 border-white',
                   index === 0 ? 'bg-gray-900' : 'bg-gray-300',
                 )}
               />
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center gap-2 text-base">
-                    From {formatMonth(version.effectiveFrom)}
-                    {index === 0 && <Badge variant="secondary">Current</Badge>}
+                    {t('From {month}', { month: formatMonth(version.effectiveFrom) })}
+                    {index === 0 && <Badge variant="secondary">{t('Current')}</Badge>}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3 text-sm">
                   <div className="grid grid-cols-2 gap-x-6 gap-y-1 md:grid-cols-5">
-                    <Term label="Base salary">
+                    <Term label={t('Base salary')}>
                       {formatIls(version.baseSalary)}{' '}
                       <span className="text-gray-500">
                         {PAY_BASIS_LABELS[version.payBasis].toLowerCase()}
                       </span>
                     </Term>
-                    <Term label="Job">{formatPercent(version.jobPercentage)}</Term>
-                    <Term label="Work days">{version.workDaysPerWeek} a week</Term>
-                    <Term label="Global overtime">
+                    <Term label={t('Job')}>{formatPercent(version.jobPercentage)}</Term>
+                    <Term label={t('Work days')}>
+                      {t('{count} a week', { count: version.workDaysPerWeek })}
+                    </Term>
+                    <Term label={t('Global overtime')}>
                       {version.globalOvertimeAmount == null
                         ? '—'
-                        : `${formatIls(version.globalOvertimeAmount)}${version.globalOvertimePensionable ? ' (pensionable)' : ''}`}
+                        : `${formatIls(version.globalOvertimeAmount)}${version.globalOvertimePensionable ? ` (${t('pensionable')})` : ''}`}
                     </Term>
-                    <Term label="Recorded">{new Date(version.createdAt).toLocaleDateString()}</Term>
+                    <Term label={t('Recorded')}>
+                      {new Date(version.createdAt).toLocaleDateString(numericDateLocale)}
+                    </Term>
                   </div>
                   {version.allowances.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                      <span className="text-gray-500">Allowances:</span>
+                      <span className="text-gray-500">{t('Allowances:')}</span>
                       {version.allowances.map(allowance => (
                         <Badge key={allowance.code} variant="outline">
                           {allowance.label || allowance.code} {formatIls(allowance.amount, 0)}
-                          {allowance.pensionable ? ' · pensionable' : ''}
-                          {allowance.taxable ? '' : ' · tax-free'}
+                          {allowance.pensionable ? ` · ${t('pensionable')}` : ''}
+                          {allowance.taxable ? '' : ` · ${t('tax-free')}`}
                         </Badge>
                       ))}
                     </div>
                   )}
                   {version.benefits.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                      <span className="text-gray-500">Benefits in kind:</span>
+                      <span className="text-gray-500">{t('Benefits in kind:')}</span>
                       {version.benefits.map(benefit => (
                         <Badge key={benefit.code} variant="outline">
                           {benefit.label || benefit.code} {formatIls(benefit.value, 0)}
@@ -220,7 +226,7 @@ function TermsForm({
   // Plain data, compared with what the form opened with: comparing the serialized forms is exact
   useUnsavedChangesGuard(
     JSON.stringify(form) !== JSON.stringify(fromVersion(base)),
-    'You have an unsaved new terms version. Discard it and leave?',
+    t('You have an unsaved new terms version. Discard it and leave?'),
   );
   const { fetching, execute } = useAddEmployeeTerms();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]): void =>
@@ -270,13 +276,13 @@ function TermsForm({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">New version of the terms</CardTitle>
+        <CardTitle className="text-base">{t('New version of the terms')}</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <div className="grid gap-3 md:grid-cols-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-from">Effective from</Label>
+              <Label htmlFor="terms-from">{t('Effective from')}</Label>
               <Input
                 id="terms-from"
                 type="month"
@@ -286,7 +292,7 @@ function TermsForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-basis">Pay basis</Label>
+              <Label htmlFor="terms-basis">{t('Pay basis')}</Label>
               <Select
                 value={form.payBasis}
                 onValueChange={value => set('payBasis', value as PayBasis)}
@@ -304,7 +310,7 @@ function TermsForm({
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-base">Base salary (₪)</Label>
+              <Label htmlFor="terms-base">{t('Base salary (₪)')}</Label>
               <Input
                 id="terms-base"
                 type="number"
@@ -315,7 +321,7 @@ function TermsForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-job">Job %</Label>
+              <Label htmlFor="terms-job">{t('Job %')}</Label>
               <Input
                 id="terms-job"
                 type="number"
@@ -325,7 +331,7 @@ function TermsForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-days">Work days a week</Label>
+              <Label htmlFor="terms-days">{t('Work days a week')}</Label>
               <Input
                 id="terms-days"
                 type="number"
@@ -334,7 +340,7 @@ function TermsForm({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="terms-overtime">Global overtime (₪)</Label>
+              <Label htmlFor="terms-overtime">{t('Global overtime (₪)')}</Label>
               <Input
                 id="terms-overtime"
                 type="number"
@@ -349,18 +355,18 @@ function TermsForm({
                 checked={form.globalOvertimePensionable}
                 onCheckedChange={checked => set('globalOvertimePensionable', checked)}
               />
-              <Label htmlFor="terms-overtime-pensionable">Overtime is pensionable</Label>
+              <Label htmlFor="terms-overtime-pensionable">{t('Overtime is pensionable')}</Label>
             </div>
           </div>
 
           <ListEditor
-            label="Allowances"
+            label={t('Allowances')}
             items={form.allowances}
             onChange={items => set('allowances', items)}
             create={() => ({ code: '', label: '', amount: '', pensionable: false, taxable: true })}
             renderItem={(item, update) => (
               <>
-                <Cell label="Code">
+                <Cell label={t('Code')}>
                   <Input
                     list="allowance-codes"
                     className="w-40"
@@ -368,13 +374,13 @@ function TermsForm({
                     onChange={event => update({ code: event.target.value.toUpperCase() })}
                   />
                 </Cell>
-                <Cell label="Label">
+                <Cell label={t('Label')}>
                   <Input
                     value={item.label}
                     onChange={event => update({ label: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Amount (₪)">
+                <Cell label={t('Amount (₪)')}>
                   <Input
                     type="number"
                     step="0.01"
@@ -388,14 +394,14 @@ function TermsForm({
                     checked={item.pensionable}
                     onCheckedChange={checked => update({ pensionable: checked === true })}
                   />
-                  Pensionable
+                  {t('Pensionable')}
                 </Label>
                 <Label className="flex items-center gap-1 pb-2 text-xs font-normal">
                   <Checkbox
                     checked={item.taxable}
                     onCheckedChange={checked => update({ taxable: checked === true })}
                   />
-                  Taxable
+                  {t('Taxable')}
                 </Label>
               </>
             )}
@@ -407,13 +413,13 @@ function TermsForm({
           </datalist>
 
           <ListEditor
-            label="Benefits in kind (taxable value, זקיפת שווי)"
+            label={t('Benefits in kind (taxable value, זקיפת שווי)')}
             items={form.benefits}
             onChange={items => set('benefits', items)}
             create={() => ({ code: '', label: '', value: '' })}
             renderItem={(item, update) => (
               <>
-                <Cell label="Code">
+                <Cell label={t('Code')}>
                   <Input
                     list="benefit-codes"
                     className="w-40"
@@ -421,13 +427,13 @@ function TermsForm({
                     onChange={event => update({ code: event.target.value.toUpperCase() })}
                   />
                 </Cell>
-                <Cell label="Label">
+                <Cell label={t('Label')}>
                   <Input
                     value={item.label}
                     onChange={event => update({ label: event.target.value })}
                   />
                 </Cell>
-                <Cell label="Value (₪)">
+                <Cell label={t('Value (₪)')}>
                   <Input
                     type="number"
                     step="0.01"
@@ -446,7 +452,7 @@ function TermsForm({
           </datalist>
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="terms-notes">Notes</Label>
+            <Label htmlFor="terms-notes">{t('Notes')}</Label>
             <Textarea
               id="terms-notes"
               value={form.notes}
@@ -456,10 +462,10 @@ function TermsForm({
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!valid || fetching}>
-              Save version
+              {t('Save version')}
             </Button>
           </div>
         </form>

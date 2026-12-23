@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton.js';
 import type { ClientIntegrationsInput } from '@/gql/graphql.js';
 import { useUpdateClient } from '@/hooks/use-update-client.js';
+import { t } from '../../../i18n/index.js';
 import type { IntegrationsSection_business$key } from '../../../relay/__generated__/IntegrationsSection_business.graphql.js';
 import type { IntegrationsSectionGreenInvoiceQuery } from '../../../relay/__generated__/IntegrationsSectionGreenInvoiceQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -91,28 +92,28 @@ const generalIntegrations: Array<{
   {
     id: 'linearId',
     name: 'Linear',
-    description: 'Issue tracking and project management',
+    description: t('Issue tracking and project management'),
     url: 'https://linear.app/the-guild/customer/[ID]',
     color: 'indigo-500',
   },
   {
     id: 'slackChannelKey',
     name: 'Slack',
-    description: 'Team communication and notifications',
-    keyType: 'Channel Key',
+    description: t('Team communication and notifications'),
+    keyType: t('Channel Key'),
     url: 'https://guild-oss.slack.com/archives/[ID]',
   },
   {
     id: 'notionId',
     name: 'Notion',
-    description: 'Documentation and knowledge management',
+    description: t('Documentation and knowledge management'),
     url: 'https://www.notion.so/theguildoss/[ID]',
   },
   {
     id: 'workflowyUrl',
     name: 'Workflowy',
-    keyType: 'URL',
-    description: 'Task management and note taking',
+    keyType: t('URL'),
+    description: t('Task management and note taking'),
     url: '[ID]',
   },
 ];
@@ -187,8 +188,8 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
-            <CardTitle>Integrations</CardTitle>
-            <CardDescription>Connected external services and providers</CardDescription>
+            <CardTitle>{t('Integrations')}</CardTitle>
+            <CardDescription>{t('Connected external services and providers')}</CardDescription>
           </div>
         </div>
       </CardHeader>
@@ -217,7 +218,7 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                         <CheckCircle2 className="h-5 w-5 text-green-600" />
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        Israeli invoicing system integration
+                        {t('Israeli invoicing system integration')}
                       </p>
                     </div>
                   </div>
@@ -311,12 +312,12 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       {/* Business Information */}
                       <div className="space-y-4">
                         <h4 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-                          Business Information
+                          {t('Business Information')}
                         </h4>
                         <div className="grid gap-4 md:grid-cols-2">
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Integration ID
+                              {t('Integration ID')}
                             </span>
                             <p className="text-sm font-mono">
                               {business?.clientInfo?.integrations.greenInvoiceInfo?.greenInvoiceId}
@@ -324,19 +325,19 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Business Name
+                              {t('Business Name')}
                             </span>
                             <p className="text-sm">{greenInvoiceClient.name}</p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Country
+                              {t('Country')}
                             </span>
                             <p className="text-sm">{greenInvoiceClient.country?.name}</p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Tax ID
+                              {t('Tax ID')}
                             </span>
                             <p className="text-sm font-mono">{greenInvoiceClient.taxId}</p>
                           </div>
@@ -346,13 +347,13 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       {/* Contact Information */}
                       <div className="space-y-4">
                         <h4 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-                          Contact Information
+                          {t('Contact Information')}
                         </h4>
                         <div className="grid gap-4 md:grid-cols-2">
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                               <Mail className="h-3.5 w-3.5" />
-                              Email Addresses
+                              {t('Email Addresses')}
                             </span>
                             <div className="flex flex-wrap gap-2">
                               {greenInvoiceClient.emails?.map((email, index) => (
@@ -365,18 +366,20 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                               <Phone className="h-3.5 w-3.5" />
-                              Phone
+                              {t('Phone')}
                             </span>
                             <p className="text-sm font-mono">{greenInvoiceClient.phone}</p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Mobile
+                              {t('Mobile')}
                             </span>
                             <p className="text-sm font-mono">{greenInvoiceClient.mobile}</p>
                           </div>
                           <div className="space-y-1">
-                            <span className="text-sm font-medium text-muted-foreground">Fax</span>
+                            <span className="text-sm font-medium text-muted-foreground">
+                              {t('Fax')}
+                            </span>
                             <p className="text-sm font-mono">{greenInvoiceClient.fax}</p>
                           </div>
                         </div>
@@ -386,22 +389,24 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       <div className="space-y-4">
                         <h4 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide flex items-center gap-2">
                           <MapPin className="h-3.5 w-3.5" />
-                          Address
+                          {t('Address')}
                         </h4>
                         <div className="grid gap-4 md:grid-cols-3">
                           <div className="space-y-1 md:col-span-2">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Street Address
+                              {t('Street Address')}
                             </span>
                             <p className="text-sm">{greenInvoiceClient.address}</p>
                           </div>
                           <div className="space-y-1">
-                            <span className="text-sm font-medium text-muted-foreground">City</span>
+                            <span className="text-sm font-medium text-muted-foreground">
+                              {t('City')}
+                            </span>
                             <p className="text-sm">{greenInvoiceClient.city}</p>
                           </div>
                           <div className="space-y-1">
                             <span className="text-sm font-medium text-muted-foreground">
-                              Zip Code
+                              {t('Zip Code')}
                             </span>
                             <p className="text-sm font-mono">{greenInvoiceClient.zip}</p>
                           </div>
@@ -454,8 +459,9 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       )}
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      Schema registry, analytics, metrics and gateway for GraphQL federation and
-                      other GraphQL APIs
+                      {t(
+                        'Schema registry, analytics, metrics and gateway for GraphQL federation and other GraphQL APIs',
+                      )}
                     </p>
                   </div>
                 </div>
@@ -582,7 +588,7 @@ export function IntegrationsSection({ business: businessKey, refetchBusiness }: 
                       onClick={event => event.stopPropagation()}
                       className="inline-flex items-center font-semibold"
                     >
-                      <LinkIcon className="h-4 w-4 mr-2" />
+                      <LinkIcon className="h-4 w-4 me-2" />
                     </Link>
                   </div>
                 </div>
@@ -626,28 +632,30 @@ function UpdateIntegrationConfigDialog({
       </DialogTrigger>
       <DialogContent onClick={e => e.stopPropagation()}>
         <DialogHeader>
-          <DialogTitle>Configure {provider}</DialogTitle>
-          <DialogDescription>Update your {provider} integration settings</DialogDescription>
+          <DialogTitle>{t('Configure {provider}', { provider })}</DialogTitle>
+          <DialogDescription>
+            {t('Update your {provider} integration settings', { provider })}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
             <Label htmlFor="id">
-              {provider} {keyType ?? 'ID'}
+              {t('{provider} {key}', { provider, key: keyType ?? t('ID') })}
             </Label>
             <Input
               id="id"
               value={updatedId}
               onChange={e => setUpdatedId(e.target.value)}
-              placeholder={`Enter ${provider} ${keyType ?? 'ID'}`}
+              placeholder={t('Enter {provider} {key}', { provider, key: keyType ?? t('ID') })}
             />
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setIsConfigOpen(false)}>
-            Cancel
+            {t('Cancel')}
           </Button>
           <Button onClick={handleSaveConfig} disabled={!updatedId}>
-            Save Changes
+            {t('Save Changes')}
           </Button>
         </DialogFooter>
       </DialogContent>

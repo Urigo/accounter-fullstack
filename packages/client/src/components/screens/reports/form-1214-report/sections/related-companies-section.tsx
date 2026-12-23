@@ -7,6 +7,7 @@ import {
   type Report1214RelatedCompanyRelationType,
 } from '../../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../../gql/index.js';
+import { t } from '../../../../../i18n/index.js';
 import { Button } from '../../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../../ui/form.js';
 import {
@@ -68,7 +69,7 @@ export function Form1214RelatedCompaniesSection({ data }: Props): ReactElement {
   // A draft belongs to its year: another year starts a fresh one
   const { year } = useForm1214Report();
   return (
-    <Section id="related-companies" title="Related companies">
+    <Section id="related-companies" title={t('Related companies')}>
       <RelatedCompaniesEditor key={year} relatedCompanies={profile.relatedCompanies} />
     </Section>
   );
@@ -85,7 +86,7 @@ function RelatedCompaniesEditor({
   );
   const { form, saving, onSubmit, cancel } = useProfileBlockForm<RelatedCompaniesFormState>({
     section: 'related-companies',
-    blockName: 'related companies',
+    blockName: t('related companies'),
     defaults,
     resolver: zodResolver(relatedCompaniesFormSchema),
     toInput: values => {
@@ -105,24 +106,24 @@ function RelatedCompaniesEditor({
 
   return (
     <Form {...form}>
-      <form onSubmit={onSubmit} className="space-y-3" aria-label="Related companies">
+      <form onSubmit={onSubmit} className="space-y-3" aria-label={t('Related companies')}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           {fields.length === 0 ? (
             <Empty>
               {isDirty
-                ? 'Every related company is removed: save to clear the year.'
-                : 'No related companies are saved for this year.'}
+                ? t('Every related company is removed: save to clear the year.')
+                : t('No related companies are saved for this year.')}
             </Empty>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Company</TableHead>
-                  <TableHead>File number</TableHead>
-                  <TableHead>Relation</TableHead>
-                  <TableHead>Assessing office</TableHead>
+                  <TableHead>{t('Company')}</TableHead>
+                  <TableHead>{t('File number')}</TableHead>
+                  <TableHead>{t('Relation')}</TableHead>
+                  <TableHead>{t('Assessing office')}</TableHead>
                   <TableHead className="w-10">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t('Actions')}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -133,7 +134,7 @@ function RelatedCompaniesEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.companyName`}
-                        label={`Related company ${index + 1} name`}
+                        label={t('Related company {n} name', { n: index + 1 })}
                         dir="auto"
                       />
                     </TableCell>
@@ -141,7 +142,7 @@ function RelatedCompaniesEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.companyFileNumber`}
-                        label={`Related company ${index + 1} file number`}
+                        label={t('Related company {n} file number', { n: index + 1 })}
                         inputMode="numeric"
                         className="w-32 font-mono"
                       />
@@ -163,9 +164,9 @@ function RelatedCompaniesEditor({
                                 <SelectTrigger
                                   ref={field.ref}
                                   className="w-56"
-                                  aria-label={`Related company ${index + 1} relation`}
+                                  aria-label={t('Related company {n} relation', { n: index + 1 })}
                                 >
-                                  <SelectValue placeholder="Choose..." />
+                                  <SelectValue placeholder={t('Choose...')} />
                                 </SelectTrigger>
                               </FormControl>
                               <SelectContent>
@@ -185,7 +186,7 @@ function RelatedCompaniesEditor({
                       <TableTextField
                         control={form.control}
                         name={`rows.${index}.assessingOfficeCode`}
-                        label={`Related company ${index + 1} assessing office code`}
+                        label={t('Related company {n} assessing office code', { n: index + 1 })}
                         inputMode="numeric"
                         className="w-24 font-mono"
                       />
@@ -195,7 +196,7 @@ function RelatedCompaniesEditor({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        aria-label={`Remove related company ${index + 1}`}
+                        aria-label={t('Remove related company {n}', { n: index + 1 })}
                         onClick={() => removeRow(index)}
                       >
                         <Trash2 />
@@ -208,8 +209,10 @@ function RelatedCompaniesEditor({
           )}
           {fields.length > RELATED_COMPANIES_FORM_LIMIT && (
             <p className="text-sm text-amber-700 ">
-              The form has room for {RELATED_COMPANIES_FORM_LIMIT} related companies. You can save
-              more, but the report validation lists the extra ones as an issue.
+              {t(
+                'The form has room for {limit} related companies. You can save more, but the report validation lists the extra ones as an issue.',
+                { limit: RELATED_COMPANIES_FORM_LIMIT },
+              )}
             </p>
           )}
           <Button
@@ -219,7 +222,7 @@ function RelatedCompaniesEditor({
             size="sm"
             onClick={() => append(emptyRelatedCompanyRow())}
           >
-            <Plus /> Add company
+            <Plus /> {t('Add company')}
           </Button>
         </fieldset>
         <EditorActions isDirty={isDirty} saving={saving} onCancel={cancel} />

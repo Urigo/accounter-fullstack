@@ -11,6 +11,7 @@ import {
   includeYears,
   listYearsLatestFirst,
 } from '../../../../hooks/use-business-year-range.js';
+import { t } from '../../../../i18n/index.js';
 import { parseOptionalNumber } from '../form-1214-report/editors/form-values.js';
 import { formatFormAmount, formatFormPercent } from '../tax-form-print-kit/index.js';
 import {
@@ -113,7 +114,12 @@ export function manualPartsOf(view: Pick<Form973View, 'partStatus'>): ('B' | 'C'
 
 /** What the page asks before printing while these parts are left to fill in by hand */
 export function manualPartsPrintNotice(parts: readonly string[]): string {
-  return `Parts ${parts.join(', ')} of the form are not computed: they print as empty boxes to fill in by hand.`;
+  return t(
+    'Parts {parts} of the form are not computed: they print as empty boxes to fill in by hand.',
+    {
+      parts: parts.join(', '),
+    },
+  );
 }
 
 export const PART_A_CELLS = {
@@ -299,7 +305,7 @@ export function isPartFCellRegimeExcluded(
 }
 
 /** The tooltip of a cell the company's regimes cannot fill */
-export const REGIME_EXCLUDED_NOTE = 'Not expected for this company’s regime/area';
+export const REGIME_EXCLUDED_NOTE = t('Not expected for this company’s regime/area');
 
 /**
  * A cell the report does not have, which only happens for a year without a layout (the report has
@@ -507,19 +513,21 @@ export function displayValue(cell: {
       ? formatCount(cell.numberValue)
       : formatFormAmount(cell.numberValue);
   }
-  return cell.textValue ?? 'none';
+  return cell.textValue ?? t('none');
 }
 
 /** What the on-screen marker of a cell says: where the value came from. Null for a computed one */
 export function sourceNote(cell: CellView): string | null {
   if (cell.source === 'OVERRIDE') {
-    return `Overridden; computed value ${displayValue({
-      ...cell,
-      numberValue: cell.computedNumberValue,
-      textValue: cell.computedTextValue,
-    })}`;
+    return t('Overridden; computed value {value}', {
+      value: displayValue({
+        ...cell,
+        numberValue: cell.computedNumberValue,
+        textValue: cell.computedTextValue,
+      }),
+    });
   }
-  return cell.source === 'INPUT' ? 'From the form 973 profile' : null;
+  return cell.source === 'INPUT' ? t('From the form 973 profile') : null;
 }
 
 /**
@@ -656,34 +664,37 @@ export function parseOverrideDraft(
           ok: false,
           error:
             options.length > 0
-              ? 'Enter a number or pick the text, or clear the override'
-              : 'Enter a number, or clear the override',
+              ? t('Enter a number or pick the text, or clear the override')
+              : t('Enter a number, or clear the override'),
         };
       }
       if (parsedNumber === undefined) {
-        return { ok: false, error: 'Enter a plain number, like 1234.5' };
+        return { ok: false, error: t('Enter a plain number, like 1234.5') };
       }
       if (range && (parsedNumber < range.min || parsedNumber > range.max)) {
-        return { ok: false, error: `Enter a number from ${range.min} to ${range.max}` };
+        return {
+          ok: false,
+          error: t('Enter a number from {min} to {max}', { min: range.min, max: range.max }),
+        };
       }
       return { ok: true, value: { numberValue: parsedNumber } };
     }
     case 'DATE': {
       return /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
         ? { ok: true, value: { textValue: trimmed } }
-        : { ok: false, error: 'Pick a date' };
+        : { ok: false, error: t('Pick a date') };
     }
     case 'CHECKBOX': {
       return trimmed === 'true' || trimmed === 'false'
         ? { ok: true, value: { textValue: trimmed } }
-        : { ok: false, error: 'Tick or untick the box' };
+        : { ok: false, error: t('Tick or untick the box') };
     }
     case 'MANUAL': {
-      return { ok: false, error: 'This cell is filled by hand on the printed form' };
+      return { ok: false, error: t('This cell is filled by hand on the printed form') };
     }
     default: {
       return trimmed === ''
-        ? { ok: false, error: 'Enter a value, or clear the override' }
+        ? { ok: false, error: t('Enter a value, or clear the override') }
         : { ok: true, value: { textValue: trimmed } };
     }
   }

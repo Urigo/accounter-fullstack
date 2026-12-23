@@ -4,6 +4,7 @@ import { useAfterPageLoad } from '../../hooks/use-after-page-load.js';
 import { AGENT_FEEDBACK_LIMIT, useNewAgentFeedbackCount } from '../../hooks/use-agent-feedback.js';
 import { usePayrollRole } from '../../hooks/use-payroll-role.js';
 import { useSessionViewer } from '../../hooks/use-viewer.js';
+import { direction, t } from '../../i18n/index.js';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet.js';
 import { Nav } from './nav.js';
 import { newFeedbackLabel, sidelinksFor, type SideLink } from './sidelinks.js';
@@ -59,10 +60,10 @@ export function MobileSidebar(): JSX.Element {
         <SheetTrigger asChild>
           <MenuIcon />
         </SheetTrigger>
-        <SheetContent side="left" className="px-0!">
+        <SheetContent side={direction === 'rtl' ? 'right' : 'left'} className="px-0!">
           <div className="space-y-4 py-4">
             <div className="px-3 py-2">
-              <h2 className="mb-2 px-4 text-lg font-semibold tracking-tight">Overview</h2>
+              <h2 className="mb-2 px-4 text-lg font-semibold tracking-tight">{t('Overview')}</h2>
               <div className="space-y-1">
                 <Nav
                   isCollapsed={false}

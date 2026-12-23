@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { Pencil } from 'lucide-react';
 import { Link } from 'react-router';
+import { t } from '../../../../i18n/index.js';
 import { ROUTES } from '../../../../router/routes.js';
 import { Badge } from '../../../ui/badge.js';
 import { Button } from '../../../ui/button.js';
@@ -98,7 +99,7 @@ export function ClassificationEditor({
   // an override is keyed by charge and tax category: these groups change with this one
   const alsoChanges = sharedGroups(rows, group);
   const alsoChangesNames = [
-    ...new Set(alsoChanges.map(other => other.counterpartyName ?? 'no counterparty')),
+    ...new Set(alsoChanges.map(other => other.counterpartyName ?? t('no counterparty'))),
   ];
   // a change to a shared charge waits for an explicit confirmation
   const blocked = saving || (alsoChanges.length > 0 && !confirmedShared);
@@ -115,15 +116,25 @@ export function ClassificationEditor({
     }
   };
 
-  const name = group.counterpartyName ?? 'no counterparty';
-  const charges = group.chargeIds.length === 1 ? '1 charge' : `${group.chargeIds.length} charges`;
+  const name = group.counterpartyName ?? t('no counterparty');
+  const singleCharge = group.chargeIds.length === 1;
+  const charges = singleCharge
+    ? t('1 charge')
+    : t('{count} charges', { count: group.chargeIds.length });
   return (
     <div className="space-y-4" data-testid="classification-editor">
       <p className="text-sm text-muted-foreground" data-testid="override-scope">
-        Applies to {charges} under <span dir="auto">{group.taxCategoryName}</span>: every R&amp;D
-        line of {group.chargeIds.length === 1 ? 'that charge' : 'those charges'} under that tax
-        category, whichever counterparty it is with (this group is the lines with{' '}
-        <span dir="auto">{name}</span>). A member left as computed keeps what the rules give it.
+        {t('Applies to {charges} under', { charges })}{' '}
+        <span dir="auto">{group.taxCategoryName}</span>
+        {singleCharge
+          ? t(
+              ': every R&D line of that charge under that tax category, whichever counterparty it is with (this group is the lines with',
+            )
+          : t(
+              ': every R&D line of those charges under that tax category, whichever counterparty it is with (this group is the lines with',
+            )}{' '}
+        <span dir="auto">{name}</span>
+        {t('). A member left as computed keeps what the rules give it.')}
       </p>
       {alsoChanges.length > 0 && (
         <div
@@ -131,13 +142,16 @@ export function ClassificationEditor({
           data-testid="shared-charges-warning"
         >
           <p data-testid="also-changes">
-            Also changes: <span dir="auto">{alsoChangesNames.join(', ')}</span>
+            {t('Also changes:')} <span dir="auto">{alsoChangesNames.join(', ')}</span>
           </p>
           <p className="text-xs">
-            These charges also have lines with{' '}
-            {alsoChangesNames.length === 1 ? 'that counterparty' : 'those counterparties'} under the
-            same tax category, and an override belongs to the charge, so it changes them too:
-            saving, resetting or clearing here applies to them as well.
+            {alsoChangesNames.length === 1
+              ? t(
+                  'These charges also have lines with that counterparty under the same tax category, and an override belongs to the charge, so it changes them too: saving, resetting or clearing here applies to them as well.',
+                )
+              : t(
+                  'These charges also have lines with those counterparties under the same tax category, and an override belongs to the charge, so it changes them too: saving, resetting or clearing here applies to them as well.',
+                )}
           </p>
           <div className="flex items-center gap-2">
             <Checkbox
@@ -146,36 +160,45 @@ export function ClassificationEditor({
               onCheckedChange={checked => setConfirmedShared(checked === true)}
               data-testid="confirm-shared"
             />
-            <Label htmlFor="rnd-confirm-shared">I understand that these lines change too</Label>
+            <Label htmlFor="rnd-confirm-shared">
+              {t('I understand that these lines change too')}
+            </Label>
           </div>
         </div>
       )}
       {inherited && (
         <div className="space-y-1 text-sm text-amber-700" data-testid="inherited-override-note">
           <p data-testid="inherited-in-force">
-            In force from{' '}
-            {inherited.years.length > 0 ? inherited.years.join(', ') : 'an earlier year'}:{' '}
-            {describeMembers(inherited.members)}.
+            {t('In force from {years}: {members}.', {
+              years: inherited.years.length > 0 ? inherited.years.join(', ') : t('an earlier year'),
+              members: describeMembers(inherited.members),
+            })}
           </p>
           <p>
-            Saving here replaces that override as a whole from {year} on. The form starts from its
-            own members: what it leaves as computed stays as computed.
+            {t(
+              'Saving here replaces that override as a whole from {year} on. The form starts from its own members: what it leaves as computed stays as computed.',
+              { year },
+            )}
           </p>
           {!inherited.uniform && (
             <p>
-              The lines of this group have different entries in force; the form starts from one.
+              {t(
+                'The lines of this group have different entries in force; the form starts from one.',
+              )}
             </p>
           )}
         </div>
       )}
       {state.kind === 'SET' && !state.uniform && (
         <p className="text-sm text-amber-700" data-testid="mixed-override-note">
-          The lines of this group have different overrides this year. Saving sets them all alike.
+          {t(
+            'The lines of this group have different overrides this year. Saving sets them all alike.',
+          )}
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1.5">
-          <Label htmlFor="rnd-override-row">Row</Label>
+          <Label htmlFor="rnd-override-row">{t('Row')}</Label>
           <Select
             value={toSelect(draft.row)}
             onValueChange={value => setDraft({ ...draft, row: fromSelect(value) })}
@@ -184,7 +207,7 @@ export function ClassificationEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={COMPUTED}>As computed</SelectItem>
+              <SelectItem value={COMPUTED}>{t('As computed')}</SelectItem>
               {RND_ROWS.map(item => (
                 <SelectItem key={item.row} value={String(item.row)}>
                   {item.label}
@@ -194,7 +217,7 @@ export function ClassificationEditor({
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="rnd-override-location">Place</Label>
+          <Label htmlFor="rnd-override-location">{t('Place')}</Label>
           <Select
             value={toSelect(draft.location)}
             onValueChange={value => setDraft({ ...draft, location: fromSelect(value) })}
@@ -203,14 +226,14 @@ export function ClassificationEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={COMPUTED}>As computed</SelectItem>
-              <SelectItem value="ISRAEL">Israel</SelectItem>
-              <SelectItem value="ABROAD">Abroad</SelectItem>
+              <SelectItem value={COMPUTED}>{t('As computed')}</SelectItem>
+              <SelectItem value="ISRAEL">{t('Israel')}</SelectItem>
+              <SelectItem value="ABROAD">{t('Abroad')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="rnd-override-qualifying">Qualifying</Label>
+          <Label htmlFor="rnd-override-qualifying">{t('Qualifying')}</Label>
           <Select
             value={toSelect(draft.qualifying)}
             onValueChange={value => setDraft({ ...draft, qualifying: fromSelect(value) })}
@@ -219,9 +242,9 @@ export function ClassificationEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={COMPUTED}>As computed</SelectItem>
-              <SelectItem value="yes">Qualifying</SelectItem>
-              <SelectItem value="no">Not qualifying</SelectItem>
+              <SelectItem value={COMPUTED}>{t('As computed')}</SelectItem>
+              <SelectItem value="yes">{t('Qualifying')}</SelectItem>
+              <SelectItem value="no">{t('Not qualifying')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -240,10 +263,13 @@ export function ClassificationEditor({
             disabled={blocked}
             data-testid="clear-override"
             onClick={() =>
-              save(withoutGroupOverride(overrides, group), `cleared ${year} override of ${name}`)
+              save(
+                withoutGroupOverride(overrides, group),
+                t('cleared {year} override of {name}', { year, name }),
+              )
             }
           >
-            Clear {year}’s entry
+            {t('Clear {year}’s entry', { year })}
           </Button>
         )}
         {(group.source === 'OVERRIDE' || state.kind === 'SET') && state.kind !== 'RESET' && (
@@ -260,24 +286,26 @@ export function ClassificationEditor({
                   location: null,
                   qualifying: null,
                 }),
-                `reset of ${name} to computed`,
+                t('reset of {name} to computed', { name }),
               )
             }
           >
-            Reset to computed
+            {t('Reset to computed')}
           </Button>
         )}
         <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onClose}>
-          Cancel
+          {t('Cancel')}
         </Button>
         <Button
           type="button"
           size="sm"
           disabled={blocked || !hasMembers(members)}
           data-testid="save-override"
-          onClick={() => save(withGroupOverride(overrides, group, members), `override of ${name}`)}
+          onClick={() =>
+            save(withGroupOverride(overrides, group, members), t('override of {name}', { name }))
+          }
         >
-          Save override
+          {t('Save override')}
         </Button>
       </div>
     </div>
@@ -307,7 +335,9 @@ function StaleOverrides({
   const remove = (entries: readonly RndOverrideValue[]) =>
     editing.save(
       withoutEntries(editing.overrides, entries),
-      entries.length === 1 ? 'removal of an unmatched override' : 'removal of unmatched overrides',
+      entries.length === 1
+        ? t('removal of an unmatched override')
+        : t('removal of unmatched overrides'),
     );
   return (
     <fieldset
@@ -315,12 +345,18 @@ function StaleOverrides({
       data-testid="stale-overrides"
     >
       <legend className="px-1 text-sm font-semibold text-amber-900">
-        Overrides that match no line ({stale.length})
+        {t('Overrides that match no line ({count})', { count: stale.length })}
       </legend>
       <p className="text-xs text-amber-900">
-        {year}’s list holds {stale.length === 1 ? 'an entry' : `${stale.length} entries`} for
-        charges that are not among the R&amp;D lines above any more. They change nothing in the
-        report, but they count toward the limit of 500 entries a year. Removing them is safe.
+        {stale.length === 1
+          ? t(
+              '{year}’s list holds an entry for charges that are not among the R&D lines above any more. They change nothing in the report, but they count toward the limit of 500 entries a year. Removing them is safe.',
+              { year },
+            )
+          : t(
+              '{year}’s list holds {count} entries for charges that are not among the R&D lines above any more. They change nothing in the report, but they count toward the limit of 500 entries a year. Removing them is safe.',
+              { year, count: stale.length },
+            )}
       </p>
       <ul className="space-y-1">
         {stale.map(entry => (
@@ -330,11 +366,14 @@ function StaleOverrides({
             data-testid="stale-override"
           >
             <span dir="ltr">
-              charge {shortId(entry.chargeId)} · tax category {shortId(entry.taxCategoryId)} ·{' '}
-              {describeMembers({
-                row: entry.row ?? null,
-                location: (entry.location as 'ISRAEL' | 'ABROAD' | null | undefined) ?? null,
-                qualifying: entry.qualifying ?? null,
+              {t('charge {charge} · tax category {category} · {members}', {
+                charge: shortId(entry.chargeId),
+                category: shortId(entry.taxCategoryId),
+                members: describeMembers({
+                  row: entry.row ?? null,
+                  location: (entry.location as 'ISRAEL' | 'ABROAD' | null | undefined) ?? null,
+                  qualifying: entry.qualifying ?? null,
+                }),
               })}
             </span>
             <Button
@@ -342,11 +381,13 @@ function StaleOverrides({
               variant="ghost"
               size="sm"
               disabled={editing.saving}
-              aria-label={`Remove the override of charge ${shortId(entry.chargeId)}`}
+              aria-label={t('Remove the override of charge {charge}', {
+                charge: shortId(entry.chargeId),
+              })}
               data-testid="remove-stale-override"
               onClick={() => remove([entry])}
             >
-              Remove
+              {t('Remove')}
             </Button>
           </li>
         ))}
@@ -360,7 +401,7 @@ function StaleOverrides({
           data-testid="remove-all-stale-overrides"
           onClick={() => remove(stale)}
         >
-          Remove all {stale.length}
+          {t('Remove all {count}', { count: stale.length })}
         </Button>
       )}
     </fieldset>
@@ -393,32 +434,32 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
     <section
       className="mx-auto mt-6 w-full max-w-[210mm] space-y-3 rounded-xl border border-gray-200 bg-white p-4 print:hidden"
       data-testid="classification-section"
-      aria-label="R&D classification"
+      aria-label={t('R&D classification')}
     >
       <div>
-        <h3 className="font-semibold">R&amp;D classification (Part D)</h3>
+        <h3 className="font-semibold">{t('R&D classification (Part D)')}</h3>
         <p className="text-sm text-muted-foreground">
-          The R&amp;D lines of the books, grouped by counterparty and tax category, and how Part D
-          counted each group. Override a group when one line is an exception. To change every line
-          of a vendor, set its R&amp;D role or relation on the vendor’s page instead.
+          {t(
+            'The R&D lines of the books, grouped by counterparty and tax category, and how Part D counted each group. Override a group when one line is an exception. To change every line of a vendor, set its R&D role or relation on the vendor’s page instead.',
+          )}
         </p>
       </div>
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="classification-empty">
-          Part D counted no R&amp;D lines of the books.
+          {t('Part D counted no R&D lines of the books.')}
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm" data-testid="classification-table">
             <thead>
               <tr className="border-b text-start text-xs text-muted-foreground">
-                <th className="px-2 py-1 text-start font-medium">Counterparty</th>
-                <th className="px-2 py-1 text-start font-medium">Tax category</th>
-                <th className="px-2 py-1 text-end font-medium">Amount (NIS)</th>
-                <th className="px-2 py-1 text-start font-medium">Row</th>
-                <th className="px-2 py-1 text-start font-medium">Place</th>
-                <th className="px-2 py-1 text-start font-medium">Qualifying</th>
-                <th className="px-2 py-1 text-start font-medium">Source</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Counterparty')}</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Tax category')}</th>
+                <th className="px-2 py-1 text-end font-medium">{t('Amount (NIS)')}</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Row')}</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Place')}</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Qualifying')}</th>
+                <th className="px-2 py-1 text-start font-medium">{t('Source')}</th>
                 <th className="px-2 py-1" />
               </tr>
             </thead>
@@ -436,13 +477,15 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
                         <Link
                           to={ROUTES.BUSINESSES.DETAIL_TAB(row.counterpartyId, 'config')}
                           className="text-blue-700 underline"
-                          title="Open the vendor, to set its R&D role or relation for every line"
+                          title={t(
+                            'Open the vendor, to set its R&D role or relation for every line',
+                          )}
                           data-testid="vendor-link"
                         >
                           {row.counterpartyName ?? row.counterpartyId}
                         </Link>
                       ) : (
-                        <span className="text-muted-foreground">No counterparty</span>
+                        <span className="text-muted-foreground">{t('No counterparty')}</span>
                       )}
                     </td>
                     <td className="px-2 py-1.5" dir="auto">
@@ -458,7 +501,7 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
                       {rowLabel(row.row)}
                     </td>
                     <td className="px-2 py-1.5">{LOCATION_LABELS[row.location] ?? row.location}</td>
-                    <td className="px-2 py-1.5">{row.qualifying ? 'Yes' : 'No'}</td>
+                    <td className="px-2 py-1.5">{row.qualifying ? t('Yes') : t('No')}</td>
                     <td className="px-2 py-1.5" data-testid="classification-source">
                       <Badge variant={row.source === 'OVERRIDE' ? 'default' : 'secondary'}>
                         {CLASSIFICATION_SOURCE_LABELS[row.source]}
@@ -473,7 +516,7 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
                       )}
                       {own?.kind === 'RESET' && (
                         <span className="ms-1 text-xs text-muted-foreground">
-                          (reset to computed this year)
+                          {t('(reset to computed this year)')}
                         </span>
                       )}
                     </td>
@@ -483,12 +526,15 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
                           type="button"
                           variant="ghost"
                           size="sm"
-                          aria-label={`Override ${row.counterpartyName ?? 'lines'} under ${row.taxCategoryName ?? row.taxCategoryId}`}
+                          aria-label={t('Override {name} under {category}', {
+                            name: row.counterpartyName ?? t('lines'),
+                            category: row.taxCategoryName ?? row.taxCategoryId,
+                          })}
                           data-testid="edit-classification"
                           onClick={() => setEditingGroup(row)}
                         >
                           <Pencil className="size-4" />
-                          Override
+                          {t('Override')}
                         </Button>
                       )}
                     </td>
@@ -503,9 +549,14 @@ export function ClassificationSection({ rows, year, editing }: SectionProps): Re
       <Dialog open={editingGroup !== null} onOpenChange={open => !open && setEditingGroup(null)}>
         <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Override the classification</DialogTitle>
+            <DialogTitle>{t('Override the classification')}</DialogTitle>
             <DialogDescription>
-              Saved on the {year} profile. Part D reads the overrides of every year up to {year}.
+              {t(
+                'Saved on the {year} profile. Part D reads the overrides of every year up to {year}.',
+                {
+                  year,
+                },
+              )}
             </DialogDescription>
           </DialogHeader>
           {editingGroup && editing && (

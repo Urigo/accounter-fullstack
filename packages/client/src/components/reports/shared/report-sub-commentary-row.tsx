@@ -4,6 +4,7 @@ import {
   type ReportSubCommentaryTableFieldsFragment,
 } from '../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
+import { t } from '../../../i18n/index.js';
 import { ToggleExpansionButton } from '../../common/index.js';
 import { LedgerTable } from '../../ledger-table/index.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/table.js';
@@ -45,7 +46,7 @@ const SubCommentaryEntityRow = ({ record }: EntityRowProps): ReactElement => {
       {opened && record.ledgerRecords && (
         <TableRow>
           <TableCell colSpan={99}>
-            <div className="ml-8">
+            <div className="ms-8">
               <LedgerTable ledgerRecordsData={record.ledgerRecords} />
             </div>
           </TableCell>
@@ -77,11 +78,11 @@ export const ReportSubCommentaryRow = ({ subCommentaryData, dataRow }: Props): R
             {/* Mantine's `striped`, whose selector was `> tbody > tr:nth-of-type(odd)`. The
                 child combinators matter: these tables nest, and a descendant selector would
                 stripe the inner table's rows from the outer table's rule as well. */}
-            <Table className="ml-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
+            <Table className="ms-8 h-full w-full [&>tbody>tr:nth-child(odd)]:bg-gray-50">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Entity</TableHead>
-                  <TableHead>Amount</TableHead>
+                  <TableHead>{t('Entity')}</TableHead>
+                  <TableHead>{t('Amount')}</TableHead>
                   <TableHead />
                 </TableRow>
               </TableHeader>

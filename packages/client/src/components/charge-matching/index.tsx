@@ -11,6 +11,7 @@ import {
 import { getFragmentData } from '../../gql/index.js';
 import { useChargeMatchQueue } from '../../hooks/use-charge-match-queue.js';
 import { useMergeCharges } from '../../hooks/use-merge-charges.js';
+import { t } from '../../i18n/index.js';
 import { PageLayout } from '../layout/page-layout.js';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert.js';
 import { Button } from '../ui/button.js';
@@ -167,14 +168,14 @@ export const ChargeMatchingReviewScreen = (): ReactElement => {
 
   return (
     <PageLayout
-      title="Charge Matching"
-      description="Review and merge suggested charge matches, one by one."
+      title={t('Charge Matching')}
+      description={t('Review and merge suggested charge matches, one by one.')}
     >
       <ChargeMatchingHeader filters={filters} onFiltersChange={setFilters} />
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Failed to load the matching queue</AlertTitle>
+          <AlertTitle>{t('Failed to load the matching queue')}</AlertTitle>
           <AlertDescription>{error.message}</AlertDescription>
         </Alert>
       )}
@@ -197,32 +198,37 @@ export const ChargeMatchingReviewScreen = (): ReactElement => {
 
           <div className="flex min-w-0 flex-1 flex-col gap-4">
             <p className="text-sm text-gray-500">
-              Showing {items.length} of {totalCount} charges awaiting match
+              {t('Showing {shown} of {total} charges awaiting match', {
+                shown: items.length,
+                total: totalCount,
+              })}
             </p>
 
             {/* Split comparison view: base charge on the left, top suggestion on the right */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               {activeItem ? (
-                <ChargeDetailCard charge={activeItem.baseCharge} title="Base Charge" />
+                <ChargeDetailCard charge={activeItem.baseCharge} title={t('Base Charge')} />
               ) : (
                 <section className="rounded-lg border p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-gray-500">Base Charge</h3>
+                  <h3 className="mb-2 text-sm font-semibold text-gray-500">{t('Base Charge')}</h3>
                   <p className="text-sm text-gray-500">
-                    {items.length === 0 ? 'No charges awaiting match.' : 'Queue completed 🎉'}
+                    {items.length === 0 ? t('No charges awaiting match.') : t('Queue completed 🎉')}
                   </p>
                 </section>
               )}
               {selectedSuggestionCharge ? (
                 <ChargeDetailCard
                   charge={selectedSuggestionCharge}
-                  title="Suggested Match"
+                  title={t('Suggested Match')}
                   confidenceScore={selectedSuggestion?.confidenceScore}
                 />
               ) : (
                 <section className="rounded-lg border p-4">
-                  <h3 className="mb-2 text-sm font-semibold text-gray-500">Suggested Match</h3>
+                  <h3 className="mb-2 text-sm font-semibold text-gray-500">
+                    {t('Suggested Match')}
+                  </h3>
                   <p className="text-sm text-gray-500">
-                    {activeItem ? 'No suggestions for this charge.' : '—'}
+                    {activeItem ? t('No suggestions for this charge.') : '—'}
                   </p>
                 </section>
               )}
@@ -232,11 +238,11 @@ export const ChargeMatchingReviewScreen = (): ReactElement => {
               <div className="flex items-center gap-2">
                 <Button onClick={handleAccept} disabled={!selectedSuggestion || merging}>
                   <Check className="size-4" />
-                  Accept
+                  {t('Accept')}
                 </Button>
                 <Button variant="outline" onClick={handleSkip} disabled={merging}>
-                  <SkipForward className="size-4" />
-                  Skip
+                  <SkipForward className="size-4 rtl:-scale-x-100" />
+                  {t('Skip')}
                 </Button>
               </div>
             )}

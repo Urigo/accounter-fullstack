@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { ROUTES } from '@/router/routes.js';
 import { EditChargeDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { CopyToClipboardButton, EditCharge, PopUpDrawer } from '../index.js';
 
@@ -80,9 +81,9 @@ export const EditChargeModal = ({ chargeId, close, onChange }: Props): ReactElem
       position="bottom"
       title={
         <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Edit Charge:</h1>
+          <h1 className="sm:text-2xl font-small text-gray-900">{t('Edit Charge:')}</h1>
           <div className="flex flex-row gap-2">
-            ID: {chargeId}
+            {t('ID:')} {chargeId}
             <CopyToClipboardButton
               isLink
               content={`${window.location.origin}${ROUTES.CHARGES.DETAIL(chargeId)}`}

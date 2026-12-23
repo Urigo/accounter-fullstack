@@ -1,6 +1,7 @@
 import { useCallback, useContext, useMemo, type ReactElement } from 'react';
 import { Currency, DocumentType } from '../../../gql/graphql.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext, type UserInfo } from '../../../providers/user-provider.js';
 import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
@@ -120,7 +121,7 @@ export const Vat = ({ document }: Props): ReactElement => {
         <ConfirmMiniButton
           onClick={setZeroVat}
           disabled={fetching}
-          title="Foreign counterparty: set VAT to 0"
+          title={t('Foreign counterparty: set VAT to 0')}
         />
       )}
     </div>

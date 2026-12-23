@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { AlertCircle, Home, RefreshCw } from 'lucide-react';
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { t } from '../i18n/index.js';
 import { isChunkLoadError, reloadForNewVersion } from '../lib/stale-chunk-reload.js';
 import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';
@@ -37,12 +38,14 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
       <ErrorLayout
         variant={variant}
         icon={<RefreshCw className="h-16 w-16 text-blue-500" />}
-        title="New Version Available"
-        description="Accounter was updated since this page was opened. Reload to get the latest version."
+        title={t('New Version Available')}
+        description={t(
+          'Accounter was updated since this page was opened. Reload to get the latest version.',
+        )}
       >
         <Button variant="default" onClick={() => window.location.reload()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
-          Reload Page
+          <RefreshCw className="me-2 h-4 w-4" />
+          {t('Reload Page')}
         </Button>
       </ErrorLayout>
     );
@@ -56,19 +59,19 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           <ErrorLayout
             variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-yellow-500" />}
-            title="Page Not Found"
-            description="The page you're looking for doesn't exist."
+            title={t('Page Not Found')}
+            description={t("The page you're looking for doesn't exist.")}
             statusCode={404}
           >
             <div className="flex gap-4">
               <Link to={ROUTES.HOME}>
                 <Button variant="default">
-                  <Home className="mr-2 h-4 w-4" />
-                  Go Home
+                  <Home className="me-2 h-4 w-4" />
+                  {t('Go Home')}
                 </Button>
               </Link>
               <Button variant="outline" onClick={() => window.history.back()}>
-                Go Back
+                {t('Go Back')}
               </Button>
             </div>
           </ErrorLayout>
@@ -79,12 +82,12 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           <ErrorLayout
             variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Unauthorized"
-            description="You need to be logged in to access this page."
+            title={t('Unauthorized')}
+            description={t('You need to be logged in to access this page.')}
             statusCode={401}
           >
             <Link to={ROUTES.LOGIN}>
-              <Button variant="default">Go to Login</Button>
+              <Button variant="default">{t('Go to Login')}</Button>
             </Link>
           </ErrorLayout>
         );
@@ -94,14 +97,14 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           <ErrorLayout
             variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Forbidden"
-            description="You don't have permission to access this resource."
+            title={t('Forbidden')}
+            description={t("You don't have permission to access this resource.")}
             statusCode={403}
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
-                Go Home
+                <Home className="me-2 h-4 w-4" />
+                {t('Go Home')}
               </Button>
             </Link>
           </ErrorLayout>
@@ -112,19 +115,19 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           <ErrorLayout
             variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-            title="Server Error"
-            description="Something went wrong on our end. We're working to fix it."
+            title={t('Server Error')}
+            description={t("Something went wrong on our end. We're working to fix it.")}
             statusCode={500}
           >
             <div className="flex gap-4">
               <Button variant="default" onClick={() => window.location.reload()}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Reload Page
+                <RefreshCw className="me-2 h-4 w-4" />
+                {t('Reload Page')}
               </Button>
               <Link to={ROUTES.HOME}>
                 <Button variant="outline">
-                  <Home className="mr-2 h-4 w-4" />
-                  Go Home
+                  <Home className="me-2 h-4 w-4" />
+                  {t('Go Home')}
                 </Button>
               </Link>
             </div>
@@ -136,14 +139,14 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           <ErrorLayout
             variant={variant}
             icon={<AlertCircle className="h-16 w-16 text-orange-500" />}
-            title={`Error ${error.status}`}
-            description={error.statusText || 'An unexpected error occurred'}
+            title={t('Error {status}', { status: error.status })}
+            description={error.statusText || t('An unexpected error occurred')}
             statusCode={error.status}
           >
             <Link to={ROUTES.HOME}>
               <Button variant="default">
-                <Home className="mr-2 h-4 w-4" />
-                Go Home
+                <Home className="me-2 h-4 w-4" />
+                {t('Go Home')}
               </Button>
             </Link>
           </ErrorLayout>
@@ -159,8 +162,8 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
     <ErrorLayout
       variant={variant}
       icon={<AlertCircle className="h-16 w-16 text-red-500" />}
-      title="Unexpected Error"
-      description="An unexpected error occurred. Please try again."
+      title={t('Unexpected Error')}
+      description={t('An unexpected error occurred. Please try again.')}
     >
       {isDevelopment && genericError.message && (
         <Card className="max-w-2xl mt-4 bg-red-50 border-red-200">
@@ -177,13 +180,13 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
       )}
       <div className="flex gap-4 mt-4">
         <Button variant="default" onClick={() => window.location.reload()}>
-          <RefreshCw className="mr-2 h-4 w-4" />
-          Reload Page
+          <RefreshCw className="me-2 h-4 w-4" />
+          {t('Reload Page')}
         </Button>
         <Link to={ROUTES.HOME}>
           <Button variant="outline">
-            <Home className="mr-2 h-4 w-4" />
-            Go Home
+            <Home className="me-2 h-4 w-4" />
+            {t('Go Home')}
           </Button>
         </Link>
       </div>
@@ -226,7 +229,7 @@ function ErrorLayout({
             <CardTitle className="text-2xl font-bold">
               {title}
               {statusCode && (
-                <span className="ml-2 text-sm text-muted-foreground">({statusCode})</span>
+                <span className="ms-2 text-sm text-muted-foreground">({statusCode})</span>
               )}
             </CardTitle>
             <CardDescription className="mt-2">{description}</CardDescription>

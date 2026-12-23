@@ -1,3 +1,4 @@
+import { language, t } from '../i18n/index.js';
 import { ROUTES } from '../router/routes.js';
 
 /** One statutory filing a business makes each month, for the month before. */
@@ -38,13 +39,13 @@ type FilingKind = {
 const MONTHLY_FILINGS: FilingKind[] = [
   {
     key: 'payroll',
-    shortTitle: 'Form 102 & Bituach Leumi',
+    shortTitle: t('Form 102 & Bituach Leumi'),
     dueDay: 15,
     href: period => ROUTES.PAYROLL.MONTH(period),
   },
   {
     key: 'vat',
-    shortTitle: 'VAT report',
+    shortTitle: t('VAT report'),
     dueDay: 23,
     href: period => ROUTES.REPORTS.VAT_MONTHLY_MONTH(period),
   },
@@ -52,8 +53,14 @@ const MONTHLY_FILINGS: FilingKind[] = [
 
 // Plain Intl and string math rather than date-fns' format: this module is in the header, and so in
 // the first bundle every screen loads.
-const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
-const dayMonthLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+const monthLabel = new Intl.DateTimeFormat(language === 'he' ? 'he-IL' : 'en-US', {
+  month: 'short',
+  year: 'numeric',
+});
+const dayMonthLabel = new Intl.DateTimeFormat(language === 'he' ? 'he-IL' : 'en-GB', {
+  day: 'numeric',
+  month: 'short',
+});
 
 /** "15 Dec" */
 export function formatDayMonth(date: Date): string {
@@ -84,7 +91,7 @@ export function upcomingFilingDeadlines(today: Date, count = 3): FilingDeadline[
       }
       deadlines.push({
         id: `${kind.key}-${period}`,
-        title: `${kind.shortTitle} for ${periodLabel}`,
+        title: t('{shortTitle} for {periodLabel}', { shortTitle: kind.shortTitle, periodLabel }),
         shortTitle: kind.shortTitle,
         period,
         dueDate,
@@ -105,7 +112,7 @@ export function daysUntil(dueDate: Date, today: Date): number {
 
 /** "today", "tomorrow" or "in N days" */
 export function describeDaysUntil(days: number): string {
-  if (days <= 0) return 'today';
-  if (days === 1) return 'tomorrow';
-  return `in ${days} days`;
+  if (days <= 0) return t('today');
+  if (days === 1) return t('tomorrow');
+  return t('in {days} days', { days });
 }

@@ -2,6 +2,7 @@ import { useCallback, type ReactElement } from 'react';
 import { useForm, type SubmitHandler } from 'react-hook-form';
 import type { InsertMiscExpenseInput } from '../../../gql/graphql.js';
 import { useInsertMiscExpense } from '../../../hooks/use-insert-misc-expense.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
@@ -66,7 +67,7 @@ const InsertForm = ({ onInsertDone, defaultValues, fetching }: FormProps): React
           {fetching && (
             <div className="absolute bg-white/60 z-10 h-full w-full flex items-center justify-center">
               <div className="flex items-center">
-                <span className="text-3xl mr-4">
+                <span className="text-3xl me-4">
                   <AccounterBarSpinner className="self-center" />
                 </span>
               </div>
@@ -80,7 +81,7 @@ const InsertForm = ({ onInsertDone, defaultValues, fetching }: FormProps): React
           />
           <div className="flex justify-right gap-5 mt-5">
             <Button type="submit" disabled={fetching || Object.keys(dirtyFields).length === 0}>
-              Accept
+              {t('Accept')}
             </Button>
           </div>
         </div>

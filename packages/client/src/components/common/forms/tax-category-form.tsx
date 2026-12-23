@@ -8,6 +8,7 @@ import {
 import { getFragmentData, type FragmentType } from '../../../gql/index.js';
 import { useUnsavedChangesGuard } from '../../../hooks/use-unsaved-changes-guard.js';
 import { useUpdateTaxCategory } from '../../../hooks/use-update-tax-category.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Form } from '../../ui/form.js';
 import { ModifyTaxCategoryFields } from './modify-tax-category-fields.js';
@@ -63,7 +64,7 @@ export function TaxCategoryForm({
   const { handleSubmit, formState } = useFormManager;
   useUnsavedChangesGuard(
     formState.isDirty,
-    'You have unsaved changes in the tax category. Discard them and leave?',
+    t('You have unsaved changes in the tax category. Discard them and leave?'),
   );
   const [fetching, setFetching] = useState(false);
 
@@ -100,7 +101,7 @@ export function TaxCategoryForm({
         {!readOnly && (
           <div className="flex justify-end mt-4">
             <Button type="submit" disabled={updatingInProcess || fetching}>
-              Update
+              {t('Update')}
             </Button>
           </div>
         )}

@@ -2,6 +2,7 @@ import { useId, useState, type ReactElement } from 'react';
 import { Button } from '@/components/ui/button.js';
 import { Label } from '@/components/ui/label.js';
 import { DiscussionKind, type StartDiscussionInput } from '../../../gql/graphql.js';
+import { t, tc } from '../../../i18n/index.js';
 import { DiscussionDraftForm } from './discussion-draft-form.js';
 import type { DiscussionItemOption } from './discussion-items.js';
 
@@ -25,8 +26,12 @@ type Props = {
 };
 
 const KINDS = [
-  { kind: DiscussionKind.Note, label: 'Note', hint: 'Explains a decision or gives context' },
-  { kind: DiscussionKind.Issue, label: 'Issue', hint: 'A question or work that needs an answer' },
+  { kind: DiscussionKind.Note, label: t('Note'), hint: t('Explains a decision or gives context') },
+  {
+    kind: DiscussionKind.Issue,
+    label: tc('discussion', 'Issue'),
+    hint: t('A question or work that needs an answer'),
+  },
 ] as const;
 
 /**
@@ -58,9 +63,9 @@ export function DiscussionComposer({
   return (
     <DiscussionDraftForm
       businessId={businessId}
-      label="New discussion"
-      placeholder="Write a note, or ask a question…"
-      submitLabel={kind === DiscussionKind.Issue ? 'Open issue' : 'Add note'}
+      label={t('New discussion')}
+      placeholder={t('Write a note, or ask a question…')}
+      submitLabel={kind === DiscussionKind.Issue ? t('Open issue') : t('Add note')}
       dataAttribute="data-discussion-composer"
       onSubmit={content =>
         selected ? onStart({ item: selected.item, kind, content }) : Promise.resolve(false)
@@ -70,7 +75,7 @@ export function DiscussionComposer({
         {!fixedItem && (
           <div className="flex items-center gap-2">
             <Label htmlFor={itemId} className="text-xs text-muted-foreground">
-              On
+              {t('On')}
             </Label>
             <select
               id={itemId}
@@ -87,7 +92,7 @@ export function DiscussionComposer({
             </select>
           </div>
         )}
-        <div role="group" aria-label="Kind" className="flex items-center gap-1">
+        <div role="group" aria-label={t('Kind')} className="flex items-center gap-1">
           {KINDS.map(option => (
             <Button
               key={option.kind}

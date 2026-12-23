@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { format as formatDate } from 'date-fns';
+import { formatMonthYear } from '../../../helpers/dates.js';
 import { MonthPicker, startOfMonth } from '../../ui/period-picker.js';
 import { PeriodPickerInputShell, type PeriodPickerInputProps } from './period-picker-input.js';
 
@@ -12,7 +12,7 @@ export function MonthPickerInput(props: MonthPickerInputProps): ReactElement {
     <PeriodPickerInputShell
       props={props}
       normalise={startOfMonth}
-      format={date => formatDate(date, 'MMM yyyy')}
+      format={date => formatMonthYear(date)}
       renderPanel={({ value, onSelect, range }) => (
         <MonthPicker
           value={value}

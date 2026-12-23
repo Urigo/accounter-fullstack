@@ -2,6 +2,7 @@ import { useMemo, type ReactElement } from 'react';
 import { Minus, X } from 'lucide-react';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { ChargeFilterType } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Badge } from '../../ui/badge.js';
 import { Button } from '../../ui/button.js';
@@ -38,18 +39,18 @@ export type ChipLabelSources = {
 };
 
 const COMPLETENESS_LABELS: Record<(typeof COMPLETENESS_KEYS)[number], string> = {
-  withoutInvoice: 'Without invoice',
-  withoutReceipt: 'Without receipts',
-  withPaymentsAwaitingReceipt: 'Payments awaiting a receipt',
-  withoutDocuments: 'Without documents',
-  withoutTransactions: 'Without transactions',
-  withoutLedger: 'Without ledger',
-  withoutTags: 'Without tags',
-  withOpenDocuments: 'With open documents',
-  withOpenIssues: 'With open issues',
-  withMissingCounterparty: 'Missing counterparty',
-  withIncompleteTransfers: 'Transfers not completed',
-  unbalanced: 'Unbalanced businesses',
+  withoutInvoice: t('Without invoice'),
+  withoutReceipt: t('Without receipts'),
+  withPaymentsAwaitingReceipt: t('Payments awaiting a receipt'),
+  withoutDocuments: t('Without documents'),
+  withoutTransactions: t('Without transactions'),
+  withoutLedger: t('Without ledger'),
+  withoutTags: t('Without tags'),
+  withOpenDocuments: t('With open documents'),
+  withOpenIssues: t('With open issues'),
+  withMissingCounterparty: t('Missing counterparty'),
+  withIncompleteTransfers: t('Transfers not completed'),
+  unbalanced: t('Unbalanced businesses'),
 };
 
 /**
@@ -114,14 +115,14 @@ export function buildChips(
   if (values.fromAnyDate) {
     chips.push({
       key: 'fromAnyDate',
-      label: `From ${values.fromAnyDate}`,
+      label: t('From {date}', { date: values.fromAnyDate }),
       onRemove: (): void => setValue('fromAnyDate', undefined),
     });
   }
   if (values.toAnyDate) {
     chips.push({
       key: 'toAnyDate',
-      label: `To ${values.toAnyDate}`,
+      label: t('To {date}', { date: values.toAnyDate }),
       onRemove: (): void => setValue('toAnyDate', undefined),
     });
   }
@@ -138,7 +139,7 @@ export function buildChips(
   if (values.chargesType && values.chargesType !== ChargeFilterType.All) {
     chips.push({
       key: 'chargesType',
-      label: values.chargesType === ChargeFilterType.Income ? 'Income' : 'Expense',
+      label: values.chargesType === ChargeFilterType.Income ? t('Income') : t('Expense'),
       onRemove: (): void => setValue('chargesType', ChargeFilterType.All),
     });
   }
@@ -157,7 +158,10 @@ export function buildChips(
   }
   addList(
     'missingInfo',
-    missingInfoOptions.map(option => ({ ...option, label: `Missing ${option.label}` })),
+    missingInfoOptions.map(option => ({
+      ...option,
+      label: t('Missing {label}', { label: option.label }),
+    })),
   );
 
   return chips;
@@ -181,7 +185,7 @@ export function ActiveFilterChips({
     [values, sources, setValue],
   );
 
-  return <FilterChipList chips={chips} onClearAll={onClearAll} clearLabel="Clear all" />;
+  return <FilterChipList chips={chips} onClearAll={onClearAll} clearLabel={t('Clear all')} />;
 }
 
 /** The chips, one per filter value, and a button that clears them all. */
@@ -209,7 +213,7 @@ export function FilterChipList({
           key={chip.key}
           variant="outline"
           className={cn(
-            'gap-1 py-1 pr-1',
+            'gap-1 py-1 pe-1',
             chip.excluded
               ? 'border-destructive/40 bg-destructive/5 text-destructive'
               : 'border-border bg-secondary text-secondary-foreground',
@@ -220,7 +224,7 @@ export function FilterChipList({
           <button
             type="button"
             onClick={chip.onRemove}
-            aria-label={`Remove ${chip.label}`}
+            aria-label={t('Remove {label}', { label: chip.label })}
             className="flex items-center rounded-sm opacity-60 hover:opacity-100"
           >
             <X className="size-3" />
@@ -231,7 +235,7 @@ export function FilterChipList({
         // Always plural: at the cap everything is shown, so the smallest possible
         // overflow is 2 (9 chips -> 7 visible).
         <Badge variant="secondary" className="py-1 font-normal text-muted-foreground">
-          {`${hiddenCount} more filters`}
+          {t('{count} more filters', { count: hiddenCount })}
         </Badge>
       )}
       <Button

@@ -2,6 +2,7 @@ import { type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import { Unlink } from 'lucide-react';
 import { EMPTY_UUID } from '../../../helpers/index.js';
 import { useUpdateDocument } from '../../../hooks/use-update-document.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
@@ -56,7 +57,7 @@ export function UnlinkDocumentButton({
   return (
     <ConfirmationModal
       onConfirm={onUnlink}
-      title="Are you sure you want to unlink this document from the charge?"
+      title={t('Are you sure you want to unlink this document from the charge?')}
       open={open}
       setOpen={setOpen}
     >

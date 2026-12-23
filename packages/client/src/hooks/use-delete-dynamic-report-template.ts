@@ -3,6 +3,7 @@ import {
   type DeleteDynamicReportTemplateMutation,
   type DeleteDynamicReportTemplateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -31,10 +32,11 @@ export const useDeleteDynamicReportTemplate = (): UseDeleteDynamicReportTemplate
   const { fetching, execute } = useApiMutation({
     document: DeleteDynamicReportTemplateDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.name}`,
-    loadingMessage: 'Deleting report template',
-    errorMessage: variables => `Error deleting report template "${variables.name}"`,
+    loadingMessage: t('Deleting report template'),
+    errorMessage: variables =>
+      t('Error deleting report template "{name}"', { name: variables.name }),
     select: data => data.deleteDynamicReportTemplate,
-    successToast: name => ({ description: `Report template "${name}" deleted` }),
+    successToast: name => ({ description: t('Report template "{name}" deleted', { name }) }),
   });
 
   return {

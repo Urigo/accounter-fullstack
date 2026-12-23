@@ -1,5 +1,6 @@
 import { useCallback, type ReactElement } from 'react';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { useOfferSimilarCharges } from '../../../providers/follow-ups.js';
 import { ConfirmMiniButton } from '../../common/index.js';
 import { Indicator } from '../../ui/indicator.js';
@@ -61,7 +62,7 @@ export const Tags = ({
       void offerSimilarCharges({
         chargeId,
         tagIds: appliedTags,
-        summary: `Tags: ${tags?.map(t => t.name).join(', ')}`,
+        summary: t('Tags: {tags}', { tags: tags?.map(tag => tag.name).join(', ') ?? '' }),
       });
     },
     [chargeId, updateCharge, onChange, offerSimilarCharges],

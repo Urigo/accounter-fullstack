@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react';
+import { Direction } from 'radix-ui';
 import { Outlet } from 'react-router';
 import { DocumentTitle } from '../../components/layout/document-title.js';
 import { NavigationProgress } from '../../components/layout/navigation-progress.js';
 import { UnsavedChangesBlocker } from '../../components/layout/unsaved-changes-blocker.js';
 import { Toaster } from '../../components/ui/sonner.js';
+import { direction } from '../../i18n/index.js';
 import { FollowUpsProvider, UrqlProvider, UserProvider } from '../../providers/index.js';
 import { ThemeProvider } from '../../providers/theme-provider.js';
 
@@ -15,17 +17,19 @@ import { ThemeProvider } from '../../providers/theme-provider.js';
 export function RootLayout(): ReactElement {
   return (
     <ThemeProvider>
-      <Toaster />
-      <UrqlProvider>
-        <UserProvider>
-          <FollowUpsProvider>
-            <DocumentTitle />
-            <NavigationProgress />
-            <UnsavedChangesBlocker />
-            <Outlet />
-          </FollowUpsProvider>
-        </UserProvider>
-      </UrqlProvider>
+      <Direction.Provider dir={direction}>
+        <Toaster />
+        <UrqlProvider>
+          <UserProvider>
+            <FollowUpsProvider>
+              <DocumentTitle />
+              <NavigationProgress />
+              <UnsavedChangesBlocker />
+              <Outlet />
+            </FollowUpsProvider>
+          </UserProvider>
+        </UrqlProvider>
+      </Direction.Provider>
     </ThemeProvider>
   );
 }

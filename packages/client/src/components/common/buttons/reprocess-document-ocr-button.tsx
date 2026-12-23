@@ -1,6 +1,7 @@
 import type { Dispatch, ReactElement, SetStateAction } from 'react';
 import { ScanText } from 'lucide-react';
 import { useReprocessDocumentOcr } from '../../../hooks/use-reprocess-document-ocr.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { ConfirmationModal } from '../index.js';
 
@@ -41,7 +42,7 @@ export function ReprocessDocumentOcrButton({
   return (
     <ConfirmationModal
       onConfirm={onReprocess}
-      title="Re-run OCR for this document?"
+      title={t('Re-run OCR for this document?')}
       open={open}
       setOpen={setOpen}
     >

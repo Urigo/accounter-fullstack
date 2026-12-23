@@ -5,6 +5,7 @@ import {
   type IssueGreenInvoiceDocumentMutationVariables,
 } from '../gql/graphql.js';
 import { MUTATION_DEDUPE_WINDOW_MS } from '../helpers/mutation-dedupe.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 import { notifyDocumentIssued } from './use-on-document-issued.js';
 
@@ -46,11 +47,11 @@ export const useIssueDocument = (): UseIssueDocument => {
     document: IssueGreenInvoiceDocumentDocument,
     dedupe: { windowMs: MUTATION_DEDUPE_WINDOW_MS },
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Issuing document...',
-    errorMessage: 'Error issuing document',
+    loadingMessage: t('Issuing document...'),
+    errorMessage: t('Error issuing document'),
     commonErrorPath: 'issueGreenInvoiceDocument',
     select: data => data.issueGreenInvoiceDocument,
-    successToast: { description: 'Document issued successfully', duration: 3000 },
+    successToast: { description: t('Document issued successfully'), duration: 3000 },
   });
 
   const issueDocument = useCallback(

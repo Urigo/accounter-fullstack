@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { t } from '../../../i18n/index.js';
 import {
   CopyToClipboardButton,
   EditTransaction,
@@ -24,9 +25,9 @@ export const EditTransactionModal = ({
       position="bottom"
       title={
         <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Edit Transaction:</h1>
+          <h1 className="sm:text-2xl font-small text-gray-900">{t('Edit Transaction:')}</h1>
           <div className="flex flex-row gap-2">
-            ID: {transactionID}
+            {t('ID:')} {transactionID}
             <CopyToClipboardButton content={transactionID} />
             <UnlinkTransactionButton
               transactionId={transactionID}

@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 import { useQuery } from 'urql';
 import { ChargeMatchesTable } from '@/components/charge-matches/index.js';
 import { ChargeMatchesDocument } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { AccordionContent, AccordionItem, AccordionTrigger } from '../../ui/accordion.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 
@@ -34,7 +35,7 @@ export const ChargeMatches = ({ chargeId, isOpened, onChange }: Props): ReactEle
 
   return (
     <AccordionItem value="charges-matches">
-      <AccordionTrigger>Charge Matches</AccordionTrigger>
+      <AccordionTrigger>{t('Charge Matches')}</AccordionTrigger>
       <AccordionContent>
         {fetching && !data ? (
           <AccounterBarSpinner />

@@ -10,6 +10,7 @@ import {
 import { getFragmentData } from '../../gql/index.js';
 import { parseOptionalNumber } from '../../helpers/payroll.js';
 import { useUpdatePayrollEmployerSettings } from '../../hooks/use-payroll-employer-settings.js';
+import { t } from '../../i18n/index.js';
 import { AccounterBarSpinner } from '../ui/accounter-spinner.js';
 import { Button } from '../ui/button.js';
 import {
@@ -81,13 +82,13 @@ function toForm(settings: PayrollEmployerSettingsFieldsFragment | null): FormSta
 
 /** The formats the server stores, so a wrong value is caught before it is sent. */
 const FORMATS: Partial<Record<keyof PayrollEmployerSettingsInput, [RegExp, string]>> = {
-  deductionFileNumber: [/^9\d{8}$/, '9 digits, starting with 9'],
-  nationalInsuranceFileNumber: [/^\d{9}$/, '9 digits'],
-  masavInstitutionCode: [/^\d{8}$/, '8 digits'],
-  masavSenderCode: [/^\d{5}$/, '5 digits'],
-  bankNumber: [/^\d{1,3}$/, 'up to 3 digits'],
-  branchNumber: [/^\d{1,4}$/, 'up to 4 digits'],
-  accountNumber: [/^\d{1,20}$/, 'digits only'],
+  deductionFileNumber: [/^9\d{8}$/, t('9 digits, starting with 9')],
+  nationalInsuranceFileNumber: [/^\d{9}$/, t('9 digits')],
+  masavInstitutionCode: [/^\d{8}$/, t('8 digits')],
+  masavSenderCode: [/^\d{5}$/, t('5 digits')],
+  bankNumber: [/^\d{1,3}$/, t('up to 3 digits')],
+  branchNumber: [/^\d{1,4}$/, t('up to 4 digits')],
+  accountNumber: [/^\d{1,20}$/, t('digits only')],
 };
 
 /** What is wrong with each field of the form; empty when it can be saved. */
@@ -179,42 +180,42 @@ export function EmployerSettingsForm({
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-6" data-testid="employer-settings-form">
       <section className="grid gap-4 md:grid-cols-2">
-        <h3 className="text-sm font-semibold text-gray-700 md:col-span-2">Registrations</h3>
-        {field('deductionFileNumber', 'Deduction file (תיק ניכויים)', { inputMode: 'numeric' })}
-        {field('nationalInsuranceFileNumber', 'Bituach Leumi file, if different', {
+        <h3 className="text-sm font-semibold text-gray-700 md:col-span-2">{t('Registrations')}</h3>
+        {field('deductionFileNumber', t('Deduction file (תיק ניכויים)'), { inputMode: 'numeric' })}
+        {field('nationalInsuranceFileNumber', t('Bituach Leumi file, if different'), {
           inputMode: 'numeric',
         })}
-        {field('masavInstitutionCode', 'MASAV institution code', { inputMode: 'numeric' })}
-        {field('masavSenderCode', 'MASAV sender code', { inputMode: 'numeric' })}
+        {field('masavInstitutionCode', t('MASAV institution code'), { inputMode: 'numeric' })}
+        {field('masavSenderCode', t('MASAV sender code'), { inputMode: 'numeric' })}
       </section>
 
       <section className="grid gap-4 md:grid-cols-2">
         <h3 className="text-sm font-semibold text-gray-700 md:col-span-2">
-          Contact person (pension file)
+          {t('Contact person (pension file)')}
         </h3>
-        {field('contactFirstName', 'First name')}
-        {field('contactLastName', 'Last name')}
-        {field('contactPhone', 'Phone', { type: 'tel' })}
-        {field('contactMobile', 'Mobile', { type: 'tel' })}
-        {field('contactEmail', 'Email', { type: 'email' })}
+        {field('contactFirstName', t('First name'))}
+        {field('contactLastName', t('Last name'))}
+        {field('contactPhone', t('Phone'), { type: 'tel' })}
+        {field('contactMobile', t('Mobile'), { type: 'tel' })}
+        {field('contactEmail', t('Email'), { type: 'email' })}
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">
         <h3 className="text-sm font-semibold text-gray-700 md:col-span-3">
-          Bank account the pension deposits are paid from
+          {t('Bank account the pension deposits are paid from')}
         </h3>
-        {field('bankNumber', 'Bank', { inputMode: 'numeric' })}
-        {field('branchNumber', 'Branch', { inputMode: 'numeric' })}
-        {field('accountNumber', 'Account', { inputMode: 'numeric' })}
+        {field('bankNumber', t('Bank'), { inputMode: 'numeric' })}
+        {field('branchNumber', t('Branch'), { inputMode: 'numeric' })}
+        {field('accountNumber', t('Account'), { inputMode: 'numeric' })}
       </section>
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onCancel}>
-          {canEdit ? 'Cancel' : 'Close'}
+          {canEdit ? t('Cancel') : t('Close')}
         </Button>
         {canEdit && (
           <Button type="submit" disabled={fetching || !valid}>
-            Save settings
+            {t('Save settings')}
           </Button>
         )}
       </DialogFooter>
@@ -244,14 +245,15 @@ export function EmployerSettingsDialog({ open, onOpenChange, canEdit }: DialogPr
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Payroll settings</DialogTitle>
+          <DialogTitle>{t('Payroll settings')}</DialogTitle>
           <DialogDescription>
-            The employer’s registrations used to generate the month’s files: the pension uniform
-            file, the Bituach Leumi report, Form 102 and the MASAV salary transfer.
-            {!canEdit && ' Only the business owner can change them.'}
+            {t(
+              'The employer’s registrations used to generate the month’s files: the pension uniform file, the Bituach Leumi report, Form 102 and the MASAV salary transfer.',
+            )}
+            {!canEdit && ` ${t('Only the business owner can change them.')}`}
           </DialogDescription>
         </DialogHeader>
-        <PayrollErrorAlert error={error} subject="the payroll settings" />
+        <PayrollErrorAlert error={error} subject={t('the payroll settings')} />
         {fetching && !data ? (
           <div className="flex justify-center p-6">
             <AccounterBarSpinner />
@@ -281,7 +283,7 @@ export function EmployerSettingsButton({ canEdit }: { canEdit: boolean }): React
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         <Settings className="size-4" />
-        Payroll settings
+        {t('Payroll settings')}
       </Button>
       {open && <EmployerSettingsDialog open={open} onOpenChange={setOpen} canEdit={canEdit} />}
     </>

@@ -6,6 +6,7 @@ import { Controller, useForm, type SubmitHandler } from 'react-hook-form';
 import { graphql } from 'react-relay';
 import { ChargeFilterType, type VatReportFilter } from '../../../gql/graphql.js';
 import { type TimelessDateString } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import type { VatMonthlyReportFiltersQuery } from '../../../relay/__generated__/VatMonthlyReportFiltersQuery.graphql.js';
 import { useSectionQuery } from '../../../relay/section-query.js';
@@ -105,7 +106,7 @@ function VatMonthlyReportFilterForm({
 
   return (
     <>
-      {feLoading ? <div>Loading...</div> : <div />}
+      {feLoading ? <div>{t('Loading…')}</div> : <div />}
       <form onSubmit={handleSubmit(onSubmit)}>
         <Controller
           name="financialEntityId"
@@ -117,8 +118,8 @@ function VatMonthlyReportFilterForm({
               data={adminBusinesses}
               value={soleAdminBusinessId ?? field.value}
               disabled={feLoading || !!soleAdminBusinessId}
-              label="Report Issuer (Admin Business)"
-              placeholder="Scroll to see all options"
+              label={t('Report Issuer (Admin Business)')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
@@ -132,8 +133,8 @@ function VatMonthlyReportFilterForm({
               {...field}
               data={chargesTypeFilterOptions}
               value={field.value ?? ChargeFilterType.All}
-              label="Charge Type"
-              placeholder="Filter income/expense"
+              label={t('Charge Type')}
+              placeholder={t('Filter income/expense')}
               error={fieldState.error?.message}
             />
           )}
@@ -144,12 +145,12 @@ function VatMonthlyReportFilterForm({
           onChange={onSelectDate}
         />
         <div className="flex justify-center mt-5 gap-3">
-          <Button type="submit">Filter</Button>
+          <Button type="submit">{t('Filter')}</Button>
           <Button type="button" variant="outline" onClick={clearFilter}>
-            Clear
+            {t('Clear')}
           </Button>
           <Button type="button" variant="outline" onClick={closeModal}>
-            Cancel
+            {t('Cancel')}
           </Button>
         </div>
       </form>

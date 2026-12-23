@@ -3,6 +3,7 @@ import {
   type DeleteTagMutation,
   type DeleteTagMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -35,12 +36,12 @@ export const useDeleteTag = (): UseDeleteTag => {
   >({
     document: DeleteTagDocument,
     notificationId: variables => `${NOTIFICATION_ID}-${variables.tagId}`,
-    loadingMessage: variables => `Deleting tag [${variables.name}]`,
-    errorMessage: variables => `Error deleting new tag [${variables.name}]`,
+    loadingMessage: variables => t('Deleting tag [{name}]', { name: variables.name }),
+    errorMessage: variables => t('Error deleting new tag [{name}]', { name: variables.name }),
     select: () => void 0,
     successToast: (_result, variables) => ({
-      title: 'Tag Deleted',
-      description: `[${variables.name}] tag was successfully removed`,
+      title: t('Tag Deleted'),
+      description: t('[{name}] tag was successfully removed', { name: variables.name }),
     }),
   });
 

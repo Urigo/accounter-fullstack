@@ -5,6 +5,7 @@ import { flexRender, useTable, type ColumnDef, type SortingState } from '@tansta
 import { tableFeaturesConfig, type TableFeaturesConfig } from '@/lib/table-features.js';
 import type { SalaryScreenRecordsQuery } from '../../gql/graphql.js';
 import { formatIls, formatMonth } from '../../helpers/payroll.js';
+import { t } from '../../i18n/index.js';
 import { cn } from '../../lib/utils.js';
 import { ROUTES } from '../../router/routes.js';
 import { Button } from '../ui/button.js';
@@ -114,10 +115,10 @@ function Money({ value, muted }: { value: number; muted?: boolean }): ReactEleme
 /** A column group's header, e.g. "Deductions", over the columns' own headers. */
 const GROUPS: { label: string; columns: number; className?: string }[] = [
   { label: '', columns: 1 },
-  { label: 'Pay', columns: 4, className: 'bg-gray-50' },
-  { label: 'Deductions', columns: 3 },
-  { label: 'Pension', columns: 3, className: 'bg-gray-50' },
-  { label: 'Training fund', columns: 2 },
+  { label: t('Pay'), columns: 4, className: 'bg-gray-50' },
+  { label: t('Deductions'), columns: 3 },
+  { label: t('Pension'), columns: 3, className: 'bg-gray-50' },
+  { label: t('Training fund'), columns: 2 },
   { label: '', columns: 3 },
 ];
 
@@ -158,7 +159,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       {
         id: 'employee',
         accessorFn: row => row.employee?.name ?? '',
-        header: 'Employee',
+        header: t('Employee'),
         cell: ({ row }) =>
           row.original.employee ? (
             <Link
@@ -168,49 +169,51 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
               {row.original.employee.name}
             </Link>
           ) : (
-            <span className="text-gray-500">Unknown</span>
+            <span className="text-gray-500">{t('Unknown')}</span>
           ),
       },
-      money('base', 'Base'),
-      money('overtime', 'Global OT'),
-      money('otherPay', 'Other', {
+      money('base', t('Base')),
+      money('overtime', t('Global OT')),
+      money('otherPay', t('Other'), {
         title: row =>
           [
-            ['Bonus', row.bonus],
-            ['Gift', row.gift],
-            ['Recovery', row.recovery],
-            ['Vacation pay-out', row.vacationTakeout],
-            ['Reserve duty', row.reserveDutyPay],
-            ['Travel', row.travelAndSubsistence],
+            [t('Bonus'), row.bonus],
+            [t('Gift'), row.gift],
+            [t('Recovery'), row.recovery],
+            [t('Vacation pay-out'), row.vacationTakeout],
+            [t('Reserve duty'), row.reserveDutyPay],
+            [t('Travel'), row.travelAndSubsistence],
           ]
             .filter(([, amount]) => (amount as { raw: number } | null)?.raw)
             .map(([label, amount]) => `${label}: ${(amount as { formatted: string }).formatted}`)
             .join('\n'),
       }),
-      money('gross', 'Gross', { strong: true }),
-      money('incomeTax', 'Income tax'),
-      money('nationalInsurance', 'NI'),
-      money('health', 'Health'),
-      money('pensionEmployee', 'Employee', {
+      money('gross', t('Gross'), { strong: true }),
+      money('incomeTax', t('Income tax')),
+      money('nationalInsurance', t('NI')),
+      money('health', t('Health')),
+      money('pensionEmployee', t('Employee'), {
         title: row =>
           row.pensionFund
             ? `${row.pensionFund.name}${row.pensionEmployeePercentage ? ` (${row.pensionEmployeePercentage}%)` : ''}`
             : '',
       }),
-      money('pensionEmployer', 'Employer', {
+      money('pensionEmployer', t('Employer'), {
         title: row => (row.pensionEmployerPercentage ? `${row.pensionEmployerPercentage}%` : ''),
       }),
-      money('severance', 'Severance'),
-      money('trainingFundEmployee', 'Employee', { title: row => row.trainingFund?.name ?? '' }),
-      money('trainingFundEmployer', 'Employer'),
-      money('net', 'Net', {
+      money('severance', t('Severance')),
+      money('trainingFundEmployee', t('Employee'), { title: row => row.trainingFund?.name ?? '' }),
+      money('trainingFundEmployer', t('Employer')),
+      money('net', t('Net'), {
         strong: true,
         title: row =>
           row.voluntaryDeductions?.raw
-            ? `Transferred less voluntary deductions of ${row.voluntaryDeductions.formatted}`
+            ? t('Transferred less voluntary deductions of {amount}', {
+                amount: row.voluntaryDeductions.formatted,
+              })
             : '',
       }),
-      money('employerCost', 'Employer cost', { strong: true }),
+      money('employerCost', t('Employer cost'), { strong: true }),
       {
         id: 'actions',
         header: '',
@@ -222,7 +225,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
               variant="ghost"
               size="icon"
               className="size-7"
-              aria-label={`Edit the record of ${employee.name}`}
+              aria-label={t('Edit the record of {name}', { name: employee.name })}
               onClick={() => onEdit(employee.id)}
             >
               <Pencil className="size-4" />
@@ -247,17 +250,19 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-lg font-semibold">
           {formatMonth(payrollMonth)}
-          <span className="ml-2 text-sm font-normal text-gray-500">
-            {records.length} employee{records.length === 1 ? '' : 's'}
+          <span className="ms-2 text-sm font-normal text-gray-500">
+            {records.length === 1
+              ? t('1 employee')
+              : t('{count} employees', { count: records.length })}
           </span>
         </h3>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
-            <Link to={ROUTES.PAYROLL.MONTH(payrollMonth)}>Payroll run</Link>
+            <Link to={ROUTES.PAYROLL.MONTH(payrollMonth)}>{t('Payroll run')}</Link>
           </Button>
           <Button variant="outline" size="sm" onClick={onInsert}>
             <Plus className="size-4" />
-            Add record
+            {t('Add record')}
           </Button>
         </div>
       </div>
@@ -282,7 +287,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                   <TableHead
                     key={header.id}
                     className={cn(
-                      header.column.id !== 'employee' && 'text-right',
+                      header.column.id !== 'employee' && 'text-end',
                       header.column.getCanSort() && 'cursor-pointer select-none',
                     )}
                     onClick={header.column.getToggleSortingHandler()}
@@ -300,7 +305,7 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
                 {row.getVisibleCells().map(cell => (
                   <TableCell
                     key={cell.id}
-                    className={cn(cell.column.id !== 'employee' && 'text-right')}
+                    className={cn(cell.column.id !== 'employee' && 'text-end')}
                   >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
@@ -310,9 +315,9 @@ export function SalariesMonthTable({ month, records, onEdit, onInsert }: Props):
           </TableBody>
           <TableFooter>
             <TableRow data-testid="salaries-month-total">
-              <TableCell>Total</TableCell>
+              <TableCell>{t('Total')}</TableCell>
               {SUMMED.map(key => (
-                <TableCell key={key} className="text-right">
+                <TableCell key={key} className="text-end">
                   <Money value={totals[key]} />
                 </TableCell>
               ))}

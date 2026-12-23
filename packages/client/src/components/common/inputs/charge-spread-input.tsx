@@ -12,6 +12,7 @@ import {
   useControlledFieldArray,
   type FieldArrayItem,
 } from '../../../hooks/use-controlled-field-array.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Label } from '../../ui/label.js';
 import { NumberInput } from './number-input.js';
@@ -37,7 +38,7 @@ export function ChargeSpreadInput<T extends FieldValues>({
       {/* Last of the `mantine-InputWrapper-label` classes. Mantine's CSS is uninstalled as
           of this PR, so these were about to render unstyled. */}
       <Label asChild>
-        <span>Charge Spread</span>
+        <span>{t('Charge Spread')}</span>
       </Label>
       <div className="h-full flex flex-col overflow-hidden">
         {controlledFields?.map((record, index) => (
@@ -51,7 +52,7 @@ export function ChargeSpreadInput<T extends FieldValues>({
                   validate: (value: string): boolean | string => {
                     const years = watchFieldArray.map(record => (record as { year?: string }).year);
                     if (years.filter(year => year === value).length > 1) {
-                      return 'Years must be unique';
+                      return t('Years must be unique');
                     }
                     return true;
                   },
@@ -60,7 +61,7 @@ export function ChargeSpreadInput<T extends FieldValues>({
                   return (
                     <YearPickerInput
                       {...field}
-                      label="Year of relevance"
+                      label={t('Year of relevance')}
                       value={value ? new Date(value) : null}
                       error={fieldState.error?.message}
                       required
@@ -82,7 +83,7 @@ export function ChargeSpreadInput<T extends FieldValues>({
                     className="w-full"
                     {...field}
                     min={0}
-                    label="Amount"
+                    label={t('Amount')}
                     value={field.value ?? undefined}
                     hideControls
                     decimalScale={2}

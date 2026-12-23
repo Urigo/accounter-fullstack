@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { CircleAlert, CircleCheck } from 'lucide-react';
 import type { VatReportFilter } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { PCNGenerator } from './pcn-generator.js';
 
 /**
@@ -21,12 +22,14 @@ export function FilingStatus({
       {toFix > 0 ? (
         <a href="#to-fix-before-filing" className="flex items-center gap-2 text-sm font-medium">
           <CircleAlert className="size-5 text-destructive" />
-          {toFix === 1 ? '1 charge to fix before filing' : `${toFix} charges to fix before filing`}
+          {toFix === 1
+            ? t('1 charge to fix before filing')
+            : t('{count} charges to fix before filing', { count: toFix })}
         </a>
       ) : (
         <span className="flex items-center gap-2 text-sm font-medium">
           <CircleCheck className="size-5 text-green-600" />
-          Ready to file
+          {t('Ready to file')}
         </span>
       )}
       <PCNGenerator filter={filter} isLoading={isLoading} labelled />

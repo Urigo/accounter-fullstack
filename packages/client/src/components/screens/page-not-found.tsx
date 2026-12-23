@@ -1,3 +1,4 @@
+import { t } from '../../i18n/index.js';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card.js';
 
 export const PageNotFound = () => (
@@ -6,7 +7,7 @@ export const PageNotFound = () => (
       <CardTitle>404</CardTitle>
     </CardHeader>
     <CardContent>
-      <p>Page not found</p>
+      <p>{t('Page not found')}</p>
     </CardContent>
   </Card>
 );

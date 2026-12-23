@@ -13,6 +13,7 @@ import {
 } from '../../../helpers/index.js';
 import { useGetBusinesses } from '../../../hooks/use-get-businesses.js';
 import { useUpdateTransaction } from '../../../hooks/use-update-transaction.js';
+import { t } from '../../../i18n/index.js';
 import { AccounterSpinner } from '../../ui/accounter-spinner.js';
 import { Button } from '../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../../ui/form.js';
@@ -100,17 +101,17 @@ export const EditTransaction = ({ transactionID, onDone, onChange }: Props): Rea
                   control={control}
                   defaultValue={transaction.counterparty?.id}
                   rules={{
-                    minLength: { value: 2, message: 'Minimum 2 characters' },
+                    minLength: { value: 2, message: t('Minimum 2 characters') },
                   }}
                   render={({ field }): ReactElement => (
                     <FormItem className="flex flex-col">
-                      <FormLabel>Counterparty</FormLabel>
+                      <FormLabel>{t('Counterparty')}</FormLabel>
                       <ComboBox
                         {...field}
                         data={businesses}
                         value={field.value ?? undefined}
                         disabled={fetchingBusinesses}
-                        placeholder="Select counterparty"
+                        placeholder={t('Select counterparty')}
                         formPart
                       />
                       <FormMessage />
@@ -124,12 +125,14 @@ export const EditTransaction = ({ transactionID, onDone, onChange }: Props): Rea
                     rules={{
                       pattern: {
                         value: TIMELESS_DATE_REGEX,
-                        message: 'Date must be in format yyyy-mm-dd',
+                        message: t('Date must be in format yyyy-mm-dd'),
                       },
                     }}
                     render={({ field, fieldState }): ReactElement => (
                       <FormItem>
-                        <FormLabel htmlFor="transaction-effective-date">Effective Date</FormLabel>
+                        <FormLabel htmlFor="transaction-effective-date">
+                          {t('Effective Date')}
+                        </FormLabel>
                         <FormControl>
                           <DatePickerInput
                             id="transaction-effective-date"
@@ -155,7 +158,7 @@ export const EditTransaction = ({ transactionID, onDone, onChange }: Props): Rea
                   render={({ field }) => (
                     <FormItem className="flex flex-row items-center justify-between rounded-lg border p-3 shadow-sm">
                       <div className="space-y-0.5">
-                        <FormLabel>Fee Transaction</FormLabel>
+                        <FormLabel>{t('Fee Transaction')}</FormLabel>
                       </div>
                       <FormControl>
                         <Switch checked={field.value === true} onCheckedChange={field.onChange} />
@@ -172,10 +175,10 @@ export const EditTransaction = ({ transactionID, onDone, onChange }: Props): Rea
                 className="mt-8"
                 disabled={isUpdating || Object.keys(dirtyChargeFields).length === 0}
               >
-                Accept
+                {t('Accept')}
               </Button>
               <Button type="button" variant="outline" className="mt-8" onClick={onDone}>
-                Cancel
+                {t('Cancel')}
               </Button>
             </div>
           </form>

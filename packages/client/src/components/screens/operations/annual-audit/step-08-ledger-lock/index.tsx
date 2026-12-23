@@ -1,5 +1,4 @@
 import { useCallback, useContext, useEffect, useState, type ReactElement } from 'react';
-import { format } from 'date-fns';
 import { useQuery } from 'urql';
 import { ConfirmationModal } from '@/components/common/index.js';
 import { Button } from '@/components/ui/button.js';
@@ -18,7 +17,9 @@ import { useLedgerLock } from '@/hooks/use-ledger-lock.js';
 import { useLedgerUnlock } from '@/hooks/use-ledger-unlock.js';
 import { UserContext } from '@/providers/user-provider.js';
 import { AdminLedgerLockDateDocument } from '../../../../../gql/graphql.js';
+import { formatLongDate } from '../../../../../helpers/dates.js';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { BaseStepCard, type BaseStepProps, type StepStatus } from '../step-base.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -107,12 +108,12 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
         status={status}
         actions={[
           {
-            label: 'Lock Ledger',
+            label: t('Lock Ledger'),
             onClick: () => setOpen(true),
             disabled: isLocked || fetching,
           },
           {
-            label: 'Reopen Ledger',
+            label: t('Reopen Ledger'),
             onClick: () => setReopenOpen(true),
             disabled: !currentLockDate || fetching,
           },
@@ -120,23 +121,26 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
       />
       <ConfirmationModal
         onConfirm={onLedgerLockClicked}
-        title={`Are you sure you want to lock all ledger records until ${format(new Date(ledgerLockDate), 'MMMM do, yyy')}?`}
+        title={t('Are you sure you want to lock all ledger records until {date}?', {
+          date: formatLongDate(new Date(ledgerLockDate)),
+        })}
         open={open}
         setOpen={setOpen}
       />
       <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Reopen ledger</DialogTitle>
+            <DialogTitle>{t('Reopen ledger')}</DialogTitle>
             <DialogDescription>
-              The ledger is locked until {currentLockDate}. Move the lock date back to post new
-              entries, such as audit adjustments, in the reopened period. Records that were already
-              locked stay locked. This action is logged.
+              {t(
+                'The ledger is locked until {date}. Move the lock date back to post new entries, such as audit adjustments, in the reopened period. Records that were already locked stay locked. This action is logged.',
+                { date: String(currentLockDate) },
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <Label htmlFor="reopen-date">New lock date</Label>
+              <Label htmlFor="reopen-date">{t('New lock date')}</Label>
               <Input
                 id="reopen-date"
                 type="date"
@@ -145,18 +149,18 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
               />
             </div>
             <div className="flex flex-col gap-1">
-              <Label htmlFor="reopen-reason">Reason</Label>
+              <Label htmlFor="reopen-reason">{t('Reason')}</Label>
               <Textarea
                 id="reopen-reason"
                 value={reason}
                 onChange={e => setReason(e.target.value)}
-                placeholder="e.g. posting auditor adjustments"
+                placeholder={t('e.g. posting auditor adjustments')}
               />
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setReopenOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button
               onClick={onReopenConfirmed}
@@ -167,7 +171,7 @@ export function Step08LedgerLock(props: Step08Props): ReactElement {
                 (!!currentLockDate && reopenDate >= currentLockDate)
               }
             >
-              Reopen
+              {t('Reopen')}
             </Button>
           </DialogFooter>
         </DialogContent>

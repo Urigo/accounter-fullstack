@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { PaginatedTableFeaturesConfig } from '@/lib/table-features.js';
+import { t } from '../../i18n/index.js';
 import { Badge } from '../ui/badge.js';
 import { Button } from '../ui/button.js';
 import { AmountCell } from './amount-cell.js';
@@ -26,12 +27,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Invoice Date
+          {t('Invoice Date')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -48,12 +49,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Value Date
+          {t('Value Date')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -63,7 +64,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
     },
   },
   {
-    header: 'Debit Account (Main)',
+    header: t('Debit Account (Main)'),
     columns: [
       {
         accessorKey: 'debitAccount1.name',
@@ -73,12 +74,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Account
+              {t('Account')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -101,12 +102,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Amount
+              {t('Amount')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -134,7 +135,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
     ],
   },
   {
-    header: 'Credit Account (Main)',
+    header: t('Credit Account (Main)'),
     columns: [
       {
         accessorKey: 'creditAccount1.name',
@@ -144,12 +145,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Account
+              {t('Account')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -172,12 +173,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Amount
+              {t('Amount')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -205,7 +206,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
     ],
   },
   {
-    header: 'Debit Account (Secondary)',
+    header: t('Debit Account (Secondary)'),
     columns: [
       {
         accessorKey: 'debitAccount2.name',
@@ -215,12 +216,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Account
+              {t('Account')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -243,12 +244,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Amount
+              {t('Amount')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -276,7 +277,7 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
     ],
   },
   {
-    header: 'Credit Account (Secondary)',
+    header: t('Credit Account (Secondary)'),
     columns: [
       {
         accessorKey: 'creditAccount2.name',
@@ -286,12 +287,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Account
+              {t('Account')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -314,12 +315,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               variant="ghost"
               onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
             >
-              Amount
+              {t('Amount')}
               {column.getIsSorted() &&
                 (column.getIsSorted() === 'asc' ? (
-                  <ChevronUp className="ml-2 h-4 w-4" />
+                  <ChevronUp className="ms-2 h-4 w-4" />
                 ) : (
-                  <ChevronDown className="ml-2 h-4 w-4" />
+                  <ChevronDown className="ms-2 h-4 w-4" />
                 ))}
             </Button>
           );
@@ -354,12 +355,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Details
+          {t('Details')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -386,12 +387,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Reference
+          {t('Reference')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -416,12 +417,12 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Status
+          {t('Status')}
           {column.getIsSorted() &&
             (column.getIsSorted() === 'asc' ? (
-              <ChevronUp className="ml-2 h-4 w-4" />
+              <ChevronUp className="ms-2 h-4 w-4" />
             ) : (
-              <ChevronDown className="ml-2 h-4 w-4" />
+              <ChevronDown className="ms-2 h-4 w-4" />
             ))}
         </Button>
       );
@@ -440,7 +441,11 @@ export const columns: ColumnDef<PaginatedTableFeaturesConfig, LedgerRecordRow>[]
               : 'bg-green-500';
         return (
           <Badge variant="default" className={color}>
-            {matchingStatus}
+            {matchingStatus === 'Deleted'
+              ? t('Deleted')
+              : matchingStatus === 'Diff'
+                ? t('Diff')
+                : t('New')}
           </Badge>
         );
       }

@@ -10,6 +10,7 @@ import {
   type DiscussionsPageQuery,
   type ReplyToDiscussionInput,
 } from '../../../gql/graphql.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import type { DiscussionActions } from './discussion-actions.js';
 import { DiscussionReplyBox } from './discussion-reply-box.js';
@@ -72,7 +73,7 @@ type ChargeOfResult = NonNullable<Node['charge']>;
 /** What names a charge on the strip: its counterparty, then its description, date and amount. */
 export function chargeStripParts(charge: ChargeOfResult): { name: string; details: string } {
   return {
-    name: charge.counterparty?.name ?? 'No counterparty',
+    name: charge.counterparty?.name ?? t('No counterparty'),
     details: [charge.userDescription, charge.minEventDate, charge.totalAmount?.formatted]
       .filter(Boolean)
       .join(' · '),
@@ -93,7 +94,7 @@ function ChargeStrip({ charge }: { charge: ChargeOfResult | null }): ReactElemen
         data-discussion-charge-link
       >
         <Unlink className="size-4 shrink-0" aria-hidden />
-        Not in a charge
+        {t('Not in a charge')}
       </div>
     );
   }
@@ -101,7 +102,7 @@ function ChargeStrip({ charge }: { charge: ChargeOfResult | null }): ReactElemen
   return (
     <Link
       to={ROUTES.CHARGES.DETAIL(charge.id)}
-      aria-label={`Open charge: ${[name, details].filter(Boolean).join(' · ')}`}
+      aria-label={t('Open charge: {label}', { label: [name, details].filter(Boolean).join(' · ') })}
       className={`${stripClass} group bg-muted/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
       data-discussion-charge-link
     >
@@ -110,10 +111,10 @@ function ChargeStrip({ charge }: { charge: ChargeOfResult | null }): ReactElemen
         <span className="font-medium">{name}</span>
         {details && <span className="text-muted-foreground"> · {details}</span>}
       </span>
-      <span className="ml-auto flex shrink-0 items-center gap-1 text-hc-accent-fg">
-        <span className="hidden sm:inline">Open charge</span>
+      <span className="ms-auto flex shrink-0 items-center gap-1 text-hc-accent-fg">
+        <span className="hidden sm:inline">{t('Open charge')}</span>
         <ArrowRight
-          className="size-4 transition-transform group-hover:translate-x-0.5"
+          className="size-4 transition-transform group-hover:translate-x-0.5 rtl:rotate-180 rtl:group-hover:-translate-x-0.5"
           aria-hidden
         />
       </span>
@@ -201,7 +202,7 @@ function DiscussionsResultsPage({
       <AccounterBarSpinner className="my-3 self-center text-gray-900" />
     ) : (
       <p className="py-2 text-sm text-destructive" role="alert">
-        Could not load the discussions.
+        {t('Could not load the discussions.')}
       </p>
     );
   }
@@ -213,7 +214,7 @@ function DiscussionsResultsPage({
     <>
       {after === null && (
         <p className="text-sm text-muted-foreground" data-discussions-total>
-          {connection.totalCount} {connection.totalCount === 1 ? 'discussion' : 'discussions'}
+          {connection.totalCount} {connection.totalCount === 1 ? t('discussion') : t('discussions')}
         </p>
       )}
       {connection.edges.map(edge => (
@@ -228,7 +229,7 @@ function DiscussionsResultsPage({
           onClick={() => onLoadMore(endCursor)}
           data-load-more
         >
-          Load more
+          {t('Load more')}
         </Button>
       )}
     </>

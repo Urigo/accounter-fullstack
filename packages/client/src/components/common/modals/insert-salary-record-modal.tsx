@@ -1,6 +1,7 @@
 import { useCallback, type Dispatch, type ReactElement, type SetStateAction } from 'react';
 import type { SalaryRecordInput } from '../../../gql/graphql.js';
 import { useInsertSalaryRecord } from '../../../hooks/use-insert-salary-record.js';
+import { t } from '../../../i18n/index.js';
 import { ModifySalaryRecord, PopUpDrawer } from '../index.js';
 
 interface Props {
@@ -32,7 +33,7 @@ export const InsertSalaryRecordModal = ({
       position="bottom"
       title={
         <div className="flex flex-row mx-3 pt-3 sm:text-1xl gap-10">
-          <h1 className="sm:text-2xl font-small text-gray-900">Insert Salary Record:</h1>
+          <h1 className="sm:text-2xl font-small text-gray-900">{t('Insert Salary Record:')}</h1>
         </div>
       }
       opened={!!insertSalaryRecordParams}

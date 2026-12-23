@@ -6,6 +6,7 @@ import {
   type FetchMultipleBusinessesQuery,
 } from '../../../gql/graphql.js';
 import { useMergeBusinesses } from '../../../hooks/use-merge-businesses.js';
+import { t } from '../../../i18n/index.js';
 import { Button } from '../../ui/button.js';
 import { Checkbox } from '../../ui/checkbox.js';
 import { AccounterLoader } from '../index.js';
@@ -43,21 +44,22 @@ export function MergeBusinessesSelectionForm({
   >(data?.businesses[0]);
 
   const errorMessage =
-    (data?.businesses.length !== distinctBusinessIDs.length && 'Some businesses were not Found') ||
+    (data?.businesses.length !== distinctBusinessIDs.length &&
+      t('Some businesses were not Found')) ||
     undefined;
 
   const businesses = data?.businesses || [];
 
   const onMergeBusinesses = useCallback(async () => {
     if (!mainBusiness) {
-      toast.error('Error', {
-        description: 'No main business selected',
+      toast.error(t('Error'), {
+        description: t('No main business selected'),
       });
       return;
     }
     if (distinctBusinessIDs.length < 2) {
-      toast.error('Error', {
-        description: 'At least 2 businesses are required to execute a merge',
+      toast.error(t('Error'), {
+        description: t('At least 2 businesses are required to execute a merge'),
       });
       return;
     }
@@ -88,7 +90,7 @@ export function MergeBusinessesSelectionForm({
         <>
           <table>
             <tr>
-              <th>Main</th>
+              <th>{t('Main')}</th>
               {businesses.map(business => (
                 <td key={business.id}>
                   <div className="flex items-center justify-center mx-2 px-2 py-2 border-2 border-b-0 rounded-t-xl">
@@ -108,7 +110,7 @@ export function MergeBusinessesSelectionForm({
               ))}
             </tr>
             <tr>
-              <th>Name</th>
+              <th>{t('Name')}</th>
               {businesses.map(business => (
                 <td key={business.id}>{business.name}</td>
               ))}
@@ -116,10 +118,10 @@ export function MergeBusinessesSelectionForm({
           </table>
           <div className="flex justify-center gap-5 mt-5">
             <Button type="button" disabled={fetching || merging} onClick={onMergeBusinesses}>
-              Accept
+              {t('Accept')}
             </Button>
             <Button type="button" variant="outline" onClick={onDone}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button
               type="button"
@@ -129,7 +131,7 @@ export function MergeBusinessesSelectionForm({
                 onDone();
               }}
             >
-              Reset Merge
+              {t('Reset Merge')}
             </Button>
           </div>
         </>

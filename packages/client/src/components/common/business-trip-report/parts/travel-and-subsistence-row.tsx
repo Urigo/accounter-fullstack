@@ -7,6 +7,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getFragmentData, type FragmentType } from '../../../../gql/index.js';
 import { useUpdateBusinessTripTravelAndSubsistenceExpense } from '../../../../hooks/use-update-business-trip-travel-and-subsistence-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { Form, FormControl, FormField, FormItem, FormMessage } from '../../../ui/form.js';
 import { Input } from '../../../ui/input.js';
@@ -93,14 +94,14 @@ export const TravelAndSubsistenceRow = ({
               />
             ) : (
               <div className={travelAndSubsistenceExpense.expenseType ? undefined : 'text-red-500'}>
-                {travelAndSubsistenceExpense.expenseType ?? 'Missing'}
+                {travelAndSubsistenceExpense.expenseType ?? t('Missing')}
               </div>
             )}
           </form>
         </Form>
       </TableCell>
       <TableCell>
-        <Tooltip content="Edit">
+        <Tooltip content={t('Edit')}>
           <Button
             disabled={updatingInProcess}
             variant={isEditMode ? 'default' : 'outline'}
@@ -115,7 +116,7 @@ export const TravelAndSubsistenceRow = ({
           </Button>
         </Tooltip>
         {isEditMode && (
-          <Tooltip content="Confirm Changes">
+          <Tooltip content={t('Confirm Changes')}>
             <Button
               type="submit"
               form={`form ${travelAndSubsistenceExpense.id}`}

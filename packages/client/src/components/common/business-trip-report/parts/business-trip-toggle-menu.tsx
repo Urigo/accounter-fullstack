@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react';
 import { HandCoins, MoreVertical } from 'lucide-react';
 import { useCreditShareholdersBusinessTripTnS } from '../../../../hooks/use-credit-shareholders-business-trip-tns.js';
+import { t } from '../../../../i18n/index.js';
 import { ConfirmationModal } from '../../../common/index.js';
 import { Button } from '../../../ui/button.js';
 import {
@@ -26,7 +27,7 @@ export function BusinessTripToggleMenu({ businessTripId }: Props): ReactElement 
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Business trip actions"
+            aria-label={t('Business trip actions')}
             onClick={event => event.stopPropagation()}
           >
             <MoreVertical className="size-4" />
@@ -37,10 +38,10 @@ export function BusinessTripToggleMenu({ businessTripId }: Props): ReactElement 
           className="w-50"
           onClick={event => event.stopPropagation()}
         >
-          <DropdownMenuLabel variant="section">Summarize Trip</DropdownMenuLabel>
+          <DropdownMenuLabel variant="section">{t('Summarize Trip')}</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => setConfirmCreditOpen(true)}>
             <HandCoins className="size-4" />
-            Credit surplus T&S
+            {t('Credit surplus T&S')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -50,7 +51,7 @@ export function BusinessTripToggleMenu({ businessTripId }: Props): ReactElement 
         onConfirm={() => {
           creditShareholders({ businessTripId });
         }}
-        title="Credit shareholders with travel and subsistence surplus?"
+        title={t('Credit shareholders with travel and subsistence surplus?')}
       />
     </>
   );

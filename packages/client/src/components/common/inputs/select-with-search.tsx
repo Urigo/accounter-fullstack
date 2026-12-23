@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CheckIcon, ChevronDownIcon } from 'lucide-react';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -49,7 +50,7 @@ function SelectWithSearch({
             className="w-full justify-between bg-white px-3 font-normal outline-offset-0 hover:bg-white focus-visible:border-gray-950 focus-visible:outline-[3px] focus-visible:outline-ring/20 "
           >
             <span className={cn('truncate', !value && 'text-gray-500 ')}>
-              {value ? options.find(option => option.value === value)?.label : 'Select'}
+              {value ? options.find(option => option.value === value)?.label : t('Select')}
             </span>
             <ChevronDownIcon
               strokeWidth={2}
@@ -70,7 +71,7 @@ function SelectWithSearch({
             }}
           >
             <CommandInput
-              placeholder={placeholder || 'Search...'}
+              placeholder={placeholder || t('Search...')}
               onValueChange={onSearchChange}
               value={search || ''}
             />
@@ -88,7 +89,7 @@ function SelectWithSearch({
                   >
                     {option.label}
                     {value === option.value && (
-                      <CheckIcon strokeWidth={2} className="ml-auto size-4" />
+                      <CheckIcon strokeWidth={2} className="ms-auto size-4" />
                     )}
                   </CommandItem>
                 ))}

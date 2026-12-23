@@ -14,6 +14,7 @@ import {
   type StartDiscussionInput,
 } from '../../../gql/graphql.js';
 import { useStartDiscussion } from '../../../hooks/use-start-discussion.js';
+import { t } from '../../../i18n/index.js';
 import { notifyDiscussionsChanged } from './discussion-changes.js';
 import { DiscussionComposer } from './discussion-composer.js';
 import {
@@ -70,7 +71,7 @@ export function startDiscussionItemsOf(charge: Charge): DiscussionItemOption[] {
           documentType: document.documentType,
           serialNumber: 'serialNumber' in document ? document.serialNumber : null,
           date: 'date' in document ? document.date : null,
-        }) || 'Document',
+        }) || t('Document'),
       item: { documentId: document.id },
     });
   }
@@ -125,7 +126,7 @@ function StartChargeDiscussionBody({
   }
   return (
     <p className="py-2 text-sm text-destructive" role="alert">
-      Could not load this charge.
+      {t('Could not load this charge.')}
     </p>
   );
 }
@@ -159,10 +160,11 @@ export function StartChargeDiscussionDialog({ chargeId, onClose, onStarted }: Pr
         onClick={event => event.stopPropagation()}
       >
         <DialogHeader>
-          <DialogTitle>Start a discussion</DialogTitle>
+          <DialogTitle>{t('Start a discussion')}</DialogTitle>
           <DialogDescription>
-            A note on this charge, or an issue to resolve. Pick a document or a transaction to start
-            it on one of them.
+            {t(
+              'A note on this charge, or an issue to resolve. Pick a document or a transaction to start it on one of them.',
+            )}
           </DialogDescription>
         </DialogHeader>
         {chargeId && (

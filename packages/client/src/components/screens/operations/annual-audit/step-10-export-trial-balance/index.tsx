@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { TimelessDateString } from '../../../../../helpers/dates.js';
+import { t } from '../../../../../i18n/index.js';
 import { ROUTES } from '../../../../../router/routes.js';
 import { type BaseStepProps } from '../step-base.js';
 import { StepWithLink } from '../step-with-link.js';
@@ -29,8 +30,8 @@ export function Step10ExportTrialBalance({ adminBusinessId, year, ...props }: St
       stepId="10"
       adminBusinessId={adminBusinessId}
       year={year}
-      description="Download year-end trial balance CSV for future validations"
-      links={[{ label: 'Open Trial Balance Report', href: trialBalanceHref }]}
+      description={t('Download year-end trial balance CSV for future validations')}
+      links={[{ label: t('Open Trial Balance Report'), href: trialBalanceHref }]}
     />
   );
 }

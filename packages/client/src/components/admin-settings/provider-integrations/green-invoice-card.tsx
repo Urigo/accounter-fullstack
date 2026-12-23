@@ -45,12 +45,13 @@ import { Input } from '@/components/ui/input.js';
 import { ProviderKey, type ProviderCredentialsQuery } from '@/gql/graphql.js';
 import { useDeleteProviderCredentials } from '@/hooks/use-delete-provider-credentials.js';
 import { useSetGreenInvoiceCredentials } from '@/hooks/use-set-green-invoice-credentials.js';
+import { numericDateLocale, t } from '../../../i18n/index.js';
 
 type StatusEntry = ProviderCredentialsQuery['providerCredentials'][number];
 
 const formSchema = z.object({
-  id: z.string().min(1, 'Required'),
-  secret: z.string().min(1, 'Required'),
+  id: z.string().min(1, t('Required')),
+  secret: z.string().min(1, t('Required')),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -92,18 +93,22 @@ export function GreenInvoiceCard({
     <Card>
       <CardHeader>
         <CardTitle>Green Invoice</CardTitle>
-        <CardDescription>Automated invoice creation and document sync</CardDescription>
+        <CardDescription>{t('Automated invoice creation and document sync')}</CardDescription>
       </CardHeader>
       <CardContent>
         {status ? (
           <div className="flex flex-col gap-2">
-            <Badge className="w-fit bg-green-600 text-white hover:bg-green-600">Connected</Badge>
+            <Badge className="w-fit bg-green-600 text-white hover:bg-green-600">
+              {t('Connected')}
+            </Badge>
             <p className="text-sm text-gray-500">
-              Since {new Date(status.configuredAt).toLocaleDateString('en-US')}
+              {t('Since {date}', {
+                date: new Date(status.configuredAt).toLocaleDateString(numericDateLocale),
+              })}
             </p>
           </div>
         ) : (
-          <p className="text-sm text-gray-500">Not connected</p>
+          <p className="text-sm text-gray-500">{t('Not connected')}</p>
         )}
       </CardContent>
       <CardFooter>
@@ -111,20 +116,22 @@ export function GreenInvoiceCard({
           <AlertDialog>
             <AlertDialogTrigger asChild>
               <Button variant="outline" disabled={deletingCredentials}>
-                Disconnect
+                {t('Disconnect')}
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Disconnect Green Invoice?</AlertDialogTitle>
+                <AlertDialogTitle>{t('Disconnect Green Invoice?')}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Are you sure you want to disconnect Green Invoice? You can reconnect at any time.
+                  {t(
+                    'Are you sure you want to disconnect Green Invoice? You can reconnect at any time.',
+                  )}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{t('Cancel')}</AlertDialogCancel>
                 <AlertDialogAction onClick={handleDisconnect} disabled={deletingCredentials}>
-                  Disconnect
+                  {t('Disconnect')}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -138,13 +145,13 @@ export function GreenInvoiceCard({
             }}
           >
             <DialogTrigger asChild>
-              <Button>Connect</Button>
+              <Button>{t('Connect')}</Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Connect Green Invoice</DialogTitle>
+                <DialogTitle>{t('Connect Green Invoice')}</DialogTitle>
                 <DialogDescription>
-                  Enter your Green Invoice API credentials to connect your account.
+                  {t('Enter your Green Invoice API credentials to connect your account.')}
                 </DialogDescription>
               </DialogHeader>
               <Form {...form}>
@@ -154,7 +161,7 @@ export function GreenInvoiceCard({
                     name="id"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>API ID</FormLabel>
+                        <FormLabel>{t('API ID')}</FormLabel>
                         <FormControl>
                           <Input type="text" {...field} />
                         </FormControl>
@@ -167,7 +174,7 @@ export function GreenInvoiceCard({
                     name="secret"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>API Secret</FormLabel>
+                        <FormLabel>{t('API Secret')}</FormLabel>
                         <FormControl>
                           <Input type="password" {...field} />
                         </FormControl>
@@ -177,7 +184,7 @@ export function GreenInvoiceCard({
                   />
                   <DialogFooter>
                     <Button type="submit" disabled={settingCredentials}>
-                      {settingCredentials ? 'Saving…' : 'Save'}
+                      {settingCredentials ? t('Saving…') : t('Save')}
                     </Button>
                   </DialogFooter>
                 </form>

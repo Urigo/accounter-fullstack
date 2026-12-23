@@ -15,6 +15,7 @@ import {
 } from '../../../../helpers/index.js';
 import { useGetAdminBusinesses } from '../../../../hooks/use-get-admin-businesses.js';
 import { useGetFinancialEntities } from '../../../../hooks/use-get-financial-entities.js';
+import { t } from '../../../../i18n/index.js';
 import { UserContext } from '../../../../providers/user-provider.js';
 import { DatePickerInput, PopUpModal, SimpleGrid } from '../../../common/index.js';
 import { NegatableMultiSelect } from '../../../common/inputs/negatable-multi-select.js';
@@ -32,9 +33,9 @@ import { Input } from '../../../ui/input.js';
 import { Switch } from '../../../ui/switch.js';
 
 const FLAG_FIELDS = [
-  { name: 'unmatched', label: 'Unmatched only' },
-  { name: 'missingInfo', label: 'Invalid documents only' },
-  { name: 'missingCounterparty', label: 'Missing counterparty' },
+  { name: 'unmatched', label: t('Unmatched only') },
+  { name: 'missingInfo', label: t('Invalid documents only') },
+  { name: 'missingCounterparty', label: t('Missing counterparty') },
 ] as const satisfies readonly { name: keyof DocumentsFiltersType; label: string }[];
 
 const DOCUMENT_TYPE_OPTIONS = Object.values(DocumentType).map(type => ({
@@ -96,7 +97,7 @@ function DocumentsFiltersForm({
 
   return (
     <>
-      {financialEntitiesFetching ? <div>Loading...</div> : <div />}
+      {financialEntitiesFetching ? <div>{t('Loading...')}</div> : <div />}
       <Form {...form}>
         <form onSubmit={handleSubmit(onSubmit)}>
           <SimpleGrid cols={2}>
@@ -106,7 +107,7 @@ function DocumentsFiltersForm({
               defaultValue={filter.ownerIDs}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Owners</FormLabel>
+                  <FormLabel>{t('Owners')}</FormLabel>
                   <FormControl>
                     <NegatableMultiSelect
                       ref={field.ref}
@@ -116,8 +117,8 @@ function DocumentsFiltersForm({
                       onValueChange={field.onChange}
                       loading={ownersFetching}
                       disabled={!!soleAdminBusinessId}
-                      placeholder="Scroll to see all options"
-                      aria-label="Owners"
+                      placeholder={t('Scroll to see all options')}
+                      aria-label={t('Owners')}
                     />
                   </FormControl>
                   <FormMessage />
@@ -130,7 +131,7 @@ function DocumentsFiltersForm({
               defaultValue={filter.businessIDs}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Counterparty</FormLabel>
+                  <FormLabel>{t('Counterparty')}</FormLabel>
                   <FormControl>
                     <NegatableMultiSelect
                       ref={field.ref}
@@ -139,8 +140,8 @@ function DocumentsFiltersForm({
                       value={field.value ?? []}
                       onValueChange={field.onChange}
                       loading={financialEntitiesFetching}
-                      placeholder="Scroll to see all options"
-                      aria-label="Counterparty"
+                      placeholder={t('Scroll to see all options')}
+                      aria-label={t('Counterparty')}
                     />
                   </FormControl>
                   <FormMessage />
@@ -154,12 +155,12 @@ function DocumentsFiltersForm({
               rules={{
                 pattern: {
                   value: TIMELESS_DATE_REGEX,
-                  message: 'Date must be in format yyyy-mm-dd',
+                  message: t('Date must be in format yyyy-mm-dd'),
                 },
               }}
               render={({ field, fieldState }): ReactElement => (
                 <FormItem>
-                  <FormLabel htmlFor="documents-from-date">From Date</FormLabel>
+                  <FormLabel htmlFor="documents-from-date">{t('From Date')}</FormLabel>
                   <FormControl>
                     <DatePickerInput
                       id="documents-from-date"
@@ -181,12 +182,12 @@ function DocumentsFiltersForm({
               rules={{
                 pattern: {
                   value: TIMELESS_DATE_REGEX,
-                  message: 'Date must be in format yyyy-mm-dd',
+                  message: t('Date must be in format yyyy-mm-dd'),
                 },
               }}
               render={({ field, fieldState }): ReactElement => (
                 <FormItem>
-                  <FormLabel htmlFor="documents-to-date">To Date</FormLabel>
+                  <FormLabel htmlFor="documents-to-date">{t('To Date')}</FormLabel>
                   <FormControl>
                     <DatePickerInput
                       id="documents-to-date"
@@ -207,7 +208,7 @@ function DocumentsFiltersForm({
               defaultValue={filter.type}
               render={({ field }): ReactElement => (
                 <FormItem>
-                  <FormLabel>Document Type</FormLabel>
+                  <FormLabel>{t('Document Type')}</FormLabel>
                   <FormControl>
                     <NegatableMultiSelect
                       ref={field.ref}
@@ -215,8 +216,8 @@ function DocumentsFiltersForm({
                       options={DOCUMENT_TYPE_OPTIONS}
                       value={field.value ?? []}
                       onValueChange={field.onChange}
-                      placeholder="Scroll to see all options"
-                      aria-label="Document Type"
+                      placeholder={t('Scroll to see all options')}
+                      aria-label={t('Document Type')}
                     />
                   </FormControl>
                   <FormMessage />
@@ -230,16 +231,16 @@ function DocumentsFiltersForm({
               rules={{
                 minLength: {
                   value: 2,
-                  message: 'Must be at least 2 characters',
+                  message: t('Must be at least 2 characters'),
                 },
               }}
               render={({ field, fieldState }): ReactElement => (
                 <FormItem>
-                  <FormLabel htmlFor="documents-free-text">Free Text</FormLabel>
+                  <FormLabel htmlFor="documents-free-text">{t('Free Text')}</FormLabel>
                   <FormControl>
                     <Input
                       id="documents-free-text"
-                      placeholder="Serial, amount, description, remarks, counterparty"
+                      placeholder={t('Serial, amount, description, remarks, counterparty')}
                       {...field}
                       value={field.value ?? ''}
                       aria-invalid={!!fieldState.error}
@@ -251,7 +252,7 @@ function DocumentsFiltersForm({
             />
           </SimpleGrid>
           <div className="mt-5 rounded-lg border p-3 shadow-sm">
-            <p className="mb-3 text-sm font-medium">Missing Information</p>
+            <p className="mb-3 text-sm font-medium">{t('Missing Information')}</p>
             <SimpleGrid cols={2}>
               {FLAG_FIELDS.map(({ name, label }) => (
                 <FormField
@@ -274,13 +275,13 @@ function DocumentsFiltersForm({
           </div>
           <div className="flex justify-center mt-5 gap-3">
             <Button type="submit" disabled={financialEntitiesFetching}>
-              Filter
+              {t('Filter')}
             </Button>
             <Button type="button" variant="outline" onClick={clearFilter}>
-              Clear
+              {t('Clear')}
             </Button>
             <Button type="button" variant="ghost" onClick={closeModal}>
-              Cancel
+              {t('Cancel')}
             </Button>
           </div>
         </form>

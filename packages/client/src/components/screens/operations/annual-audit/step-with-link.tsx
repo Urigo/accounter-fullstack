@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useAnnualAuditStep } from '../../../../hooks/use-annual-audit-step.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { BaseStepCard, type BaseStepProps } from './step-base.js';
 
@@ -60,14 +61,14 @@ export function StepWithLink({
             {links.map(link => (
               <Button key={link.href} variant="outline" size="sm" asChild>
                 <a href={link.href} target="_blank" rel="noreferrer">
-                  <ExternalLink size={16} className="mr-1.5" />
+                  <ExternalLink size={16} className="me-1.5" />
                   {link.label}
                 </a>
               </Button>
             ))}
             {manualStatus === 'completed' ? (
               <Button variant="ghost" size="sm" disabled={saving} onClick={handleUnmark}>
-                Unmark
+                {t('Unmark')}
               </Button>
             ) : (
               <Button
@@ -76,7 +77,7 @@ export function StepWithLink({
                 disabled={saving || !canMarkDone}
                 onClick={handleMarkDone}
               >
-                Mark as Done
+                {t('Mark as Done')}
               </Button>
             )}
           </div>

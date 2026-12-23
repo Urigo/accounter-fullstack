@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Report1214ProfileInput } from '../../../../../gql/graphql.js';
+import { t } from '../../../../../i18n/index.js';
 import {
   digitsDescription,
   numberToText,
@@ -55,73 +56,75 @@ export type OtherDetailsValues = Record<string, string>;
 export const OTHER_DETAILS_BLOCKS: OtherDetailsBlock[] = [
   {
     key: 'attachments',
-    title: 'Attachments',
-    description: 'Numbers of certificates attached to the report (fields 954-959).',
+    title: t('Attachments'),
+    description: t('Numbers of certificates attached to the report (fields 954-959).'),
     fields: [
-      { path: 'donationReceiptsCount', label: 'Donation receipts (code 070)', kind: 'count' },
+      { path: 'donationReceiptsCount', label: t('Donation receipts (code 070)'), kind: 'count' },
       {
         path: 'withholdingCertificatesCount',
-        label: 'Withholding certificates (code 010)',
+        label: t('Withholding certificates (code 010)'),
         kind: 'count',
       },
     ],
   },
   {
     key: 'bankAccount',
-    title: 'Changed bank account',
-    description:
+    title: t('Changed bank account'),
+    description: t(
       'Fill in only when the bank account for refunds changed (codes 277, 278, 280). Clear all three fields to keep the account on file.',
+    ),
     allOrNothing: true,
     fields: [
-      { path: 'bank', label: 'Bank', kind: 'digits', digits: [2, 2] },
-      { path: 'branch', label: 'Branch', kind: 'digits', digits: [3, 3] },
-      { path: 'account', label: 'Account', kind: 'digits', digits: [1, 9] },
+      { path: 'bank', label: t('Bank'), kind: 'digits', digits: [2, 2] },
+      { path: 'branch', label: t('Branch'), kind: 'digits', digits: [3, 3] },
+      { path: 'account', label: t('Account'), kind: 'digits', digits: [1, 9] },
     ],
   },
   {
     key: 'otherTaxableIncome',
-    title: 'Other taxable income',
-    description: 'Other taxable income in Israel and abroad (fields 887-953).',
+    title: t('Other taxable income'),
+    description: t('Other taxable income in Israel and abroad (fields 887-953).'),
     fields: [
-      { path: 'source', label: 'Source', kind: 'text' },
-      { path: 'amount', label: 'Amount', kind: 'number' },
+      { path: 'source', label: t('Source'), kind: 'text' },
+      { path: 'amount', label: t('Amount'), kind: 'number' },
       {
         path: 'ratePercent',
-        label: 'Tax rate %',
+        label: t('Tax rate %'),
         kind: 'number',
-        hint: 'Between 0 and 100, at most 2 decimals',
+        hint: t('Between 0 and 100, at most 2 decimals'),
       },
     ],
   },
   {
     key: 'capitalGainsSummary',
-    title: 'Capital-gains appendices',
-    description:
+    title: t('Capital-gains appendices'),
+    description: t(
       'Capital-gains appendices, and why any were not transmitted (fields 960-1017, 964-968).',
+    ),
     fields: [
-      { path: 'totalAppendicesCount', label: 'Appendices', kind: 'count' },
-      { path: 'untransmittedCount', label: 'Not transmitted', kind: 'count' },
-      { path: 'reasons.lossOrNoGain', label: 'Loss or no gain', kind: 'flag' },
+      { path: 'totalAppendicesCount', label: t('Appendices'), kind: 'count' },
+      { path: 'untransmittedCount', label: t('Not transmitted'), kind: 'count' },
+      { path: 'reasons.lossOrNoGain', label: t('Loss or no gain'), kind: 'flag' },
       {
         path: 'reasons.overFiveImprovementBalances',
-        label: 'Over five improvement balances',
+        label: t('Over five improvement balances'),
         kind: 'flag',
       },
-      { path: 'reasons.over14Appendices', label: 'Over 14 appendices', kind: 'flag' },
-      { path: 'reasons.other', label: 'Other reason', kind: 'flag' },
-      { path: 'reasons.otherText', label: 'Other reason (text)', kind: 'text' },
+      { path: 'reasons.over14Appendices', label: t('Over 14 appendices'), kind: 'flag' },
+      { path: 'reasons.other', label: t('Other reason'), kind: 'flag' },
+      { path: 'reasons.otherText', label: t('Other reason (text)'), kind: 'text' },
     ],
   },
   {
     key: 'qualifyingCompany',
-    title: 'Qualifying company purchase',
-    description: 'Purchase of a qualifying company (part A of the form, fields 1065-1102).',
+    title: t('Qualifying company purchase'),
+    description: t('Purchase of a qualifying company (part A of the form, fields 1065-1102).'),
     fields: [
-      { path: 'purchased', label: 'Purchased a qualifying company', kind: 'yesNo' },
-      { path: 'israeliPurchaseAmount', label: 'Israeli purchase amount', kind: 'number' },
-      { path: 'foreignPurchaseAmount', label: 'Foreign purchase amount', kind: 'number' },
-      { path: 'amortizationClaimed', label: 'Amortization claimed', kind: 'yesNo' },
-      { path: 'amortizationAmount', label: 'Amortization amount', kind: 'number' },
+      { path: 'purchased', label: t('Purchased a qualifying company'), kind: 'yesNo' },
+      { path: 'israeliPurchaseAmount', label: t('Israeli purchase amount'), kind: 'number' },
+      { path: 'foreignPurchaseAmount', label: t('Foreign purchase amount'), kind: 'number' },
+      { path: 'amortizationClaimed', label: t('Amortization claimed'), kind: 'yesNo' },
+      { path: 'amortizationAmount', label: t('Amortization amount'), kind: 'number' },
     ],
   },
 ];
@@ -181,17 +184,19 @@ function parseField(field: OtherDetailsField, text: string): FieldParse {
   switch (field.kind) {
     case 'count': {
       const value = parseOptionalCount(text);
-      return value === undefined ? invalid('Enter a whole number, 0 or more') : { ok: true, value };
+      return value === undefined
+        ? invalid(t('Enter a whole number, 0 or more'))
+        : { ok: true, value };
     }
     case 'number': {
       const value = parseOptionalNumber(text);
-      return value === undefined ? invalid('Enter a number') : { ok: true, value };
+      return value === undefined ? invalid(t('Enter a number')) : { ok: true, value };
     }
     case 'digits': {
       const [min, max] = field.digits ?? [1, 9];
       const value = parseOptionalDigits(text, min, max);
       return value === undefined
-        ? invalid(`Enter ${digitsDescription(min, max)}`)
+        ? invalid(t('Enter {digits}', { digits: digitsDescription(min, max) }))
         : { ok: true, value };
     }
     case 'yesNo':
@@ -226,8 +231,9 @@ export function otherDetailsFieldErrors(
   if (block.allOrNothing && setCount > 0) {
     for (const field of block.fields) {
       if (!(values[field.path] ?? '').trim() && !errors[field.path]) {
-        errors[field.path] =
-          `Required with the rest of the ${block.title.toLowerCase()}, or clear them all`;
+        errors[field.path] = t('Required with the rest of the {title}, or clear them all', {
+          title: block.title.toLowerCase(),
+        });
       }
     }
   }
@@ -245,7 +251,13 @@ export function otherDetailsBlockToInput<K extends OtherDetailsBlockKey>(
   const errors = otherDetailsFieldErrors(block, values);
   const invalidField = block.fields.find(field => errors[field.path]);
   if (invalidField) {
-    return parseError(`${block.title}: ${invalidField.label}: ${errors[invalidField.path]}`);
+    return parseError(
+      t('{title}: {label}: {error}', {
+        title: block.title,
+        label: invalidField.label,
+        error: errors[invalidField.path],
+      }),
+    );
   }
   const input: Record<string, unknown> = {};
   for (const field of block.fields) {

@@ -3,6 +3,7 @@ import {
   type UpdateBusinessTripOtherExpenseMutation,
   type UpdateBusinessTripOtherExpenseMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -28,10 +29,10 @@ export const useUpdateBusinessTripOtherExpense = (): UseUpdateBusinessTripOtherE
   const { fetching, execute } = useApiMutation({
     document: UpdateBusinessTripOtherExpenseDocument,
     notificationId: NOTIFICATION_ID,
-    loadingMessage: 'Updating business trip "other" expense',
-    errorMessage: 'Error updating business trip "other" expense',
+    loadingMessage: t('Updating business trip "other" expense'),
+    errorMessage: t('Error updating business trip "other" expense'),
     select: data => data.updateBusinessTripOtherExpense,
-    successToast: { description: 'Business trip "other" expense was updated' },
+    successToast: { description: t('Business trip "other" expense was updated') },
   });
 
   return {

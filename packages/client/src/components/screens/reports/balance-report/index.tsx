@@ -9,6 +9,7 @@ import {
 } from '../../../../gql/graphql.js';
 import { getCurrencyFormatter, type TimelessDateString } from '../../../../helpers/index.js';
 import { useUrlQuery } from '../../../../hooks/use-url-query.js';
+import { t } from '../../../../i18n/index.js';
 import { FiltersContext } from '../../../../providers/filters-context.js';
 import { UserContext } from '../../../../providers/user-provider.js';
 import { AccounterLoader, MultiSelect } from '../../../common/index.js';
@@ -69,19 +70,19 @@ import { ExtendedTransactionsCard } from './extended-transactions.js';
 
 const chartConfig = {
   income: {
-    label: 'Income',
+    label: t('Income'),
     color: 'var(--hc-meadow-clover)',
   },
   expense: {
-    label: 'Expense',
+    label: t('Expense'),
     color: 'var(--hc-meadow-propolis)',
   },
   delta: {
-    label: 'Delta',
+    label: t('Delta'),
     color: 'var(--hc-meadow-bluebell)',
   },
   cumulative: {
-    label: 'Cumulative Balance',
+    label: t('Cumulative Balance'),
     color: 'var(--hc-meadow-borage)',
   },
 } satisfies ChartConfig;
@@ -209,7 +210,7 @@ export const BalanceReport = (): ReactElement => {
           }))}
           onValueChange={setVisibleSets}
           defaultValue={visibleSets}
-          placeholder="Select Data Sets"
+          placeholder={t('Select Data Sets')}
           variant="default"
           maxCount={1}
         />
@@ -354,7 +355,7 @@ export const BalanceReport = (): ReactElement => {
   }, [data, filter, userContext?.context.financialAccountsBusinessesIds]);
 
   return (
-    <PageLayout title="Balance Report" description="Accounts periodical balance">
+    <PageLayout title={t('Balance Report')} description={t('Accounts periodical balance')}>
       {fetching ? (
         <AccounterLoader />
       ) : (
@@ -362,7 +363,7 @@ export const BalanceReport = (): ReactElement => {
           <Card className="w-full">
             <CardHeader>
               <CardDescription>
-                Click specific period to expand it's transactions data
+                {t("Click specific period to expand it's transactions data")}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -393,7 +394,7 @@ export const BalanceReport = (): ReactElement => {
                               <>
                                 <div className={`${bgColor} h-2.5 w-2.5 shrink-0 rounded-[2px]`} />
                                 {chartConfig[name as keyof typeof chartConfig]?.label || name}
-                                <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                                <div className="ms-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
                                   {formatter.format(Number(value))}
                                 </div>
                               </>
@@ -402,10 +403,10 @@ export const BalanceReport = (): ReactElement => {
                           return (
                             <div className="mt-1.5 flex basis-full items-center border-t pt-1.5 text-xs font-medium text-foreground">
                               <div
-                                className={`h-2.5 w-2.5 shrink-0 rounded-[2px] mr-2 ${bgColor}`}
+                                className={`h-2.5 w-2.5 shrink-0 rounded-[2px] me-2 ${bgColor}`}
                               />
                               {chartConfig[name as keyof typeof chartConfig]?.label || name}
-                              <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                              <div className="ms-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
                                 {formatter.format(Number(value))}
                               </div>
                             </div>

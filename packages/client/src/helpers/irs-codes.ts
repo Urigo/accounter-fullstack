@@ -6,6 +6,7 @@ import {
   TAX_ADJUSTMENT_CODE_NAMES,
   TAX_ADJUSTMENT_SUMMARY_CODES,
 } from '@accounter/shaam6111-generator/code-names';
+import { t } from '../i18n/index.js';
 
 export type IrsCodeOption = {
   /** The numeric IRS code, as a string (the value a select works with). */
@@ -17,9 +18,9 @@ export type IrsCodeOption = {
 };
 
 const IRS_CODE_SECTIONS: ReadonlyArray<{ section: string; names: Record<number, string> }> = [
-  { section: 'Tax adjustment', names: TAX_ADJUSTMENT_CODE_NAMES },
-  { section: 'Profit & loss', names: PROFIT_LOSS_CODE_NAMES },
-  { section: 'Balance sheet', names: BALANCE_SHEET_CODE_NAMES },
+  { section: t('Tax adjustment'), names: TAX_ADJUSTMENT_CODE_NAMES },
+  { section: t('Profit & loss'), names: PROFIT_LOSS_CODE_NAMES },
+  { section: t('Balance sheet'), names: BALANCE_SHEET_CODE_NAMES },
 ];
 
 // The three lists use disjoint code ranges (tax adjustment 100–600, profit & loss 1000–6666,
@@ -65,7 +66,7 @@ export function getIrsCodeName(code: number | string): string | undefined {
 
 /** `name (code)`, or `Unknown (code)` for a code that is not in the SHAAM 6111 lists. */
 export function formatIrsCode(code: number | string): string {
-  return `${getIrsCodeName(code) ?? 'Unknown'} (${code})`;
+  return `${getIrsCodeName(code) ?? t('Unknown')} (${code})`;
 }
 
 /**

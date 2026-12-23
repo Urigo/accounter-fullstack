@@ -1,5 +1,6 @@
 import type { CombinedError } from 'urql';
 import { Currency, PayrollRunFileKind, WorkerEmploymentType } from '../gql/graphql.js';
+import { language, t } from '../i18n/index.js';
 import { formatAmountWithCurrency } from './currency.js';
 import type { TimelessDateString } from './dates.js';
 import { base64ToBytes } from './files.js';
@@ -38,18 +39,18 @@ export function splitMonth(month: string): [number, number] {
 }
 
 const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
+  t('January'),
+  t('February'),
+  t('March'),
+  t('April'),
+  t('May'),
+  t('June'),
+  t('July'),
+  t('August'),
+  t('September'),
+  t('October'),
+  t('November'),
+  t('December'),
 ];
 
 /** `2026-11` → `November 2026`. Anything that is not a month is shown as it is. */
@@ -62,7 +63,7 @@ export function formatMonth(month: string | null | undefined, short = false): st
     return month;
   }
   const name = MONTH_NAMES[monthNumber - 1];
-  return `${short ? name.slice(0, 3) : name} ${year}`;
+  return `${short && language === 'en' ? name.slice(0, 3) : name} ${year}`;
 }
 
 /** The twelve months of a year, January first. */
@@ -107,10 +108,10 @@ export function relativeChange(
 export const NOTABLE_CHANGE = 0.05;
 
 export const EMPLOYMENT_TYPE_LABELS: Record<WorkerEmploymentType, string> = {
-  [WorkerEmploymentType.IsraeliEmployee]: 'Israeli employee',
-  [WorkerEmploymentType.ForeignEmployeeProvider]: 'Foreign (Deel / EOR)',
-  [WorkerEmploymentType.ForeignContractor]: 'Foreign contractor',
-  [WorkerEmploymentType.Consultant]: 'Consultant',
+  [WorkerEmploymentType.IsraeliEmployee]: t('Israeli employee'),
+  [WorkerEmploymentType.ForeignEmployeeProvider]: t('Foreign (Deel / EOR)'),
+  [WorkerEmploymentType.ForeignContractor]: t('Foreign contractor'),
+  [WorkerEmploymentType.Consultant]: t('Consultant'),
 };
 
 export const EMPLOYMENT_TYPES: WorkerEmploymentType[] = [
@@ -121,31 +122,35 @@ export const EMPLOYMENT_TYPES: WorkerEmploymentType[] = [
 ];
 
 export const RUN_FILE_LABELS: Record<PayrollRunFileKind, string> = {
-  [PayrollRunFileKind.PensionUniformFile]: 'Pension uniform file (ממשק אחיד)',
-  [PayrollRunFileKind.BituachLeumiReport]: 'Bituach Leumi report',
-  [PayrollRunFileKind.Masav]: 'MASAV salary transfer',
-  [PayrollRunFileKind.Form_102]: 'Form 102',
-  [PayrollRunFileKind.Other]: 'Other',
+  [PayrollRunFileKind.PensionUniformFile]: t('Pension uniform file (ממשק אחיד)'),
+  [PayrollRunFileKind.BituachLeumiReport]: t('Bituach Leumi report'),
+  [PayrollRunFileKind.Masav]: t('MASAV salary transfer'),
+  [PayrollRunFileKind.Form_102]: t('Form 102'),
+  [PayrollRunFileKind.Other]: t('Other'),
 };
 
 /** What the screens say for each payroll error code the server sends. */
 const PAYROLL_ERROR_MESSAGES: Record<string, string> = {
-  FORBIDDEN: 'You do not have access to this payroll information.',
-  NOT_FOUND: 'Not found.',
-  PAYROLL_MONTH_FINALIZED: 'The payroll of this month is finalized and can no longer change.',
-  PAYROLL_RUN_NOT_FOUND: 'There is no payroll run for this month yet.',
-  PAYROLL_RUN_INVALID_STATUS: 'The payroll run is not in a status that allows this action.',
-  PAYROLL_RUN_CHANGED:
+  FORBIDDEN: t('You do not have access to this payroll information.'),
+  NOT_FOUND: t('Not found.'),
+  PAYROLL_MONTH_FINALIZED: t('The payroll of this month is finalized and can no longer change.'),
+  PAYROLL_RUN_NOT_FOUND: t('There is no payroll run for this month yet.'),
+  PAYROLL_RUN_INVALID_STATUS: t('The payroll run is not in a status that allows this action.'),
+  PAYROLL_RUN_CHANGED: t(
     'The payroll run changed since it was loaded. Reload the month and review it again.',
-  PAYROLL_FUND_MISSING: 'A worker of the run has deposits but no pension or training fund set.',
-  PAYROLL_COMPONENTS_MISMATCH: 'The run’s components do not add up. Recalculate the run.',
-  PAYROLL_SALARY_RECORD_EXISTS:
+  ),
+  PAYROLL_FUND_MISSING: t('A worker of the run has deposits but no pension or training fund set.'),
+  PAYROLL_COMPONENTS_MISMATCH: t('The run’s components do not add up. Recalculate the run.'),
+  PAYROLL_SALARY_RECORD_EXISTS: t(
     'A worker of the run already has a salary record for this month on another charge.',
-  PAYROLL_ENGINE_UNAVAILABLE:
+  ),
+  PAYROLL_ENGINE_UNAVAILABLE: t(
     'The payroll calculation engine is not available on this server yet, so payroll cannot be calculated. Stored data is still shown.',
-  PAYROLL_FORMS_UNAVAILABLE:
+  ),
+  PAYROLL_FORMS_UNAVAILABLE: t(
     'Payroll forms (PDF) cannot be generated on this server yet. Try again after the forms package is installed.',
-  WORKER_ALREADY_LINKED: 'This worker is already linked to a login.',
+  ),
+  WORKER_ALREADY_LINKED: t('This worker is already linked to a login.'),
 };
 
 /**
@@ -153,10 +158,12 @@ const PAYROLL_ERROR_MESSAGES: Record<string, string> = {
  * which month): the screens explain the code and keep the server's words after it.
  */
 const PAYROLL_ERROR_EXPLANATIONS: Record<string, string> = {
-  PAYROLL_INPUT_INVALID:
+  PAYROLL_INPUT_INVALID: t(
     'A worker’s payroll inputs are invalid, so the month cannot be calculated. Fix the worker’s terms, tax profile or month inputs.',
-  PAYROLL_RULES_MISSING:
+  ),
+  PAYROLL_RULES_MISSING: t(
     'The payroll rules (tax brackets, Bituach Leumi rates, minimum wage) of this month are not on the server yet, so it cannot be calculated.',
+  ),
 };
 
 export type PayrollErrorInfo = { code: string | null; message: string };
@@ -189,9 +196,9 @@ export function describePayrollError(error: CombinedError | Error | unknown): Pa
     return { code, message: first.message };
   }
   if ((error as Partial<CombinedError> | undefined)?.networkError) {
-    return { code: null, message: 'The server could not be reached.' };
+    return { code: null, message: t('The server could not be reached.') };
   }
-  return { code: null, message: (error as Error | undefined)?.message ?? 'Unknown error' };
+  return { code: null, message: (error as Error | undefined)?.message ?? t('Unknown error') };
 }
 
 /** Whether a request failed only because the engine or forms package is not installed yet. */

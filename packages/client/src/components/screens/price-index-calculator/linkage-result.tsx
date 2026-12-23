@@ -6,6 +6,7 @@ import {
   formatTimelessDate,
   type TimelessDateString,
 } from '../../../helpers/index.js';
+import { t } from '../../../i18n/index.js';
 import { cn } from '../../../lib/utils.js';
 import { AccounterBarSpinner } from '../../ui/accounter-spinner.js';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert.js';
@@ -59,16 +60,21 @@ function IndexPoint({
       <div className="text-xl font-semibold">{formatPeriod(index.period)}</div>
       <div className="text-sm tabular-nums">
         <span className="font-medium">{formatStringifyAmount(index.value, 1)}</span>{' '}
-        <span className="text-gray-500">points · base {index.base}</span>
+        <span className="text-gray-500">{t('points · base {base}', { base: index.base })}</span>
       </div>
       {index.base !== index.latestBase && (
         <div className="text-sm tabular-nums text-gray-500">
-          {formatStringifyAmount(index.valueInLatestBase, 2)} in base {index.latestBase}
+          {t('{value} in base {base}', {
+            value: formatStringifyAmount(index.valueInLatestBase, 2),
+            base: index.latestBase,
+          })}
         </div>
       )}
       <div className="text-xs text-gray-500">
-        For {formatTimelessDate(date, 'dd/MM/yyyy')} · published{' '}
-        {formatTimelessDate(index.publishedOn, 'dd/MM/yyyy')}
+        {t('For {date} · published {published}', {
+          date: formatTimelessDate(date, 'dd/MM/yyyy'),
+          published: formatTimelessDate(index.publishedOn, 'dd/MM/yyyy'),
+        })}
       </div>
     </div>
   );
@@ -95,7 +101,7 @@ export function LinkageResult({
   } else if (errorMessage) {
     content = (
       <Alert variant="destructive">
-        <AlertTitle>Cannot link this amount</AlertTitle>
+        <AlertTitle>{t('Cannot link this amount')}</AlertTitle>
         <AlertDescription>{errorMessage}</AlertDescription>
       </Alert>
     );
@@ -107,21 +113,23 @@ export function LinkageResult({
     content = (
       <div className="flex flex-col gap-6">
         <div>
-          <div className="text-sm text-gray-500">Linked amount</div>
+          <div className="text-sm text-gray-500">{t('Linked amount')}</div>
           <div className="mt-1 text-4xl font-bold tracking-tight tabular-nums">
             {formatShekels(linkage.linkedAmount)}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-500">
             <span className="tabular-nums">{formatShekels(linkage.amount)}</span>
-            <span>on {formatTimelessDate(input.fromDate, 'dd/MM/yyyy')}</span>
-            <ArrowRight className="size-4" aria-label="to" />
+            <span>
+              {t('on {date}', { date: formatTimelessDate(input.fromDate, 'dd/MM/yyyy') })}
+            </span>
+            <ArrowRight className="size-4 rtl:rotate-180" aria-label={t('to')} />
             <span>{formatTimelessDate(input.toDate, 'dd/MM/yyyy')}</span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Stat
-            label="Linkage difference"
+            label={t('Linkage difference')}
             className={trendColor}
             value={
               <span className="inline-flex items-center gap-1.5">
@@ -130,19 +138,19 @@ export function LinkageResult({
               </span>
             }
           />
-          <Stat label="Index change" value={formatSignedPercent(linkage.changePercent)} />
-          <Stat label="Ratio" value={formatStringifyAmount(linkage.ratio, 4)} />
+          <Stat label={t('Index change')} value={formatSignedPercent(linkage.changePercent)} />
+          <Stat label={t('Ratio')} value={formatStringifyAmount(linkage.ratio, 4)} />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <IndexPoint
-            title="From index"
+            title={t('From index')}
             index={linkage.fromIndex}
             date={input.fromDate}
             mode={input.fromMode}
           />
           <IndexPoint
-            title="To index"
+            title={t('To index')}
             index={linkage.toIndex}
             date={input.toDate}
             mode={input.toMode}
@@ -153,7 +161,7 @@ export function LinkageResult({
   } else {
     content = (
       <p className="my-12 text-center text-sm text-gray-500">
-        Enter an amount and two dates, then calculate.
+        {t('Enter an amount and two dates, then calculate.')}
       </p>
     );
   }
@@ -161,8 +169,8 @@ export function LinkageResult({
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle>Result</CardTitle>
-        <CardDescription>Values are rounded for display only</CardDescription>
+        <CardTitle>{t('Result')}</CardTitle>
+        <CardDescription>{t('Values are rounded for display only')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col">{content}</CardContent>
     </Card>

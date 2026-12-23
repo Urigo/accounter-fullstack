@@ -11,6 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useAllCountries } from '../../../hooks/use-get-countries.js';
 import { useGetSortCodes } from '../../../hooks/use-get-sort-codes.js';
 import { useGetTaxCategories } from '../../../hooks/use-get-tax-categories.js';
+import { t } from '../../../i18n/index.js';
 import { UserContext } from '../../../providers/user-provider.js';
 import { areFiltersEqual, normalizeFilter } from '../../../router/routes.js';
 import type { NegatableMultiSelectOption } from '../../common/inputs/negatable-multi-select.js';
@@ -52,8 +53,10 @@ function ActiveCountLine(): ReactElement {
   return (
     <DialogDescription>
       {count
-        ? `${count} filter${count === 1 ? '' : 's'} active`
-        : 'Narrow the businesses directory. Search by name from the toolbar.'}
+        ? count === 1
+          ? t('1 filter active')
+          : t('{count} filters active', { count })
+        : t('Narrow the businesses directory. Search by name from the toolbar.')}
     </DialogDescription>
   );
 }
@@ -84,10 +87,11 @@ function UnusedOnlyField({
       render={({ field }): ReactElement => (
         <FormItem className="flex flex-row items-center justify-between gap-4 rounded-lg border px-3 py-2">
           <div className="space-y-0.5">
-            <FormLabel className="font-normal">Unused only</FormLabel>
+            <FormLabel className="font-normal">{t('Unused only')}</FormLabel>
             <FormDescription className="text-xs">
-              No transactions, documents, misc expenses or ledger records. Loads usage counts for
-              the listed businesses.
+              {t(
+                'No transactions, documents, misc expenses or ledger records. Loads usage counts for the listed businesses.',
+              )}
             </FormDescription>
           </div>
           <FormControl>
@@ -117,9 +121,9 @@ function UsedInYearField({
       render={({ field }): ReactElement => (
         <FormItem className="flex flex-row items-center justify-between gap-4 rounded-lg border px-3 py-2">
           <div className="space-y-0.5">
-            <FormLabel className="font-normal">Used in year</FormLabel>
+            <FormLabel className="font-normal">{t('Used in year')}</FormLabel>
             <FormDescription className="text-xs">
-              In the ledger of the year, by invoice date.
+              {t('In the ledger of the year, by invoice date.')}
             </FormDescription>
           </div>
           <FormControl>
@@ -145,12 +149,12 @@ export function BusinessesFiltersForm({
   const { countries, fetching: countriesFetching } = useAllCountries();
 
   const taxCategoryOptions = useMemo<NegatableMultiSelectOption[]>(
-    () => [{ value: NONE_OPTION_VALUE, label: 'No tax category' }, ...selectableTaxCategories],
+    () => [{ value: NONE_OPTION_VALUE, label: t('No tax category') }, ...selectableTaxCategories],
     [selectableTaxCategories],
   );
   const sortCodeOptions = useMemo<NegatableMultiSelectOption[]>(
     () => [
-      { value: NONE_OPTION_VALUE, label: 'No sort code' },
+      { value: NONE_OPTION_VALUE, label: t('No sort code') },
       ...[...sortCodes]
         .sort((a, b) => a.key - b.key)
         .map(sortCode => ({
@@ -188,54 +192,54 @@ export function BusinessesFiltersForm({
   return (
     <Form {...form}>
       <form onSubmit={handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
-        <DialogHeader className="shrink-0 space-y-1 border-b px-5 py-4 text-left">
-          <DialogTitle>Filter Businesses</DialogTitle>
+        <DialogHeader className="shrink-0 space-y-1 border-b px-5 py-4 text-start">
+          <DialogTitle>{t('Filter Businesses')}</DialogTitle>
           <ActiveCountLine />
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
-          <FilterGroup title="Categorization">
+          <FilterGroup title={t('Categorization')}>
             <MultiSelectField
               control={control}
               name="taxCategories"
-              label="Tax category"
+              label={t('Tax category')}
               options={taxCategoryOptions}
               loading={taxCategoriesFetching}
-              placeholder="Any tax category"
-              searchPlaceholder="Search tax categories..."
+              placeholder={t('Any tax category')}
+              searchPlaceholder={t('Search tax categories...')}
             />
             <MultiSelectField
               control={control}
               name="sortCodes"
-              label="Sort code"
+              label={t('Sort code')}
               options={sortCodeOptions}
               loading={sortCodesFetching}
-              placeholder="Any sort code"
-              searchPlaceholder="Search sort codes..."
+              placeholder={t('Any sort code')}
+              searchPlaceholder={t('Search sort codes...')}
             />
           </FilterGroup>
 
-          <FilterGroup title="Locality">
+          <FilterGroup title={t('Locality')}>
             <MultiSelectField
               control={control}
               name="countries"
-              label="Country"
+              label={t('Country')}
               options={countryOptions}
               loading={countriesFetching}
-              placeholder="Any country"
-              searchPlaceholder="Search countries..."
+              placeholder={t('Any country')}
+              searchPlaceholder={t('Search countries...')}
             />
           </FilterGroup>
 
-          <FilterGroup title="Status">
+          <FilterGroup title={t('Status')}>
             <div className="divide-y rounded-lg border">
-              <TriStateField control={control} name="isClient" label="Client" />
-              <TriStateField control={control} name="isActive" label="Active" />
-              <TriStateField control={control} name="isAdmin" label="Admin" />
+              <TriStateField control={control} name="isClient" label={t('Client')} />
+              <TriStateField control={control} name="isActive" label={t('Active')} />
+              <TriStateField control={control} name="isAdmin" label={t('Admin')} />
             </div>
           </FilterGroup>
 
-          <FilterGroup title="Usage">
+          <FilterGroup title={t('Usage')}>
             <UsedInYearField control={control} />
             <UnusedOnlyField control={control} />
           </FilterGroup>
@@ -248,14 +252,14 @@ export function BusinessesFiltersForm({
             size="sm"
             onClick={(): void => clearFilterForm(form)}
           >
-            Clear all
+            {t('Clear all')}
           </Button>
           <div className="flex gap-2">
             <Button type="button" variant="outline" size="sm" onClick={closeModal}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" size="sm">
-              Apply
+              {t('Apply')}
             </Button>
           </div>
         </div>

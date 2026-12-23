@@ -7,6 +7,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip.js';
 import { cn } from '@/lib/utils.js';
+import { t } from '../../../i18n/index.js';
 import { openBelowLabel, type ThreadSummary } from './utils/comments.js';
 
 /** What a report row shows in its comments slot. */
@@ -26,13 +27,20 @@ export type RowComments = {
 };
 
 function messagesLabel(count: number): string {
-  return `${count} ${count === 1 ? 'message' : 'messages'}`;
+  return count === 1 ? t('1 message') : t('{count} messages', { count });
 }
 
 function ownLabel(comments: RowComments, own: ThreadSummary): string {
-  const state = own.isOpen ? 'Open' : 'Resolved';
-  const readOnly = comments.readOnly ? ', read-only' : '';
-  return `${state} discussion on ${comments.label}, ${messagesLabel(own.messageCount)}${readOnly}`;
+  const text = own.isOpen
+    ? t('Open discussion on {label}, {messages}', {
+        label: comments.label,
+        messages: messagesLabel(own.messageCount),
+      })
+    : t('Resolved discussion on {label}, {messages}', {
+        label: comments.label,
+        messages: messagesLabel(own.messageCount),
+      });
+  return comments.readOnly ? t('{text}, read-only', { text }) : text;
 }
 
 function WithTooltip({ tip, children }: { tip: string; children: ReactElement }): ReactElement {
@@ -59,10 +67,10 @@ export function CommentIndicator({ comments }: { comments: RowComments }): React
 
   if (own) {
     const tip = own.isOpen
-      ? `Open discussion · ${messagesLabel(own.messageCount)}`
-      : `Resolved discussion · ${messagesLabel(own.messageCount)}`;
+      ? t('Open discussion · {messages}', { messages: messagesLabel(own.messageCount) })
+      : t('Resolved discussion · {messages}', { messages: messagesLabel(own.messageCount) });
     return (
-      <WithTooltip tip={readOnly ? `${tip} (read-only)` : tip}>
+      <WithTooltip tip={readOnly ? t('{tip} (read-only)', { tip }) : tip}>
         <button
           type="button"
           onClick={onOpen}
@@ -94,7 +102,7 @@ export function CommentIndicator({ comments }: { comments: RowComments }): React
         <button
           type="button"
           onClick={onOpen}
-          aria-label={`${tip}. Start a discussion on ${comments.label}`}
+          aria-label={t('{tip}. Start a discussion on {label}', { tip, label: comments.label })}
           aria-pressed={isActive}
           data-comment-indicator="below"
           className={cn(
@@ -113,9 +121,9 @@ export function CommentIndicator({ comments }: { comments: RowComments }): React
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`Add a comment on ${comments.label}`}
+      aria-label={t('Add a comment on {label}', { label: comments.label })}
       aria-pressed={isActive}
-      title="Add a comment"
+      title={t('Add a comment')}
       data-comment-indicator="add"
       className={cn(
         'flex size-6 items-center justify-center rounded text-muted-foreground transition-opacity',

@@ -6,6 +6,7 @@ import {
   currencyCodeToName,
   currencyCodeToSymbol,
 } from '../../../helpers/currency.js';
+import { t } from '../../../i18n/index.js';
 import { rankOptions, useCommandListScrollReset } from '../../../lib/command-search.js';
 import { cn } from '../../../lib/utils.js';
 import { usePortalContainer } from '../../../providers/portal-container.js';
@@ -43,7 +44,7 @@ export const CurrencyCodeInput = forwardRef<HTMLButtonElement, CurrencyCodeProps
         {label && <Label className="sr-only">{label}</Label>}
         <Select value={value} onValueChange={onChange} disabled={disabled} name={name} form={form}>
           <SelectTrigger>
-            <SelectValue placeholder="Currency" />
+            <SelectValue placeholder={t('Currency')} />
           </SelectTrigger>
           <SelectContent container={portalContainer}>
             {CURRENCIES.map(currency => (
@@ -85,7 +86,7 @@ function CurrencySelect({
   onChange,
   onBlur,
   ref,
-  label = 'Currency',
+  label = t('Currency'),
   disabled,
   form,
   currencies = CURRENCIES,
@@ -103,7 +104,7 @@ function CurrencySelect({
   if (disabled) {
     return (
       <span
-        className="flex h-full shrink-0 items-center pl-1 pr-3 text-sm text-gray-500 "
+        className="flex h-full shrink-0 items-center ps-1 pe-3 text-sm text-gray-500 "
         title={description}
         aria-label={description}
       >
@@ -121,7 +122,7 @@ function CurrencySelect({
           aria-label={description}
           title={description}
           className={cn(
-            'flex h-full shrink-0 items-center gap-1 rounded-r-md pl-1.5 pr-2.5 text-sm outline-none transition-colors',
+            'flex h-full shrink-0 items-center gap-1 rounded-e-md ps-1.5 pe-2.5 text-sm outline-none transition-colors',
             'text-gray-600 hover:bg-gray-100 hover:text-gray-950 ',
             'focus-visible:bg-gray-100 ',
           )}
@@ -129,7 +130,7 @@ function CurrencySelect({
           onClick={e => e.stopPropagation()}
         >
           <span className={cn('font-medium', !symbol && 'text-gray-500 font-normal')}>
-            {symbol ?? 'Currency'}
+            {symbol ?? t('Currency')}
           </span>
           <ChevronDownIcon
             strokeWidth={2}
@@ -184,13 +185,13 @@ function CurrencyOptionsList({
   return (
     <Command shouldFilter={false}>
       <CommandInput
-        placeholder="Search currency..."
+        placeholder={t('Search currency...')}
         form={form}
         value={search}
         onValueChange={setSearch}
       />
       <CommandList ref={listRef}>
-        <CommandEmpty>No currency found.</CommandEmpty>
+        <CommandEmpty>{t('No currency found.')}</CommandEmpty>
         <CommandGroup>
           {rankedCurrencies.map(currency => (
             <CommandItem key={currency} value={currency} onSelect={() => onSelect(currency)}>
@@ -198,7 +199,7 @@ function CurrencyOptionsList({
                 {currencyCodeToSymbol(currency)}
               </span>
               <span className="truncate">{currencyCodeToLabel(currency)}</span>
-              <Check className={cn('ml-auto', value === currency ? 'opacity-100' : 'opacity-0')} />
+              <Check className={cn('ms-auto', value === currency ? 'opacity-100' : 'opacity-0')} />
             </CommandItem>
           ))}
         </CommandGroup>
@@ -271,7 +272,7 @@ export const CurrencyInput = forwardRef<HTMLInputElement, Props>(function Curren
       >
         <div className="min-w-0 flex-1 [&>div]:h-full">
           <NumberInput
-            className="h-full rounded-none border-0 pr-1 text-right tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100"
+            className="h-full rounded-none border-0 pe-1 text-end tabular-nums bg-transparent shadow-none focus-visible:ring-0 aria-invalid:ring-0 disabled:opacity-100"
             {...props}
             ref={ref}
             id={inputId}

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useQuery } from 'urql';
 import { TrialBalanceReportDocument } from '../../../gql/graphql.js';
 import { useUrlQuery } from '../../../hooks/use-url-query.js';
+import { t } from '../../../i18n/index.js';
 import { FiltersContext } from '../../../providers/filters-context.js';
 import { Tooltip } from '../../common/index.js';
 import { PageLayout } from '../../layout/page-layout.js';
@@ -51,7 +52,7 @@ export const TrialBalanceReport = (): ReactElement => {
   useEffect(() => {
     setFiltersContext(
       <div className="flex flex-row gap-2">
-        <Tooltip content="Expand all accounts">
+        <Tooltip content={t('Expand all accounts')}>
           <Button
             variant="outline"
             size="icon"
@@ -73,7 +74,10 @@ export const TrialBalanceReport = (): ReactElement => {
   }, [data?.businessTransactionsSumFromLedgerRecords]);
 
   return (
-    <PageLayout title="Trial Balance Report" description="Trial balance report for all businesses">
+    <PageLayout
+      title={t('Trial Balance Report')}
+      description={t('Trial balance report for all businesses')}
+    >
       {fetching || !businessTransactionsData ? (
         <AccounterBarSpinner className="self-center" />
       ) : (

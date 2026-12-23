@@ -4,6 +4,7 @@ import { getMembershipRole } from '@/helpers/memberships.js';
 import { UserContext } from '@/providers/index.js';
 import type { TaxCategoryFormFieldsFragmentDoc } from '../../gql/graphql.js';
 import type { FragmentType } from '../../gql/index.js';
+import { t } from '../../i18n/index.js';
 import type { DetailsSection_taxCategory$key } from '../../relay/__generated__/DetailsSection_taxCategory.graphql.js';
 import { TaxCategoryForm } from '../common/forms/tax-category-form.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card.js';
@@ -40,8 +41,8 @@ export function DetailsSection({ taxCategory: key, onSaved }: Props): ReactEleme
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Details</CardTitle>
-        <CardDescription>Name, sort code and IRS code of this tax category</CardDescription>
+        <CardTitle>{t('Details')}</CardTitle>
+        <CardDescription>{t('Name, sort code and IRS code of this tax category')}</CardDescription>
       </CardHeader>
       <CardContent>
         <TaxCategoryForm

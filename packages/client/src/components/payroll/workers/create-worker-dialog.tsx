@@ -9,6 +9,7 @@ import {
   toTimelessDate,
 } from '../../../helpers/payroll.js';
 import { useCreateWorker } from '../../../hooks/use-payroll-worker-mutations.js';
+import { t } from '../../../i18n/index.js';
 import { ROUTES } from '../../../router/routes.js';
 import { Button } from '../../ui/button.js';
 import {
@@ -27,8 +28,8 @@ import { Switch } from '../../ui/switch.js';
 
 export const PROVIDER_LABELS: Record<WorkerProvider, string> = {
   [WorkerProvider.Deel]: 'Deel',
-  [WorkerProvider.Other]: 'Other provider',
-  [WorkerProvider.None]: 'None (paid directly)',
+  [WorkerProvider.Other]: t('Other provider'),
+  [WorkerProvider.None]: t('None (paid directly)'),
 };
 
 type FormState = {
@@ -131,22 +132,23 @@ export function CreateWorkerDialog({
       <DialogTrigger asChild>
         <Button>
           <Plus className="size-4" />
-          Add worker
+          {t('Add worker')}
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>Add worker</DialogTitle>
+            <DialogTitle>{t('Add worker')}</DialogTitle>
             <DialogDescription>
-              Anyone the business pays. Employment terms, funds and the tax profile are added on the
-              worker’s page.
+              {t(
+                'Anyone the business pays. Employment terms, funds and the tax profile are added on the worker’s page.',
+              )}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5 sm:col-span-2">
-              <Label htmlFor="worker-kind">Kind</Label>
+              <Label htmlFor="worker-kind">{t('Kind')}</Label>
               <Select
                 value={form.employmentType}
                 onValueChange={value => {
@@ -174,7 +176,7 @@ export function CreateWorkerDialog({
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="worker-first-name">First name</Label>
+              <Label htmlFor="worker-first-name">{t('First name')}</Label>
               <Input
                 id="worker-first-name"
                 value={form.firstName}
@@ -183,7 +185,7 @@ export function CreateWorkerDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="worker-last-name">Last name</Label>
+              <Label htmlFor="worker-last-name">{t('Last name')}</Label>
               <Input
                 id="worker-last-name"
                 value={form.lastName}
@@ -193,7 +195,7 @@ export function CreateWorkerDialog({
             {isIsraeli && (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="worker-national-id">National ID</Label>
+                  <Label htmlFor="worker-national-id">{t('National ID')}</Label>
                   <Input
                     id="worker-national-id"
                     inputMode="numeric"
@@ -202,7 +204,7 @@ export function CreateWorkerDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="worker-birth-date">Birth date</Label>
+                  <Label htmlFor="worker-birth-date">{t('Birth date')}</Label>
                   <Input
                     id="worker-birth-date"
                     type="date"
@@ -213,7 +215,7 @@ export function CreateWorkerDialog({
               </>
             )}
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="worker-email">Email</Label>
+              <Label htmlFor="worker-email">{t('Email')}</Label>
               <Input
                 id="worker-email"
                 type="email"
@@ -222,7 +224,7 @@ export function CreateWorkerDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="worker-phone">Phone</Label>
+              <Label htmlFor="worker-phone">{t('Phone')}</Label>
               <Input
                 id="worker-phone"
                 value={form.phone}
@@ -230,7 +232,7 @@ export function CreateWorkerDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="worker-start-date">Start date</Label>
+              <Label htmlFor="worker-start-date">{t('Start date')}</Label>
               <Input
                 id="worker-start-date"
                 type="date"
@@ -246,12 +248,12 @@ export function CreateWorkerDialog({
                   checked={form.controllingShareholder}
                   onCheckedChange={checked => set('controllingShareholder', checked)}
                 />
-                <Label htmlFor="worker-controlling">Controlling shareholder</Label>
+                <Label htmlFor="worker-controlling">{t('Controlling shareholder')}</Label>
               </div>
             ) : (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="worker-provider">Paid through</Label>
+                  <Label htmlFor="worker-provider">{t('Paid through')}</Label>
                   <Select
                     value={form.provider}
                     onValueChange={value => set('provider', value as WorkerProvider)}
@@ -269,7 +271,7 @@ export function CreateWorkerDialog({
                   </Select>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="worker-contract">Contract id</Label>
+                  <Label htmlFor="worker-contract">{t('Contract id')}</Label>
                   <Input
                     id="worker-contract"
                     value={form.deelContractId}
@@ -277,7 +279,7 @@ export function CreateWorkerDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="worker-currency">Currency</Label>
+                  <Label htmlFor="worker-currency">{t('Currency')}</Label>
                   <Select
                     value={form.currency}
                     onValueChange={value => set('currency', value as Currency)}
@@ -300,10 +302,10 @@ export function CreateWorkerDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" disabled={!canSave}>
-              Add worker
+              {t('Add worker')}
             </Button>
           </DialogFooter>
         </form>

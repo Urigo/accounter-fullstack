@@ -6,6 +6,7 @@ import {
   type CategorizeBusinessTripExpenseInput,
 } from '../../../../gql/graphql.js';
 import { useCategorizeBusinessTripExpense } from '../../../../hooks/use-categorize-business-trip-expense.js';
+import { t } from '../../../../i18n/index.js';
 import { Button } from '../../../ui/button.js';
 import { LoadingOverlay } from '../../../ui/overlay.js';
 import { ComboBox, PopUpModal, Tooltip } from '../../index.js';
@@ -22,7 +23,7 @@ export function CategorizeExpense(props: {
 
   return (
     <>
-      <Tooltip content="Categorize">
+      <Tooltip content={t('Categorize')}>
         <Button
           variant="outline"
           size="icon"
@@ -86,7 +87,7 @@ function ModalContent({
   };
 
   return (
-    <PopUpModal opened={opened} onClose={close} withCloseButton title="Set Expense Category">
+    <PopUpModal opened={opened} onClose={close} withCloseButton title={t('Set Expense Category')}>
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-3 mt-3">
         <Controller
           name="category"
@@ -96,8 +97,8 @@ function ModalContent({
               {...field}
               data={categories}
               value={field.value}
-              label="Category"
-              placeholder="Scroll to see all options"
+              label={t('Category')}
+              placeholder={t('Scroll to see all options')}
               error={fieldState.error?.message}
             />
           )}
@@ -113,13 +114,13 @@ function ModalContent({
               hideControls
               decimalScale={2}
               error={fieldState.error?.message}
-              label="Amount"
+              label={t('Amount')}
             />
           )}
         />
 
         <div className="flex justify-center gap-3">
-          <Button type="submit">Confirm</Button>
+          <Button type="submit">{t('Confirm')}</Button>
         </div>
       </form>
       <LoadingOverlay visible={updatingInProcess} blur={1} />

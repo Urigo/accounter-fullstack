@@ -7,6 +7,7 @@ import {
   type SetSecurityExecutionEventDateMutation,
   type SetSecurityExecutionEventDateMutationVariables,
 } from '../gql/graphql.js';
+import { t } from '../i18n/index.js';
 import { useApiMutation } from './use-api-mutation.js';
 
 // oxlint-disable-next-line @typescript-eslint/no-unused-expressions -- used by codegen
@@ -42,8 +43,9 @@ import { useApiMutation } from './use-api-mutation.js';
 export type SecurityEventDateResult =
   SetSecurityExecutionEventDateMutation['setSecurityExecutionEventDate'];
 
-const APPLY_HINT =
-  'Regenerate the ledger of the charge that books it, and of later sales of its units, to apply it.';
+const APPLY_HINT = t(
+  'Regenerate the ledger of the charge that books it, and of later sales of its units, to apply it.',
+);
 
 type UseSecurityExecutionEventDate = {
   fetching: boolean;
@@ -60,18 +62,18 @@ export const useSecurityExecutionEventDate = (): UseSecurityExecutionEventDate =
   const { fetching: setting, execute: executeSet } = useApiMutation({
     document: SetSecurityExecutionEventDateDocument,
     notificationId: variables => `setSecurityExecutionEventDate-${variables.executionId}`,
-    loadingMessage: 'Saving the event date',
-    errorMessage: () => 'Error saving the event date',
+    loadingMessage: t('Saving the event date'),
+    errorMessage: () => t('Error saving the event date'),
     select: data => data.setSecurityExecutionEventDate,
-    successToast: { description: `Event date saved. ${APPLY_HINT}` },
+    successToast: { description: `${t('Event date saved.')} ${APPLY_HINT}` },
   });
   const { fetching: clearing, execute: executeClear } = useApiMutation({
     document: ClearSecurityExecutionEventDateDocument,
     notificationId: variables => `clearSecurityExecutionEventDate-${variables.executionId}`,
-    loadingMessage: 'Removing the corrected event date',
-    errorMessage: () => 'Error removing the corrected event date',
+    loadingMessage: t('Removing the corrected event date'),
+    errorMessage: () => t('Error removing the corrected event date'),
     select: data => data.clearSecurityExecutionEventDate,
-    successToast: { description: `Corrected event date removed. ${APPLY_HINT}` },
+    successToast: { description: `${t('Corrected event date removed.')} ${APPLY_HINT}` },
   });
 
   const setEventDate = useCallback(
