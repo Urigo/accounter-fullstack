@@ -3,9 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { makeUUID } from '../demo-fixtures/helpers/deterministic-uuid.js';
 import type { AdminContextProvider } from '../modules/admin-context/providers/admin-context.provider.js';
 import type { TenantAwareDBClient } from '../modules/app-providers/tenant-db-client.js';
+import { buildOwnTransferPlans } from '../modules/manual-automations/helpers/merge-own-transfers.helper.js';
 import { ManualAutomationsProvider } from '../modules/manual-automations/providers/manual-automations.provider.js';
 import { DocumentsProvider } from '../modules/documents/providers/documents.provider.js';
 import { OwnTransfersProvider } from '../modules/transactions/providers/own-transfers.provider.js';
+import { TransactionsProvider } from '../modules/transactions/providers/transactions.provider.js';
 import { TestDatabase } from './helpers/db-setup.js';
 
 /** The queries behind the own-transfer and invoice-number suggestions, on a made-up company. */
@@ -219,6 +221,57 @@ describe('own transfer and invoice lookups', () => {
         deposit_charge_fees: '7.5',
         deposit_charge_main_transactions: 1,
         has_documents: false,
+      }),
+    ]);
+  });
+
+  inTransaction('pairs equal transfers whose fees landed on one deposit', async () => {
+    const withdrawals = [await withdraw(980, '2024-03-04'), await withdraw(980, '2024-03-04')];
+    const row = { amount: 972.5, date: '2024-03-06', description: 'EXAMPLE SOFT' };
+    const deposits = [await deposit(row), await deposit(row)];
+    const fees = [
+      await deposit({ amount: -7.5, date: '2024-03-06', description: 'Swift Fee' }),
+      await deposit({ amount: -7.5, date: '2024-03-06', description: 'Swift Fee' }),
+    ];
+    await client.query(
+      'UPDATE accounter_schema.transactions SET charge_id = $1, is_fee = TRUE WHERE id = ANY($2)',
+      [deposits[1].charge_id, fees.map(({ id }) => id)],
+    );
+    const { transactionsByChargeIDLoader } = new TransactionsProvider(
+      client as unknown as TenantAwareDBClient,
+    );
+    const chargeIds = [...withdrawals, ...deposits].map(({ charge_id }) => charge_id);
+
+    const { equalTransfers } = buildOwnTransferPlans(
+      await createProvider().getTransfers(OWNER_ID),
+      new Map(
+        await Promise.all(
+          chargeIds.map(
+            async id =>
+              [
+                id,
+                { transactions: await transactionsByChargeIDLoader.load(id), isDescribed: false },
+              ] as const,
+          ),
+        ),
+      ),
+    );
+
+    expect(equalTransfers).toEqual([
+      expect.objectContaining({
+        feeMoves: [
+          {
+            transactionId: fees[0].id,
+            fromChargeId: deposits[1].charge_id,
+            toChargeId: deposits[0].charge_id,
+          },
+        ],
+        plans: withdrawals.map(({ charge_id }, index) =>
+          expect.objectContaining({
+            baseChargeId: charge_id,
+            chargeIdsToMerge: [deposits[index].charge_id],
+          }),
+        ),
       }),
     ]);
   });
