@@ -299,5 +299,6 @@
   "Error fetching sort codes for business {0}": "שגיאה בטעינת קודי המיון של עסק {0}",
   "Error fetching sort code {0}": "שגיאה בטעינת קוד המיון {0}",
   "Error adding sort code \"{0}\"": "שגיאה בהוספת קוד המיון \"{0}\"",
-  "Error updating sort code {0}": "שגיאה בעדכון קוד המיון {0}"
+  "Error updating sort code {0}": "שגיאה בעדכון קוד המיון {0}",
+  "The ledger lock date changed while the charges were being checked. Nothing was locked: try again.": "תאריך נעילת הנהלת החשבונות השתנה בזמן שהחיובים נבדקו. דבר לא ננעל: נסו שוב."
 }
