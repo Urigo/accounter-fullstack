@@ -10,6 +10,7 @@ const {
   routes,
   sendJson,
   requestHandler,
+  getDeployRelease,
   getServiceVersion,
   createShutdownHandler,
   normalizeRoutePath,
@@ -54,6 +55,22 @@ describe('getServiceVersion', () => {
   });
 });
 
+describe('getDeployRelease', () => {
+  it('prefers RELEASE, falls back to RENDER_GIT_COMMIT, and ignores blanks', () => {
+    vi.stubEnv('RELEASE', 'v1.2.3');
+    vi.stubEnv('RENDER_GIT_COMMIT', 'abc123');
+    try {
+      expect(getDeployRelease()).toBe('v1.2.3');
+      vi.stubEnv('RELEASE', '');
+      expect(getDeployRelease()).toBe('abc123');
+      vi.stubEnv('RENDER_GIT_COMMIT', '');
+      expect(getDeployRelease()).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('GET /health', () => {
   it('returns 200 with status, service, and version', async () => {
     const res = mockRes();
@@ -65,6 +82,29 @@ describe('GET /health', () => {
     expect(body.service).toBe(SERVICE_NAME);
     expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
     expect(typeof body.uptimeSeconds).toBe('number');
+  });
+
+  it('includes the deploy release in health when configured', async () => {
+    vi.stubEnv('RELEASE', 'v1.2.3');
+    try {
+      const res = mockRes();
+      await requestHandler(mockReq({ method: 'GET', url: '/health' }), res);
+      const body = JSON.parse(res.end.mock.calls[0][0] as string);
+      expect(body.release).toBe('v1.2.3');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    vi.stubEnv('RELEASE', '');
+    vi.stubEnv('RENDER_GIT_COMMIT', '');
+    try {
+      const res = mockRes();
+      await requestHandler(mockReq({ method: 'GET', url: '/health' }), res);
+      const body = JSON.parse(res.end.mock.calls[0][0] as string);
+      expect(body).not.toHaveProperty('release');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('is registered under GET routes', () => {
@@ -299,5 +339,35 @@ describe('createShutdownHandler', () => {
     handler('SIGTERM');
 
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('tags shutdown logs with the process pid', async () => {
+    const exit = vi.fn();
+    const server = {
+      close: vi.fn((cb: (err?: Error) => void) => cb()),
+    } as unknown as Server;
+
+    const handler = createShutdownHandler({ server, exit, graceMs: 1000 });
+    handler('SIGTERM');
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+
+    const entries = (console.log as ReturnType<typeof vi.fn>).mock.calls
+      .map(([line]) => {
+        try {
+          return JSON.parse(line as string) as {
+            message?: string;
+            pid?: number;
+          };
+        } catch {
+          return {};
+        }
+      })
+      .filter(entry => entry.pid !== undefined);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ message: 'shutdown signal received', pid: process.pid }),
+        expect.objectContaining({ message: 'shutdown complete', pid: process.pid }),
+      ]),
+    );
   });
 });
