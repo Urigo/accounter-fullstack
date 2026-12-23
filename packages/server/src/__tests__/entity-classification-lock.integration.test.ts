@@ -462,7 +462,10 @@ function expectRefusal(
   expect(result.errors).toHaveLength(1);
   const [error] = result.errors!;
   expect(error.extensions?.code).toBe('LEDGER_LOCK_CLASSIFICATION_ERROR');
-  expect(error.extensions?.financialEntityIds).toEqual(keys.map(key => ids[key]));
+  // the ids are generated per run, so the order the refusal lists them in is not fixed
+  expect([...(error.extensions?.financialEntityIds as string[])].sort()).toEqual(
+    keys.map(key => ids[key]).sort(),
+  );
   expect(error.extensions?.ledgerLock).toBe(LOCK_DATE);
   expect(error.extensions?.reopenTo).toBe(reopenTo);
   // names the entities, what cannot be changed, the lock date and the way forward
