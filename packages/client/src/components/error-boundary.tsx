@@ -2,7 +2,11 @@ import { useEffect, type ReactElement } from 'react';
 import { AlertCircle, Home, RefreshCw } from 'lucide-react';
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
 import { t } from '../i18n/index.js';
-import { isChunkLoadError, reloadForNewVersion } from '../lib/stale-chunk-reload.js';
+import {
+  isChunkLoadError,
+  reloadForNewVersion,
+  reloadWithFreshFiles,
+} from '../lib/stale-chunk-reload.js';
 import { ROUTES } from '../router/routes.js';
 import { Button } from './ui/button.js';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card.js';
@@ -43,7 +47,7 @@ export function ErrorBoundary({ variant = 'page' }: ErrorBoundaryProps = {}): Re
           'Accounter was updated since this page was opened. Reload to get the latest version.',
         )}
       >
-        <Button variant="default" onClick={() => window.location.reload()}>
+        <Button variant="default" onClick={() => void reloadWithFreshFiles()}>
           <RefreshCw className="me-2 h-4 w-4" />
           {t('Reload Page')}
         </Button>
