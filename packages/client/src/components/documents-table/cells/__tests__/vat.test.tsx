@@ -166,4 +166,38 @@ describe('documents table VAT cell', () => {
     const container = render(makeDocument({ creditor: localBusiness, debtor: owner }));
     expect(container.querySelector('button')).toBeNull();
   });
+
+  it('offers the calculated VAT of a local business invoice and saves it', () => {
+    updateDocument.mockClear();
+    const container = render(
+      makeDocument({
+        __typename: 'Invoice',
+        documentType: 'INVOICE',
+        creditor: localBusiness,
+        debtor: owner,
+        amount: { raw: 118, formatted: '₪118.00', currency: 'ILS' },
+        missingInfoSuggestions: { vat: { raw: 18, formatted: '₪18.00', currency: 'ILS' } },
+      }),
+    );
+    expect(container.textContent).toBe('₪18.00');
+    const button = container.querySelector('button')!;
+    act(() => button.click());
+    expect(updateDocument).toHaveBeenCalledWith({
+      documentId: 'doc-1',
+      fields: { vat: { raw: 18, currency: 'ILS' } },
+    });
+  });
+
+  it('ignores a calculated VAT when the VAT is already set', () => {
+    const container = render(
+      makeDocument({
+        creditor: localBusiness,
+        debtor: owner,
+        vat: { raw: 17, formatted: '₪17.00', currency: 'ILS' },
+        missingInfoSuggestions: { vat: { raw: 18, formatted: '₪18.00', currency: 'ILS' } },
+      }),
+    );
+    expect(container.querySelector('button')).toBeNull();
+    expect(container.textContent).toBe('₪17.00');
+  });
 });

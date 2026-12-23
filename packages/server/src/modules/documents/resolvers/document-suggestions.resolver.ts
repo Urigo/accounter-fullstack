@@ -18,6 +18,7 @@ import {
 import { ChargesProvider } from '../../charges/providers/charges.provider.js';
 import { BusinessesProvider } from '../../financial-entities/providers/businesses.provider.js';
 import { FinancialEntitiesProvider } from '../../financial-entities/providers/financial-entities.provider.js';
+import { getSuggestedVatAmount } from '../helpers/suggested-vat.helper.js';
 import type { DocumentsModule } from '../types.js';
 
 type Suggestion = Awaited<ResolversTypes['DocumentSuggestions']>;
@@ -28,6 +29,12 @@ const missingInfoSuggestions: Resolver<
   GraphQLModules.Context
 > = async (RawDocument, _, { injector }) => {
   const response: DocumentSuggestionsProto = {};
+  if (RawDocument.currency_code) {
+    const vatAmount = await getSuggestedVatAmount(RawDocument, injector);
+    if (vatAmount != null) {
+      response.vat = { amount: vatAmount, currency: formatCurrency(RawDocument.currency_code) };
+    }
+  }
   if (RawDocument.charge_id) {
     const [
       charge,
@@ -106,5 +113,7 @@ export const documentSuggestionsResolvers: DocumentsModule.Resolvers = {
         ? formatFinancialAmount(suggestion.amount.amount, suggestion.amount.currency)
         : null,
     isIncome: suggestion => suggestion.isIncome ?? null,
+    vat: suggestion =>
+      suggestion.vat ? formatFinancialAmount(suggestion.vat.amount, suggestion.vat.currency) : null,
   },
 };

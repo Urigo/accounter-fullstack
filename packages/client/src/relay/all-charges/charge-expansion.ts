@@ -162,6 +162,11 @@ export const chargeExpansionParts: readonly ChargeExpansionPart[] = [
                   currency
                 }
                 isIncome
+                vat {
+                  raw
+                  formatted
+                  currency
+                }
                 counterparty {
                   __typename
                   id
