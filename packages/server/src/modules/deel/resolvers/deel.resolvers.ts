@@ -28,10 +28,13 @@ export const deelResolvers: DeelModule.Resolvers = {
     },
     fetchDeelDocuments: async (_, __, { injector }) => {
       try {
-        const { charges, bookingIssues } = await syncDeelDocuments(injector);
+        const { charges, bookingIssues, notes } = await syncDeelDocuments(injector);
         // this deprecated mutation returns charges only; `runManualAutomations` reports the issues
         for (const issue of bookingIssues) {
           console.warn(`Deel sync: ${issue}`);
+        }
+        for (const note of notes) {
+          console.info(`Deel sync: ${note}`);
         }
         return charges.map(({ charge }) => charge);
       } catch (error) {

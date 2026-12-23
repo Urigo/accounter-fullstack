@@ -20,6 +20,7 @@ import { t } from '../i18n/index.js';
           state
           affectedCount
           errors
+          notes
         }
         ... on ForeignFeeTransactionFlagged {
           transaction {

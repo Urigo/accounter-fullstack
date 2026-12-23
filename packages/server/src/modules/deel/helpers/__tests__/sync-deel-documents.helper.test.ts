@@ -128,7 +128,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(fetchReceipts).not.toHaveBeenCalled();
   });
 
@@ -423,7 +423,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector, generateCharge } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(generateCharge).not.toHaveBeenCalled();
     expect(insertDeelInvoiceRecord).not.toHaveBeenCalled();
   });
@@ -470,7 +470,7 @@ describe('syncDeelDocuments', () => {
     });
     const { injector } = buildInjector();
 
-    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [] });
+    await expect(syncDeelDocuments(injector)).resolves.toEqual({ charges: [], bookingIssues: [], notes: [] });
     expect(deleteChargesIfEmpty).not.toHaveBeenCalled();
     expect(degradeChargesAccountantApproval).not.toHaveBeenCalled();
   });
@@ -725,23 +725,49 @@ describe('syncDeelDocuments', () => {
       );
     });
 
-    it('reports the new fee invoices of 0, whose credits Deel does not report', async () => {
+    it('notes the new fee invoices of 0 that no receipt pays yet, and asks for no booking by hand', async () => {
+      const zeroFee = { ...invoice('f'), billing_type: 'FEE', total: '0.00' } as Invoice;
+      const paidFee = { ...invoice('g'), billing_type: 'FEE', total: '450.00' } as Invoice;
       vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
-        newInvoices: [
-          { ...invoice('f'), billing_type: 'FEE', total: '0.00' },
-          { ...invoice('g'), billing_type: 'FEE', total: '450.00' },
-        ],
+        newInvoices: [zeroFee, paidFee],
         unmatchedExistingInvoices: [],
         changedInvoices: [],
       });
-      vi.mocked(matchInvoicesWithPayments).mockResolvedValue({ matches: [], unmatched: [] });
+      vi.mocked(matchInvoicesWithPayments).mockResolvedValue({
+        matches: [],
+        unmatched: [zeroFee, paidFee],
+      });
       const { injector } = buildInjector();
 
-      const { bookingIssues } = await syncDeelDocuments(injector);
+      const { bookingIssues, notes } = await syncDeelDocuments(injector);
+
+      expect(bookingIssues).toEqual([]);
+      expect(notes).toEqual([
+        'INV-f: a fee invoice of 0 that Deel has not issued a receipt for yet. If Deel paid it from prepaid credits, a later sync books those credits once the receipt is issued. Do not book them by hand',
+      ]);
+    });
+
+    it('reports a new fee invoice of 0 on a receipt an earlier sync recorded, for booking by hand', async () => {
+      const zeroFee = { ...invoice('f'), billing_type: 'FEE', total: '0.00' } as Invoice;
+      vi.mocked(fetchAndFilterInvoices).mockResolvedValue({
+        newInvoices: [zeroFee],
+        unmatchedExistingInvoices: [],
+        changedInvoices: [],
+      });
+      vi.mocked(matchInvoicesWithPayments).mockResolvedValue({ matches: [], unmatched: [zeroFee] });
+      vi.mocked(getChargeMatchesForPayments).mockResolvedValue({
+        receiptChargeMap: new Map([['r-earlier', 'charge-earlier']]),
+        invoiceChargeMap: new Map([['f', 'charge-earlier']]),
+        newReceipts: [],
+      });
+      const { injector } = buildInjector();
+
+      const { bookingIssues, notes } = await syncDeelDocuments(injector);
 
       expect(bookingIssues).toEqual([
         'INV-f: a fee invoice of 0. If Deel paid its fees from prepaid credits, book the fees its PDF shows from the credits account to the fees account by hand',
       ]);
+      expect(notes).toEqual([]);
     });
 
     it('books the credits of a receipt paid from credits alone, and does not report its fee invoices of 0', async () => {
