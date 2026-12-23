@@ -10,11 +10,10 @@
 
 # Monorepo Structure
 
-Yarn Berry (v4) monorepo with 20 packages under `packages/`:
+Yarn Berry (v4) monorepo with 19 packages under `packages/`:
 
 - **Core**: `server` (GraphQL API), `client` (React SPA), `migrations` (Postgres DDL/DML)
-- **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`,
-  `israeli-vat-scraper`
+- **Scrapers**: `modern-poalim-scraper`, `etana-scraper`, `etherscan-scraper`, `kraken-scraper`
 - **Integrations**: `green-invoice-graphql` (GraphQL Mesh v1 client for the Green Invoice REST API),
   `deel` (via server app-providers)
 - **Email ingestion**: `email-ingestion-gateway` (v2 multi-tenant Cloudflare→gateway→server email
