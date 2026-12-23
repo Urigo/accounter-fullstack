@@ -96,6 +96,37 @@ export class CloudinaryProvider {
   }
 
   /**
+   * The address of one page of a stored file as a JPEG: a page of a PDF, or page 1 of an image.
+   * Sized for reading an A4 page (150 dpi). Signed for a file of our own account, so it also works
+   * when the account only allows signed transformations.
+   */
+  public pageImageUrl(
+    file: { cloudName: string; publicId: string; version?: string; sign: boolean },
+    page: number,
+  ): string {
+    return cloudinary.url(file.publicId, {
+      cloud_name: file.cloudName,
+      resource_type: 'image',
+      type: 'upload',
+      format: 'jpg',
+      secure: true,
+      sign_url: file.sign,
+      force_version: false,
+      ...(file.version ? { version: file.version } : {}),
+      transformation: [
+        {
+          page,
+          width: 1240,
+          height: 1754,
+          crop: 'limit',
+          background: 'white',
+          quality: 'auto:good',
+        },
+      ],
+    });
+  }
+
+  /**
    * Remove an uploaded file, e.g. one whose document was never saved. `resourceType` must be the
    * one the upload returned: a delete under another type finds nothing.
    */

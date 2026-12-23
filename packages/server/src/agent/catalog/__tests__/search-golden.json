@@ -885,9 +885,34 @@
       "first": [
         "startDiscussion"
       ]
+    },
+    {
+      "intent": "read what is written in the PDF of an invoice",
+      "first": [
+        "documentFilePages"
+      ]
+    },
+    {
+      "intent": "see the line items on a hotel invoice",
+      "first": [
+        "documentFilePages"
+      ]
+    },
+    {
+      "intent": "open the attached file of a document",
+      "first": [
+        "documentFilePages"
+      ]
+    },
+    {
+      "intent": "look at the scan of a receipt",
+      "first": [
+        "documentFilePages"
+      ]
     }
   ],
   "readOnly": [
+    "look at the scan of a receipt",
     "ledger balance of a business",
     "documents of a supplier in a year",
     "which charges of the month still need attention",

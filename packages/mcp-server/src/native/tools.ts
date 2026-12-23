@@ -20,6 +20,7 @@ import {
 } from './document.js';
 import { encodeResult, ResultTooLargeError, type ResultWindow } from './encode.js';
 import { extractFiles } from './files.js';
+import { imagesNote, liftImages } from './images.js';
 import {
   describeReduction,
   partialListNote,
@@ -447,6 +448,8 @@ interface ResultMeta {
   eachCount?: number;
   reduced?: boolean;
   windowed?: boolean;
+  /** Pictures sent with the text. */
+  images?: number;
   resultChars: number;
   graphqlErrorCodes?: string[];
   dryRun?: boolean;
@@ -737,17 +740,23 @@ async function runQuery(input: QueryInput, context: ToolExecutionContext): Promi
   if (run.each?.alike) {
     parts.push(run.each.alike);
   }
-  let data: unknown = run.data;
+  const lifted = liftImages(run.data);
+  const pictures = imagesNote(lifted);
+  if (pictures) {
+    parts.push(pictures);
+  }
+  const answer = lifted.data as Record<string, unknown>;
+  let data: unknown = answer;
   if (input.reduce) {
-    const reduced = reduceResult(run.data, input.reduce);
-    const partial = partialListNote(run.data, input.reduce.from);
+    const reduced = reduceResult(answer, input.reduce);
+    const partial = partialListNote(answer, input.reduce.from);
     if (partial) {
       parts.push(partial);
     }
     parts.push(describeReduction(input.reduce, reduced));
     // What the query selected next to the list (a count, the page info, another list) stays.
     data = {
-      ...restOf(run.data, input.reduce.from),
+      ...restOf(answer, input.reduce.from),
       [input.reduce.from]: reduced.rows,
     };
   }
@@ -763,12 +772,14 @@ async function runQuery(input: QueryInput, context: ToolExecutionContext): Promi
     if (encoded.window) {
       parts.push(continuation(encoded.window, 'query'));
     }
-    return textResult(parts.join('\n\n'), {
+    const result = textResult(parts.join('\n\n'), {
       ...meta,
       reduced: !!input.reduce,
       windowed: !!encoded.window,
+      images: lifted.images.length || undefined,
       graphqlErrorCodes: codes.length ? codes : undefined,
     });
+    return { ...result, content: [...result.content, ...lifted.images] };
   } catch (error) {
     if (!(error instanceof ResultTooLargeError)) {
       throw error;

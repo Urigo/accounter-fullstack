@@ -36,6 +36,7 @@ const BOUNDED_WITHOUT_PAGING: Record<string, string> = {
   chargeDetails: 'one entry per id asked for',
   chargesLedgerStatus: 'one entry per id asked for',
   securitiesChargeExecutions: 'one entry per id asked for',
+  documentFilePages: 'at most 5 pages of one document, with nextPage',
   findChargeMatches: 'at most 5 matches',
   miscExpensesByCharge: 'the misc expenses of one charge',
   myBusinesses: "the caller's own memberships",

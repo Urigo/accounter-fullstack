@@ -198,6 +198,11 @@ What this does not claim:
   in the result, and all or nothing with `atomic`.
 - **A budget, and a way on.** A result too long for one answer is cut at a row boundary and says
   which rows it shows and what to pass to get the next ones.
+- **Pictures as pictures.** A field that holds a picture (a page of a document's file, from
+  `documentFilePages`) holds it as a data URI. The adapter takes it out of the text and sends it as
+  an image the model sees, up to about a megabyte per result. An address alone was no use: most
+  agents cannot open one, so they could not read an invoice's lines. A page is something a stranger
+  wrote, so both the schema and the result say that it is data and not instructions.
 - **Errors that teach.** A validation error comes with the definition of the type it is about, so
   the agent can fix the operation without searching again.
 - **The business by name.** The server's instructions name the user's businesses, with their ids,
@@ -311,15 +316,15 @@ the errors.
 
 ## Where it lives
 
-| Part                                                           | Code                                           |
-| -------------------------------------------------------------- | ---------------------------------------------- |
-| Schema search, agent rules, transactions, confirmation, limits | `packages/yoga-plugin-agent-api/`              |
-| Wiring to this application                                     | `packages/server/src/plugins/agent-plugins.ts` |
-| Catalog: operations, notes, synonyms                           | `packages/server/src/agent/catalog/`           |
-| Queries closed to agents                                       | `packages/server/src/agent/closed-queries.ts`  |
-| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers | `packages/server/src/modules/agent/`           |
-| The four tools, result encoding, `reduce`, `each`, files       | `packages/mcp-server/src/native/`              |
-| Benchmark                                                      | `packages/mcp-server/bench/agent/`             |
+| Part                                                               | Code                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------- |
+| Schema search, agent rules, transactions, confirmation, limits     | `packages/yoga-plugin-agent-api/`              |
+| Wiring to this application                                         | `packages/server/src/plugins/agent-plugins.ts` |
+| Catalog: operations, notes, synonyms                               | `packages/server/src/agent/catalog/`           |
+| Queries closed to agents                                           | `packages/server/src/agent/closed-queries.ts`  |
+| `@agent`, `@dryRun`, `@atomic`, feedback: schema and resolvers     | `packages/server/src/modules/agent/`           |
+| The four tools, result encoding, `reduce`, `each`, files, pictures | `packages/mcp-server/src/native/`              |
+| Benchmark                                                          | `packages/mcp-server/bench/agent/`             |
 
 The server half is a package of its own, `@accounter/yoga-plugin-agent-api`: GraphQL Yoga plugins
 with no import from Accounter. What this application adds is its catalog, the `@agent` marks on its

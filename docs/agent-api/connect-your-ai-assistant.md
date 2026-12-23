@@ -159,6 +159,7 @@ Ask in your own words. A few to start with:
 - _Which businesses can I work in on Accounter?_
 - _Which charges from last month have no document?_
 - _How much did we pay each supplier this quarter?_
+- _Open the invoice of this hotel charge and tell me how it splits between nights and meals._
 - _Tag every charge from this supplier as software, and show me the list before you save._
 
 ## Skills for recurring work

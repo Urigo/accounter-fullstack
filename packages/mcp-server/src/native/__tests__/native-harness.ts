@@ -175,5 +175,5 @@ export async function call(
     graphql: server.graphql,
     authorization: 'Bearer token-1',
   });
-  return { result, text: result.content.map(part => part.text).join('\n') };
+  return { result, text: result.content.map(part => (part.type === 'text' ? part.text : '')).join('\n').trimEnd() };
 }

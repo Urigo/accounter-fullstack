@@ -24,6 +24,12 @@ import {
   checkAgentUploadUrl,
 } from '../helpers/agent-upload.helper.js';
 import {
+  DEFAULT_FILE_PAGES,
+  DocumentFileError,
+  readDocumentFilePages,
+  storedFileOf,
+} from '../helpers/document-file-pages.helper.js';
+import {
   fetchRemoteDocument,
   RemoteDocumentError,
 } from '../helpers/fetch-remote-document.helper.js';
@@ -103,6 +109,38 @@ export const documentsResolvers: DocumentsModule.Resolvers &
         (doc): doc is Exclude<typeof doc, Error | undefined | null> =>
           doc != null && !(doc instanceof Error),
       );
+    },
+    documentFilePages: async (_, { documentId, fromPage, count }, { injector }) => {
+      const document = await injector
+        .get(DocumentsProvider)
+        .getDocumentsByIdLoader.load(documentId);
+      if (!document) {
+        return null;
+      }
+      if (!document.file_url && !document.image_url) {
+        throw new GraphQLError('This document has no file.');
+      }
+      const storage = injector.get(CloudinaryProvider);
+      // An issued document's file is at the invoicing provider; its image is the stored copy of it.
+      const stored = storedFileOf([document.file_url, document.image_url], storage.cloudName);
+      if (!stored) {
+        throw new GraphQLError(
+          "This document's file is not in Accounter's file storage, so its pages cannot be shown. Its address is in the document's file field.",
+        );
+      }
+      await releaseDbConnectionForExternalWork(injector);
+      try {
+        return await readDocumentFilePages({
+          fromPage: fromPage ?? 1,
+          count: count ?? DEFAULT_FILE_PAGES,
+          pageUrl: page => storage.pageImageUrl(stored, page),
+        });
+      } catch (error) {
+        if (error instanceof DocumentFileError) {
+          throw new GraphQLError(error.message);
+        }
+        throw error;
+      }
     },
     recentDocumentsByBusiness: async (_, { businessId, limit }, { injector }) => {
       const businessDocs = await injector
